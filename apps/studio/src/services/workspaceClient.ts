@@ -2,6 +2,8 @@ import type {
   GitDiffResponse,
   GitStatusResponse,
   MemoryResponse,
+  SuperStateResponse,
+  SuperTicketDiffResponse,
   TreeEntry,
   WorkspaceFile,
   WorkspaceTransport,
@@ -224,5 +226,80 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       throw new Error(await parseErrorDetail(resp));
     }
     return (await resp.json()) as MemoryResponse;
+  }
+
+  async getSuperState(): Promise<SuperStateResponse> {
+    const resp = await fetch(this.url("/workspace/super/state"), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SuperStateResponse;
+  }
+
+  async routeSuperInput(
+    rawText: string,
+    admissionMode?: "guarded" | "strict" | "auto",
+  ): Promise<SuperStateResponse> {
+    const body: Record<string, string> = { raw_text: rawText };
+    if (admissionMode) {
+      body.admission_mode = admissionMode;
+    }
+    const resp = await fetch(this.url("/workspace/super/route"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SuperStateResponse;
+  }
+
+  async resolveSuperInbox(
+    itemId: string,
+    decision: "approve" | "reject",
+    note = "",
+  ): Promise<SuperStateResponse> {
+    const resp = await fetch(this.url("/workspace/super/inbox/resolve"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify({ item_id: itemId, decision, note }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SuperStateResponse;
+  }
+
+  async integrateSuperReady(strategy: "merge" | "rebase" = "merge"): Promise<SuperStateResponse> {
+    const resp = await fetch(this.url("/workspace/super/integrate"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify({ strategy }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SuperStateResponse;
+  }
+
+  async getSuperTicketDiff(ticketId: string): Promise<SuperTicketDiffResponse> {
+    const resp = await fetch(
+      this.url(`/workspace/super/ticket/${encodeURIComponent(ticketId)}/diff`),
+      {
+        method: "GET",
+        credentials: "include",
+      },
+    );
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SuperTicketDiffResponse;
   }
 }

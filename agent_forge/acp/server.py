@@ -31,6 +31,7 @@ from agent_forge.acp.protocol import (
     build_replay_updates,
     build_session_config_options,
     build_session_modes,
+    build_super_plan_update,
     classify_tool_kind,
     extract_prompt_text,
     make_error,
@@ -1062,6 +1063,136 @@ class ACPServer:
             return f"call-{seq}"
         return None
 
+    async def _send_agent_text(self, session_id: str, text: str) -> None:
+        await self._send_json(
+            make_notification(
+                "session/update",
+                {
+                    "sessionId": session_id,
+                    "update": {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": text},
+                    },
+                },
+            )
+        )
+
+    async def _send_super_plan(self, session_id: str, ledger: Any) -> None:
+        tickets = ledger.list_tickets()
+        if tickets:
+            await self._send_json(
+                make_notification("session/update", build_super_plan_update(session_id, tickets))
+            )
+
+    async def _super_resolve_inbox(self, session_id: str, ledger: Any, verb: str, rest: str) -> str:
+        from agent_forge.orchestration.super_agent import AttentionBudget
+
+        parts = rest.split(None, 1)
+        if not parts:
+            return f"Usage: /super {verb} <item_id> [note]"
+        item_id = parts[0]
+        note = parts[1] if len(parts) > 1 else ""
+        try:
+            changed = AttentionBudget().resolve_item(
+                ledger,
+                item_id,
+                "approve" if verb == "approve" else "reject",
+                resolution_note=note,
+            )
+        except KeyError:
+            return f"Inbox item not found: {item_id}"
+        await self._send_super_plan(session_id, ledger)
+        return f"Resolved {item_id} ({verb}); updated {len(changed)} ticket(s)."
+
+    async def _super_integrate(self, session: ACPSession, ledger: Any, event_bus: EventBus) -> str:
+        from agent_forge.orchestration.super_agent import TicketState
+        from agent_forge.orchestration.super_agent_dispatcher import (
+            SuperAgentDispatcher,
+            TicketExecutionContext,
+            WorkerExecutionResult,
+        )
+
+        async def _noop(_ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            return WorkerExecutionResult(success=False, error="No worker execution configured")
+
+        dispatcher = SuperAgentDispatcher(
+            repo_path=session.cwd,
+            ledger=ledger,
+            worker_fn=_noop,
+            event_bus=event_bus,
+            worktree_root=self._config.super_agent.worktree_root or None,
+            worktree_branch_prefix=self._config.super_agent.worktree_branch_prefix,
+        )
+        outcomes = await dispatcher.integrate_ready_tickets()
+        await self._send_super_plan(session.session_id, ledger)
+        ok = sum(1 for o in outcomes if o.ticket.state == TicketState.INTEGRATED)
+        return f"Integrated {ok} verified ticket(s) out of {len(outcomes)} candidate(s)."
+
+    async def _dispatch_super_subcommand(
+        self,
+        session: ACPSession,
+        verb: str,
+        rest: str,
+        event_bus: EventBus,
+    ) -> str:
+        from agent_forge.orchestration.super_agent_store import (
+            build_super_router,
+            load_super_ledger,
+        )
+
+        ledger, _dir = load_super_ledger(session.cwd, config=self._config)
+        if verb == "status":
+            await self._send_super_plan(session.session_id, ledger)
+            return (
+                f"Super-Agent: {len(ledger.list_tickets())} ticket(s), "
+                f"{len(ledger.list_inbox(unresolved_only=True))} unresolved Inbox item(s)."
+            )
+        if verb == "inbox":
+            items = ledger.list_inbox(unresolved_only=True)
+            if not items:
+                return "Super-Agent Attention Inbox is empty."
+            return "Super-Agent Inbox:\n" + "\n".join(
+                f"- [{it.item_id}] ({it.kind}) {it.summary}" for it in items
+            )
+        if verb == "run":
+            if not rest:
+                return "Usage: /super run <goal>"
+            router = build_super_router(
+                session.cwd, ledger, config=self._config, event_bus=event_bus
+            )
+            route = await router.route_input(rest, source="acp")
+            await self._send_super_plan(session.session_id, ledger)
+            return (
+                f"Routed {route.project_input.input_id}: "
+                f"{len(route.admitted_ids)} admitted, {len(route.blocked_ids)} blocked."
+            )
+        if verb in {"approve", "reject"}:
+            return await self._super_resolve_inbox(session.session_id, ledger, verb, rest)
+        if verb == "integrate":
+            return await self._super_integrate(session, ledger, event_bus)
+        return (
+            "Usage: /super <run <goal> | status | inbox | approve <id> | reject <id> | integrate>"
+        )
+
+    async def _maybe_handle_super_command(
+        self,
+        req_id: int | str | None,
+        session: ACPSession,
+        prompt_text: str,
+        event_bus: EventBus,
+    ) -> bool:
+        stripped = prompt_text.strip()
+        if stripped != "/super" and not stripped.startswith("/super "):
+            return False
+        arg_text = stripped[len("/super") :].strip()
+        parts = arg_text.split(None, 1)
+        verb = parts[0].lower() if parts else "status"
+        rest = parts[1].strip() if len(parts) > 1 else ""
+        reply = await self._dispatch_super_subcommand(session, verb, rest, event_bus)
+        await self._send_agent_text(session.session_id, reply)
+        await self._send_json(make_response(req_id, {"stopReason": "end_turn"}))
+        return True
+
     async def _execute_prompt_turn(
         self,
         req_id: int | str | None,
@@ -1079,6 +1210,8 @@ class ACPServer:
         assert session.dev_session is not None  # noqa: S101
         turns_before = len(session.dev_session.turns)
         try:
+            if await self._maybe_handle_super_command(req_id, session, prompt_text, event_bus):
+                return
             run = await self._run_executor(
                 session,
                 prompt_text,

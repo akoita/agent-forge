@@ -7,6 +7,7 @@ import { DiffReviewPane, type DiffRenderer } from "./components/DiffReviewPane";
 import { FileExplorer } from "./components/FileExplorer";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { QuickOpenModal } from "./components/QuickOpenModal";
+import { SuperAgentPanel } from "./components/SuperAgentPanel";
 import { TabBar } from "./components/TabBar";
 import { TerminalPanel } from "./components/TerminalPanel";
 import type { ToolCallEntry } from "./components/ToolCallCard";
@@ -20,6 +21,8 @@ import type {
   MemoryEntry,
   OpenTab,
   PendingDiffItem,
+  SuperStateResponse,
+  SuperTicket,
   TreeEntry,
   WorkspaceTransport,
 } from "./types/workspace";
@@ -79,6 +82,10 @@ export function StudioApp({
   const [memoryPath, setMemoryPath] = useState(".agent-forge/memory.md");
   const [memoryEntries, setMemoryEntries] = useState<MemoryEntry[]>([]);
   const [memoryLoading, setMemoryLoading] = useState(false);
+  const [superPanelOpen, setSuperPanelOpen] = useState(false);
+  const [superState, setSuperState] = useState<SuperStateResponse | null>(null);
+  const [superLoading, setSuperLoading] = useState(false);
+  const [superDiffs, setSuperDiffs] = useState<PendingDiffItem[]>([]);
   const [diagnostics] = useState<EditorDiagnostic[]>(initialDiagnostics);
 
   const tabsRef = useRef<OpenTab[]>([]);
@@ -182,6 +189,118 @@ export function StudioApp({
     }
   }, [client, loadWorkspace]);
 
+  const loadSuperState = useCallback(async () => {
+    if (!client.getSuperState) {
+      return;
+    }
+    setSuperLoading(true);
+    try {
+      const next = await client.getSuperState();
+      setSuperState(next);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to load Super-Agent state.");
+    } finally {
+      setSuperLoading(false);
+    }
+  }, [client]);
+
+  const handleRouteSuperInput = useCallback(
+    async (rawText: string, admissionMode: "guarded" | "strict" | "auto") => {
+      if (!client.routeSuperInput) {
+        return;
+      }
+      setSuperLoading(true);
+      setErrorBanner("");
+      try {
+        const next = await client.routeSuperInput(rawText, admissionMode);
+        setSuperState(next);
+        setStatusMessage("Routed Super-Agent input");
+      } catch (err) {
+        setErrorBanner(err instanceof Error ? err.message : "Failed to route Super-Agent input.");
+      } finally {
+        setSuperLoading(false);
+      }
+    },
+    [client],
+  );
+
+  const handleResolveSuperInbox = useCallback(
+    async (itemId: string, decision: "approve" | "reject") => {
+      if (!client.resolveSuperInbox) {
+        return;
+      }
+      setSuperLoading(true);
+      setErrorBanner("");
+      try {
+        const next = await client.resolveSuperInbox(itemId, decision);
+        setSuperState(next);
+        setStatusMessage(`Inbox item ${itemId}: ${decision}`);
+      } catch (err) {
+        setErrorBanner(err instanceof Error ? err.message : "Failed to resolve Inbox item.");
+      } finally {
+        setSuperLoading(false);
+      }
+    },
+    [client],
+  );
+
+  const handleIntegrateSuperReady = useCallback(async () => {
+    if (!client.integrateSuperReady) {
+      return;
+    }
+    setSuperLoading(true);
+    setErrorBanner("");
+    try {
+      const next = await client.integrateSuperReady();
+      setSuperState(next);
+      await loadWorkspace();
+      setStatusMessage("Integrated verified Super-Agent tickets");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to integrate verified tickets.");
+    } finally {
+      setSuperLoading(false);
+    }
+  }, [client, loadWorkspace]);
+
+  const handleReviewSuperTicketDiff = useCallback(
+    async (ticket: SuperTicket) => {
+      if (!client.getSuperTicketDiff) {
+        return;
+      }
+      setSuperLoading(true);
+      setErrorBanner("");
+      try {
+        const diffResp = await client.getSuperTicketDiff(ticket.ticket_id);
+        const mapped: PendingDiffItem[] = diffResp.files.map((file) => ({
+          id: `super:${ticket.ticket_id}:${file.path}`,
+          toolCallId: ticket.ticket_id,
+          title: ticket.title,
+          path: file.path,
+          oldText: file.oldText,
+          newText: file.newText,
+          applied: false,
+        }));
+        if (mapped.length > 0) {
+          setSuperDiffs((prev) => {
+            const existingIds = new Set(mapped.map((m) => m.id));
+            return [...prev.filter((item) => !existingIds.has(item.id)), ...mapped];
+          });
+          setActiveDiffId(mapped[0].id);
+          setReviewingDiff(true);
+        } else {
+          setStatusMessage(`No branch diff files found for ${ticket.ticket_id}`);
+        }
+      } catch (err) {
+        setErrorBanner(
+          err instanceof Error ? err.message : `Failed to load diff for ${ticket.ticket_id}`,
+        );
+      } finally {
+        setSuperLoading(false);
+      }
+    },
+    [client],
+  );
+
   const handleConnect = useCallback(
     async (bearerToken: string) => {
       setConnecting(true);
@@ -193,6 +312,7 @@ export function StudioApp({
         setAgentPanelOpen(true);
         setStatusMessage("Connected");
         void loadMemory();
+        void loadSuperState();
         const workspaceRoot = client.getWorkspaceRoot?.() ?? "";
         try {
           await acpSession.startSessionFlow(workspaceRoot);
@@ -208,7 +328,7 @@ export function StudioApp({
         setConnecting(false);
       }
     },
-    [acpSession, client, loadMemory, loadWorkspace],
+    [acpSession, client, loadMemory, loadSuperState, loadWorkspace],
   );
 
   const handleDisconnect = useCallback(async () => {
@@ -217,6 +337,9 @@ export function StudioApp({
     setConnected(false);
     setAgentPanelOpen(false);
     setMemoryPanelOpen(false);
+    setSuperPanelOpen(false);
+    setSuperState(null);
+    setSuperDiffs([]);
     setTerminalOpen(false);
     setReviewingDiff(false);
     setActiveDiffId(null);
@@ -444,6 +567,10 @@ export function StudioApp({
     () => (activePath ? diagnostics.filter((diag) => diag.path === activePath) : []),
     [activePath, diagnostics],
   );
+  const allDiffs = useMemo(
+    () => [...acpSession.diffs, ...superDiffs],
+    [acpSession.diffs, superDiffs],
+  );
 
   return (
     <div className="studio-shell">
@@ -463,6 +590,17 @@ export function StudioApp({
             const next = !prev;
             if (next) {
               void loadMemory();
+            }
+            return next;
+          });
+        }}
+        superPanelOpen={superPanelOpen}
+        superInboxCount={superState?.summary.unresolved_inbox ?? 0}
+        onToggleSuperPanel={() => {
+          setSuperPanelOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              void loadSuperState();
             }
             return next;
           });
@@ -506,9 +644,9 @@ export function StudioApp({
             onSaveActive={() => void handleSaveActive()}
             onRevertActive={handleRevertActive}
           />
-          {reviewingDiff && acpSession.diffs.length > 0 ? (
+          {reviewingDiff && allDiffs.length > 0 ? (
             <DiffReviewPane
-              diffs={acpSession.diffs}
+              diffs={allDiffs}
               activeDiffId={activeDiffId}
               applying={applyingDiff}
               onSelectDiff={(id) => setActiveDiffId(id)}
@@ -552,6 +690,19 @@ export function StudioApp({
             void handleOpenFile(filePath);
           }}
           onClose={() => setMemoryPanelOpen(false)}
+        />
+
+        <SuperAgentPanel
+          open={superPanelOpen}
+          connected={connected}
+          state={superState}
+          loading={superLoading}
+          onRefresh={loadSuperState}
+          onRouteInput={handleRouteSuperInput}
+          onResolveInbox={handleResolveSuperInbox}
+          onIntegrateReady={handleIntegrateSuperReady}
+          onReviewTicketDiff={handleReviewSuperTicketDiff}
+          onClose={() => setSuperPanelOpen(false)}
         />
 
         {agentPanelOpen ? (

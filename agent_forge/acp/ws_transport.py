@@ -12,7 +12,7 @@ import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 try:
     from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -30,6 +30,19 @@ from agent_forge import __version__
 from agent_forge.acp.terminal import WorkspaceTerminalSession
 from agent_forge.acp.workspace import PayloadTooLargeError, WorkspaceBridge
 from agent_forge.agent.memory import RepoMemoryStore
+from agent_forge.orchestration.super_agent import AttentionBudget, TicketState
+from agent_forge.orchestration.super_agent_dispatcher import (
+    SuperAgentDispatcher,
+    TicketExecutionContext,
+    WorkerExecutionResult,
+)
+from agent_forge.orchestration.super_agent_store import (
+    build_super_router,
+    load_super_ledger,
+    load_ticket_diff_files,
+    serialize_super_state,
+    validate_ticket_id,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -79,6 +92,34 @@ class MemoryRemoveBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     entry_id: str = Field(min_length=1, max_length=64)
+
+
+class SuperRouteBody(BaseModel):
+    """Request body for routing a project prompt into Super-Agent tickets."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    raw_text: str = Field(min_length=1, max_length=16_000)
+    admission_mode: Literal["guarded", "strict", "auto"] | None = None
+
+
+class SuperInboxResolveBody(BaseModel):
+    """Request body for approving or rejecting a Super-Agent Inbox item."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_id: str = Field(min_length=1, max_length=64)
+    decision: Literal["approve", "reject"]
+    note: str = Field(default="", max_length=1000)
+
+
+class SuperIntegrateBody(BaseModel):
+    """Request body for integrating verified Super-Agent tickets."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target_branch: str | None = Field(default=None, max_length=256)
+    strategy: Literal["merge", "rebase"] = "merge"
 
 
 @dataclass
@@ -506,6 +547,114 @@ def _register_workspace_memory_routes(
         return {"cleared": cleared, **snapshot}
 
 
+def _register_super_read_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceBridge,
+) -> None:
+    @app.get("/workspace/super/state")
+    async def workspace_super_state(request: Request) -> dict[str, Any]:
+        auth.authenticate_http(request)
+        ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, workspace.root)
+        return serialize_super_state(ledger, ledger_dir)
+
+    @app.get("/workspace/super/ticket/{ticket_id}/diff")
+    async def workspace_super_ticket_diff(request: Request, ticket_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request)
+        try:
+            clean_id = validate_ticket_id(ticket_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        ledger, _dir = await asyncio.to_thread(load_super_ledger, workspace.root)
+        try:
+            ticket = ledger.get_ticket(clean_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"Ticket not found: {clean_id}") from exc
+        return await asyncio.to_thread(load_ticket_diff_files, workspace.root, ticket)
+
+
+def _register_super_write_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceBridge,
+) -> None:
+    @app.post("/workspace/super/route")
+    async def workspace_super_route(request: Request, body: SuperRouteBody) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, workspace.root)
+        router = build_super_router(workspace.root, ledger, admission_mode=body.admission_mode)
+        try:
+            route = await router.route_input(body.raw_text, source="studio")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        state = serialize_super_state(ledger, ledger_dir)
+        return {
+            "input_id": route.project_input.input_id,
+            "admitted_ids": list(route.admitted_ids),
+            "blocked_ids": list(route.blocked_ids),
+            **state,
+        }
+
+    @app.post("/workspace/super/inbox/resolve")
+    async def workspace_super_inbox_resolve(
+        request: Request, body: SuperInboxResolveBody
+    ) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, workspace.root)
+        try:
+            changed = AttentionBudget().resolve_item(
+                ledger, body.item_id, body.decision, resolution_note=body.note
+            )
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=404, detail=f"Inbox item not found: {body.item_id}"
+            ) from exc
+        state = serialize_super_state(ledger, ledger_dir)
+        return {
+            "resolved": True,
+            "transitioned_ids": [t.ticket_id for t in changed],
+            **state,
+        }
+
+    @app.post("/workspace/super/integrate")
+    async def workspace_super_integrate(
+        request: Request, body: SuperIntegrateBody
+    ) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, workspace.root)
+
+        async def _noop(_ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            return WorkerExecutionResult(success=False, error="No worker execution configured")
+
+        dispatcher = SuperAgentDispatcher(
+            repo_path=workspace.root,
+            ledger=ledger,
+            worker_fn=_noop,
+            merge_strategy=body.strategy,
+            target_branch=body.target_branch,
+        )
+        outcomes = await dispatcher.integrate_ready_tickets()
+        state = serialize_super_state(ledger, ledger_dir)
+        return {
+            "integrated_ids": [
+                o.ticket.ticket_id for o in outcomes if o.ticket.state == TicketState.INTEGRATED
+            ],
+            "blocked_ids": [
+                o.ticket.ticket_id for o in outcomes if o.ticket.state != TicketState.INTEGRATED
+            ],
+            **state,
+        }
+
+
+def _register_workspace_super_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceBridge,
+) -> None:
+    _register_super_read_routes(app, auth, workspace)
+    _register_super_write_routes(app, auth, workspace)
+
+
 def _resolve_studio_asset(assets_root: Path, asset_path: str) -> Path:
     if "\x00" in asset_path or "\\" in asset_path or asset_path.startswith("/"):
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -711,6 +860,7 @@ def create_acp_ws_app(
     _register_workspace_file_routes(app, auth, workspace)
     _register_workspace_git_routes(app, auth, workspace)
     _register_workspace_memory_routes(app, auth, workspace)
+    _register_workspace_super_routes(app, auth, workspace)
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)
     _register_websocket_routes(
