@@ -14,10 +14,10 @@ jobs:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
 
@@ -33,14 +33,17 @@ jobs:
       - name: Check release version consistency
         run: python scripts/check_release.py
 
+      - name: Check documentation links and catalog
+        run: python scripts/docs_check.py
+
   test:
     name: Test (Python 3.13)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python 3.13
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
 
@@ -60,10 +63,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [lint, test]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
 
@@ -81,10 +84,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [lint]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
 
@@ -98,10 +101,10 @@ jobs:
     name: Studio (Web UI)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: npm
@@ -131,6 +134,19 @@ jobs:
         working-directory: apps/studio
         run: npm run test:e2e
 
+  secrets:
+    name: Secrets Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Scan for hardcoded secrets
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   # -----------------------------------------------------------------------
   # Summary gate — set this as the single required status check in
   # GitHub Branch Protection → "build" must pass before merge.
@@ -138,7 +154,7 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-latest
-    needs: [lint, test, integration, quality, studio]
+    needs: [lint, test, integration, quality, studio, secrets]
     if: always()
     steps:
       - name: Check upstream job results
@@ -147,13 +163,15 @@ jobs:
                 "${{ needs.test.result }}" != "success" ||
                 "${{ needs.integration.result }}" != "success" ||
                 "${{ needs.quality.result }}" != "success" ||
-                "${{ needs.studio.result }}" != "success" ]]; then
+                "${{ needs.studio.result }}" != "success" ||
+                "${{ needs.secrets.result }}" != "success" ]]; then
             echo "❌ One or more CI jobs failed or were cancelled."
             echo "  lint:        ${{ needs.lint.result }}"
             echo "  test:        ${{ needs.test.result }}"
             echo "  integration: ${{ needs.integration.result }}"
             echo "  quality:     ${{ needs.quality.result }}"
             echo "  studio:      ${{ needs.studio.result }}"
+            echo "  secrets:     ${{ needs.secrets.result }}"
             exit 1
           fi
           echo "✅ All CI jobs passed."

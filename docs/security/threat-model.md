@@ -1,0 +1,54 @@
+# Threat model
+
+Repository-grounded threat model covering runtime execution (CLI, ACP WebSocket bridge, hosted service, and sandboxes) separately from build/CI and extension supply-chain surfaces.
+
+## System scope and trust boundaries
+
+```mermaid
+flowchart LR
+    User["User / External Client"] -->|TB1: CLI / HTTP / WS| Edge["Host Process<br/>(CLI / FastAPI / ACP Bridge)"]
+    Edge -->|TB2: Ephemeral Askpass / Auth| HostCreds["Host Credentials & State<br/>(env vars, credentials.json, runs.db)"]
+    Edge -->|TB3: Mounted /workspace + sanitized env| Sandbox["Sandbox<br/>(Docker --network none / bwrap)"]
+    Edge -->|TB4: HTTPS + API keys| LLM["External LLM / MCP Providers"]
+    Edge -->|TB5: Local Git / Docker socket| HostSys["Host Docker Daemon & Git Repo"]
+```
+
+### Runtime trust boundaries
+
+| Boundary | Protocol & Format | Authentication | Encryption | Validation & Controls | Rate Limiting |
+| --- | --- | --- | --- | --- | --- |
+| TB1: Client → Hosted `/v1/runs` | HTTP/JSON & SSE (`agent_forge/service/app.py`) | API key header checked with `hmac.compare_digest` (`app.py:567`) | TLS via external reverse proxy (loopback HTTP by default) | `ServiceClientPolicy` (`security.py:20-51`), `allow_local_path` guard (`app.py:672`) | `max_active_runs`, `max_runs_per_day` (`security.py:31-32`) |
+| TB1b: Browser → ACP Bridge | HTTP + WebSocket (`agent_forge/acp/ws_transport.py`) | Bearer token or `HttpOnly` cookie + CSRF (`ws_transport.py:222,278`) | Loopback `127.0.0.1` HTTP/WS by default | `Origin` allowlist, query-token rejection, workspace containment | Sliding-window HTTP/WS rate limiter |
+| TB2: Host → Credentials | Local file (`~/.agent-forge/credentials.json`) | Host OS user (`0600` mode, `auth.py:79-91`) | OS filesystem permissions | `normalize_service_name`, `scrub_secret` (`auth.py:50,72`) | N/A |
+| TB3: Host → Sandbox | Docker SDK (`docker.py:558-585`) or `bwrap` | Host UID/GID mapping | Local kernel namespace / bind mount | `read_only`, `cap_drop=["ALL"]`, `no-new-privileges`, `network_mode="none"`, `sanitize_sandbox_env` | `cpu_limit`, `memory_limit`, `pids_limit=256` (`docker.py:561`), command timeout |
+| TB4: Host → LLM / MCP | HTTPS REST or `stdio`/HTTP MCP | Host env vars (`GEMINI_API_KEY`, etc.) or `CredentialStore` | TLS for remote APIs | `ApprovalGate`, MCP `allow_tools`/`deny_tools`, `MCPCircuitBreaker` | Provider retry backoff; `max_iterations`, `max_tokens_per_run`, `max_cost_usd` |
+
+### Build, CI, and supply-chain boundary
+
+Separated from runtime execution:
+
+- **CI (`ci.yml`, `release.yml`, `deploy-dev.yml`):** Untrusted PR code runs in `pull_request` jobs (`permissions: contents: read`) with external actions pinned to commit SHAs; `deploy-dev.yml` runs only on `push` to `main` or `workflow_dispatch` using OIDC WIF + IAP SSH (`deploy-dev.yml:68-104`).
+- **Extension plugins:** Installed Python distributions (`agent_forge.tools`, `agent_forge.extensions`) execute with full host Python privileges at import time.
+
+## Assets and entry points
+
+- **Assets:** Host LLM API keys, `CredentialStore` tokens (`credentials.json`), Git repositories and protected branches, Docker daemon socket (`docker-compose.yml:22`), SQLite run state (`runs.db`), and workspace source archives.
+- **Entry points:** CLI arguments and config files (`agent_forge/cli.py`, `agent-forge.toml`), hosted HTTP routes (`POST /v1/runs`, `GET /v1/runs/{id}/events`, `POST /v1/runs/{id}/cancel`), ACP `stdio` and WebSocket/HTTP companion routes (`ws_transport.py:385-810`), untrusted target repositories mounted at `/workspace`, LLM tool-call outputs, and external MCP servers.
+
+## Attacker capabilities and non-capabilities
+
+- **In scope:** Malicious repository files or prompt injection inside `/workspace`, untrusted LLM tool-call arguments, unauthenticated network callers reaching exposed service ports, authenticated hosted clients exceeding policy, and compromised third-party GitHub Actions or dependencies.
+- **Out of scope (non-capabilities):** Multi-tenant isolation across untrusted hosted clients sharing one `docker-compose.yml` host (explicitly single-tenant because of `/var/run/docker.sock`, `docker-compose.yml:22`), and root compromise of the host OS prior to running Agent Forge.
+
+## Ranked abuse paths
+
+| ID | Severity / Confidence | Abuse path & `file:line` | Existing mitigation | Recommended hardening |
+| --- | --- | --- | --- | --- |
+| TM-01 | High / High | Compromised hosted service container uses mounted `/var/run/docker.sock` (`docker-compose.yml:22`) to spawn privileged containers and take over host. | Documented single-tenant boundary; `ServiceClientPolicy` auth (`app.py:567`). | Use rootless Docker/remote sandbox control plane (`agent-forge-cloud`) for multi-tenant deployments. |
+| TM-02 | High / High | Prompt injection in `/workspace` causes LLM to run malicious shell commands or exfiltrate host secrets. | `network_mode="none"`, `cap_drop=["ALL"]`, `read_only`, `no-new-privileges`, `sanitize_sandbox_env` (`docker.py:558-585`). | Keep `network_enabled=false` by default; when enabled, restrict via `allowed_egress_domains`. |
+| TM-03 | High / Medium | Untrusted `archive_uri` / `git_repository` or symlinked repo escapes workspace or exhausts disk/memory in hosted mode. | `allow_local_path` disabled by default (`security.py:33`, `app.py:672`), `max_source_size_bytes`, container resource caps. | Enforce strict archive extraction path checks and disk quotas on `<service.root_dir>`. |
+| TM-04 | Medium / High | Local browser or network attacker accesses ACP WebSocket/terminal bridge (`ws_transport.py:789-810`) without a token. | Loopback bind default, `Origin` check, Bearer/cookie + CSRF `compare_digest` (`ws_transport.py:222,278`). | Always set `AGENT_FORGE_ACP_TOKEN` when binding non-loopback or multi-user hosts (`ws_transport.py:172`). |
+| TM-05 | Medium / High | LLM attempts destructive `git_push` to protected branch or leaks `GIT_ASKPASS` token in output. | `ApprovalGate`, protected-branch check, ephemeral `0700` `GIT_ASKPASS`, `scrub_secret` (`auth.py:72`). | Keep `approval_mode="prompt"` for interactive/ACP workflows. |
+| TM-06 | Medium / Medium | Malicious or buggy MCP server returns oversized/untrusted tool payloads or executes destructive actions. | `ApprovalGate` on every MCP call, `allow_tools`/`deny_tools`, `MCPCircuitBreaker`. | Require explicit `allow_tools` lists and `approval_mode="prompt"` for remote HTTP MCP servers. |
+| TM-07 | Medium / Medium | Hardcoded secret committed to repo or compromised GitHub Action tag steals CI OIDC/PyPI secrets. | `gitleaks` pre-commit + CI `secrets` job, SHA-pinned workflow actions, Dependabot 7-day cooldown. | Enable GitHub Secret Scanning push protection and branch rules requiring `build`. |
+| TM-08 | Low / High | `bwrap` backend on Linux runs without cgroup CPU/RAM/PID limits (`docs/hosted-service.md`). | `bwrap` uses `--clearenv`, `--unshare-net`, `--remount-ro /`; banned for hosted mode (ADR-005). | Use Docker backend whenever untrusted code resource isolation is required. |

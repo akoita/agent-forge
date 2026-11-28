@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-24
 - **Issue:** #32
-- **Related ADRs:** [ADR-002](002-harness-first-reset.md), [ADR-013](013-worktree-isolation-for-parallel-runs.md), [ADR-019](019-declarative-tool-approvals-and-egress-proxy.md)
+- **Related ADRs:** [ADR-002](002-harness-first-reset.md), [ADR-011](011-worktree-isolated-parallel-execution.md), [ADR-019](019-declarative-tool-approvals-and-egress-proxy.md)
 
 ## Context
 
