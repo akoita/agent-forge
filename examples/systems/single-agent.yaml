@@ -1,0 +1,55 @@
+api_version: agent-forge.io/v1alpha1
+kind: AgentSystem
+metadata:
+  name: single-agent-coder
+  version: 0.1.0
+  description: Minimal single-agent coding runtime with local verification
+entry_agent: coder
+memory_namespaces:
+  - default
+agents:
+  - id: coder
+    role: worker
+    description: Primary sandboxed coding agent
+    instructions: Fix or implement the requested change cleanly and run pytest before finishing.
+    model:
+      provider: gemini
+      model: gemini-4-hydrogen
+      temperature: 0.0
+    memory:
+      scope: repo
+      namespace: default
+      read_only: false
+    tools:
+      builtin:
+        - read_file
+        - apply_patch
+        - run_shell
+    sandbox:
+      backend: docker
+      image: agent-forge-sandbox:latest
+      network_enabled: false
+    approvals:
+      mode: prompt
+    budget:
+      max_iterations: 12
+      max_tokens: 80000
+    scope_globs:
+      - "**"
+    verify_command: pytest -q
+triggers:
+  - id: cli
+    kind: cli
+    entry_agent: coder
+  - id: acp
+    kind: acp
+    entry_agent: coder
+budgets:
+  max_total_tokens: 160000
+  max_concurrent_agents: 1
+  max_wall_clock_seconds: 600.0
+eval_contract:
+  verify_command: pytest -q
+  min_verified_rate: 1.0
+  max_human_interrupts: 3
+  require_clean_worktrees: true

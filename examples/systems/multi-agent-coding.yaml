@@ -1,0 +1,162 @@
+api_version: agent-forge.io/v1alpha1
+kind: AgentSystem
+metadata:
+  name: multi-agent-delivery
+  version: 0.2.0
+  description: Router, parallel scoped workers, and independent verification pipeline
+  owner: platform-team
+entry_agent: triage-router
+memory_namespaces:
+  - default
+  - shared-arch
+mcp_servers:
+  docs-mcp:
+    transport: http
+    url: https://docs.example.internal/mcp
+    auth_env: DOCS_MCP_TOKEN
+agents:
+  - id: triage-router
+    role: router
+    description: Inspects repository layout and routes requests to scoped specialists
+    instructions: Split incoming changes into non-overlapping backend and frontend scopes.
+    model:
+      provider: gemini
+      model: gemini-4-hydrogen
+      temperature: 0.0
+    memory:
+      scope: repo
+      namespace: shared-arch
+      read_only: true
+    tools:
+      builtin:
+        - read_file
+        - list_directory
+        - search_codebase
+      mcp_servers:
+        - docs-mcp
+    approvals:
+      mode: auto
+    budget:
+      max_iterations: 6
+      max_tokens: 40000
+    scope_globs:
+      - "**"
+  - id: api-worker
+    role: worker
+    description: Owns Python backend modules
+    instructions: Implement backend changes safely within agent_forge/.
+    model:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      temperature: 0.0
+    memory:
+      scope: repo
+      namespace: default
+      read_only: false
+    tools:
+      builtin:
+        - read_file
+        - apply_patch
+        - run_shell
+    sandbox:
+      backend: docker
+      image: agent-forge-sandbox:latest
+      network_enabled: true
+      allowed_egress_domains:
+        - pypi.org
+    secrets:
+      - name: anthropic_key
+        env_var: ANTHROPIC_API_KEY
+        required: true
+        scope: host_only
+    approvals:
+      mode: prompt
+      escalate_to: release-verifier
+    budget:
+      max_iterations: 12
+      max_tokens: 100000
+    scope_globs:
+      - "agent_forge/**"
+  - id: ui-specialist
+    role: specialist
+    description: Owns Studio frontend TypeScript components
+    instructions: Update Studio components cleanly within apps/studio/.
+    model:
+      provider: openai
+      model: gpt-6.2-sol
+      temperature: 0.0
+    memory:
+      scope: repo
+      namespace: default
+      read_only: false
+    tools:
+      builtin:
+        - read_file
+        - apply_patch
+        - run_shell
+    sandbox:
+      backend: docker
+      image: agent-forge-sandbox:node
+      network_enabled: false
+    approvals:
+      mode: prompt
+    budget:
+      max_iterations: 12
+      max_tokens: 100000
+    scope_globs:
+      - "apps/studio/**"
+  - id: release-verifier
+    role: verifier
+    description: Runs independent test suites against combined changes
+    instructions: Verify tests pass on clean detached checkouts before reporting ready.
+    model:
+      provider: gemini
+      model: gemini-4-hydrogen
+      temperature: 0.0
+    memory:
+      scope: repo
+      namespace: shared-arch
+      read_only: true
+    tools:
+      builtin:
+        - read_file
+        - run_shell
+    approvals:
+      mode: auto
+    budget:
+      max_iterations: 8
+      max_tokens: 40000
+    verify_command: pytest -q
+edges:
+  - source: triage-router
+    target: api-worker
+    kind: delegate
+  - source: triage-router
+    target: ui-specialist
+    kind: delegate
+  - source: api-worker
+    target: release-verifier
+    kind: verify
+  - source: ui-specialist
+    target: release-verifier
+    kind: verify
+triggers:
+  - id: cli
+    kind: cli
+    entry_agent: triage-router
+  - id: github-pr
+    kind: github_event
+    entry_agent: triage-router
+    events:
+      - pull_request.opened
+      - pull_request.synchronize
+budgets:
+  max_total_tokens: 400000
+  max_total_cost_usd: 5.0
+  max_concurrent_agents: 3
+  max_wall_clock_seconds: 900.0
+eval_contract:
+  verify_command: pytest -q
+  min_verified_rate: 1.0
+  max_human_interrupts: 2
+  require_clean_worktrees: true
