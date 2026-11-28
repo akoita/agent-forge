@@ -940,3 +940,79 @@ button:disabled {
   color: var(--warning);
   border-color: var(--warning);
 }
+
+.studio-super-slot {
+  width: 340px;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.super-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.super-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.super-inbox-card {
+  border-color: var(--warning);
+}
+
+.super-ticket-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.super-ticket-meta,
+.super-detail {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.super-blocked {
+  font-size: 11px;
+  color: var(--danger);
+}
+
+.super-inbox-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.super-state-pill {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  text-transform: uppercase;
+}
+
+.super-state-pill.state-integrated,
+.super-state-pill.state-ready_for_review {
+  color: var(--success);
+  border-color: var(--success);
+}
+
+.super-state-pill.state-blocked_on_human,
+.super-state-pill.state-failed,
+.super-state-pill.state-conflict {
+  color: var(--danger);
+  border-color: var(--danger);
+}

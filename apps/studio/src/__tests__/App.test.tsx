@@ -182,6 +182,52 @@ function createFakeTransport(): WorkspaceTransport & { files: Map<string, string
       memory.length = 0;
       return { path: ".agent-forge/memory.md", entries: [], raw: "", cleared: count };
     }),
+    getSuperState: vi.fn(async () => ({
+      ledger_dir: "/tmp/repo/.agent-forge/super-agent",
+      tickets: [
+        {
+          ticket_id: "tkt-ready-1",
+          parent_input_id: "inp-1",
+          title: "Ready Super Diff",
+          goal: "Update src/main.py",
+          kind: "implement",
+          state: "ready_for_review",
+          depends_on: [],
+          scope_globs: ["src/main.py"],
+          risk_level: "low",
+          branch: "agent-forge/super/tkt-ready-1",
+          verification_summary: "verified",
+          blocked_reason: "",
+          attempts: 1,
+          created_at: "2026-11-27T00:00:00Z",
+          updated_at: "2026-11-27T00:00:00Z",
+        },
+      ],
+      inbox: [],
+      summary: {
+        total: 1,
+        admitted: 0,
+        dispatched: 0,
+        ready_for_review: 1,
+        integrated: 0,
+        blocked: 0,
+        failed: 0,
+        unresolved_inbox: 0,
+      },
+    })),
+    getSuperTicketDiff: vi.fn(async (ticketId: string) => ({
+      ticket_id: ticketId,
+      branch: "agent-forge/super/tkt-ready-1",
+      verification_summary: "verified",
+      files: [
+        {
+          path: "src/main.py",
+          oldText: "print('hello')\n",
+          newText: "print('super diff')\n",
+        },
+      ],
+      patch: "",
+    })),
   };
 }
 
@@ -283,6 +329,12 @@ describe("StudioApp web code editor shell", () => {
     const diagBtn = screen.getByRole("button", { name: /Errors: 1/i });
     await user.click(diagBtn);
     expect(screen.getByText("Expected two blank lines")).toBeInTheDocument();
+
+    // Open Super-Agent Ticket Board and review verified ticket diff in DiffReviewPane
+    await user.click(screen.getByRole("button", { name: "Super-Agent" }));
+    expect(await screen.findByText("Ready Super Diff")).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Review ticket diff tkt-ready-1"));
+    expect(await screen.findByText("print('hello') -> print('super diff')")).toBeInTheDocument();
   });
 
   it("enforces zero browser token storage, native modals, or raw HTML injection in source files", () => {

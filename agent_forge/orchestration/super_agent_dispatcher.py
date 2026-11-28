@@ -1201,6 +1201,48 @@ class SuperAgentDispatcher:
             with contextlib.suppress(Exception):
                 await cleanup_fn()
 
+    async def _drain_dispatch_loop(
+        self,
+        active_tasks: dict[asyncio.Task[TicketDispatchOutcome], Ticket],
+        outcomes_by_id: dict[str, TicketDispatchOutcome],
+        *,
+        parent_input_id: str | None,
+    ) -> None:
+        while True:
+            to_launch = self._select_dispatchable_tickets(
+                parent_input_id=parent_input_id,
+                active_tasks=active_tasks,
+            )
+            for ticket in to_launch:
+                task = asyncio.create_task(self._execute_ticket(ticket))
+                active_tasks[task] = ticket
+
+            if not active_tasks:
+                return
+
+            done, _ = await asyncio.wait(
+                active_tasks.keys(),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for done_task in done:
+                ticket = active_tasks.pop(done_task)
+                outcomes_by_id[ticket.ticket_id] = done_task.result()
+
+            if self._auto_integrate:
+                integrated_outcomes = await self.integrate_ready_tickets(
+                    parent_input_id=parent_input_id
+                )
+                for int_outcome in integrated_outcomes:
+                    prev = outcomes_by_id.get(int_outcome.ticket.ticket_id)
+                    outcomes_by_id[int_outcome.ticket.ticket_id] = TicketDispatchOutcome(
+                        ticket=int_outcome.ticket,
+                        worker_result=prev.worker_result if prev else None,
+                        verification=int_outcome.verification
+                        or (prev.verification if prev else None),
+                        integration=int_outcome.integration,
+                        remediation_attempts=int_outcome.remediation_attempts,
+                    )
+
     async def run_until_idle(
         self,
         *,
@@ -1211,41 +1253,11 @@ class SuperAgentDispatcher:
         outcomes_by_id: dict[str, TicketDispatchOutcome] = {}
 
         try:
-            while True:
-                to_launch = self._select_dispatchable_tickets(
-                    parent_input_id=parent_input_id,
-                    active_tasks=active_tasks,
-                )
-                for ticket in to_launch:
-                    task = asyncio.create_task(self._execute_ticket(ticket))
-                    active_tasks[task] = ticket
-
-                if not active_tasks:
-                    break
-
-                done, _ = await asyncio.wait(
-                    active_tasks.keys(),
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                for done_task in done:
-                    ticket = active_tasks.pop(done_task)
-                    outcome = done_task.result()
-                    outcomes_by_id[ticket.ticket_id] = outcome
-
-                if self._auto_integrate:
-                    integrated_outcomes = await self.integrate_ready_tickets(
-                        parent_input_id=parent_input_id
-                    )
-                    for int_outcome in integrated_outcomes:
-                        prev = outcomes_by_id.get(int_outcome.ticket.ticket_id)
-                        outcomes_by_id[int_outcome.ticket.ticket_id] = TicketDispatchOutcome(
-                            ticket=int_outcome.ticket,
-                            worker_result=prev.worker_result if prev else None,
-                            verification=int_outcome.verification
-                            or (prev.verification if prev else None),
-                            integration=int_outcome.integration,
-                            remediation_attempts=int_outcome.remediation_attempts,
-                        )
+            await self._drain_dispatch_loop(
+                active_tasks,
+                outcomes_by_id,
+                parent_input_id=parent_input_id,
+            )
         except BaseException:
             await self._cleanup_in_flight(active_tasks)
             raise

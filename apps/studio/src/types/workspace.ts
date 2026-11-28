@@ -86,6 +86,76 @@ export interface PendingDiffItem {
   applied: boolean;
 }
 
+export interface SuperTicket {
+  ticket_id: string;
+  parent_input_id: string;
+  title: string;
+  goal: string;
+  kind: string;
+  state: string;
+  depends_on: string[];
+  scope_globs: string[];
+  risk_level: string;
+  branch: string;
+  verification_summary: string;
+  blocked_reason: string;
+  attempts: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SuperInboxItem {
+  item_id: string;
+  kind: string;
+  ticket_ids: string[];
+  summary: string;
+  detail: string;
+  options: string[];
+  resolved: boolean;
+  resolution: string;
+  created_at: string;
+}
+
+export interface SuperStateSummary {
+  total: number;
+  admitted: number;
+  dispatched: number;
+  verifying?: number;
+  ready_for_review: number;
+  integrated: number;
+  blocked: number;
+  conflict?: number;
+  failed: number;
+  cancelled?: number;
+  unresolved_inbox: number;
+}
+
+export interface SuperStateResponse {
+  ledger_dir: string;
+  tickets: SuperTicket[];
+  inbox: SuperInboxItem[];
+  summary: SuperStateSummary;
+  input_id?: string;
+  admitted_ids?: string[];
+  blocked_ids?: string[];
+  integrated_ids?: string[];
+  transitioned_ids?: string[];
+}
+
+export interface SuperTicketDiffFile {
+  path: string;
+  oldText: string;
+  newText: string;
+}
+
+export interface SuperTicketDiffResponse {
+  ticket_id: string;
+  branch: string;
+  verification_summary: string;
+  files: SuperTicketDiffFile[];
+  patch: string;
+}
+
 export interface WorkspaceTransport {
   connectWithToken(bearerToken: string): Promise<void>;
   logout(): Promise<void>;
@@ -99,4 +169,16 @@ export interface WorkspaceTransport {
   addMemory?(text: string, category?: string): Promise<MemoryResponse>;
   removeMemory?(entryId: string): Promise<MemoryResponse>;
   clearMemory?(): Promise<MemoryResponse>;
+  getSuperState?(): Promise<SuperStateResponse>;
+  routeSuperInput?(
+    rawText: string,
+    admissionMode?: "guarded" | "strict" | "auto",
+  ): Promise<SuperStateResponse>;
+  resolveSuperInbox?(
+    itemId: string,
+    decision: "approve" | "reject",
+    note?: string,
+  ): Promise<SuperStateResponse>;
+  integrateSuperReady?(strategy?: "merge" | "rebase"): Promise<SuperStateResponse>;
+  getSuperTicketDiff?(ticketId: string): Promise<SuperTicketDiffResponse>;
 }

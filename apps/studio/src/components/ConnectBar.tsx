@@ -12,6 +12,9 @@ interface ConnectBarProps {
   onToggleAgentPanel: () => void;
   memoryPanelOpen?: boolean;
   onToggleMemoryPanel?: () => void;
+  superPanelOpen?: boolean;
+  superInboxCount?: number;
+  onToggleSuperPanel?: () => void;
   terminalOpen?: boolean;
   onToggleTerminal?: () => void;
 }
@@ -28,6 +31,9 @@ export function ConnectBar({
   onToggleAgentPanel,
   memoryPanelOpen = false,
   onToggleMemoryPanel,
+  superPanelOpen = false,
+  superInboxCount = 0,
+  onToggleSuperPanel,
   terminalOpen = false,
   onToggleTerminal,
 }: ConnectBarProps) {
@@ -62,6 +68,15 @@ export function ConnectBar({
             {onToggleMemoryPanel ? (
               <button type="button" className="btn-secondary" onClick={onToggleMemoryPanel}>
                 {memoryPanelOpen ? "Hide Memory" : "Memory"}
+              </button>
+            ) : null}
+            {onToggleSuperPanel ? (
+              <button type="button" className="btn-secondary" onClick={onToggleSuperPanel}>
+                {superPanelOpen
+                  ? "Hide Super-Agent"
+                  : superInboxCount > 0
+                    ? `Super-Agent (${superInboxCount})`
+                    : "Super-Agent"}
               </button>
             ) : null}
             {onToggleTerminal ? (

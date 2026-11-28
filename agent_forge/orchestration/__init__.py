@@ -54,6 +54,15 @@ from agent_forge.orchestration.super_agent_dispatcher import (
     WorkerExecutionResult,
     verify_patch_independently,
 )
+from agent_forge.orchestration.super_agent_store import (
+    DEFAULT_SUPER_LEDGER_RELPATH,
+    build_super_router,
+    load_super_ledger,
+    load_ticket_diff_files,
+    resolve_ledger_dir,
+    serialize_super_state,
+    validate_ticket_id,
+)
 from agent_forge.orchestration.worker import Worker
 from agent_forge.orchestration.worktree import (
     DEFAULT_BRANCH_PREFIX,
@@ -68,6 +77,7 @@ from agent_forge.orchestration.worktree import (
 
 __all__ = [
     "DEFAULT_BRANCH_PREFIX",
+    "DEFAULT_SUPER_LEDGER_RELPATH",
     "TERMINAL_STREAM_EVENTS",
     "VALID_TICKET_TRANSITIONS",
     "AdmissionDecision",
@@ -118,12 +128,18 @@ __all__ = [
     "WorktreeLease",
     "WorktreeManager",
     "WorktreeState",
+    "build_super_router",
     "capture_project_context",
     "heuristic_repartition",
     "is_git_repo",
     "is_scope_glob_safe",
+    "load_super_ledger",
+    "load_ticket_diff_files",
+    "resolve_ledger_dir",
     "scopes_overlap",
     "serialize_overlapping_scopes",
+    "serialize_super_state",
+    "validate_ticket_id",
     "verify_patch_independently",
 ]
 

@@ -11,6 +11,8 @@ from agent_forge.config import ForgeConfig, MCPServerSettings
 from agent_forge.llm.base import Role
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from agent_forge.agent.session import DevSession
     from agent_forge.orchestration.event_stream import StreamEvent
 
@@ -66,6 +68,11 @@ ACP_AVAILABLE_COMMANDS: tuple[dict[str, Any], ...] = (
         "input": {"hint": "<branch>"},
     },
     {"name": "subagents", "description": "Inspect active or completed subagent runs."},
+    {
+        "name": "super",
+        "description": "Route, inspect, approve, or integrate Super-Agent project tickets.",
+        "input": {"hint": "run <goal> | status | inbox | approve <id> | reject <id> | integrate"},
+    },
 )
 
 _TOOL_KINDS: dict[str, str] = {
@@ -272,6 +279,32 @@ def build_plan_update(session_id: str, entries: list[dict[str, Any]]) -> dict[st
             }
         )
     return _update_payload(session_id, {"sessionUpdate": "plan", "entries": normalized})
+
+
+def build_super_plan_update(session_id: str, tickets: Sequence[Any]) -> dict[str, Any]:
+    """Map Super-Agent tickets into a standard ACP ``plan`` notification payload."""
+    entries: list[dict[str, Any]] = []
+    for ticket in tickets:
+        state_val = ticket.state.value if hasattr(ticket.state, "value") else str(ticket.state)
+        risk_val = (
+            ticket.risk_level.value
+            if hasattr(ticket.risk_level, "value")
+            else str(ticket.risk_level)
+        )
+        if state_val in {"integrated", "ready_for_review"}:
+            plan_status = "completed"
+        elif state_val in {"dispatched", "verifying"}:
+            plan_status = "in_progress"
+        else:
+            plan_status = "pending"
+        entries.append(
+            {
+                "content": f"[{ticket.ticket_id}] ({state_val}) {ticket.title}",
+                "priority": risk_val,
+                "status": plan_status,
+            }
+        )
+    return build_plan_update(session_id, entries)
 
 
 def make_response(req_id: int | str | None, result: dict[str, Any]) -> dict[str, Any]:
@@ -596,12 +629,46 @@ def _thought_update(session_id: str, text: str) -> list[dict[str, Any]]:
     ]
 
 
+def _format_super_thought(etype: str, data: dict[str, Any]) -> str | None:
+    ticket_id = str(data.get("ticket_id", "") or "")
+    if etype == "super.input.received":
+        return (
+            f"Super-Agent received input {data.get('input_id', '')} ({data.get('source', 'acp')})"
+        )
+    if etype == "super.ticket.dispatched":
+        return f"Super-Agent dispatched ticket {ticket_id} (attempt {data.get('attempt', 1)})"
+    if etype == "super.ticket.verified":
+        return f"Super-Agent verified ticket {ticket_id} ({data.get('verification_reason', 'ok')})"
+    if etype == "super.ticket.integrated":
+        return f"Super-Agent integrated ticket {ticket_id} ({data.get('merged_revision', '')})"
+    if etype == "super.ticket.conflict":
+        files = ", ".join(str(f) for f in (data.get("conflicted_files") or ()))
+        return f"Super-Agent conflict on ticket {ticket_id}: {files or 'merge collision'}"
+    if etype == "super.ticket.failed":
+        return f"Super-Agent ticket {ticket_id} failed: {data.get('error', '')}"
+    if etype == "super.ticket.updated":
+        return f"Super-Agent ticket {ticket_id} -> {data.get('state', '')}"
+    if etype == "super.inbox.updated":
+        ids = ", ".join(str(t) for t in (data.get("ticket_ids") or ()))
+        return f"Super-Agent Inbox item {data.get('item_id', '')} queued ({ids})"
+    if etype == "super.run.completed":
+        return (
+            f"Super-Agent run completed: integrated={data.get('integrated', 0)}, "
+            f"ready={data.get('ready_for_review', 0)}, blocked={data.get('blocked', 0)}, "
+            f"failed={data.get('failed', 0)}"
+        )
+    return None
+
+
 def _map_thought_or_terminal_event(
     event: StreamEvent,
     session_id: str,
 ) -> list[dict[str, Any]]:
     data = event.data
     etype = event.type
+    super_msg = _format_super_thought(etype, data)
+    if super_msg is not None:
+        return _thought_update(session_id, super_msg)
     if etype == "iteration.started":
         it = data.get("iteration", 0)
         max_it = data.get("max_iterations", "?")
