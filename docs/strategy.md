@@ -1,6 +1,6 @@
 # Agent Forge strategy
 
-Start with one verified local fix and carry that same task through the hosted stack. This gives contributors a baseline for separating model failures, harness failures, and deployment failures. The [vision](vision.md) defines the intended user experience.
+Start with one verified local fix and carry that same task through every deployment target. This gives contributors a baseline for separating model failures, harness failures, and deployment failures. The [vision](vision.md) defines the intended user experience, and [ADR-032](adr/032-evidence-gated-orchestration-and-core-package-boundary.md) sets the current order of work.
 
 ## Prove the local workflow
 
@@ -14,15 +14,33 @@ Use a shared provider factory for the CLI and service. Keep protocol details and
 
 Extract a shared runner and preserve existing extension compatibility. Deploy an owner-operated GCP workflow with durable status, an authenticated canary, and private artifacts, then validate isolation, ownership, quotas, cancellation, and cleanup in the invite-only pilot.
 
-Extend that verified foundation into the **Managed Multi-Agent System Cloud Infrastructure**:
+The control plane is a reference deployment of the runtime. Keep three rules for it:
 
-- **Declarative DX first:** Validate single- and multi-agent topologies (`system.yaml` / SDK) locally with dry-run parity before cloud deployment.
-- **Controlled rollout:** Version every multi-agent system revision with canary promotion, rollback, and multi-tenant isolation.
-- **Operational governance:** Ship OpenTelemetry traces, cost/eval telemetry, immutable approval audit logs, and kill-switch/pause controls in the same control plane.
+- **Declarative first:** Validate single- and multi-agent topologies (`system.yaml` / SDK) locally with dry-run parity before any deployment.
+- **Controlled rollout:** Version every system revision with canary promotion, rollback, and tenant isolation.
+- **Honest status:** Report a simulated run as simulated. A deployed run counts as verified only when real agents and independent verification executed it.
+
+## Sequence the next milestones by evidence
+
+Milestones 19 to 22 run in a gated order, and milestones 20 and 21 can run in parallel. Each gate is an exit criterion in the [delivery plan](delivery-plan.md).
+
+```mermaid
+flowchart LR
+    Prove["19. Prove\nlive benchmarks, honest status"] --> Open["20. Open up\nSkills, hooks, SDK, OTel, MCP"]
+    Prove --> Harden["21. Harden\nstrong isolation, package split"]
+    Harden --> Orchestrate["22. Orchestrate\nlive comparison, long runs"]
+```
+
+1. **Prove.** Publish live results on public benchmarks with at least two vendors' models, and make every documented capability match measured behavior.
+2. **Open up.** Add the surfaces that let others embed and extend the runtime: Agent Skills, lifecycle hooks, a public Python API, OpenTelemetry spans, and a current MCP client and server.
+3. **Harden.** Add a strong-isolation sandbox path and move hosted and orchestration code out of the core package.
+4. **Orchestrate.** Compare orchestration against a single session with live models, then set each feature's status from the result.
+
+Measure each change in milestones 20 to 22 on the live suite built in Milestone 19.
 
 ## Scale from single agents to verified multi-agent systems
 
-Introduce project-level **Super-Agent** orchestration ([RFC-005](rfcs/005-super-agent-project-orchestration.md)) to break multi-part project inputs into dependency-ordered, worktree-isolated tickets under an explicit admission matrix and human attention budget. Measure multi-agent and Super-Agent orchestrations against single-session baselines on verified completion rate, merge-conflict rate, human-interruption count, and token cost before promoting defaults.
+Project-level **Super-Agent** orchestration ([RFC-005](rfcs/005-super-agent-project-orchestration.md)) breaks multi-part project inputs into dependency-ordered, worktree-isolated tickets under an explicit admission matrix and human attention budget. It stays opt-in and experimental, with subagents and `system.yaml` deployments, until live results support a default. Measure each against single-session baselines on verified completion rate, merge-conflict rate, human-interruption count, and token cost at equal budget.
 
 ## Maintain the references
 

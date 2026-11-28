@@ -1,16 +1,18 @@
 # Agent Forge vision
 
-Agent Forge is a **managed multi-agent system cloud infrastructure and coding platform** built on a small, measurable, domain-agnostic execution harness.
+Agent Forge is an **open, model-agnostic, self-hostable agent runtime** built on a small, measurable, domain-agnostic execution harness. Its results are independently verified and its policies are enforced.
 
-A developer or team can specify, test, deploy, monitor, and administer anything from a single coding agent to complex production multi-agent topologies — including a **Super-Agent** orchestrator that repartitions incoming project requests across verified, isolated workers. A high-level UX and DX spans declarative system specs (`system.yaml` and typed SDK), the CLI, any ACP-compatible IDE, and Agent Forge Studio (Web, Electron desktop, and Cloud Admin Console).
+A developer or team can run the same verified task on a laptop, in CI, or on any sandbox provider, with the model they choose. The CLI, any ACP-compatible IDE, Agent Forge Studio, and a public Python API drive that one runtime. Coding is the verified domain today. A general task contract (an artifact plus a verify command) extends the same guarantees to other work.
 
-Every managed deployment guarantees four production properties:
+Every run keeps four properties:
 
-- **Robust:** Verification-gated outputs tied to a known base revision, durable execution state across restarts, versioned releases, and instant canary rollback.
-- **Secure:** Multi-tenant sandbox isolation, default-deny egress allowlists, host-brokered secrets, RBAC, and explicit approval policies.
-- **Monitored:** Distributed traces across router and worker hops, live event streams, token/cost attribution, and continuous eval regression metrics.
-- **Administrable:** Enforced spend and compute quotas, immutable policy audit logs, and live pause, drain, and emergency kill-switch controls.
+- **Verified:** Outputs are tied to a known base revision and pass independent checks before a run counts as complete.
+- **Contained:** Sandboxed execution, default-deny egress allowlists, host-brokered secrets, and explicit approval policies.
+- **Observable:** Durable run journals, live event streams, token and cost attribution, and published eval results.
+- **Portable:** No dependency on one model vendor, one sandbox provider, or one hosting platform. Standard MCP, ACP, and Agent Skills interop.
 
-The core (`agent_forge/*`) remains a compact, domain-agnostic coding harness checked mechanically for boundaries and measured by deterministic benchmarks. External extensions, Studio clients, and the managed cloud control plane layer around that shared verified runtime without custom agent wire protocols.
+Three capabilities are experimental and opt-in until live results support them: the **Super-Agent** orchestrator, subagent delegation, and declarative multi-agent systems (`system.yaml`). The hosted service and control plane are a reference deployment of the runtime.
 
-The [strategy](strategy.md) explains how to deliver and measure this platform. [ADR-031](adr/031-multi-agent-cloud-platform-and-super-agent.md) records the platform evolution, and the [roadmap](roadmap.md) tracks delivery milestones and issues.
+The core (`agent_forge/*`) remains a compact, domain-agnostic harness checked mechanically for boundaries and measured by benchmarks. Extensions, Studio clients, and the reference control plane layer around that runtime without custom agent wire protocols.
+
+The [strategy](strategy.md) explains how to deliver and measure this. [ADR-032](adr/032-evidence-gated-orchestration-and-core-package-boundary.md) records the current direction, [ADR-031](adr/031-multi-agent-cloud-platform-and-super-agent.md) records the multi-agent architecture, and the [roadmap](roadmap.md) tracks delivery milestones and issues.
