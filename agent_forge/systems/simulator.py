@@ -6,7 +6,7 @@ import asyncio
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.orchestration.super_agent import (
     AdmissionPolicy,
@@ -39,6 +39,13 @@ _ROLE_TO_TICKET_KIND: dict[AgentRole, TicketKind] = {
     "verifier": TicketKind.REVIEW,
 }
 _PLAN_EDGE_KINDS = frozenset({"handoff", "delegate", "verify"})
+
+StepOutcome = Literal["verified", "simulated", "unverified"]
+ReportOutcome = Literal["verified", "simulated", "failed"]
+SIMULATION_NOTICE = (
+    "Simulated run: the stub simulator completed these steps. "
+    "No model was called and nothing was verified."
+)
 
 
 @dataclass(frozen=True)
@@ -87,6 +94,12 @@ class DryRunStepResult:
     admitted: bool
     reason: str
     verified: bool
+    outcome: StepOutcome = "unverified"
+
+    @property
+    def simulated(self) -> bool:
+        """Whether this step was completed by the stub simulator, not a real worker."""
+        return self.outcome == "simulated"
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize this step result into a JSON-compatible dict."""
@@ -98,12 +111,21 @@ class DryRunStepResult:
             "admitted": self.admitted,
             "reason": self.reason,
             "verified": self.verified,
+            "simulated": self.simulated,
+            "outcome": self.outcome,
         }
 
 
 @dataclass(frozen=True)
 class DryRunReport:
-    """Structured outcome from locally simulating or running a system spec."""
+    """Structured outcome from locally simulating or running a system spec.
+
+    When ``simulated`` is true, no real worker or verifier ran: the stub
+    simulator completed every admitted step. Such a report never claims
+    verification. ``verified_rate`` is ``0.0``, ``contract_passed`` is
+    ``False`` and ``outcome`` is ``"simulated"``. The topology result lives in
+    ``simulated_rate`` and ``simulation_passed`` instead.
+    """
 
     valid: bool
     contract_passed: bool
@@ -114,13 +136,32 @@ class DryRunReport:
     validation: ValidationReport
     steps: tuple[DryRunStepResult, ...]
     summary: str
+    simulated: bool = False
+    simulated_rate: float = 0.0
+    simulation_passed: bool = False
+
+    @property
+    def outcome(self) -> ReportOutcome:
+        """Return ``simulated``, ``verified`` or ``failed`` for this report."""
+        if self.simulated:
+            return "simulated"
+        return "verified" if self.contract_passed else "failed"
+
+    @property
+    def passed(self) -> bool:
+        """Whether the run met its gate: the real contract, or the simulation check."""
+        return self.simulation_passed if self.simulated else self.contract_passed
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize this dry-run report into a JSON-compatible dict."""
         return {
             "valid": self.valid,
+            "simulated": self.simulated,
+            "outcome": self.outcome,
             "contract_passed": self.contract_passed,
             "verified_rate": self.verified_rate,
+            "simulated_rate": self.simulated_rate,
+            "simulation_passed": self.simulation_passed,
             "human_interrupts": self.human_interrupts,
             "orphan_worktrees": self.orphan_worktrees,
             "summary": self.summary,
@@ -319,8 +360,8 @@ async def _run_git_dry_run_dispatch(
     ) -> TicketVerificationResult:
         return TicketVerificationResult(
             passed=True,
-            summary="Dry-run independent checkout verification passed",
-            reason="verified",
+            summary="Simulated: stub verifier ran no checks",
+            reason="simulated",
         )
 
     tmp_wts = tempfile.TemporaryDirectory(prefix="af-system-wt-")
@@ -375,7 +416,7 @@ def _advance_non_git_simulation(ledger: TicketLedger) -> None:
             ledger.transition_ticket(
                 ticket.ticket_id,
                 TicketState.READY_FOR_REVIEW,
-                verification_summary="Simulated dry-run step verified.",
+                verification_summary="Simulated: stub simulator ran no checks.",
             )
 
 
@@ -399,8 +440,14 @@ async def simulate_system(
     ticket_ids, agents_by_id = _populate_system_ledger(spec, ledger, goal, repo_root)
     admitted_map, reason_map = _admit_system_tickets(spec, ledger, agents_by_id)
 
+    git_dispatch = is_git_repo(repo_root) and (dry_run or worker_fn is not None)
+    # The stub worker or the stub verifier decides the outcome unless a real
+    # worker runs and a real check (verifier_fn or verify_command) judges it.
+    real_verifier = verifier_fn is not None or bool(spec.eval_contract.verify_command)
+    simulated = not (git_dispatch and worker_fn is not None and real_verifier)
+
     orphan_worktrees = 0
-    if is_git_repo(repo_root) and (dry_run or worker_fn is not None):
+    if git_dispatch:
         orphan_worktrees = await _run_git_dry_run_dispatch(
             spec,
             repo_root,
@@ -414,13 +461,16 @@ async def simulate_system(
         await asyncio.to_thread(_advance_non_git_simulation, ledger)
 
     steps: list[DryRunStepResult] = []
-    verified_states = {TicketState.READY_FOR_REVIEW, TicketState.INTEGRATED}
-    verified_count = 0
+    completed_states = {TicketState.READY_FOR_REVIEW, TicketState.INTEGRATED}
+    completed_count = 0
     for agent in spec.agents:
         ticket = ledger.get_ticket(ticket_ids[agent.id])
-        verified = ticket.state in verified_states
-        if verified:
-            verified_count += 1
+        completed = ticket.state in completed_states
+        if completed:
+            completed_count += 1
+        outcome: StepOutcome = "unverified"
+        if completed:
+            outcome = "simulated" if simulated else "verified"
         steps.append(
             DryRunStepResult(
                 agent_id=agent.id,
@@ -429,38 +479,50 @@ async def simulate_system(
                 state=ticket.state.value,
                 admitted=admitted_map[agent.id],
                 reason=reason_map[agent.id],
-                verified=verified,
+                verified=completed and not simulated,
+                outcome=outcome,
             )
         )
 
     total = len(spec.agents)
-    verified_rate = verified_count / total if total else 0.0
+    completed_rate = completed_count / total if total else 0.0
     interrupts = len(ledger.list_inbox(unresolved_only=True))
     contract = spec.eval_contract
-    contract_passed = (
-        verified_rate >= contract.min_verified_rate
+    gate_met = (
+        completed_rate >= contract.min_verified_rate
         and interrupts <= contract.max_human_interrupts
         and (not contract.require_clean_worktrees or orphan_worktrees == 0)
     )
-    summary = (
-        f"System '{spec.metadata.name}' simulated {total} agent(s): "
-        f"{verified_count}/{total} verified, {interrupts} inbox item(s), "
-        f"{orphan_worktrees} orphan worktree(s)."
-    )
+    if simulated:
+        summary = (
+            f"System '{spec.metadata.name}' simulated {total} agent(s): "
+            f"{completed_count}/{total} completed by the stub simulator (not verified), "
+            f"{interrupts} inbox item(s), {orphan_worktrees} orphan worktree(s)."
+        )
+    else:
+        summary = (
+            f"System '{spec.metadata.name}' ran {total} agent(s): "
+            f"{completed_count}/{total} verified, {interrupts} inbox item(s), "
+            f"{orphan_worktrees} orphan worktree(s)."
+        )
     return DryRunReport(
         valid=report.valid,
-        contract_passed=contract_passed,
-        verified_rate=verified_rate,
+        contract_passed=gate_met and not simulated,
+        verified_rate=0.0 if simulated else completed_rate,
         human_interrupts=interrupts,
         orphan_worktrees=orphan_worktrees,
         plan=plan,
         validation=report,
         steps=tuple(steps),
         summary=summary,
+        simulated=simulated,
+        simulated_rate=completed_rate if simulated else 0.0,
+        simulation_passed=gate_met and simulated,
     )
 
 
 __all__ = [
+    "SIMULATION_NOTICE",
     "DryRunReport",
     "DryRunStepResult",
     "ExecutionStage",

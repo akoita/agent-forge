@@ -656,7 +656,21 @@ class TestDurabilityRestartRecoveryAndCLI:
                 ],
             )
             assert r_run.exit_code == 0, r_run.output
-            assert json.loads(r_run.output)["status"] == "completed"
+            run_payload = json.loads(r_run.output)
+            assert run_payload["status"] == "completed"
+            # A default-configured control plane has no executor: the run is simulated.
+            assert run_payload["simulated"] is True
+            assert run_payload["outcome"] == "simulated"
+            assert run_payload["result"]["verified_rate"] == 0.0
+            assert run_payload["result"]["contract_passed"] is False
+
+            r_text = runner.invoke(
+                cli_main,
+                ["deploy", "run", "cli-system", "--goal", "Text run", "--wait"],
+            )
+            assert r_text.exit_code == 0, r_text.output
+            assert "outcome=simulated" in r_text.output
+            assert "No model was called" in r_text.output
 
             r_prom = runner.invoke(
                 cli_main, ["deploy", "promote", "cli-system", "--output-format", "json"]

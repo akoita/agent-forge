@@ -2,6 +2,14 @@
 
 The Agent Forge Control Plane deploys, versions, isolates, and dispatches declarative [system.yaml](system-spec.md) manifests across tenant boundaries and service restarts ([Issue #253](https://github.com/akoita/agent-forge/issues/253), [ADR-031](adr/031-multi-agent-cloud-platform-and-super-agent.md)).
 
+> [!WARNING]
+> **Runs are simulated by default.** `create_app` builds the control plane without an
+> executor, so every dispatch runs the stub simulator. No model is called and no check
+> runs. The execution response then carries `simulated: true` and `outcome: "simulated"`,
+> `result.verified_rate` is `0.0`, and `agent-forge deploy run --wait` prints a notice.
+> `--live` does not change this. Real execution is planned in Milestone 22. See
+> [status](status.md).
+
 ## Architecture
 
 ```mermaid

@@ -48,7 +48,7 @@ from agent_forge.systems.schema import (
     parse_system_yaml,
     spec_digest,
 )
-from agent_forge.systems.simulator import simulate_system
+from agent_forge.systems.simulator import SIMULATION_NOTICE, simulate_system
 from agent_forge.systems.validator import validate_system
 
 if TYPE_CHECKING:
@@ -165,7 +165,20 @@ def _execution_to_response(rec: SystemExecutionRecord) -> SystemExecutionRespons
         completed_at=rec.completed_at.isoformat() if rec.completed_at else None,
         error=err_msg,
         result=result_payload,
+        simulated=bool(result_payload and result_payload.get("simulated")),
+        outcome=_result_outcome(result_payload),
     )
+
+
+def _result_outcome(result_payload: dict[str, Any] | None) -> str | None:
+    if result_payload is None:
+        return None
+    outcome = result_payload.get("outcome")
+    if isinstance(outcome, str):
+        return outcome
+    if result_payload.get("simulated"):
+        return "simulated"
+    return None
 
 
 def _event_to_response(evt: ControlPlaneEventRecord) -> ControlPlaneEventResponse:
@@ -872,6 +885,13 @@ class ControlPlaneService:
             dry_run=rec.dry_run,
         )
         payload = report.to_dict()
+        if report.simulated:
+            payload["notice"] = SIMULATION_NOTICE
+            _logger.warning(
+                "Control-plane execution %s ran on the stub simulator; "
+                "configure an executor_fn for real execution.",
+                rec.execution_id,
+            )
         payload["secret_leases"] = [lease.to_public_dict() for lease in leases]
         payload["sanitized_env_key_count"] = len(sanitized_env)
         return payload
