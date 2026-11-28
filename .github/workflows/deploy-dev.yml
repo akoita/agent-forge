@@ -35,10 +35,13 @@ jobs:
       - name: Resolve deploy ref
         id: deploy_ref
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.ref }}" ]]; then
-            echo "ref=${{ inputs.ref }}" >> "$GITHUB_OUTPUT"
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" && -n "${INPUT_REF}" ]]; then
+            echo "ref=${INPUT_REF}" >> "$GITHUB_OUTPUT"
           else
             echo "ref=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
           fi
