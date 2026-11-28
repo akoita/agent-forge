@@ -343,7 +343,6 @@ plugins/
 | Category | Document | Focus |
 | --- | --- | --- |
 | **Start Here** | [Documentation Map](docs/README.md) &middot; [Feature Catalog](docs/features/README.md) &middot; [Engineering Guides](docs/engineering/README.md) | Full docs index, feature matrix with agent surfaces, and contributor recipes |
-| **Direction** | [Vision](docs/vision.md) &middot; [Strategy](docs/strategy.md) &middot; [Roadmap](docs/roadmap.md) &middot; [Delivery Plan](docs/delivery-plan.md) | Open self-hostable runtime vision, evidence-gated milestones 19–22 (`#274`–`#301`), and delivery order |
 | **Design** | [Architecture](docs/architecture.md) &middot; [Technical Spec](docs/spec.md) &middot; [System Spec](docs/system-spec.md) &middot; [ACP IDE Interop](docs/acp-ide-interop.md) | Component layers, ReAct/Code Mode sequence, declarative `system.yaml`, and ACP/Studio guides |
 | **Operations** | [Configuration](docs/configuration.md) &middot; [Hosted Service](docs/hosted-service.md) &middot; [Testing](docs/testing.md) &middot; [Extending](docs/extending.md) &middot; [Releasing](RELEASING.md) | Config precedence, hosted runner operations, Playwright/pytest suites, plugins, and releases |
 | **Security** | [Threat Model](docs/security/threat-model.md) &middot; [Security Policy](SECURITY.md) | Trust boundaries, ranked abuse paths, sandbox hardening, and vulnerability reporting |
