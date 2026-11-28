@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "decisions": {
+    "agent-access": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "agents-md": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "architecture-overview": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "ci-on-prs": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "claude-imports-agents": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "dependency-updates": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "docs-check-ci": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "docs-map": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "engineering-guides": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "feature-catalog": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "lockfile": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "one-command-gate": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "pinned-actions": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "pinned-toolchain": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "pr-template": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "readme": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "release-procedure": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "secrets-scan": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "security-policy": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "threat-model": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "toolkit-plugins": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    },
+    "writing-policy": {
+      "decision": "adopt",
+      "date": "2026-11-28"
+    }
+  }
+}
