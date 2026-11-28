@@ -1,6 +1,8 @@
 # ADR 005 — Qualify hardened Docker sandbox for invite-only hosted pilot
 
-**Status:** Proposed · 2026-11-22
+**Status:** Accepted · proposed 2026-11-22, settled 2026-11-28
+
+> **Outcome:** the hardened Docker controls shipped in [#157](https://github.com/akoita/agent-forge/issues/157) and are the default for hosted runs. Bubblewrap stays limited to local use. The pilot this ADR prepared for was not run. Kernel- or VM-level isolation for untrusted multi-tenant code is planned in Milestone 21 ([#276](https://github.com/akoita/agent-forge/issues/276)).
 
 ## Context
 
