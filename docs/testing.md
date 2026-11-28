@@ -318,6 +318,17 @@ Runs on every push/PR to `main`:
 3. **Test** — Unit tests on Python 3.13 + deterministic smoke eval
 4. **Integration** — Tools in Docker sandbox
 5. **Studio (Web UI)** — `apps/studio/` typecheck, Vitest unit/UI tests, production Vite build, and Playwright Chromium E2E smoke suite (`npm run test:e2e`)
+6. **Secrets Scan** — `gitleaks` over the full history
+7. **Workflow Security** — `zizmor` audits `.github/workflows/` and fails on any finding of low severity or above
+8. **Agent Toolkit Baseline** — the [Agent Toolkit](https://github.com/akoita/agent-toolkit) `project-baseline` audit, pinned to a release, fails when an adopted practice is missing or partial (decisions live in `.agent-toolkit/baseline.json`)
+9. **build** — summary gate; the single required status check
+
+Run the two new checks locally before changing a workflow or a baseline practice:
+
+```bash
+uvx zizmor@1.33.1 --offline --min-severity low .github/workflows/
+python3 <agent-toolkit>/skills/project-baseline/scripts/audit.py . --check
+```
 
 ### Manual (`e2e-tests.yml`)
 
