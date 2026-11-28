@@ -203,6 +203,33 @@ Runners: `make test-unit`, `make test-integration`, `make test` (all + coverage)
 | Finding documentation or updating features | [docs/README.md](docs/README.md) · [docs/features/README.md](docs/features/README.md) |
 | Cutting a tagged release | [RELEASING.md](RELEASING.md) |
 
+---
+
+## 8. Private strategy and decisions
+
+This repository is public. Private business content goes to Linear, never here.
+
+| Content | Where it lives |
+| --- | --- |
+| Strategy, positioning, competitive or market analysis, pricing, funding | Linear project **Agent Forge: Strategy & positioning** |
+| Legal, security-review and go or no-go decisions, and their reasoning | Linear |
+| Candid assessments of the project and decision drafts not ready to publish | Linear |
+| Engineering tasks, bug reports, RFCs, architecture ADRs | GitHub issues and `docs/` |
+| Public vision, strategy and roadmap | `docs/` |
+
+**Rules**
+
+1. **Every public surface counts.** Files, commit messages, PR titles and
+   bodies, issues, milestones and comments are public, and GitHub keeps their
+   edit history.
+2. **Store private content in Linear.** Use a document for analysis and a
+   Linear issue when the maintainer must decide something.
+3. **Refer to a Linear item by its ID only** (for example `ABO-50`). Do not
+   paste its URL or quote its content in public text.
+4. **Split mixed decisions.** Write the public ADR with the technical context
+   and consequences. Keep the business rationale in Linear.
+5. **When unsure, treat the content as private** and ask the maintainer.
+
 <!-- agent-toolkit:writing-policy -->
 
 ## Writing documentation
