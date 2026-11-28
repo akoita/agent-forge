@@ -78,8 +78,8 @@ bash scripts/record-demo.sh
       Resumable <code>DevSession</code> snapshots with context compaction, append-only <code>run-event-v1</code> journals &amp; SSE streams, hard USD/token/time caps, and declarative approval hooks (<code>auto|prompt|deny</code>) + egress proxy.
     </td>
     <td width="50%" valign="top">
-      <strong>Domain-Agnostic Core &amp; Multi-Agent Cloud Track</strong><br />
-      Mechanically enforced extension boundary (<code>scripts/check_boundaries.py</code>), cloud/EVM extension packs (<code>plugins/</code>), and active milestones for the Router–Worker <strong>Super-Agent</strong> and <strong>Managed Multi-Agent Cloud Platform</strong> (<a href="docs/adr/031-multi-agent-cloud-platform-and-super-agent.md">ADR-031</a>).
+      <strong>Domain-Agnostic Core &amp; Experimental Orchestration</strong><br />
+      Mechanically enforced extension boundary (<code>scripts/check_boundaries.py</code>), cloud/EVM extension packs (<code>plugins/</code>), and an opt-in, experimental Router–Worker <strong>Super-Agent</strong> and reference control plane (<a href="docs/adr/031-multi-agent-cloud-platform-and-super-agent.md">ADR-031</a>, <a href="docs/adr/032-evidence-gated-orchestration-and-core-package-boundary.md">ADR-032</a>).
     </td>
   </tr>
 </table>
@@ -342,9 +342,9 @@ plugins/
 
 | Category | Document | Focus |
 | --- | --- | --- |
-| **Direction** | [Vision](docs/vision.md) &middot; [Strategy](docs/strategy.md) &middot; [Roadmap](docs/roadmap.md) &middot; [Delivery Plan](docs/delivery-plan.md) | Managed Multi-Agent Cloud Platform vision, Super-Agent roadmap (`#248`–`#255`), and milestones |
+| **Direction** | [Vision](docs/vision.md) &middot; [Strategy](docs/strategy.md) &middot; [Roadmap](docs/roadmap.md) &middot; [Delivery Plan](docs/delivery-plan.md) | Open self-hostable runtime vision, evidence-gated milestones 19–22 (`#274`–`#301`), and delivery order |
 | **Design** | [Architecture](docs/architecture.md) &middot; [Technical Spec](docs/spec.md) &middot; [ACP IDE Interop](docs/acp-ide-interop.md) | Component layers, ReAct/Code Mode sequence, ACP Registry `agent.json`, and Studio guides |
-| **Decisions** | [ADRs](docs/adr) &middot; [RFCs](docs/rfcs) | Architecture decision records (`001`–`031`) and technical proposals (`001`–`005`) |
+| **Decisions** | [ADRs](docs/adr) &middot; [RFCs](docs/rfcs) | Architecture decision records (`001`–`032`) and technical proposals (`001`–`005`) |
 | **Evaluation** | [Paired Baseline (v0.8.0)](docs/eval/baseline-v0.8.0.md) &middot; [Archive (v0.4.0)](docs/eval/baseline-v0.4.0.md) | Measured 12-task deterministic paired baseline &amp; archived initial live probe |
 | **Operations** | [Configuration](docs/configuration.md) &middot; [Hosted Service](docs/hosted-service.md) &middot; [Testing](docs/testing.md) &middot; [Extending](docs/extending.md) | Config precedence, hosted runner operations, Playwright/pytest suites, and plugins |
 

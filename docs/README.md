@@ -29,7 +29,7 @@ Documentation for Agent Forge covers four audiences: CLI users running verified 
 | `docs/architecture.md`, `docs/spec.md`, `docs/spec/` | Current-state architecture and interface contracts. |
 | `docs/engineering/` | Step-by-step contributor recipes for recurring changes. |
 | `docs/security/` | Repository-grounded threat model and trust-boundary analysis. |
-| `docs/adr/` | Accepted and proposed Architecture Decision Records (`001`–`031`). |
+| `docs/adr/` | Accepted and proposed Architecture Decision Records (`001`–`032`). |
 | `docs/rfcs/` | Design proposals comparing alternatives before implementation (`001`–`005`). |
 | `docs/eval/` | Reproducible benchmark reports and paired evaluation baselines. |
 | `docs/documentation-format.md` | Page selection and formatting conventions. |

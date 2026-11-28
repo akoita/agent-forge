@@ -8,14 +8,16 @@
 
 ## 1. Mission & direction
 
-Agent Forge is a **small, measurable, high-correctness coding harness** powering a
-**managed multi-agent system cloud platform** and project-level **Super-Agent**
-orchestration. Every change must preserve the compact, domain-agnostic core and
-improve correctness, measurability, safety, or operability.
+Agent Forge is a **small, measurable, high-correctness coding harness**: an open,
+model-agnostic, self-hostable agent runtime with verified results and enforced
+policy. The **Super-Agent**, subagents, and `system.yaml` deployments are opt-in
+and experimental until live results support them. Every change must preserve
+the compact, domain-agnostic core and improve correctness, measurability,
+safety, or operability.
 
 - **Product references:** [vision](docs/vision.md) and [strategy](docs/strategy.md).
 - **Canonical roadmap:** `docs/roadmap.md`
-- **Architecture direction:** `docs/adr/002-harness-first-reset.md` (harness baseline) and `docs/adr/031-multi-agent-cloud-platform-and-super-agent.md` (multi-agent cloud & Super-Agent evolution)
+- **Architecture direction:** `docs/adr/002-harness-first-reset.md` (harness baseline), `docs/adr/031-multi-agent-cloud-platform-and-super-agent.md` (multi-agent systems & Super-Agent architecture), and `docs/adr/032-evidence-gated-orchestration-and-core-package-boundary.md` (current order of work and package boundary)
 
 For a substantive change, link the vision or strategy objective and its
 verification evidence in the issue or PR. Update the reference when an
