@@ -1,4 +1,4 @@
-.PHONY: setup build-sandbox build-sandbox-node build-sandbox-go build-sandbox-rust build-sandbox-jvm build-sandbox-full build-sandbox-universal test test-unit test-integration test-e2e eval lint format quality run clean update-prices
+.PHONY: setup build-sandbox build-sandbox-node build-sandbox-go build-sandbox-rust build-sandbox-jvm build-sandbox-full build-sandbox-universal test test-unit test-integration test-e2e eval lint format quality docs-check check run clean update-prices
 
 update-prices:             ## Refresh vendored model pricing from LiteLLM
 	python scripts/update_prices.py
@@ -54,6 +54,16 @@ quality:                   ## Run code quality checks (dead code + maintainabili
 	vulture agent_forge/ vulture_whitelist.py --min-confidence 80
 	radon cc agent_forge/ -n C -s
 	radon mi agent_forge/ -n B -s
+
+docs-check:                ## Check documentation links, feature catalog, and engineering guides
+	python3 scripts/docs_check.py
+
+check:                     ## Run full local quality gate (lint, boundaries, release, docs, unit tests)
+	$(MAKE) lint
+	python3 scripts/check_boundaries.py
+	python3 scripts/check_release.py
+	python3 scripts/docs_check.py
+	$(MAKE) test-unit
 
 run:                       ## Run a demo task
 	python -m agent_forge.cli run --task "Add input validation" --repo ./tests/fixtures/sample_repo

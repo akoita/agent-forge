@@ -2,7 +2,7 @@
 
 > This file is read by every AI coding assistant working in this repo
 > (Claude Code, Codex CLI, Gemini Code Assist, GitHub Copilot, etc.).
-> `CLAUDE.md` is a symlink to this file — there is one source of truth.
+> `CLAUDE.md` imports this file via `@AGENTS.md` — there is one source of truth.
 > Keep it concise and current. Tool-specific configuration lives in
 > `.codex/config.toml`, `.codex/hooks.json`, and `.claude/settings.json`.
 
@@ -32,7 +32,7 @@ decisions. Follow the [reference maintenance guide](docs/strategy.md#maintain-th
 
 ---
 
-## 2. Authority boundaries — git workflow
+## 2. Change delivery & git workflow
 
 This section is the single source of truth for git authority. There is exactly
 one merge policy, stated once below.
@@ -81,8 +81,8 @@ values in source.
   redeclare config per file.
 - **Never commit secrets.** Keys, tokens, and credentials come from the
   environment. `.env` is gitignored.
-- **Document new env vars** in `docs/spec.md § Configuration` and the
-  `agent-forge.toml` defaults.
+- **Document new env vars** in [docs/configuration.md](docs/configuration.md) and
+  [docs/spec/schemas-and-config.md](docs/spec/schemas-and-config.md) alongside the `agent-forge.toml` defaults.
 
 | Prefix              | Purpose                              | Example                            |
 | ------------------- | ------------------------------------ | ---------------------------------- |
@@ -183,12 +183,25 @@ Runners: `make test-unit`, `make test-integration`, `make test` (all + coverage)
 
 ## 7. Code quality
 
-- Run `make lint` (ruff check + mypy) and `make test-unit` before committing.
-- Run `make format` (ruff format) to auto-format.
+- Run `make check` before opening a PR (`make lint`,
+  `scripts/check_boundaries.py`, `scripts/check_release.py`,
+  `scripts/docs_check.py`, and `make test-unit`).
+- Run `make format` (`ruff format`) to auto-format.
+- Runtime pins: Python `3.13` (`.python-version`) and Node `22` (`.nvmrc` for `apps/studio/`).
 - All public functions and methods have **type hints**.
 - Use **Google-style docstrings** for public APIs.
 - Follow [Conventional Commits](https://www.conventionalcommits.org/) for
   all commit messages.
+
+### When you are changing X, read Y
+
+| Task | Guide / Reference |
+| --- | --- |
+| Adding a built-in tool or LLM provider | [docs/engineering/add-tool-or-provider.md](docs/engineering/add-tool-or-provider.md) |
+| Adding a domain extension or profile | [docs/engineering/add-extension-or-profile.md](docs/engineering/add-extension-or-profile.md) |
+| Branching, verifying, and shipping a PR | [docs/engineering/verify-and-ship-change.md](docs/engineering/verify-and-ship-change.md) |
+| Finding documentation or updating features | [docs/README.md](docs/README.md) · [docs/features/README.md](docs/features/README.md) |
+| Cutting a tagged release | [RELEASING.md](RELEASING.md) |
 
 <!-- agent-toolkit:writing-policy -->
 

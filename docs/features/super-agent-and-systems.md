@@ -1,0 +1,53 @@
+# Super-Agent orchestration and declarative systems
+
+Project-level Router–Worker ticket orchestration (`agent-forge super`) and declarative multi-agent topologies (`agent-forge system`) (`partial`).
+
+## What it does
+
+- **Super-Agent (`agent-forge super`):** Routes user requests via `IntakeRouter` and an admission matrix (`guarded`, `strict`, `auto`) into a persistent `TicketLedger`, dispatches parallel worktree workers, verifies candidates, and integrates passing branches (`--auto-integrate`).
+- **Studio Ticket Board & Inbox:** Exposes live ticket state, diff inspection, routing, inbox decision resolution, and merge actions in Agent Forge Studio.
+- **Declarative `system.yaml` (`agent_forge.systems`):** Validates `agent-forge.io/v1alpha1` multi-agent graphs (cycles, reachability, secrets, egress rules, budgets), computes topological execution stages, and runs local dry-run simulations.
+
+## Where it runs
+
+- **Available locally:** `agent-forge super`, `agent-forge system`, Studio Ticket Board (`/workspace/super/*`), Python `SystemBuilder` (`agent_forge.systems`), and TypeScript `SystemBuilder` (`apps/studio/src/sdk/systemSdk.ts`).
+- **Planned:** Managed multi-tenant cloud control plane and observability/kill-switch Admin Console (Milestone 18 issues `#253`–`#254`).
+
+## How to use it
+
+```bash
+# Super-Agent ticket intake and status
+agent-forge super route --repo . --input "Add input validation and tests"
+agent-forge super status --repo .
+agent-forge super integrate --repo .
+
+# Declarative system.yaml validation, planning, and dry-run
+agent-forge system validate examples/systems/multi-agent-coding.yaml
+agent-forge system plan examples/systems/multi-agent-coding.yaml --output-format mermaid
+agent-forge system run examples/systems/single-agent.yaml --goal "Fix health endpoint" --repo . --dry-run
+```
+
+## How to test it
+
+```bash
+pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_agent_surfaces.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
+```
+
+## Surfaces
+
+| Surface | Entry point | Purpose |
+| --- | --- | --- |
+| Super-Agent CLI | `agent-forge super route \| status \| inbox \| resolve \| integrate` | Ticket ledger and worktree worker dispatch |
+| Systems CLI | `agent-forge system validate \| plan \| run` | Validate, plan, and dry-run `system.yaml` |
+| Companion HTTP API | `GET /workspace/super/state`, `GET /workspace/super/ticket/{id}/diff`, `POST /workspace/super/route \| inbox/resolve \| integrate` | Studio Ticket Board integration |
+
+## Limits
+
+- Status is `partial`: local Super-Agent orchestration and `system.yaml` validation/dry-run are shipped, while the managed multi-tenant cloud control plane (`#253`, `#254`) is not yet built.
+
+## Related
+
+- [System spec (`system.yaml`)](../system-spec.md)
+- [ADR-031: Multi-Agent Cloud Platform & Super-Agent](../adr/031-multi-agent-cloud-platform-and-super-agent.md)
+- [RFC-005: Super-Agent Project Orchestration](../rfcs/005-super-agent-project-orchestration.md)
+- [Roadmap](../roadmap.md)

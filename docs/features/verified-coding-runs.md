@@ -1,0 +1,62 @@
+# Verified coding runs
+
+Autonomous single-task coding runs with sandbox isolation, durable journals, and independent clean-checkout verification (`available`).
+
+## What it does
+
+- Runs the ReAct loop (`tool_calling`) or programmatic `execute_code` (`code_mode`) against a pinned Git revision (`HEAD`).
+- Enforces iteration, token, USD cost, and wall-clock budgets (`budget_action = "timeout" | "pause"`).
+- Routes destructive operations through `ApprovalGate` (`auto`, `prompt`, or `deny`) and supports bounded `spawn_subagent` delegation.
+- Exports the candidate diff and grades it on an isolated clean checkout with `--verify-command`.
+- Appends `run-event-v1` (`stream.jsonl`) and `run-journal-v1` (`journal.jsonl`) logs under `~/.agent-forge/runs/<run_id>/`.
+
+## Where it runs
+
+Local Linux/macOS CLI using Docker (`--network none` default) or Linux Bubblewrap (`bwrap`) sandboxes, optionally backed by `--queue memory|redis` and per-run Git worktrees.
+
+## How to use it
+
+```bash
+agent-forge run \
+  --task "Fix the failing /health check to return 200 OK" \
+  --repo ./path/to/repo \
+  --verify-command "python -m pytest -q" \
+  --output-format json \
+  --report-file ./artifacts/run-result.json
+```
+
+Inspect, follow, resume, or cancel runs:
+
+```bash
+agent-forge status <run-id> --follow
+agent-forge events <run-id> --after-seq -1 --follow
+agent-forge resume <run-id> --max-iterations 30
+agent-forge cancel <run-id> --reason "Stopped by operator"
+agent-forge list
+```
+
+## How to test it
+
+```bash
+pytest tests/unit/test_agent_core.py tests/unit/test_verified_completion.py tests/unit/test_durable_journal.py -v
+make eval
+```
+
+## Surfaces
+
+| Surface | Entry point | Purpose |
+| --- | --- | --- |
+| CLI | `agent-forge run`, `status`, `events`, `resume`, `cancel`, `replay`, `list` | Run and manage tasks |
+| Python | `agent_forge.agent.core.react_loop`, `agent_forge.agent.verification` | Programmatic execution and verification |
+
+## Limits
+
+- Bubblewrap (`bwrap`) omits cgroup CPU/RAM/PID limits and is unsuitable for shared hosted deployments.
+- Machine-readable `--output-format json` reports are emitted in direct mode, not queue mode.
+
+## Related
+
+- [Architecture](../architecture.md)
+- [Technical specification: Sandbox & Agent Core](../spec/sandbox-and-agent.md)
+- [Configuration](../configuration.md)
+- [Paired baseline v0.8.0](../eval/baseline-v0.8.0.md)

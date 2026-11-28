@@ -1,0 +1,56 @@
+# Interactive chat and sessions
+
+Persistent multi-turn development sessions with a warm sandbox, live token streaming, workspace rollback, and deterministic repository memory (`available`).
+
+## What it does
+
+- Keeps one warm `Sandbox` container (and active PTY sessions) alive across consecutive turns until `/exit` or `--idle-timeout` expiry.
+- Streams assistant deltas (`--stream/--no-stream`), handles multiline `\` and `"""..."""` input, and stores readline history (`~/.agent-forge/chat_history`).
+- Provides slash commands for diff inspection (`/diff`), snapshot rollback (`/undo`), subagent status (`/subagents`), branch integration (`/apply`), session switching (`/resume`), and manual context compaction (`/compact`, `/context`).
+- Stores durable repo learnings in `.agent-forge/memory.md` and injects them into prompts via `ContextEngine`.
+
+## Where it runs
+
+Local interactive terminal (`agent-forge chat`) and offline CLI management (`agent-forge session`, `agent-forge memory`), using Docker or Bubblewrap sandboxes.
+
+## How to use it
+
+```bash
+# Start or resume an interactive session
+agent-forge chat --repo . --subagents
+agent-forge chat --repo . --resume latest
+
+# Inspect or compact saved sessions offline
+agent-forge session list --repo .
+agent-forge session compact <session-id> --keep-recent 2
+
+# Manage deterministic repo memory
+agent-forge memory add "Run make test-unit before pushing" --category testing --repo .
+agent-forge memory list --repo .
+```
+
+## How to test it
+
+```bash
+pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_controls.py tests/unit/test_repo_memory.py -v
+```
+
+## Surfaces
+
+| Surface | Entry point | Purpose |
+| --- | --- | --- |
+| Interactive REPL | `agent-forge chat` | Multi-turn warm-sandbox coding session |
+| Offline session CLI | `agent-forge session list \| show \| compact \| delete` | Inspect and prune `~/.agent-forge/sessions/` |
+| Repo memory CLI | `agent-forge memory list \| add \| remove \| clear` | Manage `.agent-forge/memory.md` |
+
+## Limits
+
+- `/undo` relies on pre/post-turn workspace snapshots and refuses rollback when conflicting external edits are detected unless `--force` is passed.
+- Switching repositories during `/resume` starts a new sandbox for the target repository.
+
+## Related
+
+- [Technical specification: Orchestration & Observability](../spec/orchestration-and-observability.md)
+- [Configuration: Interactive Chat & Session Management](../configuration.md#interactive-chat--session-management-agent-forge-chat--session)
+- [ADR-022: Interactive CLI Chat](../adr/022-interactive-cli-chat-and-warm-session-sandbox.md)
+- [ADR-029: Deterministic Repo Memory](../adr/029-deterministic-repo-memory.md)

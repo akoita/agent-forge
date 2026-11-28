@@ -6,7 +6,7 @@
 
 ### 1. Implement the `Tool` ABC
 
-Create a new file in `agent_forge/tools/`:
+Create a new module in `agent_forge/tools/`:
 
 ```python
 # agent_forge/tools/my_tool.py
@@ -26,25 +26,19 @@ class MyTool(Tool):
         return {
             "type": "object",
             "properties": {
-                "input": {
-                    "type": "string",
-                    "description": "What the tool takes as input",
-                },
+                "input": {"type": "string", "description": "What the tool takes as input"},
             },
             "required": ["input"],
         }
 
     async def execute(self, arguments: dict, sandbox) -> ToolResult:
         input_val = arguments.get("input", "")
-
-        # Run something in the sandbox
-        result = sandbox.exec(["echo", input_val])
-
+        result = await sandbox.exec(f"echo {input_val}")
         return ToolResult(
-            output=result.stdout,
-            error=result.stderr or None,
+            output=result.output,
+            error=result.error,
             exit_code=result.exit_code,
-            execution_time_ms=0,
+            execution_time_ms=result.execution_time_ms,
         )
 ```
 
@@ -69,7 +63,7 @@ def create_default_registry() -> ToolRegistry:
 async def test_my_tool_basic():
     tool = MyTool()
     sandbox = AsyncMock()
-    sandbox.exec.return_value = ExecResult(stdout="hello", stderr="", exit_code=0)
+    sandbox.exec.return_value = ToolResult(output="hello", error=None, exit_code=0, execution_time_ms=1)
 
     result = await tool.execute({"input": "hello"}, sandbox)
     assert result.output == "hello"
@@ -78,22 +72,18 @@ async def test_my_tool_basic():
 
 ### Key Rules for Tools
 
-- `name` must be unique across the registry
-- `parameters` must be valid JSON Schema (the LLM uses this)
-- `description` should be clear — the LLM reads it to decide when to use the tool
-- Always return a `ToolResult` (never raise from `execute`)
+- `name` must be unique across the registry.
+- `parameters` must be valid JSON Schema.
+- `description` must tell the LLM when to invoke the tool.
+- Always return a `ToolResult` (never raise unhandled exceptions from `execute`).
 
 ## Shipping a Tool Plugin
 
-Agent Forge can load external tool plugins automatically from Python entry
-points in the `agent_forge.tools` group.
+Agent Forge loads external tool plugins automatically from Python entry points in `agent_forge.tools`.
 
 ### 1. Package the Tool
 
-Create a normal Python package that depends on `agent-forge` and expose either:
-
-- a `Tool` subclass with a zero-argument constructor, or
-- a pre-instantiated `Tool` object
+Create a Python package depending on `agent-forge` that exposes a `Tool` subclass (zero-argument constructor) or a pre-instantiated `Tool` object.
 
 ### 2. Declare the Entry Point
 
@@ -106,28 +96,21 @@ my_tool = "my_package.tool:MyTool"
 
 ```bash
 pip install my-package
-```
-
-or during development:
-
-```bash
+# or for local development:
 pip install -e ./path/to/plugin
 ```
 
-After installation, `create_default_registry()` loads the plugin automatically
-for the CLI and hosted service.
+`create_default_registry()` loads installed plugins automatically for the CLI and hosted service.
 
 ### Plugin Validation Rules
 
-- entry points must resolve to a `Tool` instance or a `Tool` subclass
-- subclasses must be instantiable without constructor arguments
-- plugin tool names must remain unique across built-ins and other plugins
-- plugin load failures are raised immediately with the entry point name/value
+- Entry points must resolve to a `Tool` instance or zero-arg `Tool` subclass.
+- Plugin tool names must be unique across built-ins and other plugins.
+- Plugin load failures raise immediately with the entry-point name and value.
 
 ### Example Package
 
-See [`examples/echo-tool-plugin`](../examples/echo-tool-plugin/)
-for a minimal working plugin package.
+See [`examples/echo-tool-plugin`](../examples/echo-tool-plugin/) for a minimal working plugin package.
 
 ---
 
@@ -148,45 +131,21 @@ class MyProvider(LLMProvider):
         messages: list[Message],
         tools: list[ToolDefinition] | None = None,
         config: LLMConfig | None = None,
-    ) -> LLMResponse:
-        # Convert messages to provider format
-        # Make API call
-        # Parse response into LLMResponse
-        ...
+    ) -> LLMResponse: ...
 
     async def stream(
         self,
         messages: list[Message],
         tools: list[ToolDefinition] | None = None,
         config: LLMConfig | None = None,
-    ) -> AsyncIterator[LLMResponse]:
-        # Streaming variant
-        ...
+    ) -> AsyncIterator[LLMResponse]: ...
 ```
 
 ### 2. Register in the Factory
 
-Add the provider to `agent_forge/llm/factory.py`:
-
-```python
-from agent_forge.llm.my_provider import MyProvider
-
-_PROVIDERS: dict[str, type[LLMProvider]] = {
-    "gemini": GeminiProvider,
-    "openai": OpenAIProvider,
-    "openai-compatible": OpenAIProvider,
-    "openrouter": OpenRouterProvider,
-    "anthropic": AnthropicProvider,
-    "my_provider": MyProvider,  # ← add here
-}
-```
-
-The factory function `create_provider(name, api_key)` will then instantiate
-your adapter by name.
+Add the provider to `_PROVIDERS` in `agent_forge/llm/factory.py` so `create_provider(name, api_key)` instantiates it by name.
 
 ### 3. Add Provider Config
-
-In `agent-forge.toml`, add defaults:
 
 ```toml
 [providers.my_provider]
@@ -196,17 +155,15 @@ default_model = "my-model-v1"
 
 ### Key Rules for Providers
 
-- Must handle tool call mapping (your provider's format ↔ `ToolCall`)
-- Must populate `TokenUsage` in responses for cost tracking
-- Should implement retry with exponential backoff for transient errors
-- Should raise `LLMAuthError`, `LLMRateLimitError`, `LLMTimeoutError` for known error classes
+- Map tool calls cleanly between the provider wire format and `ToolCall`.
+- Populate `TokenUsage` in every response for cost tracking.
+- Retry transient errors with exponential backoff and raise `LLMAuthError`, `LLMRateLimitError`, or `LLMTimeoutError` where appropriate.
 
 ---
 
 ## Creating Agent Profiles
 
-Agent profiles configure the agent's persona and behavior for specific task
-types. They are defined as YAML files and loaded at startup.
+Agent profiles define agent personas as YAML files loaded at startup.
 
 ### Profile Schema
 
@@ -217,84 +174,50 @@ name: "My Custom Profile"
 description: "Specialized for X tasks"
 prompt_scope: |
   You are an expert at X. Focus on Y and Z.
-  Always check for A before proceeding.
 llm_provider: "gemini"          # optional override
-llm_model: "gemini-3.1-flash"   # optional override
+llm_model: "gemini-4-hydrogen"  # optional override
 max_iterations: 30              # optional override
 ```
 
-| Field           | Type          | Description                                    |
-| --------------- | ------------- | ---------------------------------------------- |
-| `id`            | `str`         | Unique identifier (used in `--profile` flag)   |
-| `name`          | `str`         | Human-readable name                            |
-| `description`   | `str`         | What this profile is optimized for             |
-| `prompt_scope`  | `str`         | Injected into the system prompt                |
-| `llm_provider`  | `str \| None` | Override the default LLM provider              |
-| `llm_model`     | `str \| None` | Override the default model                     |
-| `max_iterations`| `int \| None` | Override the maximum iteration count           |
+| Field            | Type          | Description                                  |
+| ---------------- | ------------- | -------------------------------------------- |
+| `id`             | `str`         | Unique identifier (used in `--profile` flag) |
+| `name`           | `str`         | Human-readable name                          |
+| `description`    | `str`         | What this profile is optimized for           |
+| `prompt_scope`   | `str`         | Injected into the system prompt              |
+| `llm_provider`   | `str \| None` | Override the default LLM provider            |
+| `llm_model`      | `str \| None` | Override the default model                   |
+| `max_iterations` | `int \| None` | Override the maximum iteration count         |
 
-### Built-in Profiles
+### Built-in & Custom Profiles
 
-Agent Forge ships with three built-in profiles in `agent_forge/profiles/builtins/`:
-
-- **`gemini`** — Default Gemini-based profile
-- **`openai`** — OpenAI-based profile
-- **`thorough`** — Higher iteration limit for complex tasks
-
-### Loading Custom Profiles
-
-Place YAML files in a directory and point Agent Forge to it:
-
-```bash
-agent-forge run \
-  --task "..." \
-  --repo ./project \
-  --profiles-dir ./my-profiles/
-```
-
-Profiles from `--profiles-dir` override built-ins on duplicate `id`.
-
-### Plugin Profiles
-
-Domain-specific profiles can be discovered from installed extensions via the
-`agent_forge.profiles` entry-point group (see [Extension SDK](#extension-sdk)
-below), or specified manually with `--profiles-dir`:
-
-```bash
-agent-forge run --profiles-dir ./my-profiles --profile my-custom --task "..."
-```
-
-Profile precedence (later wins on duplicate `id`):
+Built-in profiles live in `agent_forge/profiles/builtins/` (`gemini`, `openai`, `thorough`). Custom directories and extension packages override earlier sources on duplicate `id`:
 
 1. Built-in profiles (`agent_forge/profiles/builtins/`)
 2. Extension profiles (`agent_forge.profiles` entry-point group)
-3. User-provided directories (`--profiles-dir`)
+3. User-provided directories (`--profiles-dir ./my-profiles/`)
+
+```bash
+agent-forge run --profiles-dir ./my-profiles --profile my-profile-v1 --task "..." --repo ./project
+```
 
 ---
 
 ## Extension SDK
 
-Agent Forge includes a scaffolding CLI and auto-discovery system for building
-and installing domain-specific extensions as separate Python packages.
+Agent Forge includes a scaffolding CLI and auto-discovery system for building domain-specific extensions as separate Python packages.
 
 ### Quick Start
 
 ```bash
-# Scaffold a new extension project
 agent-forge init-extension my-security-scanner
-
-# Develop and install locally
 cd my-security-scanner
 pip install -e '.[dev]'
 pytest
-
-# Verify it's discovered
 agent-forge extensions list
 ```
 
 ### Scaffold Structure
-
-Running `agent-forge init-extension my-security-scanner` creates:
 
 ```
 my-security-scanner/
@@ -303,33 +226,22 @@ my-security-scanner/
 ├── README.md
 ├── my_security_scanner/
 │   ├── __init__.py                       # ExtensionInfo + DIR exports
-│   ├── profiles/
-│   │   └── default.yaml                  # Sample agent profile
-│   ├── prompts/
-│   │   └── system_prompt.md              # Sample system prompt fragment
-│   ├── workflows/
-│   │   └── sample-workflow.md            # Sample workflow document
-│   └── tools/
-│       ├── __init__.py
-│       └── sample_tool.py                # Sample Tool subclass
-└── tests/
-    └── test_sample_tool.py               # Sample test
+│   ├── profiles/default.yaml             # Sample agent profile
+│   ├── prompts/system_prompt.md          # Sample system prompt fragment
+│   ├── workflows/sample-workflow.md      # Sample workflow document
+│   └── tools/sample_tool.py              # Sample Tool subclass
+└── tests/test_sample_tool.py
 ```
 
 ### Entry-Point Groups
 
-Extensions register themselves via five Python entry-point groups in
-`pyproject.toml`:
-
-| Group                     | Purpose                          | Resolves To       |
-| ------------------------- | -------------------------------- | ------------------ |
-| `agent_forge.extensions`  | Extension metadata               | `ExtensionInfo`    |
-| `agent_forge.profiles`    | Profile directories              | `pathlib.Path`     |
-| `agent_forge.tools`       | Tool plugins                     | `Tool` subclass    |
-| `agent_forge.prompts`     | System prompt fragments          | `str`, `Path`, or callable |
-| `agent_forge.workflows`   | Workflow directories             | `pathlib.Path`     |
-
-Example `pyproject.toml`:
+| Group                     | Purpose                 | Resolves To                |
+| ------------------------- | ----------------------- | -------------------------- |
+| `agent_forge.extensions`  | Extension metadata      | `ExtensionInfo`            |
+| `agent_forge.profiles`    | Profile directories     | `pathlib.Path`             |
+| `agent_forge.tools`       | Tool plugins            | `Tool` subclass            |
+| `agent_forge.prompts`     | System prompt fragments | `str`, `Path`, or callable |
+| `agent_forge.workflows`   | Workflow directories    | `pathlib.Path`             |
 
 ```toml
 [project.entry-points."agent_forge.extensions"]
@@ -348,119 +260,35 @@ my-security-scanner = "my_security_scanner:WORKFLOWS_DIR"
 my_scanner_tool = "my_security_scanner.tools.scanner:ScannerTool"
 ```
 
-### Prompt Injection
+### Prompt Injection & Workflows
 
-Extensions can contribute **system prompt fragments** that are automatically
-appended to the agent's system prompt at runtime. Fragments appear in an
-`## Extension Prompts` section after the profile's `prompt_scope`.
+- **Prompts:** Fragments from `agent_forge.prompts` (`str`, `Path`, or callable) are appended in an `## Extension Prompts` section after the profile's `prompt_scope`.
+- **Workflows:** Files under `agent_forge.workflows` are listed by `agent-forge extensions list` for reference and are not auto-injected into the runtime prompt.
 
-Prompt entry points can resolve to:
+### Deployment Template & Domain Rules
 
-| Type       | Behaviour                                      |
-| ---------- | ---------------------------------------------- |
-| `str`      | Used directly as a prompt fragment             |
-| `Path`     | Read from a `.md` file or a directory of `.md` files |
-| callable   | Called with no arguments; must return a `str`   |
-
-Prompt fragments are **additive** — they are appended after the profile scope
-and never replace it. This allows extensions to layer domain-specific
-instructions on top of any base profile.
-
-### Workflow Discovery
-
-Extensions can ship **workflow directories** containing `.md` workflow files.
-These workflows are listed in `agent-forge extensions list` for reference but
-are not auto-injected into the agent runtime. This preserves the domain-agnostic
-core principle while making extension-provided workflows discoverable.
-
-### Managing Extensions
+Scaffolded extensions include a `Dockerfile` layering on `agent-forge-service:latest`:
 
 ```bash
-# List all installed extensions, profiles, tools, prompts, and workflows
-agent-forge extensions list
+docker build --build-arg AGENT_FORGE_IMAGE=agent-forge-service:latest -t agent-forge-my-security-scanner:latest .
 ```
 
-This displays a Rich table showing each extension's name, version, profiles,
-tools, prompts, and workflows.
-
-### Deployment Template
-
-Scaffolded extensions also include a `Dockerfile` that installs the extension
-into an existing Agent Forge service image:
-
-```bash
-docker build \
-  --build-arg AGENT_FORGE_IMAGE=agent-forge-service:latest \
-  -t agent-forge-my-security-scanner:latest .
-```
-
-This keeps deployment logic in the extension project while relying on the core
-service image for the hosted runtime and CLI entry points.
-
-### Building Domain Extensions
-
-Agent Forge follows a **domain-agnostic core** design. All domain-specific
-functionality belongs in the **extension layer**, never in `agent_forge/`.
-
-#### Extension Rules
-
-1. **Core packages must not import domain-specific concepts.** Terms like
-   "reentrancy", "vulnerability", "detector" belong in extension code only.
-2. **Use generic abstractions in core.** A profile has `prompt_scope`
-   (generic), not `detectors` (audit-specific).
-3. **Domain features are delivered via extensions** — profiles, tools,
-   prompts, and workflows.
-4. **Tests for extensions** live in the extension package.
-
-#### Distribution Model
-
-Extensions are **separate installable packages**:
-
-```bash
-pip install agent-forge                        # core framework
-pip install agent-forge-proof-of-audit         # audit profiles, tools
-pip install agent-forge-web-security           # hypothetical extension
-```
-
-Runtime discovery uses Python's standard `entry_points` mechanism — no
-configuration needed. Install the extension and it's automatically available.
+All domain-specific concepts belong in external extension packages (`pip install agent-forge-proof-of-audit`), never inside `agent_forge/*` (enforced by `scripts/check_boundaries.py`). Domain tests live with the extension package.
 
 ---
 
 ## Custom Sandbox Configuration
 
-### Sandbox Backends
-
-Agent Forge supports multiple sandbox backends:
-
-| Backend | Description | Requires |
-|---------|-------------|----------|
-| `docker` | Full Docker container isolation | Docker daemon |
-| `bwrap` | Linux bubblewrap (lightweight, no daemon) | Linux + `bubblewrap` package |
-| `auto` | Prefer Docker, fall back to bwrap | Either |
-
-Set the backend in `agent-forge.toml`:
-
-```toml
-[sandbox]
-backend = "auto"   # "docker", "bwrap", or "auto"
-```
-
-### Dockerfile
-
-The Docker sandbox image is defined in `agent_forge/sandbox/Dockerfile`. To add dependencies:
+Customize the base sandbox image in `agent_forge/sandbox/Dockerfile` and rebuild with `make build-sandbox`:
 
 ```dockerfile
 FROM python:3.12-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git ripgrep tree curl jq build-essential \
-    # Add your packages here
-    nodejs npm \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir ruff pytest mypy
-# Add your pip packages here
 
 WORKDIR /workspace
 RUN useradd -m -s /bin/bash agent && chown agent:agent /workspace
@@ -468,35 +296,4 @@ USER agent
 CMD ["sleep", "infinity"]
 ```
 
-Rebuild after changes:
-
-```bash
-make build-sandbox
-```
-
-### Runtime Settings
-
-Configure in `agent-forge.toml`:
-
-```toml
-[sandbox]
-backend = "auto"
-image = "my-custom-sandbox:latest"  # Custom image
-cpu_limit = 2.0                      # CPU cores
-memory_limit = "1g"                  # RAM limit
-timeout_seconds = 600                # Container timeout
-network_enabled = true               # Allow network (for pip install, etc.)
-```
-
-### Per-Project Sandbox
-
-Different projects can use different sandbox configs by placing `agent-forge.toml` in the project root:
-
-```toml
-# In a Node.js project
-[sandbox]
-image = "agent-forge-node:latest"
-network_enabled = true
-```
-
-For the full interface contracts, see [spec.md](spec.md) § 4.
+For backend selection (`docker`, `bwrap`, `auto`), polyglot toolchains, `.devcontainer` support, and per-project `agent-forge.toml` `[sandbox]` settings, see [Configuration](configuration.md#sandbox-tuning). For full interface contracts, see [LLM and Tools](spec/llm-and-tools.md) and [Sandbox and Agent Core](spec/sandbox-and-agent.md).

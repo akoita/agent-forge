@@ -4,11 +4,7 @@
 
 ## What Hosted Mode Adds
 
-Hosted mode turns Agent Forge from a local CLI into a continuously running
-FastAPI service that accepts versioned job requests from external clients such
-as Proof-of-Audit.
-
-Core hosted responsibilities:
+Hosted mode turns Agent Forge from a local CLI into a continuously running FastAPI service that accepts versioned job requests from external clients such as Proof-of-Audit:
 
 - accept `POST /v1/runs` submissions from authenticated clients
 - persist machine-readable status and report artifacts for polling clients
@@ -34,126 +30,55 @@ graph TD
     Sandbox --> Artifacts
 ```
 
-Trust boundaries to keep explicit:
+Trust boundaries to keep explicit (see [Threat Model](security/threat-model.md) for ranked abuse paths):
 
 - Clients are untrusted until authenticated by API key.
-- Hosted policy checks must happen before a run is enqueued.
+- Hosted policy checks run before a run is enqueued.
 - Sandboxes remain the execution boundary for repository inspection and tool use.
 - LLM provider credentials stay in the host environment, never inside client payloads.
-- Audit logs and run artifacts must live on persistent storage outside ephemeral workers.
+- Audit logs and run artifacts live on persistent storage outside ephemeral workers.
 
 ### Trust Model & Single-Tenant Boundary
 
-`docker-compose.yml` mounts `/var/run/docker.sock` into the service container so
-it can launch per-run sandbox containers. Because access to the Docker daemon
-socket grants root-equivalent control over the host, that topology is
-**single-tenant and local-development only**.
+`docker-compose.yml` mounts `/var/run/docker.sock` into the service container so it can launch per-run sandbox containers. Because access to the Docker daemon socket grants root-equivalent control over the host, that topology is **single-tenant and local-development only**.
 
-Multi-tenant isolation (untrusted tenants sharing a control plane, remote
-sandbox scheduling, and per-tenant billing) is explicitly out of scope for
-`agent-forge` core and belongs in an external control plane such as
-`agent-forge-cloud`.
+Multi-tenant isolation (untrusted tenants sharing a control plane, remote sandbox scheduling, and per-tenant billing) is out of scope for `agent-forge` core and belongs in an external control plane such as `agent-forge-cloud`.
 
-Every per-run sandbox is hardened by default (`cap_drop=["ALL"]`, `--init`,
-`no-new-privileges`, read-only rootfs, `/tmp` `noexec`, `--network none`, CPU/RAM/PID
-cgroup limits, and `sanitize_sandbox_env` credential stripping). Bubblewrap adds
-`--clearenv` and `--remount-ro /` for local runs, but lacks cgroup limits and is
-disqualified for shared hosted use; see [ADR 005](adr/005-hosted-sandbox-backend.md).
+Every per-run sandbox is hardened by default (`cap_drop=["ALL"]`, `--init`, `no-new-privileges`, read-only rootfs, `/tmp` `noexec`, `--network none`, CPU/RAM/PID cgroup limits, and `sanitize_sandbox_env` credential stripping). Bubblewrap adds `--clearenv` and `--remount-ro /` for local runs, but lacks cgroup limits and is disqualified for shared hosted use; see [ADR 005](adr/005-hosted-sandbox-backend.md).
 
 ### Installation Extras
 
-The base package (`pip install agent-forge`) installs no web-server or
-cloud-storage dependencies. Install optional extras only when needed:
+The base package (`pip install agent-forge`) installs no web-server or cloud-storage dependencies. Install optional extras only when needed:
 
 ```bash
-# Hosted FastAPI/Uvicorn server (`agent-forge serve`)
-pip install "agent-forge[service]"
-
-# Google Cloud Storage (`gs://` source URIs)
-pip install "agent-forge[gcs]"
-
-# Redis queue backend
-pip install "agent-forge[redis]"
+pip install "agent-forge[service]"  # Hosted FastAPI/Uvicorn server (`agent-forge serve`)
+pip install "agent-forge[gcs]"      # Google Cloud Storage (`gs://` source URIs)
+pip install "agent-forge[redis]"    # Redis queue backend
 ```
 
 ## Deployment Topology
 
-The current hosted deployment model assumes:
+The current hosted deployment model uses a long-running `agent-forge serve` process, access to Docker for per-run sandboxes, persistent disk for `service.root_dir` and `~/.agent-forge/runs`, and optional Redis for queue-backed execution.
 
-- a long-running `agent-forge serve` process
-- access to Docker so each run can create its sandbox container
-- persistent disk for `service.root_dir` and `~/.agent-forge/runs`
-- optional Redis if you move beyond the in-memory queue backend
-
-The repository includes service-oriented deployment artifacts:
-
-- `Dockerfile.service`
-- `docker-compose.yml`
-- `Dockerfile.extension`
-- `docker-compose.extensions.yml`
-
-The compose topology is intended for local development and small hosted
-deployments:
-
-- `agent-forge-service` runs the FastAPI server
-- `redis` is available for queue-backed execution if enabled
-- a persistent volume stores service data and audit artifacts
-- the Docker socket is mounted so the hosted service can start per-run sandboxes
-
-`Dockerfile.extension` produces an extension-aware hosted image directly from
-the repository by installing one or more extension distributions via the
-`EXTENSIONS` build arg. `docker-compose.extensions.yml` is an override for
-running multiple persona-bound service instances from that image.
-
-The repository also includes `.github/workflows/deploy-dev.yml`, which deploys
-the hosted service to the dev GCE VM on every push to `main` and supports
-manual redeploys through `workflow_dispatch`.
+Checked-in deployment artifacts: `Dockerfile.service`, `docker-compose.yml`, `Dockerfile.extension`, and `docker-compose.extensions.yml`. `Dockerfile.extension` installs extension distributions via the `EXTENSIONS` build arg, and `docker-compose.extensions.yml` runs multiple persona-bound instances. `.github/workflows/deploy-dev.yml` deploys the hosted service to the dev GCE VM on every push to `main` and via `workflow_dispatch`.
 
 ### Multi-Instance Mode
 
-For production deployments, multiple instances can run concurrently behind a
-load balancer, each bound to a specific **persona** (agent profile):
-
-```
-                    ┌─────────────────┐
-                    │   Load Balancer  │
-                    └────────┬────────┘
-         ┌──────────────┬────┴─────┬──────────────┐
-    ┌────┴────┐   ┌─────┴───┐ ┌───┴─────┐  ┌─────┴─────┐
-    │ :8001   │   │ :8002   │ │ :8003   │  │ :8004     │
-    │ reentry │   │ access  │ │ full    │  │ gemini    │
-    └─────────┘   └─────────┘ └─────────┘  └───────────┘
-```
+Multiple instances can run concurrently behind a load balancer, each bound to a specific **persona** (agent profile):
 
 ```bash
-# Instance 1: reentrancy specialist
 agent-forge serve --port 8001 --persona reentrancy-only --instance-id agent-01
-
-# Instance 2: access control specialist
 agent-forge serve --port 8002 --persona access-control-only --instance-id agent-02
-
-# Instance 3: full spectrum
 agent-forge serve --port 8003 --persona full-spectrum --instance-id agent-03
 ```
 
-Key behavior:
-
-- **`--persona`**: binds the instance to a specific agent profile from the
-  profile registry. The persona is validated at startup — unknown profiles
-  cause an immediate error. The health endpoint reports the persona's
-  capabilities and LLM provider.
-- **`--instance-id`**: isolates the workspace under
-  `{service.root_dir}/{instance-id}/` so instances sharing a disk never
-  collide on source material, audit logs, or run artifacts.
-- Both flags are optional. Without them, the service runs in single-instance
-  mode exactly as before (backward compatible).
+- **`--persona`**: binds the instance to a profile from the registry and validates it at startup. The health endpoint reports the persona's capabilities and LLM provider.
+- **`--instance-id`**: isolates the workspace under `{service.root_dir}/{instance-id}/` so instances sharing a disk never collide on sources, audit logs, or run artifacts.
+- Both flags are optional; omitting them preserves single-instance behavior.
 
 ## Deploy With Extensions
 
 ### 1. Build An Extension-Aware Image
-
-Use the extension Dockerfile when you want the hosted image to include
-installable extension packages:
 
 ```bash
 docker build -f Dockerfile.extension \
@@ -161,124 +86,48 @@ docker build -f Dockerfile.extension \
   -t agent-forge-poa:latest .
 ```
 
-You can install multiple distributions in one image:
-
-```bash
-docker build -f Dockerfile.extension \
-  --build-arg EXTENSIONS="agent-forge-proof-of-audit agent-forge-web-security" \
-  -t agent-forge-extensions:latest .
-```
-
-The build runs `agent-forge extensions list` before it finishes so packaging
-and `entry_points` problems fail fast.
-
-For local extension development, the build context also includes `examples/`, so
-you can verify an in-repo extension package with a path such as
-`./examples/my-extension`.
+Pass space-separated distributions to `EXTENSIONS` to install multiple extensions. The build runs `agent-forge extensions list` so packaging or `entry_points` errors fail fast. The build context includes `examples/` for testing local packages.
 
 ### 2. Verify Discovery Inside The Container
-
-Once the image is built, confirm the extensions are visible inside the runtime:
 
 ```bash
 docker run --rm agent-forge-poa:latest agent-forge extensions list
 ```
 
-If the extension is installed correctly, the output should include its
-profiles, tools, prompts, and workflows.
+Confirm the output lists the expected profiles, tools, prompts, and workflows.
 
 ### 3. Start The Multi-Instance Topology
-
-The compose override demonstrates a shared-Redis deployment where each service
-instance is pinned to a persona provided by an installed extension:
 
 ```bash
 export AGENT_FORGE_EXTENSIONS="agent-forge-proof-of-audit"
 docker compose -f docker-compose.yml -f docker-compose.extensions.yml up --build
 ```
 
-By default the override starts:
-
-- `agent-reentrancy` on port `8001`
-- `agent-access-control` on port `8002`
-- `agent-full-spectrum` on port `8003`
-
-Each instance gets its own persistent volume under `/var/lib/agent-forge`,
-while Redis is shared for queue-backed execution.
+The override starts `agent-reentrancy` (`8001`), `agent-access-control` (`8002`), and `agent-full-spectrum` (`8003`), each with its own `/var/lib/agent-forge` volume sharing Redis.
 
 ### 4. Forward Provider Credentials
 
-The compose override forwards provider credentials from the host shell into each
-service container:
-
-```bash
-export GEMINI_API_KEY="..."
-export OPENAI_API_KEY="..."
-export ANTHROPIC_API_KEY="..."
-```
-
-Unset variables are passed through as empty strings, so only export the
-providers your personas need.
+Export only the provider API keys your personas require before running compose (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`).
 
 ## GitHub Actions Dev Deployment
 
-The `Deploy Dev` workflow is the repo-side deployment entrypoint for the dev
-hosted environment. It uses Workload Identity Federation to authenticate to
-Google Cloud, then calls the VM-local deploy script over SSH.
+`.github/workflows/deploy-dev.yml` deploys to the dev GCE VM automatically on push to `main` or manually via `workflow_dispatch` (optional `ref` input) using Workload Identity Federation and `gcloud compute ssh --tunnel-through-iap`.
 
-Trigger modes:
+Required configuration on the `dev` GitHub environment:
 
-- automatic deploy on every push to `main`
-- manual deploy from the GitHub Actions UI with an optional `ref` override
+| Kind | Name | Purpose / Example |
+| --- | --- | --- |
+| Secret | `GCP_WORKLOAD_IDENTITY_PROVIDER` | Full Workload Identity Provider resource for GitHub Actions |
+| Secret | `GCP_SERVICE_ACCOUNT` | Service account email used for deploy authentication |
+| Variable | `DEV_GCP_PROJECT` | `agent-forge-dev` |
+| Variable | `DEV_GCP_ZONE` | `europe-west1-b` |
+| Variable | `DEV_GCP_VM_NAME` | `agent-forge-dev-vm` |
+| Variable | `DEV_DEPLOY_SCRIPT_PATH` | `/opt/agent-forge-deploy.sh` |
+| Variable | `DEV_DEPLOY_HEALTHCHECK_URL` | `http://localhost:8080/healthz` |
 
-The workflow expects the following GitHub **environment secrets** on the `dev`
-environment:
-
-| Secret | Purpose |
-| --- | --- |
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | Full Workload Identity Provider resource for GitHub Actions |
-| `GCP_SERVICE_ACCOUNT` | Service account email used for deploy authentication |
-
-The workflow also expects the following GitHub **environment variables** on the
-same `dev` environment:
-
-| Variable | Example |
-| --- | --- |
-| `DEV_GCP_PROJECT` | `agent-forge-dev` |
-| `DEV_GCP_ZONE` | `europe-west1-b` |
-| `DEV_GCP_VM_NAME` | `agent-forge-dev-vm` |
-| `DEV_DEPLOY_SCRIPT_PATH` | `/opt/agent-forge-deploy.sh` |
-| `DEV_DEPLOY_HEALTHCHECK_URL` | `http://localhost:8080/healthz` |
-
-Operational contract:
-
-- the VM must already expose the deploy script at
-  `DEV_DEPLOY_SCRIPT_PATH`
-- the GitHub identity must be allowed to SSH to the VM through IAP and OS Login
-- the remote deploy script is responsible for fetching the requested ref,
-  rebuilding the hosted runtime, restarting services, and leaving the service
-  ready for the health probe
-
-The supported deploy path is:
-
-- `gcloud compute ssh --tunnel-through-iap`
-
-That requires the target project to have:
-
-- `iap.googleapis.com` enabled
-- `roles/iap.tunnelResourceAccessor` on the deploy service account
-- `roles/compute.osAdminLogin` on the deploy service account
-
-Direct SSH from a GitHub-hosted runner to the VM external IP is not the
-supported deploy path.
-
-If the paired `agent-forge-iac` work has not been applied yet, the workflow can
-still be merged here, but live deployment attempts will fail until the VM
-script, IAM grants, and WIF trust policy are ready.
+Operational contract: the VM must expose `DEV_DEPLOY_SCRIPT_PATH`, `iap.googleapis.com` must be enabled with `roles/iap.tunnelResourceAccessor` and `roles/compute.osAdminLogin` on the deploy service account, and direct external-IP SSH from GitHub runners is not supported.
 
 ## Hosted Configuration
-
-Hosted mode extends the standard config with a `service` section:
 
 ```toml
 [service]
@@ -299,35 +148,24 @@ Relevant settings:
 
 - `service.root_dir`: hosted data root for extracted sources, SQLite run state (`runs.db`), and audit logs
 - `service.healthcheck_path`: readiness endpoint used by load balancers and compose health checks
-- `service.auth_enabled`: turns API-key enforcement on for all `/v1/runs` endpoints
+- `service.auth_enabled`: enforces API-key authentication on `/v1/runs*` before request validation or lookup (anonymous callers receive `401`)
 - `service.clients_path`: TOML registry describing external clients and their policy limits
 - `service.allow_local_path_sources`: global safety switch for colocated `local_path` submissions
 - `service.max_source_size_bytes`: upper bound on accepted source material size
-- `service.lease_ttl_seconds`: lease duration for active worker execution before recovery can reclaim a stalled run (`AGENT_FORGE_SERVICE_LEASE_TTL_SECONDS`)
-- `service.recovery_interval_seconds`: background sweep interval for recovering undispatched or lease-expired runs (`AGENT_FORGE_SERVICE_RECOVERY_INTERVAL_SECONDS`)
-- Authentication is enforced before request validation and run lookup on `/v1/runs*`
-  so anonymous callers receive `401` instead of schema or existence errors.
+- `service.lease_ttl_seconds`: active worker lease duration (`AGENT_FORGE_SERVICE_LEASE_TTL_SECONDS`)
+- `service.recovery_interval_seconds`: background sweep interval for undispatched or lease-expired runs (`AGENT_FORGE_SERVICE_RECOVERY_INTERVAL_SECONDS`)
 
 ### Run Persistence, Idempotency & Recovery
 
-Hosted runs persist ownership, status, idempotency keys, worker leases with
-fencing tokens, and authoritative report/error payloads in
-`<service.root_dir>/runs.db` (SQLite WAL mode):
+Hosted runs persist ownership, status, idempotency keys, fenced worker leases, and authoritative reports in `<service.root_dir>/runs.db` (SQLite WAL mode):
 
-- Callers may supply `Idempotency-Key` as a request header or
-  `RunRequest.idempotency_key`. Replaying an identical request for the same
-  client returns the original run without re-enqueueing or consuming quota;
-  reusing a key with a different payload returns `409 Conflict`.
-- On startup and at `service.recovery_interval_seconds`, the service recovers
-  runs whose initial dispatch failed (`accepted`/`pending`), runs left queued
-  across a restart, and `running` runs whose lease expired.
-- Stale workers holding an expired lease token are fenced out at finalization so
-  only the current lease owner writes the authoritative result.
+- Supply `Idempotency-Key` as a header or `RunRequest.idempotency_key`: identical replays return the original run without re-enqueueing or consuming quota; key reuse with a different payload returns `409 Conflict`.
+- On startup and every `service.recovery_interval_seconds`, the service recovers failed-dispatch (`accepted`/`pending`), queued, and lease-expired `running` runs.
+- Stale workers holding an expired lease token are fenced out at finalization.
 
 ### Client Registry
 
-Hosted auth and policy rules are stored separately from repo config in
-`service.clients_path`:
+Hosted auth and policy rules live outside repo config in `service.clients_path`:
 
 ```toml
 [clients.proof-of-audit-auditor]
@@ -340,20 +178,7 @@ max_runs_per_day = 5
 allow_local_path = true
 ```
 
-This keeps secrets out of source control while still letting the service load
-client policy declaratively.
-
-Required secrets stay in environment variables:
-
-```bash
-export GEMINI_API_KEY="..."
-export POA_SERVICE_API_KEY="..."
-```
-
-When a hosted client submits `archive_uri`, the service can materialize local
-archives and `gs://` objects. Remote `archive_uri` inputs still need to resolve
-to a local file before extraction, so the hosted runtime identity must have
-read access to the relevant Cloud Storage bucket or objects.
+Export required secrets (`GEMINI_API_KEY`, `POA_SERVICE_API_KEY`) in the host environment. For `gs://` `archive_uri` inputs, the hosted runtime identity must have read access to the target GCS bucket or objects.
 
 ## Local Development Workflow
 
@@ -365,28 +190,15 @@ make build-sandbox
 
 ### 2. Prepare Client Policy
 
-Create `~/.agent-forge/service/clients.toml` with at least one client entry, and
-export the referenced API key environment variable. Each client entry must
-declare `allowed_report_schemas` in addition to `allowed_profiles`, source
-policy, and quota settings.
+Create `~/.agent-forge/service/clients.toml` with at least one client entry (declaring `allowed_report_schemas`, `allowed_profiles`, source policy, and quotas) and export its API key env var.
 
 ### 3. Start Dependencies
-
-For local queue-backed development:
 
 ```bash
 docker compose up -d redis
 ```
 
-The checked-in compose deployment also sets:
-
-```bash
-AGENT_FORGE_SERVICE_AUTH_ENABLED=true
-AGENT_FORGE_SERVICE_CLIENTS_PATH=/var/lib/agent-forge/service/clients.toml
-```
-
-If your deployment does not use `docker compose`, set those environment
-variables explicitly or the service will fall back to repo defaults.
+The checked-in compose deployment sets `AGENT_FORGE_SERVICE_AUTH_ENABLED=true` and `AGENT_FORGE_SERVICE_CLIENTS_PATH=/var/lib/agent-forge/service/clients.toml`. Set these explicitly when running outside compose.
 
 ### 4. Run The Hosted Service
 
@@ -395,25 +207,15 @@ variables explicitly or the service will fall back to repo defaults.
 agent-forge serve --host 127.0.0.1 --port 8000
 
 # Multi-instance mode with persona binding
-agent-forge serve --host 0.0.0.0 --port 8001 \
-  --persona reentrancy-only --instance-id agent-01
-```
+agent-forge serve --host 0.0.0.0 --port 8001 --persona reentrancy-only --instance-id agent-01
 
-Or use compose:
-
-```bash
+# Or start via compose
 docker compose up agent-forge-service
 ```
 
-For extension-aware multi-instance deployments, prefer the override workflow in
-`docker-compose.extensions.yml`.
-
 ### 5. Exercise The API
 
-You can use `HostedServiceClient` in `agent_forge.service.client`, the
-Proof-of-Audit compatibility helper (`ProofOfAuditHostedClient` and
-`build_proof_of_audit_request`) in `plugins.proof_of_audit.client`, or a raw
-HTTP request:
+Submit runs via `HostedServiceClient` (`agent_forge.service.client`), `ProofOfAuditHostedClient` (`plugins.proof_of_audit.client`), or HTTP:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/v1/runs \
@@ -424,9 +226,7 @@ curl -X POST http://127.0.0.1:8000/v1/runs \
 
 ### 6. Stream Run Events (JSON Pagination Or SSE)
 
-`GET /v1/runs/{run_id}/events` reads from the same `RunEventStream` journal used by
-the CLI (`agent-forge events <run_id>`). Clients can poll pages with monotonic
-sequence offsets or subscribe to live SSE frames:
+`GET /v1/runs/{run_id}/events` reads from the same `RunEventStream` journal used by `agent-forge events <run_id>`:
 
 ```bash
 # Paginated JSON page starting from the beginning
@@ -440,34 +240,22 @@ curl -N "http://127.0.0.1:8000/v1/runs/$RUN_ID/events?follow=true" \
   -H "X-Agent-Forge-API-Key: $POA_SERVICE_API_KEY"
 ```
 
-SSE frames carry `id: <seq>`, `event: <type>`, and `data: <StreamEvent JSON>`
-(`schema_version: "run-event-v1"`). Passing `Last-Event-ID` or `?after_seq=N`
-replays missed events without duplicates or gaps.
+SSE frames carry `id: <seq>`, `event: <type>`, and `data: <StreamEvent JSON>` (`schema_version: "run-event-v1"`). Passing `Last-Event-ID` or `?after_seq=N` replays missed events without duplicates or gaps.
 
 ### 7. Cancel A Run
-
-To abort a queued or running job early, call `POST /v1/runs/{run_id}/cancel` or
-`HostedServiceClient.cancel_run(run_id)`:
 
 ```bash
 curl -X POST "http://127.0.0.1:8000/v1/runs/$RUN_ID/cancel" \
   -H "X-Agent-Forge-API-Key: $POA_SERVICE_API_KEY"
 ```
 
-The endpoint enforces API-key authentication (`401`) and client ownership
-(`403` for another client's run, `404` for unknown `run_id`), persists
-`status="cancelled"` atomically in SQLite, trips the run's `CancellationToken`,
-stops any active sandbox container, and removes ephemeral materialized sources
-under `<service.root_dir>/sources/`.
+`POST /v1/runs/{run_id}/cancel` enforces API-key auth (`401`) and client ownership (`403` for another client's run, `404` for unknown `run_id`), persists `status="cancelled"` in SQLite, trips `CancellationToken`, stops active sandbox containers, and removes ephemeral sources under `<service.root_dir>/sources/`.
 
 ## Operations And Debugging
 
 ### Health Checks
 
-- `GET /healthz` returns readiness information for the current service process
-- compose uses this endpoint for container health
-
-The health response includes multi-instance persona metadata when available:
+`GET /healthz` returns readiness and persona metadata (without `--persona`/`--instance-id`, extra fields default to `null`/`[]`):
 
 ```json
 {
@@ -482,56 +270,39 @@ The health response includes multi-instance persona metadata when available:
 }
 ```
 
-Without `--persona` / `--instance-id`, the extra fields default to `null` / `[]`.
-
 ### Artifact Locations
 
-Hosted mode writes useful state to disk:
-
-- `<service.root_dir>/sources/<run_id>/` for extracted source material
-- `<service.root_dir>/audit/events.jsonl` for client accept/deny/run lifecycle events
-- `~/.agent-forge/runs/<run_id>/` for persisted run metadata, tool events, `stream.jsonl`, and summaries
-- `.agent-forge/report.json` inside each workspace for machine-readable downstream output
+- `<service.root_dir>/sources/<run_id>/` — extracted source material
+- `<service.root_dir>/audit/events.jsonl` — client accept/deny/run lifecycle audit log
+- `~/.agent-forge/runs/<run_id>/` — persisted run metadata, tool events, `stream.jsonl`, and summaries
+- `.agent-forge/report.json` — machine-readable workspace output artifact
 
 ### Common Failure Modes
 
 - `unauthorized`: missing or invalid hosted API key, or missing provider API key
 - `policy_denied`: client requested a disallowed profile, report schema, or source kind
 - `quota_exceeded`: active-run or daily-run limit reached
-- `source_fetch_failed`: the submitted source URI could not be resolved, downloaded, or extracted
+- `source_fetch_failed`: submitted source URI could not be resolved, downloaded, or extracted
 - `sandbox_execution_failed`: run reached the sandbox but failed during execution
 - `report_generation_failed`: run ended `VERIFICATION_FAILED` after contract evaluation and bounded remediation without writing `.agent-forge/report.json`
 - `report_invalid_json`: `report.json` exists but contains malformed JSON
-- `report_schema_invalid`: `report.json` fails required fields or extension schema validation (e.g. Proof-of-Audit `ProofOfAuditReport`)
+- `report_schema_invalid`: `report.json` fails required fields or extension schema validation
 
 ### Extension Deployment Troubleshooting
 
-- `agent-forge extensions list` is empty inside the container: confirm the
-  package named in `EXTENSIONS` actually installs an `agent_forge.extensions`
-  entry point.
-- Profile lookup fails for `--persona`: verify the extension publishes the
-  expected `agent_forge.profiles` entry point and that the profile id matches
-  the value passed to `--persona`.
-- Workflow or prompt files are missing: ensure the wheel includes the
-  extension's `profiles/`, `prompts/`, and `workflows/` directories.
-- Local path resolution fails after installing an extension: inspect the
-  package's exported `Path` entry points and verify they resolve relative to the
-  installed package, not the source checkout.
+- `agent-forge extensions list` is empty inside the container: confirm `EXTENSIONS` installs an `agent_forge.extensions` entry point.
+- Profile lookup fails for `--persona`: verify the extension publishes `agent_forge.profiles` and the profile `id` matches `--persona`.
+- Workflow or prompt files are missing: ensure the wheel includes `profiles/`, `prompts/`, and `workflows/`.
+- Local path resolution fails: verify exported `Path` entry points resolve relative to the installed package, not the source checkout.
 
 #### Completion Contract & Report Validation
 
-Hosted runs resolve their `CompletionContract` from the active profile/extension (`plugins.proof_of_audit.contracts:build_poa_completion_contract` for Proof-of-Audit profiles) or fall back to the generic `artifact_report_contract`. When the agent attempts to stop without a valid `.agent-forge/report.json`, `react_loop` evaluates the `JsonArtifactClause` and injects a bounded single-loop remediation prompt (`max_remediation_attempts = 1`) instead of spawning a second post-run LLM loop. If `.agent-forge/report.json` is still missing or invalid after evaluation:
-
-1. File missing → `VERIFICATION_FAILED` / `report_generation_failed`
-2. File malformed JSON → `VERIFICATION_FAILED` / `report_invalid_json`
-3. JSON fails required fields or extension schema validator → `VERIFICATION_FAILED` / `report_schema_invalid`
+Hosted runs resolve their `CompletionContract` from the active profile/extension (`plugins.proof_of_audit.contracts:build_poa_completion_contract` for Proof-of-Audit profiles) or fall back to `artifact_report_contract`. When the agent stops without a valid `.agent-forge/report.json`, `react_loop` evaluates `JsonArtifactClause` and injects a bounded remediation prompt (`max_remediation_attempts = 1`). Remaining failures map to `VERIFICATION_FAILED` with `report_generation_failed`, `report_invalid_json`, or `report_schema_invalid`.
 
 ### Rollout Guidance
 
 - Keep hosted auth enabled in any shared environment.
 - Start with a single trusted client and tight quotas.
 - Validate `main` CI plus service PR CI before promoting a new image.
-- Roll out config changes and client-registry changes together so auth and policy stay aligned.
-- Monitor `events.jsonl` and run artifacts during rollout; they are the fastest way to confirm the service path is actually being exercised.
-  Each event now includes client identity, request origin, request/run identifiers,
-  profile id, submit time, lifecycle status, and any rejection or failure reason.
+- Roll out config and `clients.toml` changes together so auth and policy stay aligned.
+- Monitor `events.jsonl` (client identity, origin, request/run IDs, profile ID, submit time, lifecycle status, failure reason) to confirm live traffic behavior.
