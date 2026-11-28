@@ -19,7 +19,8 @@
   },
   "enabledPlugins": {
     "utilities@agent-toolkit": true,
-    "baseline@agent-toolkit": true
+    "baseline@agent-toolkit": true,
+    "security@agent-toolkit": true
   },
   "hooks": {
     "PostToolUse": [

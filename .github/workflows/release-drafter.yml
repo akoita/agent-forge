@@ -4,7 +4,9 @@ on:
   push:
     branches:
       - main
-  pull_request_target:
+  # pull_request_target lets the autolabeler label fork PRs. It is safe here:
+  # the job never checks out or runs PR code, only the pinned action.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
     types:
       - opened
       - reopened

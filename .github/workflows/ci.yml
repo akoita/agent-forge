@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -41,6 +43,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.13
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -64,6 +68,8 @@ jobs:
     needs: [lint, test]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -85,6 +91,8 @@ jobs:
     needs: [lint]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -102,6 +110,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -140,12 +150,50 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Scan for hardcoded secrets
         uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  workflow-security:
+    name: Workflow Security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Audit GitHub Actions workflows with zizmor
+        # Exit 0 means no finding at low severity or above; 1 is a tool
+        # error and 11-14 are findings. Suppress a reviewed false positive
+        # with a `# zizmor: ignore[<audit>]` comment that says why.
+        run: |
+          pip install "zizmor==${ZIZMOR_VERSION}"
+          zizmor --offline --min-severity low .github/workflows/
+        env:
+          ZIZMOR_VERSION: "1.33.1"
+
+  baseline:
+    name: Agent Toolkit Baseline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Audit the project baseline at a pinned Agent Toolkit release
+        # Bump both values together when adopting a newer Agent Toolkit
+        # release, then fix or record a decision for any new practice.
+        run: |
+          git clone --quiet --filter=blob:none https://github.com/akoita/agent-toolkit.git "${RUNNER_TEMP}/agent-toolkit"
+          git -C "${RUNNER_TEMP}/agent-toolkit" checkout --quiet "${AGENT_TOOLKIT_SHA}"
+          python3 "${RUNNER_TEMP}/agent-toolkit/skills/project-baseline/scripts/audit.py" . --check
+        env:
+          AGENT_TOOLKIT_REF: v0.7.18
+          AGENT_TOOLKIT_SHA: 10e2c6547df946ca43d58394e35f37d7c7754f76
 
   # -----------------------------------------------------------------------
   # Summary gate — set this as the single required status check in
@@ -154,7 +202,7 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-latest
-    needs: [lint, test, integration, quality, studio, secrets]
+    needs: [lint, test, integration, quality, studio, secrets, workflow-security, baseline]
     if: always()
     steps:
       - name: Check upstream job results
@@ -164,7 +212,9 @@ jobs:
                 "${{ needs.integration.result }}" != "success" ||
                 "${{ needs.quality.result }}" != "success" ||
                 "${{ needs.studio.result }}" != "success" ||
-                "${{ needs.secrets.result }}" != "success" ]]; then
+                "${{ needs.secrets.result }}" != "success" ||
+                "${{ needs.workflow-security.result }}" != "success" ||
+                "${{ needs.baseline.result }}" != "success" ]]; then
             echo "❌ One or more CI jobs failed or were cancelled."
             echo "  lint:        ${{ needs.lint.result }}"
             echo "  test:        ${{ needs.test.result }}"
@@ -172,6 +222,8 @@ jobs:
             echo "  quality:     ${{ needs.quality.result }}"
             echo "  studio:      ${{ needs.studio.result }}"
             echo "  secrets:     ${{ needs.secrets.result }}"
+            echo "  workflow-security: ${{ needs.workflow-security.result }}"
+            echo "  baseline:    ${{ needs.baseline.result }}"
             exit 1
           fi
           echo "✅ All CI jobs passed."
