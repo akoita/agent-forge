@@ -13,7 +13,7 @@ Agent Forge delivers an open, self-hostable agent runtime with verified results 
 | [3. Use the agent on everyday work](https://github.com/akoita/agent-forge/milestone/3) | A developer can control spend, interrupt work, and continue from a known state. |
 | [4. Measure and choose a model default](https://github.com/akoita/agent-forge/milestone/4) | A maintainer can qualify model candidates and choose the default using measured results. |
 | [5. Operate the coding agent on GCP](https://github.com/akoita/agent-forge/milestone/5) | An operator can submit work remotely and retrieve a verified result across a restart. |
-| [6. Run an invite-only SaaS pilot](https://github.com/akoita/agent-forge/milestone/6) | Two invited developers can submit and retrieve their own runs under enforced quotas and isolation. |
+| [6. Run an invite-only SaaS pilot](https://github.com/akoita/agent-forge/milestone/6) | *Not run:* the hosted sandbox was qualified for shared use ([#157](https://github.com/akoita/agent-forge/issues/157)), but no pilot with invited accounts was held. Intended outcome: two invited developers can submit and retrieve their own runs under enforced quotas and isolation. |
 | [7. End-to-End Engineering Readiness](https://github.com/akoita/agent-forge/milestone/7) | Local models (`openai-compatible`), host auth/`git_push`, polyglot toolchains, and greenfield verification work end-to-end. |
 | [8. Universal Polyglot Runtime & Safe Deployments](https://github.com/akoita/agent-forge/milestone/8) | Stock Docker images, `.devcontainer.json`/`mise`, two-phase `setup_command`, declarative approval hooks, and host egress proxy. |
 | [9. Agentic Development Environment (ADE) Sessions](https://github.com/akoita/agent-forge/milestone/9) | Durable `DevSession` snapshots, stateful `ACP` replay, and interactive `agent-forge chat`/`session` CLI with warm sandboxes. |
@@ -62,5 +62,7 @@ Milestones 11–15 and 17 have landed, and Milestone 18 has delivered the system
 3. **Milestone 22** runs after 19 and 21: the live orchestration comparison, real control-plane execution, and long-running runs.
 
 Paused until Milestone 19 closes: Milestone 16 ([#240](https://github.com/akoita/agent-forge/issues/240)–[#242](https://github.com/akoita/agent-forge/issues/242)) and the Admin Console ([#254](https://github.com/akoita/agent-forge/issues/254)).
+
+Not planned: the hosted-platform issues [#28](https://github.com/akoita/agent-forge/issues/28), [#30](https://github.com/akoita/agent-forge/issues/30), [#35](https://github.com/akoita/agent-forge/issues/35)–[#39](https://github.com/akoita/agent-forge/issues/39), and [#41](https://github.com/akoita/agent-forge/issues/41) are closed. Milestone 6 is recorded as not run.
 
 The interfaces are the CLI, ACP, Agent Forge Studio (Web and Inbox), declarative `system.yaml`/SDK, and the reference control-plane APIs. Planned interfaces are a public Python API, an MCP server mode, and Agent Skills. Custom non-ACP/non-MCP wire protocols, vector memory by default, bespoke per-IDE plugins, and an open third-party tool marketplace remain out of scope.

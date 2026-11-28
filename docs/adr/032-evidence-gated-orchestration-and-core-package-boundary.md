@@ -28,6 +28,7 @@ Agent Forge is an open, model-agnostic, self-hostable agent runtime. Its results
 5. **Treat the control plane as a reference deployment.** It shows how to operate the runtime on managed infrastructure. It is one deployment target among several.
 6. **Keep coding as the verified domain.** A general task contract (an artifact plus a verify command) and gated web tools arrive in Milestone 20 ([#291](https://github.com/akoita/agent-forge/issues/291)).
 7. **Pause surface growth.** Milestone 16 (Electron desktop) and the Admin Console ([#254](https://github.com/akoita/agent-forge/issues/254)) are paused until Milestone 19 closes.
+8. **Close the parked hosted-platform backlog.** [#28](https://github.com/akoita/agent-forge/issues/28), [#30](https://github.com/akoita/agent-forge/issues/30), [#35](https://github.com/akoita/agent-forge/issues/35)–[#39](https://github.com/akoita/agent-forge/issues/39), and [#41](https://github.com/akoita/agent-forge/issues/41) are closed as not planned, and Milestone 6 (invite-only pilot) is recorded as not run.
 
 ```mermaid
 flowchart LR
