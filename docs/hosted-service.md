@@ -148,12 +148,14 @@ Relevant settings:
 
 - `service.root_dir`: hosted data root for extracted sources, SQLite run state (`runs.db`), and audit logs
 - `service.healthcheck_path`: readiness endpoint used by load balancers and compose health checks
-- `service.auth_enabled`: enforces API-key authentication on `/v1/runs*` before request validation or lookup (anonymous callers receive `401`)
+- `service.auth_enabled`: enforces API-key authentication on `/v1/runs*`, `/v1/systems*`, `/v1/system-runs*`, and `/v1/control-plane*` before request validation or lookup (anonymous callers receive `401`)
 - `service.clients_path`: TOML registry describing external clients and their policy limits
 - `service.allow_local_path_sources`: global safety switch for colocated `local_path` submissions
 - `service.max_source_size_bytes`: upper bound on accepted source material size
 - `service.lease_ttl_seconds`: active worker lease duration (`AGENT_FORGE_SERVICE_LEASE_TTL_SECONDS`)
 - `service.recovery_interval_seconds`: background sweep interval for undispatched or lease-expired runs (`AGENT_FORGE_SERVICE_RECOVERY_INTERVAL_SECONDS`)
+
+For versioned multi-agent system deployments, canary/rollback workflows, RBAC roles, and host-brokered secret leases, see the [Managed Multi-Agent Control Plane Guide](control-plane.md).
 
 ### Run Persistence, Idempotency & Recovery
 

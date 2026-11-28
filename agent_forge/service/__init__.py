@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from agent_forge.service.client import (
     BaseHostedServiceClient,
+    ControlPlaneClient,
     HostedServiceClient,
     HostedServiceClientError,
 )
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BaseHostedServiceClient",
+    "ControlPlaneClient",
     "HostedServiceClient",
     "HostedServiceClientError",
     "create_app",
