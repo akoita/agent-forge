@@ -13,6 +13,7 @@ Documentation for Agent Forge covers four audiences: CLI users running verified 
 | Configure TOML, env vars, and CLI flags | [Configuration](configuration.md) |
 | Connect Zed, JetBrains, Neovim, or Studio via ACP | [ACP IDE interop](acp-ide-interop.md) |
 | Define declarative multi-agent topologies | [System spec (`system.yaml`)](system-spec.md) |
+| Deploy and isolate multi-agent systems | [Control plane](control-plane.md) |
 | Run and secure the hosted FastAPI service | [Hosted service guide](hosted-service.md) |
 | Review trust boundaries and abuse paths | [Threat model](security/threat-model.md) |
 | Add tools, providers, extensions, or ship changes | [Engineering guides](engineering/README.md) |

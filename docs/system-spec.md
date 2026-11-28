@@ -52,3 +52,4 @@ agent-forge system run examples/systems/single-agent.yaml \
 
 - Single-agent baseline: [`examples/systems/single-agent.yaml`](../examples/systems/single-agent.yaml)
 - Multi-agent router–worker–verifier topology: [`examples/systems/multi-agent-coding.yaml`](../examples/systems/multi-agent-coding.yaml)
+- Production deployment, canary/rollback, RBAC, and isolation: [Managed Multi-Agent Control Plane](control-plane.md)

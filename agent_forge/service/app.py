@@ -56,6 +56,8 @@ from agent_forge.orchestration.queue import InMemoryQueue, Task, TaskStatus
 from agent_forge.orchestration.worker import Worker
 from agent_forge.profiles import AgentProfile, load_profiles
 from agent_forge.sandbox.factory import create_sandbox
+from agent_forge.service.control_plane import ControlPlaneService
+from agent_forge.service.control_plane_router import build_control_plane_router
 from agent_forge.service.models import (
     ErrorCode,
     ErrorResponse,
@@ -1782,17 +1784,21 @@ def create_app(  # noqa: C901
         instance_id=instance_id,
         persona=persona,
     )
+    control_plane = ControlPlaneService(service_root=service._service_root)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> Any:
         await service.start()
+        await control_plane.start()
         try:
             yield
         finally:
+            await control_plane.stop()
             await service.stop()
 
     app = FastAPI(title="agent-forge hosted service", version=__version__, lifespan=lifespan)
     app.state.service = service
+    app.state.control_plane = control_plane
 
     def _request_origin(http_request: Request) -> str | None:
         forwarded_for = http_request.headers.get("x-forwarded-for")
@@ -1802,11 +1808,13 @@ def create_app(  # noqa: C901
             return http_request.client.host
         return None
 
+    protected_prefixes = ("/v1/runs", "/v1/systems", "/v1/system-runs", "/v1/control-plane")
+
     @app.middleware("http")
     async def require_hosted_auth(http_request: Request, call_next: Any) -> Any:
         if not resolved_config.service.auth_enabled:
             return await call_next(http_request)
-        if not http_request.url.path.startswith("/v1/runs"):
+        if not http_request.url.path.startswith(protected_prefixes):
             return await call_next(http_request)
 
         try:
@@ -1953,4 +1961,5 @@ def create_app(  # noqa: C901
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
+    app.include_router(build_control_plane_router(service, control_plane))
     return app
