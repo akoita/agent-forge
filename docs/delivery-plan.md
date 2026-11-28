@@ -26,7 +26,7 @@ The [vision](vision.md) sets the user outcomes and the [strategy](strategy.md) d
 
 Milestone 1 reuses **Sprint 1 — Measure before build** and clears its elapsed July due date. The #140 extraction moves to milestone 5. Keep #135, #139, #42, #33, and #138 as parent trackers when their scope spans milestones. Assign their bounded children to the release that delivers each outcome.
 
-Use #142 to track the hosted milestones and infrastructure work. Fleet scheduling, warm pools, capacity analytics, billing, and the hosted dashboard (#28, #30, #35–#39, #41) are closed as not planned ([ADR-032](adr/032-evidence-gated-orchestration-and-core-package-boundary.md)). Consider #24 and #137 when task traces show a concrete need. Leave provider expansion, MCP, ACP, and delegation outside the first release.
+Umbrella #142 tracked the hosted milestones and is closed. Fleet scheduling, warm pools, capacity analytics, billing, and the hosted dashboard (#28, #30, #35–#39, #41) are closed as not planned ([ADR-032](adr/032-evidence-gated-orchestration-and-core-package-boundary.md)). Consider #24 and #137 when task traces show a concrete need. Leave provider expansion, MCP, ACP, and delegation outside the first release.
 
 ## New delivery issues
 

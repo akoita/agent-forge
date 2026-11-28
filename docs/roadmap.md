@@ -63,6 +63,6 @@ Milestones 11–15 and 17 have landed, and Milestone 18 has delivered the system
 
 Paused until Milestone 19 closes: Milestone 16 ([#240](https://github.com/akoita/agent-forge/issues/240)–[#242](https://github.com/akoita/agent-forge/issues/242)) and the Admin Console ([#254](https://github.com/akoita/agent-forge/issues/254)).
 
-Not planned: the hosted-platform issues [#28](https://github.com/akoita/agent-forge/issues/28), [#30](https://github.com/akoita/agent-forge/issues/30), [#35](https://github.com/akoita/agent-forge/issues/35)–[#39](https://github.com/akoita/agent-forge/issues/39), and [#41](https://github.com/akoita/agent-forge/issues/41) are closed. Milestone 6 is recorded as not run.
+Not planned: umbrella [#142](https://github.com/akoita/agent-forge/issues/142) and the hosted-platform issues [#28](https://github.com/akoita/agent-forge/issues/28), [#30](https://github.com/akoita/agent-forge/issues/30), [#35](https://github.com/akoita/agent-forge/issues/35)–[#39](https://github.com/akoita/agent-forge/issues/39), and [#41](https://github.com/akoita/agent-forge/issues/41) are closed. Milestone 6 is recorded as not run.
 
 The interfaces are the CLI, ACP, Agent Forge Studio (Web and Inbox), declarative `system.yaml`/SDK, and the reference control-plane APIs. Planned interfaces are a public Python API, an MCP server mode, and Agent Skills. Custom non-ACP/non-MCP wire protocols, vector memory by default, bespoke per-IDE plugins, and an open third-party tool marketplace remain out of scope.
