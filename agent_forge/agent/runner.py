@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from agent_forge.agent.session import DevSession
+    from agent_forge.agent.verification import VerificationWorkspace
     from agent_forge.config import ForgeConfig
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.events import EventBus
@@ -590,8 +591,13 @@ async def run_agent_task(
     provider_factory: Callable[[str, str], LLMProvider] | None = None,
     react_loop_fn: Any = None,
     stream_tokens: bool = False,
+    verification: VerificationWorkspace | None = None,
 ) -> AgentRun:
-    """Compose dependencies and execute an agent task via :func:`execute_agent_run`."""
+    """Compose dependencies and execute an agent task via :func:`execute_agent_run`.
+
+    Pass an entered :class:`VerificationWorkspace` as *verification* and its
+    ``workspace`` as *repo_path* to check the patch on a clean checkout.
+    """
     if tools_factory is None:
         from agent_forge.tools import create_default_registry as default_tools_factory
 
@@ -652,12 +658,24 @@ async def run_agent_task(
 
         llm = _build_llm_instance(cfg, provider_name, api_key, provider_factory)
 
+        verify = None
+        if verification is not None:
+            workspace = verification
+
+            async def verify() -> Any:
+                return await workspace.verify(
+                    sandbox_config, sandbox, sandbox_factory=sandbox_factory
+                )
+
         result_run = await execute_agent_run(
             agent_run,
             sandbox_config,
             llm,
             tools,
             sandbox,
+            verify=verify,
+            base_revision=verification.base_revision if verification is not None else "",
+            verify_command=verification.command if verification is not None else None,
             event_bus=event_bus,
             emit_lifecycle=emit_lifecycle,
             cancellation_token=cancellation_token,

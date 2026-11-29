@@ -110,6 +110,11 @@ class VerificationWorkspace:
         self.base_revision: str
         self._verifier: Path
 
+    @property
+    def command(self) -> str:
+        """Return the verification command run in the clean checkout."""
+        return self._command
+
     def _bootstrap_greenfield_repo(self, root: Path) -> tuple[Path, str]:
         bootstrap = root / "bootstrap"
         bootstrap.mkdir()

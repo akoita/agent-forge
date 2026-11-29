@@ -4,6 +4,7 @@ Authenticated FastAPI service (`/v1/runs`) with per-client policy enforcement, S
 
 ## What it does
 
+- Runs coding tasks (`task.instruction` plus `task.verify_command`, checked on a clean checkout) or report jobs (`profile.report_schema`).
 - Accepts `POST /v1/runs` jobs (`archive_uri`, `repository_uri`, `git_repository`, or opted-in `local_path`) with `Idempotency-Key` deduplication.
 - Authenticates requests against `service.clients_path` (`clients.toml`) and enforces allowed profiles, report schemas, source kinds, and active/daily quotas before enqueuing.
 - Persists run state, fenced worker leases, and reports in SQLite WAL (`<service.root_dir>/runs.db`) and recovers expired leases automatically.
@@ -17,14 +18,16 @@ Single-tenant Linux/Docker host (`agent-forge serve` or `docker-compose.yml` wit
 
 ```bash
 export GEMINI_API_KEY="..."
-export POA_SERVICE_API_KEY="..."
+export AGENT_FORGE_LOCAL_CLIENT_KEY="..."
 agent-forge serve --host 127.0.0.1 --port 8000
 
 curl -X POST http://127.0.0.1:8000/v1/runs \
   -H "Content-Type: application/json" \
-  -H "X-Agent-Forge-API-Key: $POA_SERVICE_API_KEY" \
+  -H "X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY" \
   -d @request.json
 ```
+
+See the [hosted service guide](../hosted-service.md#5-exercise-the-api) for `clients.toml` and a coding-task `request.json`.
 
 ## How to test it
 
