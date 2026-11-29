@@ -21,7 +21,7 @@ agent-forge chat --repo . --subagents
 agent-forge chat --repo . --resume latest
 
 # Inspect or compact saved sessions offline
-agent-forge session list --repo .
+agent-forge session list --repo .          # add --all to include sessions with no turns
 agent-forge session compact <session-id> --keep-recent 2
 
 # Manage deterministic repo memory

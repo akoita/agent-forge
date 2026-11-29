@@ -346,10 +346,15 @@ class WorktreeManager:
         )
         return lease
 
-    def _working_tree_dirty_sync(self, worktree_path: Path) -> bool:
+    def _working_tree_dirty_sync(
+        self, worktree_path: Path, *, include_untracked: bool = True
+    ) -> bool:
         if not worktree_path.exists():
             return False
-        proc = _git_raw(worktree_path, "status", "--porcelain")
+        args = ["status", "--porcelain"]
+        if not include_untracked:
+            args.append("--untracked-files=no")
+        proc = _git_raw(worktree_path, *args)
         return bool(proc.stdout.strip())
 
     def _branch_commit_count_sync(self, base_revision: str, branch: str) -> int:
@@ -750,14 +755,19 @@ class WorktreeManager:
                 status="error",
                 detail=f"Branch does not exist: {branch}",
             )
-        if self._working_tree_dirty_sync(self.repo_root):
+        # Untracked files such as __pycache__/ do not block integration. Git still
+        # refuses a merge that would overwrite one, so nothing is lost.
+        if self._working_tree_dirty_sync(self.repo_root, include_untracked=False):
             return IntegrationResult(
                 run_id=resolved_run_id,
                 branch=branch,
                 target_branch=resolved_target,
                 strategy=strategy,
                 status="error",
-                detail="Primary repository has uncommitted changes.",
+                detail=(
+                    "Primary repository has uncommitted changes to tracked files. "
+                    "Commit or stash them, then integrate again."
+                ),
             )
         ahead_raw = _git(self.repo_root, "rev-list", "--count", f"{resolved_target}..{branch}")
         if int(ahead_raw.decode(errors="replace").strip() or "0") == 0:

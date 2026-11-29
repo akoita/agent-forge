@@ -129,7 +129,8 @@ def test_cli_reports_verified_outcome(
     assert response.exit_code == (0 if expected == "verified" else 1), response.output
     payload = json.loads(response.stdout)
     assert payload == json.loads(report_file.read_text())
-    assert "Run Summary" in response.stderr
+    # Diagnostics never pollute the JSON on stdout; the detailed box is shown only with -v.
+    assert "Run Summary" not in response.stdout
     assert payload["verification"]["base_revision"] == revision
     assert payload["verification"]["reason"] == expected
     assert payload["state"] == ("completed" if expected == "verified" else "verification_failed")

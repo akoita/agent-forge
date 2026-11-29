@@ -278,10 +278,25 @@ class TestWorktreeIntegration:
         async with mgr.lease("run-1") as lease:
             (lease.worktree_path / "a.txt").write_text("2\n", encoding="utf-8")
 
-        (repo / "dirty.txt").write_text("uncommitted", encoding="utf-8")
+        (repo / "a.txt").write_text("uncommitted\n", encoding="utf-8")
         res = await mgr.integrate("run-1")
         assert res.status == "error"
         assert "uncommitted" in res.detail
+
+    @pytest.mark.asyncio
+    async def test_integrate_ignores_untracked_files_in_primary(self, tmp_path: Path) -> None:
+        """Untracked files such as __pycache__/ must not block integration."""
+        repo = _init_repo(tmp_path / "repo", {"a.txt": "1\n"})
+        mgr = WorktreeManager(repo, worktrees_root=tmp_path / "wts")
+        async with mgr.lease("run-1") as lease:
+            (lease.worktree_path / "a.txt").write_text("2\n", encoding="utf-8")
+
+        (repo / "__pycache__").mkdir()
+        (repo / "__pycache__" / "x.pyc").write_bytes(b"cache")
+        res = await mgr.integrate("run-1")
+        assert res.status == "merged"
+        assert (repo / "a.txt").read_text(encoding="utf-8") == "2\n"
+        assert (repo / "__pycache__" / "x.pyc").exists()
 
 
 class TestWorkerWorktreeExecution:

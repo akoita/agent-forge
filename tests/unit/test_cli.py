@@ -412,3 +412,44 @@ def test_run_json_stdout_contains_only_result(
     assert payload == json.loads(report.read_text())
     assert payload["state"] == state
     assert result.stderr.splitlines() == ["runtime log", "run summary"]
+
+
+class TestFirstRunPolish:
+    """Small first-run UX behaviours found in the service walkthrough (#310)."""
+
+    def test_models_list_shows_profiles_and_key_status(self) -> None:
+        env = {k: v for k, v in os.environ.items() if k != "GEMINI_API_KEY"}
+        result = _runner().invoke(main, ["models", "list"], env=env)
+        assert result.exit_code == 0
+        assert "gemini-38-flash" in result.output
+        assert "GEMINI_API_KEY" in result.output
+
+    def test_super_tickets_need_attention(self) -> None:
+        from agent_forge.cli import _super_tickets_need_attention
+
+        assert _super_tickets_need_attention([{"state": "blocked_on_human"}])
+        assert _super_tickets_need_attention([{"state": "failed"}])
+        assert not _super_tickets_need_attention([{"state": "integrated"}])
+
+    def test_session_list_hides_empty_sessions_unless_all(self, tmp_path: Path) -> None:
+        from agent_forge.agent.session import DevSession, SessionStore
+
+        store = SessionStore(base_dir=tmp_path)
+        store.save(DevSession(id="sess-empty", repo_path=str(tmp_path)))
+        default = _runner().invoke(main, ["session", "list", "--sessions-dir", str(tmp_path)])
+        assert "sess-empty" not in default.output
+        assert "--all" in default.output
+        shown = _runner().invoke(
+            main, ["session", "list", "--sessions-dir", str(tmp_path), "--all"]
+        )
+        assert "sess-empty" in shown.output
+
+
+def test_missing_docker_image_is_detected() -> None:
+    from docker.errors import ImageNotFound
+
+    from agent_forge.sandbox.docker import _is_missing_image_error
+
+    assert _is_missing_image_error(ImageNotFound("gone"))
+    assert _is_missing_image_error(RuntimeError("pull access denied for agent-forge-sandbox"))
+    assert not _is_missing_image_error(RuntimeError("daemon not reachable"))

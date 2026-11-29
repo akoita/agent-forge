@@ -240,3 +240,37 @@ async def test_cli_and_service_share_run_agent_task(
     assert mock_svc_run.call_args.kwargs["report_schema"] == "agent-forge-report-v1"
     assert mock_svc_run.call_args.kwargs["post_run_hook"] is not None
     assert callable(run_agent_task)
+
+
+def test_injected_provider_factory_keeps_configured_base_url() -> None:
+    """An injected factory still receives provider settings such as base_url (#309)."""
+    from agent_forge.agent.runner import _build_llm_instance
+    from agent_forge.config import ForgeConfig
+
+    cfg = ForgeConfig()
+    cfg.providers["openai-compatible"].base_url = "http://127.0.0.1:9/v1"
+    seen: dict[str, object] = {}
+
+    def factory(name: str, api_key: str, **kwargs: object) -> object:
+        seen.update(kwargs, name=name)
+        return object()
+
+    _build_llm_instance(cfg, "openai-compatible", "", provider_factory=factory)  # type: ignore[arg-type]
+    assert seen["name"] == "openai-compatible"
+    assert seen["base_url"] == "http://127.0.0.1:9/v1"
+
+
+def test_injected_two_argument_factory_still_works() -> None:
+    from agent_forge.agent.runner import _build_llm_instance
+    from agent_forge.config import ForgeConfig
+
+    cfg = ForgeConfig()
+    cfg.providers["openai-compatible"].base_url = "http://127.0.0.1:9/v1"
+    sentinel = object()
+    result = _build_llm_instance(
+        cfg,
+        "openai-compatible",
+        "",
+        provider_factory=lambda _name, _key: sentinel,  # type: ignore[arg-type,return-value]
+    )
+    assert result is sentinel

@@ -25,6 +25,20 @@ All notable changes to Agent Forge are documented in this file.
   - `agent-forge system run --live` exits with an explanation instead of running a simulation.
   - `agent-forge super run` and `super status` print why a ticket failed or is blocked.
 
+- **First-run polish (#310):**
+  - CLI commands send runtime logs to stderr and show only warnings by default. `-v` and `-vv` show INFO and DEBUG logs. `run` prints one result panel that now includes model, estimated cost and tool calls.
+  - `agent-forge models list` shows each profile and whether its API key is set.
+  - A missing sandbox image fails fast with build and `--sandbox-backend bwrap` hints. A missing `bwrap` names the package to install.
+  - Super-Agent integration ignores untracked files such as `__pycache__/`. `super run` exits non-zero when a ticket failed or needs a decision.
+  - `agent-forge session list` hides sessions with no turns unless you pass `--all`.
+  - ACP iteration updates show the real iteration cap instead of `?`.
+
+- **Hosted service runs (#309):**
+  - Hosted runs keep the provider's `base_url` and record the resolved provider. Before, an OpenAI-compatible run went to the public OpenAI endpoint.
+  - A failed agent run reports its own error, such as a model error. Before, the error said only that the report was missing.
+  - `GET /healthz` reports the default provider when no persona is bound.
+  - The hosted-service guide has a copy-paste `clients.toml` and `request.json`.
+
 ## [0.8.0] - 2026-11-25
 
 ### Added

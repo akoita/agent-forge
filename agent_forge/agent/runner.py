@@ -7,8 +7,9 @@ hooks, and cleanup stay uniform across entry points.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from agent_forge.agent.context import ContextEngine, ContextPolicy
 from agent_forge.agent.models import AgentConfig, AgentRun
@@ -394,6 +395,24 @@ async def execute_agent_run(
             await llm.close()
 
 
+def _provider_settings_kwargs(cfg: ForgeConfig, provider_name: str) -> dict[str, Any]:
+    from agent_forge.llm.factory import provider_kwargs_from_settings
+
+    providers = getattr(cfg, "providers", None)
+    provider_cfg = providers.get(provider_name) if isinstance(providers, dict) else None
+    if provider_cfg is None:
+        return {}
+    return dict(provider_kwargs_from_settings(provider_name, provider_cfg))
+
+
+def _accepts_var_kwargs(fn: Callable[..., Any]) -> bool:
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(param.kind is inspect.Parameter.VAR_KEYWORD for param in params)
+
+
 def _create_provider_from_config(
     cfg: ForgeConfig,
     provider_name: str,
@@ -415,6 +434,14 @@ def _build_llm_instance(
     provider_factory: Callable[[str, str], LLMProvider] | None = None,
 ) -> LLMProvider:
     if provider_factory is not None:
+        kwargs = _provider_settings_kwargs(cfg, provider_name)
+        if kwargs and _accepts_var_kwargs(provider_factory):
+            # Keep base_url, api_mode and similar settings when a caller injects
+            # the stock factory (the hosted service does); dropping them sent
+            # OpenAI-compatible runs to the public OpenAI endpoint.
+            return cast("Callable[..., LLMProvider]", provider_factory)(
+                provider_name, api_key, **kwargs
+            )
         return provider_factory(provider_name, api_key)
     from agent_forge.config import RoutingSettings
     from agent_forge.llm.router import RoutingLLMProvider

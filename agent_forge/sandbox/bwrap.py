@@ -180,7 +180,11 @@ class BwrapSandbox(Sandbox):
             msg = "bubblewrap sandbox is only available on Linux"
             raise SandboxStartupError(msg)
         if self._bwrap_path is None:
-            msg = "bubblewrap sandbox requires the 'bwrap' executable"
+            msg = (
+                "bubblewrap sandbox requires the 'bwrap' executable. Install it with your "
+                "package manager (for example `sudo apt install bubblewrap` or "
+                "`sudo dnf install bubblewrap`), or use --sandbox-backend docker."
+            )
             raise SandboxStartupError(msg)
 
         cfg = config or SandboxConfig(backend="bwrap")

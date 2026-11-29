@@ -33,10 +33,54 @@ console = Console()
 err_console = Console(stderr=True)
 
 
+# Commands whose console log level follows ``logging.level`` (long-running servers).
+_SERVER_COMMANDS = frozenset({"serve"})
+
+
 @click.group()
 @click.version_option(package_name="agent-forge")
-def main() -> None:
+@click.option(
+    "-v",
+    "--verbose",
+    count=True,
+    help="Show runtime logs on stderr: -v for INFO, -vv for DEBUG.",
+)
+@click.pass_context
+def main(ctx: click.Context, verbose: int) -> None:
     """Agent Forge — Sandboxed AI coding agent runtime."""
+    _configure_cli_logging(ctx.invoked_subcommand, verbose)
+
+
+def _configure_cli_logging(command: str | None, verbose: int) -> None:
+    """Send runtime logs to stderr and keep interactive commands quiet by default.
+
+    Interactive commands log warnings and errors only, so results stay readable.
+    ``-v``/``-vv`` or an explicit ``AGENT_FORGE_LOGGING_LEVEL`` raise the level.
+    Server commands use the configured ``logging.level``.
+    """
+    from agent_forge.config import LoggingSettings
+    from agent_forge.config import load_config as load_forge_config
+    from agent_forge.observability.logger import setup_logging
+
+    try:
+        settings = load_forge_config().logging
+    except Exception:  # noqa: BLE001 — a bad config is reported by the command itself
+        settings = None
+    if not isinstance(settings, LoggingSettings):
+        settings = None
+    if verbose >= 2:
+        level = "DEBUG"
+    elif verbose == 1:
+        level = "INFO"
+    elif os.environ.get("AGENT_FORGE_LOGGING_LEVEL") or command in _SERVER_COMMANDS:
+        level = settings.level if settings is not None else "INFO"
+    else:
+        level = "WARNING"
+    setup_logging(
+        level=level,
+        log_file=settings.log_file if settings is not None else "",
+        console_format=settings.format if settings is not None else "text",
+    )
 
 
 @main.group()
@@ -290,6 +334,32 @@ def _render_capabilities_table(payload: dict[str, dict[str, Any]]) -> None:
         enabled = ", ".join(k for k, v in entry.items() if isinstance(v, bool) and v)
         table.add_row(name, str(entry["provider"]), str(entry["api_protocol"]), enabled or "-")
     console.print(table)
+
+
+@models.command("list")
+def models_list() -> None:
+    """List configured model profiles and whether their API key is set."""
+    config = load_config()
+    if not config.model_profiles:
+        console.print("[dim]No model profiles configured in agent-forge.toml.[/dim]")
+        return
+    table = Table(title="Model Profiles")
+    table.add_column("Profile", style="cyan")
+    table.add_column("Provider")
+    table.add_column("Model")
+    table.add_column("Key")
+    for name, item in config.model_profiles.items():
+        provider_cfg = config.providers.get(item.provider)
+        key_env = item.api_key_env or (provider_cfg.api_key_env if provider_cfg else "")
+        if not key_env:
+            key_status = "[dim]not needed[/dim]"
+        elif os.environ.get(key_env):
+            key_status = f"[green]{key_env} set[/green]"
+        else:
+            key_status = f"[yellow]{key_env} missing[/yellow]"
+        table.add_row(name, item.provider, item.model, key_status)
+    console.print(table)
+    console.print("Use one with: agent-forge run --model-profile <profile> ...")
 
 
 @models.command("capabilities")
@@ -1232,6 +1302,26 @@ def _build_cli_overrides(
     return cli_overrides or None
 
 
+def _saved_run_cost(run_id: str) -> float | None:
+    """Return the estimated cost from the run's ``summary.json``, if present."""
+    try:
+        data = json.loads((USER_CONFIG_DIR / "runs" / run_id / "summary.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    cost = data.get("estimated_cost_usd") if isinstance(data, dict) else None
+    return float(cost) if isinstance(cost, (int, float)) else None
+
+
+def _tool_call_counts(run: Any) -> str:
+    """Summarize tool calls as ``name xN`` pairs in first-use order."""
+    counts: dict[str, int] = {}
+    for invocation in getattr(run, "tool_invocations", None) or []:
+        name = str(getattr(invocation, "tool_name", "") or "")
+        if name:
+            counts[name] = counts.get(name, 0) + 1
+    return ", ".join(f"{name} x{count}" for name, count in counts.items())
+
+
 def _display_run_summary(run: Any) -> None:
     """Display a rich summary panel for a completed agent run."""
     state_color = {
@@ -1249,8 +1339,15 @@ def _display_run_summary(run: Any) -> None:
     table.add_row("Run ID", run.id)
     table.add_row("State", f"[{state_color}]{run.state.value}[/{state_color}]")
     table.add_row("Task", run.task[:80] + ("..." if len(run.task) > 80 else ""))
+    table.add_row("Model", f"{run.config.provider}/{run.config.model}")
     table.add_row("Iterations", str(run.iterations))
     table.add_row("Tokens", f"{run.total_tokens.total_tokens:,}")
+    cost = _saved_run_cost(run.id)
+    if cost is not None:
+        table.add_row("Est. cost", f"${cost:.4f}")
+    tool_counts = _tool_call_counts(run)
+    if tool_counts:
+        table.add_row("Tool calls", tool_counts)
     if run.completed_at:
         elapsed = (run.completed_at - run.created_at).total_seconds()
         table.add_row("Duration", f"{elapsed:.1f}s")
@@ -3052,23 +3149,41 @@ def _serialize_session_summary(item: Any) -> dict[str, Any]:
     type=click.Choice(["text", "json"], case_sensitive=False),
     help="Output format.",
 )
+@click.option(
+    "--all",
+    "show_all",
+    is_flag=True,
+    default=False,
+    help="Include sessions that never ran a turn (for example idle IDE sessions).",
+)
 def session_list(
     repo: str | None,
     limit: int | None,
     sessions_dir: Path | None,
     output_format: str,
+    show_all: bool,
 ) -> None:
     """List saved interactive and ACP development sessions."""
     from agent_forge.agent.session import SessionStore
 
     store = SessionStore(base_dir=sessions_dir)
-    summaries = store.list_sessions(repo_path=repo, limit=limit)
+    summaries = store.list_sessions(repo_path=repo)
+    hidden = 0
+    # JSON output stays complete for scripts; the table hides idle sessions.
+    if not show_all and output_format.lower() != "json":
+        kept = [s for s in summaries if s.turn_count > 0]
+        hidden = len(summaries) - len(kept)
+        summaries = kept
+    if limit is not None:
+        summaries = summaries[:limit]
     if output_format.lower() == "json":
         click.echo(json.dumps([_serialize_session_summary(s) for s in summaries], indent=2))
         return
 
     if not summaries:
         console.print("[dim]No stored sessions found.[/dim]")
+        if hidden:
+            console.print(f"[dim]{hidden} empty session(s) hidden; pass --all to show.[/dim]")
         return
 
     table = Table(title="Development Sessions")
@@ -3088,6 +3203,8 @@ def session_list(
             s.updated_at.strftime("%Y-%m-%d %H:%M"),
         )
     console.print(table)
+    if hidden:
+        console.print(f"[dim]{hidden} empty session(s) hidden; pass --all to show.[/dim]")
 
 
 @session_group.command("show")
@@ -3456,6 +3573,11 @@ def _build_super_dispatcher(
     return dispatcher, event_bus
 
 
+def _super_tickets_need_attention(tickets: list[dict[str, Any]]) -> bool:
+    """Return True when any ticket failed or waits on a human decision."""
+    return any(item.get("state") in {"failed", "blocked_on_human"} for item in tickets)
+
+
 def _render_super_tickets_table(tickets: list[dict[str, Any]], title: str) -> None:
     if not tickets:
         console.print("[dim]No Super-Agent tickets recorded.[/dim]")
@@ -3588,6 +3710,11 @@ def super_run(
         f"(admitted={len(payload['admitted_ids'])}, blocked={len(payload['blocked_ids'])})"
     )
     _render_super_tickets_table(payload["tickets"], "Super-Agent Tickets")
+    if _super_tickets_need_attention(payload["tickets"]):
+        err_console.print(
+            "Some tickets failed or need you. See `agent-forge super inbox` to resolve them."
+        )
+        sys.exit(1)
 
 
 @super_group.command("status")

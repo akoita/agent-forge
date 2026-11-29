@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import docker
-from docker.errors import APIError, NotFound
+from docker.errors import APIError, ImageNotFound, NotFound
 
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
@@ -216,6 +216,9 @@ class DockerSandbox(Sandbox):
                 return
             except (APIError, Exception) as exc:  # noqa: BLE001
                 last_exc = exc
+                if _is_missing_image_error(exc):
+                    # Retrying cannot fix a missing local image; fail fast with a fix.
+                    break
                 if attempt < _START_MAX_RETRIES:
                     logger.warning(
                         "sandbox_start_retry",
@@ -228,6 +231,13 @@ class DockerSandbox(Sandbox):
         await self._stop_egress_proxy()
         self._cleanup_setup_cache()
         self._state = SandboxState.STOPPED
+        if last_exc is not None and _is_missing_image_error(last_exc):
+            msg = (
+                f"Sandbox image {image!r} is not available locally and could not be pulled. "
+                "Build it with `make build-sandbox`, pass --sandbox-image, or use "
+                f"--sandbox-backend bwrap. Docker said: {last_exc}"
+            )
+            raise SandboxStartupError(msg) from last_exc
         msg = (
             f"Failed to start sandbox container after {_START_MAX_RETRIES + 1} attempts: {last_exc}"
         )
@@ -615,3 +625,11 @@ class DockerSandbox(Sandbox):
             f"rw,{exec_flag},nosuid,nodev,size={size},"
             f"uid={self._host_uid},gid={self._host_gid},mode=1777"
         )
+
+
+def _is_missing_image_error(exc: BaseException) -> bool:
+    """Return True when Docker failed because the sandbox image does not exist."""
+    if isinstance(exc, ImageNotFound):
+        return True
+    text = str(exc).lower()
+    return "pull access denied" in text or "no such image" in text

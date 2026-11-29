@@ -1252,6 +1252,7 @@ class HostedRunService:
         )
         agent_config = AgentConfig(
             model=model_name,
+            provider=provider_name,
             max_iterations=task.config.max_iterations,
             max_tokens_per_run=task.config.max_tokens_per_run,
             temperature=task.config.temperature,
@@ -1269,6 +1270,7 @@ class HostedRunService:
             del llm, tools, sandbox
             if cancel_token.is_cancelled or self._is_run_cancelled(task.id):
                 return
+            self._raise_if_agent_failed(record, agent_run)
             self._verify_run_contract(record, agent_run, completion_contract)
 
         def _on_sandbox_started(sandbox: Sandbox) -> None:
@@ -1582,6 +1584,23 @@ class HostedRunService:
             raise RuntimeError(record.error.message)
         return provider_name, api_key
 
+    def _raise_if_agent_failed(self, record: HostedRunRecord, agent_run: AgentRun) -> None:
+        """Report the agent's own failure (for example a model error) as the run error.
+
+        Without this, a run whose model call failed surfaced only as a missing
+        report, which hid the real cause from the caller.
+        """
+        state = getattr(getattr(agent_run, "state", None), "value", None)
+        if state not in {"failed", "timeout"}:
+            return
+        detail = str(getattr(agent_run, "error", "") or "").strip() or f"agent run {state}"
+        record.error = RunError(
+            code="sandbox_execution_failed",
+            message=f"Agent run {state}: {detail}",
+            retryable=state == "timeout",
+        )
+        raise RuntimeError(record.error.message)
+
     def _verify_run_contract(
         self,
         record: HostedRunRecord,
@@ -1839,7 +1858,11 @@ def create_app(  # noqa: C901
             instance_id=service._instance_id,
             persona=service._persona_id,
             capabilities=(resolved_profile.capabilities if resolved_profile else []),
-            llm_provider=(resolved_profile.llm_provider if resolved_profile else None),
+            llm_provider=(
+                resolved_profile.llm_provider
+                if resolved_profile and resolved_profile.llm_provider
+                else resolved_config.agent.default_provider
+            ),
         )
 
     @app.post("/v1/runs", response_model=RunStatus, status_code=202)
