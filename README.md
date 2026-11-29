@@ -18,9 +18,12 @@
   <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/code%20style-ruff-10b981?style=flat-square" alt="Code style: ruff" /></a>
 </p>
 
-[Demo](#demo) &middot; [Why Agent Forge](#why-agent-forge) &middot; [Workflow](#how-a-verified-run-works) &middot; [Architecture](#architecture) &middot; [Baseline &amp; Models](#measured-harness-baseline--frontier-models) &middot; [Quick Start](#quick-start) &middot; [Docs](#documentation)
+[Status](docs/status.md) &middot; [Demo](#demo) &middot; [Why Agent Forge](#why-agent-forge) &middot; [Workflow](#how-a-verified-run-works) &middot; [Architecture](#architecture) &middot; [Evidence &amp; Models](#harness-plumbing-test--model-profiles) &middot; [Quick Start](#quick-start) &middot; [Docs](#documentation)
 
 </div>
+
+> [!IMPORTANT]
+> **Alpha status. No current live-model benchmark.** The only live run (v0.4.0, 2026-11-22) used Gemini models that are now retired. Other results replay a scripted oracle. [docs/status.md](docs/status.md) lists what is measured live, tested deterministically, or planned.
 
 ---
 
@@ -58,7 +61,7 @@ bash scripts/record-demo.sh
       Tools execute in ephemeral Docker containers (<code>--network none</code>, CPU/memory/PID caps, <code>.devcontainer</code>/<code>mise</code> support) or Linux Bubblewrap (<code>bwrap</code>), with host-brokered auth and clean-checkout <code>--verify-command</code> grading.
     </td>
     <td width="50%" valign="top">
-      <strong>SOTA Loop: Code Mode, Subagents &amp; Worktrees</strong><br />
+      <strong>Agent Loop: Code Mode, Subagents &amp; Worktrees</strong><br />
       Combine standard ReAct with programmatic <code>execute_code</code> (<strong>Code Mode</strong>), bounded hierarchical <code>spawn_subagent</code> workers on isolated Git worktrees, tree-sitter symbol/diagnostics loops, and deterministic <code>.agent-forge/memory.md</code>.
     </td>
   </tr>
@@ -118,24 +121,24 @@ bash scripts/record-demo.sh
 
 ---
 
-## Measured Harness Baseline &amp; Frontier Models
+## Harness Plumbing Test &amp; Model Profiles
 
-### 1. v0.8.0 Paired Deterministic Baseline (12-Task Corpus)
+### 1. v0.8.0 Harness Plumbing Test (Scripted Oracle, 12-Task Corpus)
 
-Measured in CI across 12 independent coding tasks comparing standard `tool_calling`, **Code Mode**, and **Subagents**, alongside `noop` and `incomplete` negative controls ([docs/eval/baseline-v0.8.0.md](docs/eval/baseline-v0.8.0.md)):
+This table is **not a model benchmark**. Each profile replays a hand-written script on the `subprocess-eval` backend, and no model is called. It shows that the loop, patch export and clean-checkout verifier work, and that the negative controls are rejected ([docs/eval/baseline-v0.8.0.md](docs/eval/baseline-v0.8.0.md)). Token counts compare scripts, so they say nothing about how many tokens a model uses in each mode.
 
-| Profile | Mode | Verified | Median Latency | Mean Tokens / Task | Tool Error Rate | Outcome |
+| Scripted profile | Mode | Verified | Median Latency | Mean Tokens / Task | Tool Error Rate | What it shows |
 | --- | --- | --- | --- | --- | --- | --- |
-| `deterministic-oracle` | `tool_calling` | **12/12 (100%)** | `0.56s` | `655` | `32.4%` | Reference patch passes independent check |
-| `deterministic-oracle-code-mode` | `code_mode` | **12/12 (100%)** | `0.58s` | **`260` (~60% fewer)** | **`24.5%`** | Programmatic tool chaining passes with lower token overhead |
-| `deterministic-oracle-subagents` | `subagents` | **12/12 (100%)** | `0.65s` | `855` | `32.4%` | Isolated worktree delegation preserves parent correctness |
+| `deterministic-oracle` | `tool_calling` | **12/12 (100%)** | `0.56s` | `655` | `32.4%` | Scripted reference patch passes independent check |
+| `deterministic-oracle-code-mode` | `code_mode` | **12/12 (100%)** | `0.58s` | `260` | `24.5%` | Scripted Code Mode patch passes independent check |
+| `deterministic-oracle-subagents` | `subagents` | **12/12 (100%)** | `0.65s` | `855` | `32.4%` | Scripted worktree delegation passes independent check |
 | `deterministic-noop` / `incomplete` | negative controls | **0/12 (0%)** | `0.27s`–`0.38s` | `315`–`485` | `0.0%` | **0% false positives** (`empty_patch` / `check_failed`) |
 
-### 2. Frontier Model Profiles (Nov 2026)
+### 2. Model Profiles: Configured, Not Yet Qualified
 
-Configured in [agent-forge.toml](agent-forge.toml) for live qualification and benchmarking across current frontier families:
+These profiles are configured in [agent-forge.toml](agent-forge.toml). **None has a checked-in live qualification run yet**, so the Role column is the intended use, not a measured result. Live results will be published under [docs/eval/](docs/eval/) and listed in [docs/status.md](docs/status.md).
 
-| Profile | Provider | Model ID | Context | Role |
+| Profile | Provider | Model ID | Context | Intended role (not yet qualified) |
 | --- | --- | --- | --- | --- |
 | `gemini-4-hydrogen` *(default)* | `gemini` | `gemini-4-hydrogen` | `1M` | Fast daily-driver coding &amp; high-efficiency agent/subagent worker |
 | `gemini-4-neon` | `gemini` | `gemini-4-neon` | `1M` | Balanced frontier engineering &amp; end-to-end execution |
@@ -173,7 +176,7 @@ agent-forge models benchmark --sandbox-backend bwrap --attempts 1 --output-md do
 
 ### Prerequisites
 
-- **Python 3.11+** (and **Node.js 22+** to build/develop `apps/studio/`)
+- **Python 3.11+** (CI tests 3.13 on every pull request; 3.11 and 3.12 are tested at release) and **Node.js 22+** to build or develop `apps/studio/`
 - **Docker** or daemonless Linux **Bubblewrap (`bwrap`)**
 - An API key for Gemini (default), OpenAI, Anthropic, OpenRouter, or a local OpenAI-compatible server
 
@@ -346,7 +349,7 @@ plugins/
 | **Design** | [Architecture](docs/architecture.md) &middot; [Technical Spec](docs/spec.md) &middot; [System Spec](docs/system-spec.md) &middot; [ACP IDE Interop](docs/acp-ide-interop.md) | Component layers, ReAct/Code Mode sequence, declarative `system.yaml`, and ACP/Studio guides |
 | **Operations** | [Configuration](docs/configuration.md) &middot; [Hosted Service](docs/hosted-service.md) &middot; [Testing](docs/testing.md) &middot; [Extending](docs/extending.md) &middot; [Releasing](RELEASING.md) | Config precedence, hosted runner operations, Playwright/pytest suites, plugins, and releases |
 | **Security** | [Threat Model](docs/security/threat-model.md) &middot; [Security Policy](SECURITY.md) | Trust boundaries, ranked abuse paths, sandbox hardening, and vulnerability reporting |
-| **Evaluation** | [Paired Baseline (v0.8.0)](docs/eval/baseline-v0.8.0.md) &middot; [Archive (v0.4.0)](docs/eval/baseline-v0.4.0.md) | Measured 12-task deterministic paired baseline &amp; archived initial live probe |
+| **Evaluation** | [Status &amp; Evidence](docs/status.md) &middot; [Plumbing Test (v0.8.0)](docs/eval/baseline-v0.8.0.md) &middot; [Live Archive (v0.4.0)](docs/eval/baseline-v0.4.0.md) | What is measured live vs. tested deterministically, the scripted-oracle plumbing test, and the stale initial live probe |
 | **Decisions** | [ADRs](docs/adr) &middot; [RFCs](docs/rfcs) | Architecture decision records (`001`–`032`) and technical proposals (`001`–`005`) |
 
 ---

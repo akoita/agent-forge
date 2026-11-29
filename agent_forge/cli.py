@@ -3821,7 +3821,7 @@ def system_run(
     import logging
 
     from agent_forge.observability.logger import setup_logging
-    from agent_forge.systems.simulator import simulate_system
+    from agent_forge.systems.simulator import SIMULATION_NOTICE, simulate_system
     from agent_forge.systems.validator import SystemValidationError
 
     spec = _load_system_or_exit(spec_path)
@@ -3841,10 +3841,14 @@ def system_run(
 
     if output_format.lower() == "json":
         click.echo(json.dumps(report.to_dict(), indent=2))
-    else:
-        badge = "[green]PASS[/green]" if report.contract_passed else "[red]FAIL[/red]"
+    elif report.simulated:
+        badge = "[yellow]SIMULATED[/yellow]" if report.passed else "[red]FAIL[/red]"
         console.print(f"{badge} {report.summary}")
-    if not report.contract_passed:
+        err_console.print(f"[yellow]{SIMULATION_NOTICE}[/yellow]")
+    else:
+        badge = "[green]PASS[/green]" if report.passed else "[red]FAIL[/red]"
+        console.print(f"{badge} {report.summary}")
+    if not report.passed:
         sys.exit(1)
 
 
@@ -4196,10 +4200,20 @@ def deploy_run(
     if output_format.lower() == "json":
         click.echo(json.dumps(exe.model_dump(mode="json"), indent=2))
         return
+    outcome = f" outcome={exe.outcome}" if exe.outcome else ""
     console.print(
         f"[bold]{exe.execution_id}[/bold] {exe.system_name} rev {exe.revision_number} "
-        f"({exe.track}) — status={exe.status}"
+        f"({exe.track}) — status={exe.status}{outcome}"
     )
+    if exe.simulated:
+        from agent_forge.systems.simulator import SIMULATION_NOTICE
+
+        err_console.print(f"[yellow]{SIMULATION_NOTICE}[/yellow]")
+    elif exe.result is None:
+        err_console.print(
+            "[yellow]Result pending. A control plane without a configured executor runs "
+            "the stub simulator and calls no model. Use --wait to see the outcome.[/yellow]"
+        )
 
 
 if __name__ == "__main__":

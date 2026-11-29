@@ -6,7 +6,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from click.testing import CliRunner
@@ -210,8 +210,14 @@ class TestSystemSimulatorAndCLI:
 
         report = await simulate_system(spec, goal="Add /healthz endpoint", repo_path=repo)
         assert report.valid is True
-        assert report.contract_passed is True
-        assert report.verified_rate == 1.0
+        # The stub simulator completed the steps; it must never claim verification.
+        assert report.simulated is True
+        assert report.outcome == "simulated"
+        assert report.contract_passed is False
+        assert report.verified_rate == 0.0
+        assert report.simulation_passed is True
+        assert report.simulated_rate == 1.0
+        assert all(step.outcome == "simulated" and not step.verified for step in report.steps)
         assert report.orphan_worktrees == 0
         assert len(report.plan.stages) == 3
         assert report.plan.stages[1].agent_ids == ("api-worker", "ui-specialist")
@@ -253,8 +259,19 @@ class TestSystemSimulatorAndCLI:
         )
         assert run_res.exit_code == 0, run_res.output
         run_data = json.loads(run_res.output)
-        assert run_data["contract_passed"] is True
+        assert run_data["simulated"] is True
+        assert run_data["outcome"] == "simulated"
+        assert run_data["contract_passed"] is False
+        assert run_data["simulation_passed"] is True
         assert run_data["orphan_worktrees"] == 0
+
+        text_res = runner.invoke(
+            cli_main,
+            ["system", "run", str(spec_file), "--goal", "Text", "--repo", str(repo)],
+        )
+        assert text_res.exit_code == 0, text_res.output
+        assert "SIMULATED" in text_res.output
+        assert "No model was called" in text_res.output
 
         bad_yaml = tmp_path / "bad.yaml"
         bad_yaml.write_text(
@@ -265,3 +282,64 @@ class TestSystemSimulatorAndCLI:
         )
         bad_res = runner.invoke(cli_main, ["system", "validate", str(bad_yaml)])
         assert bad_res.exit_code == 1
+
+
+class TestSimulatedOutcomeHonesty:
+    """A run is verified only when a real worker and a real check decide it."""
+
+    @pytest.mark.asyncio
+    async def test_real_worker_and_verifier_report_verified(self, tmp_path: Path) -> None:
+        from agent_forge.orchestration.super_agent_dispatcher import (
+            TicketVerificationResult,
+            WorkerExecutionResult,
+        )
+
+        repo = _init_repo(tmp_path / "repo")
+        spec = load_system_spec(_REPO_ROOT / "examples/systems/single-agent.yaml")
+
+        async def _worker(ctx: Any) -> WorkerExecutionResult:
+            (ctx.worktree_path / "out.txt").write_text("done\n", encoding="utf-8")
+            return WorkerExecutionResult(success=True, summary="wrote out.txt")
+
+        async def _verifier(*_args: Any) -> TicketVerificationResult:
+            return TicketVerificationResult(passed=True, summary="ok", reason="verified")
+
+        report = await simulate_system(
+            spec,
+            goal="Write out.txt",
+            repo_path=repo,
+            worker_fn=_worker,
+            verifier_fn=_verifier,
+        )
+        assert report.simulated is False
+        assert report.outcome == "verified"
+        assert report.contract_passed is True
+        assert report.verified_rate == 1.0
+        assert all(step.outcome == "verified" for step in report.steps)
+
+    @pytest.mark.asyncio
+    async def test_real_worker_with_stub_verifier_stays_simulated(self, tmp_path: Path) -> None:
+        from agent_forge.orchestration.super_agent_dispatcher import WorkerExecutionResult
+
+        repo = _init_repo(tmp_path / "repo")
+        spec = load_system_spec(_REPO_ROOT / "examples/systems/single-agent.yaml")
+        spec.eval_contract.verify_command = ""
+
+        async def _worker(ctx: Any) -> WorkerExecutionResult:
+            (ctx.worktree_path / "out.txt").write_text("done\n", encoding="utf-8")
+            return WorkerExecutionResult(success=True, summary="wrote out.txt")
+
+        report = await simulate_system(
+            spec, goal="Write out.txt", repo_path=repo, worker_fn=_worker
+        )
+        assert report.simulated is True
+        assert report.contract_passed is False
+        assert report.verified_rate == 0.0
+
+    @pytest.mark.asyncio
+    async def test_non_git_workspace_is_simulated(self, tmp_path: Path) -> None:
+        spec = load_system_spec(_REPO_ROOT / "examples/systems/single-agent.yaml")
+        report = await simulate_system(spec, goal="Anything", repo_path=tmp_path)
+        assert report.simulated is True
+        assert report.outcome == "simulated"
+        assert report.to_dict()["steps"][0]["simulated"] is True

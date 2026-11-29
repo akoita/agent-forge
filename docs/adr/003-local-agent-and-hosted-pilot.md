@@ -1,6 +1,8 @@
 # ADR 003 — Deliver a local coding agent and a hosted pilot
 
-**Status:** Proposed · 2026-11-21
+**Status:** Superseded by [ADR-031](031-multi-agent-cloud-platform-and-super-agent.md) and [ADR-032](032-evidence-gated-orchestration-and-core-package-boundary.md) · proposed 2026-11-21, settled 2026-11-28
+
+> **Outcome:** the local-first order was delivered. Milestones 1–5 shipped the verified local fix, the shared runner contract and the hosted service. The invite-only pilot (Milestone 6) was not run. ADR-031 replaced the single-agent scope cap, and ADR-032 makes the hosted service a reference deployment rather than a pilot product. The text below is the original proposal.
 
 ## Context
 

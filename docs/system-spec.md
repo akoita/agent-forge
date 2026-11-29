@@ -2,6 +2,22 @@
 
 Define single-agent and multi-agent topologies declaratively in `system.yaml` (schema `agent-forge.io/v1alpha1`), validate graph and security policies statically, and run local dry-run simulations before cloud deployment.
 
+> [!WARNING]
+> **`agent-forge system run` simulates unless you supply a real worker and check.**
+> Without a `worker_fn` plus a `verifier_fn` or `verify_command`, the stub simulator
+> completes each step. The report then has `simulated: true`, `outcome: "simulated"`,
+> `verified_rate: 0.0` and `contract_passed: false`. The topology check is reported in
+> `simulated_rate` and `simulation_passed`, and the CLI prints `SIMULATED`, not `PASS`.
+
+| Report field | Simulated run | Real worker and check |
+| --- | --- | --- |
+| `simulated` | `true` | `false` |
+| `outcome` | `simulated` | `verified` or `failed` |
+| `verified_rate` | `0.0` | share of verified steps |
+| `contract_passed` | `false` | `eval_contract` met |
+| `simulation_passed` | `eval_contract` met by simulated steps | `false` |
+| CLI exit code | `0` when `simulation_passed` | `0` when `contract_passed` |
+
 ## Architecture Overview
 
 ```mermaid

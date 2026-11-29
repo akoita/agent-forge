@@ -2,6 +2,13 @@
 
 All notable changes to Agent Forge are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- **Simulated runs are labelled, never verified (`agent_forge/systems/simulator.py`, `agent_forge/service/control_plane.py`):**
+  - `simulate_system` reports carry `simulated`, `outcome`, `simulated_rate` and `simulation_passed`. A stub-simulated run reports `verified_rate: 0.0` and `contract_passed: false`.
+  - Control-plane execution responses add `simulated` and `outcome`. `agent-forge system run` prints `SIMULATED` and `agent-forge deploy run` prints a notice for simulated runs (`#283`).
+
 ## [0.8.0] - 2026-11-25
 
 ### Added

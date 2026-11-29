@@ -116,6 +116,17 @@ class SystemExecutionResponse(BaseModel):
     completed_at: str | None = None
     error: str | None = None
     result: dict[str, Any] | None = None
+    simulated: bool = Field(
+        default=False,
+        description=(
+            "True when the stub simulator executed the run: no model was called "
+            "and nothing was verified."
+        ),
+    )
+    outcome: str | None = Field(
+        default=None,
+        description="Result outcome once complete: 'verified', 'simulated' or 'failed'.",
+    )
 
 
 class TenantQuotaUsageResponse(BaseModel):

@@ -1,6 +1,8 @@
 # ADR 004 — Verify a coding patch before reporting completion
 
-**Status:** Proposed · 2026-11-21
+**Status:** Accepted · proposed 2026-11-21, settled 2026-11-28
+
+> **Outcome:** implemented in Milestone 2. [ADR-007](007-verification-completion-contract.md) builds the completion contract on this decision.
 
 ## Context
 

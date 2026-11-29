@@ -43,7 +43,8 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py 
 
 ## Limits
 
-- Status is `partial`: local Super-Agent orchestration and `system.yaml` validation/dry-run are shipped, while the managed multi-tenant cloud control plane (`#253`, `#254`) is not yet built.
+- Status is `partial`: local Super-Agent orchestration and `system.yaml` validation and planning are shipped and tested deterministically. No live-model evidence exists yet; see [status](../status.md).
+- `agent-forge system run` and every control-plane dispatch (`agent-forge deploy run`, `#253`) run the stub simulator unless a real worker and check are supplied. Reports say `outcome: simulated` and never claim verification. Real control-plane execution is planned in Milestone 22; the Admin Console (`#254`) is paused.
 
 ## Related
 

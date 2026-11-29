@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "agent-forge"
 version = "0.8.0"
-description = "A sandboxed AI coding agent runtime using the ReAct pattern"
+description = "Open, model-agnostic, self-hostable coding agent harness with sandboxed runs and independently verified patches (alpha)"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"

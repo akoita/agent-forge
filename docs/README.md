@@ -7,6 +7,7 @@ Documentation for Agent Forge covers four audiences: CLI users running verified 
 | Need | Document |
 | --- | --- |
 | Get started quickly | [README](../README.md) |
+| See what is measured live, tested deterministically, or planned | [Status and evidence](status.md) |
 | Browse product features and agent surfaces | [Feature catalog](features/README.md) |
 | Understand components and data flow | [Architecture](architecture.md) |
 | Read module contracts and schemas | [Technical specification](spec.md) |
