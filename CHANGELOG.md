@@ -13,6 +13,18 @@ All notable changes to Agent Forge are documented in this file.
   - `simulate_system` reports carry `simulated`, `outcome`, `simulated_rate` and `simulation_passed`. A stub-simulated run reports `verified_rate: 0.0` and `contract_passed: false`.
   - Control-plane execution responses add `simulated` and `outcome`. `agent-forge system run` prints `SIMULATED` and `agent-forge deploy run` prints a notice for simulated runs (`#283`).
 
+### Fixed
+- **Streamed turns keep tool arguments and token usage (`agent_forge/llm/openai.py`, `openrouter.py`, `anthropic.py`):**
+  - OpenAI, OpenAI-compatible and OpenRouter streams now rebuild tool-call arguments sent in fragments. Before, `chat`, ACP and Studio turns ran tools with empty arguments.
+  - Chat Completions streams request `stream_options.include_usage` and count tokens, so budgets apply to streamed turns.
+  - Anthropic streams now return `tool_use` calls, thinking blocks and usage. Before, streamed Claude turns could not call tools.
+- **CLI usability (`agent_forge/cli.py`):**
+  - `agent-forge list` sorts runs by creation time, newest first. Before, it sorted by run ID and could hide the latest run.
+  - The run summary prints the full patch path and the `git apply` command.
+  - `agent-forge resume` reuses the saved `--base-url` and accepts `--base-url` and `--sandbox-backend`. A budget pause says which flag raises the budget.
+  - `agent-forge system run --live` exits with an explanation instead of running a simulation.
+  - `agent-forge super run` and `super status` print why a ticket failed or is blocked.
+
 ## [0.8.0] - 2026-11-25
 
 ### Added

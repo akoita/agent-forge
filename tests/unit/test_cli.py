@@ -265,6 +265,66 @@ class TestListCommand:
         assert result.exit_code == 0
         assert "login" in result.output
 
+    def test_list_orders_newest_first_by_creation_time(self, tmp_path: Path) -> None:
+        """Newest runs come first even when their IDs sort lower than older ones."""
+        from datetime import UTC, datetime, timedelta
+
+        from agent_forge.agent.models import AgentConfig, AgentRun
+        from agent_forge.agent.persistence import save_run
+
+        now = datetime.now(UTC)
+        older = AgentRun(task="older task", repo_path="/tmp/repo", config=AgentConfig())
+        older.id = "ffff-older"
+        older.created_at = now - timedelta(days=1)
+        newer = AgentRun(task="newer task", repo_path="/tmp/repo", config=AgentConfig())
+        newer.id = "0000-newer"
+        newer.created_at = now
+        for run in (older, newer):
+            save_run(run, base_dir=tmp_path / "runs")
+
+        with patch("agent_forge.cli.USER_CONFIG_DIR", tmp_path):
+            result = _runner().invoke(main, ["list"])
+
+        assert result.exit_code == 0
+        assert result.output.index("newer task") < result.output.index("older task")
+
+
+class TestSystemRunLive:
+    """`system run --live` must not pretend to run a real system."""
+
+    def test_live_flag_exits_with_explanation(self, tmp_path: Path) -> None:
+        spec = tmp_path / "system.yaml"
+        spec.write_text("name: x\n")
+        result = _runner().invoke(
+            main, ["system", "run", str(spec), "--goal", "g", "--repo", str(tmp_path), "--live"]
+        )
+        assert result.exit_code == 2
+        assert "not available yet" in result.output
+
+
+class TestResumeConfig:
+    """Resume must reuse the endpoint the run started with."""
+
+    def test_saved_base_url_is_restored(self) -> None:
+        from agent_forge.agent.models import AgentConfig
+        from agent_forge.cli import _config_for_resume
+
+        agent_cfg = AgentConfig(
+            provider="openai-compatible", model="local", base_url="http://127.0.0.1:9/v1"
+        )
+        cfg = _config_for_resume(agent_cfg)
+        assert cfg.providers["openai-compatible"].base_url == "http://127.0.0.1:9/v1"
+
+    def test_agent_config_records_cli_base_url(self) -> None:
+        from agent_forge.cli import _provider_base_url
+        from agent_forge.config import load_config
+
+        cfg = load_config()
+        cfg.providers["openai-compatible"].base_url = " http://127.0.0.1:9/v1 "
+        assert _provider_base_url(cfg, "openai-compatible") == "http://127.0.0.1:9/v1"
+        cfg.providers["openai-compatible"].base_url = ""
+        assert _provider_base_url(cfg, "openai-compatible") is None
+
 
 class TestConfigCommand:
     """Tests for the `config` command."""

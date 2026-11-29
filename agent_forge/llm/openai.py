@@ -54,6 +54,61 @@ _RETRYABLE_STATUS_CODES = {429, 500, 502, 503}
 _EMULATED_TOOL_CALL_RE = re.compile(r"```tool_call\s*\n(.*?)\n```", re.DOTALL)
 
 
+class ChatStreamToolBuffer:
+    """Reassemble Chat Completions tool calls that arrive split across SSE chunks.
+
+    OpenAI-style servers send a tool call's ``id`` and ``name`` in its first
+    chunk and its JSON ``arguments`` as string fragments in later chunks, keyed
+    by ``index``. Parsing each fragment alone loses the arguments, so the
+    stream buffers them and emits whole calls once the stream ends.
+    """
+
+    def __init__(self) -> None:
+        self._calls: dict[int, dict[str, str]] = {}
+
+    def add(self, raw_calls: list[dict[str, Any]] | None) -> None:
+        """Buffer the ``tool_calls`` fragments from one stream delta."""
+        for position, raw in enumerate(raw_calls or ()):
+            index = raw.get("index")
+            key = index if isinstance(index, int) else position
+            entry = self._calls.setdefault(key, {"id": "", "name": "", "arguments": ""})
+            if raw.get("id"):
+                entry["id"] = str(raw["id"])
+            fn = raw.get("function") or {}
+            if fn.get("name"):
+                entry["name"] = str(fn["name"])
+            args = fn.get("arguments")
+            if isinstance(args, str):
+                entry["arguments"] += args
+            elif isinstance(args, dict):
+                entry["arguments"] += json.dumps(args)
+
+    def build(self) -> list[ToolCall]:
+        """Return the complete tool calls in stream order."""
+        calls: list[ToolCall] = []
+        for key in sorted(self._calls):
+            entry = self._calls[key]
+            if not entry["name"]:
+                continue
+            try:
+                parsed = json.loads(entry["arguments"]) if entry["arguments"].strip() else {}
+            except json.JSONDecodeError:
+                logger.warning(
+                    "stream_tool_arguments_invalid_json",
+                    tool_name=entry["name"],
+                    raw_length=len(entry["arguments"]),
+                )
+                parsed = {}
+            calls.append(
+                ToolCall(
+                    id=entry["id"] or f"call_{uuid.uuid4().hex[:12]}",
+                    name=entry["name"],
+                    arguments=parsed if isinstance(parsed, dict) else {},
+                )
+            )
+        return calls
+
+
 def _resolve_api_mode(
     api_mode: Literal["auto", "responses", "chat_completions"],
     base_url: str | None,
@@ -176,6 +231,10 @@ class OpenAIProvider(LLMProvider):
             else self._build_request_body(messages, tools, cfg)
         )
         body["stream"] = True
+        if self._api_mode != "responses":
+            # Without this, Chat Completions streams report no token usage, so
+            # streamed turns would bypass token and cost budgets.
+            body["stream_options"] = {"include_usage": True}
 
         try:
             async with self._client.stream(
@@ -185,23 +244,13 @@ class OpenAIProvider(LLMProvider):
                 timeout=httpx.Timeout(cfg.timeout_seconds),
             ) as response:
                 self._check_status(response)
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
-                    raw = line[6:]
-                    if raw.strip() == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(raw)
-                    except json.JSONDecodeError:
-                        continue
-                    parsed = (
-                        self._parse_responses_stream_event(chunk, cfg.model)
-                        if self._api_mode == "responses"
-                        else self._parse_stream_chunk(chunk, cfg.model)
-                    )
-                    if parsed is not None:
-                        yield parsed
+                chunks = (
+                    self._iter_responses_stream(response, cfg.model)
+                    if self._api_mode == "responses"
+                    else self._iter_chat_stream(response, cfg.model)
+                )
+                async for parsed in chunks:
+                    yield parsed
         except httpx.TimeoutException as exc:
             raise LLMTimeoutError(
                 f"OpenAI streaming request timed out after {cfg.timeout_seconds}s"
@@ -674,11 +723,73 @@ class OpenAIProvider(LLMProvider):
             reasoning_blocks=reasoning_blocks,
         )
 
+    async def _iter_responses_stream(
+        self, response: httpx.Response, model: str
+    ) -> AsyncIterator[LLMResponse]:
+        """Yield parsed Responses API stream events."""
+        async for line in response.aiter_lines():
+            if not line.startswith("data: "):
+                continue
+            raw = line[6:]
+            if raw.strip() == "[DONE]":
+                break
+            try:
+                chunk = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            parsed = self._parse_responses_stream_event(chunk, model)
+            if parsed is not None:
+                yield parsed
+
+    async def _iter_chat_stream(
+        self, response: httpx.Response, model: str
+    ) -> AsyncIterator[LLMResponse]:
+        """Yield parsed Chat Completions chunks, emitting tool calls whole at the end."""
+        tool_buffer = ChatStreamToolBuffer()
+        finish_reason = ""
+        async for line in response.aiter_lines():
+            if not line.startswith("data: "):
+                continue
+            raw = line[6:]
+            if raw.strip() == "[DONE]":
+                break
+            try:
+                chunk = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            choices = chunk.get("choices") or []
+            if choices:
+                tool_buffer.add((choices[0].get("delta") or {}).get("tool_calls"))
+            parsed = self._parse_stream_chunk(chunk, model)
+            finish_reason = parsed.finish_reason or finish_reason
+            parsed.tool_calls = []
+            yield parsed
+        tool_calls = tool_buffer.build()
+        if tool_calls:
+            yield LLMResponse(
+                content=None,
+                tool_calls=tool_calls,
+                model=model,
+                finish_reason=self._map_finish_reason(finish_reason, tool_calls),
+            )
+
     def _parse_stream_chunk(self, data: dict[str, Any], model: str) -> LLMResponse:
         """Parse a single SSE chunk from a Chat Completions stream."""
+        usage_data = data.get("usage") or {}
+        usage = TokenUsage(
+            prompt_tokens=int(usage_data.get("prompt_tokens", 0) or 0),
+            completion_tokens=int(usage_data.get("completion_tokens", 0) or 0),
+            total_tokens=int(usage_data.get("total_tokens", 0) or 0),
+            cached_prompt_tokens=int(
+                (usage_data.get("prompt_tokens_details") or {}).get("cached_tokens", 0) or 0
+            ),
+            reasoning_tokens=int(
+                (usage_data.get("completion_tokens_details") or {}).get("reasoning_tokens", 0) or 0
+            ),
+        )
         choices = data.get("choices", [])
         if not choices:
-            return LLMResponse(content=None, model=model, finish_reason="")
+            return LLMResponse(content=None, usage=usage, model=model, finish_reason="")
 
         delta = choices[0].get("delta", {})
         content = delta.get("content")
@@ -688,6 +799,7 @@ class OpenAIProvider(LLMProvider):
         return LLMResponse(
             content=content,
             tool_calls=tool_calls,
+            usage=usage,
             model=model,
             finish_reason=finish_reason,
         )

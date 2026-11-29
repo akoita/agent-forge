@@ -43,6 +43,8 @@ agent-forge system run examples/systems/single-agent.yaml \
   --goal "Fix health endpoint" --repo . --dry-run
 ```
 
+`--live` exits with an error for now. The CLI has no real worker, so a live run would still be simulated. Use `agent-forge super run` to run a model on a goal.
+
 ## Python & TypeScript SDKs
 
 - **Python SDK (`agent_forge.systems`):** `SystemBuilder`, `single_agent_system`, `load_system_spec`, `parse_system_yaml`, `validate_system`, `build_execution_plan`, `simulate_system`.

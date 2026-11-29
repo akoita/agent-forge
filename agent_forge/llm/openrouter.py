@@ -8,7 +8,6 @@ gateway-reported USD cost extraction.
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
@@ -302,17 +301,8 @@ class OpenRouterProvider(OpenAIProvider):
                 timeout=httpx.Timeout(cfg.timeout_seconds),
             ) as response:
                 self._check_status(response)
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
-                    raw = line[6:]
-                    if raw.strip() == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(raw)
-                    except json.JSONDecodeError:
-                        continue
-                    yield self._parse_stream_chunk(chunk, cfg.model)
+                async for parsed in self._iter_chat_stream(response, cfg.model):
+                    yield parsed
         except httpx.TimeoutException as exc:
             raise LLMTimeoutError(
                 f"OpenRouter streaming request timed out after {cfg.timeout_seconds}s"

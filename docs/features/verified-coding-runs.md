@@ -35,6 +35,10 @@ agent-forge cancel <run-id> --reason "Stopped by operator"
 agent-forge list
 ```
 
+A run with `--verify-command` works on a copy and leaves your repository unchanged. The summary prints the patch path and the `git apply` command to apply it.
+
+`agent-forge resume` reuses the provider, model and OpenAI-compatible `--base-url` saved with the run. Pass `--base-url` or `--sandbox-backend` to change them. A run paused by a budget pauses again unless you raise that budget, for example with `--max-duration`.
+
 ## How to test it
 
 ```bash

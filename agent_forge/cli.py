@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import os
+import shlex
 import signal
 import sys
 from contextlib import nullcontext, redirect_stdout
@@ -951,6 +952,11 @@ async def _execute_with_workspace(
         err_console.print(
             f"[yellow]Run paused.[/yellow] Resume with: [bold]agent-forge resume {result.id}[/bold]"
         )
+        if "budget exceeded" in str(getattr(result, "error", "") or "").lower():
+            err_console.print(
+                "The run hit a budget, so raise it when resuming, for example "
+                "--max-duration, --max-cost, --max-tokens or --max-iterations."
+            )
     return result
 
 
@@ -1157,7 +1163,15 @@ def _build_agent_config(
             raw_budget if isinstance(raw_budget, int) and not isinstance(raw_budget, bool) else None
         ),
         thinking_level=raw_level if isinstance(raw_level, str) else None,
+        base_url=_provider_base_url(cfg, provider_name),
     )
+
+
+def _provider_base_url(cfg: ForgeConfig, provider_name: str) -> str | None:
+    """Return the configured custom base URL for *provider_name*, if any."""
+    provider_cfg = cfg.providers.get(provider_name)
+    raw = getattr(provider_cfg, "base_url", None) if provider_cfg is not None else None
+    return raw.strip() if isinstance(raw, str) and raw.strip() else None
 
 
 def _build_cli_overrides(
@@ -1246,7 +1260,7 @@ def _display_run_summary(run: Any) -> None:
         table.add_row("Verification", run.verification.reason)
         table.add_row("Base revision", run.verification.base_revision)
         if run.verification.patch:
-            table.add_row("Patch", str(USER_CONFIG_DIR / "runs" / run.id / "change.patch"))
+            table.add_row("Patch", "saved (path below)")
     from agent_forge.agent.contracts import ContractEvaluation
 
     contract_eval = getattr(run, "contract_evaluation", None)
@@ -1262,6 +1276,15 @@ def _display_run_summary(run: Any) -> None:
             )
 
     console.print(Panel(table, title="[bold]Agent Run Complete", border_style=state_color))
+    if run.verification is not None and run.verification.patch:
+        # Print outside the table so the path is never truncated and stays copy-pasteable.
+        patch_path = USER_CONFIG_DIR / "runs" / run.id / "change.patch"
+        console.print(f"Patch: {patch_path}", soft_wrap=True)
+        console.print(
+            "Your repository is unchanged. Apply the patch with: "
+            f"git -C {shlex.quote(str(run.repo_path))} apply {shlex.quote(str(patch_path))}",
+            soft_wrap=True,
+        )
 
 
 def _run_output_payload(run: Any, *, profile: Any | None = None) -> dict[str, object]:
@@ -1528,6 +1551,17 @@ def events(
     help="Override verification command when resuming.",
 )
 @click.option(
+    "--base-url",
+    default=None,
+    help="Override the OpenAI-compatible base URL saved with the run.",
+)
+@click.option(
+    "--sandbox-backend",
+    default=None,
+    type=click.Choice(["docker", "bwrap", "auto"], case_sensitive=False),
+    help="Sandbox backend to use when resuming.",
+)
+@click.option(
     "--output-format",
     default="text",
     type=click.Choice(["text", "json"], case_sensitive=False),
@@ -1546,6 +1580,8 @@ def resume(
     max_cost: float | None,
     max_duration: float | None,
     verify_command: str | None,
+    base_url: str | None,
+    sandbox_backend: str | None,
     output_format: str,
     report_file: Path | None,
 ) -> None:
@@ -1575,7 +1611,11 @@ def resume(
         max_duration=max_duration,
     )
 
+    if base_url is not None:
+        agent_run.config.base_url = base_url.strip() or None
     cfg = _config_for_resume(agent_run.config)
+    if sandbox_backend is not None:
+        cfg.sandbox.backend = sandbox_backend.lower()
     api_key = _require_provider_key(cfg, agent_run.config.provider)
     effective_verify = verify_command if verify_command is not None else checkpoint.verify_command
     diagnostics = sys.stderr if output_format == "json" else sys.stdout
@@ -1632,6 +1672,9 @@ def _config_for_resume(agent_cfg: Any) -> ForgeConfig:
         cfg.agent.approval_mode = agent_cfg.approval_mode
     if agent_cfg.budget_action in {"timeout", "pause"}:
         cfg.agent.budget_action = agent_cfg.budget_action
+    saved_base_url = getattr(agent_cfg, "base_url", None)
+    if saved_base_url and agent_cfg.provider in cfg.providers:
+        cfg.providers[agent_cfg.provider].base_url = saved_base_url
     return cfg
 
 
@@ -1786,6 +1829,16 @@ def _require_provider_key(cfg: ForgeConfig, provider_name: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _run_created_sort_key(run_dir: Path) -> str:
+    """Sort key for ``list``: the run's ``created_at`` timestamp, newest last."""
+    try:
+        meta = json.loads((run_dir / "run.json").read_text())
+    except (json.JSONDecodeError, OSError):
+        return ""
+    created = meta.get("created_at") if isinstance(meta, dict) else None
+    return created if isinstance(created, str) else ""
+
+
 @main.command("list")
 def list_runs() -> None:
     """List recent agent runs."""
@@ -1795,7 +1848,11 @@ def list_runs() -> None:
         console.print("[dim]No runs found yet.[/dim]")
         return
 
-    run_dirs = sorted(runs_dir.iterdir(), reverse=True)
+    run_dirs = sorted(
+        (path for path in runs_dir.iterdir() if (path / "run.json").is_file()),
+        key=_run_created_sort_key,
+        reverse=True,
+    )
     if not run_dirs:
         console.print("[dim]No runs found yet.[/dim]")
         return
@@ -3420,6 +3477,14 @@ def _render_super_tickets_table(tickets: list[dict[str, Any]], title: str) -> No
             ", ".join(item.get("scope_globs") or []) or "*",
         )
     console.print(table)
+    # Show why a ticket stopped, so users need not dig through the ledger JSON.
+    for item in tickets:
+        reason = str(item.get("blocked_reason") or "").strip()
+        if reason and item.get("state") in {"failed", "blocked_on_human"}:
+            console.print(
+                f"[yellow]{item.get('ticket_id', '')}[/yellow] {item.get('state')}: {reason}",
+                soft_wrap=True,
+            )
 
 
 @main.group("super")
@@ -3804,7 +3869,14 @@ def system_plan(spec_path: Path, output_format: str) -> None:
 @click.argument("spec_path", type=click.Path(dir_okay=False, path_type=Path))
 @click.option("--goal", required=True, help="Input goal or task passed to the system.")
 @click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
-@click.option("--dry-run/--live", default=True, help="Simulate safely without external LLM calls.")
+@click.option(
+    "--dry-run/--live",
+    default=True,
+    help=(
+        "Simulate safely without model calls (default). --live is not available yet: "
+        "the CLI has no real worker, so it exits with an error."
+    ),
+)
 @click.option(
     "--output-format",
     default="text",
@@ -3823,6 +3895,15 @@ def system_run(
     from agent_forge.observability.logger import setup_logging
     from agent_forge.systems.simulator import SIMULATION_NOTICE, simulate_system
     from agent_forge.systems.validator import SystemValidationError
+
+    if not dry_run:
+        err_console.print(
+            "[red]agent-forge system run --live is not available yet.[/red] "
+            "The CLI has no real worker, so a live run would still be simulated. "
+            "Drop --live to run the dry-run simulation, or use `agent-forge super run` "
+            "for real model execution. Real system execution is planned in Milestone 22."
+        )
+        sys.exit(2)
 
     spec = _load_system_or_exit(spec_path)
     prev_level: int | None = None
