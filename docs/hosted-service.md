@@ -238,16 +238,29 @@ docker compose up agent-forge-service
 
 Submit runs via `HostedServiceClient` (`agent_forge.service.client`), `ProofOfAuditHostedClient` (`plugins.proof_of_audit.client`), or HTTP:
 
-Save a request as `request.json`. Today a hosted run analyzes the repository and must write a JSON report to `.agent-forge/report.json`:
+A request runs one of two kinds of job.
+
+| Job | Set in the request | The run succeeds when | Result at `/report` |
+| --- | --- | --- | --- |
+| Coding task | `task.instruction` and `task.verify_command` | The command passes on a clean checkout with the patch applied | `agent-forge-task-result-v1` with `patch` and `verification` |
+| Report | `profile.report_schema` | The agent writes valid JSON to `.agent-forge/report.json` | The report |
+
+Save a coding task as `request.json`:
 
 ```json
 {
   "schema_version": "agent-forge-run-request-v1",
   "client": {"name": "local-dev", "request_id": "req-001"},
-  "profile": {"id": "thorough", "report_schema": "generic-report-v1"},
+  "profile": {"id": "thorough"},
+  "task": {
+    "instruction": "Fix the failing /health check to return 200 OK",
+    "verify_command": "python -m pytest -q"
+  },
   "source": {"kind": "local_path", "uri": "/absolute/path/to/repo"}
 }
 ```
+
+For a report job, drop `task` and set `"profile": {"id": "thorough", "report_schema": "generic-report-v1"}`. The client must list that schema in `allowed_report_schemas`. Coding tasks skip that check.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/v1/runs \
@@ -256,7 +269,14 @@ curl -X POST http://127.0.0.1:8000/v1/runs \
   -d @request.json
 ```
 
-The response has `run_id` and `status: "accepted"`. Poll `GET /v1/runs/$RUN_ID` until `status` is `completed` or `failed`. A failed run explains itself in `error.message`, including model errors.
+The response has `run_id` and `status: "accepted"`. Poll `GET /v1/runs/$RUN_ID` until `status` is `completed` or `failed`. A failed run explains itself in `error.message`, including model errors and failed checks.
+
+Apply a coding task's patch to your checkout:
+
+```bash
+curl -s "http://127.0.0.1:8000/v1/runs/$RUN_ID/report" \
+  -H "X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY" | jq -r .patch | git apply
+```
 
 ### 6. Stream Run Events (JSON Pagination Or SSE)
 

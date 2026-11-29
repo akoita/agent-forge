@@ -707,3 +707,76 @@ def test_agent_failure_is_reported_instead_of_missing_report() -> None:
     run.state = RunState.COMPLETED
     HostedRunService._raise_if_agent_failed(None, record_ok, run)  # type: ignore[arg-type]
     assert record_ok.error is None
+
+
+def _task_request_payload(source_uri: str) -> dict[str, object]:
+    return {
+        "schema_version": "agent-forge-run-request-v1",
+        "client": {"name": "local-dev", "request_id": "task-1"},
+        "profile": {"id": "thorough"},
+        "task": {"instruction": "Fix health()", "verify_command": "python -m pytest -q"},
+        "source": {"kind": "local_path", "uri": source_uri},
+    }
+
+
+def test_run_request_needs_report_schema_or_task() -> None:
+    from pydantic import ValidationError
+
+    from agent_forge.service.models import TASK_RESULT_SCHEMA, RunRequest
+
+    task_request = RunRequest.model_validate(_task_request_payload("/tmp/repo"))
+    assert task_request.effective_report_schema == TASK_RESULT_SCHEMA
+
+    payload = _task_request_payload("/tmp/repo")
+    del payload["task"]
+    with pytest.raises(ValidationError, match="report_schema is required"):
+        RunRequest.model_validate(payload)
+
+    payload["task"] = {"instruction": "Fix it"}
+    with pytest.raises(ValidationError):
+        RunRequest.model_validate(payload)
+
+
+def test_task_prompt_uses_instruction_and_check() -> None:
+    from agent_forge.service.app import HostedRunService
+    from agent_forge.service.models import RunRequest
+
+    request = RunRequest.model_validate(_task_request_payload("/tmp/repo"))
+    prompt = HostedRunService._build_task_prompt(None, request)  # type: ignore[arg-type]
+    assert prompt.startswith("Fix health()")
+    assert "python -m pytest -q" in prompt
+    assert "report.json" not in prompt
+
+
+def test_task_result_written_only_when_verified(tmp_path: Path) -> None:
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from agent_forge.agent.models import AgentConfig, AgentRun, RunState
+    from agent_forge.service.app import HostedRunRecord, HostedRunService
+    from agent_forge.service.models import TASK_RESULT_SCHEMA, RunRequest
+
+    record = HostedRunRecord(
+        run_id="run_1",
+        request=RunRequest.model_validate(_task_request_payload(str(tmp_path))),
+        workspace_dir=tmp_path,
+        created_at=datetime.now(UTC),
+    )
+    run = AgentRun(task="t", repo_path=str(tmp_path), config=AgentConfig())
+    run.state = RunState.COMPLETED
+    run.verification = SimpleNamespace(  # type: ignore[assignment]
+        reason="verified", base_revision="abc", patch="diff --git a/x b/x\n"
+    )
+    HostedRunService._finalize_task_result(None, record, run)  # type: ignore[arg-type]
+    result = json.loads(record.report_path.read_text())
+    assert result["schema_version"] == TASK_RESULT_SCHEMA
+    assert result["verification"]["reason"] == "verified"
+    assert result["patch"].startswith("diff --git")
+
+    record.report_path.unlink()
+    run.verification = SimpleNamespace(  # type: ignore[assignment]
+        reason="check_failed", base_revision="abc", patch=""
+    )
+    with pytest.raises(RuntimeError, match="not verified"):
+        HostedRunService._finalize_task_result(None, record, run)  # type: ignore[arg-type]
+    assert not record.report_path.exists()

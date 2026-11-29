@@ -38,12 +38,14 @@ from agent_forge.agent.contracts import (
     ContractEvaluation,
     JsonArtifactClause,
     artifact_report_contract,
+    coding_fix_contract,
     evaluate_json_artifact_raw,
     resolve_completion_contract,
 )
 from agent_forge.agent.core import react_loop
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.runner import run_agent_task
+from agent_forge.agent.verification import VerificationWorkspace
 from agent_forge.config import USER_CONFIG_DIR, ForgeConfig, load_config
 from agent_forge.llm.factory import create_provider, provider_names
 from agent_forge.orchestration.event_stream import (
@@ -59,6 +61,7 @@ from agent_forge.sandbox.factory import create_sandbox
 from agent_forge.service.control_plane import ControlPlaneService
 from agent_forge.service.control_plane_router import build_control_plane_router
 from agent_forge.service.models import (
+    TASK_RESULT_SCHEMA,
     ErrorCode,
     ErrorResponse,
     HealthResponse,
@@ -430,7 +433,7 @@ class HostedRunService:
         else:
             raise RuntimeError("run_not_completed")
         if "schema_version" not in payload:
-            payload["schema_version"] = record.request.profile.report_schema
+            payload["schema_version"] = record.request.effective_report_schema
         if "run_id" not in payload:
             payload["run_id"] = run_id
         if "target" not in payload:
@@ -630,7 +633,10 @@ class HostedRunService:
                 user_agent=user_agent,
             )
 
-        if request.profile.report_schema not in client_policy.allowed_report_schemas:
+        if (
+            request.task is None
+            and request.profile.report_schema not in client_policy.allowed_report_schemas
+        ):
             self._append_access_event(
                 event="run.denied",
                 client_service_id=client_service_id,
@@ -1101,6 +1107,12 @@ class HostedRunService:
         )
 
     def _build_task_prompt(self, request: RunRequest) -> str:
+        if request.task is not None:
+            return (
+                f"{request.task.instruction.strip()}\n\n"
+                "Your patch is checked on a clean checkout with: "
+                f"`{request.task.verify_command}`. Make that command pass."
+            )
         entry_target = request.source.entry_contract
         contract_address = request.target.contract_address if request.target else None
         focus_parts: list[str] = []
@@ -1123,6 +1135,8 @@ class HostedRunService:
         record: HostedRunRecord,
         resolved_profile: AgentProfile | None,
     ) -> CompletionContract:
+        if record.request.task is not None:
+            return coding_fix_contract(has_verifier=True)
         contract = resolve_completion_contract(
             profile=resolved_profile,
             report_schema=record.request.profile.report_schema,
@@ -1271,6 +1285,9 @@ class HostedRunService:
             if cancel_token.is_cancelled or self._is_run_cancelled(task.id):
                 return
             self._raise_if_agent_failed(record, agent_run)
+            if record.request.task is not None:
+                self._finalize_task_result(record, agent_run)
+                return
             self._verify_run_contract(record, agent_run, completion_contract)
 
         def _on_sandbox_started(sandbox: Sandbox) -> None:
@@ -1278,27 +1295,38 @@ class HostedRunService:
             if cancel_token.is_cancelled or self._is_run_cancelled(task.id):
                 raise asyncio.CancelledError
 
-        await run_agent_task(
-            task.task_description,
-            task.repo_path,
-            self._config,
-            agent_config,
-            provider_name,
-            api_key,
-            run_id=task.id,
-            prompt_scope=prompt_scope,
-            report_schema=record.request.profile.report_schema,
-            discover_extensions=True,
-            event_bus=self._event_bus,
-            cancellation_token=cancel_token,
-            completion_contract=completion_contract,
-            on_sandbox_started=_on_sandbox_started,
-            post_run_hook=_post_run_hook,
-            tools_factory=create_default_registry,
-            sandbox_factory=create_sandbox,
-            provider_factory=create_provider,
-            react_loop_fn=react_loop,
+        task_ref = record.request.task
+        workspace_cm: Any = (
+            VerificationWorkspace(task.repo_path, task_ref.verify_command)
+            if task_ref is not None
+            else contextlib.nullcontext()
         )
+        with workspace_cm as verification:
+            repo_path = str(verification.workspace) if verification is not None else task.repo_path
+            await run_agent_task(
+                task.task_description,
+                repo_path,
+                self._config,
+                agent_config,
+                provider_name,
+                api_key,
+                run_id=task.id,
+                prompt_scope=prompt_scope,
+                report_schema=None
+                if verification is not None
+                else record.request.profile.report_schema,
+                discover_extensions=True,
+                event_bus=self._event_bus,
+                cancellation_token=cancel_token,
+                completion_contract=completion_contract,
+                on_sandbox_started=_on_sandbox_started,
+                post_run_hook=_post_run_hook,
+                tools_factory=create_default_registry,
+                sandbox_factory=create_sandbox,
+                provider_factory=create_provider,
+                react_loop_fn=react_loop,
+                verification=verification,
+            )
 
     def _complete_leased_run(
         self,
@@ -1583,6 +1611,44 @@ class HostedRunService:
             )
             raise RuntimeError(record.error.message)
         return provider_name, api_key
+
+    def _finalize_task_result(self, record: HostedRunRecord, agent_run: AgentRun) -> None:
+        """Write the coding-task result document, or fail the run if it is unverified."""
+        verification = getattr(agent_run, "verification", None)
+        reason = str(getattr(verification, "reason", "") or "not_verified")
+        evaluation = getattr(agent_run, "contract_evaluation", None)
+        if reason != "verified" or (
+            isinstance(evaluation, ContractEvaluation) and not evaluation.passed
+        ):
+            unmet = (
+                evaluation.unmet_clauses[0]
+                if isinstance(evaluation, ContractEvaluation) and evaluation.unmet_clauses
+                else None
+            )
+            detail = (unmet.detail if unmet is not None else "") or f"verification {reason}"
+            record.error = RunError(
+                code="sandbox_execution_failed",
+                message=f"Coding task not verified ({reason}): {detail}",
+                retryable=False,
+            )
+            raise RuntimeError(record.error.message)
+        task_ref = record.request.task
+        result = {
+            "schema_version": TASK_RESULT_SCHEMA,
+            "run_id": record.run_id,
+            "summary": f"Verified: `{task_ref.verify_command if task_ref else ''}` passed "
+            "on a clean checkout with the patch applied.",
+            "verification": {
+                "reason": reason,
+                "command": task_ref.verify_command if task_ref else "",
+                "base_revision": str(getattr(verification, "base_revision", "") or ""),
+            },
+            "patch": str(getattr(verification, "patch", "") or ""),
+            "iterations": agent_run.iterations,
+            "total_tokens": agent_run.total_tokens.total_tokens,
+        }
+        record.report_path.parent.mkdir(parents=True, exist_ok=True)
+        record.report_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
 
     def _raise_if_agent_failed(self, record: HostedRunRecord, agent_run: AgentRun) -> None:
         """Report the agent's own failure (for example a model error) as the run error.

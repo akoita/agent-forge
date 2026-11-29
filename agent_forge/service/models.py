@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+TASK_RESULT_SCHEMA = "agent-forge-task-result-v1"
+"""Schema of the result document a hosted coding-task run writes as its report."""
 
 RunLifecycleStatus = Literal["accepted", "queued", "running", "completed", "failed", "cancelled"]
 SourceKind = Literal["archive_uri", "repository_uri", "git_repository", "local_path"]
@@ -44,8 +47,17 @@ class ProfileRef(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
-    report_schema: str
+    report_schema: str | None = None
     max_iterations: int | None = Field(default=None, ge=1)
+
+
+class TaskRef(BaseModel):
+    """A coding task the run must complete and prove with a check command."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    instruction: str = Field(min_length=1, max_length=20_000)
+    verify_command: str = Field(min_length=1, max_length=2_000)
 
 
 class SourceRef(BaseModel):
@@ -89,9 +101,24 @@ class RunRequest(BaseModel):
     client: ClientRef
     profile: ProfileRef
     source: SourceRef
+    task: TaskRef | None = None
     target: TargetRef | None = None
     artifacts: ArtifactPolicy | None = None
     idempotency_key: str | None = None
+
+    @model_validator(mode="after")
+    def _require_task_or_report_schema(self) -> RunRequest:
+        if self.task is None and not self.profile.report_schema:
+            msg = "profile.report_schema is required unless the request sets task"
+            raise ValueError(msg)
+        return self
+
+    @property
+    def effective_report_schema(self) -> str:
+        """Return the schema of the run's result document."""
+        if self.task is not None:
+            return TASK_RESULT_SCHEMA
+        return self.profile.report_schema or ""
 
 
 class RunArtifactRef(BaseModel):
