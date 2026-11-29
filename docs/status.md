@@ -36,7 +36,8 @@ flowchart LR
 | `agent-forge system run` | tested deterministically | every CI run | Runs the stub simulator unless you pass a real worker and check. Reports `outcome: simulated`. See [system spec](system-spec.md). |
 | Control plane dispatch (`agent-forge deploy run`) | tested deterministically | every CI run | `pytest tests/unit/test_control_plane.py`. Every dispatch is simulated; see [control plane](control-plane.md). |
 | Frontier model profiles in `agent-forge.toml` | planned: configured, not yet qualified | — | No checked-in run of `agent-forge models validate <profile> --live` |
-| Live Terminal-Bench baseline | planned | — | [#279](https://github.com/akoita/agent-forge/issues/279), after the Harbor adapter [#278](https://github.com/akoita/agent-forge/issues/278) |
+| Harbor benchmark adapter | tested deterministically | 2026-11-29 | `harbor run -p plugins/harbor_adapter/smoke_task --agent plugins.harbor_adapter.agent:AgentForgeHarborAgent --model agent-forge/oracle ...` scores 1.0 with no model call; see the [adapter README](../plugins/harbor_adapter/README.md). No live-model run yet. |
+| Live Terminal-Bench baseline | planned | — | [#279](https://github.com/akoita/agent-forge/issues/279), runs through the Harbor adapter |
 | Live SWE-bench Pro or DeepSWE subset | planned | — | [#280](https://github.com/akoita/agent-forge/issues/280) |
 | Scheduled live qualification | planned | — | [#281](https://github.com/akoita/agent-forge/issues/281). The only real-model workflow, `e2e-tests.yml`, is manual and Gemini-only. |
 | Real execution on the control plane | planned | — | Milestone 22 ([#277](https://github.com/akoita/agent-forge/issues/277)) |
