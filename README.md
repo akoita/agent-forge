@@ -345,11 +345,12 @@ plugins/
 
 | Category | Document | Focus |
 | --- | --- | --- |
-| **Direction** | [Vision](docs/vision.md) &middot; [Strategy](docs/strategy.md) &middot; [Roadmap](docs/roadmap.md) &middot; [Delivery Plan](docs/delivery-plan.md) | Open self-hostable runtime vision, evidence-gated milestones 19–22 (`#274`–`#301`), and delivery order |
-| **Design** | [Architecture](docs/architecture.md) &middot; [Technical Spec](docs/spec.md) &middot; [ACP IDE Interop](docs/acp-ide-interop.md) | Component layers, ReAct/Code Mode sequence, ACP Registry `agent.json`, and Studio guides |
-| **Decisions** | [ADRs](docs/adr) &middot; [RFCs](docs/rfcs) | Architecture decision records (`001`–`032`) and technical proposals (`001`–`005`) |
+| **Start Here** | [Documentation Map](docs/README.md) &middot; [Feature Catalog](docs/features/README.md) &middot; [Engineering Guides](docs/engineering/README.md) | Full docs index, feature matrix with agent surfaces, and contributor recipes |
+| **Design** | [Architecture](docs/architecture.md) &middot; [Technical Spec](docs/spec.md) &middot; [System Spec](docs/system-spec.md) &middot; [ACP IDE Interop](docs/acp-ide-interop.md) | Component layers, ReAct/Code Mode sequence, declarative `system.yaml`, and ACP/Studio guides |
+| **Operations** | [Configuration](docs/configuration.md) &middot; [Hosted Service](docs/hosted-service.md) &middot; [Testing](docs/testing.md) &middot; [Extending](docs/extending.md) &middot; [Releasing](RELEASING.md) | Config precedence, hosted runner operations, Playwright/pytest suites, plugins, and releases |
+| **Security** | [Threat Model](docs/security/threat-model.md) &middot; [Security Policy](SECURITY.md) | Trust boundaries, ranked abuse paths, sandbox hardening, and vulnerability reporting |
 | **Evaluation** | [Status &amp; Evidence](docs/status.md) &middot; [Plumbing Test (v0.8.0)](docs/eval/baseline-v0.8.0.md) &middot; [Live Archive (v0.4.0)](docs/eval/baseline-v0.4.0.md) | What is measured live vs. tested deterministically, the scripted-oracle plumbing test, and the stale initial live probe |
-| **Operations** | [Configuration](docs/configuration.md) &middot; [Hosted Service](docs/hosted-service.md) &middot; [Testing](docs/testing.md) &middot; [Extending](docs/extending.md) | Config precedence, hosted runner operations, Playwright/pytest suites, and plugins |
+| **Decisions** | [ADRs](docs/adr) &middot; [RFCs](docs/rfcs) | Architecture decision records (`001`–`032`) and technical proposals (`001`–`005`) |
 
 ---
 
