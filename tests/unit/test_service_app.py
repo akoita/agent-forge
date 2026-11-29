@@ -686,3 +686,24 @@ async def test_service_writes_audit_log_entries(
     assert payload["request_origin"] == "203.0.113.7"
     assert payload["user_agent"] == "pytest-service-app"
     assert payload["submitted_at"] is not None
+
+
+def test_agent_failure_is_reported_instead_of_missing_report() -> None:
+    """A failed model call must surface as the run error, not as a missing report (#309)."""
+    from types import SimpleNamespace
+
+    from agent_forge.agent.models import AgentConfig, AgentRun, RunState
+    from agent_forge.service.app import HostedRunService
+
+    record = SimpleNamespace(error=None)
+    run = AgentRun(task="t", repo_path="/tmp/repo", config=AgentConfig())
+    run.state = RunState.FAILED
+    run.error = "403 Forbidden from provider"
+    with pytest.raises(RuntimeError, match="403 Forbidden"):
+        HostedRunService._raise_if_agent_failed(None, record, run)  # type: ignore[arg-type]
+    assert record.error.code == "sandbox_execution_failed"
+
+    record_ok = SimpleNamespace(error=None)
+    run.state = RunState.COMPLETED
+    HostedRunService._raise_if_agent_failed(None, record_ok, run)  # type: ignore[arg-type]
+    assert record_ok.error is None

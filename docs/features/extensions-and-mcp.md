@@ -19,6 +19,7 @@ Local CLI and hosted service runtime; extension packages live outside `agent_for
 agent-forge extensions list
 agent-forge init-extension my-extension
 agent-forge mcp list
+agent-forge models list
 agent-forge models validate gemini-4-hydrogen --live
 agent-forge models capabilities --probe
 agent-forge worktrees list --repo .
@@ -38,7 +39,7 @@ python3 scripts/check_boundaries.py
 | --- | --- | --- |
 | Extensions | `agent-forge extensions list`, `agent-forge init-extension` | Discover and scaffold extensions |
 | MCP | `agent-forge mcp list`, `agent-forge mcp inspect` | Inspect configured MCP servers |
-| Models | `agent-forge models validate \| benchmark \| capabilities` | Qualify and benchmark profiles |
+| Models | `agent-forge models list \| validate \| benchmark \| capabilities` | List, qualify and benchmark profiles |
 | Worktrees & Auth | `agent-forge worktrees list \| cleanup \| integrate`, `agent-forge auth status \| login \| logout \| import-gh` | Manage worktrees and host tokens |
 
 ## Limits

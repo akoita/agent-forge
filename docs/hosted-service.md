@@ -192,7 +192,26 @@ make build-sandbox
 
 ### 2. Prepare Client Policy
 
-Create `~/.agent-forge/service/clients.toml` with at least one client entry (declaring `allowed_report_schemas`, `allowed_profiles`, source policy, and quotas) and export its API key env var.
+Create `~/.agent-forge/service/clients.toml` with one client entry, then export the API key it names:
+
+```toml
+[clients.local-dev]
+api_key_env = "AGENT_FORGE_LOCAL_CLIENT_KEY"
+allowed_profiles = ["thorough"]
+allowed_report_schemas = ["generic-report-v1"]
+allowed_source_kinds = ["git_repository", "local_path"]
+allow_local_path = true
+max_active_runs = 1
+max_runs_per_day = 25
+```
+
+```bash
+export AGENT_FORGE_LOCAL_CLIENT_KEY="local-dev-secret"
+export AGENT_FORGE_SERVICE_AUTH_ENABLED=true
+export AGENT_FORGE_SERVICE_ALLOW_LOCAL_PATH_SOURCES=true   # only for local_path sources
+```
+
+Local paths need both `allow_local_path = true` for the client and `service.allow_local_path_sources = true` for the server.
 
 ### 3. Start Dependencies
 
@@ -208,8 +227,8 @@ The checked-in compose deployment sets `AGENT_FORGE_SERVICE_AUTH_ENABLED=true` a
 # Single-instance mode (default)
 agent-forge serve --host 127.0.0.1 --port 8000
 
-# Multi-instance mode with persona binding
-agent-forge serve --host 0.0.0.0 --port 8001 --persona reentrancy-only --instance-id agent-01
+# Multi-instance mode bound to one profile
+agent-forge serve --host 0.0.0.0 --port 8001 --persona thorough --instance-id agent-01
 
 # Or start via compose
 docker compose up agent-forge-service
@@ -219,12 +238,25 @@ docker compose up agent-forge-service
 
 Submit runs via `HostedServiceClient` (`agent_forge.service.client`), `ProofOfAuditHostedClient` (`plugins.proof_of_audit.client`), or HTTP:
 
+Save a request as `request.json`. Today a hosted run analyzes the repository and must write a JSON report to `.agent-forge/report.json`:
+
+```json
+{
+  "schema_version": "agent-forge-run-request-v1",
+  "client": {"name": "local-dev", "request_id": "req-001"},
+  "profile": {"id": "thorough", "report_schema": "generic-report-v1"},
+  "source": {"kind": "local_path", "uri": "/absolute/path/to/repo"}
+}
+```
+
 ```bash
 curl -X POST http://127.0.0.1:8000/v1/runs \
   -H "Content-Type: application/json" \
-  -H "X-Agent-Forge-API-Key: $POA_SERVICE_API_KEY" \
+  -H "X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY" \
   -d @request.json
 ```
+
+The response has `run_id` and `status: "accepted"`. Poll `GET /v1/runs/$RUN_ID` until `status` is `completed` or `failed`. A failed run explains itself in `error.message`, including model errors.
 
 ### 6. Stream Run Events (JSON Pagination Or SSE)
 
@@ -233,13 +265,13 @@ curl -X POST http://127.0.0.1:8000/v1/runs \
 ```bash
 # Paginated JSON page starting from the beginning
 curl "http://127.0.0.1:8000/v1/runs/$RUN_ID/events?after_seq=-1&limit=100" \
-  -H "X-Agent-Forge-API-Key: $POA_SERVICE_API_KEY"
+  -H "X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY"
 
 # Resumable SSE stream after event id 12
 curl -N "http://127.0.0.1:8000/v1/runs/$RUN_ID/events?follow=true" \
   -H "Accept: text/event-stream" \
   -H "Last-Event-ID: 12" \
-  -H "X-Agent-Forge-API-Key: $POA_SERVICE_API_KEY"
+  -H "X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY"
 ```
 
 SSE frames carry `id: <seq>`, `event: <type>`, and `data: <StreamEvent JSON>` (`schema_version: "run-event-v1"`). Passing `Last-Event-ID` or `?after_seq=N` replays missed events without duplicates or gaps.
@@ -248,7 +280,7 @@ SSE frames carry `id: <seq>`, `event: <type>`, and `data: <StreamEvent JSON>` (`
 
 ```bash
 curl -X POST "http://127.0.0.1:8000/v1/runs/$RUN_ID/cancel" \
-  -H "X-Agent-Forge-API-Key: $POA_SERVICE_API_KEY"
+  -H "X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY"
 ```
 
 `POST /v1/runs/{run_id}/cancel` enforces API-key auth (`401`) and client ownership (`403` for another client's run, `404` for unknown `run_id`), persists `status="cancelled"` in SQLite, trips `CancellationToken`, stops active sandbox containers, and removes ephemeral sources under `<service.root_dir>/sources/`.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 import time
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -298,7 +299,9 @@ async def react_loop(
             },
         )
 
-    print_run_summary(run, tracker)
+    if logging.getLogger().isEnabledFor(logging.INFO):
+        # The detailed box is a diagnostic; front ends print their own result.
+        print_run_summary(run, tracker)
     save_summary(run, tracker)
     save_run(run)
     return run
@@ -572,7 +575,7 @@ async def _run_loop_iterations(
             event_bus,
             EventType.ITERATION_STARTED,
             run.id,
-            {"iteration": run.iterations},
+            {"iteration": run.iterations, "max_iterations": run.config.max_iterations},
         )
 
         # 1. REASON — prepare context, negotiate capabilities/routing, call LLM

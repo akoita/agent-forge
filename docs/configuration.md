@@ -151,6 +151,14 @@ export AGENT_FORGE_SERVICE_AUTH_ENABLED=true
 export AGENT_FORGE_SERVICE_PORT=8000
 ```
 
+### Log output
+
+CLI commands write runtime logs to stderr. Interactive commands such as `run`, `chat` and `status` show only warnings and errors, so results stay readable. `agent-forge serve` uses `logging.level`.
+
+- Pass `-v` for INFO logs or `-vv` for DEBUG: `agent-forge -v run ...`.
+- Set `AGENT_FORGE_LOGGING_LEVEL` to apply `logging.level` to every command.
+- At INFO or lower, `run` also prints the detailed token, cost and tool summary box.
+
 For hosted-mode client policy and deployment settings, see the [Hosted Service Guide](hosted-service.md) and the [Managed Multi-Agent Control Plane Guide](control-plane.md). Hosted client registry entries must include `allowed_report_schemas` alongside `api_key_env`, `allowed_profiles`, and quota/source/RBAC policy fields. Remote CLI deploys also read `AGENT_FORGE_CONTROL_PLANE_URL` (default `http://127.0.0.1:8000`) and `AGENT_FORGE_API_KEY`.
 
 ## CLI Flags
