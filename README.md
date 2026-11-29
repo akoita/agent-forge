@@ -177,7 +177,7 @@ Design decisions are recorded as [ADRs](docs/adr). [ADR-032](docs/adr/032-eviden
 | Overview | [Documentation map](docs/README.md) &middot; [Feature catalog](docs/features/README.md) &middot; [Status](docs/status.md) |
 | Direction | [Vision](docs/vision.md) &middot; [Strategy](docs/strategy.md) &middot; [Roadmap](docs/roadmap.md) |
 | Design | [Architecture](docs/architecture.md) &middot; [Technical spec](docs/spec.md) &middot; [ACP and IDEs](docs/acp-ide-interop.md) |
-| Running it | [Configuration](docs/configuration.md) &middot; [Hosted service](docs/hosted-service.md) &middot; [Extending](docs/extending.md) |
+| Running it | [Configuration](docs/configuration.md) &middot; [Hosted service](docs/hosted-service.md) &middot; [Extending](docs/extending.md) &middot; [Releasing](RELEASING.md) |
 | Quality and safety | [Testing](docs/testing.md) &middot; [Evaluation reports](docs/eval/) &middot; [Threat model](docs/security/threat-model.md) |
 
 ## Contributing
