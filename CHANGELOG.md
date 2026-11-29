@@ -4,6 +4,10 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Harbor benchmark adapter (`plugins/harbor_adapter/`):**
+  - `AgentForgeHarborAgent` runs Agent Forge through `run_agent_task` inside a Harbor task container, records tokens, cost, harness commit, model, reasoning settings, sandbox and budget, and ships a deterministic `agent-forge/oracle` mode plus a smoke task (`#278`).
+
 ### Changed
 - **Simulated runs are labelled, never verified (`agent_forge/systems/simulator.py`, `agent_forge/service/control_plane.py`):**
   - `simulate_system` reports carry `simulated`, `outcome`, `simulated_rate` and `simulation_passed`. A stub-simulated run reports `verified_rate: 0.0` and `contract_passed: false`.
