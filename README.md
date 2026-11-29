@@ -336,6 +336,7 @@ apps/
 plugins/
 ├── cloud-deploy/   # GCP / AWS / Terraform deployment extension pack
 ├── evm-foundry/    # Smart-contract / Foundry extension pack
+├── harbor_adapter/ # Run Agent Forge as a Harbor agent on public benchmarks
 └── proof_of_audit/ # First-party domain extension pack
 ```
 
