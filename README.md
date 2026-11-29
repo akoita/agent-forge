@@ -146,6 +146,7 @@ Agent Forge is **alpha**. The table below separates what is measured with real m
 | Chat sessions, ACP server, Studio, hosted API | Built, tested in CI. |
 | Model profiles in `agent-forge.toml` | Configured, not yet qualified against live models. |
 | Super-Agent and multi-agent `system.yaml` | Experimental and opt-in. Control-plane runs are simulated. |
+| [Harbor benchmark adapter](plugins/harbor_adapter/README.md) | Built, tested with a scripted run only. |
 | Live benchmarks (Terminal-Bench, SWE-bench subsets) | Planned in [milestone 19](https://github.com/akoita/agent-forge/issues/274). |
 
 The [v0.8.0 plumbing test](docs/eval/baseline-v0.8.0.md) replays hand-written scripts on 12 tasks. It shows the loop and verifier work, and that bad patches are rejected. It is not a measure of model quality.

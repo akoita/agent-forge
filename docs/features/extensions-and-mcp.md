@@ -11,7 +11,7 @@ Runtime extension discovery, external MCP tool integration, isolated Git worktre
 
 ## Where it runs
 
-Local CLI and hosted service runtime; extension packages live outside `agent_forge/*` (for example `plugins/cloud_deploy/`, `plugins/evm_foundry/`, `plugins/proof_of_audit/`).
+Local CLI and hosted service runtime; extension packages live outside `agent_forge/*` (for example `plugins/cloud_deploy/`, `plugins/evm_foundry/`, `plugins/proof_of_audit/`). The [Harbor adapter](../../plugins/harbor_adapter/README.md) (`plugins/harbor_adapter/`) runs Agent Forge as a Harbor agent so public benchmarks such as Terminal-Bench can drive the runner contract.
 
 ## How to use it
 
