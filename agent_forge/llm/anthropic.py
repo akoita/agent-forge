@@ -122,6 +122,7 @@ class AnthropicProvider(LLMProvider):
                 timeout=httpx.Timeout(cfg.timeout_seconds),
             ) as response:
                 self._check_status(response)
+                assembler = _StreamAssembler(cfg.model)
                 async for line in response.aiter_lines():
                     if not line.startswith("data: "):
                         continue
@@ -132,9 +133,10 @@ class AnthropicProvider(LLMProvider):
                         event = json.loads(raw)
                     except json.JSONDecodeError:
                         continue
-                    parsed = self._parse_stream_event(event, cfg.model)
-                    if parsed is not None:
-                        yield parsed
+                    text = assembler.ingest(event)
+                    if text:
+                        yield LLMResponse(content=text, model=cfg.model, finish_reason="")
+                yield assembler.final(self._map_finish_reason)
         except httpx.TimeoutException as exc:
             raise LLMTimeoutError(
                 f"Anthropic streaming request timed out after {cfg.timeout_seconds}s"
@@ -333,35 +335,6 @@ class AnthropicProvider(LLMProvider):
             reasoning_blocks=reasoning_blocks,
         )
 
-    def _parse_stream_event(self, event: dict[str, Any], model: str) -> LLMResponse | None:
-        """Parse a single SSE event from a streaming response."""
-        event_type = event.get("type")
-
-        if event_type == "content_block_delta":
-            delta = event.get("delta", {})
-            delta_type = delta.get("type")
-            if delta_type == "text_delta":
-                return LLMResponse(
-                    content=delta.get("text"),
-                    model=model,
-                    finish_reason="",
-                )
-        elif event_type == "message_delta":
-            stop_reason = event.get("delta", {}).get("stop_reason", "")
-            return LLMResponse(
-                content=None,
-                model=model,
-                finish_reason=self._map_finish_reason(stop_reason, []),
-            )
-        elif event_type == "message_stop":
-            return LLMResponse(
-                content=None,
-                model=model,
-                finish_reason="stop",
-            )
-
-        return None
-
     @staticmethod
     def _map_finish_reason(anthropic_reason: str, tool_calls: list[ToolCall]) -> str:
         """Map Anthropic stop reason to our standard reasons."""
@@ -488,3 +461,106 @@ class AnthropicProvider(LLMProvider):
                 detail=detail,
             )
             raise LLMResponseError(f"Anthropic API error (HTTP {status_code}): {detail}")
+
+
+class _StreamAssembler:
+    """Rebuild a full Anthropic message from Messages API stream events.
+
+    Text arrives as ``text_delta`` events and is passed through live. Tool
+    inputs arrive as ``input_json_delta`` fragments, thinking blocks as
+    ``thinking_delta`` and ``signature_delta`` events, and usage in
+    ``message_start`` and ``message_delta``. Those are only complete at the
+    end of the stream, so :meth:`final` returns them in one response.
+    """
+
+    def __init__(self, model: str) -> None:
+        self._model = model
+        self._blocks: dict[int, dict[str, Any]] = {}
+        self._input_json: dict[int, str] = {}
+        self._input_tokens = 0
+        self._output_tokens = 0
+        self._cached_tokens = 0
+        self._stop_reason = "end_turn"
+        self._reported_model: str | None = None
+        self._response_id: str | None = None
+
+    def ingest(self, event: dict[str, Any]) -> str | None:
+        """Record one stream event and return any text to show live."""
+        event_type = event.get("type")
+        index = event.get("index")
+        if event_type == "message_start":
+            message = event.get("message") or {}
+            self._reported_model = message.get("model")
+            self._response_id = message.get("id")
+            self._record_usage(message.get("usage") or {})
+        elif event_type == "content_block_start" and isinstance(index, int):
+            self._blocks[index] = dict(event.get("content_block") or {})
+        elif event_type == "content_block_delta" and isinstance(index, int):
+            return self._apply_delta(index, event.get("delta") or {})
+        elif event_type == "message_delta":
+            self._stop_reason = (event.get("delta") or {}).get("stop_reason") or self._stop_reason
+            self._record_usage(event.get("usage") or {})
+        return None
+
+    def _apply_delta(self, index: int, delta: dict[str, Any]) -> str | None:
+        block = self._blocks.setdefault(index, {"type": "text", "text": ""})
+        delta_type = delta.get("type")
+        if delta_type == "text_delta":
+            text = delta.get("text") or ""
+            block["text"] = block.get("text", "") + text
+            return text or None
+        if delta_type == "input_json_delta":
+            self._input_json[index] = self._input_json.get(index, "") + (
+                delta.get("partial_json") or ""
+            )
+        elif delta_type == "thinking_delta":
+            block["thinking"] = block.get("thinking", "") + (delta.get("thinking") or "")
+        elif delta_type == "signature_delta":
+            block["signature"] = delta.get("signature", "")
+        return None
+
+    def _record_usage(self, usage: dict[str, Any]) -> None:
+        if "input_tokens" in usage:
+            self._input_tokens = int(usage.get("input_tokens") or 0)
+        if "output_tokens" in usage:
+            self._output_tokens = int(usage.get("output_tokens") or 0)
+        if "cache_read_input_tokens" in usage:
+            self._cached_tokens = int(usage.get("cache_read_input_tokens") or 0)
+
+    def final(self, map_finish_reason: Any) -> LLMResponse:
+        """Return the tool calls, reasoning blocks and usage collected so far."""
+        tool_calls: list[ToolCall] = []
+        reasoning_blocks: list[dict[str, Any]] = []
+        for index in sorted(self._blocks):
+            block = self._blocks[index]
+            block_type = block.get("type")
+            if block_type in ("thinking", "redacted_thinking"):
+                reasoning_blocks.append(block)
+            elif block_type == "tool_use":
+                raw_input = self._input_json.get(index, "")
+                try:
+                    arguments = json.loads(raw_input) if raw_input.strip() else block.get("input")
+                except json.JSONDecodeError:
+                    arguments = {}
+                tool_calls.append(
+                    ToolCall(
+                        id=str(block.get("id", "")),
+                        name=str(block.get("name", "")),
+                        arguments=arguments if isinstance(arguments, dict) else {},
+                    )
+                )
+        return LLMResponse(
+            content=None,
+            tool_calls=tool_calls,
+            usage=TokenUsage(
+                prompt_tokens=self._input_tokens,
+                completion_tokens=self._output_tokens,
+                total_tokens=self._input_tokens + self._output_tokens,
+                cached_prompt_tokens=self._cached_tokens,
+            ),
+            model=self._model,
+            finish_reason=map_finish_reason(self._stop_reason, tool_calls),
+            reported_model=self._reported_model,
+            response_id=self._response_id,
+            reasoning_blocks=reasoning_blocks,
+        )

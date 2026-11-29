@@ -593,3 +593,66 @@ class TestOpenAIErrors:
         resp = await provider.complete(messages, config=config)
         assert resp.content is None
         assert resp.finish_reason == "error"
+
+
+class TestChatCompletionsStreaming:
+    """Streamed Chat Completions turns must keep tool arguments and token usage."""
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_fragmented_tool_arguments_are_reassembled(self) -> None:
+        events = [
+            {"choices": [{"index": 0, "delta": {"role": "assistant", "content": "Looking."}}]},
+            {
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {"name": "read_file", "arguments": '{"pa'},
+                                }
+                            ]
+                        },
+                    }
+                ]
+            },
+            {
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [{"index": 0, "function": {"arguments": 'th": "a.py"}'}}]
+                        },
+                    }
+                ]
+            },
+            {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+            {
+                "choices": [],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 7, "total_tokens": 19},
+            },
+        ]
+        sse_body = "".join(f"data: {json.dumps(ev)}\n\n" for ev in events) + "data: [DONE]\n\n"
+        route = respx.post(_COMPLETIONS_URL).respond(200, text=sse_body)
+
+        provider = OpenAIProvider(api_key="test-key", api_mode="chat_completions")
+        chunks = [
+            chunk
+            async for chunk in provider.stream(
+                [Message(role=Role.USER, content="Read a.py")],
+                config=LLMConfig(model=_MODEL),
+            )
+        ]
+        await provider.close()
+
+        body = json.loads(route.calls.last.request.content)
+        assert body["stream_options"] == {"include_usage": True}
+        tool_calls = [tc for chunk in chunks for tc in chunk.tool_calls]
+        assert tool_calls == [ToolCall(id="call_1", name="read_file", arguments={"path": "a.py"})]
+        assert chunks[-1].finish_reason == "tool_calls"
+        assert any(chunk.usage.total_tokens == 19 for chunk in chunks)
+        assert [c.content for c in chunks if c.content] == ["Looking."]

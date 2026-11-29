@@ -286,15 +286,18 @@ async def test_openrouter_streaming_deltas_and_trailing_usage_chunk() -> None:
 
     assert captured_body["stream"] is True
     assert captured_body["stream_options"] == {"include_usage": True}
-    assert len(chunks) == 3
+    # Tool calls are reassembled and emitted once, after the last chunk.
+    assert len(chunks) == 4
     assert chunks[0].content == "Hello "
-    assert chunks[1].tool_calls == [
-        ToolCall(id="call_1", name="read_file", arguments={"path": "a.py"})
-    ]
+    assert chunks[1].tool_calls == []
     assert chunks[1].native_finish_reason == "tool_calls"
     assert chunks[2].reported_model == "openai/gpt-4o"
     assert chunks[2].upstream_provider == "OpenAI"
     assert chunks[2].usage.reported_cost_usd == pytest.approx(0.0009)
+    assert chunks[3].tool_calls == [
+        ToolCall(id="call_1", name="read_file", arguments={"path": "a.py"})
+    ]
+    assert chunks[3].finish_reason == "tool_calls"
 
 
 @pytest.mark.asyncio

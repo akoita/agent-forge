@@ -413,3 +413,99 @@ class TestAnthropicErrors:
         resp = await provider.complete(messages, config=config)
         assert resp.content is None
         assert resp.finish_reason == "stop"
+
+
+class TestAnthropicStreaming:
+    """Streamed Messages API turns must keep tool inputs, thinking and usage."""
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_stream_reassembles_tool_use_thinking_and_usage(self) -> None:
+        events = [
+            {
+                "type": "message_start",
+                "message": {
+                    "id": "msg_1",
+                    "model": _MODEL,
+                    "usage": {"input_tokens": 40, "output_tokens": 1},
+                },
+            },
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "thinking", "thinking": ""},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "thinking_delta", "thinking": "Check the file."},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "signature_delta", "signature": "sig-1"},
+            },
+            {"type": "content_block_stop", "index": 0},
+            {
+                "type": "content_block_start",
+                "index": 1,
+                "content_block": {"type": "text", "text": ""},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": {"type": "text_delta", "text": "Reading it."},
+            },
+            {"type": "content_block_stop", "index": 1},
+            {
+                "type": "content_block_start",
+                "index": 2,
+                "content_block": {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "read_file",
+                    "input": {},
+                },
+            },
+            {
+                "type": "content_block_delta",
+                "index": 2,
+                "delta": {"type": "input_json_delta", "partial_json": '{"path": '},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 2,
+                "delta": {"type": "input_json_delta", "partial_json": '"a.py"}'},
+            },
+            {"type": "content_block_stop", "index": 2},
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": "tool_use"},
+                "usage": {"output_tokens": 25},
+            },
+            {"type": "message_stop"},
+        ]
+        sse_body = "".join(f"event: {ev['type']}\ndata: {json.dumps(ev)}\n\n" for ev in events)
+        respx.post(_MESSAGES_URL).respond(200, text=sse_body)
+
+        provider = AnthropicProvider(api_key="test-key")
+        chunks = [
+            chunk
+            async for chunk in provider.stream(
+                [Message(role=Role.USER, content="Read a.py")],
+                config=LLMConfig(model=_MODEL),
+            )
+        ]
+
+        assert [c.content for c in chunks if c.content] == ["Reading it."]
+        final = chunks[-1]
+        assert final.tool_calls == [
+            ToolCall(id="toolu_1", name="read_file", arguments={"path": "a.py"})
+        ]
+        assert final.finish_reason == "tool_calls"
+        assert final.usage.prompt_tokens == 40
+        assert final.usage.completion_tokens == 25
+        assert final.reasoning_blocks == [
+            {"type": "thinking", "thinking": "Check the file.", "signature": "sig-1"}
+        ]
+        assert final.response_id == "msg_1"

@@ -51,6 +51,7 @@ class AgentConfig:
     thinking_mode: str | None = None
     thinking_budget_tokens: int | None = None
     thinking_level: str | None = None
+    base_url: str | None = None  # OpenAI-compatible endpoint, kept so resume reuses it
 
 
 @dataclass
