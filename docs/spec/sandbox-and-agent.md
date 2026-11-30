@@ -278,11 +278,22 @@ You can use the following tools to complete the task:
 - Backend: {sandbox_backend}
 - Runtime image: {sandbox_image}
 - Network: {network_status}
-- Max shell command timeout: {command_timeout_seconds}s{repo_context}
+- Max shell command timeout: {command_timeout_seconds}s{published_ports_section}
+
+{workspace_facts}{repo_context}
 
 ## Task
 {task_description}
 ```
+
+`{workspace_facts}` is a "Where Your Work Lands" section built from the sandbox config. It tells the agent:
+
+- `/workspace` is a live mount of the task folder, so the user sees edits at once.
+- Commands run in the sandbox, not on the user's machine.
+- Which ports the user can open, or that none are reachable (no published ports, no network).
+- To report what it observes instead of inventing facts about the environment.
+
+The hosted prompt leaves this section out, because a hosted run has no user folder.
 
 ### Context Engine
 

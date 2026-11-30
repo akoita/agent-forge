@@ -50,6 +50,22 @@ function normalizeWorkspacePath(rawPath: string, workspaceRoot: string): string 
   return cleaned.replace(/^\/+/, "");
 }
 
+/** Read `#token=...` from the address bar once and remove it so it is never kept. */
+function takeFragmentToken(): string {
+  if (typeof window === "undefined") {
+    return "";
+  }
+  const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const token = params.get("token")?.trim() ?? "";
+  if (token) {
+    params.delete("token");
+    const rest = params.toString();
+    const cleanUrl = `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`;
+    window.history.replaceState(null, "", cleanUrl);
+  }
+  return token;
+}
+
 export function StudioApp({
   transport,
   acpTransport,
@@ -350,12 +366,15 @@ export function StudioApp({
     [acpSession],
   );
 
-  const handleConnect = useCallback(
-    async (bearerToken: string) => {
+  const finishConnect = useCallback(
+    async (authenticate: () => Promise<boolean>) => {
       setConnecting(true);
       setErrorBanner("");
       try {
-        await client.connectWithToken(bearerToken);
+        if (!(await authenticate())) {
+          setStatusMessage("Disconnected");
+          return;
+        }
         const root = client.getWorkspaceRoot?.() ?? "";
         setWorkspaceRoot(root);
         if (!root && client.openWorkspace) {
@@ -381,6 +400,34 @@ export function StudioApp({
     },
     [client, loadMemory, loadSuperState, loadWorkspace, startAgentSession],
   );
+
+  const handleConnect = useCallback(
+    (bearerToken: string) =>
+      finishConnect(async () => {
+        await client.connectWithToken(bearerToken);
+        return true;
+      }),
+    [client, finishConnect],
+  );
+
+  // Connect on load without typing the token: `agent-forge studio` opens a link whose
+  // fragment carries it (never sent to a server), and a reload reuses the session cookie.
+  const autoConnectTried = useRef(false);
+  useEffect(() => {
+    if (autoConnectTried.current) {
+      return;
+    }
+    autoConnectTried.current = true;
+    const fragmentToken = takeFragmentToken();
+    if (fragmentToken) {
+      void handleConnect(fragmentToken);
+      return;
+    }
+    if (client.resumeSession) {
+      const resume = client.resumeSession.bind(client);
+      void finishConnect(() => resume().catch(() => false));
+    }
+  }, [client, finishConnect, handleConnect]);
 
   const handleOpenWorkspace = useCallback(
     async (path: string, create: boolean) => {

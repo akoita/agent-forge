@@ -2623,6 +2623,7 @@ def studio_launch(
     shows a folder picker that starts in the current directory and can create a
     new folder.
     """
+    import secrets
     import webbrowser
 
     resolved_workspace: Path | None = None
@@ -2664,26 +2665,64 @@ def studio_launch(
         max_iterations=None,
         sessions_dir=sessions_dir,
     )
+    env_token = os.environ.get(auth_token_env, "").strip()
+    bearer_token = env_token or secrets.token_urlsafe(32)
     resolved_dist = _resolve_studio_dist_dir(studio_dist)
     origins = _build_studio_allowed_origins(host, port, allowed_origins)
     app = create_acp_ws_app(
         workspace_root=resolved_workspace,
         server_factory=server_factory,
+        bearer_token=bearer_token,
         token_env_var=auth_token_env,
         allowed_origins=origins,
         studio_dist_dir=resolved_dist,
         browse_start=Path.cwd(),
     )
     url = f"http://{host}:{port}"
+    # The token rides in the URL fragment, which browsers never send to a server.
+    # Studio reads it once, connects, and removes it from the address bar.
+    connect_url = f"{url}/#token={bearer_token}"
     ui_note = f"static_ui={resolved_dist}" if resolved_dist else "static_ui=none (API/dev proxy)"
     console.print(
         f"[bold green]Agent Forge Studio[/bold green] -> {url} "
         f"(workspace={resolved_workspace or 'none, pick one in Studio'}, {ui_note}, "
         f"token_env={auth_token_env})"
     )
+    if not env_token:
+        # A token generated for this launch only; showing it is how the user connects.
+        console.print(f"Connect link (valid until Studio stops): {connect_url}")
+    redirect_file: Path | None = None
     if open_browser:
-        webbrowser.open(url)
-    uvicorn.run(app, host=host, port=port)
+        redirect_file = _write_studio_redirect_file(connect_url)
+        webbrowser.open(redirect_file.as_uri())
+    try:
+        uvicorn.run(app, host=host, port=port)
+    finally:
+        if redirect_file is not None:
+            redirect_file.unlink(missing_ok=True)
+
+
+def _write_studio_redirect_file(connect_url: str) -> Path:
+    """Write a private local page that forwards the browser to ``connect_url``.
+
+    Opening this file instead of the URL keeps the token out of the browser
+    launcher's command line, where other local users could read it.
+    """
+    import html
+    import tempfile
+
+    fd, raw_path = tempfile.mkstemp(prefix="agent-forge-studio-", suffix=".html")
+    path = Path(raw_path)
+    os.chmod(path, 0o600)
+    target = json.dumps(connect_url)
+    page = (
+        "<!doctype html><meta charset='utf-8'><title>Opening Agent Forge Studio</title>"
+        f"<script>location.replace({target});</script>"
+        f"<p><a href='{html.escape(connect_url, quote=True)}'>Open Agent Forge Studio</a></p>"
+    )
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(page)
+    return path
 
 
 @main.command("acp")

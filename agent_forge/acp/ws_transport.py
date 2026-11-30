@@ -492,6 +492,30 @@ def _attach_security_middleware(
         return response
 
 
+def _session_response(auth: ACPTransportAuth, workspace: WorkspaceHolder) -> JSONResponse:
+    """Issue a new browser session: an HttpOnly cookie plus the CSRF token in the body."""
+    sid, csrf = auth.create_session()
+    resp = JSONResponse(
+        {
+            "csrfToken": csrf,
+            "expiresIn": auth.session_ttl_seconds,
+            "workspaceRoot": str(workspace.root) if workspace.root is not None else None,
+            "suggestedWorkspace": str(workspace.suggested_path),
+        },
+        status_code=200,
+    )
+    resp.set_cookie(
+        key=auth.cookie_name,
+        value=sid,
+        max_age=auth.session_ttl_seconds,
+        httponly=True,
+        secure=auth.tls_enabled,
+        samesite="strict",
+        path="/",
+    )
+    return resp
+
+
 def _register_auth_and_health_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
@@ -507,26 +531,22 @@ def _register_auth_and_health_routes(
             raise HTTPException(status_code=401, detail="Credentials in URL query are forbidden")
         if not auth.verify_bearer(request.headers.get("authorization")):
             raise HTTPException(status_code=401, detail="Bearer token required")
-        sid, csrf = auth.create_session()
-        resp = JSONResponse(
-            {
-                "csrfToken": csrf,
-                "expiresIn": auth.session_ttl_seconds,
-                "workspaceRoot": str(workspace.root) if workspace.root is not None else None,
-                "suggestedWorkspace": str(workspace.suggested_path),
-            },
-            status_code=200,
-        )
-        resp.set_cookie(
-            key=auth.cookie_name,
-            value=sid,
-            max_age=auth.session_ttl_seconds,
-            httponly=True,
-            secure=auth.tls_enabled,
-            samesite="strict",
-            path="/",
-        )
-        return resp
+        return _session_response(auth, workspace)
+
+    @app.post("/auth/session/resume")
+    async def resume_auth_session(request: Request) -> JSONResponse:
+        """Rotate a still-valid session cookie so a reloaded tab reconnects without the token.
+
+        The cookie is ``HttpOnly`` and ``SameSite=Strict``, and the origin middleware
+        rejects foreign origins, so only Studio's own page can call this.
+        """
+        if auth.has_forbidden_query_token(request.query_params.keys()):
+            raise HTTPException(status_code=401, detail="Credentials in URL query are forbidden")
+        old_sid = request.cookies.get(auth.cookie_name)
+        if auth.get_session(old_sid) is None:
+            raise HTTPException(status_code=401, detail="No active session")
+        auth.revoke_session(old_sid)
+        return _session_response(auth, workspace)
 
     @app.post("/auth/logout")
     async def logout_auth_session(request: Request) -> JSONResponse:

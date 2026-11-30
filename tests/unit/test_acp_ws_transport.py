@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import pathlib
 import shutil
 import subprocess
 import sys
@@ -724,3 +725,73 @@ class TestStudioWithoutWorkspace:
         assert "Workspace folder not found" in missing.output
         assert "without --workspace" in missing.output
         assert "app" not in called
+
+
+class TestStudioAutoConnect:
+    def test_resume_rotates_a_valid_cookie_session(self, tmp_path: Path) -> None:
+        app, _repo = _make_app(tmp_path)
+        client = TestClient(app)
+
+        # Without a session there is nothing to resume, and no token is accepted here.
+        assert client.post("/auth/session/resume").status_code == 401
+
+        login = client.post("/auth/session", headers=_auth_headers({"Origin": _TEST_ORIGIN}))
+        old_csrf = login.json()["csrfToken"]
+
+        resumed = client.post("/auth/session/resume", headers={"Origin": _TEST_ORIGIN})
+        assert resumed.status_code == 200
+        new_csrf = resumed.json()["csrfToken"]
+        assert new_csrf != old_csrf
+        assert "httponly" in resumed.headers.get("set-cookie", "").lower()
+        assert client.get("/workspace/tree").status_code == 200
+        # The new session's CSRF token works; the rotated one is gone.
+        ok = client.post(
+            "/workspace/file",
+            json={"path": "n.txt", "content": "x"},
+            headers={"X-CSRF-Token": new_csrf},
+        )
+        assert ok.status_code == 200
+
+    def test_resume_rejects_foreign_origin(self, tmp_path: Path) -> None:
+        app, _repo = _make_app(tmp_path)
+        client = TestClient(app)
+        client.post("/auth/session", headers=_auth_headers({"Origin": _TEST_ORIGIN}))
+        evil = client.post("/auth/session/resume", headers={"Origin": "https://evil.example.com"})
+        assert evil.status_code == 403
+
+    def test_cli_studio_opens_a_private_redirect_with_the_token_in_the_fragment(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        called: dict[str, Any] = {}
+        fake_uvicorn = types.ModuleType("uvicorn")
+
+        def _fake_run(app: Any, *, host: str, port: int) -> None:
+            called["app"] = app
+            opened = pathlib.Path(called["opened"].removeprefix("file://"))
+            called["page"] = opened.read_text(encoding="utf-8")
+            called["mode"] = opened.stat().st_mode & 0o777
+            called["file"] = opened
+
+        fake_uvicorn.run = _fake_run  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
+        monkeypatch.setattr("webbrowser.open", lambda url: called.setdefault("opened", url))
+        monkeypatch.delenv("AGENT_FORGE_ACP_TOKEN", raising=False)
+        monkeypatch.chdir(tmp_path)
+
+        with patch("agent_forge.cli.load_config", return_value=ForgeConfig()):
+            result = CliRunner().invoke(main, ["studio"])
+        assert result.exit_code == 0, result.output
+        assert called["opened"].startswith("file://")
+        assert "#token=" not in called["opened"]
+        assert "http://127.0.0.1:8765/#token=" in called["page"]
+        assert called["mode"] == 0o600
+        assert not called["file"].exists()
+
+        token = called["page"].split("#token=")[1].split('"')[0]
+        # The generated token is shown once, since nothing else reveals it.
+        assert token in result.output
+        login = TestClient(called["app"]).post(
+            "/auth/session",
+            headers={"Authorization": f"Bearer {token}", "Origin": "http://127.0.0.1:8765"},
+        )
+        assert login.status_code == 200

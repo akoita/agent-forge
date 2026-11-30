@@ -20,7 +20,6 @@ Local editors (Zed, JetBrains, Neovim) over `stdio`, or local browser clients ov
 agent-forge acp --approval-mode prompt
 
 # Build and launch Agent Forge Studio on loopback
-export AGENT_FORGE_ACP_TOKEN="local-dev-secret"
 (cd apps/studio && npm install && npm run build)
 agent-forge studio                      # pick or create a folder in the browser
 agent-forge studio --workspace ~/app    # or open an existing folder directly
@@ -32,7 +31,7 @@ agent-forge studio --workspace ~/app    # or open an existing folder directly
 
 ```mermaid
 flowchart LR
-    A[agent-forge studio] --> B[Connect with token]
+    A[agent-forge studio] --> B[Browser opens connected]
     B -->|--workspace given| D[Load files, start agent session]
     B -->|no folder open| C[Open a folder picker]
     C -->|Open existing folder| D
@@ -84,6 +83,7 @@ pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py te
 
 - `agent-forge acp --transport ws` and `agent-forge studio` require `agent-forge[service]` and bind to `127.0.0.1` by default.
 - Anyone holding the bridge token can open any folder the server user can read, the same reach the Studio terminal already has. Keep the bridge on loopback.
+- `agent-forge studio` generates a token per start unless `AGENT_FORGE_ACP_TOKEN` is set. It opens a private local page (mode `0600`, deleted on exit) that forwards to `http://127.0.0.1:8765/#token=...`, so the token stays out of process arguments and server logs. Studio removes the fragment after connecting. `POST /auth/session/resume` rotates a valid session cookie so a reload reconnects without the token.
 - Token query parameters are rejected; callers must authenticate with `Authorization: Bearer` or `POST /auth/session` cookies + CSRF header.
 
 ## Related

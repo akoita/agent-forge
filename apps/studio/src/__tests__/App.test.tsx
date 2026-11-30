@@ -453,6 +453,64 @@ describe("StudioApp web code editor shell", () => {
     );
   });
 
+  it("connects from a #token link and removes the token from the address bar", async () => {
+    window.history.replaceState(null, "", "/#token=fragment-secret");
+    const transport = createFakeTransport();
+    const acpTransport = createFakeAcpTransport();
+
+    render(
+      <StudioApp
+        transport={transport}
+        acpTransport={acpTransport}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(transport.connectWithToken).toHaveBeenCalledWith("fragment-secret"),
+    );
+    expect(window.location.hash).toBe("");
+    expect(window.location.href).not.toContain("fragment-secret");
+    await waitFor(() => expect(acpTransport.newSession).toHaveBeenCalled());
+  });
+
+  it("reconnects on reload with the session cookie and falls back to the token form", async () => {
+    window.history.replaceState(null, "", "/");
+    const transport = createFakeTransport();
+    transport.resumeSession = vi.fn(async () => true);
+    const acpTransport = createFakeAcpTransport();
+
+    const view = render(
+      <StudioApp
+        transport={transport}
+        acpTransport={acpTransport}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+    await waitFor(() => expect(acpTransport.newSession).toHaveBeenCalled());
+    expect(transport.connectWithToken).not.toHaveBeenCalled();
+    view.unmount();
+
+    const expired = createFakeTransport();
+    expired.resumeSession = vi.fn(async () => false);
+    render(
+      <StudioApp
+        transport={expired}
+        acpTransport={createFakeAcpTransport()}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+    await waitFor(() => expect(expired.resumeSession).toHaveBeenCalled());
+    expect(await screen.findByLabelText("ACP Bridge Token")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
+  });
+
   it("enforces zero browser token storage, native modals, or raw HTML injection in source files", () => {
     const sources = import.meta.glob<string>(
       ["../**/*.ts", "../**/*.tsx", "!../__tests__/**"],
