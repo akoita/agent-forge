@@ -1,4 +1,5 @@
 import type {
+  FolderListing,
   GitDiffResponse,
   GitStatusResponse,
   MemoryResponse,
@@ -12,7 +13,8 @@ import type {
 interface SessionResponse {
   csrfToken: string;
   expiresIn: number;
-  workspaceRoot?: string;
+  workspaceRoot?: string | null;
+  suggestedWorkspace?: string;
 }
 
 async function parseErrorDetail(resp: Response): Promise<string> {
@@ -35,6 +37,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   private readonly baseUrl: string;
   private csrfToken = "";
   private workspaceRoot = "";
+  private suggestedWorkspace = "";
 
   constructor(baseUrl = "") {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
@@ -46,6 +49,10 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   getWorkspaceRoot(): string {
     return this.workspaceRoot;
+  }
+
+  getSuggestedWorkspace(): string {
+    return this.suggestedWorkspace || this.workspaceRoot;
   }
 
   private url(path: string): string {
@@ -73,6 +80,40 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     }
     this.csrfToken = data.csrfToken;
     this.workspaceRoot = typeof data.workspaceRoot === "string" ? data.workspaceRoot : "";
+    this.suggestedWorkspace =
+      typeof data.suggestedWorkspace === "string" ? data.suggestedWorkspace : "";
+  }
+
+  async browseFolders(path = ""): Promise<FolderListing> {
+    const params = new URLSearchParams();
+    if (path) {
+      params.set("path", path);
+    }
+    const query = params.toString();
+    const resp = await fetch(this.url(`/workspace/browse${query ? `?${query}` : ""}`), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as FolderListing;
+  }
+
+  async openWorkspace(path: string, create = false): Promise<string> {
+    const resp = await fetch(this.url("/workspace/open"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify({ path, create }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    const data = (await resp.json()) as { workspaceRoot: string };
+    this.workspaceRoot = data.workspaceRoot;
+    this.suggestedWorkspace = data.workspaceRoot;
+    return data.workspaceRoot;
   }
 
   async logout(): Promise<void> {
@@ -89,6 +130,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     } finally {
       this.csrfToken = "";
       this.workspaceRoot = "";
+      this.suggestedWorkspace = "";
     }
   }
 
