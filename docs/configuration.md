@@ -339,7 +339,9 @@ agent-forge models validate candidate --live \
 
 `--fix-repo` uses the configured sandbox backend. Where Docker is unavailable, set `AGENT_FORGE_SANDBOX_BACKEND=bwrap`.
 
-For cheap smoke tests, `agent-forge.toml` ships economy profiles: `gemini-35-flash-lite`, `openai-gpt54-nano` and `anthropic-haiku55`.
+For cheap smoke tests, use `gemini-4-hydrogen`, `openai-gpt6-luna` or `anthropic-haiku55`.
+
+Agent Forge targets each vendor's current model family: Gemini 4 (hydrogen, carbon, neon), GPT 6.x and Claude 5.5 or later (Fable 5.2). Older models may still run, but the shipped profiles and defaults do not cover them.
 
 Benchmark configured profiles in Bubblewrap sandboxes:
 
