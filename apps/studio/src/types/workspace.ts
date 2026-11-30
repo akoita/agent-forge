@@ -156,10 +156,28 @@ export interface SuperTicketDiffResponse {
   patch: string;
 }
 
+export interface FolderEntry {
+  name: string;
+  path: string;
+}
+
+export interface FolderListing {
+  path: string;
+  parent: string | null;
+  entries: FolderEntry[];
+  truncated: boolean;
+}
+
 export interface WorkspaceTransport {
   connectWithToken(bearerToken: string): Promise<void>;
   logout(): Promise<void>;
   getWorkspaceRoot?(): string;
+  /** Folder the picker starts from: the open workspace, else where Studio was launched. */
+  getSuggestedWorkspace?(): string;
+  /** List the subfolders of a host folder (absolute path; empty for the suggested folder). */
+  browseFolders?(path?: string): Promise<FolderListing>;
+  /** Open a host folder as the workspace, creating it first when `create` is true. */
+  openWorkspace?(path: string, create?: boolean): Promise<string>;
   listTree(path?: string, maxDepth?: number): Promise<TreeEntry[]>;
   readFile(path: string): Promise<WorkspaceFile>;
   writeFile(path: string, content: string): Promise<{ path: string; size: number; mtime_ns: number }>;

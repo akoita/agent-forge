@@ -8,7 +8,8 @@ Lightweight React + TypeScript + Monaco Editor shell connecting to Agent Forge's
 
 ```bash
 export AGENT_FORGE_ACP_TOKEN="dev-token"
-agent-forge studio --workspace .
+agent-forge studio                  # pick or create a folder after connecting
+agent-forge studio --workspace .    # or open the current folder directly
 ```
 
 Or run the Vite dev server alongside `agent-forge acp --transport ws --host 127.0.0.1 --port 8765 --workspace .` in `apps/studio/`:

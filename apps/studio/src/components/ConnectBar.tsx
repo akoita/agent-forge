@@ -4,6 +4,10 @@ interface ConnectBarProps {
   connected: boolean;
   connecting: boolean;
   branch: string;
+  /** Absolute path of the open workspace, or "" when none is open. */
+  workspaceRoot?: string;
+  /** Show the folder picker. Omitted when the bridge cannot switch folders. */
+  onOpenFolder?: () => void;
   onConnect: (token: string) => Promise<void>;
   onDisconnect: () => Promise<void>;
   onRefresh: () => Promise<void>;
@@ -23,6 +27,8 @@ export function ConnectBar({
   connected,
   connecting,
   branch,
+  workspaceRoot = "",
+  onOpenFolder,
   onConnect,
   onDisconnect,
   onRefresh,
@@ -38,6 +44,8 @@ export function ConnectBar({
   onToggleTerminal,
 }: ConnectBarProps) {
   const [tokenInput, setTokenInput] = useState("");
+  const folderName = workspaceRoot.split(/[\\/]/).filter(Boolean).pop() ?? "";
+  const waitingForFolder = connected && Boolean(onOpenFolder) && !workspaceRoot;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -50,12 +58,31 @@ export function ConnectBar({
     <header className="studio-topbar">
       <div className="studio-brand">
         <span className="studio-brand-title">Agent Forge Studio</span>
+        {folderName ? (
+          <span className="studio-workspace-name" title={workspaceRoot}>
+            {folderName}
+          </span>
+        ) : null}
         {branch ? <span className="studio-branch-pill">{branch}</span> : null}
       </div>
 
       <div className="studio-topbar-actions">
-        {connected ? (
+        {waitingForFolder ? (
           <>
+            <button type="button" className="btn-primary" onClick={onOpenFolder}>
+              Open Folder
+            </button>
+            <button type="button" className="btn-danger" onClick={() => void onDisconnect()}>
+              Disconnect
+            </button>
+          </>
+        ) : connected ? (
+          <>
+            {onOpenFolder ? (
+              <button type="button" className="btn-secondary" onClick={onOpenFolder}>
+                Open Folder
+              </button>
+            ) : null}
             <button type="button" className="btn-secondary" onClick={onOpenQuickSearch}>
               Quick Open (Ctrl+P)
             </button>

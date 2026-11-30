@@ -385,6 +385,74 @@ describe("StudioApp web code editor shell", () => {
     );
   });
 
+  it("starts without a folder, lets the user create one, then starts the agent there", async () => {
+    const user = userEvent.setup();
+    let root = "";
+    const transport = createFakeTransport();
+    transport.getWorkspaceRoot = () => root;
+    transport.getSuggestedWorkspace = () => root || "/home/dev";
+    transport.browseFolders = vi.fn(async (path?: string) => ({
+      path: path || "/home/dev",
+      parent: "/home",
+      entries: [{ name: "projects", path: "/home/dev/projects" }],
+      truncated: false,
+    }));
+    transport.openWorkspace = vi.fn(async (path: string) => {
+      root = path;
+      return path;
+    });
+    const acpTransport = createFakeAcpTransport();
+
+    render(
+      <StudioApp
+        transport={transport}
+        acpTransport={acpTransport}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+
+    expect(await screen.findByRole("dialog", { name: "Open a folder" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "projects/" })).toBeInTheDocument();
+    expect(transport.listTree).not.toHaveBeenCalled();
+    expect(acpTransport.newSession).not.toHaveBeenCalled();
+    // Without a folder there is nothing to cancel back to.
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("New folder name"), "scratch-app");
+    await user.click(screen.getByRole("button", { name: "Create and open" }));
+
+    await waitFor(() =>
+      expect(transport.openWorkspace).toHaveBeenCalledWith("/home/dev/scratch-app", true),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Open a folder" })).not.toBeInTheDocument(),
+    );
+    await waitFor(() => expect(transport.listTree).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(acpTransport.newSession).toHaveBeenCalledWith("/home/dev/scratch-app"),
+    );
+    expect(screen.getByText("scratch-app")).toBeInTheDocument();
+
+    // Switching folders later offers Cancel and opens the typed path.
+    await user.click(screen.getByRole("button", { name: "Open Folder" }));
+    const pathBox = await screen.findByLabelText("Folder path");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    await user.clear(pathBox);
+    await user.type(pathBox, "/home/dev/projects");
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() =>
+      expect(transport.openWorkspace).toHaveBeenLastCalledWith("/home/dev/projects", false),
+    );
+    await waitFor(() =>
+      expect(acpTransport.newSession).toHaveBeenLastCalledWith("/home/dev/projects"),
+    );
+  });
+
   it("enforces zero browser token storage, native modals, or raw HTML injection in source files", () => {
     const sources = import.meta.glob<string>(
       ["../**/*.ts", "../**/*.tsx", "!../__tests__/**"],

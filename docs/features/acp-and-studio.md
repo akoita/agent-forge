@@ -21,8 +21,28 @@ agent-forge acp --approval-mode prompt
 # Build and launch Agent Forge Studio on loopback
 export AGENT_FORGE_ACP_TOKEN="local-dev-secret"
 (cd apps/studio && npm install && npm run build)
-agent-forge studio --workspace .
+agent-forge studio                      # pick or create a folder in the browser
+agent-forge studio --workspace ~/app    # or open an existing folder directly
 ```
+
+### Choosing the workspace folder
+
+`--workspace` is optional. Without it, Studio starts with no folder open:
+
+```mermaid
+flowchart LR
+    A[agent-forge studio] --> B[Connect with token]
+    B -->|--workspace given| D[Load files, start agent session]
+    B -->|no folder open| C[Open a folder picker]
+    C -->|Open existing folder| D
+    C -->|Create and open new folder| D
+    D -->|Open Folder in top bar| C
+```
+
+- The picker starts in the directory where you ran `agent-forge studio` and lists its visible subfolders.
+- **Open** accepts any absolute path, including `~/...`. **Create and open** makes the folder first.
+- Switching folders closes open tabs and the terminal, and starts a new agent session in the new folder.
+- `--workspace` must name an existing folder; a missing one exits with an error instead of starting.
 
 ## How to test it
 
@@ -38,11 +58,13 @@ pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py te
 | `stdio` ACP server | `agent-forge acp` | Editor integration (Zed, JetBrains, Neovim) |
 | Studio Web UI | `agent-forge studio` | Launch companion server and open Studio |
 | WebSocket & HTTP bridge | `WS /ws/acp`, `/ws/terminal`, `/ws/workspace/watch`, `/auth/session`, `/workspace/*` | Authenticated browser transport |
+| Workspace selection | `GET /workspace/current`, `GET /workspace/browse`, `POST /workspace/open` | Show, browse, open or create the Studio folder. Other `/workspace/*` routes return `409` until a folder is open. |
 | Registry manifest | [`agent.json`](../../agent.json) | ACP Registry metadata |
 
 ## Limits
 
 - `agent-forge acp --transport ws` and `agent-forge studio` require `agent-forge[service]` and bind to `127.0.0.1` by default.
+- Anyone holding the bridge token can open any folder the server user can read, the same reach the Studio terminal already has. Keep the bridge on loopback.
 - Token query parameters are rejected; callers must authenticate with `Authorization: Bearer` or `POST /auth/session` cookies + CSRF header.
 
 ## Related

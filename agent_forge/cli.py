@@ -2555,9 +2555,12 @@ def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) 
 @main.command("studio")
 @click.option(
     "--workspace",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    type=click.Path(file_okay=False, path_type=Path),
     default=None,
-    help="Workspace root directory opened in Agent Forge Studio.",
+    help=(
+        "Folder to open at start. Omit it to start with no folder open and pick or "
+        "create one in Studio."
+    ),
 )
 @click.option("--host", default="127.0.0.1", show_default=True, help="Bind host address.")
 @click.option("--port", type=int, default=8765, show_default=True, help="Bind TCP port.")
@@ -2614,8 +2617,24 @@ def studio_launch(
     open_browser: bool,
     allowed_origins: tuple[str, ...],
 ) -> None:
-    """Launch Agent Forge Studio and its authenticated ACP/workspace bridge locally."""
+    """Launch Agent Forge Studio and its authenticated ACP/workspace bridge locally.
+
+    Without --workspace, Studio starts with no folder open. After you connect, it
+    shows a folder picker that starts in the current directory and can create a
+    new folder.
+    """
     import webbrowser
+
+    resolved_workspace: Path | None = None
+    if workspace is not None:
+        resolved_workspace = workspace.expanduser().resolve()
+        if not resolved_workspace.is_dir():
+            err_console.print(
+                f"[red]Workspace folder not found: {resolved_workspace}[/red]\n"
+                "Create it first, or run `agent-forge studio` without --workspace "
+                "and open or create a folder from Studio."
+            )
+            sys.exit(2)
 
     try:
         import uvicorn
@@ -2645,7 +2664,6 @@ def studio_launch(
         max_iterations=None,
         sessions_dir=sessions_dir,
     )
-    resolved_workspace = (workspace or Path.cwd()).resolve()
     resolved_dist = _resolve_studio_dist_dir(studio_dist)
     origins = _build_studio_allowed_origins(host, port, allowed_origins)
     app = create_acp_ws_app(
@@ -2654,12 +2672,14 @@ def studio_launch(
         token_env_var=auth_token_env,
         allowed_origins=origins,
         studio_dist_dir=resolved_dist,
+        browse_start=Path.cwd(),
     )
     url = f"http://{host}:{port}"
     ui_note = f"static_ui={resolved_dist}" if resolved_dist else "static_ui=none (API/dev proxy)"
     console.print(
         f"[bold green]Agent Forge Studio[/bold green] -> {url} "
-        f"(workspace={resolved_workspace}, {ui_note}, token_env={auth_token_env})"
+        f"(workspace={resolved_workspace or 'none, pick one in Studio'}, {ui_note}, "
+        f"token_env={auth_token_env})"
     )
     if open_browser:
         webbrowser.open(url)

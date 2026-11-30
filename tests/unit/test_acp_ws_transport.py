@@ -606,3 +606,121 @@ class TestACPWebSocketLifecycleAndPTY:
         assert client.get("/assets/main.js").status_code == 200
         assert client.get("/assets/..%2fsecret.txt").status_code == 404
         assert client.get("/assets/../secret.txt").status_code == 404
+
+
+def _make_folderless_app(tmp_path: Path) -> Any:
+    store = SessionStore(base_dir=tmp_path / "sessions")
+    cfg = ForgeConfig()
+
+    def _server_factory() -> ACPServer:
+        return ACPServer(config=cfg, approval_mode="prompt", session_store=store)
+
+    return create_acp_ws_app(
+        workspace_root=None,
+        server_factory=_server_factory,
+        bearer_token=_TEST_TOKEN,
+        browse_start=tmp_path,
+    )
+
+
+class TestStudioWithoutWorkspace:
+    """Studio starts with no folder open and opens or creates one on request."""
+
+    def test_open_create_and_switch_workspace(self, tmp_path: Path) -> None:
+        (tmp_path / "existing").mkdir()
+        (tmp_path / "existing" / "README.md").write_text("hi\n", encoding="utf-8")
+        (tmp_path / ".hidden").mkdir()
+        (tmp_path / "file.txt").write_text("x", encoding="utf-8")
+        client = TestClient(_make_folderless_app(tmp_path))
+
+        login = client.post("/auth/session", headers=_auth_headers({"Origin": _TEST_ORIGIN}))
+        assert login.status_code == 200
+        assert login.json()["workspaceRoot"] is None
+        assert login.json()["suggestedWorkspace"] == str(tmp_path.resolve())
+        csrf = {"X-CSRF-Token": login.json()["csrfToken"]}
+
+        # Workspace routes explain that no folder is open.
+        for path in ("/workspace/tree", "/workspace/git/status", "/workspace/memory"):
+            resp = client.get(path)
+            assert resp.status_code == 409, path
+            assert "Open a folder" in resp.json()["detail"]
+        with (
+            pytest.raises(WebSocketDisconnect) as term_ws,
+            client.websocket_connect("/ws/terminal", headers={"Origin": _TEST_ORIGIN}),
+        ):
+            pass
+        assert term_ws.value.code == 4409
+
+        # The picker lists visible subfolders of the launch folder only.
+        browse = client.get("/workspace/browse")
+        assert browse.status_code == 200
+        body = browse.json()
+        assert body["path"] == str(tmp_path.resolve())
+        assert [e["name"] for e in body["entries"]] == ["existing"]
+        assert body["parent"] == str(tmp_path.resolve().parent)
+        assert client.get("/workspace/browse", params={"path": "relative"}).status_code == 400
+
+        # Opening requires CSRF, an absolute path, and an existing folder unless create is set.
+        assert client.post("/workspace/open", json={"path": str(tmp_path)}).status_code == 403
+        assert (
+            client.post("/workspace/open", json={"path": "existing"}, headers=csrf).status_code
+            == 400
+        )
+        assert client.post("/workspace/open", json={"path": "/"}, headers=csrf).status_code == 400
+        missing = tmp_path / "new-app"
+        refused = client.post("/workspace/open", json={"path": str(missing)}, headers=csrf)
+        assert refused.status_code == 400
+        assert "does not exist" in refused.json()["detail"]
+
+        created = client.post(
+            "/workspace/open", json={"path": str(missing), "create": True}, headers=csrf
+        )
+        assert created.status_code == 200
+        assert created.json()["workspaceRoot"] == str(missing.resolve())
+        assert missing.is_dir()
+        assert client.get("/workspace/tree").json()["entries"] == []
+        current = client.get("/workspace/current").json()
+        assert current["workspaceRoot"] == str(missing.resolve())
+
+        # Switching folders retargets file routes.
+        switched = client.post(
+            "/workspace/open", json={"path": str(tmp_path / "existing")}, headers=csrf
+        )
+        assert switched.status_code == 200
+        names = [e["name"] for e in client.get("/workspace/tree").json()["entries"]]
+        assert names == ["README.md"]
+
+    def test_cli_studio_starts_without_workspace_and_rejects_missing_one(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        called: dict[str, Any] = {}
+        fake_uvicorn = types.ModuleType("uvicorn")
+
+        def _fake_run(app: Any, *, host: str, port: int) -> None:
+            called["app"] = app
+
+        fake_uvicorn.run = _fake_run  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
+        monkeypatch.setenv("AGENT_FORGE_ACP_TOKEN", _TEST_TOKEN)
+        monkeypatch.chdir(tmp_path)
+
+        runner = CliRunner()
+        with patch("agent_forge.cli.load_config", return_value=ForgeConfig()):
+            result = runner.invoke(main, ["studio", "--no-open"])
+        assert result.exit_code == 0, result.output
+        assert "pick one in Studio" in result.output
+        login = TestClient(called["app"]).post(
+            "/auth/session", headers=_auth_headers({"Origin": "http://127.0.0.1:8765"})
+        )
+        assert login.json()["workspaceRoot"] is None
+        assert login.json()["suggestedWorkspace"] == str(tmp_path.resolve())
+
+        called.clear()
+        with patch("agent_forge.cli.load_config", return_value=ForgeConfig()):
+            missing = runner.invoke(
+                main, ["studio", "--workspace", str(tmp_path / "nope"), "--no-open"]
+            )
+        assert missing.exit_code == 2
+        assert "Workspace folder not found" in missing.output
+        assert "without --workspace" in missing.output
+        assert "app" not in called
