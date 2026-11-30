@@ -22,7 +22,7 @@ Open `http://127.0.0.1:8765` (built launcher) or `http://127.0.0.1:5173` (Vite d
 
 ## Features
 
-- **Workspace & Monaco Editor (`#237`):** Explorer tree with Git badges, multi-tab editing, Save/Revert, Quick Open (`Ctrl+P`), and diagnostics bar.
+- **Workspace & Monaco Editor (`#237`):** Explorer tree with Git badges, multi-tab editing, Save/Revert, Quick Open (`Ctrl+P`), and diagnostics bar. Open tabs without unsaved edits reload after each agent turn, so the editor shows the agent's changes; only unsaved edits override what the agent reads from disk.
 - **ACP Streaming Agent & Approvals (`#238`):** Typed WebSocket ACP client (`/ws/acp`), `session/list` + `session/load` replay, runtime config selectors (`Mode`, `Model`, `Provider`, `Approvals`, `Execution`), pure-JSX streaming markdown, collapsible `Code Mode` / `Subagent` tool cards with clickable workspace locations, slash-command autocomplete (`available_commands_update`), and interactive `Allow once` / `Always allow category` / `Reject` permission dialogs.
 - **Diff Review, Terminal, Memory & Launcher (`#239`):** Side-by-side Monaco `DiffEditor` review with Apply/Undo, integrated `@xterm/xterm` PTY terminal (`/ws/terminal`), verification status indicator, `.agent-forge/memory.md` Memory panel, and `agent-forge studio` local launcher.
 

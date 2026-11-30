@@ -337,6 +337,54 @@ describe("StudioApp web code editor shell", () => {
     expect(await screen.findByText("print('hello') -> print('super diff')")).toBeInTheDocument();
   });
 
+  it("reloads clean tabs after an agent turn and only hands dirty buffers to the agent", async () => {
+    const user = userEvent.setup();
+    const transport = createFakeTransport();
+    const acpTransport = createFakeAcpTransport();
+    const defaultPrompt = acpTransport.sendPrompt;
+    acpTransport.sendPrompt = vi.fn(async (sessionId: string, text: string) => {
+      // The agent rewrites the file on disk during its turn.
+      transport.files.set("src/main.py", "print('rewritten by agent')\n");
+      return defaultPrompt(sessionId, text);
+    });
+
+    render(
+      <StudioApp
+        transport={transport}
+        acpTransport={acpTransport}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await user.click(await screen.findByRole("button", { name: /main\.py/i }));
+    const editor = await screen.findByLabelText("Code Editor");
+    expect(editor).toHaveValue("print('hello')\n");
+
+    // A clean tab never overrides the file on disk for the agent.
+    const handlerCalls = vi.mocked(acpTransport.setReadFileHandler).mock.calls;
+    const readBuffer = handlerCalls.at(-1)?.[0];
+    expect(readBuffer).toBeTruthy();
+    expect(readBuffer?.("/tmp/repo/src/main.py")).toBeNull();
+
+    const composer = await screen.findByLabelText("Agent prompt");
+    await waitFor(() => expect(composer).toBeEnabled());
+    await user.type(composer, "Rewrite main.py{Enter}");
+
+    await waitFor(() => expect(editor).toHaveValue("print('rewritten by agent')\n"));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    // Unsaved edits are kept and are what the agent reads.
+    await user.type(editor, "# mine");
+    const latestReadBuffer = vi.mocked(acpTransport.setReadFileHandler).mock.calls.at(-1)?.[0];
+    expect(latestReadBuffer?.("/tmp/repo/src/main.py")).toBe(
+      "print('rewritten by agent')\n# mine",
+    );
+  });
+
   it("enforces zero browser token storage, native modals, or raw HTML injection in source files", () => {
     const sources = import.meta.glob<string>(
       ["../**/*.ts", "../**/*.tsx", "!../__tests__/**"],

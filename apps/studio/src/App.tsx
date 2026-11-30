@@ -93,6 +93,36 @@ export function StudioApp({
     tabsRef.current = tabs;
   }, [tabs]);
 
+  // Re-read open tabs without unsaved edits so the editor shows files the agent
+  // (or anything else) changed on disk. Dirty tabs keep the user's edits.
+  const reloadCleanTabs = useCallback(async () => {
+    const cleanTabs = tabsRef.current.filter((tab) => !tab.dirty && !tab.loading);
+    if (cleanTabs.length === 0) {
+      return;
+    }
+    const results = await Promise.allSettled(
+      cleanTabs.map((tab) => client.readFile(tab.path)),
+    );
+    const fresh = new Map<string, string>();
+    results.forEach((result, idx) => {
+      if (result.status === "fulfilled") {
+        fresh.set(cleanTabs[idx].path, result.value.content);
+      }
+    });
+    if (fresh.size === 0) {
+      return;
+    }
+    setTabs((prev) =>
+      prev.map((tab) => {
+        const content = fresh.get(tab.path);
+        if (content === undefined || tab.dirty || content === tab.savedContent) {
+          return tab;
+        }
+        return { ...tab, content, savedContent: content };
+      }),
+    );
+  }, [client]);
+
   const loadWorkspace = useCallback(async () => {
     const [treeEntries, gitStatus] = await Promise.all([
       client.listTree("", 6),
@@ -101,13 +131,15 @@ export function StudioApp({
     setEntries(treeEntries);
     setBranch(gitStatus.branch);
     setGitEntries(gitStatus.entries);
-  }, [client]);
+    await reloadCleanTabs();
+  }, [client, reloadCleanTabs]);
 
   const readFileBuffer = useCallback(
     (rawPath: string): string | null => {
       const root = client.getWorkspaceRoot?.() ?? "";
       const relPath = normalizeWorkspacePath(rawPath, root);
-      const match = tabsRef.current.find((tab) => tab.path === relPath);
+      // Only unsaved edits override the file on disk; a clean tab may be stale.
+      const match = tabsRef.current.find((tab) => tab.path === relPath && tab.dirty);
       return match ? match.content : null;
     },
     [client],
