@@ -144,7 +144,9 @@ agent-forge studio --workspace /tmp/buggy-app
 
 npm may warn that esbuild's install script is not covered by `allowScripts`. The build still succeeds, so you can ignore it.
 
-Your browser opens `http://127.0.0.1:8765`. Paste the same token into **ACP Bridge Token**, press **Connect**, and ask the agent for a change. Studio asks before risky actions. More in [ACP and Studio](docs/features/acp-and-studio.md).
+Your browser opens `http://127.0.0.1:8765`. Paste the same token into **ACP Bridge Token**, press **Connect**, and ask the agent for a change. Studio asks before risky actions.
+
+To start without a folder, run plain `agent-forge studio`. After you connect, Studio asks for one: browse to a project and press **Open**, or type a name and press **Create and open**. The picker starts in the directory where you ran the command. Use **Open Folder** in the top bar to switch folders later. More in [ACP and Studio](docs/features/acp-and-studio.md).
 
 ### 5. Use it inside your editor
 

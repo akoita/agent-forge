@@ -122,6 +122,121 @@ class SuperIntegrateBody(BaseModel):
     strategy: Literal["merge", "rebase"] = "merge"
 
 
+class OpenWorkspaceBody(BaseModel):
+    """Request body for opening (and optionally creating) a Studio workspace folder."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1, max_length=4096)
+    create: bool = False
+
+
+_NO_WORKSPACE_DETAIL = "No workspace is open. Open a folder first."
+_MAX_BROWSE_ENTRIES = 500
+
+
+class WorkspaceHolder:
+    """Holds the workspace folder Studio has open now, if any.
+
+    Studio can start without a workspace and open or switch folders later, so
+    routes resolve the bridge per request instead of capturing it at startup.
+    """
+
+    def __init__(self, root: str | Path | None, *, browse_start: str | Path | None = None) -> None:
+        self._bridge = WorkspaceBridge(root) if root is not None else None
+        start = Path(browse_start).expanduser() if browse_start is not None else Path.home()
+        self._browse_start = start.resolve()
+
+    @property
+    def bridge(self) -> WorkspaceBridge | None:
+        """The open workspace bridge, or ``None`` when no folder is open."""
+        return self._bridge
+
+    @property
+    def root(self) -> Path | None:
+        """Root of the open workspace, or ``None`` when no folder is open."""
+        return self._bridge.root if self._bridge is not None else None
+
+    @property
+    def suggested_path(self) -> Path:
+        """Folder the Studio picker starts from: the open workspace, else the launch folder."""
+        return self.root if self.root is not None else self._browse_start
+
+    def require(self) -> WorkspaceBridge:
+        """Return the open workspace bridge or raise HTTP 409 when none is open."""
+        if self._bridge is None:
+            raise HTTPException(status_code=409, detail=_NO_WORKSPACE_DETAIL)
+        return self._bridge
+
+    def open(self, raw_path: str, *, create: bool = False) -> WorkspaceBridge:
+        """Open ``raw_path`` as the workspace, creating it first when ``create`` is set.
+
+        Raises:
+            ValueError: If the path is relative, the filesystem root, missing
+                (without ``create``), or not a directory.
+        """
+        target = _absolute_host_path(raw_path)
+        if target == Path(target.anchor):
+            msg = "Refusing to open the filesystem root as a workspace."
+            raise ValueError(msg)
+        if not target.exists():
+            if not create:
+                msg = f"Folder does not exist: {target}"
+                raise ValueError(msg)
+            target.mkdir(parents=True, exist_ok=True)
+        if not target.is_dir():
+            msg = f"Not a folder: {target}"
+            raise ValueError(msg)
+        self._bridge = WorkspaceBridge(target)
+        return self._bridge
+
+
+def _absolute_host_path(raw_path: str) -> Path:
+    cleaned = raw_path.strip()
+    if not cleaned or "\x00" in cleaned:
+        msg = "Folder path must not be empty."
+        raise ValueError(msg)
+    candidate = Path(cleaned).expanduser()
+    if not candidate.is_absolute():
+        msg = f"Use an absolute folder path (for example ~/projects/app): {raw_path!r}"
+        raise ValueError(msg)
+    return candidate.resolve()
+
+
+def _list_host_directories(raw_path: str) -> dict[str, Any]:
+    """List the visible subfolders of a host folder for the Studio folder picker."""
+    target = _absolute_host_path(raw_path)
+    if not target.is_dir():
+        msg = f"Not a folder: {target}"
+        raise ValueError(msg)
+    entries: list[dict[str, str]] = []
+    truncated = False
+    try:
+        children = sorted(target.iterdir(), key=lambda item: item.name.lower())
+    except PermissionError as exc:
+        msg = f"Permission denied: {target}"
+        raise ValueError(msg) from exc
+    for child in children:
+        if child.name.startswith("."):
+            continue
+        try:
+            if not child.is_dir():
+                continue
+        except OSError:
+            continue
+        if len(entries) >= _MAX_BROWSE_ENTRIES:
+            truncated = True
+            break
+        entries.append({"name": child.name, "path": str(child)})
+    parent = target.parent if target.parent != target else None
+    return {
+        "path": str(target),
+        "parent": str(parent) if parent is not None else None,
+        "entries": entries,
+        "truncated": truncated,
+    }
+
+
 @dataclass
 class _SessionRecord:
     expires_at: float
@@ -380,7 +495,7 @@ def _attach_security_middleware(
 def _register_auth_and_health_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
-    workspace: WorkspaceBridge,
+    workspace: WorkspaceHolder,
 ) -> None:
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -397,7 +512,8 @@ def _register_auth_and_health_routes(
             {
                 "csrfToken": csrf,
                 "expiresIn": auth.session_ttl_seconds,
-                "workspaceRoot": str(workspace.root),
+                "workspaceRoot": str(workspace.root) if workspace.root is not None else None,
+                "suggestedWorkspace": str(workspace.suggested_path),
             },
             status_code=200,
         )
@@ -421,10 +537,43 @@ def _register_auth_and_health_routes(
         return resp
 
 
+def _register_workspace_select_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+) -> None:
+    @app.get("/workspace/current")
+    async def workspace_current(request: Request) -> dict[str, Any]:
+        auth.authenticate_http(request)
+        return {
+            "workspaceRoot": str(workspace.root) if workspace.root is not None else None,
+            "suggestedWorkspace": str(workspace.suggested_path),
+        }
+
+    @app.get("/workspace/browse")
+    async def workspace_browse(request: Request, path: str = "") -> dict[str, Any]:
+        auth.authenticate_http(request)
+        target = path or str(workspace.suggested_path)
+        try:
+            return await asyncio.to_thread(_list_host_directories, target)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/workspace/open")
+    async def workspace_open(request: Request, body: OpenWorkspaceBody) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        try:
+            bridge = await asyncio.to_thread(workspace.open, body.path, create=body.create)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _logger.info("Studio workspace opened: %s", bridge.root)
+        return {"workspaceRoot": str(bridge.root)}
+
+
 def _register_workspace_file_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
-    workspace: WorkspaceBridge,
+    workspace: WorkspaceHolder,
 ) -> None:
     @app.get("/workspace/tree")
     async def workspace_tree(
@@ -434,7 +583,9 @@ def _register_workspace_file_routes(
     ) -> dict[str, Any]:
         auth.authenticate_http(request)
         try:
-            entries = await asyncio.to_thread(workspace.list_tree, path, max_depth=max_depth)
+            entries = await asyncio.to_thread(
+                workspace.require().list_tree, path, max_depth=max_depth
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"entries": entries}
@@ -443,7 +594,7 @@ def _register_workspace_file_routes(
     async def workspace_read_file(request: Request, path: str) -> dict[str, Any]:
         auth.authenticate_http(request)
         try:
-            return await asyncio.to_thread(workspace.read_file, path)
+            return await asyncio.to_thread(workspace.require().read_file, path)
         except PayloadTooLargeError as exc:
             raise HTTPException(status_code=413, detail=str(exc)) from exc
         except FileNotFoundError as exc:
@@ -455,7 +606,7 @@ def _register_workspace_file_routes(
     async def workspace_write_file(request: Request, body: WriteFileBody) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         try:
-            return await asyncio.to_thread(workspace.write_file, body.path, body.content)
+            return await asyncio.to_thread(workspace.require().write_file, body.path, body.content)
         except PayloadTooLargeError as exc:
             raise HTTPException(status_code=413, detail=str(exc)) from exc
         except ValueError as exc:
@@ -465,12 +616,12 @@ def _register_workspace_file_routes(
 def _register_workspace_git_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
-    workspace: WorkspaceBridge,
+    workspace: WorkspaceHolder,
 ) -> None:
     @app.get("/workspace/git/status")
     async def workspace_git_status(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request)
-        return await workspace.git_status()
+        return await workspace.require().git_status()
 
     @app.get("/workspace/git/diff")
     async def workspace_git_diff(
@@ -480,7 +631,7 @@ def _register_workspace_git_routes(
     ) -> dict[str, Any]:
         auth.authenticate_http(request)
         try:
-            return await workspace.git_diff(path, staged=staged)
+            return await workspace.require().git_diff(path, staged=staged)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -502,18 +653,20 @@ def _serialize_memory_snapshot(store: RepoMemoryStore) -> dict[str, Any]:
 def _register_workspace_memory_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
-    workspace: WorkspaceBridge,
+    workspace: WorkspaceHolder,
 ) -> None:
-    store = RepoMemoryStore(workspace.root)
+    def _store() -> RepoMemoryStore:
+        return RepoMemoryStore(workspace.require().root)
 
     @app.get("/workspace/memory")
     async def workspace_memory_list(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request)
-        return await asyncio.to_thread(_serialize_memory_snapshot, store)
+        return await asyncio.to_thread(_serialize_memory_snapshot, _store())
 
     @app.post("/workspace/memory/add")
     async def workspace_memory_add(request: Request, body: MemoryAddBody) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
+        store = _store()
         try:
             entry, added = await asyncio.to_thread(store.add, body.text, category=body.category)
         except ValueError as exc:
@@ -533,6 +686,7 @@ def _register_workspace_memory_routes(
     @app.post("/workspace/memory/remove")
     async def workspace_memory_remove(request: Request, body: MemoryRemoveBody) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
+        store = _store()
         removed = await asyncio.to_thread(store.remove, body.entry_id)
         if not removed:
             raise HTTPException(status_code=404, detail=f"Memory entry not found: {body.entry_id}")
@@ -542,6 +696,7 @@ def _register_workspace_memory_routes(
     @app.post("/workspace/memory/clear")
     async def workspace_memory_clear(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
+        store = _store()
         cleared = await asyncio.to_thread(store.clear)
         snapshot = await asyncio.to_thread(_serialize_memory_snapshot, store)
         return {"cleared": cleared, **snapshot}
@@ -550,12 +705,12 @@ def _register_workspace_memory_routes(
 def _register_super_read_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
-    workspace: WorkspaceBridge,
+    workspace: WorkspaceHolder,
 ) -> None:
     @app.get("/workspace/super/state")
     async def workspace_super_state(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request)
-        ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, workspace.root)
+        ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, workspace.require().root)
         return serialize_super_state(ledger, ledger_dir)
 
     @app.get("/workspace/super/ticket/{ticket_id}/diff")
@@ -565,24 +720,25 @@ def _register_super_read_routes(
             clean_id = validate_ticket_id(ticket_id)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        ledger, _dir = await asyncio.to_thread(load_super_ledger, workspace.root)
+        ledger, _dir = await asyncio.to_thread(load_super_ledger, workspace.require().root)
         try:
             ticket = ledger.get_ticket(clean_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=f"Ticket not found: {clean_id}") from exc
-        return await asyncio.to_thread(load_ticket_diff_files, workspace.root, ticket)
+        return await asyncio.to_thread(load_ticket_diff_files, workspace.require().root, ticket)
 
 
 def _register_super_write_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
-    workspace: WorkspaceBridge,
+    workspace: WorkspaceHolder,
 ) -> None:
     @app.post("/workspace/super/route")
     async def workspace_super_route(request: Request, body: SuperRouteBody) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, workspace.root)
-        router = build_super_router(workspace.root, ledger, admission_mode=body.admission_mode)
+        root = workspace.require().root
+        ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, root)
+        router = build_super_router(root, ledger, admission_mode=body.admission_mode)
         try:
             route = await router.route_input(body.raw_text, source="studio")
         except ValueError as exc:
@@ -600,7 +756,7 @@ def _register_super_write_routes(
         request: Request, body: SuperInboxResolveBody
     ) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, workspace.root)
+        ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, workspace.require().root)
         try:
             changed = AttentionBudget().resolve_item(
                 ledger, body.item_id, body.decision, resolution_note=body.note
@@ -621,13 +777,14 @@ def _register_super_write_routes(
         request: Request, body: SuperIntegrateBody
     ) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, workspace.root)
+        root = workspace.require().root
+        ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, root)
 
         async def _noop(_ctx: TicketExecutionContext) -> WorkerExecutionResult:
             return WorkerExecutionResult(success=False, error="No worker execution configured")
 
         dispatcher = SuperAgentDispatcher(
-            repo_path=workspace.root,
+            repo_path=root,
             ledger=ledger,
             worker_fn=_noop,
             merge_strategy=body.strategy,
@@ -649,7 +806,7 @@ def _register_super_write_routes(
 def _register_workspace_super_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
-    workspace: WorkspaceBridge,
+    workspace: WorkspaceHolder,
 ) -> None:
     _register_super_read_routes(app, auth, workspace)
     _register_super_write_routes(app, auth, workspace)
@@ -782,7 +939,7 @@ def _register_websocket_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
     limiter: SlidingWindowRateLimiter,
-    workspace: WorkspaceBridge,
+    workspace: WorkspaceHolder,
     server_factory: Callable[[], ACPServer],
     watch_interval_seconds: float,
 ) -> None:
@@ -803,21 +960,29 @@ def _register_websocket_routes(
     async def workspace_watch_ws(ws: WebSocket) -> None:
         if await _reject_ws_if_needed(ws, auth, limiter):
             return
-        initial_snapshot = await asyncio.to_thread(workspace.snapshot_files)
+        bridge = workspace.bridge
+        if bridge is None:
+            await ws.close(code=4409)
+            return
+        initial_snapshot = await asyncio.to_thread(bridge.snapshot_files)
         await ws.accept()
-        await _run_watch_loop(ws, workspace, watch_interval_seconds, initial_snapshot)
+        await _run_watch_loop(ws, bridge, watch_interval_seconds, initial_snapshot)
 
     @app.websocket("/ws/terminal")
     async def workspace_terminal_ws(ws: WebSocket) -> None:
         if await _reject_ws_if_needed(ws, auth, limiter):
             return
+        root = workspace.root
+        if root is None:
+            await ws.close(code=4409)
+            return
         await ws.accept()
-        await _run_terminal_bridge(ws, workspace.root)
+        await _run_terminal_bridge(ws, root)
 
 
 def create_acp_ws_app(
     *,
-    workspace_root: str | Path,
+    workspace_root: str | Path | None,
     server_factory: Callable[[], ACPServer],
     bearer_token: str | None = None,
     token_env_var: str = DEFAULT_TOKEN_ENV_VAR,
@@ -828,8 +993,14 @@ def create_acp_ws_app(
     tls_enabled: bool = False,
     watch_interval_seconds: float = 0.25,
     studio_dist_dir: str | Path | None = None,
+    browse_start: str | Path | None = None,
 ) -> FastAPI:
-    """Create the authenticated FastAPI app hosting ACP WebSocket and workspace routes."""
+    """Create the authenticated FastAPI app hosting ACP WebSocket and workspace routes.
+
+    ``workspace_root`` may be ``None``: Studio then starts with no folder open and
+    the client opens one through ``POST /workspace/open``. ``browse_start`` is the
+    folder the picker suggests first (defaults to the user's home folder).
+    """
     origins = tuple(allowed_origins) if allowed_origins is not None else DEFAULT_ALLOWED_ORIGINS
     auth = ACPTransportAuth(
         bearer_token=bearer_token,
@@ -842,7 +1013,7 @@ def create_acp_ws_app(
         max_requests=rate_limit_requests,
         window_seconds=rate_limit_window_seconds,
     )
-    workspace = WorkspaceBridge(workspace_root)
+    workspace = WorkspaceHolder(workspace_root, browse_start=browse_start)
     dist_root: Path | None = None
     if studio_dist_dir is not None:
         candidate_dist = Path(studio_dist_dir).resolve()
@@ -857,6 +1028,7 @@ def create_acp_ws_app(
 
     _attach_security_middleware(app, auth, limiter, has_studio_ui=dist_root is not None)
     _register_auth_and_health_routes(app, auth, workspace)
+    _register_workspace_select_routes(app, auth, workspace)
     _register_workspace_file_routes(app, auth, workspace)
     _register_workspace_git_routes(app, auth, workspace)
     _register_workspace_memory_routes(app, auth, workspace)

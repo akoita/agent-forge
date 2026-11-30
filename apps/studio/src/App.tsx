@@ -10,6 +10,7 @@ import { QuickOpenModal } from "./components/QuickOpenModal";
 import { SuperAgentPanel } from "./components/SuperAgentPanel";
 import { TabBar } from "./components/TabBar";
 import { TerminalPanel } from "./components/TerminalPanel";
+import { WorkspacePicker } from "./components/WorkspacePicker";
 import type { ToolCallEntry } from "./components/ToolCallCard";
 import { useAcpSession } from "./hooks/useAcpSession";
 import { WebSocketACPClient, type WebSocketConstructor } from "./services/acpClient";
@@ -87,6 +88,9 @@ export function StudioApp({
   const [superLoading, setSuperLoading] = useState(false);
   const [superDiffs, setSuperDiffs] = useState<PendingDiffItem[]>([]);
   const [diagnostics] = useState<EditorDiagnostic[]>(initialDiagnostics);
+  const [workspaceRoot, setWorkspaceRoot] = useState("");
+  const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false);
+  const [openingWorkspace, setOpeningWorkspace] = useState(false);
 
   const tabsRef = useRef<OpenTab[]>([]);
   useEffect(() => {
@@ -301,26 +305,41 @@ export function StudioApp({
     [client],
   );
 
+  const startAgentSession = useCallback(
+    async (root: string) => {
+      try {
+        await acpSession.startSessionFlow(root);
+      } catch (acpErr) {
+        acpSession.setAgentError(
+          acpErr instanceof Error ? acpErr.message : "Failed to connect ACP session.",
+        );
+      }
+    },
+    [acpSession],
+  );
+
   const handleConnect = useCallback(
     async (bearerToken: string) => {
       setConnecting(true);
       setErrorBanner("");
       try {
         await client.connectWithToken(bearerToken);
+        const root = client.getWorkspaceRoot?.() ?? "";
+        setWorkspaceRoot(root);
+        if (!root && client.openWorkspace) {
+          // Studio started without a folder: ask for one before loading anything.
+          setConnected(true);
+          setWorkspacePickerOpen(true);
+          setStatusMessage("Connected. Open a folder to start.");
+          return;
+        }
         await loadWorkspace();
         setConnected(true);
         setAgentPanelOpen(true);
         setStatusMessage("Connected");
         void loadMemory();
         void loadSuperState();
-        const workspaceRoot = client.getWorkspaceRoot?.() ?? "";
-        try {
-          await acpSession.startSessionFlow(workspaceRoot);
-        } catch (acpErr) {
-          acpSession.setAgentError(
-            acpErr instanceof Error ? acpErr.message : "Failed to connect ACP session.",
-          );
-        }
+        await startAgentSession(root);
       } catch (err) {
         setErrorBanner(err instanceof Error ? err.message : "Failed to connect.");
         setStatusMessage("Connection failed");
@@ -328,7 +347,51 @@ export function StudioApp({
         setConnecting(false);
       }
     },
-    [acpSession, client, loadMemory, loadSuperState, loadWorkspace],
+    [client, loadMemory, loadSuperState, loadWorkspace, startAgentSession],
+  );
+
+  const handleOpenWorkspace = useCallback(
+    async (path: string, create: boolean) => {
+      if (!client.openWorkspace) {
+        return;
+      }
+      setOpeningWorkspace(true);
+      try {
+        // Errors propagate to the picker, which shows them next to the path.
+        const root = await client.openWorkspace(path, create);
+        acpSession.reset();
+        setTabs([]);
+        setActivePath(null);
+        setReviewingDiff(false);
+        setActiveDiffId(null);
+        setSuperDiffs([]);
+        setSuperState(null);
+        setMemoryEntries([]);
+        setTerminalOpen(false);
+        setWorkspaceRoot(root);
+        setWorkspacePickerOpen(false);
+        setErrorBanner("");
+        await loadWorkspace();
+        setAgentPanelOpen(true);
+        setStatusMessage(`Opened ${root}`);
+        void loadMemory();
+        void loadSuperState();
+        await startAgentSession(root);
+      } finally {
+        setOpeningWorkspace(false);
+      }
+    },
+    [acpSession, client, loadMemory, loadSuperState, loadWorkspace, startAgentSession],
+  );
+
+  const browseFolders = useCallback(
+    async (path: string) => {
+      if (!client.browseFolders) {
+        throw new Error("This bridge cannot browse folders.");
+      }
+      return client.browseFolders(path);
+    },
+    [client],
   );
 
   const handleDisconnect = useCallback(async () => {
@@ -344,6 +407,8 @@ export function StudioApp({
     setReviewingDiff(false);
     setActiveDiffId(null);
     setMemoryEntries([]);
+    setWorkspaceRoot("");
+    setWorkspacePickerOpen(false);
     setEntries([]);
     setBranch("");
     setGitEntries([]);
@@ -578,6 +643,8 @@ export function StudioApp({
         connected={connected}
         connecting={connecting}
         branch={branch}
+        workspaceRoot={workspaceRoot}
+        onOpenFolder={client.openWorkspace ? () => setWorkspacePickerOpen(true) : undefined}
         onConnect={handleConnect}
         onDisconnect={handleDisconnect}
         onRefresh={handleRefresh}
@@ -746,6 +813,16 @@ export function StudioApp({
           setReviewingDiff(false);
           void handleOpenFile(diag.path, diag.line);
         }}
+      />
+
+      <WorkspacePicker
+        open={connected && workspacePickerOpen}
+        initialPath={client.getSuggestedWorkspace?.() || workspaceRoot}
+        currentRoot={workspaceRoot}
+        busy={openingWorkspace}
+        browse={browseFolders}
+        onOpenFolder={handleOpenWorkspace}
+        onCancel={workspaceRoot ? () => setWorkspacePickerOpen(false) : undefined}
       />
 
       <QuickOpenModal
