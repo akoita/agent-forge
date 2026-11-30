@@ -224,8 +224,25 @@ async def test_live_probe_does_not_retry_service_errors(monkeypatch: pytest.Monk
         ForgeConfig(), ModelProfileSettings(provider="openai", model="candidate-v1")
     )
     assert result.status == "failed"
-    assert result.reason == "LLMResponseError"
+    assert result.reason.startswith("LLMResponseError: ")
+    assert "503" in result.reason
     assert route.call_count == result.requests == 1
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_live_probe_reason_explains_error_without_leaking_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "recorded-key-value")
+    respx.post("https://api.openai.com/v1/responses").respond(
+        400, json={"error": {"message": "bad key recorded-key-value: temperature unsupported"}}
+    )
+    result = await probe_model(
+        ForgeConfig(), ModelProfileSettings(provider="openai", model="candidate-v1")
+    )
+    assert "temperature unsupported" in result.reason
+    assert "recorded-key-value" not in result.reason
 
 
 @pytest.mark.parametrize("reason", ["verified", "check_failed"])

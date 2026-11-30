@@ -190,3 +190,24 @@ async def test_cancellation_removes_candidate_checkout(dirty_repository: Path) -
     model.close.assert_awaited_once()
     assert (dirty_repository / "app.txt").read_text() == "user change\n"
     assert (dirty_repository / "untracked.txt").read_text() == "keep me\n"
+
+
+def test_captured_patch_skips_untracked_test_caches(dirty_repository: Path) -> None:
+    """Caches left by running tests stay out of the patch; real edits stay in."""
+    from agent_forge.agent.verification import VerificationWorkspace
+
+    with VerificationWorkspace(str(dirty_repository), "true") as checkout:
+        (checkout.workspace / "app.txt").write_text("fixed\n")
+        (checkout.workspace / "new_module.py").write_text("x = 1\n")
+        cache = checkout.workspace / "__pycache__"
+        cache.mkdir()
+        (cache / "app.cpython-313.pyc").write_bytes(b"\x00compiled")
+        (checkout.workspace / ".pytest_cache").mkdir()
+        (checkout.workspace / ".pytest_cache" / "README.md").write_text("cache\n")
+
+        patch_text = checkout.capture_patch()
+
+    assert "app.txt" in patch_text
+    assert "new_module.py" in patch_text
+    assert "__pycache__" not in patch_text
+    assert ".pytest_cache" not in patch_text

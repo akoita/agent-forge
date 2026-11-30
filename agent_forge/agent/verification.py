@@ -19,6 +19,19 @@ if TYPE_CHECKING:
 
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
 
+# Tool and test caches excluded from a captured patch when untracked.
+_UNTRACKED_CACHE_PATTERNS = (
+    "__pycache__/",
+    "*.py[cod]",
+    ".pytest_cache/",
+    ".mypy_cache/",
+    ".ruff_cache/",
+    ".hypothesis/",
+    ".coverage",
+    ".tox/",
+    ".nox/",
+)
+
 
 @dataclass
 class VerificationResult:
@@ -209,6 +222,12 @@ class VerificationWorkspace:
 
     def _capture_patch(self) -> bytes:
         git_dir = str(self._verifier / ".git")
+        # Untracked caches that running tests leave behind are never part of
+        # the change. info/exclude only affects untracked files, so a repo
+        # that tracks such paths keeps its edits to them.
+        exclude = self._verifier / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        exclude.write_text("\n".join(_UNTRACKED_CACHE_PATTERNS) + "\n", encoding="utf-8")
         _git(
             self._verifier,
             "--git-dir",

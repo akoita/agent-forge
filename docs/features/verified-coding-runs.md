@@ -37,6 +37,8 @@ agent-forge list
 
 A run with `--verify-command` works on a copy and leaves your repository unchanged. The summary prints the patch path and the `git apply` command to apply it.
 
+The patch leaves out untracked test and tool caches, such as `__pycache__/`, `*.pyc` and `.pytest_cache/`, even when the repository has no `.gitignore`.
+
 `agent-forge resume` reuses the provider, model and OpenAI-compatible `--base-url` saved with the run. Pass `--base-url` or `--sandbox-backend` to change them. A run paused by a budget pauses again unless you raise that budget, for example with `--max-duration`.
 
 ## How to test it

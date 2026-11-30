@@ -32,7 +32,7 @@ from agent_forge.agent.prompts import build_system_prompt
 from agent_forge.agent.state import transition
 from agent_forge.llm.base import LLMConfig, LLMResponse, Message, Role, TokenUsage, ToolCall
 from agent_forge.llm.capabilities import ProviderCapabilities, query_provider_capabilities
-from agent_forge.llm.errors import ToolExecutionError
+from agent_forge.llm.errors import AgentForgeError, ToolExecutionError
 from agent_forge.llm.router import RoutingDecision, TurnRoutingContext
 from agent_forge.observability import (
     CostTracker,
@@ -147,6 +147,19 @@ def _record_llm_response(response: LLMResponse, journal: RunJournal, iteration: 
         payload,
         iteration=iteration,
     )
+
+
+def _log_unrecoverable(exc: Exception) -> None:
+    """Log a run-ending error, keeping tracebacks off the console for known failures.
+
+    Known failures (provider outage, auth, sandbox) carry a clear message, so
+    their traceback is logged at DEBUG (``-vv``). Unexpected errors keep it.
+    """
+    if isinstance(exc, AgentForgeError):
+        logger.error("unrecoverable_error", error=str(exc), error_type=type(exc).__name__)
+        logger.debug("unrecoverable_error_traceback", exc_info=exc)
+    else:
+        logger.exception("unrecoverable_error", exc_info=exc)
 
 
 async def react_loop(
@@ -274,8 +287,8 @@ async def react_loop(
         if raise_on_cancel and not interrupted:
             raise
 
-    except Exception as exc:
-        logger.exception("unrecoverable_error", exc_info=exc)
+    except Exception as exc:  # noqa: BLE001 — logged by _log_unrecoverable
+        _log_unrecoverable(exc)
         _transition_and_journal(run, RunState.FAILED, active_journal, reason=str(exc))
         run.error = str(exc)
         await _emit(

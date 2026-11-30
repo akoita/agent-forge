@@ -38,7 +38,10 @@ from agent_forge.llm.errors import (
     LLMRateLimitError,
     LLMResponseError,
     LLMTimeoutError,
+    is_quota_exhausted,
+    retries_exhausted_message,
 )
+from agent_forge.llm.retry import retry_stream_error
 from agent_forge.observability import get_logger
 
 logger = get_logger("openai")
@@ -236,21 +239,35 @@ class OpenAIProvider(LLMProvider):
             # streamed turns would bypass token and cost budgets.
             body["stream_options"] = {"include_usage": True}
 
+        max_retries = _MAX_RETRIES if cfg.max_retries is None else cfg.max_retries
         try:
-            async with self._client.stream(
-                "POST",
-                endpoint,
-                json=body,
-                timeout=httpx.Timeout(cfg.timeout_seconds),
-            ) as response:
-                self._check_status(response)
-                chunks = (
-                    self._iter_responses_stream(response, cfg.model)
-                    if self._api_mode == "responses"
-                    else self._iter_chat_stream(response, cfg.model)
-                )
-                async for parsed in chunks:
-                    yield parsed
+            for attempt in range(max_retries + 1):
+                async with self._client.stream(
+                    "POST",
+                    endpoint,
+                    json=body,
+                    timeout=httpx.Timeout(cfg.timeout_seconds),
+                ) as response:
+                    if response.status_code >= 400:
+                        await retry_stream_error(
+                            response,
+                            provider="OpenAI",
+                            attempt=attempt,
+                            max_retries=max_retries,
+                            retryable=_RETRYABLE_STATUS_CODES,
+                            compute_delay=self._compute_delay,
+                            check_status=self._check_status,
+                            logger=logger,
+                        )
+                        continue
+                    chunks = (
+                        self._iter_responses_stream(response, cfg.model)
+                        if self._api_mode == "responses"
+                        else self._iter_chat_stream(response, cfg.model)
+                    )
+                    async for parsed in chunks:
+                        yield parsed
+                    return
         except httpx.TimeoutException as exc:
             raise LLMTimeoutError(
                 f"OpenAI streaming request timed out after {cfg.timeout_seconds}s"
@@ -878,7 +895,7 @@ class OpenAIProvider(LLMProvider):
                     timeout=httpx.Timeout(config.timeout_seconds),
                 )
                 if resp.status_code in _RETRYABLE_STATUS_CODES:
-                    if attempt < max_retries:
+                    if attempt < max_retries and not is_quota_exhausted(resp):
                         delay = self._compute_delay(attempt, resp)
                         logger.warning(
                             "openai_retryable_error",
@@ -889,13 +906,10 @@ class OpenAIProvider(LLMProvider):
                         )
                         await asyncio.sleep(delay)
                         continue
+                    message = retries_exhausted_message("OpenAI", resp, max_retries)
                     if resp.status_code == 429:
-                        raise LLMRateLimitError(
-                            f"OpenAI rate limit exceeded after {max_retries} retries"
-                        )
-                    raise LLMResponseError(
-                        f"OpenAI API returned {resp.status_code} after {max_retries} retries"
-                    )
+                        raise LLMRateLimitError(message)
+                    raise LLMResponseError(message)
 
                 self._check_status(resp)
 

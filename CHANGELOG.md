@@ -12,6 +12,8 @@ All notable changes to Agent Forge are documented in this file.
   - `POST /v1/runs` accepts `task.instruction` and `task.verify_command`. The run edits a work copy, checks the patch on a clean checkout and returns an `agent-forge-task-result-v1` document with the patch at `/v1/runs/{id}/report`.
   - `profile.report_schema` is now optional when `task` is set.
 
+- **Economy model profiles (`agent-forge.toml`):** `gemini-35-flash-lite`, `openai-gpt54-nano` and `anthropic-haiku55` for low-cost smoke tests.
+
 ### Changed
 - **Simulated runs are labelled, never verified (`agent_forge/systems/simulator.py`, `agent_forge/service/control_plane.py`):**
   - `simulate_system` reports carry `simulated`, `outcome`, `simulated_rate` and `simulation_passed`. A stub-simulated run reports `verified_rate: 0.0` and `contract_passed: false`.
@@ -28,6 +30,15 @@ All notable changes to Agent Forge are documented in this file.
   - `agent-forge resume` reuses the saved `--base-url` and accepts `--base-url` and `--sandbox-backend`. A budget pause says which flag raises the budget.
   - `agent-forge system run --live` exits with an explanation instead of running a simulation.
   - `agent-forge super run` and `super status` print why a ticket failed or is blocked.
+- **Provider errors during streamed turns (`agent_forge/llm/`):**
+  - Gemini, OpenAI and Anthropic streams retry 429 and 5xx responses like non-streamed calls. Before, a single Gemini 503 crashed `chat` and ACP turns with `ResponseNotRead`.
+  - A 429 that reports a spent daily or billing quota fails at once with `quota exhausted` and the provider's message, instead of backing off for a minute.
+  - Known failures print a one-line error. The traceback moves to `-vv`.
+- **Verified patches skip test caches (`agent_forge/agent/verification.py`):** untracked `__pycache__/`, `*.pyc` and tool caches no longer appear in patches.
+- **Hosted requests without `client.service_id` (`agent_forge/service/app.py`, #309):** the API key identifies the client, so the documented request no longer gets `403 unauthorized`.
+- **`models validate --fix-repo` without Docker (`agent_forge/cli.py`):** reports the sandbox failure in the JSON result instead of a traceback.
+- **Claude 4.7+ and 5-family requests (`agent_forge/llm/anthropic.py`):** `temperature` and `top_p` are no longer sent to Fable, Mythos, Opus 4.7+, Sonnet 5 and Haiku 5 models, which reject them. Before, every `claude-haiku-5-5` run failed with HTTP 400.
+- **`models validate --live` failure reasons (`agent_forge/llm/qualification.py`):** the reason now includes the provider's explanation, with the API key and key-shaped strings redacted. Log redaction also covers Gemini's newer `AQ.` key format.
 
 - **First-run polish (#310):**
   - CLI commands send runtime logs to stderr and show only warnings by default. `-v` and `-vv` show INFO and DEBUG logs. `run` prints one result panel that now includes model, estimated cost and tool calls.

@@ -260,6 +260,8 @@ Save a coding task as `request.json`:
 }
 ```
 
+The API key identifies the client, so `client.service_id` is optional. If you send it, it must match the client named in `clients.toml`.
+
 For a report job, drop `task` and set `"profile": {"id": "thorough", "report_schema": "generic-report-v1"}`. The client must list that schema in `allowed_report_schemas`. Coding tasks skip that check.
 
 ```bash

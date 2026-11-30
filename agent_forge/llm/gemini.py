@@ -35,7 +35,10 @@ from agent_forge.llm.errors import (
     LLMRateLimitError,
     LLMResponseError,
     LLMTimeoutError,
+    is_quota_exhausted,
+    retries_exhausted_message,
 )
+from agent_forge.llm.retry import retry_stream_error
 from agent_forge.observability import get_logger
 
 logger = get_logger("gemini")
@@ -110,26 +113,40 @@ class GeminiProvider(LLMProvider):
         url = f"/v1beta/models/{cfg.model}:streamGenerateContent"
 
         params = {"alt": "sse", "key": self._api_key}
+        max_retries = _MAX_RETRIES if cfg.max_retries is None else cfg.max_retries
         try:
-            async with self._client.stream(
-                "POST",
-                url,
-                json=body,
-                params=params,
-                timeout=httpx.Timeout(cfg.timeout_seconds),
-            ) as response:
-                self._check_status(response)
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: "):
+            for attempt in range(max_retries + 1):
+                async with self._client.stream(
+                    "POST",
+                    url,
+                    json=body,
+                    params=params,
+                    timeout=httpx.Timeout(cfg.timeout_seconds),
+                ) as response:
+                    if response.status_code >= 400:
+                        await retry_stream_error(
+                            response,
+                            provider="Gemini",
+                            attempt=attempt,
+                            max_retries=max_retries,
+                            retryable=_RETRYABLE_STATUS_CODES,
+                            compute_delay=self._compute_delay,
+                            check_status=self._check_status,
+                            logger=logger,
+                        )
                         continue
-                    raw = line[6:]
-                    if raw.strip() == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(raw)
-                    except json.JSONDecodeError:
-                        continue
-                    yield self._parse_response(chunk, cfg.model)
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data: "):
+                            continue
+                        raw = line[6:]
+                        if raw.strip() == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
+                        yield self._parse_response(chunk, cfg.model)
+                    return
         except httpx.TimeoutException as exc:
             raise LLMTimeoutError(
                 f"Gemini streaming request timed out after {cfg.timeout_seconds}s"
@@ -367,7 +384,7 @@ class GeminiProvider(LLMProvider):
                     timeout=httpx.Timeout(config.timeout_seconds),
                 )
                 if resp.status_code in _RETRYABLE_STATUS_CODES:
-                    if attempt < max_retries:
+                    if attempt < max_retries and not is_quota_exhausted(resp):
                         delay = self._compute_delay(attempt, resp)
                         logger.warning(
                             "gemini_retryable_error",
@@ -379,13 +396,10 @@ class GeminiProvider(LLMProvider):
                         await asyncio.sleep(delay)
                         continue
                     # Out of retries — raise appropriate error
+                    message = retries_exhausted_message("Gemini", resp, max_retries)
                     if resp.status_code == 429:
-                        raise LLMRateLimitError(
-                            f"Gemini rate limit exceeded after {max_retries} retries"
-                        )
-                    raise LLMResponseError(
-                        f"Gemini API returned {resp.status_code} after {max_retries} retries"
-                    )
+                        raise LLMRateLimitError(message)
+                    raise LLMResponseError(message)
 
                 self._check_status(resp)
 
