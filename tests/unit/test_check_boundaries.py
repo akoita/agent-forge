@@ -90,9 +90,7 @@ def test_violation_in_baselined_file_passes(tmp_path: Path) -> None:
     assert _run(pkg, baseline) == 0
 
 
-def test_clean_baselined_file_is_stale(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_clean_baselined_file_is_stale(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     pkg = _make_pkg(tmp_path)
     _write(pkg, "clean.py", "x = 1\n")
     baseline = _baseline(tmp_path, "agent_forge/clean.py")
@@ -134,9 +132,7 @@ def test_alphabetic_extension_does_not_match(tmp_path: Path) -> None:
     assert _run(pkg, _baseline(tmp_path)) == 0
 
 
-def test_snake_case_identifier_matches(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_snake_case_identifier_matches(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Underscores act as separators, so audit-domain identifiers are caught."""
     pkg = _make_pkg(tmp_path)
     _write(pkg, "mod.py", "def build_proof_of_audit_request() -> None:\n    return None\n")

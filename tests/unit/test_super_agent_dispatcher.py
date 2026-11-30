@@ -378,6 +378,69 @@ class TestSuperAgentDispatcher:
         assert _git(repo, "branch", "--list", "agent-forge/super/*") == ""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("base_passes", "expected_state"),
+        [(True, TicketState.INTEGRATED), (False, TicketState.BLOCKED_ON_HUMAN)],
+    )
+    async def test_empty_patch_integrates_only_when_base_already_passes(
+        self,
+        tmp_path: Path,
+        base_passes: bool,
+        expected_state: TicketState,
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        ledger = TicketLedger(tmp_path / "ledger")
+
+        async def _planner(*_args: Any) -> list[TicketDraft]:
+            return [TicketDraft(title="Fix mul", goal="Fix mul()", scope_globs=["shared.py"])]
+
+        router = SuperAgentRouter(repo_path=repo, ledger=ledger, planner_fn=_planner)
+        route = await router.route_input("Fix mul")
+        ticket_id = route.admitted_ids[0]
+        base = _git(repo, "rev-parse", "HEAD")
+
+        async def _worker(ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            del ctx
+            return WorkerExecutionResult(success=True, summary="Already fixed; nothing to do.")
+
+        verified_patches: list[str] = []
+
+        async def _verifier(
+            ticket: Ticket, verifier_dir: Path, patch: str, base_rev: str
+        ) -> TicketVerificationResult:
+            del ticket
+            assert (verifier_dir / "shared.py").is_file()
+            assert base_rev == base
+            verified_patches.append(patch)
+            return TicketVerificationResult(
+                passed=base_passes, summary="base checked", exit_code=0 if base_passes else 1
+            )
+
+        dispatcher = SuperAgentDispatcher(
+            repo_path=repo,
+            ledger=ledger,
+            worker_fn=_worker,
+            verifier_fn=_verifier,
+            worktree_root=tmp_path / "wts",
+            max_verification_retries=0,
+        )
+        batch = await dispatcher.run_until_idle(parent_input_id=route.project_input.input_id)
+
+        ticket = ledger.get_ticket(ticket_id)
+        assert ticket.state == expected_state
+        assert verified_patches == [""]
+        assert _git(repo, "rev-parse", "HEAD") == base
+        assert _git(repo, "branch", "--list", "agent-forge/super/*") == ""
+        if base_passes:
+            assert tuple(batch.integrated_ids) == (ticket_id,)
+            assert ticket.metadata["verification_reason"] == "already_satisfied"
+            assert ticket.metadata["integration_status"] == "no_changes"
+            assert "No change needed" in ticket.verification_summary
+        else:
+            assert ticket_id in batch.blocked_ids
+            assert "empty patch" in ticket.blocked_reason
+
+    @pytest.mark.asyncio
     async def test_conflict_aborts_cleanly_without_mutating_target_and_escalates(
         self,
         tmp_path: Path,

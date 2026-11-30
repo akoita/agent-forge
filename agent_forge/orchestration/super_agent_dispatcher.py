@@ -327,9 +327,14 @@ async def verify_patch_independently(
     sandbox_config: SandboxConfig | None = None,
     sandbox_factory: Callable[[SandboxConfig], Sandbox] | None = None,
     active_sandboxes: set[Sandbox] | None = None,
+    allow_empty: bool = False,
 ) -> TicketVerificationResult:
-    """Apply *patch* to a clean detached checkout at *base_revision* and verify independently."""
-    if not patch.strip():
+    """Apply *patch* to a clean detached checkout at *base_revision* and verify independently.
+
+    With ``allow_empty=True`` an empty *patch* verifies *base_revision* unchanged.
+    The dispatcher uses this to detect a ticket that earlier work already satisfied.
+    """
+    if not patch.strip() and not allow_empty:
         return TicketVerificationResult(
             passed=False,
             summary="Worker produced no repository diff to verify.",
@@ -373,14 +378,18 @@ async def verify_patch_independently(
                 reason="verification_error",
             )
 
-        apply_proc = await asyncio.to_thread(
-            _git_sync,
-            verifier_dir,
-            "apply",
-            "-",
-            input_bytes=patch.encode(errors="surrogateescape"),
+        apply_proc = (
+            await asyncio.to_thread(
+                _git_sync,
+                verifier_dir,
+                "apply",
+                "-",
+                input_bytes=patch.encode(errors="surrogateescape"),
+            )
+            if patch.strip()
+            else None
         )
-        if apply_proc.returncode != 0:
+        if apply_proc is not None and apply_proc.returncode != 0:
             detail = apply_proc.stderr.decode(errors="replace").strip()
             return TicketVerificationResult(
                 passed=False,
@@ -781,35 +790,18 @@ class SuperAgentDispatcher:
             )
 
             if not finalized.has_changes or not finalized.patch.strip():
+                satisfied = await self._complete_if_already_satisfied(
+                    verifying, finalized.base_revision, run_id, worker_result
+                )
+                if satisfied is not None:
+                    return satisfied
                 verification = TicketVerificationResult(
                     passed=False,
                     summary="Worker produced an empty patch.",
                     reason="empty_patch",
                 )
             else:
-                try:
-                    verification = await verify_patch_independently(
-                        repo_root=self.repo_root,
-                        base_revision=finalized.base_revision,
-                        patch=finalized.patch,
-                        ticket=verifying,
-                        verifier_fn=self._verifier_fn,
-                        verify_command=self._verify_command,
-                        sandbox_config=self._sandbox_config,
-                        sandbox_factory=self._sandbox_factory,
-                        active_sandboxes=self._active_verification_sandboxes,
-                    )
-                except asyncio.CancelledError:
-                    await self.worktree_manager.remove(run_id, delete_branch=True)
-                    self._mark_cancelled_sync(ticket.ticket_id)
-                    raise
-                except Exception as exc:  # noqa: BLE001
-                    verification = TicketVerificationResult(
-                        passed=False,
-                        summary=f"Verification raised an exception: {exc}",
-                        stderr=str(exc),
-                        reason="verification_error",
-                    )
+                verification = await self._verify_candidate(verifying, finalized, run_id)
 
             last_verification = verification
             if verification.passed:
@@ -870,6 +862,111 @@ class SuperAgentDispatcher:
             ticket=self.ledger.get_ticket(ticket.ticket_id),
             worker_result=last_worker_result,
             verification=last_verification,
+        )
+
+    async def _verify_candidate(
+        self, verifying: Ticket, finalized: Any, run_id: str
+    ) -> TicketVerificationResult:
+        """Verify a non-empty candidate patch on a clean checkout, failing closed on errors."""
+        try:
+            return await verify_patch_independently(
+                repo_root=self.repo_root,
+                base_revision=finalized.base_revision,
+                patch=finalized.patch,
+                ticket=verifying,
+                verifier_fn=self._verifier_fn,
+                verify_command=self._verify_command,
+                sandbox_config=self._sandbox_config,
+                sandbox_factory=self._sandbox_factory,
+                active_sandboxes=self._active_verification_sandboxes,
+            )
+        except asyncio.CancelledError:
+            await self.worktree_manager.remove(run_id, delete_branch=True)
+            self._mark_cancelled_sync(verifying.ticket_id)
+            raise
+        except Exception as exc:  # noqa: BLE001
+            return TicketVerificationResult(
+                passed=False,
+                summary=f"Verification raised an exception: {exc}",
+                stderr=str(exc),
+                reason="verification_error",
+            )
+
+    async def _complete_if_already_satisfied(
+        self,
+        verifying: Ticket,
+        base_revision: str,
+        run_id: str,
+        worker_result: WorkerExecutionResult,
+    ) -> TicketDispatchOutcome | None:
+        """Integrate a no-change ticket when its base revision already passes verification.
+
+        A worker returns an empty patch when earlier work, such as a sibling ticket
+        that touched the same file, already did the job. Escalating that to a human
+        is noise, so the base revision is verified instead.
+
+        Returns:
+            The outcome for an integrated ticket, or ``None`` when the base revision
+            does not pass, or no verifier or command is configured.
+        """
+        if self._verifier_fn is None and not self._verify_command.strip():
+            return None
+        try:
+            verification = await verify_patch_independently(
+                repo_root=self.repo_root,
+                base_revision=base_revision,
+                patch="",
+                ticket=verifying,
+                verifier_fn=self._verifier_fn,
+                verify_command=self._verify_command,
+                sandbox_config=self._sandbox_config,
+                sandbox_factory=self._sandbox_factory,
+                active_sandboxes=self._active_verification_sandboxes,
+                allow_empty=True,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            return None
+        if not verification.passed:
+            return None
+
+        await self.worktree_manager.remove(run_id, delete_branch=True)
+        summary = f"No change needed; the base revision already passes. {verification.summary}"
+        ready = self.ledger.transition_ticket(
+            verifying.ticket_id,
+            TicketState.READY_FOR_REVIEW,
+            branch="",
+            verification_summary=summary,
+            metadata_update={
+                "verification_reason": "already_satisfied",
+                "verification_exit_code": verification.exit_code,
+                "worker_session_id": worker_result.session_id,
+            },
+        )
+        integrated = self.ledger.transition_ticket(
+            ready.ticket_id,
+            TicketState.INTEGRATED,
+            metadata_update={
+                "merged_revision": base_revision,
+                "integration_status": "no_changes",
+            },
+        )
+        await self._emit_ticket_state(
+            EventType.SUPER_TICKET_INTEGRATED,
+            integrated,
+            {"merged_revision": base_revision, "verification_reason": "already_satisfied"},
+        )
+        return TicketDispatchOutcome(
+            ticket=integrated,
+            worker_result=worker_result,
+            verification=TicketVerificationResult(
+                passed=True,
+                summary=summary,
+                command=verification.command,
+                exit_code=verification.exit_code,
+                reason="already_satisfied",
+            ),
         )
 
     async def _execute_ticket(self, ticket: Ticket) -> TicketDispatchOutcome:
