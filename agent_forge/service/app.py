@@ -593,7 +593,10 @@ class HostedRunService:
         if client_service_id is None or client_policy is None:
             return
 
-        if request.client.service_id != client_service_id:
+        # The API key identifies the client; ``service_id`` is optional and,
+        # when sent, must agree with it.
+        requested_service_id = request.client.service_id
+        if requested_service_id is not None and requested_service_id != client_service_id:
             self._append_access_event(
                 event="run.denied",
                 client_service_id=client_service_id,
@@ -608,7 +611,10 @@ class HostedRunService:
             self._deny(
                 status_code=403,
                 code="unauthorized",
-                message="request client does not match authenticated service client",
+                message=(
+                    f"client.service_id {requested_service_id!r} does not match the API key's "
+                    f"client {client_service_id!r}; omit it or send {client_service_id!r}"
+                ),
                 request_origin=request_origin,
                 user_agent=user_agent,
             )
