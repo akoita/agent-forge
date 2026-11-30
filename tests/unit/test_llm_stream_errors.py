@@ -11,7 +11,7 @@ import respx
 
 from agent_forge.llm.anthropic import AnthropicProvider
 from agent_forge.llm.base import LLMConfig, LLMProvider, Message, Role
-from agent_forge.llm.errors import LLMResponseError
+from agent_forge.llm.errors import LLMRateLimitError, LLMResponseError
 from agent_forge.llm.gemini import GeminiProvider
 from agent_forge.llm.openai import OpenAIProvider
 
@@ -77,3 +77,26 @@ async def test_gemini_stream_retries_transient_503_then_streams() -> None:
     chunks = await _drain(GeminiProvider(api_key="k"), LLMConfig(model="m", max_retries=2))
     assert route.call_count == 2
     assert [getattr(c, "content", None) for c in chunks] == ["ok"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streamed", [True, False], ids=["stream", "complete"])
+@respx.mock
+async def test_gemini_daily_quota_fails_fast_without_retries(streamed: bool) -> None:
+    body = {
+        "error": {
+            "code": 429,
+            "status": "RESOURCE_EXHAUSTED",
+            "message": "You exceeded your current quota, please check your plan and billing.",
+        }
+    }
+    route = respx.post(url__startswith="https://generativelanguage.googleapis.com").respond(
+        429, json=body
+    )
+    provider = GeminiProvider(api_key="k")
+    config = LLMConfig(model="m", max_retries=5)
+    messages = [Message(role=Role.USER, content="hi")]
+    call = _drain(provider, config) if streamed else provider.complete(messages, config=config)
+    with pytest.raises(LLMRateLimitError, match="quota exhausted"):
+        await call
+    assert route.call_count == 1

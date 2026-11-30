@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from agent_forge.llm.errors import (
     LLMRateLimitError,
     LLMResponseError,
+    is_quota_exhausted,
     retries_exhausted_message,
 )
 
@@ -51,7 +52,7 @@ async def retry_stream_error(
     await response.aread()
     status = response.status_code
     if status in retryable:
-        if attempt < max_retries:
+        if attempt < max_retries and not is_quota_exhausted(response):
             delay = compute_delay(attempt, response)
             logger.warning(
                 f"{provider.lower()}_retryable_error",

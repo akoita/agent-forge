@@ -116,8 +116,37 @@ def retries_exhausted_message(provider: str, resp: Any, max_retries: int) -> str
             detail = resp.text.strip()
         except Exception:  # noqa: BLE001 — streamed body may be unread
             detail = ""
-    what = "rate limit exceeded" if status == 429 else f"API returned HTTP {status}"
-    message = f"{provider} {what} after {max_retries} retries"
+    if is_quota_exhausted(resp):
+        what = "quota exhausted"
+    elif status == 429:
+        what = f"rate limit exceeded after {max_retries} retries"
+    else:
+        what = f"API returned HTTP {status} after {max_retries} retries"
+    message = f"{provider} {what}"
     if detail:
         message += f": {detail[:300]}"
     return f"{message}. Try again later, or choose another model with --model."
+
+
+_QUOTA_MARKERS = ("insufficient_quota", "exceeded your current quota", "per day", "perday")
+
+
+def is_quota_exhausted(resp: Any) -> bool:
+    """Return whether an HTTP 429 means a spent quota rather than a burst limit.
+
+    A daily or billing quota does not recover within the retry window, so
+    callers fail fast instead of backing off for minutes.
+
+    Args:
+        resp: An ``httpx.Response`` whose body has been read.
+
+    Returns:
+        ``True`` when the body names an exhausted daily or billing quota.
+    """
+    if resp.status_code != 429:
+        return False
+    try:
+        text = resp.text.lower()
+    except Exception:  # noqa: BLE001 — streamed body may be unread
+        return False
+    return any(marker in text for marker in _QUOTA_MARKERS)

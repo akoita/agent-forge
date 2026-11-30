@@ -38,6 +38,7 @@ from agent_forge.llm.errors import (
     LLMRateLimitError,
     LLMResponseError,
     LLMTimeoutError,
+    is_quota_exhausted,
     retries_exhausted_message,
 )
 from agent_forge.llm.retry import retry_stream_error
@@ -894,7 +895,7 @@ class OpenAIProvider(LLMProvider):
                     timeout=httpx.Timeout(config.timeout_seconds),
                 )
                 if resp.status_code in _RETRYABLE_STATUS_CODES:
-                    if attempt < max_retries:
+                    if attempt < max_retries and not is_quota_exhausted(resp):
                         delay = self._compute_delay(attempt, resp)
                         logger.warning(
                             "openai_retryable_error",
