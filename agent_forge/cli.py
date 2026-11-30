@@ -176,6 +176,15 @@ def _grade_model_fix(
         return {"status": "failed", "reason": "Coding probe exceeded its 180-second deadline."}
     except SystemExit:
         return {"status": "failed", "reason": "Coding probe could not run. See stderr."}
+    except Exception as exc:  # noqa: BLE001 — report any setup failure in the JSON result
+        return {
+            "status": "failed",
+            "reason": (
+                f"Coding probe could not run ({type(exc).__name__}: {exc}). "
+                f"Check the sandbox backend ({run_config.sandbox.backend}); "
+                "set AGENT_FORGE_SANDBOX_BACKEND=bwrap where Docker is unavailable."
+            ),
+        }
 
     verification = run.verification
     passed = verification is not None and verification.passed and run.state.value == "completed"

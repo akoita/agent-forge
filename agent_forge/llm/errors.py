@@ -123,8 +123,11 @@ def retries_exhausted_message(provider: str, resp: Any, max_retries: int) -> str
     else:
         what = f"API returned HTTP {status} after {max_retries} retries"
     message = f"{provider} {what}"
+    detail = detail.strip().splitlines()[0].strip() if detail.strip() else ""
+    if len(detail) > 200:
+        detail = detail[:197].rstrip() + "..."
     if detail:
-        message += f": {detail[:300]}"
+        message += f": {detail.rstrip('.')}"
     return f"{message}. Try again later, or choose another model with --model."
 
 

@@ -337,6 +337,10 @@ agent-forge models validate candidate --live \
 
 `--live` caps requests (max 2 requests, retries off, 45s deadline, 256 max output tokens) and `--fix-repo` runs the [verified coding workflow](testing.md#verify-a-coding-run) (6-iteration cap, 24,000-token threshold, 180s deadline). Pass `--model-profile candidate` to `agent-forge run` to use the alias.
 
+`--fix-repo` uses the configured sandbox backend. Where Docker is unavailable, set `AGENT_FORGE_SANDBOX_BACKEND=bwrap`.
+
+For cheap smoke tests, `agent-forge.toml` ships economy profiles: `gemini-35-flash-lite`, `openai-gpt54-nano` and `anthropic-haiku55`.
+
 Benchmark configured profiles in Bubblewrap sandboxes:
 
 ```sh

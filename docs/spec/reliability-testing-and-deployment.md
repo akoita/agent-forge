@@ -51,7 +51,7 @@ class InvalidStateTransitionError(AgentForgeError):
 
 | Component      | Retry Strategy                                    | Max Retries | Backoff               |
 | -------------- | ------------------------------------------------- | ----------- | --------------------- |
-| LLM API calls  | Retry on 429, 500, 502, 503, timeout              | 3           | Exponential (1s base) |
+| LLM API calls  | Retry on 429, 500, 502, 503 (Anthropic also 529) and timeout, streamed or not. A 429 that reports a spent daily or billing quota fails at once. | 5 | Exponential (2s base, 30s cap, honours `Retry-After`) |
 | Tool execution | Retry on sandbox transient failure                | 1           | Fixed 2s              |
 | Sandbox start  | Retry if Docker daemon is temporarily unavailable | 2           | Fixed 5s              |
 
