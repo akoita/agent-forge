@@ -78,4 +78,5 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py 
 - [System spec (`system.yaml`)](../system-spec.md)
 - [ADR-031: Multi-Agent Cloud Platform & Super-Agent](../adr/031-multi-agent-cloud-platform-and-super-agent.md)
 - [RFC-005: Super-Agent Project Orchestration](../rfcs/005-super-agent-project-orchestration.md)
+- [RFC-006: Super-Agent as a Session Supervisor](../rfcs/006-super-agent-session-supervisor.md) (proposed)
 - [Roadmap](../roadmap.md)
