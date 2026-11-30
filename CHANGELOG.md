@@ -12,6 +12,8 @@ All notable changes to Agent Forge are documented in this file.
   - `POST /v1/runs` accepts `task.instruction` and `task.verify_command`. The run edits a work copy, checks the patch on a clean checkout and returns an `agent-forge-task-result-v1` document with the patch at `/v1/runs/{id}/report`.
   - `profile.report_schema` is now optional when `task` is set.
 
+- **Use-case README and demo repository (`README.md`, `examples/buggy-app/`):** the README now opens with a "What do you want to do?" table and a short, tested getting-started path per use case (CLI run, chat, Studio, IDE via ACP, hosted API, Super-Agent, CI, extensions, model checks, `system.yaml`), each naming the key it needs. `examples/buggy-app` is a one-bug app every path uses.
+
 - **Economy model profiles (`agent-forge.toml`):** `openai-gpt6-luna` and `anthropic-haiku55` for low-cost smoke tests; the default `gemini-4-hydrogen` covers Gemini.
 
 ### Changed
@@ -21,6 +23,7 @@ All notable changes to Agent Forge are documented in this file.
   - Control-plane execution responses add `simulated` and `outcome`. `agent-forge system run` prints `SIMULATED` and `agent-forge deploy run` prints a notice for simulated runs (`#283`).
 
 ### Fixed
+- **ACP editor setup (`docs/acp-ide-interop.md`):** Zed, JetBrains and Neovim snippets install Agent Forge from GitHub with `uvx --from git+https://github.com/akoita/agent-forge`, since `agent-forge==0.8.0` is not on PyPI.
 - **Super-Agent no-change tickets (`agent_forge/orchestration/super_agent_dispatcher.py`):** a worker's empty patch no longer sends the ticket to the inbox when the base revision already passes the verify command. The ticket is integrated as `already_satisfied`. Before, two tickets on the same file left the second one `blocked_on_human`.
 - **Streamed turns keep tool arguments and token usage (`agent_forge/llm/openai.py`, `openrouter.py`, `anthropic.py`):**
   - OpenAI, OpenAI-compatible and OpenRouter streams now rebuild tool-call arguments sent in fragments. Before, `chat`, ACP and Studio turns ran tools with empty arguments.
