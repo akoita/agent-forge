@@ -110,6 +110,11 @@ class WarmSandbox:
         if self._holders == 0:
             self._schedule_idle_timer()
 
+    def touch(self) -> None:
+        """Restart the idle timer: someone is still using the sandbox (a preview tab)."""
+        if self._holders == 0 and self._sandbox is not None:
+            self._schedule_idle_timer()
+
     async def close(self, *, reason: str = "closed") -> None:
         """Stop the sandbox now, whatever its state."""
         self._cancel_idle_timer()

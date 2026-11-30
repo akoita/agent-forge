@@ -27,6 +27,7 @@ except ImportError as exc:
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_forge import __version__
+from agent_forge.acp.preview import PortForwarder, PreviewError
 from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
 from agent_forge.acp.terminal import WorkspaceTerminalSession
 from agent_forge.acp.workspace import PayloadTooLargeError, WorkspaceBridge
@@ -139,6 +140,15 @@ class SuperIntegrateBody(BaseModel):
 
     target_branch: str | None = Field(default=None, max_length=256)
     strategy: Literal["merge", "rebase"] = "merge"
+
+
+class ForwardPortBody(BaseModel):
+    """Request body for forwarding a sandbox port to a loopback preview URL."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    port: int = Field(ge=1, le=65535)
+    session_id: str | None = Field(default=None, alias="sessionId", max_length=128)
 
 
 class OpenWorkspaceBody(BaseModel):
@@ -574,6 +584,26 @@ def _register_auth_and_health_routes(
         resp = JSONResponse({"status": "logged_out"}, status_code=200)
         resp.delete_cookie(key=auth.cookie_name, path="/")
         return resp
+
+
+def _register_preview_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    forwarder: PortForwarder,
+) -> None:
+    @app.get("/preview/ports")
+    async def preview_ports(request: Request) -> dict[str, Any]:
+        auth.authenticate_http(request)
+        return {"ports": await forwarder.list_ports()}
+
+    @app.post("/preview/forward")
+    async def preview_forward(request: Request, body: ForwardPortBody) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        try:
+            url = await forwarder.forward(body.port, body.session_id)
+        except PreviewError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"port": body.port, "url": url}
 
 
 def _register_workspace_select_routes(
@@ -1154,12 +1184,14 @@ def create_acp_ws_app(
             dist_root = candidate_dist
 
     sandbox_pool = WarmSandboxPool(idle_timeout_seconds=sandbox_idle_timeout_seconds)
+    forwarder = PortForwarder(sandbox_pool)
 
     @contextlib.asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         try:
             yield
         finally:
+            await forwarder.close_all()
             await sandbox_pool.close_all()
 
     app = FastAPI(
@@ -1171,12 +1203,14 @@ def create_acp_ws_app(
     )
     app.state.acp_auth = auth
     app.state.sandbox_pool = sandbox_pool
+    app.state.port_forwarder = forwarder
     app.state.workspace = workspace
 
     _attach_security_middleware(app, auth, limiter, has_studio_ui=dist_root is not None)
     _register_auth_and_health_routes(app, auth, workspace)
     _register_workspace_select_routes(app, auth, workspace, sandbox_pool)
     _register_workspace_file_routes(app, auth, workspace)
+    _register_preview_routes(app, auth, forwarder)
     _register_workspace_git_routes(app, auth, workspace)
     _register_workspace_memory_routes(app, auth, workspace)
     runner = SuperDispatchRunner(super_dispatch_fn)

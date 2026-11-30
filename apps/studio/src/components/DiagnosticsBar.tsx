@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { EditorDiagnostic, VerificationSummary } from "../types/workspace";
+import type { EditorDiagnostic, PreviewPort, VerificationSummary } from "../types/workspace";
 
 interface DiagnosticsBarProps {
   activePath: string | null;
@@ -11,6 +11,9 @@ interface DiagnosticsBarProps {
   terminalOpen?: boolean;
   onToggleTerminal?: () => void;
   onSelectDiagnostic: (diag: EditorDiagnostic) => void;
+  /** Servers the agent started in its sandbox. */
+  previewPorts?: PreviewPort[];
+  onOpenPreview?: (port: PreviewPort) => void;
 }
 
 export function DiagnosticsBar({
@@ -23,6 +26,8 @@ export function DiagnosticsBar({
   terminalOpen = false,
   onToggleTerminal,
   onSelectDiagnostic,
+  previewPorts = [],
+  onOpenPreview,
 }: DiagnosticsBarProps) {
   const [expanded, setExpanded] = useState(false);
   const errors = diagnostics.filter((d) => d.severity === "error").length;
@@ -72,6 +77,28 @@ export function DiagnosticsBar({
             <button type="button" className="statusbar-btn" onClick={onToggleTerminal}>
               {terminalOpen ? "Terminal: Open" : "Terminal"}
             </button>
+          ) : null}
+          {onOpenPreview && previewPorts.length > 0 ? (
+            <span className="ports-tray" role="group" aria-label="Agent servers">
+              <span className="ports-tray-label">Ports</span>
+              {previewPorts.map((p) => (
+                <button
+                  key={`${p.sessionId}:${p.port}`}
+                  type="button"
+                  className={`port-chip${p.url ? " port-chip-forwarded" : ""}`}
+                  title={
+                    p.url
+                      ? `Open ${p.url} (sandbox port ${p.port}) in a new tab`
+                      : `Open the server on sandbox port ${p.port} in a new tab`
+                  }
+                  onClick={() => onOpenPreview(p)}
+                >
+                  <span className="port-dot" aria-hidden="true" />
+                  {p.port}
+                  <span aria-hidden="true"> ↗</span>
+                </button>
+              ))}
+            </span>
           ) : null}
           {statusMessage ? <span className="statusbar-note">{statusMessage}</span> : null}
         </div>

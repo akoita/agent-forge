@@ -340,6 +340,14 @@ class LocalPtySessionManager:
         self._sessions: dict[str, _LocalSession] = {}
         self._stop_events: dict[str, threading.Event] = {}
 
+    def process_ids(self) -> list[int]:
+        """Host PIDs of the sessions that are still running."""
+        return [
+            session.process.pid
+            for session in self._sessions.values()
+            if session.process is not None and session.process.poll() is None
+        ]
+
     async def start(
         self,
         argv: list[str],

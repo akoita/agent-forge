@@ -22,6 +22,7 @@ import type {
   MemoryEntry,
   OpenTab,
   PendingDiffItem,
+  PreviewPort,
   SuperAdmissionMode,
   SuperStateResponse,
   SuperTicket,
@@ -31,6 +32,7 @@ import type {
 import { detectLanguage } from "./utils/fuzzy";
 
 const SUPER_POLL_INTERVAL_MS = 3000;
+const PREVIEW_POLL_MS = 4000;
 
 export interface StudioAppProps {
   transport?: WorkspaceTransport;
@@ -560,6 +562,70 @@ export function StudioApp({
     };
   }, [client, connected, syncTabsFromDisk, workspaceRoot]);
 
+  // Servers the agent started in its sandbox, shown as chips in the status bar.
+  const [previewPorts, setPreviewPorts] = useState<PreviewPort[]>([]);
+  useEffect(() => {
+    if (!connected || !workspaceRoot || !client.listPreviewPorts) {
+      setPreviewPorts([]);
+      return;
+    }
+    const list = client.listPreviewPorts.bind(client);
+    let cancelled = false;
+    const refresh = (): void => {
+      if (typeof document !== "undefined" && document.hidden) {
+        return;
+      }
+      void list()
+        .then((ports) => {
+          if (cancelled) {
+            return;
+          }
+          setPreviewPorts((prev) =>
+            JSON.stringify(prev) === JSON.stringify(ports) ? prev : ports,
+          );
+        })
+        .catch(() => {
+          // The next poll retries; a bridge without preview support shows no chips.
+        });
+    };
+    refresh();
+    const timer = setInterval(refresh, PREVIEW_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [client, connected, workspaceRoot]);
+
+  const handleOpenPreview = useCallback(
+    async (target: PreviewPort) => {
+      if (!client.forwardPreviewPort) {
+        return;
+      }
+      // Open the tab now, inside the click, so the popup blocker allows it.
+      const win = window.open("about:blank", "_blank");
+      try {
+        const url = await client.forwardPreviewPort(target.port, target.sessionId);
+        if (win) {
+          win.opener = null;
+          win.location.href = url;
+        } else {
+          window.open(url, "_blank", "noopener");
+        }
+        setPreviewPorts((prev) =>
+          prev.map((p) =>
+            p.port === target.port && p.sessionId === target.sessionId ? { ...p, url } : p,
+          ),
+        );
+        setStatusMessage(`Port ${target.port} opened at ${url}`);
+      } catch (error) {
+        win?.close();
+        const detail = error instanceof Error ? error.message : String(error);
+        setStatusMessage(`Could not open port ${target.port}: ${detail}`);
+      }
+    },
+    [client],
+  );
+
   const resolveDiskConflict = useCallback((path: string, useDisk: boolean) => {
     setTabs((prev) =>
       prev.map((tab) => {
@@ -1068,6 +1134,8 @@ export function StudioApp({
         verification={acpSession.verification}
         terminalOpen={terminalOpen}
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
+        previewPorts={previewPorts}
+        onOpenPreview={client.forwardPreviewPort ? (p) => void handleOpenPreview(p) : undefined}
         onSelectDiagnostic={(diag) => {
           setReviewingDiff(false);
           void handleOpenFile(diag.path, diag.line);

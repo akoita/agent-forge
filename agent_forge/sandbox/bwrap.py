@@ -31,6 +31,7 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
+from agent_forge.sandbox.ports import PortStream, TcpPortStream, host_listening_ports
 from agent_forge.sandbox.sessions import LocalPtySessionManager, SessionLimits, SessionSnapshot
 
 logger = get_logger("sandbox")
@@ -320,6 +321,30 @@ class BwrapSandbox(Sandbox):
         self._cleanup_setup_cache()
         self._state = SandboxState.STOPPED
         logger.info("sandbox_stopped", backend="bwrap")
+
+    async def listening_ports(self) -> set[int]:
+        """Ports that background sessions in this sandbox listen on."""
+        if self._sessions is None:
+            return set()
+        pids = self._sessions.process_ids()
+        return await asyncio.to_thread(host_listening_ports, pids)
+
+    async def open_port(self, port: int) -> PortStream:
+        """Connect to *port*; needs the network on, which shares the host network.
+
+        With the network off, every bwrap command gets its own network namespace,
+        so nothing outside the server's own session can reach it.
+        """
+        if not self._config.network_enabled:
+            msg = (
+                "bwrap sandboxes with the network off cannot forward ports; "
+                "turn the network on or use the docker backend"
+            )
+            raise NotImplementedError(msg)
+        if port not in await self.listening_ports():
+            msg = f"No server in this sandbox listens on port {port}"
+            raise ConnectionError(msg)
+        return await TcpPortStream.connect(port)
 
     async def is_alive(self) -> bool:
         """Check if the sandbox has been started and not yet stopped."""

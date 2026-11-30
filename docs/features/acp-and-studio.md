@@ -70,6 +70,30 @@ stateDiagram-v2
 - Background sessions in this sandbox are not cut off by `sandbox.timeout_seconds`. They stop with the sandbox.
 - Reloading the browser keeps the sandbox: the bridge owns it, not the browser connection. `agent-forge acp` over stdio stops its sandboxes when the editor disconnects.
 - With bwrap and the network off, each command runs in its own network namespace, so other commands cannot reach a server the agent started. Use Docker, or turn the network on.
+
+### Opening an app the agent started
+
+When a server in the agent's sandbox listens on a port, a **Ports** chip such as `8000 ↗` appears in the status bar within a few seconds. Click it to open the app in a new tab.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser tab
+    participant L as Loopback listener (127.0.0.1:random)
+    participant X as Bridge
+    participant S as Sandbox (network off)
+    B->>X: POST /preview/forward {port: 8000}
+    X->>S: is port 8000 listening?
+    X-->>B: http://127.0.0.1:41234/
+    B->>L: GET /
+    L->>S: relay through docker exec
+    S-->>B: the app
+```
+
+- Works with the network off: Docker relays each connection through `docker exec`. bwrap needs the network on, which shares the host network.
+- Each forwarded port gets its own loopback origin, so the app runs at `/` and cannot read Studio's session or call the bridge.
+- The bridge forwards only ports a server in a running session sandbox listens on. Other ports return `404`.
+- Like `--publish-port`, the listener is reachable by any local process on this machine. It closes when the sandbox stops.
+- Using the preview resets the sandbox idle timer.
 - Unattended runs (`agent-forge run`, the queue, the hosted service) still start and stop one sandbox per run.
 
 ### Attaching images to a prompt
@@ -93,7 +117,7 @@ flowchart LR
 ## How to test it
 
 ```bash
-pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py tests/unit/test_acp_e2e_interop.py tests/unit/test_prompt_images.py tests/unit/test_warm_sandbox.py -v
+pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py tests/unit/test_acp_e2e_interop.py tests/unit/test_prompt_images.py tests/unit/test_warm_sandbox.py tests/unit/test_preview_ports.py -v
 pytest tests/integration/test_warm_sandbox_integration.py -v   # needs Docker or bwrap
 (cd apps/studio && npm run typecheck && npm run test && npm run test:e2e)
 ```
@@ -105,6 +129,7 @@ pytest tests/integration/test_warm_sandbox_integration.py -v   # needs Docker or
 | `stdio` ACP server | `agent-forge acp` | Editor integration (Zed, JetBrains, Neovim) |
 | Studio Web UI | `agent-forge studio` | Launch companion server and open Studio |
 | WebSocket & HTTP bridge | `WS /ws/acp`, `/ws/terminal`, `/ws/workspace/watch`, `/auth/session`, `/workspace/*` | Authenticated browser transport |
+| App preview | `GET /preview/ports`, `POST /preview/forward` | List servers in session sandboxes; forward one to a loopback URL. |
 | Workspace selection | `GET /workspace/current`, `GET /workspace/browse`, `POST /workspace/open` | Show, browse, open or create the Studio folder. Other `/workspace/*` routes return `409` until a folder is open. |
 | Registry manifest | [`agent.json`](../../agent.json) | ACP Registry metadata |
 

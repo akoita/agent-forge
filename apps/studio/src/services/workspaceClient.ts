@@ -1,5 +1,6 @@
 import type {
   FolderListing,
+  PreviewPort,
   GitDiffResponse,
   GitStatusResponse,
   MemoryResponse,
@@ -301,6 +302,31 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       headers["X-CSRF-Token"] = this.csrfToken;
     }
     return headers;
+  }
+
+  async listPreviewPorts(): Promise<PreviewPort[]> {
+    const resp = await fetch(this.url("/preview/ports"), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    const data = (await resp.json()) as { ports?: PreviewPort[] };
+    return data.ports ?? [];
+  }
+
+  async forwardPreviewPort(port: number, sessionId?: string): Promise<string> {
+    const resp = await fetch(this.url("/preview/forward"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify(sessionId ? { port, sessionId } : { port }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return ((await resp.json()) as { url: string }).url;
   }
 
   async listMemory(): Promise<MemoryResponse> {
