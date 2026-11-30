@@ -148,8 +148,8 @@ class WarmSandbox:
         logger.info("warm_sandbox_stopped", name=self.name, reason=reason)
         try:
             await sandbox.close_all_sessions()
-        except Exception:  # noqa: BLE001 - stopping must not fail because a session did
-            logger.warning("warm_sandbox_close_sessions_failed", name=self.name, exc_info=True)
+        except Exception:  # stopping must not fail because a session did
+            logger.exception("warm_sandbox_close_sessions_failed", name=self.name)
         finally:
             await sandbox.stop()
 
