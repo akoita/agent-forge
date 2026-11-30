@@ -33,6 +33,10 @@ _VERIFY_CMD_RE = re.compile(
 )
 
 
+# Rough per-image prompt cost; providers bill a downscaled image at ~1-2k tokens.
+_IMAGE_TOKEN_ESTIMATE = 1_600
+
+
 def estimate_tokens(text: str) -> int:
     """Estimate token count cleanly with a 4-chars-per-token heuristic."""
     return (len(text) + 3) // 4 if text else 0
@@ -43,6 +47,8 @@ def estimate_messages_tokens(messages: Sequence[Message]) -> int:
     total = 0
     for msg in messages:
         total += 4 + estimate_tokens(msg.content)
+        if msg.images:
+            total += _IMAGE_TOKEN_ESTIMATE * len(msg.images)
         if msg.tool_call_id:
             total += estimate_tokens(msg.tool_call_id)
         if msg.tool_calls:

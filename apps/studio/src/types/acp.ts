@@ -4,6 +4,13 @@ export interface ImplementationInfo {
   title?: string | null;
 }
 
+/** An inline image sent as an ACP `image` prompt block. */
+export interface PromptImageInput {
+  mimeType: string;
+  /** Base64 payload without the `data:` prefix. */
+  data: string;
+}
+
 export interface InitializeResult {
   protocolVersion: number;
   agentCapabilities: Record<string, unknown>;
@@ -212,7 +219,11 @@ export interface ACPTransport {
   listSessions(cwd?: string, cursor?: string): Promise<SessionListResult>;
   newSession(cwd: string): Promise<SessionNewResult>;
   loadSession(sessionId: string, cwd?: string): Promise<SessionLoadResult>;
-  sendPrompt(sessionId: string, text: string): Promise<SessionPromptResult>;
+  sendPrompt(
+    sessionId: string,
+    text: string,
+    images?: PromptImageInput[],
+  ): Promise<SessionPromptResult>;
   cancelSession(sessionId: string): void;
   setConfigOption(
     sessionId: string,

@@ -93,6 +93,8 @@ def _serialize_message_payload(message: Message, *, index: int) -> dict[str, Any
         payload["response_id"] = message.response_id
     if message.reasoning_blocks:
         payload["reasoning_blocks"] = message.reasoning_blocks
+    if message.images:
+        payload["images"] = [asdict(img) for img in message.images]
     return payload
 
 
@@ -920,7 +922,11 @@ def _prepare_run_start(
     if not run.messages:
         system_content = _build_initial_system_prompt(run, tools, context_engine)
         _record_message(run, Message(role=Role.SYSTEM, content=system_content), journal)
-        _record_message(run, Message(role=Role.USER, content=run.task), journal)
+        _record_message(
+            run,
+            Message(role=Role.USER, content=run.task, images=list(run.task_images) or None),
+            journal,
+        )
     elif not prior_entries:
         for idx, msg in enumerate(run.messages):
             journal.append(

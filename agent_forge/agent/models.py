@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from agent_forge.agent.contracts import ContractEvaluation
     from agent_forge.agent.verification import VerificationResult
-    from agent_forge.llm.base import Message, TokenUsage
+    from agent_forge.llm.base import ImageContent, Message, TokenUsage
     from agent_forge.tools.base import ToolResult
 
 
@@ -89,6 +89,7 @@ class AgentRun:
     verification: VerificationResult | None = None
     contract_evaluation: ContractEvaluation | None = None
     context_stats: dict[str, Any] = field(default_factory=dict)
+    task_images: list[ImageContent] = field(default_factory=list)
 
 
 def _zero_usage() -> TokenUsage:

@@ -71,9 +71,30 @@ class TokenUsage:
         )
 
 
+@dataclass(frozen=True)
+class ImageContent:
+    """An inline image attached to a user message.
+
+    Attributes:
+        mime_type: IANA media type, for example ``image/png``.
+        data: Base64-encoded image bytes, without a ``data:`` URL prefix.
+    """
+
+    mime_type: str
+    data: str
+
+    def data_url(self) -> str:
+        """Return the image as a ``data:`` URL for providers that take URLs."""
+        return f"data:{self.mime_type};base64,{self.data}"
+
+
 @dataclass
 class Message:
-    """A single message in the conversation history."""
+    """A single message in the conversation history.
+
+    ``images`` is only meaningful on user messages; adapters for vision-capable
+    models send them alongside ``content``.
+    """
 
     role: Role
     content: str
@@ -81,6 +102,7 @@ class Message:
     tool_calls: list[ToolCall] | None = None
     reasoning_blocks: list[dict[str, Any]] | None = None
     response_id: str | None = None
+    images: list[ImageContent] | None = None
 
 
 @dataclass

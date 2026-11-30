@@ -193,6 +193,14 @@ class AnthropicProvider(LLMProvider):
             target["content"] = [
                 {"type": "text", "text": content, "cache_control": {"type": "ephemeral"}}
             ]
+        elif (
+            target.get("role") == "user"
+            and isinstance(content, list)
+            and content
+            and isinstance(content[-1], dict)
+            and content[-1].get("type") in ("text", "image")
+        ):
+            content[-1] = {**content[-1], "cache_control": {"type": "ephemeral"}}
 
     @staticmethod
     def _apply_thinking_config(body: dict[str, Any], config: LLMConfig) -> None:
@@ -255,6 +263,22 @@ class AnthropicProvider(LLMProvider):
         return body
 
     @staticmethod
+    def _user_content(msg: Message) -> str | list[dict[str, Any]]:
+        """Return user content, as blocks when the message carries images."""
+        if not msg.images:
+            return msg.content
+        blocks: list[dict[str, Any]] = [
+            {
+                "type": "image",
+                "source": {"type": "base64", "media_type": img.mime_type, "data": img.data},
+            }
+            for img in msg.images
+        ]
+        if msg.content:
+            blocks.append({"type": "text", "text": msg.content})
+        return blocks
+
+    @staticmethod
     def _messages_to_anthropic(
         messages: list[Message],
     ) -> tuple[str | None, list[dict[str, Any]]]:
@@ -273,7 +297,7 @@ class AnthropicProvider(LLMProvider):
                 api_messages.append(
                     {
                         "role": "user",
-                        "content": msg.content,
+                        "content": AnthropicProvider._user_content(msg),
                     }
                 )
             elif msg.role == Role.ASSISTANT:

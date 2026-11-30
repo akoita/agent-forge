@@ -259,8 +259,13 @@ class GeminiProvider(LLMProvider):
                     parts.append(part)
                 if msg.content:
                     parts.append({"text": msg.content})
-            elif msg.content:
-                parts.append({"text": msg.content})
+            else:
+                parts.extend(
+                    {"inlineData": {"mimeType": img.mime_type, "data": img.data}}
+                    for img in msg.images or ()
+                )
+                if msg.content:
+                    parts.append({"text": msg.content})
 
             if parts:
                 contents.append({"role": role, "parts": parts})

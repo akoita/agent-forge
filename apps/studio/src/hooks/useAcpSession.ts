@@ -7,6 +7,7 @@ import type {
   AvailableCommand,
   PermissionRequest,
   PlanEntry,
+  PromptImageInput,
   SessionConfigOption,
   SessionInfo,
   SessionUpdate,
@@ -14,7 +15,7 @@ import type {
 import type { PendingDiffItem, VerificationSummary } from "../types/workspace";
 
 export type TimelineEntry =
-  | { kind: "user"; id: string; text: string }
+  | { kind: "user"; id: string; text: string; images?: PromptImageInput[] }
   | { kind: "assistant"; id: string; text: string }
   | { kind: "thought"; id: string; text: string }
   | ToolCallEntry;
@@ -59,6 +60,7 @@ export function useAcpSession({
   const [permissionQueue, setPermissionQueue] = useState<PermissionRequest[]>([]);
   const [promptRunning, setPromptRunning] = useState(false);
   const [agentError, setAgentError] = useState("");
+  const [imageInputSupported, setImageInputSupported] = useState(false);
 
   const activeSessionRef = useRef<string | null>(null);
   const entryCounterRef = useRef(0);
@@ -253,7 +255,11 @@ export function useAcpSession({
       workspaceRootRef.current = workspaceRoot;
       setAgentError("");
       await acp.connect();
-      await acp.initialize();
+      const init = await acp.initialize();
+      const promptCaps = init?.agentCapabilities?.promptCapabilities as
+        | { image?: unknown }
+        | undefined;
+      setImageInputSupported(promptCaps?.image === true);
 
       const listResp = await acp.listSessions(workspaceRoot || undefined);
       setSessions(listResp.sessions);
@@ -320,19 +326,30 @@ export function useAcpSession({
   }, [acp]);
 
   const submitPrompt = useCallback(
-    async (text: string) => {
+    async (text: string, images: PromptImageInput[] = []) => {
       const trimmed = text.trim();
       const sessionId = activeSessionRef.current;
-      if (!trimmed || !sessionId) {
+      if ((!trimmed && images.length === 0) || !sessionId) {
         return;
       }
+      const sentImages = images.map(({ mimeType, data }) => ({ mimeType, data }));
       setAgentError("");
       turnFailedExecuteRef.current = false;
       setVerification({ status: "running", detail: "Running agent turn" });
-      setTimeline((prev) => [...prev, { kind: "user", id: nextId("usr"), text: trimmed }]);
+      setTimeline((prev) => [
+        ...prev,
+        {
+          kind: "user",
+          id: nextId("usr"),
+          text: trimmed,
+          ...(sentImages.length > 0 ? { images: sentImages } : {}),
+        },
+      ]);
       setPromptRunning(true);
       try {
-        const res = await acp.sendPrompt(sessionId, trimmed);
+        const res = sentImages.length
+          ? await acp.sendPrompt(sessionId, trimmed, sentImages)
+          : await acp.sendPrompt(sessionId, trimmed);
         if (!turnFailedExecuteRef.current) {
           if (res.stopReason === "end_turn") {
             setVerification({ status: "passed", detail: "Turn completed cleanly" });
@@ -416,6 +433,7 @@ export function useAcpSession({
     setPermissionQueue([]);
     setPromptRunning(false);
     setAgentError("");
+    setImageInputSupported(false);
   }, [acp]);
 
   return {
@@ -431,6 +449,7 @@ export function useAcpSession({
     pendingPermission: permissionQueue[0] ?? null,
     promptRunning,
     agentError,
+    imageInputSupported,
     setAgentError,
     markDiffApplied,
     startSessionFlow,

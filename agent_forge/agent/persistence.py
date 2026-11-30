@@ -17,7 +17,7 @@ from typing import Any
 
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState, ToolInvocation
 from agent_forge.config import USER_CONFIG_DIR
-from agent_forge.llm.base import Message, Role, TokenUsage, ToolCall
+from agent_forge.llm.base import ImageContent, Message, Role, TokenUsage, ToolCall
 
 
 def serialize_token_usage(usage: TokenUsage) -> dict[str, int | float]:
@@ -68,6 +68,8 @@ def serialize_message(msg: Message) -> dict[str, Any]:
         line["response_id"] = msg.response_id
     if msg.reasoning_blocks:
         line["reasoning_blocks"] = msg.reasoning_blocks
+    if msg.images:
+        line["images"] = [asdict(img) for img in msg.images]
     return line
 
 
@@ -90,7 +92,20 @@ def deserialize_message(data: dict[str, Any]) -> Message:
         tool_calls=tool_calls,
         reasoning_blocks=data.get("reasoning_blocks"),
         response_id=data.get("response_id"),
+        images=deserialize_images(data.get("images")),
     )
+
+
+def deserialize_images(raw: Any) -> list[ImageContent] | None:
+    """Restore message images from JSON, skipping malformed entries."""
+    if not isinstance(raw, list):
+        return None
+    images = [
+        ImageContent(mime_type=str(item["mime_type"]), data=str(item["data"]))
+        for item in raw
+        if isinstance(item, dict) and item.get("mime_type") and item.get("data")
+    ]
+    return images or None
 
 
 def serialize_tool_invocation(inv: ToolInvocation) -> dict[str, Any]:

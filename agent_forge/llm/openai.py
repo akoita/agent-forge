@@ -57,6 +57,28 @@ _RETRYABLE_STATUS_CODES = {429, 500, 502, 503}
 _EMULATED_TOOL_CALL_RE = re.compile(r"```tool_call\s*\n(.*?)\n```", re.DOTALL)
 
 
+def _chat_user_content(msg: Message) -> str | list[dict[str, Any]]:
+    """Return Chat Completions user content, as parts when images are attached."""
+    if not msg.images:
+        return msg.content
+    parts: list[dict[str, Any]] = []
+    if msg.content:
+        parts.append({"type": "text", "text": msg.content})
+    parts.extend({"type": "image_url", "image_url": {"url": img.data_url()}} for img in msg.images)
+    return parts
+
+
+def _responses_user_content(msg: Message) -> str | list[dict[str, Any]]:
+    """Return Responses API user content, as input parts when images are attached."""
+    if not msg.images:
+        return msg.content
+    parts: list[dict[str, Any]] = []
+    if msg.content:
+        parts.append({"type": "input_text", "text": msg.content})
+    parts.extend({"type": "input_image", "image_url": img.data_url()} for img in msg.images)
+    return parts
+
+
 class ChatStreamToolBuffer:
     """Reassemble Chat Completions tool calls that arrive split across SSE chunks.
 
@@ -328,7 +350,9 @@ class OpenAIProvider(LLMProvider):
             if msg.role == Role.SYSTEM:
                 continue
             if msg.role == Role.USER:
-                items.append({"type": "message", "role": "user", "content": msg.content})
+                items.append(
+                    {"type": "message", "role": "user", "content": _responses_user_content(msg)}
+                )
             elif msg.role == Role.ASSISTANT:
                 items.extend(cls._assistant_to_responses_items(msg))
             elif msg.role == Role.TOOL:
@@ -665,7 +689,7 @@ class OpenAIProvider(LLMProvider):
             if msg.role == Role.SYSTEM:
                 oai_messages.append({"role": "system", "content": msg.content})
             elif msg.role == Role.USER:
-                oai_messages.append({"role": "user", "content": msg.content})
+                oai_messages.append({"role": "user", "content": _chat_user_content(msg)})
             elif msg.role == Role.ASSISTANT:
                 m: dict[str, Any] = {"role": "assistant", "content": msg.content}
                 if msg.tool_calls:

@@ -8,6 +8,7 @@ import type {
   InitializeResult,
   PermissionOption,
   PermissionOutcome,
+  PromptImageInput,
   SessionConfigOption,
   SessionListResult,
   SessionLoadResult,
@@ -277,11 +278,20 @@ export class WebSocketACPClient implements ACPTransport {
     return this.call<SessionLoadResult>("session/load", params);
   }
 
-  async sendPrompt(sessionId: string, text: string): Promise<SessionPromptResult> {
-    return this.call<SessionPromptResult>("session/prompt", {
-      sessionId,
-      prompt: [{ type: "text", text }],
-    });
+  async sendPrompt(
+    sessionId: string,
+    text: string,
+    images: PromptImageInput[] = [],
+  ): Promise<SessionPromptResult> {
+    const prompt: Array<Record<string, unknown>> = images.map((img) => ({
+      type: "image",
+      mimeType: img.mimeType,
+      data: img.data,
+    }));
+    if (text) {
+      prompt.push({ type: "text", text });
+    }
+    return this.call<SessionPromptResult>("session/prompt", { sessionId, prompt });
   }
 
   cancelSession(sessionId: string): void {
