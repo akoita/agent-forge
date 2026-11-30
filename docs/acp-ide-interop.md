@@ -4,7 +4,7 @@ Use `agent-forge acp` to drive Agent Forge from any [Agent Client Protocol (ACP)
 
 ## Prerequisites
 
-- **Runtime:** Python 3.11+ with `uv` (`uvx`) or `pip install agent-forge` (add `[service]` for `--transport ws`).
+- **Runtime:** Python 3.11+ with `uv` (`uvx`), or a clone installed with `pip install -e .` (add `[service]` for `--transport ws`). Agent Forge is not on PyPI yet, so `uvx` installs it from GitHub.
 - **Provider credentials:** Export at least one LLM key (for example `GEMINI_API_KEY`, `OPENAI_API_KEY`, or `ANTHROPIC_API_KEY`), or configure a local `openai-compatible` server.
 - **Sandbox:** Docker running locally (optional if configuring `--sandbox-backend bubblewrap`).
 
@@ -19,8 +19,8 @@ Add Agent Forge under `agent_servers` in `~/.config/zed/settings.json`:
   "agent_servers": {
     "Agent Forge": {
       "command": "uvx",
-      "args": ["agent-forge==0.8.0", "acp", "--approval-mode", "prompt"],
-      "env": {}
+      "args": ["--from", "git+https://github.com/akoita/agent-forge", "agent-forge", "acp", "--approval-mode", "prompt"],
+      "env": { "GEMINI_API_KEY": "your-key" }
     }
   }
 }
@@ -28,13 +28,13 @@ Add Agent Forge under `agent_servers` in `~/.config/zed/settings.json`:
 
 ### JetBrains IDEs
 
-Register Agent Forge in JetBrains AI Chat / ACP custom agent settings using the bundled [agent.json](../agent.json) manifest or the `uvx` launch command directly:
+Register Agent Forge in JetBrains AI Chat / ACP custom agent settings with the `uvx` launch command. The bundled [agent.json](../agent.json) manifest names a PyPI release, which is not published yet.
 
 ```json
 {
   "id": "agent-forge",
   "command": "uvx",
-  "args": ["agent-forge==0.8.0", "acp", "--approval-mode", "prompt"]
+  "args": ["--from", "git+https://github.com/akoita/agent-forge", "agent-forge", "acp", "--approval-mode", "prompt"]
 }
 ```
 
@@ -44,7 +44,7 @@ Point any Neovim ACP plugin (`codecompanion.nvim`, `avante.nvim` ACP adapter, or
 
 ```lua
 acp = {
-  command = { "uvx", "agent-forge==0.8.0", "acp", "--approval-mode", "prompt" },
+  command = { "uvx", "--from", "git+https://github.com/akoita/agent-forge", "agent-forge", "acp", "--approval-mode", "prompt" },
 }
 ```
 

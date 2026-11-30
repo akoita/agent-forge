@@ -18,7 +18,7 @@ Project-level Router–Worker ticket orchestration (`agent-forge super`) and dec
 
 ```bash
 # Super-Agent ticket intake and status
-agent-forge super route --repo . --input "Add input validation and tests"
+agent-forge super run --repo . --verify-command "python -m pytest -q" "Add input validation and tests"
 agent-forge super status --repo .
 agent-forge super integrate --repo .
 
