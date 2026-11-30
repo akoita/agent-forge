@@ -57,6 +57,7 @@ from agent_forge.orchestration.event_stream import (
     sanitize_event_data,
 )
 from agent_forge.orchestration.events import Event, EventBus, EventType
+from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
 from agent_forge.tools.base import WORKSPACE_ROOT, Tool, ToolRegistry, ToolResult, validate_path
 
 if TYPE_CHECKING:
@@ -302,6 +303,7 @@ class ACPServer:
         tools_factory: Any = None,
         auth_methods: list[dict[str, Any]] | None = None,
         enable_client_fs_read: bool = True,
+        sandbox_pool: WarmSandboxPool | None = None,
     ) -> None:
         self._config = config or load_config()
         self._approval_mode = approval_mode
@@ -326,6 +328,16 @@ class ACPServer:
         self._client_capabilities: dict[str, Any] = {}
         self._client_info: dict[str, Any] = {}
         self._authenticated_method: str | None = None
+        # A shared pool (the Studio bridge) outlives this connection, so sandboxes
+        # survive a browser reload. Without one, the server owns a private pool.
+        self._owns_sandbox_pool = sandbox_pool is None
+        self._sandbox_pool = sandbox_pool or WarmSandboxPool(
+            idle_timeout_seconds=getattr(
+                self._config.sandbox,
+                "session_idle_timeout_seconds",
+                DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
+            )
+        )
 
     def client_supports_fs_read(self) -> bool:
         """Return True when both server and client enable ``fs/read_text_file``."""
@@ -446,6 +458,7 @@ class ACPServer:
             tools_factory=tools_factory,
             task_images=list(session.turn_images) or None,
             stream_tokens=True,
+            warm_sandbox=self._sandbox_pool.lease(session.session_id),
         )
 
     def _default_session_provider(self) -> str:
@@ -731,6 +744,7 @@ class ACPServer:
             cwd=resolved_cwd,
             mcp_servers=mcp_servers,
         )
+        await self._sandbox_pool.close_other_workspaces(resolved_cwd)
         await self._send_json(
             make_response(
                 req_id,
@@ -816,6 +830,7 @@ class ACPServer:
         session = await self._resolve_session_for_load(req_id, session_id, raw_cwd, incoming_mcp)
         if session is None:
             return
+        await self._sandbox_pool.close_other_workspaces(session.cwd)
 
         assert session.dev_session is not None  # noqa: S101
         for payload in build_replay_updates(session.dev_session):
@@ -1348,6 +1363,18 @@ class ACPServer:
                 active_tasks.append(session.active_run_task)
         if active_tasks:
             await asyncio.gather(*active_tasks, return_exceptions=True)
+        if self._owns_sandbox_pool:
+            await self._sandbox_pool.close_all()
+
+    def share_sandbox_pool(self, pool: WarmSandboxPool) -> None:
+        """Use a pool that outlives this connection; its owner stops the sandboxes."""
+        self._sandbox_pool = pool
+        self._owns_sandbox_pool = False
+
+    @property
+    def sandbox_pool(self) -> WarmSandboxPool:
+        """Warm sandboxes of this server's sessions, keyed by session id."""
+        return self._sandbox_pool
 
     async def serve(self, reader: AsyncLineReader, writer: AsyncLineWriter) -> None:
         """Process newline-delimited JSON-RPC 2.0 ACP traffic until EOF."""

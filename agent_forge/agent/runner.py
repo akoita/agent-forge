@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from agent_forge.llm.base import ImageContent, LLMProvider
     from agent_forge.orchestration.events import EventBus
     from agent_forge.sandbox.base import Sandbox
+    from agent_forge.sandbox.warm import WarmSandbox
     from agent_forge.tools.base import ToolRegistry
 
 PostRunHook = Callable[["AgentRun", "LLMProvider", "ToolRegistry", "Sandbox"], Awaitable[None]]
@@ -291,6 +292,7 @@ def render_task_system_prompt(
     prompt_scope: str | None = None,
     report_schema: str | None = None,
     discover_extensions: bool = True,
+    sandbox_persists: bool = False,
 ) -> str:
     """Render either the hosted or local system prompt for a task."""
     extension_prompts = (
@@ -342,6 +344,7 @@ def render_task_system_prompt(
         scoped_instructions=scoped_instructions,
         prompt_scope=prompt_scope,
         extension_prompts=extension_prompts,
+        sandbox_persists=sandbox_persists,
     )
 
 
@@ -595,6 +598,7 @@ def _prepare_agent_run_for_task(
     discover_extensions: bool,
     dev_session: DevSession | None,
     task_images: list[ImageContent] | None = None,
+    sandbox_persists: bool = False,
 ) -> AgentRun:
     if dev_session is not None and dev_session.messages:
         if dev_session.system_prompt and agent_config.system_prompt is None:
@@ -612,6 +616,7 @@ def _prepare_agent_run_for_task(
         prompt_scope=prompt_scope,
         report_schema=report_schema,
         discover_extensions=discover_extensions,
+        sandbox_persists=sandbox_persists,
     )
     if dev_session is not None:
         return dev_session.prepare_next_run(
@@ -679,8 +684,12 @@ async def run_agent_task(
     stream_tokens: bool = False,
     verification: VerificationWorkspace | None = None,
     task_images: list[ImageContent] | None = None,
+    warm_sandbox: WarmSandbox | None = None,
 ) -> AgentRun:
     """Compose dependencies and execute an agent task via :func:`execute_agent_run`.
+
+    Pass *warm_sandbox* from an interactive session to reuse one sandbox across
+    turns: the turn borrows it instead of starting and stopping its own.
 
     Pass an entered :class:`VerificationWorkspace` as *verification* and its
     ``workspace`` as *repo_path* to check the patch on a clean checkout.
@@ -698,6 +707,7 @@ async def run_agent_task(
         tools = tools_factory()
 
     mcp_manager = await _attach_mcp_tools(cfg, tools)
+    borrowed_sandbox = False
     try:
         active_context = (
             context_engine
@@ -739,18 +749,25 @@ async def run_agent_task(
             discover_extensions=discover_extensions,
             dev_session=dev_session,
             task_images=task_images,
+            sandbox_persists=warm_sandbox is not None,
         )
         run_holder.append(agent_run)
 
-        if sandbox_factory is None:
+        llm = _build_llm_instance(cfg, provider_name, api_key, provider_factory)
+        await _ensure_image_support(llm, agent_config, task_images)
+
+        if warm_sandbox is not None:
+            from agent_forge.sandbox.warm import WARM_TERMINAL_SESSION_MAX_SECONDS
+
+            sandbox_config.session_max_duration_seconds = WARM_TERMINAL_SESSION_MAX_SECONDS
+            sandbox = await warm_sandbox.acquire(repo_path, sandbox_config, sandbox_factory)
+            borrowed_sandbox = True
+        elif sandbox_factory is None:
             from agent_forge.sandbox.factory import create_sandbox as default_sandbox_factory
 
             sandbox = default_sandbox_factory(sandbox_config)
         else:
             sandbox = sandbox_factory(sandbox_config)
-
-        llm = _build_llm_instance(cfg, provider_name, api_key, provider_factory)
-        await _ensure_image_support(llm, agent_config, task_images)
 
         verify = None
         if verification is not None:
@@ -780,6 +797,7 @@ async def run_agent_task(
             post_run_hook=post_run_hook,
             react_loop_fn=react_loop_fn,
             stream_tokens=stream_tokens,
+            manage_sandbox=warm_sandbox is None,
         )
         if dev_session is not None:
             dev_session.record_turn(
@@ -789,5 +807,7 @@ async def run_agent_task(
             )
         return result_run
     finally:
+        if borrowed_sandbox and warm_sandbox is not None:
+            warm_sandbox.release()
         if mcp_manager is not None:
             await mcp_manager.close()

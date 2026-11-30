@@ -2464,6 +2464,7 @@ def _serve_acp_ws(
     port: int,
     auth_token_env: str,
     allowed_origins: tuple[str, ...],
+    sandbox_idle_timeout_seconds: float,
 ) -> None:
     try:
         import uvicorn
@@ -2482,6 +2483,7 @@ def _serve_acp_ws(
         server_factory=server_factory,
         token_env_var=auth_token_env,
         allowed_origins=origins,
+        sandbox_idle_timeout_seconds=sandbox_idle_timeout_seconds,
     )
     err_console.print(
         f"ACP WebSocket & workspace bridge listening on http://{host}:{port} "
@@ -2639,6 +2641,7 @@ def studio_launch(
         allowed_origins=origins,
         studio_dist_dir=resolved_dist,
         browse_start=Path.cwd(),
+        sandbox_idle_timeout_seconds=cfg.sandbox.session_idle_timeout_seconds,
     )
     url = f"http://{host}:{port}"
     # The token rides in the URL fragment, which browsers never send to a server.
@@ -2792,6 +2795,7 @@ def acp_serve(
             port=port,
             auth_token_env=auth_token_env,
             allowed_origins=allowed_origins,
+            sandbox_idle_timeout_seconds=cfg.sandbox.session_idle_timeout_seconds,
         )
         return
     asyncio.run(server_factory().serve_stdio())

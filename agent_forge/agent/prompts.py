@@ -69,6 +69,8 @@ def _format_workspace_facts(
     sandbox_backend: str,
     network_enabled: bool,
     published_ports: Sequence[str] | None,
+    *,
+    sandbox_persists: bool = False,
 ) -> str:
     """Describe where edits land and what the user can reach, so the agent never guesses."""
     lines = [
@@ -79,6 +81,13 @@ def _format_workspace_facts(
         f"- Your commands run inside the {sandbox_backend} sandbox, not on the user's machine. "
         "The user can run commands in their own terminal.",
     ]
+    if sandbox_persists:
+        lines.append(
+            "- This sandbox stays up between turns of this conversation. A server or "
+            "watcher you start in the background keeps running after your turn ends, "
+            "until the conversation closes or sits idle. Check whether one is already "
+            "running before you start it again."
+        )
     ports = [p.strip() for p in (published_ports or ()) if p and p.strip()]
     if ports and network_enabled:
         urls: list[str] = []
@@ -146,6 +155,7 @@ def render_system_prompt(
     scoped_instructions: str | None = None,
     prompt_scope: str | None = None,
     extension_prompts: list[str] | None = None,
+    sandbox_persists: bool = False,
     **template_vars: object,
 ) -> str:
     """Render a system prompt template with runtime context and extensions."""
@@ -163,7 +173,7 @@ def render_system_prompt(
     }
     if "{workspace_facts}" in template:
         format_vars["workspace_facts"] = _format_workspace_facts(
-            sandbox_backend, network_enabled, published_ports
+            sandbox_backend, network_enabled, published_ports, sandbox_persists=sandbox_persists
         )
     if "{published_ports_section}" in template:
         ports_list = [p.strip() for p in (published_ports or ()) if p and p.strip()]
@@ -202,6 +212,7 @@ def build_system_prompt(
     scoped_instructions: str | None = None,
     prompt_scope: str | None = None,
     extension_prompts: list[str] | None = None,
+    sandbox_persists: bool = False,
 ) -> str:
     """Render the system prompt with tool descriptions and task."""
     return render_system_prompt(
@@ -219,6 +230,7 @@ def build_system_prompt(
         scoped_instructions=scoped_instructions,
         prompt_scope=prompt_scope,
         extension_prompts=extension_prompts,
+        sandbox_persists=sandbox_persists,
     )
 
 
