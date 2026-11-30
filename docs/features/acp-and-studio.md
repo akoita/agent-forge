@@ -51,54 +51,9 @@ Studio follows `/ws/workspace/watch` while a folder is open. When the agent, the
 - **Keep my edits** keeps your text; **Save** then overwrites the disk version.
 - `--workspace` must name an existing folder; a missing one exits with an error instead of starting.
 
-### Servers keep running between turns
-
-Each Studio or ACP conversation keeps one sandbox for all its turns. A dev server or test watcher the agent starts with `shell_start` keeps running after the turn ends, so the next turn can test it again.
-
-```mermaid
-stateDiagram-v2
-    [*] --> Running: first turn starts the sandbox
-    Running --> Running: next turn reuses it
-    Running --> Stopped: idle for session_idle_timeout_seconds
-    Running --> Stopped: folder switch or bridge shutdown
-    Running --> Replaced: sandbox settings change or it stops responding
-    Replaced --> Running
-    Stopped --> [*]
-```
-
-- The idle timer starts when a turn ends. The default is 30 minutes; set `sandbox.session_idle_timeout_seconds` (`0` keeps it until shutdown).
-- Background sessions in this sandbox are not cut off by `sandbox.timeout_seconds`. They stop with the sandbox.
-- Reloading the browser keeps the sandbox: the bridge owns it, not the browser connection. `agent-forge acp` over stdio stops its sandboxes when the editor disconnects.
-- With bwrap and the network off, each command runs in its own network namespace, so other commands cannot reach a server the agent started. Use Docker, or turn the network on.
-
-### Opening an app the agent started
-
-When a server in the agent's sandbox listens on a port, a **Ports** chip such as `8000 ↗` appears in the status bar within a few seconds. Click it to open the app in a new tab.
-
-```mermaid
-sequenceDiagram
-    participant B as Browser tab
-    participant L as Loopback listener (127.0.0.1:random)
-    participant X as Bridge
-    participant S as Sandbox (network off)
-    B->>X: POST /preview/forward {port: 8000}
-    X->>S: is port 8000 listening?
-    X-->>B: http://127.0.0.1:41234/
-    B->>L: GET /
-    L->>S: relay through docker exec
-    S-->>B: the app
-```
-
-- Works with the network off: Docker relays each connection through `docker exec`. bwrap needs the network on, which shares the host network.
-- Each forwarded port gets its own loopback origin, so the app runs at `/` and cannot read Studio's session or call the bridge.
-- The bridge forwards only ports a server in a running session sandbox listens on. Other ports return `404`.
-- Like `--publish-port`, the listener is reachable by any local process on this machine. It closes when the sandbox stops.
-- Using the preview resets the sandbox idle timer.
-- Unattended runs (`agent-forge run`, the queue, the hosted service) still start and stop one sandbox per run.
-
 ### Attaching images to a prompt
 
-Paste a screenshot into the **Ask Agent Forge...** box, drop an image file on it, or click **Attach image**. Thumbnails appear above the box; click **×** to remove one. Send works with images alone.
+Paste a screenshot into the prompt box, drop an image file on it, or click the paperclip (**Attach image**). Thumbnails appear above the box; click **×** to remove one. Send works with images alone.
 
 ```mermaid
 flowchart LR
@@ -117,8 +72,7 @@ flowchart LR
 ## How to test it
 
 ```bash
-pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py tests/unit/test_acp_e2e_interop.py tests/unit/test_prompt_images.py tests/unit/test_warm_sandbox.py tests/unit/test_preview_ports.py -v
-pytest tests/integration/test_warm_sandbox_integration.py -v   # needs Docker or bwrap
+pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py tests/unit/test_acp_e2e_interop.py tests/unit/test_prompt_images.py -v
 (cd apps/studio && npm run typecheck && npm run test && npm run test:e2e)
 ```
 
@@ -142,6 +96,7 @@ pytest tests/integration/test_warm_sandbox_integration.py -v   # needs Docker or
 
 ## Related
 
+- [Working with the agent in Studio](studio-agent-workflow.md): prompt box, servers between turns, app preview
 - [ACP IDE interop guide](../acp-ide-interop.md)
 - [Studio README](../../apps/studio/README.md)
 - [ADR-030: Full ACP Conformance & Remote Transport](../adr/030-full-acp-conformance-and-remote-transport.md)

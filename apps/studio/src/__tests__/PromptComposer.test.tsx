@@ -1,0 +1,240 @@
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createRef, useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { AgentPanel } from "../components/AgentPanel";
+import { PromptComposer, type ComposerHandle } from "../components/PromptComposer";
+import type { SessionConfigOption } from "../types/acp";
+import type { TreeEntry } from "../types/workspace";
+
+const files: TreeEntry[] = [
+  { path: "src", name: "src", kind: "directory", size: 0, mtime_ns: 1 },
+  { path: "src/main.py", name: "main.py", kind: "file", size: 1, mtime_ns: 1 },
+  { path: "src/models/pet.py", name: "pet.py", kind: "file", size: 1, mtime_ns: 1 },
+  { path: "README.md", name: "README.md", kind: "file", size: 1, mtime_ns: 1 },
+];
+
+const modelOption: SessionConfigOption = {
+  id: "model",
+  name: "Model",
+  type: "select",
+  currentValue: "claude-haiku-5-5",
+  options: [
+    { value: "claude-haiku-5-5", name: "claude-haiku-5-5" },
+    { value: "claude-sonnet-5-5", name: "claude-sonnet-5-5" },
+  ],
+};
+
+interface HarnessProps {
+  running?: boolean;
+  history?: string[];
+  onSend?: (text: string) => void;
+  onCancel?: () => void;
+  draftStore?: Map<string, string>;
+  sessionId?: string;
+}
+
+function renderComposer(props: HarnessProps = {}) {
+  const onSend = vi.fn(props.onSend);
+  const onCancel = vi.fn(props.onCancel);
+  const onChangeConfig = vi.fn();
+  const view = render(
+    <PromptComposer
+      sessionId={props.sessionId ?? "s1"}
+      enabled
+      promptRunning={props.running ?? false}
+      availableCommands={[{ name: "diff", description: "Show the diff." }]}
+      configOptions={[modelOption]}
+      imageInputSupported={false}
+      files={files}
+      history={props.history ?? []}
+      draftStore={props.draftStore}
+      onChangeConfig={onChangeConfig}
+      onSend={(text) => onSend(text)}
+      onCancel={onCancel}
+    />,
+  );
+  return { ...view, onSend, onCancel, onChangeConfig, box: screen.getByLabelText("Agent prompt") };
+}
+
+describe("PromptComposer", () => {
+  it("sends on Enter, keeps Shift+Enter as a new line, and clears the box", async () => {
+    const user = userEvent.setup();
+    const { box, onSend } = renderComposer();
+    await user.type(box, "first line{Shift>}{Enter}{/Shift}second{Enter}");
+    expect(onSend).toHaveBeenCalledWith("first line\nsecond");
+    expect(box).toHaveValue("");
+  });
+
+  it("completes @ file mentions with a fuzzy picker", async () => {
+    const user = userEvent.setup();
+    const { box, onSend } = renderComposer();
+    await user.type(box, "Fix @pet");
+    const menu = screen.getByRole("listbox", { name: "Workspace files" });
+    expect(menu).toHaveTextContent("@src/models/pet.py");
+    expect(menu).not.toHaveTextContent("README.md");
+    await user.keyboard("{Enter}");
+    expect(box).toHaveValue("Fix @src/models/pet.py ");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await user.type(box, "please{Enter}");
+    expect(onSend).toHaveBeenCalledWith("Fix @src/models/pet.py please");
+  });
+
+  it("walks back through earlier prompts with the arrow keys", async () => {
+    const user = userEvent.setup();
+    const { box } = renderComposer({ history: ["run the tests", "start the server"] });
+    await user.type(box, "draft");
+    await user.clear(box);
+    await user.keyboard("{ArrowUp}");
+    expect(box).toHaveValue("start the server");
+    await user.keyboard("{ArrowUp}");
+    expect(box).toHaveValue("run the tests");
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(box).toHaveValue("");
+  });
+
+  it("queues follow-ups while the agent works and sends them when it finishes", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    function Harness() {
+      const [running, setRunning] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setRunning(false)}>
+            finish
+          </button>
+          <PromptComposer
+            sessionId="s1"
+            enabled
+            promptRunning={running}
+            availableCommands={[]}
+            configOptions={[]}
+            imageInputSupported={false}
+            files={[]}
+            history={[]}
+            onChangeConfig={() => {}}
+            onSend={(text) => {
+              onSend(text);
+              setRunning(true);
+            }}
+            onCancel={() => {}}
+          />
+        </>
+      );
+    }
+    render(<Harness />);
+    const box = screen.getByLabelText("Agent prompt");
+    await user.type(box, "also add a test{Enter}");
+    await user.type(box, "then update the docs{Enter}");
+    expect(onSend).not.toHaveBeenCalled();
+    const queue = screen.getByRole("list", { name: "Queued messages" });
+    expect(queue).toHaveTextContent("Nextalso add a test");
+    expect(queue).toHaveTextContent("Queuedthen update the docs");
+    expect(screen.getByRole("button", { name: "Queue" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "finish" }));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith("also add a test");
+    expect(queue).not.toHaveTextContent("also add a test");
+
+    // Edit pulls a queued message back into the box.
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(box).toHaveValue("then update the docs");
+    expect(screen.queryByRole("list", { name: "Queued messages" })).not.toBeInTheDocument();
+  });
+
+  it("stops a running turn with Esc", async () => {
+    const user = userEvent.setup();
+    const { box, onCancel } = renderComposer({ running: true });
+    box.focus();
+    await user.keyboard("{Escape}");
+    expect(onCancel).toHaveBeenCalled();
+  });
+
+  it("keeps a separate draft for each conversation", async () => {
+    const user = userEvent.setup();
+    const draftStore = new Map<string, string>();
+    const props = {
+      enabled: true,
+      promptRunning: false,
+      availableCommands: [],
+      configOptions: [],
+      imageInputSupported: false,
+      files: [],
+      history: [],
+      draftStore,
+      onChangeConfig: () => {},
+      onSend: () => {},
+      onCancel: () => {},
+    };
+    const view = render(<PromptComposer sessionId="a" {...props} />);
+    await user.type(screen.getByLabelText("Agent prompt"), "half-written idea");
+    view.rerender(<PromptComposer sessionId="b" {...props} />);
+    expect(screen.getByLabelText("Agent prompt")).toHaveValue("");
+    view.rerender(<PromptComposer sessionId="a" {...props} />);
+    expect(screen.getByLabelText("Agent prompt")).toHaveValue("half-written idea");
+    view.unmount();
+    render(<PromptComposer sessionId="a" {...props} />);
+    expect(screen.getByLabelText("Agent prompt")).toHaveValue("half-written idea");
+  });
+
+  it("puts the model picker next to the box and lets the panel seed a prompt", async () => {
+    const user = userEvent.setup();
+    const ref = createRef<ComposerHandle>();
+    const onChangeConfig = vi.fn();
+    render(
+      <PromptComposer
+        ref={ref}
+        sessionId="s1"
+        enabled
+        promptRunning={false}
+        availableCommands={[]}
+        configOptions={[modelOption]}
+        imageInputSupported={false}
+        files={[]}
+        history={[]}
+        onChangeConfig={onChangeConfig}
+        onSend={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    await user.selectOptions(screen.getByLabelText("Model"), "claude-sonnet-5-5");
+    expect(onChangeConfig).toHaveBeenCalledWith("model", "claude-sonnet-5-5");
+    act(() => ref.current?.setDraft("Run the tests"));
+    expect(screen.getByLabelText("Agent prompt")).toHaveValue("Run the tests");
+    expect(screen.getByLabelText("Agent prompt")).toHaveFocus();
+  });
+});
+
+describe("AgentPanel starter prompts", () => {
+  it("fills the box from a starter card in an empty conversation", async () => {
+    const user = userEvent.setup();
+    render(
+      <AgentPanel
+        connected
+        connectionState="connected"
+        sessions={[]}
+        activeSessionId="s1"
+        configOptions={[]}
+        availableCommands={[]}
+        planEntries={[]}
+        timeline={[]}
+        pendingPermission={null}
+        promptRunning={false}
+        agentError=""
+        onDismissError={() => {}}
+        onSelectSession={() => {}}
+        onNewSession={() => {}}
+        onChangeConfig={() => {}}
+        onSendPrompt={() => {}}
+        onCancelTurn={() => {}}
+        onRespondPermission={() => {}}
+        onOpenLocation={() => {}}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /Run the tests/ }));
+    expect(screen.getByLabelText("Agent prompt")).toHaveValue(
+      "Run the test suite and summarize any failures with their likely cause.",
+    );
+  });
+});

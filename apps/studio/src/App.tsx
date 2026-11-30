@@ -3,6 +3,7 @@ import { AgentPanel } from "./components/AgentPanel";
 import { CodeEditorPane, type EditorRenderer } from "./components/CodeEditorPane";
 import { ConnectBar } from "./components/ConnectBar";
 import { DiagnosticsBar } from "./components/DiagnosticsBar";
+import type { ComposerHandle } from "./components/PromptComposer";
 import { DiffReviewPane, type DiffRenderer } from "./components/DiffReviewPane";
 import { FileExplorer } from "./components/FileExplorer";
 import { MemoryPanel } from "./components/MemoryPanel";
@@ -109,6 +110,8 @@ export function StudioApp({
   const [superLoading, setSuperLoading] = useState(false);
   const [superDiffs, setSuperDiffs] = useState<PendingDiffItem[]>([]);
   const [diagnostics] = useState<EditorDiagnostic[]>(initialDiagnostics);
+  const composerRef = useRef<ComposerHandle>(null);
+  const draftStore = useRef(new Map<string, string>()).current;
   const [workspaceRoot, setWorkspaceRoot] = useState("");
   const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false);
   const [openingWorkspace, setOpeningWorkspace] = useState(false);
@@ -901,6 +904,11 @@ export function StudioApp({
       } else if (mod && event.key.toLowerCase() === "s" && connected) {
         event.preventDefault();
         void handleSaveActive();
+      } else if (mod && event.key.toLowerCase() === "l" && connected) {
+        // Jump to the prompt box from anywhere, opening the agent panel if needed.
+        event.preventDefault();
+        setAgentPanelOpen(true);
+        requestAnimationFrame(() => composerRef.current?.focus());
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -1121,6 +1129,9 @@ export function StudioApp({
             onRespondPermission={acpSession.respondPermission}
             onOpenLocation={handleOpenAgentLocation}
             onReviewDiff={handleReviewDiff}
+            files={entries}
+            draftStore={draftStore}
+            composerRef={composerRef}
           />
         ) : null}
       </div>

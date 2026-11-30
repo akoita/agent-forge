@@ -1,11 +1,4 @@
-import {
-  useMemo,
-  useRef,
-  useState,
-  type ClipboardEvent,
-  type DragEvent,
-  type KeyboardEvent,
-} from "react";
+import { useMemo, useRef, type Ref } from "react";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import type {
   ACPConnectionState,
@@ -16,17 +9,20 @@ import type {
   SessionConfigOption,
   SessionInfo,
 } from "../types/acp";
+import type { TreeEntry } from "../types/workspace";
 import { ApprovalDialog } from "./ApprovalDialog";
+import { PromptComposer, type ComposerHandle } from "./PromptComposer";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { ToolCallCard, type ToolCallEntry } from "./ToolCallCard";
-import {
-  MAX_PROMPT_IMAGES,
-  SUPPORTED_IMAGE_TYPES,
-  fileToPromptImage,
-  imageDataUrl,
-  imageFilesFrom,
-  type PromptImage,
-} from "../utils/promptImages";
+import { imageDataUrl, type PromptImage } from "../utils/promptImages";
+
+/** One-click starting points for an empty conversation. */
+const STARTER_PROMPTS = [
+  { label: "Explain this repo", text: "Explain how this repository is organized and how to run it." },
+  { label: "Run the tests", text: "Run the test suite and summarize any failures with their likely cause." },
+  { label: "Start the dev server", text: "Start this project's dev server in the background and tell me its port." },
+  { label: "Find a bug", text: "Look for a likely bug in this codebase, show me where, and propose a fix." },
+];
 
 interface AgentPanelProps {
   connected: boolean;
@@ -51,6 +47,11 @@ interface AgentPanelProps {
   onRespondPermission: (requestId: number, optionId: string) => void;
   onOpenLocation: (path: string, line: number | null) => void;
   onReviewDiff?: (diff: DiffToolCallContent, entry: ToolCallEntry) => void;
+  /** Workspace files offered by "@" in the prompt box. */
+  files?: TreeEntry[];
+  /** Unsent drafts by session id, owned by the app so they outlive this panel. */
+  draftStore?: Map<string, string>;
+  composerRef?: Ref<ComposerHandle>;
 }
 
 export function AgentPanel({
@@ -75,148 +76,25 @@ export function AgentPanel({
   onRespondPermission,
   onOpenLocation,
   onReviewDiff,
+  files = [],
+  draftStore,
+  composerRef,
 }: AgentPanelProps) {
-  const [draft, setDraft] = useState("");
-  const [selectedCmdIndex, setSelectedCmdIndex] = useState(0);
-  const [menuDismissed, setMenuDismissed] = useState(false);
-  const [attachments, setAttachments] = useState<PromptImage[]>([]);
-  const [attachError, setAttachError] = useState("");
-  const [dragActive, setDragActive] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const localComposerRef = useRef<ComposerHandle>(null);
+  const composer = composerRef ?? localComposerRef;
   const composerEnabled = connected && Boolean(activeSessionId);
+  const history = useMemo(
+    () =>
+      timeline
+        .filter((entry) => entry.kind === "user")
+        .map((entry) => (entry.kind === "user" ? entry.text : ""))
+        .filter((text) => text.trim().length > 0),
+    [timeline],
+  );
 
-  const slashPrefix = useMemo(() => {
-    const match = /^\/([^\s]*)$/.exec(draft);
-    return match ? match[1].toLowerCase() : null;
-  }, [draft]);
-
-  const matchingCommands = useMemo(() => {
-    if (slashPrefix === null || menuDismissed) {
-      return [];
-    }
-    return availableCommands.filter((cmd) => cmd.name.toLowerCase().startsWith(slashPrefix));
-  }, [availableCommands, menuDismissed, slashPrefix]);
-
-  function applyCommand(cmd: AvailableCommand): void {
-    setDraft(`/${cmd.name} `);
-    setSelectedCmdIndex(0);
-    setMenuDismissed(false);
-  }
-
-  async function addImageFiles(files: File[]): Promise<void> {
-    if (files.length === 0) {
-      return;
-    }
-    if (!imageInputSupported) {
-      setAttachError("This agent does not accept images. Update the Agent Forge bridge.");
-      return;
-    }
-    const room = MAX_PROMPT_IMAGES - attachments.length;
-    if (room <= 0) {
-      setAttachError(`You can attach up to ${MAX_PROMPT_IMAGES} images.`);
-      return;
-    }
-    const errors: string[] = [];
-    if (files.length > room) {
-      errors.push(`Only ${MAX_PROMPT_IMAGES} images fit in one message.`);
-    }
-    const added: PromptImage[] = [];
-    for (const file of files.slice(0, room)) {
-      try {
-        added.push(await fileToPromptImage(file));
-      } catch (err) {
-        errors.push(err instanceof Error ? err.message : "Could not read the image.");
-      }
-    }
-    if (added.length > 0) {
-      setAttachments((prev) => [...prev, ...added].slice(0, MAX_PROMPT_IMAGES));
-    }
-    setAttachError(errors.join(" "));
-  }
-
-  function removeAttachment(id: string): void {
-    setAttachments((prev) => prev.filter((img) => img.id !== id));
-    setAttachError("");
-  }
-
-  function handlePaste(ev: ClipboardEvent<HTMLTextAreaElement>): void {
-    const files = imageFilesFrom(ev.clipboardData);
-    if (files.length === 0) {
-      return;
-    }
-    // Keep any text that came with the image (for example, from a document).
-    if (!ev.clipboardData.getData("text/plain")) {
-      ev.preventDefault();
-    }
-    void addImageFiles(files);
-  }
-
-  function handleDragOver(ev: DragEvent<HTMLDivElement>): void {
-    if (!composerEnabled || !Array.from(ev.dataTransfer?.types ?? []).includes("Files")) {
-      return;
-    }
-    ev.preventDefault();
-    setDragActive(true);
-  }
-
-  function handleDrop(ev: DragEvent<HTMLDivElement>): void {
-    setDragActive(false);
-    if (!composerEnabled) {
-      return;
-    }
-    const files = imageFilesFrom(ev.dataTransfer);
-    if (files.length === 0) {
-      return;
-    }
-    ev.preventDefault();
-    void addImageFiles(files);
-  }
-
-  function handleSend(): void {
-    const trimmed = draft.trim();
-    if ((!trimmed && attachments.length === 0) || !activeSessionId || promptRunning) {
-      return;
-    }
-    const images = attachments;
-    setDraft("");
-    setAttachments([]);
-    setAttachError("");
-    setSelectedCmdIndex(0);
-    setMenuDismissed(false);
-    onSendPrompt(trimmed, images);
-  }
-
-  function handleComposerKeyDown(ev: KeyboardEvent<HTMLTextAreaElement>): void {
-    if (matchingCommands.length > 0) {
-      const clampedIndex = Math.min(selectedCmdIndex, matchingCommands.length - 1);
-      if (ev.key === "ArrowDown") {
-        ev.preventDefault();
-        setSelectedCmdIndex((clampedIndex + 1) % matchingCommands.length);
-        return;
-      }
-      if (ev.key === "ArrowUp") {
-        ev.preventDefault();
-        setSelectedCmdIndex(
-          (clampedIndex - 1 + matchingCommands.length) % matchingCommands.length,
-        );
-        return;
-      }
-      if (ev.key === "Tab" || (ev.key === "Enter" && !ev.shiftKey && slashPrefix !== null)) {
-        ev.preventDefault();
-        applyCommand(matchingCommands[clampedIndex]);
-        return;
-      }
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        setMenuDismissed(true);
-        return;
-      }
-    }
-
-    if (ev.key === "Enter" && !ev.shiftKey) {
-      ev.preventDefault();
-      handleSend();
-    }
+  function seedPrompt(text: string): void {
+    const handle = typeof composer === "object" && composer !== null ? composer.current : null;
+    handle?.setDraft(text);
   }
 
   return (
@@ -268,29 +146,6 @@ export function AgentPanel({
         </button>
       </div>
 
-      {configOptions.length > 0 ? (
-        <div className="agent-config-grid">
-          {configOptions.map((opt) => (
-            <label key={opt.id} className="agent-config-item">
-              <span className="agent-config-label">{opt.name}</span>
-              <select
-                aria-label={opt.name}
-                className="agent-select"
-                value={opt.currentValue}
-                disabled={!activeSessionId || promptRunning}
-                onChange={(ev) => onChangeConfig(opt.id, ev.target.value)}
-              >
-                {opt.options.map((choice) => (
-                  <option key={choice.value} value={choice.value}>
-                    {choice.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
-        </div>
-      ) : null}
-
       {planEntries.length > 0 ? (
         <div className="agent-plan-box" aria-label="Execution Plan">
           <div className="tool-section-label">Plan</div>
@@ -308,9 +163,28 @@ export function AgentPanel({
       <div className="agent-timeline">
         {timeline.length === 0 ? (
           <div className="empty-hint">
-            {connected
-              ? "Ask the agent to inspect or edit files, or type / for commands."
-              : "Connect to the ACP bridge to start a coding session."}
+            {composerEnabled ? (
+              <div className="starter-prompts">
+                <p>What should the agent do? Type below, or start from one of these:</p>
+                <div className="starter-grid">
+                  {STARTER_PROMPTS.map((starter) => (
+                    <button
+                      key={starter.label}
+                      type="button"
+                      className="starter-card"
+                      onClick={() => seedPrompt(starter.text)}
+                    >
+                      <span className="starter-label">{starter.label}</span>
+                      <span className="starter-text">{starter.text}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : connected ? (
+              "Starting a session..."
+            ) : (
+              "Connect to the ACP bridge to start a coding session."
+            )}
           </div>
         ) : (
           timeline.map((entry) => {
@@ -366,131 +240,21 @@ export function AgentPanel({
         <ApprovalDialog request={pendingPermission} onRespond={onRespondPermission} />
       ) : null}
 
-      <div
-        className={`agent-composer-wrap${dragActive ? " is-drag-active" : ""}`}
-        onDragOver={handleDragOver}
-        onDragLeave={() => setDragActive(false)}
-        onDrop={handleDrop}
-      >
-        {matchingCommands.length > 0 ? (
-          <div className="slash-menu" role="listbox" aria-label="Slash commands">
-            {matchingCommands.map((cmd, idx) => {
-              const selected = idx === Math.min(selectedCmdIndex, matchingCommands.length - 1);
-              return (
-                <button
-                  key={cmd.name}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  className={`slash-item${selected ? " is-selected" : ""}`}
-                  onClick={() => applyCommand(cmd)}
-                >
-                  <span className="slash-name">
-                    /{cmd.name}
-                    {cmd.input?.hint ? ` ${cmd.input.hint}` : ""}
-                  </span>
-                  <span className="slash-desc">{cmd.description}</span>
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-
-        {attachments.length > 0 ? (
-          <ul className="composer-attachments" aria-label="Attached images">
-            {attachments.map((img) => (
-              <li key={img.id} className="composer-attachment">
-                <img src={imageDataUrl(img)} alt={img.name} />
-                <button
-                  type="button"
-                  className="composer-attachment-remove"
-                  aria-label={`Remove ${img.name}`}
-                  onClick={() => removeAttachment(img.id)}
-                >
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-
-        {attachError ? (
-          <div className="composer-attach-error" role="alert">
-            {attachError}
-          </div>
-        ) : null}
-
-        <label htmlFor="agent-prompt-input" className="sr-only">
-          Agent prompt
-        </label>
-        <textarea
-          id="agent-prompt-input"
-          className="agent-composer-input"
-          rows={3}
-          placeholder={
-            activeSessionId
-              ? imageInputSupported
-                ? "Ask Agent Forge... (Enter to send, / for commands, paste or drop images)"
-                : "Ask Agent Forge... (Enter to send, / for commands)"
-              : "Connect to start a session"
-          }
-          value={draft}
-          disabled={!connected || !activeSessionId}
-          onChange={(ev) => {
-            setDraft(ev.target.value);
-            setMenuDismissed(false);
-            setSelectedCmdIndex(0);
-          }}
-          onKeyDown={handleComposerKeyDown}
-          onPaste={handlePaste}
-        />
-
-        <div className="agent-composer-actions">
-          {imageInputSupported ? (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={SUPPORTED_IMAGE_TYPES.join(",")}
-                multiple
-                hidden
-                data-testid="agent-image-input"
-                onChange={(ev) => {
-                  const files = Array.from(ev.target.files ?? []);
-                  ev.target.value = "";
-                  void addImageFiles(files);
-                }}
-              />
-              <button
-                type="button"
-                className="btn-secondary composer-attach-btn"
-                disabled={!composerEnabled || attachments.length >= MAX_PROMPT_IMAGES}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                Attach image
-              </button>
-            </>
-          ) : null}
-          {promptRunning ? (
-            <button type="button" className="btn-danger" onClick={onCancelTurn}>
-              Stop
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={
-              !connected ||
-              !activeSessionId ||
-              promptRunning ||
-              (!draft.trim() && attachments.length === 0)
-            }
-            onClick={handleSend}
-          >
-            Send
-          </button>
-        </div>
-      </div>
+      <PromptComposer
+        ref={composer}
+        sessionId={activeSessionId}
+        enabled={composerEnabled}
+        promptRunning={promptRunning}
+        availableCommands={availableCommands}
+        configOptions={configOptions}
+        imageInputSupported={imageInputSupported}
+        files={files}
+        history={history}
+        draftStore={draftStore}
+        onChangeConfig={onChangeConfig}
+        onSend={onSendPrompt}
+        onCancel={onCancelTurn}
+      />
     </aside>
   );
 }
