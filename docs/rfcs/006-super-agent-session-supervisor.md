@@ -88,6 +88,20 @@ The RFC-005 `AttentionBudget` limits how often the supervisor may interrupt. Tri
 - A state badge on every session row, with a count of sessions waiting on the user in the status bar.
 - Messages the supervisor sends into a session carry a "from supervisor" label in that session's timeline.
 
+### Decision model
+
+The supervisor makes three kinds of decisions: where to route an instruction, when to interrupt the user, and how to split a goal. It makes them with the **LLM configured in the app**, through a separate `supervisor.model` setting that defaults to the session model.
+
+Specialized decision models were reviewed in December 2026. None is ready for this job:
+
+| Family | Example | Why not now |
+| --- | --- | --- |
+| Latent world models (JEPA) | [Value-guided JEPA planning](https://arxiv.org/abs/2601.00844) | Research prototypes on control tasks. No public API or weights for software work. |
+| Trained routers | [xRouter](https://arxiv.org/html/2510.08439v1), [Uno-Orchestra](https://arxiv.org/html/2605.05007) | 7B policies trained to route single queries to models. Not trained on agent sessions or on when to interrupt a person. |
+| Small orchestrators | [ParaManager](https://arxiv.org/html/2604.17009) | Plans parallel tool calls on math and QA benchmarks. No released weights found. |
+
+So that a trained model can replace the LLM later, decisions go through one interface: `DecisionPolicy.decide(kind, context) -> Decision`. The first implementation calls the configured LLM. Every decision is logged with its context and the user's reaction (accepted, overridden, ignored). That log is the training and evaluation set for a future small router, and it lets us compare any candidate model against the LLM on our own data.
+
 ## Alternatives
 
 | Option | Decision | Trade-off |
