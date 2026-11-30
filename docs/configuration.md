@@ -254,6 +254,12 @@ model = "local-model"
 base_url = "http://localhost:8080/v1"
 capabilities = { tool_calling = false, structured_output = false }
 
+[model_profiles.local-vision]
+provider = "openai-compatible"
+model = "qwen2.5-vl:7b"
+base_url = "http://localhost:11434/v1"
+capabilities = { vision = true }  # accept images pasted in Studio
+
 [model_profiles.gateway]
 provider = "openai-compatible"
 model = "deepseek/deepseek-chat"

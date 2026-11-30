@@ -791,7 +791,8 @@ export function StudioApp({
             onChangeConfig={(configId, value) =>
               void acpSession.changeConfigOption(configId, value)
             }
-            onSendPrompt={(text) => void acpSession.submitPrompt(text)}
+            imageInputSupported={acpSession.imageInputSupported}
+            onSendPrompt={(text, images) => void acpSession.submitPrompt(text, images)}
             onCancelTurn={acpSession.cancelTurn}
             onRespondPermission={acpSession.respondPermission}
             onOpenLocation={handleOpenAgentLocation}

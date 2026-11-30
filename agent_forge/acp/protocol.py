@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 from typing import TYPE_CHECKING, Any
 
 from agent_forge import __version__
 from agent_forge.agent.models import RunState
 from agent_forge.config import ForgeConfig, MCPServerSettings
-from agent_forge.llm.base import Role
+from agent_forge.llm.base import ImageContent, Role
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -103,7 +105,7 @@ def build_agent_capabilities() -> dict[str, Any]:
         "loadSession": True,
         "promptCapabilities": {
             "embeddedContext": True,
-            "image": False,
+            "image": True,
             "audio": False,
         },
         "mcpCapabilities": {
@@ -391,6 +393,57 @@ def extract_prompt_text(prompt_blocks: Any) -> str:
         return ""
     parts = [_extract_prompt_block(block) for block in prompt_blocks]
     return "\n\n".join(part for part in parts if part.strip()).strip()
+
+
+SUPPORTED_IMAGE_MIME_TYPES: frozenset[str] = frozenset(
+    {"image/png", "image/jpeg", "image/gif", "image/webp"}
+)
+MAX_PROMPT_IMAGES = 8
+MAX_PROMPT_IMAGE_BYTES = 5 * 1024 * 1024
+"""Per-image ceiling; matches the strictest provider limit (Anthropic, 5 MB)."""
+IMAGE_ONLY_PROMPT_TEXT = "See the attached image."
+
+
+class PromptImageError(ValueError):
+    """Raised when an ACP ``image`` prompt block is malformed or too large."""
+
+
+def extract_prompt_images(prompt_blocks: Any) -> list[ImageContent]:
+    """Extract and validate inline ``image`` blocks from an ACP ``prompt`` array.
+
+    Raises:
+        PromptImageError: An image has no inline data, an unsupported type, invalid
+            base64, or exceeds the count or size limits.
+    """
+    if not isinstance(prompt_blocks, list):
+        return []
+    images: list[ImageContent] = []
+    for block in prompt_blocks:
+        if not isinstance(block, dict) or block.get("type") != "image":
+            continue
+        mime = str(block.get("mimeType", "")).strip().lower()
+        data = str(block.get("data", "")).strip()
+        if not data:
+            msg = "Image blocks must carry inline base64 data."
+            raise PromptImageError(msg)
+        if mime not in SUPPORTED_IMAGE_MIME_TYPES:
+            allowed = ", ".join(sorted(SUPPORTED_IMAGE_MIME_TYPES))
+            msg = f"Unsupported image type {mime or '(none)'!r}. Use one of: {allowed}."
+            raise PromptImageError(msg)
+        try:
+            raw = base64.b64decode(data, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            msg = "Image data is not valid base64."
+            raise PromptImageError(msg) from exc
+        if len(raw) > MAX_PROMPT_IMAGE_BYTES:
+            limit_mb = MAX_PROMPT_IMAGE_BYTES // (1024 * 1024)
+            msg = f"Image is {len(raw) / (1024 * 1024):.1f} MB; the limit is {limit_mb} MB."
+            raise PromptImageError(msg)
+        images.append(ImageContent(mime_type=mime, data=data))
+        if len(images) > MAX_PROMPT_IMAGES:
+            msg = f"A prompt can carry at most {MAX_PROMPT_IMAGES} images."
+            raise PromptImageError(msg)
+    return images
 
 
 def _kv_list_to_dict(raw_items: Any) -> dict[str, str]:

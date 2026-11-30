@@ -5,6 +5,7 @@ Standard Agent Client Protocol (`stdio` and authenticated WebSocket) plus the bu
 ## What it does
 
 - Speaks newline-delimited JSON-RPC 2.0 ACP (`initialize`, `authenticate`, `session/new`, `session/load`, `session/list`, `session/prompt`, `session/cancel`, `session/request_permission`) over `stdio` or WebSocket.
+- Accepts inline `image` prompt blocks (`promptCapabilities.image`) and passes them to vision-capable models.
 - Streams `agent_message_chunk`, structured `tool_call` / `tool_call_update` diffs, `plan`, and `subagent.*` updates.
 - Serves **Agent Forge Studio** (`apps/studio/`) with file tree, Monaco editor & diff review, integrated PTY terminal (`WS /ws/terminal`), repo memory editor, and Super-Agent Ticket Board.
 
@@ -44,10 +45,28 @@ flowchart LR
 - Switching folders closes open tabs and the terminal, and starts a new agent session in the new folder.
 - `--workspace` must name an existing folder; a missing one exits with an error instead of starting.
 
+### Attaching images to a prompt
+
+Paste a screenshot into the **Ask Agent Forge...** box, drop an image file on it, or click **Attach image**. Thumbnails appear above the box; click **×** to remove one. Send works with images alone.
+
+```mermaid
+flowchart LR
+    A[Paste, drop, or Attach image] --> B[Downscale to 1568 px, preview]
+    B --> C[session/prompt with image + text blocks]
+    C --> D{Model declares vision?}
+    D -->|yes| E[Images sent with the user message]
+    D -->|no| F[Turn fails with a clear error]
+```
+
+- Formats: PNG, JPEG, GIF, and WebP. At most 8 images per message and 5 MB per image.
+- Claude 5.5+, GPT 6.x on the OpenAI API, Gemini 4, and OpenRouter models are treated as vision-capable.
+- `openai-compatible` endpoints are not, by default. If your local model reads images, add `vision = true` to its `capabilities`; see [Configuration](../configuration.md).
+- Images stay in the session history, so follow-up turns still see them. Reloading a session shows its text only.
+
 ## How to test it
 
 ```bash
-pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py tests/unit/test_acp_e2e_interop.py -v
+pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py tests/unit/test_acp_e2e_interop.py tests/unit/test_prompt_images.py -v
 (cd apps/studio && npm run typecheck && npm run test && npm run test:e2e)
 ```
 

@@ -45,6 +45,8 @@ class ProviderCapabilities:
     native_tools: bool = False
     max_context_tokens: int = 128_000
     api_protocol: str = "chat_completions"
+    vision: bool = False
+    """Whether the model accepts image input on user messages."""
 
     def supports(self, capability: str) -> bool:
         """Return whether a named boolean capability flag is enabled."""
@@ -144,6 +146,7 @@ def _openai_capabilities(
             native_tools=True,
             max_context_tokens=max_ctx,
             api_protocol="openai_responses",
+            vision=is_native,
         )
     return ProviderCapabilities(
         tool_calling=True,
@@ -156,6 +159,7 @@ def _openai_capabilities(
         native_tools=is_native,
         max_context_tokens=max_ctx,
         api_protocol="openai_chat_completions",
+        vision=is_native,
     )
 
 
@@ -170,7 +174,9 @@ def _apply_overrides(
     for key, value in overrides.items():
         if key not in valid_names:
             continue
-        if key in _CAPABILITY_BOOL_FIELDS and isinstance(value, bool):
+        if (key in _CAPABILITY_BOOL_FIELDS and isinstance(value, bool)) or (
+            key == "vision" and isinstance(value, bool)
+        ):
             updates[key] = value
         elif key == "max_context_tokens" and isinstance(value, int) and not isinstance(value, bool):
             updates[key] = max(1, value)
@@ -210,6 +216,7 @@ def resolve_capabilities(
             native_tools=True,
             max_context_tokens=_resolve_openai_max_context(model),
             api_protocol="openrouter_chat_completions",
+            vision=True,
         )
     elif normalized == "anthropic":
         short_anthropic = _strip_provider_prefix(model).lower()
@@ -231,6 +238,7 @@ def resolve_capabilities(
             native_tools=True,
             max_context_tokens=anthropic_ctx,
             api_protocol="anthropic_messages",
+            vision=True,
         )
     elif normalized == "gemini":
         base = ProviderCapabilities(
@@ -243,6 +251,7 @@ def resolve_capabilities(
             native_tools=True,
             max_context_tokens=1_000_000,
             api_protocol="gemini_generate_content",
+            vision=True,
         )
     else:
         vendored_ctx = _lookup_vendored_context_window(model)

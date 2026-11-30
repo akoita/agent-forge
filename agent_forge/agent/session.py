@@ -23,7 +23,7 @@ from agent_forge.agent.persistence import (
     serialize_tool_invocation,
 )
 from agent_forge.config import USER_CONFIG_DIR
-from agent_forge.llm.base import Message, Role, TokenUsage
+from agent_forge.llm.base import ImageContent, Message, Role, TokenUsage
 
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -171,18 +171,23 @@ class DevSession:
         *,
         config: AgentConfig,
         run_id: str | None = None,
+        images: list[ImageContent] | None = None,
     ) -> AgentRun:
         """Build an :class:`AgentRun` seeded with this session's prior conversation state."""
         run_kwargs: dict[str, Any] = {
             "task": prompt,
             "repo_path": self.repo_path,
             "config": config,
+            "task_images": list(images or ()),
         }
         if run_id is not None:
             run_kwargs["id"] = run_id
 
         if self.messages:
-            seeded_messages = [*self.messages, Message(role=Role.USER, content=prompt)]
+            seeded_messages = [
+                *self.messages,
+                Message(role=Role.USER, content=prompt, images=list(images or ()) or None),
+            ]
             if self.system_prompt is None and seeded_messages[0].role == Role.SYSTEM:
                 self.system_prompt = seeded_messages[0].content
             run_kwargs["messages"] = seeded_messages

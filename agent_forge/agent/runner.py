@@ -16,6 +16,7 @@ from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.prompts import build_hosted_system_prompt, build_system_prompt
 from agent_forge.config import ContextSettings
 from agent_forge.extensions.discovery import discover_extension_prompt_fragments
+from agent_forge.llm.capabilities import query_provider_capabilities
 from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
 from agent_forge.sandbox.devcontainer import (
     compute_dockerfile_image_tag,
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
     from agent_forge.agent.session import DevSession
     from agent_forge.agent.verification import VerificationWorkspace
     from agent_forge.config import ForgeConfig
-    from agent_forge.llm.base import LLMProvider
+    from agent_forge.llm.base import ImageContent, LLMProvider
     from agent_forge.orchestration.events import EventBus
     from agent_forge.sandbox.base import Sandbox
     from agent_forge.tools.base import ToolRegistry
@@ -537,11 +538,14 @@ def _prepare_agent_run_for_task(
     report_schema: str | None,
     discover_extensions: bool,
     dev_session: DevSession | None,
+    task_images: list[ImageContent] | None = None,
 ) -> AgentRun:
     if dev_session is not None and dev_session.messages:
         if dev_session.system_prompt and agent_config.system_prompt is None:
             agent_config.system_prompt = dev_session.system_prompt
-        return dev_session.prepare_next_run(task, config=agent_config, run_id=run_id)
+        return dev_session.prepare_next_run(
+            task, config=agent_config, run_id=run_id, images=task_images
+        )
 
     agent_config.system_prompt = render_task_system_prompt(
         task,
@@ -554,15 +558,41 @@ def _prepare_agent_run_for_task(
         discover_extensions=discover_extensions,
     )
     if dev_session is not None:
-        return dev_session.prepare_next_run(task, config=agent_config, run_id=run_id)
+        return dev_session.prepare_next_run(
+            task, config=agent_config, run_id=run_id, images=task_images
+        )
     run_kwargs: dict[str, Any] = {
         "task": task,
         "repo_path": repo_path,
         "config": agent_config,
+        "task_images": list(task_images or ()),
     }
     if run_id is not None:
         run_kwargs["id"] = run_id
     return AgentRun(**run_kwargs)
+
+
+class ImageInputUnsupportedError(ValueError):
+    """Raised when a task carries images but the selected model cannot read them."""
+
+
+async def _ensure_image_support(
+    llm: LLMProvider,
+    agent_config: AgentConfig,
+    task_images: list[ImageContent] | None,
+) -> None:
+    if not task_images:
+        return
+    caps = query_provider_capabilities(llm, agent_config.model)
+    if caps.vision:
+        return
+    await llm.close()
+    msg = (
+        f"Model '{agent_config.model}' on provider '{agent_config.provider}' does not accept "
+        "images. Choose a vision-capable model, or, if it can read images, add "
+        "`vision = true` to its `capabilities` in agent-forge.toml."
+    )
+    raise ImageInputUnsupportedError(msg)
 
 
 async def run_agent_task(
@@ -592,11 +622,17 @@ async def run_agent_task(
     react_loop_fn: Any = None,
     stream_tokens: bool = False,
     verification: VerificationWorkspace | None = None,
+    task_images: list[ImageContent] | None = None,
 ) -> AgentRun:
     """Compose dependencies and execute an agent task via :func:`execute_agent_run`.
 
     Pass an entered :class:`VerificationWorkspace` as *verification* and its
     ``workspace`` as *repo_path* to check the patch on a clean checkout.
+    Pass *task_images* to attach images to the task's user message; the
+    selected model must declare the ``vision`` capability.
+
+    Raises:
+        ImageInputUnsupportedError: *task_images* is set and the model cannot read images.
     """
     if tools_factory is None:
         from agent_forge.tools import create_default_registry as default_tools_factory
@@ -646,6 +682,7 @@ async def run_agent_task(
             report_schema=report_schema,
             discover_extensions=discover_extensions,
             dev_session=dev_session,
+            task_images=task_images,
         )
         run_holder.append(agent_run)
 
@@ -657,6 +694,7 @@ async def run_agent_task(
             sandbox = sandbox_factory(sandbox_config)
 
         llm = _build_llm_instance(cfg, provider_name, api_key, provider_factory)
+        await _ensure_image_support(llm, agent_config, task_images)
 
         verify = None
         if verification is not None:

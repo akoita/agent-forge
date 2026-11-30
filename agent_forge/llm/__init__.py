@@ -2,6 +2,7 @@
 
 from agent_forge.llm.anthropic import AnthropicProvider
 from agent_forge.llm.base import (
+    ImageContent,
     LLMConfig,
     LLMProvider,
     LLMResponse,
@@ -53,6 +54,7 @@ __all__ = [
     "AnthropicProvider",
     "CapabilityRequirement",
     "GeminiProvider",
+    "ImageContent",
     "InvalidStateTransitionError",
     "LLMAuthError",
     "LLMConfig",

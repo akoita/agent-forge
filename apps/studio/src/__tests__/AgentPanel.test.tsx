@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AgentPanel } from "../components/AgentPanel";
@@ -126,6 +126,128 @@ describe("AgentPanel streaming markdown, tool cards, slash commands, and approva
       expect(composer).toHaveValue("/diff ");
     });
     await user.type(composer, "{Enter}");
-    expect(onSendPrompt).toHaveBeenCalledWith("/diff");
+    expect(onSendPrompt).toHaveBeenCalledWith("/diff", []);
+  });
+});
+
+function renderComposer(overrides: { imageInputSupported?: boolean; timeline?: TimelineEntry[] }) {
+  const onSendPrompt = vi.fn();
+  render(
+    <AgentPanel
+      connected
+      connectionState="connected"
+      sessions={[{ sessionId: "sess_1", cwd: "/tmp/repo", title: "Session 1" }]}
+      activeSessionId="sess_1"
+      configOptions={[]}
+      availableCommands={[]}
+      planEntries={[]}
+      timeline={overrides.timeline ?? []}
+      pendingPermission={null}
+      promptRunning={false}
+      agentError=""
+      imageInputSupported={overrides.imageInputSupported}
+      onDismissError={vi.fn()}
+      onSelectSession={vi.fn()}
+      onNewSession={vi.fn()}
+      onChangeConfig={vi.fn()}
+      onSendPrompt={onSendPrompt}
+      onCancelTurn={vi.fn()}
+      onRespondPermission={vi.fn()}
+      onOpenLocation={vi.fn()}
+    />,
+  );
+  return { onSendPrompt };
+}
+
+function pngFile(name: string): File {
+  // 1x1 transparent PNG
+  const bytes = Uint8Array.from(
+    atob(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+    ),
+    (c) => c.charCodeAt(0),
+  );
+  return new File([bytes], name, { type: "image/png" });
+}
+
+function clipboardWith(files: File[], text = ""): DataTransfer {
+  return {
+    items: files.map((file) => ({ kind: "file", type: file.type, getAsFile: () => file })),
+    files,
+    types: ["Files"],
+    getData: (format: string) => (format === "text/plain" ? text : ""),
+  } as unknown as DataTransfer;
+}
+
+describe("AgentPanel image attachments", () => {
+  it("attaches a pasted image, previews it, and sends it with the prompt", async () => {
+    const user = userEvent.setup();
+    const { onSendPrompt } = renderComposer({ imageInputSupported: true });
+    const composer = screen.getByLabelText("Agent prompt");
+
+    fireEvent.paste(composer, { clipboardData: clipboardWith([pngFile("shot.png")]) });
+    const preview = await screen.findByRole("img", { name: "shot.png" });
+    expect(preview.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
+
+    // An image alone is enough to enable Send.
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    await user.type(composer, "What is wrong here?{Enter}");
+
+    expect(onSendPrompt).toHaveBeenCalledTimes(1);
+    const [text, images] = onSendPrompt.mock.calls[0];
+    expect(text).toBe("What is wrong here?");
+    expect(images).toHaveLength(1);
+    expect(images[0]).toMatchObject({ name: "shot.png", mimeType: "image/png" });
+    expect(images[0].data).toMatch(/^iVBOR/);
+    expect(screen.queryByRole("img", { name: "shot.png" })).not.toBeInTheDocument();
+  });
+
+  it("adds images from the file picker and removes them", async () => {
+    const user = userEvent.setup();
+    renderComposer({ imageInputSupported: true });
+
+    await user.upload(screen.getByTestId("agent-image-input"), [pngFile("a.png"), pngFile("b.png")]);
+    expect(await screen.findByRole("img", { name: "a.png" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "b.png" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Remove a.png" }));
+    expect(screen.queryByRole("img", { name: "a.png" })).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "b.png" })).toBeInTheDocument();
+  });
+
+  it("rejects files that are not supported images", async () => {
+    renderComposer({ imageInputSupported: true });
+    const svg = new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" });
+
+    fireEvent.paste(screen.getByLabelText("Agent prompt"), { clipboardData: clipboardWith([svg]) });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not a PNG, JPEG, GIF, or WebP/);
+  });
+
+  it("explains when the agent cannot take images and hides the attach button", async () => {
+    renderComposer({ imageInputSupported: false });
+    expect(screen.queryByRole("button", { name: "Attach image" })).not.toBeInTheDocument();
+
+    fireEvent.paste(screen.getByLabelText("Agent prompt"), {
+      clipboardData: clipboardWith([pngFile("shot.png")]),
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/does not accept images/);
+  });
+
+  it("shows sent images in the conversation", () => {
+    renderComposer({
+      timeline: [
+        {
+          kind: "user",
+          id: "u-1",
+          text: "Match this mockup",
+          images: [{ mimeType: "image/png", data: "iVBORw0KGgo=" }],
+        },
+      ],
+    });
+    expect(screen.getByRole("img", { name: "Attached image 1" })).toHaveAttribute(
+      "src",
+      "data:image/png;base64,iVBORw0KGgo=",
+    );
+    expect(screen.getByText("Match this mockup")).toBeInTheDocument();
   });
 });

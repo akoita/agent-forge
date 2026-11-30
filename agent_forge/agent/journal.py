@@ -242,6 +242,7 @@ def _message_from_payload(data: dict[str, Any]) -> Message:
         tool_calls=tool_calls,
         reasoning_blocks=list(raw_reasoning) if isinstance(raw_reasoning, list) else None,
         response_id=(str(data["response_id"]) if data.get("response_id") is not None else None),
+        images=persistence.deserialize_images(data.get("images")),
     )
 
 

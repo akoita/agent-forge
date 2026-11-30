@@ -221,4 +221,27 @@ describe("WebSocketACPClient JSON-RPC 2.0 contract", () => {
     const missReply = JSON.parse(sock.sent[2]) as { error: { code: number } };
     expect(missReply.error.code).toBe(-32602);
   });
+
+  it("sends attached images as ACP image blocks before the text", async () => {
+    const { client, getSocket } = createHarness();
+    const connPromise = client.connect();
+    const sock = getSocket();
+    sock.emitOpen();
+    await connPromise;
+
+    void client.sendPrompt("sess_1", "Fix the layout", [{ mimeType: "image/png", data: "AAAA" }]);
+    const req = JSON.parse(sock.sent[0]) as { method: string; params: Record<string, unknown> };
+    expect(req.method).toBe("session/prompt");
+    expect(req.params).toEqual({
+      sessionId: "sess_1",
+      prompt: [
+        { type: "image", mimeType: "image/png", data: "AAAA" },
+        { type: "text", text: "Fix the layout" },
+      ],
+    });
+
+    void client.sendPrompt("sess_1", "", [{ mimeType: "image/jpeg", data: "BBBB" }]);
+    const imageOnly = JSON.parse(sock.sent[1]) as { params: { prompt: unknown[] } };
+    expect(imageOnly.params.prompt).toEqual([{ type: "image", mimeType: "image/jpeg", data: "BBBB" }]);
+  });
 });

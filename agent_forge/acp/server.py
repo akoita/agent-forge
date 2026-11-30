@@ -19,11 +19,13 @@ from agent_forge.acp.protocol import (
     ACP_MODE_IDS,
     ACP_PROTOCOL_VERSION,
     AGENT_INFO,
+    IMAGE_ONLY_PROMPT_TEXT,
     JSONRPC_INTERNAL_ERROR,
     JSONRPC_INVALID_PARAMS,
     JSONRPC_INVALID_REQUEST,
     JSONRPC_METHOD_NOT_FOUND,
     JSONRPC_PARSE_ERROR,
+    PromptImageError,
     build_agent_capabilities,
     build_available_commands_update,
     build_config_option_update,
@@ -33,6 +35,7 @@ from agent_forge.acp.protocol import (
     build_session_modes,
     build_super_plan_update,
     classify_tool_kind,
+    extract_prompt_images,
     extract_prompt_text,
     make_error,
     make_notification,
@@ -58,6 +61,7 @@ from agent_forge.tools.base import WORKSPACE_ROOT, Tool, ToolRegistry, ToolResul
 
 if TYPE_CHECKING:
     from agent_forge.agent.context import ContextEngine
+    from agent_forge.llm.base import ImageContent
     from agent_forge.sandbox.base import Sandbox
 
 logger = get_logger("acp")
@@ -133,6 +137,8 @@ class ACPSession:
     active_run_task: asyncio.Task[None] | None = None
     cancellation_token: CancellationToken | None = None
     pending_permission_ids: set[int] = field(default_factory=set)
+    turn_images: list[ImageContent] = field(default_factory=list)
+    """Images attached to the prompt of the turn in flight; cleared when it ends."""
 
     def __post_init__(self) -> None:
         if self.dev_session is None:
@@ -438,6 +444,7 @@ class ACPServer:
             sandbox_factory=self._sandbox_factory,
             provider_factory=self._provider_factory,
             tools_factory=tools_factory,
+            task_images=list(session.turn_images) or None,
             stream_tokens=True,
         )
 
@@ -1260,6 +1267,7 @@ class ACPServer:
             await sink.detach(event_bus)
             session.active_run_task = None
             session.cancellation_token = None
+            session.turn_images = []
 
     async def _handle_session_prompt(
         self,
@@ -1278,12 +1286,20 @@ class ACPServer:
                 make_error(req_id, JSONRPC_INVALID_REQUEST, "Session already has an active turn")
             )
             return
+        try:
+            images = extract_prompt_images(params.get("prompt"))
+        except PromptImageError as exc:
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, str(exc)))
+            return
         prompt_text = extract_prompt_text(params.get("prompt"))
+        if not prompt_text and images:
+            prompt_text = IMAGE_ONLY_PROMPT_TEXT
         if not prompt_text:
             await self._send_json(
                 make_error(req_id, JSONRPC_INVALID_PARAMS, "Prompt content must not be empty")
             )
             return
+        session.turn_images = images
         session.active_run_task = asyncio.create_task(
             self._execute_prompt_turn(req_id, session, prompt_text)
         )
