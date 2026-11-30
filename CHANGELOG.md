@@ -37,6 +37,8 @@ All notable changes to Agent Forge are documented in this file.
 - **Verified patches skip test caches (`agent_forge/agent/verification.py`):** untracked `__pycache__/`, `*.pyc` and tool caches no longer appear in patches.
 - **Hosted requests without `client.service_id` (`agent_forge/service/app.py`, #309):** the API key identifies the client, so the documented request no longer gets `403 unauthorized`.
 - **`models validate --fix-repo` without Docker (`agent_forge/cli.py`):** reports the sandbox failure in the JSON result instead of a traceback.
+- **Claude 4.7+ and 5-family requests (`agent_forge/llm/anthropic.py`):** `temperature` and `top_p` are no longer sent to Fable, Mythos, Opus 4.7+, Sonnet 5 and Haiku 5 models, which reject them. Before, every `claude-haiku-5-5` run failed with HTTP 400.
+- **`models validate --live` failure reasons (`agent_forge/llm/qualification.py`):** the reason now includes the provider's explanation, with the API key and key-shaped strings redacted. Log redaction also covers Gemini's newer `AQ.` key format.
 
 - **First-run polish (#310):**
   - CLI commands send runtime logs to stderr and show only warnings by default. `-v` and `-vv` show INFO and DEBUG logs. `run` prints one result panel that now includes model, estimated cost and tool calls.

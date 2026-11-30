@@ -24,6 +24,7 @@ from agent_forge.observability.tracing import inject_trace_context
 # Patterns that likely represent API keys / tokens.
 _SECRET_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"AIza[0-9A-Za-z\-_]{35}"),  # Google / Gemini
+    re.compile(r"\bAQ\.[0-9A-Za-z\-_.]{20,}"),  # Google / Gemini (newer key format)
     re.compile(r"sk-[A-Za-z0-9]{20,}"),  # OpenAI
     re.compile(r"sk-ant-[A-Za-z0-9\-]{20,}"),  # Anthropic
     re.compile(r"key-[A-Za-z0-9]{20,}"),  # Generic key-* tokens
@@ -40,6 +41,18 @@ def _redact_string(value: str) -> str:
     for pattern in _SECRET_PATTERNS:
         value = pattern.sub(REDACTED, value)
     return value
+
+
+def redact_text(value: str) -> str:
+    """Return ``value`` with substrings shaped like API keys or tokens replaced.
+
+    Args:
+        value: Text that may contain a credential.
+
+    Returns:
+        The text with each match replaced by ``REDACTED``.
+    """
+    return _redact_string(value)
 
 
 def _redact_value(value: Any) -> Any:

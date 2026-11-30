@@ -509,3 +509,29 @@ class TestAnthropicStreaming:
             {"type": "thinking", "thinking": "Check the file.", "signature": "sig-1"}
         ]
         assert final.response_id == "msg_1"
+
+
+@pytest.mark.parametrize(
+    ("model", "sends_sampling"),
+    [
+        ("claude-haiku-5-5", False),
+        ("claude-sonnet-5-5", False),
+        ("claude-sonnet-5", False),
+        ("claude-opus-5-5", False),
+        ("claude-opus-4-8", False),
+        ("claude-opus-4-7", False),
+        ("claude-fable-5-2", False),
+        ("claude-opus-4-6", True),
+        ("claude-sonnet-4-6", True),
+        ("claude-haiku-4-5", True),
+    ],
+)
+def test_sampling_params_only_sent_to_models_that_accept_them(
+    model: str, sends_sampling: bool
+) -> None:
+    provider = AnthropicProvider(api_key="test-key")
+    body = provider._build_request_body(
+        [Message(role=Role.USER, content="hi")], None, LLMConfig(model=model)
+    )
+    assert ("temperature" in body) is sends_sampling
+    assert ("top_p" in body) is sends_sampling

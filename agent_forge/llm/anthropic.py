@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import re
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -52,6 +53,18 @@ _MAX_RETRIES = 5
 _BACKOFF_BASE = 2.0  # seconds
 _BACKOFF_MAX = 30.0  # cap delay at 30s
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 529}  # 529 = overloaded
+
+
+# Models that reject ``temperature``/``top_p`` (removed, or non-default values
+# refused): Fable/Mythos, Opus 4.7+, and the Sonnet and Haiku 5 families.
+_NO_SAMPLING_PARAMS_RE = re.compile(
+    r"^claude-(?:fable|mythos|opus-5|opus-4-[7-9]|sonnet-5|haiku-5)(?:[.\-_]|$)"
+)
+
+
+def _accepts_sampling_params(model: str) -> bool:
+    """Return whether the model still accepts ``temperature`` and ``top_p``."""
+    return _NO_SAMPLING_PARAMS_RE.match(model.strip().lower()) is None
 
 
 class AnthropicProvider(LLMProvider):
@@ -210,9 +223,10 @@ class AnthropicProvider(LLMProvider):
             "model": config.model,
             "messages": api_messages,
             "max_tokens": config.max_tokens,
-            "temperature": config.temperature,
-            "top_p": config.top_p,
         }
+        if _accepts_sampling_params(config.model):
+            body["temperature"] = config.temperature
+            body["top_p"] = config.top_p
 
         if system_text:
             body["system"] = (

@@ -17,6 +17,7 @@ from agent_forge.llm.capabilities import (
 )
 from agent_forge.llm.errors import LLMError, LLMResponseError
 from agent_forge.llm.factory import create_provider, provider_names
+from agent_forge.observability.logger import REDACTED, redact_text
 
 if TYPE_CHECKING:
     from agent_forge.config import ForgeConfig, ModelProfileSettings
@@ -255,8 +256,13 @@ async def probe_model(config: ForgeConfig, profile: ModelProfileSettings) -> Pro
             else:
                 result.reason = "Model did not return the expected tool result."
     except (LLMError, TimeoutError) as exc:
-        # Provider exception messages can contain response bodies or request URLs.
-        result.reason = type(exc).__name__
+        # Provider messages can echo response bodies or request URLs, so strip
+        # the key and known secret shapes before reporting the explanation.
+        detail = str(exc)
+        if api_key:
+            detail = detail.replace(api_key, REDACTED)
+        detail = redact_text(detail).strip().splitlines()[0][:200] if detail.strip() else ""
+        result.reason = f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
     finally:
         await provider.close()
     return result
