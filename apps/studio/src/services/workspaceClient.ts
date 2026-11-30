@@ -3,6 +3,8 @@ import type {
   GitDiffResponse,
   GitStatusResponse,
   MemoryResponse,
+  SuperAdmissionMode,
+  SuperDispatchOptions,
   SuperStateResponse,
   SuperTicketDiffResponse,
   TreeEntry,
@@ -283,11 +285,15 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   async routeSuperInput(
     rawText: string,
-    admissionMode?: "guarded" | "strict" | "auto",
+    admissionMode?: SuperAdmissionMode,
+    allowQuestion = false,
   ): Promise<SuperStateResponse> {
-    const body: Record<string, string> = { raw_text: rawText };
+    const body: Record<string, string | boolean> = { raw_text: rawText };
     if (admissionMode) {
       body.admission_mode = admissionMode;
+    }
+    if (allowQuestion) {
+      body.allow_question = true;
     }
     const resp = await fetch(this.url("/workspace/super/route"), {
       method: "POST",
@@ -295,6 +301,44 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       headers: this.postHeaders(),
       body: JSON.stringify(body),
     });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SuperStateResponse;
+  }
+
+  async dispatchSuperTickets(options: SuperDispatchOptions = {}): Promise<SuperStateResponse> {
+    const body: Record<string, string> = {};
+    if (options.provider) {
+      body.provider = options.provider;
+    }
+    if (options.model) {
+      body.model = options.model;
+    }
+    if (options.verifyCommand?.trim()) {
+      body.verify_command = options.verifyCommand.trim();
+    }
+    const resp = await fetch(this.url("/workspace/super/dispatch"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SuperStateResponse;
+  }
+
+  async cancelSuperTicket(ticketId: string): Promise<SuperStateResponse> {
+    const resp = await fetch(
+      this.url(`/workspace/super/ticket/${encodeURIComponent(ticketId)}/cancel`),
+      {
+        method: "POST",
+        credentials: "include",
+        headers: this.postHeaders(),
+      },
+    );
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));
     }

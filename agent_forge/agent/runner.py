@@ -39,6 +39,62 @@ if TYPE_CHECKING:
 PostRunHook = Callable[["AgentRun", "LLMProvider", "ToolRegistry", "Sandbox"], Awaitable[None]]
 
 
+def build_agent_config(
+    cfg: Any,
+    provider_name: str,
+    *,
+    profile: Any | None = None,
+) -> Any:
+    """Build an ``AgentConfig`` from resolved settings, guarding mocked configs."""
+    from agent_forge.observability.cost import build_pricing_overrides
+
+    approval = cfg.agent.approval_mode if isinstance(cfg.agent.approval_mode, str) else "auto"
+    budget_action = (
+        cfg.agent.budget_action if isinstance(cfg.agent.budget_action, str) else "timeout"
+    )
+    max_cost = cfg.agent.max_cost_usd if isinstance(cfg.agent.max_cost_usd, (int, float)) else None
+    max_duration = (
+        cfg.agent.max_duration_seconds
+        if isinstance(cfg.agent.max_duration_seconds, (int, float))
+        else None
+    )
+    raw_effort = getattr(cfg.agent, "reasoning_effort", None)
+    raw_mode = getattr(cfg.agent, "thinking_mode", None)
+    raw_budget = getattr(cfg.agent, "thinking_budget_tokens", None)
+    raw_level = getattr(cfg.agent, "thinking_level", None)
+    raw_exec = getattr(cfg.agent, "execution_mode", None)
+    raw_diag = getattr(cfg.agent, "post_edit_diagnostics", False)
+    return AgentConfig(
+        model=cfg.agent.default_model,
+        provider=provider_name,
+        max_iterations=cfg.agent.max_iterations,
+        max_tokens_per_run=cfg.agent.max_tokens_per_run,
+        temperature=cfg.agent.temperature,
+        profile_id=profile.id if profile else None,
+        approval_mode=approval,
+        execution_mode=raw_exec if isinstance(raw_exec, str) else "tool_calling",
+        post_edit_diagnostics=bool(raw_diag) if isinstance(raw_diag, bool) else False,
+        max_cost_usd=float(max_cost) if max_cost is not None else None,
+        max_duration_seconds=float(max_duration) if max_duration is not None else None,
+        budget_action=budget_action,
+        pricing_overrides=build_pricing_overrides(cfg),
+        reasoning_effort=raw_effort if isinstance(raw_effort, str) else None,
+        thinking_mode=raw_mode if isinstance(raw_mode, str) else None,
+        thinking_budget_tokens=(
+            raw_budget if isinstance(raw_budget, int) and not isinstance(raw_budget, bool) else None
+        ),
+        thinking_level=raw_level if isinstance(raw_level, str) else None,
+        base_url=provider_base_url(cfg, provider_name),
+    )
+
+
+def provider_base_url(cfg: ForgeConfig, provider_name: str) -> str | None:
+    """Return the configured custom base URL for *provider_name*, if any."""
+    provider_cfg = cfg.providers.get(provider_name)
+    raw = getattr(provider_cfg, "base_url", None) if provider_cfg is not None else None
+    return raw.strip() if isinstance(raw, str) and raw.strip() else None
+
+
 def _resolve_sandbox_source(
     *,
     raw_image: str,
