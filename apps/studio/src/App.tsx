@@ -22,12 +22,15 @@ import type {
   MemoryEntry,
   OpenTab,
   PendingDiffItem,
+  SuperAdmissionMode,
   SuperStateResponse,
   SuperTicket,
   TreeEntry,
   WorkspaceTransport,
 } from "./types/workspace";
 import { detectLanguage } from "./utils/fuzzy";
+
+const SUPER_POLL_INTERVAL_MS = 3000;
 
 export interface StudioAppProps {
   transport?: WorkspaceTransport;
@@ -266,24 +269,105 @@ export function StudioApp({
   }, [client]);
 
   const handleRouteSuperInput = useCallback(
-    async (rawText: string, admissionMode: "guarded" | "strict" | "auto") => {
+    async (
+      rawText: string,
+      admissionMode: SuperAdmissionMode,
+      allowQuestion = false,
+    ): Promise<SuperStateResponse | null> => {
       if (!client.routeSuperInput) {
-        return;
+        return null;
       }
       setSuperLoading(true);
       setErrorBanner("");
       try {
-        const next = await client.routeSuperInput(rawText, admissionMode);
+        const next = await client.routeSuperInput(rawText, admissionMode, allowQuestion);
         setSuperState(next);
-        setStatusMessage("Routed Super-Agent input");
+        if (next.routed !== false) {
+          const admitted = next.admitted_ids?.length ?? 0;
+          setStatusMessage(
+            admitted > 0
+              ? `Planned ${admitted} ticket(s). Choose Run tickets to start workers.`
+              : "Planned Super-Agent input",
+          );
+        }
+        return next;
       } catch (err) {
         setErrorBanner(err instanceof Error ? err.message : "Failed to route Super-Agent input.");
+        return null;
       } finally {
         setSuperLoading(false);
       }
     },
     [client],
   );
+
+  const workerProvider =
+    acpSession.configOptions.find((opt) => opt.id === "provider")?.currentValue ?? "";
+  const workerModel =
+    acpSession.configOptions.find((opt) => opt.id === "model")?.currentValue ?? "";
+
+  const handleDispatchSuperTickets = useCallback(
+    async (verifyCommand: string) => {
+      if (!client.dispatchSuperTickets) {
+        return;
+      }
+      setSuperLoading(true);
+      setErrorBanner("");
+      try {
+        const next = await client.dispatchSuperTickets({
+          provider: workerProvider || undefined,
+          model: workerModel || undefined,
+          verifyCommand,
+        });
+        setSuperState(next);
+        setStatusMessage("Super-Agent workers started");
+      } catch (err) {
+        setErrorBanner(err instanceof Error ? err.message : "Failed to start Super-Agent workers.");
+      } finally {
+        setSuperLoading(false);
+      }
+    },
+    [client, workerProvider, workerModel],
+  );
+
+  const handleCancelSuperTicket = useCallback(
+    async (ticket: SuperTicket) => {
+      if (!client.cancelSuperTicket) {
+        return;
+      }
+      setSuperLoading(true);
+      setErrorBanner("");
+      try {
+        const next = await client.cancelSuperTicket(ticket.ticket_id);
+        setSuperState(next);
+        setStatusMessage(`Cancelled ${ticket.ticket_id}`);
+      } catch (err) {
+        setErrorBanner(err instanceof Error ? err.message : "Failed to cancel ticket.");
+      } finally {
+        setSuperLoading(false);
+      }
+    },
+    [client],
+  );
+
+  const superDispatchRunning = Boolean(superState?.dispatch?.running);
+  useEffect(() => {
+    if (!superDispatchRunning || !client.getSuperState) {
+      return undefined;
+    }
+    const getState = client.getSuperState.bind(client);
+    const timer = window.setInterval(() => {
+      getState()
+        .then((next) => {
+          setSuperState(next);
+          if (!next.dispatch?.running) {
+            void loadWorkspace();
+          }
+        })
+        .catch(() => undefined);
+    }, SUPER_POLL_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [client, superDispatchRunning, loadWorkspace]);
 
   const handleResolveSuperInbox = useCallback(
     async (itemId: string, decision: "approve" | "reject") => {
@@ -676,7 +760,11 @@ export function StudioApp({
       setTabs((prev) =>
         prev.map((tab) =>
           tab.path === activePath
-            ? { ...tab, content: nextValue, dirty: nextValue !== tab.savedContent }
+            ? {
+                ...tab,
+                content: nextValue,
+                dirty: nextValue !== tab.savedContent,
+              }
             : tab,
         ),
       );
@@ -928,7 +1016,14 @@ export function StudioApp({
           state={superState}
           loading={superLoading}
           onRefresh={loadSuperState}
+          workerModelLabel={[workerProvider, workerModel].filter(Boolean).join(" / ")}
           onRouteInput={handleRouteSuperInput}
+          onDispatch={client.dispatchSuperTickets ? handleDispatchSuperTickets : undefined}
+          onCancelTicket={client.cancelSuperTicket ? handleCancelSuperTicket : undefined}
+          onAskAgent={(text) => {
+            setAgentPanelOpen(true);
+            void acpSession.submitPrompt(text);
+          }}
           onResolveInbox={handleResolveSuperInbox}
           onIntegrateReady={handleIntegrateSuperReady}
           onReviewTicketDiff={handleReviewSuperTicketDiff}

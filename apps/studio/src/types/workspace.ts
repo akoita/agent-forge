@@ -139,11 +139,42 @@ export interface SuperStateSummary {
   unresolved_inbox: number;
 }
 
+export interface SuperDispatchState {
+  running: boolean;
+  provider?: string;
+  model?: string;
+  verify_command?: string;
+  started_at?: number;
+  finished_at?: number | null;
+  error?: string;
+  result?: {
+    ready_for_review: string[];
+    integrated: string[];
+    blocked: string[];
+    failed: string[];
+  } | null;
+}
+
+export interface SuperDispatchOptions {
+  provider?: string;
+  model?: string;
+  verifyCommand?: string;
+}
+
+export type SuperAdmissionMode = "guarded" | "strict" | "auto";
+
 export interface SuperStateResponse {
   ledger_dir: string;
   tickets: SuperTicket[];
   inbox: SuperInboxItem[];
   summary: SuperStateSummary;
+  /** Admitted tickets whose dependencies are done, so Run tickets can start them now. */
+  runnable_ids?: string[];
+  dispatch?: SuperDispatchState;
+  /** False when the server held back the input, for example because it reads as a question. */
+  routed?: boolean;
+  suggestion?: "agent";
+  message?: string;
   input_id?: string;
   admitted_ids?: string[];
   blocked_ids?: string[];
@@ -203,8 +234,11 @@ export interface WorkspaceTransport {
   getSuperState?(): Promise<SuperStateResponse>;
   routeSuperInput?(
     rawText: string,
-    admissionMode?: "guarded" | "strict" | "auto",
+    admissionMode?: SuperAdmissionMode,
+    allowQuestion?: boolean,
   ): Promise<SuperStateResponse>;
+  dispatchSuperTickets?(options?: SuperDispatchOptions): Promise<SuperStateResponse>;
+  cancelSuperTicket?(ticketId: string): Promise<SuperStateResponse>;
   resolveSuperInbox?(
     itemId: string,
     decision: "approve" | "reject",

@@ -426,6 +426,54 @@ def _split_input_segments(raw_text: str) -> list[str]:
     return [cleaned] if cleaned else []
 
 
+_QUESTION_OPENERS = frozenset(
+    {
+        "what",
+        "why",
+        "how",
+        "who",
+        "which",
+        "where",
+        "when",
+        "is",
+        "are",
+        "does",
+        "do",
+        "did",
+        "should",
+        "was",
+        "were",
+        "can",
+        "could",
+        "would",
+        "will",
+    }
+)
+_POLITE_REQUEST_PREFIXES = ("can you", "could you", "would you", "will you", "please")
+
+
+def looks_like_question(raw_text: str) -> bool:
+    """Return True when *raw_text* reads as one question rather than work to do.
+
+    A single segment that opens with an interrogative word, or a bare phrase of
+    three words or fewer ending with ``?``, is a question for a conversational
+    agent, not a goal to split into tickets. Polite requests such as "Can you
+    add tests?" and imperative goals such as "Fix the bug in app.py?" still
+    count as work.
+    """
+    segments = _split_input_segments(raw_text)
+    if len(segments) != 1:
+        return False
+    text = segments[0].strip()
+    lower = text.lower()
+    if not lower or lower.startswith(_POLITE_REQUEST_PREFIXES):
+        return False
+    words = lower.split()
+    if lower.endswith("?") and len(words) <= 3:
+        return True
+    return words[0].strip(",:;?") in _QUESTION_OPENERS
+
+
 def _infer_kind_and_risk(text: str) -> tuple[TicketKind, RiskLevel, bool]:
     lower = text.lower()
     external = any(marker in lower for marker in _DESTRUCTIVE_KEYWORDS)
@@ -589,9 +637,16 @@ class TicketLedger:
             "tickets": [self._tickets[tid].model_dump(mode="json") for tid in self._ticket_order],
             "inbox": [item.model_dump(mode="json") for item in self._inbox.values()],
         }
-        tmp = self._snapshot_path.with_name(f"{self._snapshot_path.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self._snapshot_path)
+        # A unique temp name per write: a server can hold several ledger instances for
+        # one directory (a background dispatch and the requests that read the board).
+        tmp = self._snapshot_path.with_name(
+            f"{self._snapshot_path.name}.{os.getpid()}.{uuid.uuid4().hex[:12]}.tmp"
+        )
+        try:
+            tmp.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, self._snapshot_path)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     def has_idempotency_key(self, key: str | None) -> bool:
         """Return True when *key* was already committed to this ledger."""
@@ -1163,6 +1218,7 @@ __all__ = [
     "capture_project_context",
     "heuristic_repartition",
     "is_scope_glob_safe",
+    "looks_like_question",
     "scopes_overlap",
     "serialize_overlapping_scopes",
 ]

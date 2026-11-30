@@ -996,6 +996,59 @@ button:disabled {
   margin-top: 2px;
 }
 
+.super-field-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.super-intro {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.super-next-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 12px 8px;
+}
+
+.super-callout {
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.studio-super-slot > .super-callout {
+  margin: 0 12px 8px;
+}
+
+.super-callout.tone-info {
+  border-left-color: var(--accent);
+}
+
+.super-callout.tone-warn {
+  border-left-color: var(--warning);
+}
+
+.super-callout.tone-error {
+  border-left-color: var(--danger);
+}
+
+.super-state-hint {
+  font-size: 11px;
+  color: var(--text-main);
+}
+
 .super-state-pill {
   font-size: 10px;
   padding: 1px 6px;

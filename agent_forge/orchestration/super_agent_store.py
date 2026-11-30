@@ -119,6 +119,40 @@ def build_super_router(
     )
 
 
+_SETTLED_TICKET_STATES = frozenset(
+    {TicketState.INTEGRATED, TicketState.FAILED, TicketState.CANCELLED}
+)
+
+
+def close_settled_inbox_items(ledger: TicketLedger) -> list[str]:
+    """Resolve Inbox items that no longer need a decision.
+
+    An item is settled when every linked ticket is integrated, failed, or
+    cancelled. A ``review_bundle`` item is also settled once none of its tickets
+    still awaits review.
+
+    Returns:
+        IDs of the Inbox items this call resolved.
+    """
+    closed: list[str] = []
+    budget = AttentionBudget()
+    for item in ledger.list_inbox(unresolved_only=True):
+        states = []
+        for tid in item.ticket_ids:
+            try:
+                states.append(ledger.get_ticket(tid).state)
+            except KeyError:
+                continue
+        settled = bool(states) and all(state in _SETTLED_TICKET_STATES for state in states)
+        if item.kind == "review_bundle" and TicketState.READY_FOR_REVIEW not in states:
+            settled = True
+        if not settled:
+            continue
+        budget.resolve_item(ledger, item.item_id, "approve", resolution_note="settled")
+        closed.append(item.item_id)
+    return closed
+
+
 def _count_states(tickets: list[Ticket]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for item in tickets:
@@ -132,8 +166,10 @@ def serialize_super_state(ledger: TicketLedger, ledger_dir: Path) -> dict[str, A
     inbox = ledger.list_inbox(unresolved_only=False)
     by_state = _count_states(tickets)
     unresolved_inbox = sum(1 for item in inbox if not item.resolved)
+    runnable_ids = [item.ticket_id for item in ledger.ready_to_dispatch()]
     return {
         "ledger_dir": str(ledger_dir),
+        "runnable_ids": runnable_ids,
         "tickets": [item.model_dump(mode="json") for item in tickets],
         "inbox": [item.model_dump(mode="json") for item in inbox],
         "summary": {
@@ -212,6 +248,7 @@ def load_ticket_diff_files(repo_path: str | Path, ticket: Ticket) -> dict[str, A
 __all__ = [
     "DEFAULT_SUPER_LEDGER_RELPATH",
     "build_super_router",
+    "close_settled_inbox_items",
     "load_super_ledger",
     "load_ticket_diff_files",
     "resolve_ledger_dir",

@@ -1202,55 +1202,17 @@ def _build_agent_config(
     *,
     profile: Any | None = None,
 ) -> Any:
-    """Build an ``AgentConfig`` from resolved settings, guarding mocked configs."""
-    from agent_forge.agent.models import AgentConfig
-    from agent_forge.observability.cost import build_pricing_overrides
+    """Build an ``AgentConfig`` from resolved settings (see ``runner.build_agent_config``)."""
+    from agent_forge.agent.runner import build_agent_config
 
-    approval = cfg.agent.approval_mode if isinstance(cfg.agent.approval_mode, str) else "auto"
-    budget_action = (
-        cfg.agent.budget_action if isinstance(cfg.agent.budget_action, str) else "timeout"
-    )
-    max_cost = cfg.agent.max_cost_usd if isinstance(cfg.agent.max_cost_usd, (int, float)) else None
-    max_duration = (
-        cfg.agent.max_duration_seconds
-        if isinstance(cfg.agent.max_duration_seconds, (int, float))
-        else None
-    )
-    raw_effort = getattr(cfg.agent, "reasoning_effort", None)
-    raw_mode = getattr(cfg.agent, "thinking_mode", None)
-    raw_budget = getattr(cfg.agent, "thinking_budget_tokens", None)
-    raw_level = getattr(cfg.agent, "thinking_level", None)
-    raw_exec = getattr(cfg.agent, "execution_mode", None)
-    raw_diag = getattr(cfg.agent, "post_edit_diagnostics", False)
-    return AgentConfig(
-        model=cfg.agent.default_model,
-        provider=provider_name,
-        max_iterations=cfg.agent.max_iterations,
-        max_tokens_per_run=cfg.agent.max_tokens_per_run,
-        temperature=cfg.agent.temperature,
-        profile_id=profile.id if profile else None,
-        approval_mode=approval,
-        execution_mode=raw_exec if isinstance(raw_exec, str) else "tool_calling",
-        post_edit_diagnostics=bool(raw_diag) if isinstance(raw_diag, bool) else False,
-        max_cost_usd=float(max_cost) if max_cost is not None else None,
-        max_duration_seconds=float(max_duration) if max_duration is not None else None,
-        budget_action=budget_action,
-        pricing_overrides=build_pricing_overrides(cfg),
-        reasoning_effort=raw_effort if isinstance(raw_effort, str) else None,
-        thinking_mode=raw_mode if isinstance(raw_mode, str) else None,
-        thinking_budget_tokens=(
-            raw_budget if isinstance(raw_budget, int) and not isinstance(raw_budget, bool) else None
-        ),
-        thinking_level=raw_level if isinstance(raw_level, str) else None,
-        base_url=_provider_base_url(cfg, provider_name),
-    )
+    return build_agent_config(cfg, provider_name, profile=profile)
 
 
 def _provider_base_url(cfg: ForgeConfig, provider_name: str) -> str | None:
     """Return the configured custom base URL for *provider_name*, if any."""
-    provider_cfg = cfg.providers.get(provider_name)
-    raw = getattr(provider_cfg, "base_url", None) if provider_cfg is not None else None
-    return raw.strip() if isinstance(raw, str) and raw.strip() else None
+    from agent_forge.agent.runner import provider_base_url
+
+    return provider_base_url(cfg, provider_name)
 
 
 def _build_cli_overrides(
@@ -3572,73 +3534,21 @@ def _build_super_dispatcher(
     provider_override: str | None = None,
     build_worker: bool = True,
 ) -> Any:
-    from agent_forge.llm.qualification import is_api_key_required
-    from agent_forge.orchestration.events import EventBus
-    from agent_forge.orchestration.super_agent import AttentionBudget
-    from agent_forge.orchestration.super_agent_dispatcher import (
-        SubagentTicketWorker,
-        SuperAgentDispatcher,
-        TicketExecutionContext,
-        WorkerExecutionResult,
-    )
-    from agent_forge.sandbox.factory import create_sandbox
-    from agent_forge.tools import create_default_registry
+    from agent_forge.orchestration.super_agent_runtime import build_super_dispatcher
 
-    sa = cfg.super_agent
-    event_bus = EventBus()
-
-    async def _noop_worker(_ctx: TicketExecutionContext) -> WorkerExecutionResult:
-        return WorkerExecutionResult(success=False, error="No worker execution configured")
-
-    worker_fn: Any = _noop_worker
-    if build_worker:
-        provider_name = provider_override or cfg.agent.default_provider
-        prov_cfg = cfg.providers.get(provider_name)
-        env_name = prov_cfg.api_key_env if prov_cfg is not None else ""
-        base_url = prov_cfg.base_url if prov_cfg is not None else ""
-        api_key = os.environ.get(env_name, "") if env_name else ""
-        if is_api_key_required(cfg, provider_name, base_url=base_url) and not api_key:
-            msg = f"Missing API key environment variable '{env_name}' for '{provider_name}'"
-            raise RuntimeError(msg)
-        agent_cfg = _build_agent_config(cfg, provider_name)
-        sb_cfg = _build_sandbox_config(cfg, repo_path=repo)
-        extra_kwargs: dict[str, Any] = {}
-        if base_url:
-            extra_kwargs["base_url"] = base_url
-        worker_fn = SubagentTicketWorker(
-            parent_config=agent_cfg,
-            sandbox_config=sb_cfg,
-            llm_factory=lambda: create_provider(provider_name, api_key=api_key, **extra_kwargs),
-            sandbox_factory=create_sandbox,
-            parent_tools=create_default_registry(),
-            event_bus=event_bus,
-        )
-
-    attention = AttentionBudget(
-        max_active_interrupts=sa.max_active_interrupts,
-        window_seconds=sa.interrupt_window_seconds,
-        max_interrupts_per_window=sa.max_interrupts_per_window,
-    )
-    resolved_strategy = merge_strategy or sa.merge_strategy
-    dispatcher = SuperAgentDispatcher(
-        repo_path=repo,
-        ledger=ledger,
-        worker_fn=worker_fn,
-        attention_budget=attention,
-        event_bus=event_bus,
-        approval_gate=_build_approval_gate(sa.approval_mode),
-        max_concurrent_workers=max_workers or sa.max_concurrent_workers,
-        max_verification_retries=sa.max_verification_retries,
-        max_conflict_remediations=sa.max_conflict_remediations,
-        merge_strategy=resolved_strategy,
+    return build_super_dispatcher(
+        repo,
+        ledger,
+        cfg,
+        approval_gate=_build_approval_gate(cfg.super_agent.approval_mode),
+        max_workers=max_workers,
+        verify_command=verify_command,
+        auto_integrate=auto_integrate,
+        merge_strategy=merge_strategy,
         target_branch=target_branch,
-        auto_integrate=sa.auto_integrate if auto_integrate is None else auto_integrate,
-        verify_command=verify_command if verify_command is not None else sa.verify_command,
-        sandbox_config=_build_sandbox_config(cfg, repo_path=repo) if build_worker else None,
-        worktree_root=sa.worktree_root or None,
-        worktree_branch_prefix=sa.worktree_branch_prefix,
+        provider_override=provider_override,
+        build_worker=build_worker,
     )
-    return dispatcher, event_bus
 
 
 def _super_tickets_need_attention(tickets: list[dict[str, Any]]) -> bool:
