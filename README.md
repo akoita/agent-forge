@@ -88,16 +88,9 @@ To change the default model for good, set `default_provider` and `default_model`
 
 ## Getting started by use case
 
-The examples use a small app with one failing test, shipped in [`examples/buggy-app`](examples/buggy-app). Copy it out of the clone into a Git repository of its own:
+Run every command from the root of your clone, with the virtual environment active and a [model key](#choose-a-model-and-key) exported.
 
-```bash
-cp -r examples/buggy-app /tmp/buggy-app
-git -C /tmp/buggy-app init -q
-git -C /tmp/buggy-app add .
-git -C /tmp/buggy-app -c user.name=demo -c user.email=demo@example.com commit -qm "initial"
-```
-
-Chat and the Super-Agent change this copy. To start over, delete `/tmp/buggy-app` and repeat these commands.
+Most examples work on a small app with one failing test, [`examples/buggy-app`](examples/buggy-app). Each one starts with `bash examples/new-buggy-app.sh`, which copies it to `/tmp/buggy-app` as a Git repository of its own, or resets that copy if an earlier example changed it. Pass another directory as its argument to put the copy elsewhere.
 
 ### 1. See it work without a key
 
@@ -114,6 +107,7 @@ The `deterministic-oracle` rows report `verified`. The `noop` and `incomplete` r
 Give the agent a task and the command that proves it is done.
 
 ```bash
+bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/buggy-app
 agent-forge run \
   --task "Make the health check return 200 with status ok" \
   --repo /tmp/buggy-app \
@@ -129,6 +123,7 @@ Useful flags: `--max-cost 0.50` and `--max-duration 300` cap spend and time, and
 Open a multi-turn session on your repository. The agent edits your files in place, so start from a clean Git tree.
 
 ```bash
+bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/buggy-app
 agent-forge chat --repo /tmp/buggy-app
 ```
 
@@ -142,9 +137,12 @@ Agent Forge Studio is a browser editor with a file tree, Monaco editor, terminal
 
 ```bash
 (cd apps/studio && npm install && npm run build)   # once
+bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/buggy-app
 export AGENT_FORGE_ACP_TOKEN="pick-a-local-secret"
 agent-forge studio --workspace /tmp/buggy-app
 ```
+
+npm may warn that esbuild's install script is not covered by `allowScripts`. The build still succeeds, so you can ignore it.
 
 Your browser opens `http://127.0.0.1:8765`. Paste the same token into **ACP Bridge Token**, press **Connect**, and ask the agent for a change. Studio asks before risky actions. More in [ACP and Studio](docs/features/acp-and-studio.md).
 
@@ -170,9 +168,11 @@ If you installed from the clone, set `"command"` to the full path of `.venv/bin/
 
 `agent-forge serve` runs a single-tenant API. Clients submit a task with `POST /v1/runs`, then poll it or stream its events, and fetch the verified patch.
 
-**1. Register a client.** Save this as `~/.agent-forge/service/clients.toml`:
+**1. Register a client.** This writes `~/.agent-forge/service/clients.toml`:
 
-```toml
+```bash
+mkdir -p ~/.agent-forge/service
+cat > ~/.agent-forge/service/clients.toml <<'EOF'
 [clients.local-dev]
 api_key_env = "AGENT_FORGE_LOCAL_CLIENT_KEY"
 allowed_profiles = ["thorough"]
@@ -181,9 +181,10 @@ allowed_source_kinds = ["local_path"]
 allow_local_path = true
 max_active_runs = 1
 max_runs_per_day = 25
+EOF
 ```
 
-**2. Start the server.** Keep your model key exported in the same shell.
+**2. Start the server.** Keep your model key, and `AGENT_FORGE_SANDBOX_BACKEND` if you use Bubblewrap, exported in this shell.
 
 ```bash
 export AGENT_FORGE_LOCAL_CLIENT_KEY="pick-a-client-secret"
@@ -192,9 +193,11 @@ export AGENT_FORGE_SERVICE_ALLOW_LOCAL_PATH_SOURCES=true
 agent-forge serve --port 8000
 ```
 
-**3. Submit a task** from a second shell with the same `AGENT_FORGE_LOCAL_CLIENT_KEY`:
+**3. Submit a task** from a second shell, at the root of your clone:
 
 ```bash
+bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/buggy-app
+export AGENT_FORGE_LOCAL_CLIENT_KEY="pick-a-client-secret"   # same value as the server shell
 curl -s -X POST http://127.0.0.1:8000/v1/runs \
   -H "Content-Type: application/json" \
   -H "X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY" \
@@ -222,6 +225,7 @@ To run it in containers, use `docker compose up agent-forge-service`. The [hoste
 The Super-Agent turns a multi-part request into tickets, runs each in its own Git worktree, verifies it, and merges the verified ones into your branch. It needs a Git repository with at least one commit, and it **commits to that repository**.
 
 ```bash
+bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/buggy-app
 agent-forge super run --repo /tmp/buggy-app --verify-command "python -m unittest" \
   "Improve the app:
 - make health() return 200 with status ok
@@ -232,7 +236,7 @@ Write one task per bullet line, and start the prompt with words, not a dash. The
 
 ### 8. Automate it in CI or scripts
 
-`agent-forge run` exits non-zero when verification fails, so a script or CI job can gate on it. Ask for a machine-readable report:
+`agent-forge run` exits non-zero when verification fails, so a script or CI job can gate on it. Run this in your own repository, with your own task and check command, to get a machine-readable report:
 
 ```bash
 agent-forge run --task "Fix the flaky date parser test" --repo . \
@@ -255,6 +259,7 @@ Read [extensions and MCP](docs/features/extensions-and-mcp.md) and the [extendin
 Run a short, budgeted probe of tool calling, then a graded coding fix, on a named profile from `agent-forge.toml`:
 
 ```bash
+bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/buggy-app
 agent-forge models list
 agent-forge models validate anthropic-haiku55 --live \
   --fix-repo /tmp/buggy-app \
@@ -262,13 +267,14 @@ agent-forge models validate anthropic-haiku55 --live \
   --verify-command "python -m unittest"
 ```
 
-Run it from the clone, where `agent-forge.toml` defines the profiles. It needs the key for that profile's provider.
+It must run from the clone, where `agent-forge.toml` defines the profiles, and needs the key for that profile's provider: `ANTHROPIC_API_KEY` for `anthropic-haiku55`.
 
 ### 11. Design a multi-agent system (experimental)
 
 Describe agents, tools and budgets in a `system.yaml`, then validate it, draw it, and dry-run it. No model is called.
 
 ```bash
+bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/buggy-app
 agent-forge system validate examples/systems/multi-agent-coding.yaml
 agent-forge system plan examples/systems/multi-agent-coding.yaml --output-format mermaid
 agent-forge system run examples/systems/single-agent.yaml --goal "Fix the health check" --repo /tmp/buggy-app
