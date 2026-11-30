@@ -11,7 +11,7 @@ import type {
   ACPTransport,
   ACPUpdateListener,
 } from "../types/acp";
-import type { MemoryEntry, TreeEntry, WorkspaceTransport } from "../types/workspace";
+import type { MemoryEntry, PreviewPort, TreeEntry, WorkspaceTransport } from "../types/workspace";
 
 function TestEditorWidget({ path: filePath, value, diagnostics, onChange, onSave }: EditorRendererProps) {
   return (
@@ -564,6 +564,47 @@ describe("StudioApp web code editor shell", () => {
     view.unmount();
     expect(stop).toHaveBeenCalled();
     vi.useRealTimers();
+  });
+
+  it("shows servers the agent started and opens one in a new tab", async () => {
+    const user = userEvent.setup();
+    const transport = createFakeTransport();
+    const ports: PreviewPort[] = [{ sessionId: "sess-1", port: 5173, url: null }];
+    transport.listPreviewPorts = vi.fn(async () => ports);
+    transport.forwardPreviewPort = vi.fn(async () => "http://127.0.0.1:41234/");
+    const tab = { opener: {} as unknown, location: { href: "about:blank" }, close: vi.fn() };
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+
+    render(
+      <StudioApp
+        transport={transport}
+        acpTransport={createFakeAcpTransport()}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+    await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+
+    const chip = await screen.findByRole("button", { name: /5173/ });
+    await user.click(chip);
+
+    await waitFor(() => expect(tab.location.href).toBe("http://127.0.0.1:41234/"));
+    expect(transport.forwardPreviewPort).toHaveBeenCalledWith(5173, "sess-1");
+    expect(openSpy).toHaveBeenCalledWith("about:blank", "_blank");
+    expect(tab.opener).toBeNull();
+    expect(await screen.findByText("Port 5173 opened at http://127.0.0.1:41234/")).toBeInTheDocument();
+
+    transport.forwardPreviewPort = vi.fn(async () => {
+      throw new Error("Nothing in the agent sandbox listens on port 5173.");
+    });
+    await user.click(screen.getByRole("button", { name: /5173/ }));
+    expect(
+      await screen.findByText(/Could not open port 5173: Nothing in the agent sandbox listens/),
+    ).toBeInTheDocument();
+    expect(tab.close).toHaveBeenCalled();
+    openSpy.mockRestore();
   });
 
   it("enforces zero browser token storage, native modals, or raw HTML injection in source files", () => {

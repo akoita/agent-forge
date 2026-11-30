@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from agent_forge.sandbox.ports import PortStream
     from agent_forge.sandbox.sessions import SessionSnapshot
 
 _SENSITIVE_BIND_SEGMENTS: frozenset[str] = frozenset(
@@ -392,6 +393,21 @@ class Sandbox(ABC):
     async def list_sessions(self) -> list[SessionSnapshot]:
         """List snapshots of tracked terminal sessions."""
         return []
+
+    async def listening_ports(self) -> set[int]:
+        """TCP ports that servers inside this sandbox listen on."""
+        return set()
+
+    async def open_port(self, port: int) -> PortStream:
+        """Open a byte stream to *port* inside the sandbox, even with the network off.
+
+        Raises:
+            NotImplementedError: The backend cannot reach sandbox ports.
+            ConnectionError: Nothing answers on *port*.
+        """
+        del port
+        msg = f"{type(self).__name__} cannot forward sandbox ports"
+        raise NotImplementedError(msg)
 
     async def close_all_sessions(self) -> None:  # noqa: B027 - default no-op for sandboxes without sessions
         """Cancel all active terminal sessions on sandbox shutdown."""

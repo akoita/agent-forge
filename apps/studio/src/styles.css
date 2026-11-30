@@ -351,6 +351,46 @@ button:disabled {
   color: var(--text-muted);
 }
 
+.ports-tray {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ports-tray-label {
+  color: var(--text-muted);
+}
+
+.port-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  padding: 1px 8px;
+  color: var(--text-main);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.port-chip:hover,
+.port-chip:focus-visible {
+  border-color: var(--accent);
+}
+
+.port-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+}
+
+.port-chip-forwarded .port-dot {
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.25);
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

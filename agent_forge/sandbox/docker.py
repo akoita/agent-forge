@@ -36,6 +36,13 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
+from agent_forge.sandbox.ports import (
+    RELAY_SCRIPT,
+    DockerExecPortStream,
+    PortStream,
+    parse_listening_ports,
+    relay_env,
+)
 from agent_forge.sandbox.sessions import SessionLimits, SessionSnapshot
 
 if TYPE_CHECKING:
@@ -325,6 +332,37 @@ class DockerSandbox(Sandbox):
         except (NotFound, APIError):
             self._state = SandboxState.STOPPED
             return False
+
+    async def listening_ports(self) -> set[int]:
+        """Ports that servers in the container listen on (its own network namespace)."""
+        if self._container is None:
+            return set()
+        result = await self.exec("cat /proc/net/tcp /proc/net/tcp6 2>/dev/null", timeout_seconds=10)
+        return parse_listening_ports(result.stdout)
+
+    async def open_port(self, port: int) -> PortStream:
+        """Relay a connection to *port* through ``docker exec``; works with the network off."""
+        if self._container is None:
+            msg = "Sandbox is not running"
+            raise RuntimeError(msg)
+        container_id = str(self._container.id)
+
+        def _start_relay() -> tuple[Any, Any]:
+            created = self._client.api.exec_create(
+                container_id,
+                ["sh", "-c", RELAY_SCRIPT],
+                stdin=True,
+                stdout=True,
+                stderr=False,
+                tty=False,
+                user=f"{self._host_uid}:{self._host_gid}",
+                environment=relay_env(port),
+            )
+            sock = self._client.api.exec_start(created["Id"], socket=True, tty=False)
+            return getattr(sock, "_sock", sock), sock
+
+        raw_sock, owner = await asyncio.to_thread(_start_relay)
+        return DockerExecPortStream(raw_sock, keepalive=owner)
 
     # ------------------------------------------------------------------
     # Execution

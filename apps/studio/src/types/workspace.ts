@@ -208,6 +208,14 @@ export interface FolderListing {
   truncated: boolean;
 }
 
+/** A server the agent started inside its sandbox. */
+export interface PreviewPort {
+  sessionId: string;
+  port: number;
+  /** Loopback URL once Studio forwarded the port, else null. */
+  url: string | null;
+}
+
 export interface WorkspaceTransport {
   connectWithToken(bearerToken: string): Promise<void>;
   /** Reconnect with an existing session cookie; resolves false when there is none. */
@@ -246,4 +254,8 @@ export interface WorkspaceTransport {
   ): Promise<SuperStateResponse>;
   integrateSuperReady?(strategy?: "merge" | "rebase"): Promise<SuperStateResponse>;
   getSuperTicketDiff?(ticketId: string): Promise<SuperTicketDiffResponse>;
+  /** Ports that servers in the agent's sandbox listen on. */
+  listPreviewPorts?(): Promise<PreviewPort[]>;
+  /** Forward a sandbox port to a loopback URL the browser can open. */
+  forwardPreviewPort?(port: number, sessionId?: string): Promise<string>;
 }
