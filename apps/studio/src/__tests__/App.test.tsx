@@ -607,6 +607,25 @@ describe("StudioApp web code editor shell", () => {
     openSpy.mockRestore();
   });
 
+  it("jumps to the prompt box with Ctrl+L from anywhere", async () => {
+    const user = userEvent.setup();
+    render(
+      <StudioApp
+        transport={createFakeTransport()}
+        acpTransport={createFakeAcpTransport()}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+    await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await user.click(await screen.findByRole("button", { name: /main\.py/i }));
+    await screen.findByLabelText("Code Editor");
+    await user.keyboard("{Control>}l{/Control}");
+    await waitFor(() => expect(screen.getByLabelText("Agent prompt")).toHaveFocus());
+  });
+
   it("enforces zero browser token storage, native modals, or raw HTML injection in source files", () => {
     const sources = import.meta.glob<string>(
       ["../**/*.ts", "../**/*.tsx", "!../__tests__/**"],

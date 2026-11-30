@@ -1,0 +1,631 @@
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+  type Ref,
+} from "react";
+import type { AvailableCommand, SessionConfigOption } from "../types/acp";
+import type { TreeEntry } from "../types/workspace";
+import { fuzzyFilterFiles } from "../utils/fuzzy";
+import {
+  MAX_PROMPT_IMAGES,
+  SUPPORTED_IMAGE_TYPES,
+  fileToPromptImage,
+  imageDataUrl,
+  imageFilesFrom,
+  type PromptImage,
+} from "../utils/promptImages";
+
+/** Imperative handle so the panel can seed or focus the composer. */
+export interface ComposerHandle {
+  focus(): void;
+  /** Replace the draft with `text` and focus the box, caret at the end. */
+  setDraft(text: string): void;
+}
+
+interface QueuedPrompt {
+  id: string;
+  text: string;
+  images: PromptImage[];
+}
+
+interface MenuItem {
+  key: string;
+  label: string;
+  detail: string;
+  apply: () => void;
+}
+
+export interface PromptComposerProps {
+  ref?: Ref<ComposerHandle>;
+  sessionId: string | null;
+  enabled: boolean;
+  promptRunning: boolean;
+  availableCommands: AvailableCommand[];
+  configOptions: SessionConfigOption[];
+  imageInputSupported: boolean;
+  /** Workspace files offered after "@". */
+  files: TreeEntry[];
+  /** Earlier prompts in this conversation, oldest first; ↑ walks back through them. */
+  history: string[];
+  /** Unsent drafts keyed by session id; survives switching conversations and hiding the panel. */
+  draftStore?: Map<string, string>;
+  onChangeConfig: (configId: string, value: string) => void;
+  onSend: (text: string, images: PromptImage[]) => void;
+  onCancel: () => void;
+}
+
+const MAX_MENU_ITEMS = 8;
+/** Config chips appear in this order; anything else follows. */
+const CHIP_ORDER = ["model", "mode", "approval", "provider", "execution"];
+/** Chips shown by default; the rest sit behind "More". */
+const PRIMARY_CHIPS = 2;
+
+function chipRank(option: SessionConfigOption): number {
+  const key = `${option.id} ${option.name}`.toLowerCase();
+  const idx = CHIP_ORDER.findIndex((name) => key.includes(name));
+  return idx === -1 ? CHIP_ORDER.length : idx;
+}
+
+/** The "@query" being typed just before the caret, if any. */
+function mentionAt(text: string, caret: number): { start: number; query: string } | null {
+  const match = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
+  if (!match) {
+    return null;
+  }
+  return { start: caret - match[2].length - 1, query: match[2] };
+}
+
+let queueSeq = 0;
+
+export function PromptComposer({
+  ref,
+  sessionId,
+  enabled,
+  promptRunning,
+  availableCommands,
+  configOptions,
+  imageInputSupported,
+  files,
+  history,
+  draftStore,
+  onChangeConfig,
+  onSend,
+  onCancel,
+}: PromptComposerProps) {
+  const storeKey = sessionId ?? "";
+  const [draft, setDraftState] = useState(() => draftStore?.get(storeKey) ?? "");
+  const [caret, setCaret] = useState(0);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [menuDismissed, setMenuDismissed] = useState(false);
+  const [attachments, setAttachments] = useState<PromptImage[]>([]);
+  const [attachError, setAttachError] = useState("");
+  const [dragActive, setDragActive] = useState(false);
+  const [queue, setQueue] = useState<QueuedPrompt[]>([]);
+  const [historyIndex, setHistoryIndex] = useState<number | null>(null);
+  const [showAllChips, setShowAllChips] = useState(false);
+  const savedDraftRef = useRef("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const pendingCaretRef = useRef<number | null>(null);
+
+  const setDraft = useCallback(
+    (text: string, nextCaret?: number) => {
+      setDraftState(text);
+      draftStore?.set(storeKey, text);
+      pendingCaretRef.current = nextCaret ?? text.length;
+      setCaret(nextCaret ?? text.length);
+    },
+    [draftStore, storeKey],
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => inputRef.current?.focus(),
+      setDraft: (text: string) => {
+        setDraft(text);
+        setMenuDismissed(true);
+        inputRef.current?.focus();
+      },
+    }),
+    [setDraft],
+  );
+
+  // Switching conversations swaps in that conversation's own draft.
+  const lastKeyRef = useRef(storeKey);
+  useEffect(() => {
+    if (lastKeyRef.current === storeKey) {
+      return;
+    }
+    lastKeyRef.current = storeKey;
+    const restored = draftStore?.get(storeKey) ?? "";
+    setDraftState(restored);
+    setCaret(restored.length);
+    setHistoryIndex(null);
+    setQueue([]);
+  }, [draftStore, storeKey]);
+
+  // Grow with the text, up to a cap; then scroll inside the box.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) {
+      return;
+    }
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
+    if (pendingCaretRef.current !== null && document.activeElement === el) {
+      el.setSelectionRange(pendingCaretRef.current, pendingCaretRef.current);
+      pendingCaretRef.current = null;
+    }
+  }, [draft]);
+
+  // Send the next queued follow-up as soon as the agent is free.
+  const wasRunningRef = useRef(promptRunning);
+  useEffect(() => {
+    const finished = wasRunningRef.current && !promptRunning;
+    wasRunningRef.current = promptRunning;
+    if (!finished || queue.length === 0 || !enabled) {
+      return;
+    }
+    const [next, ...rest] = queue;
+    setQueue(rest);
+    onSend(next.text, next.images);
+  }, [enabled, onSend, promptRunning, queue]);
+
+  const slashQuery = useMemo(() => {
+    const match = /^\/([^\s]*)$/.exec(draft);
+    return match ? match[1].toLowerCase() : null;
+  }, [draft]);
+  const mention = useMemo(() => mentionAt(draft, caret), [draft, caret]);
+
+  const menuItems = useMemo<MenuItem[]>(() => {
+    if (menuDismissed) {
+      return [];
+    }
+    if (slashQuery !== null) {
+      return availableCommands
+        .filter((cmd) => cmd.name.toLowerCase().startsWith(slashQuery))
+        .slice(0, MAX_MENU_ITEMS)
+        .map((cmd) => ({
+          key: `cmd:${cmd.name}`,
+          label: `/${cmd.name}${cmd.input?.hint ? ` ${cmd.input.hint}` : ""}`,
+          detail: cmd.description,
+          apply: () => setDraft(`/${cmd.name} `),
+        }));
+    }
+    if (mention !== null) {
+      const fileEntries = files.filter((entry) => entry.kind === "file");
+      return fuzzyFilterFiles(fileEntries, mention.query, MAX_MENU_ITEMS).map((entry) => ({
+        key: `file:${entry.path}`,
+        label: `@${entry.path}`,
+        detail: entry.name,
+        apply: () => {
+          const before = draft.slice(0, mention.start);
+          const after = draft.slice(caret).replace(/^\S*/, "");
+          const inserted = `@${entry.path} `;
+          setDraft(`${before}${inserted}${after.replace(/^\s+/, "")}`, before.length + inserted.length);
+        },
+      }));
+    }
+    return [];
+  }, [availableCommands, caret, draft, files, mention, menuDismissed, setDraft, slashQuery]);
+
+  const activeIndex = menuItems.length > 0 ? Math.min(selectedIndex, menuItems.length - 1) : 0;
+  const menuKind = slashQuery !== null ? "Commands" : "Files";
+
+  async function addImageFiles(imageFiles: File[]): Promise<void> {
+    if (imageFiles.length === 0) {
+      return;
+    }
+    if (!imageInputSupported) {
+      setAttachError("This agent does not accept images. Update the Agent Forge bridge.");
+      return;
+    }
+    const room = MAX_PROMPT_IMAGES - attachments.length;
+    if (room <= 0) {
+      setAttachError(`You can attach up to ${MAX_PROMPT_IMAGES} images.`);
+      return;
+    }
+    const errors: string[] = [];
+    if (imageFiles.length > room) {
+      errors.push(`Only ${MAX_PROMPT_IMAGES} images fit in one message.`);
+    }
+    const added: PromptImage[] = [];
+    for (const file of imageFiles.slice(0, room)) {
+      try {
+        added.push(await fileToPromptImage(file));
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : "Could not read the image.");
+      }
+    }
+    if (added.length > 0) {
+      setAttachments((prev) => [...prev, ...added].slice(0, MAX_PROMPT_IMAGES));
+    }
+    setAttachError(errors.join(" "));
+  }
+
+  function handlePaste(ev: ClipboardEvent<HTMLTextAreaElement>): void {
+    const pasted = imageFilesFrom(ev.clipboardData);
+    if (pasted.length === 0) {
+      return;
+    }
+    // Keep any text that came with the image (for example, from a document).
+    if (!ev.clipboardData.getData("text/plain")) {
+      ev.preventDefault();
+    }
+    void addImageFiles(pasted);
+  }
+
+  function handleDragOver(ev: DragEvent<HTMLDivElement>): void {
+    if (!enabled || !Array.from(ev.dataTransfer?.types ?? []).includes("Files")) {
+      return;
+    }
+    ev.preventDefault();
+    setDragActive(true);
+  }
+
+  function handleDrop(ev: DragEvent<HTMLDivElement>): void {
+    setDragActive(false);
+    if (!enabled) {
+      return;
+    }
+    const dropped = imageFilesFrom(ev.dataTransfer);
+    if (dropped.length === 0) {
+      return;
+    }
+    ev.preventDefault();
+    void addImageFiles(dropped);
+  }
+
+  function submit(): void {
+    const text = draft.trim();
+    if ((!text && attachments.length === 0) || !enabled) {
+      return;
+    }
+    const images = attachments;
+    setDraft("");
+    setAttachments([]);
+    setAttachError("");
+    setSelectedIndex(0);
+    setMenuDismissed(false);
+    setHistoryIndex(null);
+    if (promptRunning) {
+      queueSeq += 1;
+      setQueue((prev) => [...prev, { id: `q${queueSeq}`, text, images }]);
+      return;
+    }
+    onSend(text, images);
+  }
+
+  function editQueued(item: QueuedPrompt): void {
+    setQueue((prev) => prev.filter((q) => q.id !== item.id));
+    setDraft(item.text);
+    setAttachments(item.images);
+    inputRef.current?.focus();
+  }
+
+  function recallHistory(direction: -1 | 1): boolean {
+    if (history.length === 0) {
+      return false;
+    }
+    if (historyIndex === null) {
+      if (direction === 1) {
+        return false;
+      }
+      savedDraftRef.current = draft;
+      const idx = history.length - 1;
+      setHistoryIndex(idx);
+      setDraft(history[idx]);
+      return true;
+    }
+    const next = historyIndex + direction;
+    if (next < 0) {
+      return true;
+    }
+    if (next >= history.length) {
+      setHistoryIndex(null);
+      setDraft(savedDraftRef.current);
+      return true;
+    }
+    setHistoryIndex(next);
+    setDraft(history[next]);
+    return true;
+  }
+
+  function handleKeyDown(ev: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (ev.nativeEvent.isComposing) {
+      return;
+    }
+    if (menuItems.length > 0) {
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        const step = ev.key === "ArrowDown" ? 1 : -1;
+        setSelectedIndex((activeIndex + step + menuItems.length) % menuItems.length);
+        return;
+      }
+      if (ev.key === "Tab" || (ev.key === "Enter" && !ev.shiftKey)) {
+        ev.preventDefault();
+        menuItems[activeIndex].apply();
+        setSelectedIndex(0);
+        return;
+      }
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        setMenuDismissed(true);
+        return;
+      }
+    }
+
+    if (ev.key === "Escape" && promptRunning) {
+      ev.preventDefault();
+      onCancel();
+      return;
+    }
+
+    const el = ev.currentTarget;
+    const atStart = el.selectionStart === 0 && el.selectionEnd === 0;
+    const atEnd = el.selectionStart === draft.length;
+    if (ev.key === "ArrowUp" && !ev.shiftKey && (atStart || draft === "" || historyIndex !== null)) {
+      if (recallHistory(-1)) {
+        ev.preventDefault();
+      }
+      return;
+    }
+    if (ev.key === "ArrowDown" && !ev.shiftKey && historyIndex !== null && atEnd) {
+      if (recallHistory(1)) {
+        ev.preventDefault();
+      }
+      return;
+    }
+
+    if (ev.key === "Enter" && !ev.shiftKey) {
+      ev.preventDefault();
+      submit();
+    }
+  }
+
+  const sortedChips = [...configOptions].sort((a, b) => chipRank(a) - chipRank(b));
+  const chips = showAllChips ? sortedChips : sortedChips.slice(0, PRIMARY_CHIPS);
+  const hiddenChips = sortedChips.length - chips.length;
+  const canSend = enabled && (draft.trim().length > 0 || attachments.length > 0);
+
+  return (
+    <div
+      className={`agent-composer-wrap${dragActive ? " is-drag-active" : ""}`}
+      onDragOver={handleDragOver}
+      onDragLeave={() => setDragActive(false)}
+      onDrop={handleDrop}
+    >
+      {menuItems.length > 0 ? (
+        <div
+          className="slash-menu"
+          role="listbox"
+          aria-label={slashQuery !== null ? "Slash commands" : "Workspace files"}
+        >
+          <div className="composer-menu-title">{menuKind}</div>
+          {menuItems.map((item, idx) => (
+            <button
+              key={item.key}
+              type="button"
+              role="option"
+              aria-selected={idx === activeIndex}
+              className={`slash-item${idx === activeIndex ? " is-selected" : ""}`}
+              onMouseDown={(ev) => ev.preventDefault()}
+              onClick={() => {
+                item.apply();
+                setSelectedIndex(0);
+                inputRef.current?.focus();
+              }}
+            >
+              <span className="slash-name">{item.label}</span>
+              {item.detail ? <span className="slash-desc">{item.detail}</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {queue.length > 0 ? (
+        <ul className="composer-queue" aria-label="Queued messages">
+          {queue.map((item, idx) => (
+            <li key={item.id} className="composer-queued">
+              <span className="composer-queued-tag">{idx === 0 ? "Next" : "Queued"}</span>
+              <span className="composer-queued-text" title={item.text}>
+                {item.text || `${item.images.length} image(s)`}
+              </span>
+              <button type="button" className="composer-link" onClick={() => editQueued(item)}>
+                Edit
+              </button>
+              <button
+                type="button"
+                className="composer-link"
+                aria-label={`Remove queued message: ${item.text}`}
+                onClick={() => setQueue((prev) => prev.filter((q) => q.id !== item.id))}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <div className={`composer-box${enabled ? "" : " is-disabled"}`}>
+        {attachments.length > 0 ? (
+          <ul className="composer-attachments" aria-label="Attached images">
+            {attachments.map((img) => (
+              <li key={img.id} className="composer-attachment">
+                <img src={imageDataUrl(img)} alt={img.name} />
+                <button
+                  type="button"
+                  className="composer-attachment-remove"
+                  aria-label={`Remove ${img.name}`}
+                  onClick={() => {
+                    setAttachments((prev) => prev.filter((a) => a.id !== img.id));
+                    setAttachError("");
+                  }}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        <label htmlFor="agent-prompt-input" className="sr-only">
+          Agent prompt
+        </label>
+        <textarea
+          id="agent-prompt-input"
+          ref={inputRef}
+          className="agent-composer-input"
+          rows={2}
+          placeholder={
+            enabled
+              ? promptRunning
+                ? "Add a follow-up; it sends when the agent finishes"
+                : "Ask Agent Forge to change, run or explain something"
+              : "Connect to start a session"
+          }
+          value={draft}
+          disabled={!enabled}
+          onChange={(ev) => {
+            setDraftState(ev.target.value);
+            draftStore?.set(storeKey, ev.target.value);
+            setCaret(ev.target.selectionStart ?? ev.target.value.length);
+            setMenuDismissed(false);
+            setSelectedIndex(0);
+            setHistoryIndex(null);
+          }}
+          onSelect={(ev) => setCaret(ev.currentTarget.selectionStart ?? 0)}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
+        />
+
+        <div className="composer-toolbar">
+          <div className="composer-chips">
+            {chips.map((opt) => (
+              <label key={opt.id} className="composer-chip" title={opt.name}>
+                <span className="sr-only">{opt.name}</span>
+                <select
+                  aria-label={opt.name}
+                  value={opt.currentValue}
+                  disabled={!enabled || promptRunning}
+                  onChange={(ev) => onChangeConfig(opt.id, ev.target.value)}
+                >
+                  {opt.options.map((choice) => (
+                    <option key={choice.value} value={choice.value}>
+                      {choice.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            {hiddenChips > 0 || showAllChips ? (
+              <button
+                type="button"
+                className="composer-chip-more"
+                aria-expanded={showAllChips}
+                title={showAllChips ? "Show fewer settings" : "Show all session settings"}
+                onClick={() => setShowAllChips((prev) => !prev)}
+              >
+                {showAllChips ? "Less" : `+${hiddenChips}`}
+              </button>
+            ) : null}
+          </div>
+          <div className="composer-actions">
+            {imageInputSupported ? (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={SUPPORTED_IMAGE_TYPES.join(",")}
+                  multiple
+                  hidden
+                  data-testid="agent-image-input"
+                  onChange={(ev) => {
+                    const picked = Array.from(ev.target.files ?? []);
+                    ev.target.value = "";
+                    void addImageFiles(picked);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="composer-icon-btn"
+                  aria-label="Attach image"
+                  title="Attach image (or paste or drop one)"
+                  disabled={!enabled || attachments.length >= MAX_PROMPT_IMAGES}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
+                    <path
+                      d="M10.5 4.5 5.3 9.7a1.4 1.4 0 0 0 2 2l5.4-5.4a2.8 2.8 0 0 0-4-4L3.3 7.7a4.2 4.2 0 0 0 6 6L13 10"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
+              </>
+            ) : null}
+            {promptRunning ? (
+              <button
+                type="button"
+                className="btn-danger composer-stop"
+                title="Stop the agent (Esc)"
+                onClick={onCancel}
+              >
+                Stop
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn-primary composer-send"
+              disabled={!canSend}
+              title={promptRunning ? "Queue this message (Enter)" : "Send (Enter)"}
+              onClick={submit}
+            >
+              {promptRunning ? "Queue" : "Send"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {attachError ? (
+        <div className="composer-attach-error" role="alert">
+          {attachError}
+        </div>
+      ) : null}
+
+      <div className="composer-hints" aria-hidden="true">
+        <span>
+          <kbd>↵</kbd> send
+        </span>
+        <span>
+          <kbd>⇧↵</kbd> new line
+        </span>
+        <span>
+          <kbd>@</kbd> file
+        </span>
+        <span>
+          <kbd>/</kbd> command
+        </span>
+        <span>
+          <kbd>↑</kbd> history
+        </span>
+        {promptRunning ? (
+          <span>
+            <kbd>Esc</kbd> stop
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
