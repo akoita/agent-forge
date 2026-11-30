@@ -7,12 +7,19 @@ Lightweight React + TypeScript + Monaco Editor shell connecting to Agent Forge's
 1. Build once (`npm run build`) and launch Studio + bridge in one command from the repository root:
 
 ```bash
-export AGENT_FORGE_ACP_TOKEN="dev-token"
-agent-forge studio                  # pick or create a folder after connecting
+agent-forge studio                  # opens the browser already connected
 agent-forge studio --workspace .    # or open the current folder directly
 ```
 
-Or run the Vite dev server alongside `agent-forge acp --transport ws --host 127.0.0.1 --port 8765 --workspace .` in `apps/studio/`:
+The launcher generates a token for each start and opens a link that carries it in the URL fragment (`#token=...`). Browsers never send a fragment to a server. Studio reads it once, connects, and removes it from the address bar; nothing is stored in the browser. A reload reuses the HttpOnly session cookie for up to an hour. Set `AGENT_FORGE_ACP_TOKEN` only when you want a fixed token, for example for the Vite dev server below; the launcher then never prints it.
+
+```bash
+agent-forge studio --no-open        # print the connect link instead of opening the browser
+```
+
+With a fixed token, the launcher still opens the browser connected, but `--no-open` prints no link: paste the token into **ACP Bridge Token** instead.
+
+Or set `AGENT_FORGE_ACP_TOKEN` and run the Vite dev server alongside `agent-forge acp --transport ws --host 127.0.0.1 --port 8765 --workspace .` in `apps/studio/`:
 
 ```bash
 npm install

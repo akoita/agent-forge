@@ -74,7 +74,26 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));
     }
-    const data = (await resp.json()) as SessionResponse;
+    this.applySession((await resp.json()) as SessionResponse);
+  }
+
+  /** Reconnect with the bridge's HttpOnly session cookie; false when there is none. */
+  async resumeSession(): Promise<boolean> {
+    const resp = await fetch(this.url("/auth/session/resume"), {
+      method: "POST",
+      credentials: "include",
+    });
+    if (resp.status === 401) {
+      return false;
+    }
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    this.applySession((await resp.json()) as SessionResponse);
+    return true;
+  }
+
+  private applySession(data: SessionResponse): void {
     if (!data.csrfToken) {
       throw new Error("Server response did not include a CSRF token.");
     }

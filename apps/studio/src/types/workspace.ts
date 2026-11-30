@@ -170,6 +170,8 @@ export interface FolderListing {
 
 export interface WorkspaceTransport {
   connectWithToken(bearerToken: string): Promise<void>;
+  /** Reconnect with an existing session cookie; resolves false when there is none. */
+  resumeSession?(): Promise<boolean>;
   logout(): Promise<void>;
   getWorkspaceRoot?(): string;
   /** Folder the picker starts from: the open workspace, else where Studio was launched. */
