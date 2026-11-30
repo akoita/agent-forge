@@ -155,6 +155,9 @@ positive, add `# boundary-ok` on that line.
 **Docker / sandbox** — containers run `--network none` by default; never pass
 API keys into the sandbox; resource limits (`--cpus`, `--memory`,
 `--pids-limit`) are mandatory; all file ops stay within `/workspace`.
+Interactive sessions may run agent commands on the host only in a folder the
+user marked trusted, with approvals on every command and API keys scrubbed
+([ADR-033](docs/adr/033-execution-targets-for-interactive-sessions.md)).
 
 ---
 
