@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { StudioApp } from "../App";
@@ -509,6 +509,61 @@ describe("StudioApp web code editor shell", () => {
     await waitFor(() => expect(expired.resumeSession).toHaveBeenCalled());
     expect(await screen.findByLabelText("ACP Bridge Token")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
+  });
+
+  it("follows disk changes live and offers to resolve conflicts with unsaved edits", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const transport = createFakeTransport();
+    let emit: ((change: { added: string[]; modified: string[]; deleted: string[] }) => void) | null =
+      null;
+    const stop = vi.fn();
+    transport.watchWorkspace = vi.fn((onChange) => {
+      emit = onChange;
+      return stop;
+    });
+
+    const view = render(
+      <StudioApp
+        transport={transport}
+        acpTransport={createFakeAcpTransport()}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+    await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await user.click(await screen.findByRole("button", { name: /main\.py/i }));
+    const editor = await screen.findByLabelText("Code Editor");
+    await waitFor(() => expect(emit).not.toBeNull());
+
+    // A clean tab follows the disk without any agent turn.
+    transport.files.set("src/main.py", "print('changed in terminal')\n");
+    act(() => emit?.({ added: [], modified: ["src/main.py"], deleted: [] }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    await waitFor(() => expect(editor).toHaveValue("print('changed in terminal')\n"));
+
+    // Unsaved edits are kept and a conflict bar offers both versions.
+    await user.type(editor, "# mine");
+    transport.files.set("src/main.py", "print('agent again')\n");
+    act(() => emit?.({ added: [], modified: ["src/main.py"], deleted: [] }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(await screen.findByText(/changed on disk while you have unsaved edits/)).toBeInTheDocument();
+    expect(editor).toHaveValue("print('changed in terminal')\n# mine");
+
+    await user.click(screen.getByRole("button", { name: "Load disk version" }));
+    expect(editor).toHaveValue("print('agent again')\n");
+    expect(screen.queryByText(/changed on disk/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    view.unmount();
+    expect(stop).toHaveBeenCalled();
+    vi.useRealTimers();
   });
 
   it("enforces zero browser token storage, native modals, or raw HTML injection in source files", () => {

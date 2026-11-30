@@ -61,3 +61,53 @@ describe("HttpWorkspaceClient security and transport contract", () => {
     expect(client.hasActiveCsrfToken()).toBe(false);
   });
 });
+
+describe("HttpWorkspaceClient.watchWorkspace", () => {
+  class FakeWatchSocket {
+    static instances: FakeWatchSocket[] = [];
+    readyState = 1;
+    closed = false;
+    private listeners: Record<string, ((ev: { data?: unknown }) => void)[]> = {};
+    constructor(public url: string) {
+      FakeWatchSocket.instances.push(this);
+    }
+    send(): void {}
+    close(): void {
+      this.closed = true;
+    }
+    addEventListener(type: string, cb: (ev: { data?: unknown }) => void): void {
+      (this.listeners[type] ??= []).push(cb);
+    }
+    emit(type: string, ev: { data?: unknown } = {}): void {
+      for (const cb of this.listeners[type] ?? []) cb(ev);
+    }
+  }
+
+  it("parses change events, reconnects after a drop, and stops cleanly", () => {
+    vi.useFakeTimers();
+    FakeWatchSocket.instances = [];
+    const client = new HttpWorkspaceClient(
+      "",
+      FakeWatchSocket as unknown as new (url: string) => never,
+    );
+    const changes: unknown[] = [];
+    const stop = client.watchWorkspace((change) => changes.push(change));
+
+    const first = FakeWatchSocket.instances[0];
+    expect(first.url).toMatch(/^ws:\/\/.+\/ws\/workspace\/watch$/);
+    first.emit("message", { data: JSON.stringify({ type: "workspace.changed", modified: ["a.py"] }) });
+    first.emit("message", { data: "not json" });
+    expect(changes).toEqual([{ added: [], modified: ["a.py"], deleted: [] }]);
+
+    first.emit("close");
+    vi.advanceTimersByTime(1000);
+    expect(FakeWatchSocket.instances).toHaveLength(2);
+
+    stop();
+    expect(FakeWatchSocket.instances[1].closed).toBe(true);
+    FakeWatchSocket.instances[1].emit("close");
+    vi.advanceTimersByTime(5000);
+    expect(FakeWatchSocket.instances).toHaveLength(2);
+    vi.useRealTimers();
+  });
+});

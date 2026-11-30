@@ -42,6 +42,13 @@ flowchart LR
 - The picker starts in the directory where you ran `agent-forge studio` and lists its visible subfolders.
 - **Open** accepts any absolute path, including `~/...`. **Create and open** makes the folder first.
 - Switching folders closes open tabs and the terminal, and starts a new agent session in the new folder.
+
+### Live file sync
+
+Studio follows `/ws/workspace/watch` while a folder is open. When the agent, the terminal or another editor changes a file, the tree, git badges and open tabs update within about a second. A tab with unsaved edits keeps them and shows a conflict bar:
+
+- **Load disk version** replaces your edits with the file on disk.
+- **Keep my edits** keeps your text; **Save** then overwrites the disk version.
 - `--workspace` must name an existing folder; a missing one exits with an error instead of starting.
 
 ### Attaching images to a prompt

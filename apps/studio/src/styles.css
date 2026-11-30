@@ -1181,3 +1181,18 @@ button:disabled {
   object-fit: contain;
   background: var(--bg-root);
 }
+
+.disk-conflict-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #8a6d1f;
+  background: #3a3115;
+  color: #f2e3b3;
+  font-size: 12px;
+}
+
+.disk-conflict-bar span {
+  flex: 1;
+}
