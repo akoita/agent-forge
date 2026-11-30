@@ -35,7 +35,9 @@ from agent_forge.llm.errors import (
     LLMRateLimitError,
     LLMResponseError,
     LLMTimeoutError,
+    retries_exhausted_message,
 )
+from agent_forge.llm.retry import retry_stream_error
 from agent_forge.observability import get_logger
 
 logger = get_logger("anthropic")
@@ -114,29 +116,43 @@ class AnthropicProvider(LLMProvider):
         body = self._build_request_body(messages, tools, cfg)
         body["stream"] = True
 
+        max_retries = _MAX_RETRIES if cfg.max_retries is None else cfg.max_retries
         try:
-            async with self._client.stream(
-                "POST",
-                "/messages",
-                json=body,
-                timeout=httpx.Timeout(cfg.timeout_seconds),
-            ) as response:
-                self._check_status(response)
-                assembler = _StreamAssembler(cfg.model)
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: "):
+            for attempt in range(max_retries + 1):
+                async with self._client.stream(
+                    "POST",
+                    "/messages",
+                    json=body,
+                    timeout=httpx.Timeout(cfg.timeout_seconds),
+                ) as response:
+                    if response.status_code >= 400:
+                        await retry_stream_error(
+                            response,
+                            provider="Anthropic",
+                            attempt=attempt,
+                            max_retries=max_retries,
+                            retryable=_RETRYABLE_STATUS_CODES,
+                            compute_delay=self._compute_delay,
+                            check_status=self._check_status,
+                            logger=logger,
+                        )
                         continue
-                    raw = line[6:]
-                    if raw.strip() == "[DONE]":
-                        break
-                    try:
-                        event = json.loads(raw)
-                    except json.JSONDecodeError:
-                        continue
-                    text = assembler.ingest(event)
-                    if text:
-                        yield LLMResponse(content=text, model=cfg.model, finish_reason="")
-                yield assembler.final(self._map_finish_reason)
+                    assembler = _StreamAssembler(cfg.model)
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data: "):
+                            continue
+                        raw = line[6:]
+                        if raw.strip() == "[DONE]":
+                            break
+                        try:
+                            event = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
+                        text = assembler.ingest(event)
+                        if text:
+                            yield LLMResponse(content=text, model=cfg.model, finish_reason="")
+                    yield assembler.final(self._map_finish_reason)
+                    return
         except httpx.TimeoutException as exc:
             raise LLMTimeoutError(
                 f"Anthropic streaming request timed out after {cfg.timeout_seconds}s"
@@ -397,13 +413,10 @@ class AnthropicProvider(LLMProvider):
                         )
                         await asyncio.sleep(delay)
                         continue
+                    message = retries_exhausted_message("Anthropic", resp, max_retries)
                     if resp.status_code == 429:
-                        raise LLMRateLimitError(
-                            f"Anthropic rate limit exceeded after {max_retries} retries"
-                        )
-                    raise LLMResponseError(
-                        f"Anthropic API returned {resp.status_code} after {max_retries} retries"
-                    )
+                        raise LLMRateLimitError(message)
+                    raise LLMResponseError(message)
 
                 self._check_status(resp)
 

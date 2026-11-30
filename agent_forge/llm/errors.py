@@ -6,6 +6,8 @@ All exceptions inherit from :class:`AgentForgeError`.
 
 from __future__ import annotations
 
+from typing import Any
+
 
 class AgentForgeError(Exception):
     """Base exception for all Agent Forge errors."""
@@ -85,3 +87,37 @@ class SandboxTimeoutError(SandboxError):
 
 class InvalidStateTransitionError(AgentForgeError):
     """Invalid run state transition attempted."""
+
+
+def retries_exhausted_message(provider: str, resp: Any, max_retries: int) -> str:
+    """Describe a retryable HTTP failure that outlived its retries.
+
+    Args:
+        provider: Display name, for example ``"Gemini"``.
+        resp: The last ``httpx.Response``; its body must already be read.
+        max_retries: Retries attempted.
+
+    Returns:
+        A message with the status, the provider's own explanation, and a next step.
+    """
+    status = resp.status_code
+    detail = ""
+    try:
+        body = resp.json()
+        error = body.get("error") if isinstance(body, dict) else None
+        if isinstance(error, dict):
+            detail = str(error.get("message") or "")
+        elif isinstance(error, str):
+            detail = error
+    except Exception:  # noqa: BLE001 — a non-JSON body falls back to text
+        detail = ""
+    if not detail:
+        try:
+            detail = resp.text.strip()
+        except Exception:  # noqa: BLE001 — streamed body may be unread
+            detail = ""
+    what = "rate limit exceeded" if status == 429 else f"API returned HTTP {status}"
+    message = f"{provider} {what} after {max_retries} retries"
+    if detail:
+        message += f": {detail[:300]}"
+    return f"{message}. Try again later, or choose another model with --model."
