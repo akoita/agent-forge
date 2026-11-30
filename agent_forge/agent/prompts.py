@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from agent_forge.sandbox.base import parse_published_port
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -31,7 +33,9 @@ precondition-checked edits; do not rewrite entire files unnecessarily.
 - Backend: {sandbox_backend}
 - Runtime image: {sandbox_image}
 - Network: {network_status}
-- Max shell command timeout: {command_timeout_seconds}s{published_ports_section}{repo_context}
+- Max shell command timeout: {command_timeout_seconds}s{published_ports_section}
+
+{workspace_facts}{repo_context}
 
 ## Task
 {task_description}"""
@@ -59,6 +63,56 @@ def _format_network_rule(network_enabled: bool) -> tuple[str, str]:
         "Do NOT attempt to access the internet or external services.",
         "disabled",
     )
+
+
+def _format_workspace_facts(
+    sandbox_backend: str,
+    network_enabled: bool,
+    published_ports: Sequence[str] | None,
+) -> str:
+    """Describe where edits land and what the user can reach, so the agent never guesses."""
+    lines = [
+        "## Where Your Work Lands",
+        "- /workspace is a live mount of the task's folder on the host, not a copy. "
+        "Your edits land there immediately, and the user's editor reads the same files. "
+        "There is nothing to sync, push or pull for the user to see them.",
+        f"- Your commands run inside the {sandbox_backend} sandbox, not on the user's machine. "
+        "The user can run commands in their own terminal.",
+    ]
+    ports = [p.strip() for p in (published_ports or ()) if p and p.strip()]
+    if ports and network_enabled:
+        urls: list[str] = []
+        for spec in ports:
+            try:
+                mapping = parse_published_port(spec)
+            except ValueError:
+                continue
+            urls.append(
+                f"container port {mapping.container_port} -> http://localhost:{mapping.host_port}"
+            )
+        if urls:
+            lines.append(
+                "- The user can reach these ports from their machine: "
+                + "; ".join(urls)
+                + ". A server must listen on 0.0.0.0 to be reachable."
+            )
+    elif network_enabled and sandbox_backend == "bwrap":
+        lines.append(
+            "- This sandbox shares the host network, so a server you start is reachable "
+            "at http://localhost:<port> on the user's machine."
+        )
+    else:
+        lines.append(
+            "- No sandbox port is reachable from the user's machine. A server you start "
+            "here cannot be opened in the user's browser. Say so plainly, and offer the "
+            "command they can run in their own terminal instead."
+        )
+    lines.append(
+        "- If the user reports something you cannot explain, such as a file that looks "
+        "empty to them, report what you observe and say you do not know the cause. "
+        "Do not invent facts about the environment."
+    )
+    return "\n".join(lines)
 
 
 def _format_repo_context(
@@ -107,6 +161,10 @@ def render_system_prompt(
         "task_description": task,
         **template_vars,
     }
+    if "{workspace_facts}" in template:
+        format_vars["workspace_facts"] = _format_workspace_facts(
+            sandbox_backend, network_enabled, published_ports
+        )
     if "{published_ports_section}" in template:
         ports_list = [p.strip() for p in (published_ports or ()) if p and p.strip()]
         format_vars["published_ports_section"] = (
