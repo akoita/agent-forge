@@ -421,7 +421,7 @@ class TestFirstRunPolish:
         env = {k: v for k, v in os.environ.items() if k != "GEMINI_API_KEY"}
         result = _runner().invoke(main, ["models", "list"], env=env)
         assert result.exit_code == 0
-        assert "gemini-38-flash" in result.output
+        assert "gemini-4-hydrogen" in result.output
         assert "GEMINI_API_KEY" in result.output
 
     def test_super_tickets_need_attention(self) -> None:

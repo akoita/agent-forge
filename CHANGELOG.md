@@ -12,9 +12,10 @@ All notable changes to Agent Forge are documented in this file.
   - `POST /v1/runs` accepts `task.instruction` and `task.verify_command`. The run edits a work copy, checks the patch on a clean checkout and returns an `agent-forge-task-result-v1` document with the patch at `/v1/runs/{id}/report`.
   - `profile.report_schema` is now optional when `task` is set.
 
-- **Economy model profiles (`agent-forge.toml`):** `gemini-35-flash-lite`, `openai-gpt6-luna` and `anthropic-haiku55` for low-cost smoke tests.
+- **Economy model profiles (`agent-forge.toml`):** `openai-gpt6-luna` and `anthropic-haiku55` for low-cost smoke tests; the default `gemini-4-hydrogen` covers Gemini.
 
 ### Changed
+- **Current model families only (`agent-forge.toml`):** the `gemini-4-argon` and `gemini-38-flash` profiles are removed, as both models are leaving. Shipped profiles cover Gemini 4 (hydrogen, carbon, neon), GPT 6.x and Claude 5.5+.
 - **Simulated runs are labelled, never verified (`agent_forge/systems/simulator.py`, `agent_forge/service/control_plane.py`):**
   - `simulate_system` reports carry `simulated`, `outcome`, `simulated_rate` and `simulation_passed`. A stub-simulated run reports `verified_rate: 0.0` and `contract_passed: false`.
   - Control-plane execution responses add `simulated` and `outcome`. `agent-forge system run` prints `SIMULATED` and `agent-forge deploy run` prints a notice for simulated runs (`#283`).
