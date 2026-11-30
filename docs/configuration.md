@@ -339,7 +339,7 @@ agent-forge models validate candidate --live \
 
 `--fix-repo` uses the configured sandbox backend. Where Docker is unavailable, set `AGENT_FORGE_SANDBOX_BACKEND=bwrap`.
 
-For cheap smoke tests, `agent-forge.toml` ships economy profiles: `gemini-35-flash-lite`, `openai-gpt54-nano` and `anthropic-haiku55`.
+For cheap smoke tests, `agent-forge.toml` ships economy profiles: `gemini-35-flash-lite`, `openai-gpt6-luna` and `anthropic-haiku55`.
 
 Benchmark configured profiles in Bubblewrap sandboxes:
 

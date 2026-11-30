@@ -12,7 +12,7 @@ All notable changes to Agent Forge are documented in this file.
   - `POST /v1/runs` accepts `task.instruction` and `task.verify_command`. The run edits a work copy, checks the patch on a clean checkout and returns an `agent-forge-task-result-v1` document with the patch at `/v1/runs/{id}/report`.
   - `profile.report_schema` is now optional when `task` is set.
 
-- **Economy model profiles (`agent-forge.toml`):** `gemini-35-flash-lite`, `openai-gpt54-nano` and `anthropic-haiku55` for low-cost smoke tests.
+- **Economy model profiles (`agent-forge.toml`):** `gemini-35-flash-lite`, `openai-gpt6-luna` and `anthropic-haiku55` for low-cost smoke tests.
 
 ### Changed
 - **Simulated runs are labelled, never verified (`agent_forge/systems/simulator.py`, `agent_forge/service/control_plane.py`):**
