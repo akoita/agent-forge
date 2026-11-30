@@ -113,35 +113,44 @@ export function StudioApp({
     tabsRef.current = tabs;
   }, [tabs]);
 
-  // Re-read open tabs without unsaved edits so the editor shows files the agent
-  // (or anything else) changed on disk. Dirty tabs keep the user's edits.
-  const reloadCleanTabs = useCallback(async () => {
-    const cleanTabs = tabsRef.current.filter((tab) => !tab.dirty && !tab.loading);
-    if (cleanTabs.length === 0) {
-      return;
-    }
-    const results = await Promise.allSettled(
-      cleanTabs.map((tab) => client.readFile(tab.path)),
-    );
-    const fresh = new Map<string, string>();
-    results.forEach((result, idx) => {
-      if (result.status === "fulfilled") {
-        fresh.set(cleanTabs[idx].path, result.value.content);
+  // Re-read open tabs so the editor shows files the agent (or anything else) changed
+  // on disk. Clean tabs take the new content; dirty tabs keep the user's edits and
+  // record the disk version so the editor can offer to resolve the conflict.
+  const syncTabsFromDisk = useCallback(
+    async (onlyPaths?: ReadonlySet<string>) => {
+      const targets = tabsRef.current.filter(
+        (tab) => !tab.loading && (!onlyPaths || onlyPaths.has(tab.path)),
+      );
+      if (targets.length === 0) {
+        return;
       }
-    });
-    if (fresh.size === 0) {
-      return;
-    }
-    setTabs((prev) =>
-      prev.map((tab) => {
-        const content = fresh.get(tab.path);
-        if (content === undefined || tab.dirty || content === tab.savedContent) {
-          return tab;
+      const results = await Promise.allSettled(targets.map((tab) => client.readFile(tab.path)));
+      const fresh = new Map<string, string>();
+      results.forEach((result, idx) => {
+        if (result.status === "fulfilled") {
+          fresh.set(targets[idx].path, result.value.content);
         }
-        return { ...tab, content, savedContent: content };
-      }),
-    );
-  }, [client]);
+      });
+      if (fresh.size === 0) {
+        return;
+      }
+      setTabs((prev) =>
+        prev.map((tab) => {
+          const disk = fresh.get(tab.path);
+          if (disk === undefined || disk === tab.savedContent) {
+            return tab;
+          }
+          if (!tab.dirty) {
+            return { ...tab, content: disk, savedContent: disk, diskContent: undefined };
+          }
+          return disk === tab.content
+            ? { ...tab, savedContent: disk, dirty: false, diskContent: undefined }
+            : { ...tab, diskContent: disk };
+        }),
+      );
+    },
+    [client],
+  );
 
   const loadWorkspace = useCallback(async () => {
     const [treeEntries, gitStatus] = await Promise.all([
@@ -151,8 +160,8 @@ export function StudioApp({
     setEntries(treeEntries);
     setBranch(gitStatus.branch);
     setGitEntries(gitStatus.entries);
-    await reloadCleanTabs();
-  }, [client, reloadCleanTabs]);
+    await syncTabsFromDisk();
+  }, [client, syncTabsFromDisk]);
 
   const readFileBuffer = useCallback(
     (rawPath: string): string | null => {
@@ -429,6 +438,58 @@ export function StudioApp({
     }
   }, [client, finishConnect, handleConnect]);
 
+  // Live file sync: follow disk changes while a folder is open, batching bursts.
+  useEffect(() => {
+    if (!connected || !workspaceRoot || !client.watchWorkspace) {
+      return;
+    }
+    let pending = new Set<string>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = (): void => {
+      const paths = pending;
+      pending = new Set<string>();
+      timer = undefined;
+      void Promise.all([
+        client.listTree("", 6).then(setEntries),
+        client.getGitStatus().then((status) => {
+          setBranch(status.branch);
+          setGitEntries(status.entries);
+        }),
+        syncTabsFromDisk(paths),
+      ]).catch(() => {
+        // A failed refresh is retried on the next change event.
+      });
+    };
+    const stop = client.watchWorkspace((change) => {
+      for (const path of [...change.added, ...change.modified, ...change.deleted]) {
+        pending.add(path);
+      }
+      if (timer === undefined) {
+        timer = setTimeout(flush, 150);
+      }
+    });
+    return () => {
+      stop();
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    };
+  }, [client, connected, syncTabsFromDisk, workspaceRoot]);
+
+  const resolveDiskConflict = useCallback((path: string, useDisk: boolean) => {
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.path !== path || tab.diskContent === undefined) {
+          return tab;
+        }
+        const disk = tab.diskContent;
+        return useDisk
+          ? { ...tab, content: disk, savedContent: disk, dirty: false, diskContent: undefined }
+          : { ...tab, savedContent: disk, dirty: tab.content !== disk, diskContent: undefined };
+      }),
+    );
+  }, []);
+
   const handleOpenWorkspace = useCallback(
     async (path: string, create: boolean) => {
       if (!client.openWorkspace) {
@@ -635,7 +696,7 @@ export function StudioApp({
       setTabs((prev) =>
         prev.map((tab) =>
           tab.path === current.path
-            ? { ...tab, savedContent: current.content, dirty: false }
+            ? { ...tab, savedContent: current.content, dirty: false, diskContent: undefined }
             : tab,
         ),
       );
@@ -802,6 +863,28 @@ export function StudioApp({
               diffRenderer={diffRenderer}
             />
           ) : (
+            <>
+            {activeTab?.diskContent !== undefined ? (
+              <div className="disk-conflict-bar" role="alert">
+                <span>
+                  {activeTab.path} changed on disk while you have unsaved edits.
+                </span>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => resolveDiskConflict(activeTab.path, true)}
+                >
+                  Load disk version
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => resolveDiskConflict(activeTab.path, false)}
+                >
+                  Keep my edits
+                </button>
+              </div>
+            ) : null}
             <CodeEditorPane
               path={activeTab?.path ?? null}
               value={activeTab?.content ?? ""}
@@ -812,6 +895,7 @@ export function StudioApp({
               onSave={() => void handleSaveActive()}
               editorRenderer={editorRenderer}
             />
+            </>
           )}
           <TerminalPanel
             open={terminalOpen}

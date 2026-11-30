@@ -52,6 +52,15 @@ export interface OpenTab {
   savedContent: string;
   dirty: boolean;
   loading?: boolean;
+  /** Disk content that changed under unsaved edits; the editor shows a conflict bar. */
+  diskContent?: string;
+}
+
+/** Files added, modified or deleted on disk, as pushed by `/ws/workspace/watch`. */
+export interface WorkspaceChange {
+  added: string[];
+  modified: string[];
+  deleted: string[];
 }
 
 export interface MemoryEntry {
@@ -173,6 +182,8 @@ export interface WorkspaceTransport {
   /** Reconnect with an existing session cookie; resolves false when there is none. */
   resumeSession?(): Promise<boolean>;
   logout(): Promise<void>;
+  /** Push file changes from disk until the returned function is called. */
+  watchWorkspace?(onChange: (change: WorkspaceChange) => void): () => void;
   getWorkspaceRoot?(): string;
   /** Folder the picker starts from: the open workspace, else where Studio was launched. */
   getSuggestedWorkspace?(): string;

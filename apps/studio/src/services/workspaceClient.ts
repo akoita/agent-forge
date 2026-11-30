@@ -6,9 +6,13 @@ import type {
   SuperStateResponse,
   SuperTicketDiffResponse,
   TreeEntry,
+  WorkspaceChange,
   WorkspaceFile,
   WorkspaceTransport,
 } from "../types/workspace";
+import type { WebSocketConstructor, WebSocketLike } from "./acpClient";
+
+const WATCH_RECONNECT_MS = 1000;
 
 interface SessionResponse {
   csrfToken: string;
@@ -39,8 +43,65 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   private workspaceRoot = "";
   private suggestedWorkspace = "";
 
-  constructor(baseUrl = "") {
+  private readonly createSocket: WebSocketConstructor | undefined;
+
+  constructor(baseUrl = "", webSocketFactory?: WebSocketConstructor) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.createSocket =
+      webSocketFactory ?? (globalThis.WebSocket as unknown as WebSocketConstructor | undefined);
+  }
+
+  /**
+   * Follow `/ws/workspace/watch` (authenticated by the session cookie) and reconnect
+   * after drops until the returned function is called.
+   */
+  watchWorkspace(onChange: (change: WorkspaceChange) => void): () => void {
+    const createSocket = this.createSocket;
+    if (!createSocket || typeof window === "undefined") {
+      return () => {};
+    }
+    let stopped = false;
+    let socket: WebSocketLike | null = null;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const url = this.baseUrl
+      ? `${this.baseUrl.replace(/^http/, "ws")}/ws/workspace/watch`
+      : `${proto}//${window.location.host}/ws/workspace/watch`;
+
+    const open = (): void => {
+      if (stopped) {
+        return;
+      }
+      socket = new createSocket(url);
+      socket.addEventListener("message", (ev) => {
+        try {
+          const data = JSON.parse(String(ev.data)) as Partial<WorkspaceChange> & { type?: string };
+          if (data.type === "workspace.changed") {
+            onChange({
+              added: data.added ?? [],
+              modified: data.modified ?? [],
+              deleted: data.deleted ?? [],
+            });
+          }
+        } catch {
+          // Ignore frames that are not JSON change events.
+        }
+      });
+      socket.addEventListener("close", () => {
+        socket = null;
+        if (!stopped) {
+          retry = setTimeout(open, WATCH_RECONNECT_MS);
+        }
+      });
+    };
+    open();
+    return () => {
+      stopped = true;
+      if (retry !== undefined) {
+        clearTimeout(retry);
+      }
+      socket?.close();
+    };
   }
 
   hasActiveCsrfToken(): boolean {
