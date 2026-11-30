@@ -91,6 +91,8 @@ class SandboxSettings(BaseModel):
     extra_ro_binds: list[str] = Field(default_factory=list)
     allowed_egress_domains: list[str] = Field(default_factory=list)
     published_ports: list[str] = Field(default_factory=list)
+    session_idle_timeout_seconds: float = Field(default=1800.0, ge=0)
+    """Idle seconds before an interactive session's warm sandbox stops (0 = never)."""
 
     @field_validator("published_ports")
     @classmethod

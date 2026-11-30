@@ -383,6 +383,7 @@ mount_host_toolchains = true
 extra_ro_binds = []
 allowed_egress_domains = []
 published_ports = ["127.0.0.1:8080:8080"]
+session_idle_timeout_seconds = 1800  # Studio/ACP: stop a conversation's warm sandbox after this idle time (0 = never)
 ```
 
 Repositories with `.devcontainer/devcontainer.json` or `.devcontainer.json` resolve automatically when `toolchain = "auto"` and default `image` are set (explicit `--sandbox-dockerfile`, `--sandbox-image`, and `--toolchain` take precedence). Stock upstream images (such as `mcr.microsoft.com/dotnet/sdk:9.0`, `haskell:9.8`, `php:8.4-cli`, `ghcr.io/foundry-rs/foundry`, `gcc:14`, `alpine`) work directly via `--sandbox-image`.

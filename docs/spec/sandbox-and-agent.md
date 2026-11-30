@@ -35,6 +35,7 @@ class SandboxConfig:
     allowed_egress_domains: list[str] = field(default_factory=list)
     published_ports: list[str] = field(default_factory=list)
     env_vars: dict[str, str] = field(default_factory=dict)
+    session_max_duration_seconds: int = 0       # Background session cap; 0 = timeout_seconds
 
 class Sandbox(ABC):
     """Manages an isolated execution environment."""
@@ -115,7 +116,7 @@ The sandbox is an **isolation boundary** — it prevents agent actions from affe
 | **Isolation**                 | Each agent run gets its own ephemeral container. No shared state between runs.                                                          |
 | **Secure by default**         | New sandboxes start with restricted permissions (no network, read-only root).                                                           |
 | **Configurable capabilities** | Permissions are opt-in — operators explicitly grant network access, writable paths, and custom runtimes based on task requirements. |
-| **Ephemeral**                 | Containers are created per-run and destroyed after completion. No persistence between runs.                                             |
+| **Ephemeral**                 | Containers are created per-run and destroyed after completion. No persistence between runs. An interactive session (Studio, ACP) keeps one warm sandbox across its turns and stops it when idle; see `agent_forge/sandbox/warm.py`. |
 
 ### Permission Model
 

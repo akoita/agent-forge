@@ -252,6 +252,13 @@ class SandboxConfig:
     allowed_egress_domains: list[str] = field(default_factory=list)
     published_ports: list[str] = field(default_factory=list)
     env_vars: dict[str, str] = field(default_factory=dict)
+    session_max_duration_seconds: int = 0
+    """Lifetime cap for background terminal sessions; 0 means ``timeout_seconds``."""
+
+    @property
+    def session_duration_cap_seconds(self) -> int:
+        """Longest a background terminal session (dev server, watcher) may run."""
+        return self.session_max_duration_seconds or self.timeout_seconds
 
 
 @dataclass

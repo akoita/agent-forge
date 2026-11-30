@@ -112,6 +112,11 @@ class BwrapSandbox(Sandbox):
         return self._config.timeout_seconds
 
     @property
+    def session_duration_cap_seconds(self) -> int:
+        """Lifetime cap for background terminal sessions exposed to tools."""
+        return self._config.session_duration_cap_seconds
+
+    @property
     def host_workspace_path(self) -> str | None:
         """Return the resolved host workspace path while running, if any."""
         return self._repo_path
@@ -214,7 +219,7 @@ class BwrapSandbox(Sandbox):
                 raise
 
         self._sessions = LocalPtySessionManager(
-            limits=SessionLimits(default_max_duration_seconds=cfg.timeout_seconds)
+            limits=SessionLimits(default_max_duration_seconds=cfg.session_duration_cap_seconds)
         )
         self._state = SandboxState.RUNNING
         logger.info("sandbox_started", backend="bwrap", repo_path=self._repo_path)

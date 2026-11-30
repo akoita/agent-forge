@@ -18,6 +18,21 @@ _MIN_PAGE_BYTES = 256
 _MAX_PAGE_BYTES = 64 * 1024
 
 
+def _session_duration_cap(sandbox: Sandbox) -> int:
+    """Longest a session may run: the command timeout (at most 10 minutes) by default.
+
+    A sandbox that outlives one turn (an interactive session) raises the cap so a
+    dev server keeps running while the user works with it.
+    """
+    timeout_cap = getattr(sandbox, "timeout_cap_seconds", _MAX_SESSION_DURATION)
+    if not isinstance(timeout_cap, int) or timeout_cap <= 0:
+        timeout_cap = _MAX_SESSION_DURATION
+    session_cap = getattr(sandbox, "session_duration_cap_seconds", None)
+    if isinstance(session_cap, int) and session_cap > timeout_cap:
+        return session_cap
+    return min(timeout_cap, _MAX_SESSION_DURATION)
+
+
 def _clamp_int(raw: object, default: int, minimum: int, maximum: int) -> int:
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         return default
@@ -154,14 +169,12 @@ class ShellStartTool(Tool):
             _MIN_PAGE_BYTES,
             _MAX_PAGE_BYTES,
         )
-        timeout_cap = getattr(sandbox, "timeout_cap_seconds", _MAX_SESSION_DURATION)
-        if not isinstance(timeout_cap, int) or timeout_cap <= 0:
-            timeout_cap = _MAX_SESSION_DURATION
+        duration_cap = _session_duration_cap(sandbox)
         raw_duration = arguments.get("max_duration_seconds")
         duration = (
-            _clamp_int(raw_duration, timeout_cap, 1, min(timeout_cap, _MAX_SESSION_DURATION))
+            _clamp_int(raw_duration, duration_cap, 1, duration_cap)
             if raw_duration is not None
-            else min(timeout_cap, _MAX_SESSION_DURATION)
+            else duration_cap
         )
 
         started = time.monotonic()

@@ -50,9 +50,10 @@ from agent_forge.orchestration.super_agent_store import (
     serialize_super_state,
     validate_ticket_id,
 )
+from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncIterator, Callable
 
     from agent_forge.acp.server import ACPServer
 
@@ -579,6 +580,7 @@ def _register_workspace_select_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
     workspace: WorkspaceHolder,
+    sandbox_pool: WarmSandboxPool,
 ) -> None:
     @app.get("/workspace/current")
     async def workspace_current(request: Request) -> dict[str, Any]:
@@ -605,6 +607,8 @@ def _register_workspace_select_routes(
         except (OSError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         _logger.info("Studio workspace opened: %s", bridge.root)
+        # Sandboxes mount one workspace; stop idle ones bound to the previous folder.
+        await sandbox_pool.close_other_workspaces(str(bridge.root))
         return {"workspaceRoot": str(bridge.root)}
 
 
@@ -1067,6 +1071,7 @@ def _register_websocket_routes(
     workspace: WorkspaceHolder,
     server_factory: Callable[[], ACPServer],
     watch_interval_seconds: float,
+    sandbox_pool: WarmSandboxPool,
 ) -> None:
     @app.websocket("/ws/acp")
     async def acp_websocket(ws: WebSocket) -> None:
@@ -1076,6 +1081,7 @@ def _register_websocket_routes(
         reader = _WebSocketLineReader(ws)
         writer = _WebSocketLineWriter(ws)
         acp_server = server_factory()
+        acp_server.share_sandbox_pool(sandbox_pool)
         try:
             await acp_server.serve(reader, writer)
         finally:
@@ -1120,6 +1126,7 @@ def create_acp_ws_app(
     studio_dist_dir: str | Path | None = None,
     browse_start: str | Path | None = None,
     super_dispatch_fn: DispatchFn | None = None,
+    sandbox_idle_timeout_seconds: float | None = DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
 ) -> FastAPI:
     """Create the authenticated FastAPI app hosting ACP WebSocket and workspace routes.
 
@@ -1146,15 +1153,29 @@ def create_acp_ws_app(
         if (candidate_dist / "index.html").is_file():
             dist_root = candidate_dist
 
+    sandbox_pool = WarmSandboxPool(idle_timeout_seconds=sandbox_idle_timeout_seconds)
+
+    @contextlib.asynccontextmanager
+    async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            await sandbox_pool.close_all()
+
     app = FastAPI(
-        title="Agent Forge ACP Bridge", version=__version__, docs_url=None, redoc_url=None
+        title="Agent Forge ACP Bridge",
+        version=__version__,
+        docs_url=None,
+        redoc_url=None,
+        lifespan=_lifespan,
     )
     app.state.acp_auth = auth
+    app.state.sandbox_pool = sandbox_pool
     app.state.workspace = workspace
 
     _attach_security_middleware(app, auth, limiter, has_studio_ui=dist_root is not None)
     _register_auth_and_health_routes(app, auth, workspace)
-    _register_workspace_select_routes(app, auth, workspace)
+    _register_workspace_select_routes(app, auth, workspace, sandbox_pool)
     _register_workspace_file_routes(app, auth, workspace)
     _register_workspace_git_routes(app, auth, workspace)
     _register_workspace_memory_routes(app, auth, workspace)
@@ -1164,6 +1185,6 @@ def create_acp_ws_app(
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)
     _register_websocket_routes(
-        app, auth, limiter, workspace, server_factory, watch_interval_seconds
+        app, auth, limiter, workspace, server_factory, watch_interval_seconds, sandbox_pool
     )
     return app

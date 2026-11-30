@@ -51,6 +51,27 @@ Studio follows `/ws/workspace/watch` while a folder is open. When the agent, the
 - **Keep my edits** keeps your text; **Save** then overwrites the disk version.
 - `--workspace` must name an existing folder; a missing one exits with an error instead of starting.
 
+### Servers keep running between turns
+
+Each Studio or ACP conversation keeps one sandbox for all its turns. A dev server or test watcher the agent starts with `shell_start` keeps running after the turn ends, so the next turn can test it again.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Running: first turn starts the sandbox
+    Running --> Running: next turn reuses it
+    Running --> Stopped: idle for session_idle_timeout_seconds
+    Running --> Stopped: folder switch or bridge shutdown
+    Running --> Replaced: sandbox settings change or it stops responding
+    Replaced --> Running
+    Stopped --> [*]
+```
+
+- The idle timer starts when a turn ends. The default is 30 minutes; set `sandbox.session_idle_timeout_seconds` (`0` keeps it until shutdown).
+- Background sessions in this sandbox are not cut off by `sandbox.timeout_seconds`. They stop with the sandbox.
+- Reloading the browser keeps the sandbox: the bridge owns it, not the browser connection. `agent-forge acp` over stdio stops its sandboxes when the editor disconnects.
+- With bwrap and the network off, each command runs in its own network namespace, so other commands cannot reach a server the agent started. Use Docker, or turn the network on.
+- Unattended runs (`agent-forge run`, the queue, the hosted service) still start and stop one sandbox per run.
+
 ### Attaching images to a prompt
 
 Paste a screenshot into the **Ask Agent Forge...** box, drop an image file on it, or click **Attach image**. Thumbnails appear above the box; click **×** to remove one. Send works with images alone.
@@ -72,7 +93,8 @@ flowchart LR
 ## How to test it
 
 ```bash
-pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py tests/unit/test_acp_e2e_interop.py tests/unit/test_prompt_images.py -v
+pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py tests/unit/test_acp_e2e_interop.py tests/unit/test_prompt_images.py tests/unit/test_warm_sandbox.py -v
+pytest tests/integration/test_warm_sandbox_integration.py -v   # needs Docker or bwrap
 (cd apps/studio && npm run typecheck && npm run test && npm run test:e2e)
 ```
 

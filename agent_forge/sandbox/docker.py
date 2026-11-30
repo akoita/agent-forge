@@ -84,6 +84,11 @@ class DockerSandbox(Sandbox):
         return self._config.timeout_seconds
 
     @property
+    def session_duration_cap_seconds(self) -> int:
+        """Lifetime cap for background terminal sessions exposed to tools."""
+        return self._config.session_duration_cap_seconds
+
+    @property
     def host_workspace_path(self) -> str | None:
         """Return the resolved host workspace path mounted into the container."""
         return self._repo_path
@@ -202,7 +207,9 @@ class DockerSandbox(Sandbox):
                     self._client,
                     container_id=str(self._container.id),
                     user=f"{self._host_uid}:{self._host_gid}",
-                    limits=SessionLimits(default_max_duration_seconds=cfg.timeout_seconds),
+                    limits=SessionLimits(
+                        default_max_duration_seconds=cfg.session_duration_cap_seconds
+                    ),
                 )
 
                 self._repo_path = os.path.realpath(repo_path)
