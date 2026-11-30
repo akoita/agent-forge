@@ -5,6 +5,7 @@ Project-level Router–Worker ticket orchestration (`agent-forge super`) and dec
 ## What it does
 
 - **Super-Agent (`agent-forge super`):** Routes user requests via `IntakeRouter` and an admission matrix (`guarded`, `strict`, `auto`) into a persistent `TicketLedger`, dispatches parallel worktree workers, verifies candidates, and integrates passing branches (`--auto-integrate`).
+- **No-change tickets:** When a worker returns an empty patch, the Super-Agent runs the verify command on the unchanged base revision. If it passes, the ticket is marked `integrated` with `verification_reason: already_satisfied`, because earlier work already did the job. Otherwise the ticket retries, then goes to the inbox.
 - **Studio Ticket Board & Inbox:** Exposes live ticket state, diff inspection, routing, inbox decision resolution, and merge actions in Agent Forge Studio.
 - **Declarative `system.yaml` (`agent_forge.systems`):** Validates `agent-forge.io/v1alpha1` multi-agent graphs (cycles, reachability, secrets, egress rules, budgets), computes topological execution stages, and runs local dry-run simulations.
 
@@ -43,7 +44,7 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py 
 
 ## Limits
 
-- Status is `partial`: local Super-Agent orchestration and `system.yaml` validation and planning are shipped and tested deterministically. No live-model evidence exists yet; see [status](../status.md).
+- Status is `partial`: local Super-Agent orchestration and `system.yaml` validation and planning are shipped and tested deterministically. Live-model evidence is one two-ticket smoke run on Claude Haiku 5.5 and Sonnet 5.5 (2026-11-30); there is no benchmark yet. See [status](../status.md).
 - `agent-forge system run` and every control-plane dispatch (`agent-forge deploy run`, `#253`) run the stub simulator unless a real worker and check are supplied. Reports say `outcome: simulated` and never claim verification. Real control-plane execution is planned in Milestone 22; the Admin Console (`#254`) is paused.
 
 ## Related

@@ -21,6 +21,7 @@ All notable changes to Agent Forge are documented in this file.
   - Control-plane execution responses add `simulated` and `outcome`. `agent-forge system run` prints `SIMULATED` and `agent-forge deploy run` prints a notice for simulated runs (`#283`).
 
 ### Fixed
+- **Super-Agent no-change tickets (`agent_forge/orchestration/super_agent_dispatcher.py`):** a worker's empty patch no longer sends the ticket to the inbox when the base revision already passes the verify command. The ticket is integrated as `already_satisfied`. Before, two tickets on the same file left the second one `blocked_on_human`.
 - **Streamed turns keep tool arguments and token usage (`agent_forge/llm/openai.py`, `openrouter.py`, `anthropic.py`):**
   - OpenAI, OpenAI-compatible and OpenRouter streams now rebuild tool-call arguments sent in fragments. Before, `chat`, ACP and Studio turns ran tools with empty arguments.
   - Chat Completions streams request `stream_options.include_usage` and count tokens, so budgets apply to streamed turns.
