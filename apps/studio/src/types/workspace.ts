@@ -245,7 +245,8 @@ export interface SuperThread {
 
 export interface ThreadActivity {
   at: number;
-  kind: "step" | "state" | "error";
+  /** `blocked`: something outside the thread, such as your own edits, held it up. */
+  kind: "step" | "state" | "error" | "blocked";
   text: string;
 }
 
@@ -273,12 +274,22 @@ export interface ThreadSettings {
   model: string;
 }
 
+/** Why an integrate call did not merge, or a note about a merge that did. */
+export interface ThreadIntegration {
+  /** `dirty`: your uncommitted changes block it. `restore`: merged, but your changes conflicted on restore. */
+  status: "dirty" | "error" | "restore";
+  detail: string;
+  files: string[];
+  /** Stashing your changes for the merge would unblock it. */
+  can_stash?: boolean;
+}
+
 export interface ThreadsResponse {
   threads: SuperThread[];
   counts: Partial<Record<ThreadStatus, number>>;
   settings: ThreadSettings;
   /** The thread an action changed. */
-  thread?: SuperThread & { outcome?: string };
+  thread?: SuperThread & { outcome?: string; integration?: ThreadIntegration };
 }
 
 export interface FolderEntry {
@@ -412,7 +423,7 @@ export interface WorkspaceTransport {
   messageThread?(threadId: string, text: string): Promise<ThreadsResponse>;
   approveThread?(threadId: string): Promise<ThreadsResponse>;
   cancelThread?(threadId: string): Promise<ThreadsResponse>;
-  integrateThread?(threadId: string): Promise<ThreadsResponse>;
+  integrateThread?(threadId: string, options?: { stashChanges?: boolean }): Promise<ThreadsResponse>;
   updateThreadSettings?(settings: { verifyCommand: string | null }): Promise<ThreadsResponse>;
   /** Ports that servers in the agent's sandbox listen on. */
   listPreviewPorts?(): Promise<PreviewPort[]>;

@@ -58,6 +58,30 @@ def _init_repo(path: Path) -> Path:
     return path
 
 
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(  # noqa: S603
+        ["git", *args],  # noqa: S607
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+
+def _commit_branch(repo: Path, branch: str, files: dict[str, str]) -> str:
+    """Commit *files* on a new *branch* through a linked worktree, like a worker does."""
+    if not files:
+        return ""
+    wt = repo.parent / f"wt-{branch.rsplit('/', 1)[-1]}"
+    _git(repo, "worktree", "add", "-q", "-b", branch, str(wt))
+    for name, text in files.items():
+        (wt / name).write_text(text, encoding="utf-8")
+    _git(wt, "add", ".")
+    _git(wt, "commit", "-q", "-m", "worker change")
+    _git(repo, "worktree", "remove", "--force", str(wt))
+    return branch
+
+
 class _FakeWorkers:
     """Stands in for real workers: moves the thread's ticket through its states.
 
@@ -65,9 +89,12 @@ class _FakeWorkers:
     picks the end state: ``ready`` (unchecked) or ``failed``.
     """
 
-    def __init__(self, *, outcome: str = "ready", hold: bool = False) -> None:
+    def __init__(
+        self, *, outcome: str = "ready", hold: bool = False, change: dict[str, str] | None = None
+    ) -> None:
         self.calls: list[DispatchRequest] = []
         self.outcome = outcome
+        self.change = change
         self.gate = asyncio.Event()
         if not hold:
             self.gate.set()
@@ -101,9 +128,11 @@ class _FakeWorkers:
             ledger.transition_ticket(tid, TicketState.FAILED, blocked_reason="worker crashed")
             return {"ready_for_review": [], "integrated": [], "blocked": [], "failed": [tid]}
         ledger.transition_ticket(tid, TicketState.VERIFYING)
+        branch = _commit_branch(request.root, f"agent-forge/super/{tid}", self.change or {})
         ledger.transition_ticket(
             tid,
             TicketState.READY_FOR_REVIEW,
+            branch=branch,
             verification_summary="No check command",
             metadata_update={"verification_reason": "unverified"},
         )
@@ -486,3 +515,69 @@ def test_supervisor_chat_turn_starts_a_thread_with_only_thread_tools(
     assert "start_thread" in tool_names
     assert "shell" not in tool_names
     assert "write_file" not in tool_names
+
+
+def test_integrate_keeps_unrelated_local_edits_and_merges(repo: Path) -> None:
+    async def scenario() -> None:
+        (repo / "notes.txt").write_text("base\n", encoding="utf-8")
+        _git(repo, "add", "notes.txt")
+        _git(repo, "commit", "-q", "-m", "notes")
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        (repo / "notes.txt").write_text("my edit\n", encoding="utf-8")
+        merged = await service.integrate_thread(repo, item["id"])
+        assert merged["status"] == "merged"
+        assert "integration" not in merged
+        assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 2\n"
+        assert (repo / "notes.txt").read_text(encoding="utf-8") == "my edit\n"
+
+    asyncio.run(scenario())
+
+
+def test_integrate_blocked_by_overlapping_edits_keeps_the_work_then_stashes(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        (repo / "app.py").write_text("VALUE = 1\nOTHER = 3\n", encoding="utf-8")
+
+        blocked = await service.integrate_thread(repo, item["id"])
+        assert blocked["status"] == "ready"
+        assert blocked["integration"]["status"] == "dirty"
+        assert blocked["integration"]["files"] == ["app.py"]
+        assert blocked["integration"]["can_stash"] is True
+        # The thread's branch survives a blocked merge.
+        assert "agent-forge/super/" in _git(repo, "branch", "--list", "agent-forge/super/*")
+        assert service.detail(repo, item["id"])["activity"][-1]["kind"] == "blocked"
+
+        result = await service.integrate_thread(repo, item["id"], stash_changes=True)
+        assert result["status"] == "merged"
+        # The user's edit overlapped, so restoring it conflicts and says so; it stays stashed.
+        assert result["integration"]["status"] == "restore"
+        assert "app.py" in result["integration"]["detail"]
+        assert "agent-forge: before integrating" in _git(repo, "stash", "list")
+
+    asyncio.run(scenario())
+
+
+def test_queued_thread_without_a_worker_asks_to_be_started(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers())
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        # Something outside the thread service puts it back in the queue, as an
+        # Inbox approval does; no worker will pick it up on its own.
+        ledger, _ = load_super_ledger(repo)
+        ledger.transition_ticket(item["id"], TicketState.BLOCKED_ON_HUMAN)
+        ledger.transition_ticket(item["id"], TicketState.ADMITTED)
+
+        fresh = ThreadService(dispatch_fn=_FakeWorkers())
+        row = fresh.list_threads(repo)[0]
+        assert row["status"] == "needs_you"
+        assert "Let it run" in row["detail"]
+        await fresh.approve_thread(repo, item["id"])
+        done = await _settle(fresh, repo, item["id"])
+        assert done["status"] == "ready"
+
+    asyncio.run(scenario())

@@ -280,8 +280,38 @@ class TestWorktreeIntegration:
 
         (repo / "a.txt").write_text("uncommitted\n", encoding="utf-8")
         res = await mgr.integrate("run-1")
-        assert res.status == "error"
-        assert "uncommitted" in res.detail
+        assert res.status == "dirty"
+        assert "a.txt" in res.detail
+        assert res.conflicted_files == ["a.txt"]
+        # Nothing was lost: the user's edit and the run's branch are both still there.
+        assert (repo / "a.txt").read_text(encoding="utf-8") == "uncommitted\n"
+
+    @pytest.mark.asyncio
+    async def test_integrate_keeps_unrelated_uncommitted_changes(self, tmp_path: Path) -> None:
+        """Uncommitted edits to files the run did not touch do not block the merge."""
+        repo = _init_repo(tmp_path / "repo", {"a.txt": "1\n", "b.txt": "1\n"})
+        mgr = WorktreeManager(repo, worktrees_root=tmp_path / "wts")
+        async with mgr.lease("run-1") as lease:
+            (lease.worktree_path / "a.txt").write_text("2\n", encoding="utf-8")
+
+        (repo / "b.txt").write_text("mine\n", encoding="utf-8")
+        res = await mgr.integrate("run-1")
+        assert res.status == "merged"
+        assert (repo / "a.txt").read_text(encoding="utf-8") == "2\n"
+        assert (repo / "b.txt").read_text(encoding="utf-8") == "mine\n"
+
+    @pytest.mark.asyncio
+    async def test_integrate_refuses_staged_changes(self, tmp_path: Path) -> None:
+        repo = _init_repo(tmp_path / "repo", {"a.txt": "1\n", "b.txt": "1\n"})
+        mgr = WorktreeManager(repo, worktrees_root=tmp_path / "wts")
+        async with mgr.lease("run-1") as lease:
+            (lease.worktree_path / "a.txt").write_text("2\n", encoding="utf-8")
+
+        (repo / "b.txt").write_text("mine\n", encoding="utf-8")
+        subprocess.run(["git", "add", "b.txt"], cwd=repo, check=True)  # noqa: S607
+        res = await mgr.integrate("run-1")
+        assert res.status == "dirty"
+        assert "staged" in res.detail
 
     @pytest.mark.asyncio
     async def test_integrate_ignores_untracked_files_in_primary(self, tmp_path: Path) -> None:

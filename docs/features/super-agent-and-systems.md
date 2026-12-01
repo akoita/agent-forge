@@ -50,11 +50,15 @@ flowchart LR
 ```
 
 1. Ask for a change, for example `Add subtract() to calc.py with a test, and a multiply() too`. The Super-Agent starts one thread per independent change.
-2. Follow the threads in the list above the chat. Each row shows its status, the step the worker is on, and the elapsed time. The Super-Agent slot on the activity bar pulses while threads work and shows how many need you.
-3. Open any thread at any time. You see its live steps, the worker's report, the full conversation and its instructions.
+2. Follow each thread on its card in the chat. The card shows the title, a live status, the step the worker is on and the elapsed time. When threads finish, an update at the end of the chat says what waits for you. The Super-Agent slot on the activity bar pulses while threads work and shows how many need you.
+3. Open any thread at any time from its card, or from **All threads** above the chat. You see its live steps, the worker's report, the full conversation and its instructions.
 4. In a thread, use **Message this thread** to steer it. A message to a running thread is applied when its current attempt ends; a message to a finished thread runs it again from a fresh copy with your note.
 5. Use **Review diff**, then **Integrate**. You can also ask the Super-Agent to integrate; it always asks you first through an approval card.
 6. Use **Stop** on a running thread, or **Let it run** on one that waits for your approval.
+
+You can integrate while you have uncommitted changes. Changes to files the thread did not touch stay as they are. When your changes overlap the thread's files, or some are staged, the merge waits and the card says why; the thread keeps its work. Choose **Stash my changes, integrate, restore them** to merge anyway. If restoring your changes conflicts, the card names the files, and your changes stay in `git stash list`.
+
+Workers can run read-only git commands such as `git status` and `git diff` in their sandbox. Studio commits their changes for them.
 
 The gear button holds the settings: the check command and the model workers use. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Ready, unchecked**.
 

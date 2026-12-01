@@ -46,7 +46,12 @@ type TimelineRow =
  */
 const ITERATION_MARKER = /^\s*Iteration \d+\/\d+\s*/;
 
-export function groupTimeline(timeline: TimelineEntry[], promptRunning: boolean): TimelineRow[] {
+export function groupTimeline(
+  timeline: TimelineEntry[],
+  promptRunning: boolean,
+  /** Tool calls shown on their own row, never folded into a group. */
+  isInline: (entry: ToolCallEntry) => boolean = () => false,
+): TimelineRow[] {
   const rows: TimelineRow[] = [];
   let run: ActivityStep[] = [];
   const flush = (isLast: boolean): void => {
@@ -65,7 +70,7 @@ export function groupTimeline(timeline: TimelineEntry[], promptRunning: boolean)
       if (text.trim()) {
         run.push(text === entry.text ? entry : { ...entry, text });
       }
-    } else if (entry.kind === "tool") {
+    } else if (entry.kind === "tool" && !isInline(entry)) {
       run.push(entry);
     } else {
       flush(false);
@@ -149,6 +154,12 @@ export interface AgentPanelProps {
   bodyOverride?: ReactNode;
   className?: string;
   composerPlaceholder?: string;
+  /** Hide the session picker, the usage meter and turn receipts. */
+  minimalChrome?: boolean;
+  /** Render a tool call as its own row, for example as a card; return null for the default. */
+  renderToolCall?: (entry: ToolCallEntry) => ReactNode | null;
+  /** Shown after the conversation, above the prompt box. */
+  timelineFooter?: ReactNode;
 }
 
 export function AgentPanel({
@@ -193,6 +204,9 @@ export function AgentPanel({
   bodyOverride,
   className,
   composerPlaceholder,
+  minimalChrome = false,
+  renderToolCall,
+  timelineFooter,
 }: AgentPanelProps) {
   const localComposerRef = useRef<ComposerHandle>(null);
   const composer = composerRef ?? localComposerRef;
@@ -207,7 +221,11 @@ export function AgentPanel({
     [timeline],
   );
 
-  const rows = useMemo(() => groupTimeline(timeline, promptRunning), [timeline, promptRunning]);
+  const rows = useMemo(
+    () =>
+      groupTimeline(timeline, promptRunning, renderToolCall ? (entry) => renderToolCall(entry) !== null : undefined),
+    [timeline, promptRunning, renderToolCall],
+  );
   const openFile = useCallback((path: string) => onOpenLocation(path, null), [onOpenLocation]);
 
   function seedPrompt(text: string): void {
@@ -222,6 +240,16 @@ export function AgentPanel({
     >
       <div className="agent-panel-header">
         <span className="agent-panel-title">{title}</span>
+        {minimalChrome ? (
+          <button
+            type="button"
+            className="btn-secondary agent-new-chat"
+            disabled={!connected || promptRunning}
+            onClick={onNewSession}
+          >
+            New chat
+          </button>
+        ) : (
         <div className="agent-session-bar">
           <label htmlFor="acp-session-select" className="sr-only">
             ACP Session
@@ -252,9 +280,12 @@ export function AgentPanel({
             New
           </button>
         </div>
-        <span className={`agent-conn-pill state-${connectionState}`}>
-          {promptRunning ? "running" : connectionState}
-        </span>
+        )}
+        {minimalChrome && connectionState === "connected" && !promptRunning ? null : (
+          <span className={`agent-conn-pill state-${connectionState}`}>
+            {promptRunning ? "running" : connectionState}
+          </span>
+        )}
         {headerExtra}
       </div>
 
@@ -263,11 +294,13 @@ export function AgentPanel({
       {bodyOverride ?? (
       <>
 
-      <RunMeter
-        report={usage}
-        running={promptRunning}
-        onSwitchModel={(model) => onChangeConfig("model", model)}
-      />
+      {minimalChrome ? null : (
+        <RunMeter
+          report={usage}
+          running={promptRunning}
+          onSwitchModel={(model) => onChangeConfig("model", model)}
+        />
+      )}
 
       {agentError ? (
         <div className="agent-error-banner" role="alert">
@@ -414,9 +447,18 @@ export function AgentPanel({
               );
             }
             if (entry.kind === "receipt") {
+              if (minimalChrome) return null;
               return (
                 <div key={entry.id} className="timeline-item">
                   <TurnReceiptCard receipt={entry.receipt} onOpenLocation={onOpenLocation} />
+                </div>
+              );
+            }
+            const custom = renderToolCall?.(entry);
+            if (custom) {
+              return (
+                <div key={entry.id} className="timeline-item">
+                  {custom}
                 </div>
               );
             }
@@ -427,6 +469,7 @@ export function AgentPanel({
             );
           })
         )}
+        {timelineFooter}
         {pendingPermission ? (
           <ApprovalDialog
             request={pendingPermission}

@@ -367,7 +367,9 @@ describe("StudioApp web code editor shell", () => {
     await waitFor(() =>
       expect(acpTransport.newSession).toHaveBeenCalledWith("/tmp/repo", { role: "supervisor" }),
     );
-    await user.click(await screen.findByLabelText("Open thread Ready Super Diff"));
+    // The Super-Agent reports the finished thread on its own, as a card with Open.
+    const update = await screen.findByLabelText("Thread update");
+    await user.click(within(update).getByRole("button", { name: /Open/ }));
     expect((await screen.findAllByText("Changed the greeting.")).length).toBeGreaterThan(0);
     expect(screen.getByText("write_file src/main.py")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Review diff/ }));

@@ -680,8 +680,8 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadAction(threadId, "cancel");
   }
 
-  integrateThread(threadId: string): Promise<ThreadsResponse> {
-    return this.threadAction(threadId, "integrate");
+  integrateThread(threadId: string, options: { stashChanges?: boolean } = {}): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "integrate", { stash_changes: Boolean(options.stashChanges) });
   }
 
   async updateThreadSettings(settings: { verifyCommand: string | null }): Promise<ThreadsResponse> {

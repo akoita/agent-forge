@@ -5,6 +5,7 @@ import type {
   PendingDiffItem,
   SuperThread,
   SuperThreadDetail,
+  ThreadIntegration,
   ThreadsResponse,
   WorkspaceTransport,
 } from "../types/workspace";
@@ -36,6 +37,8 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   const [detail, setDetail] = useState<SuperThreadDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [diffs, setDiffs] = useState<PendingDiffItem[]>([]);
+  /** Integrate calls that did not merge, or merged with a note, by thread. */
+  const [integrations, setIntegrations] = useState<Record<string, ThreadIntegration>>({});
   const startedFor = useRef<string | null>(null);
   const { setStatus, setError, reportError } = notices;
 
@@ -105,9 +108,33 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     [client, runAction],
   );
   const integrate = useCallback(
-    (threadId: string) =>
-      void runAction(threadId, client.integrateThread, "Thread integrated").then(() => reloadWorkspace()),
-    [client, reloadWorkspace, runAction],
+    async (threadId: string, stashChanges = false) => {
+      if (!client.integrateThread) return;
+      setBusy(true);
+      setError("");
+      try {
+        const next = await client.integrateThread(threadId, { stashChanges });
+        setThreads(next);
+        const note = next.thread?.integration;
+        setIntegrations((prev) => {
+          const rest = { ...prev };
+          delete rest[threadId];
+          return note ? { ...rest, [threadId]: note } : rest;
+        });
+        if (next.thread?.status === "merged") {
+          setStatus(note ? "Thread merged, with a note about your changes" : "Thread merged into your branch");
+          await reloadWorkspace();
+        } else if (note) {
+          setStatus("Not merged yet. The thread says why and what to do.");
+        }
+        await loadDetail(threadId);
+      } catch (err) {
+        reportError(err, "The thread could not be integrated.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, loadDetail, reloadWorkspace, reportError, setError, setStatus],
   );
 
   const message = useCallback(
@@ -207,6 +234,7 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     setSelectedThreadId(null);
     setDetail(null);
     setDiffs([]);
+    setIntegrations({});
     resetSession();
     startedFor.current = null;
   }, [resetSession]);
@@ -225,6 +253,7 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     detail,
     busy,
     diffs,
+    integrations,
     load,
     open,
     approve,

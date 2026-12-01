@@ -1361,15 +1361,11 @@ class SuperAgentDispatcher:
                     )
                     continue
 
-                self._delete_branch_safely(run_id or None, ticket.branch)
-                blocked = await self._escalate_to_human(
-                    ticket,
-                    kind="approval",
-                    blocked_reason=int_result.detail or "Integration error",
-                    summary=f"{ticket.title}: integration failed",
-                    detail=int_result.detail,
-                )
-                outcomes.append(TicketDispatchOutcome(ticket=blocked, integration=int_result))
+                # Uncommitted changes in the user's folder, or a repository
+                # problem, block the merge but say nothing about the ticket's
+                # work. Keep the branch and the ticket as they are, so the
+                # reviewer can fix the folder and integrate again.
+                outcomes.append(TicketDispatchOutcome(ticket=ticket, integration=int_result))
             return outcomes
 
     def _select_dispatchable_tickets(

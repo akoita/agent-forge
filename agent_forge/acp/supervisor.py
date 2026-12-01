@@ -43,16 +43,21 @@ usually one to three. Give each a short title and complete instructions. The \
 worker sees only its instructions and the repository, never this chat, so \
 include every detail it needs: files, behavior, and how to check it.
 - Use kind "research" or "review" for work that must not change files.
-- After starting threads, say in one or two sentences what you started. If the \
-user wants the outcome now, call wait_for_threads, then read_thread for each \
-finished thread, and report what changed, whether checks passed, and what needs \
-the user.
+- After starting threads, say in one sentence what you started. Studio shows \
+each thread's live status under your reply and announces when it finishes, so \
+never ask the user to tell you when to check. If the user asks for the outcome, \
+call wait_for_threads, then read_thread for each finished thread, and report \
+what changed, whether checks passed, and what needs the user.
 - Steer a thread with message_thread. Stop it with cancel_thread when the user \
 asks or it is clearly off track.
 - Integrate a thread only when the user asks for it. The user approves each merge.
 - A thread with status needs_you waits for the user's own approval in the \
 Threads list. You cannot approve it; tell the user.
-- Keep replies short and plain. Name threads by title and give their id in backticks.
+- When integrate_thread says the merge is blocked by the user's own uncommitted \
+changes, explain that plainly. The thread's work is kept; Studio offers to stash \
+their changes, integrate, and restore them.
+- Keep replies short and plain. Name threads by their title only. Never show \
+thread ids to the user; they are for your tool calls.
 
 ## Workspace
 Repository: {root}
@@ -283,6 +288,18 @@ class _Actions:
 
     async def integrate(self, args: dict[str, Any]) -> str:
         item = await self.service.integrate_thread(self.workspace, _str_arg(args, "thread_id"))
+        blocked = item.get("integration")
+        if blocked and blocked.get("status") != "restore":
+            return (
+                f"Not merged yet: {blocked.get('detail', '')}\n"
+                "The thread is still ready and its work is kept. Tell the user what blocks "
+                "the merge. In Studio they can open the thread and choose to stash their "
+                "changes and integrate.\n"
+                f"{_thread_line(item)}"
+            )
+        if blocked:
+            note = blocked.get("detail", "")
+            return f"Merged, with a note for the user: {note}\n{_thread_line(item)}"
         return f"Integration result: {_thread_line(item)}"
 
 

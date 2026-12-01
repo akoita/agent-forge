@@ -256,3 +256,66 @@ class TestBwrapHostToolchainsAndSecurity:
                     str(tmp_path),
                     SandboxConfig(backend="bwrap", extra_ro_binds=["~/.ssh"]),
                 )
+
+
+class TestLinkedWorktreeGitDir:
+    """A worker's linked worktree needs its shared .git to run git in the sandbox."""
+
+    def _worktree(self, tmp_path: Path) -> tuple[Path, Path]:
+        import subprocess
+
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        for args in (
+            ("init", "-q", "-b", "main"),
+            (
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@e",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "x",
+            ),
+            ("worktree", "add", "-q", "-b", "run", str(tmp_path / "wt")),
+        ):
+            subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)  # noqa: S603, S607
+        return repo, tmp_path / "wt"
+
+    def test_finds_the_shared_git_dir_only_for_linked_worktrees(self, tmp_path: Path) -> None:
+        from agent_forge.sandbox.base import linked_worktree_git_dir
+
+        repo, wt = self._worktree(tmp_path)
+        assert linked_worktree_git_dir(str(wt)) == str((repo / ".git").resolve())
+        assert linked_worktree_git_dir(str(repo)) is None
+        assert linked_worktree_git_dir(str(tmp_path)) is None
+
+    @pytest.mark.asyncio
+    async def test_bwrap_and_docker_mount_it_read_only(self, tmp_path: Path) -> None:
+        repo, wt = self._worktree(tmp_path)
+        git_dir = str((repo / ".git").resolve())
+        with (
+            patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
+            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+        ):
+            sandbox = BwrapSandbox()
+            await sandbox.start(
+                str(wt), SandboxConfig(backend="bwrap", mount_host_toolchains=False)
+            )
+            argv = sandbox._build_bwrap_argv("git status")
+        ro_binds = [argv[i + 1] for i, tok in enumerate(argv) if tok == "--ro-bind"]
+        assert git_dir in ro_binds
+
+        with patch("agent_forge.sandbox.docker.docker.from_env", return_value=MagicMock()):
+            docker_sandbox = DockerSandbox()
+        kwargs = docker_sandbox._build_container_run_kwargs(
+            image="img",
+            cfg=SandboxConfig(),
+            repo_path=str(wt),
+            network_enabled=False,
+            published_ports={},
+            setup_cache_dir=None,
+        )
+        assert kwargs["volumes"][git_dir] == {"bind": git_dir, "mode": "ro"}
