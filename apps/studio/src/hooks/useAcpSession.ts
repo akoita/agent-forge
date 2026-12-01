@@ -418,8 +418,13 @@ export function useAcpSession({
   );
 
   const respondPermission = useCallback(
-    (requestId: number, optionId: string) => {
-      acp.respondToPermission(requestId, { outcome: "selected", optionId });
+    (requestId: number, optionId: string, pattern?: string) => {
+      acp.respondToPermission(
+        requestId,
+        pattern
+          ? { outcome: "selected", optionId, _meta: { agentForge: { pattern } } }
+          : { outcome: "selected", optionId },
+      );
       setPermissionQueue((prev) => prev.filter((item) => item.requestId !== requestId));
     },
     [acp],
@@ -462,6 +467,7 @@ export function useAcpSession({
     diffs,
     verification,
     pendingPermission: permissionQueue[0] ?? null,
+    pendingPermissionCount: permissionQueue.length,
     promptRunning,
     agentError,
     imageInputSupported,

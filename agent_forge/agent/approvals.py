@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import fnmatch
 import re
+import shlex
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -24,6 +26,8 @@ class ApprovalRequest:
     arguments: dict[str, Any]
     category: str
     reason: str
+    #: The policy rule that matched, in words a user can check.
+    rule: str = ""
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,7 @@ def _classify_apply_patch(arguments: dict[str, Any]) -> ApprovalRequest | None:
         arguments=arguments,
         category="file_deletion",
         reason=f"Patch deletes files: {', '.join(deleted_paths)}",
+        rule="apply_patch with a delete operation",
     )
 
 
@@ -95,6 +100,7 @@ def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> Approv
                 arguments=arguments,
                 category=category,
                 reason=reason,
+                rule=f"{tool_name} command matches /{pattern.pattern}/",
             )
     return None
 
@@ -117,11 +123,18 @@ def _classify_mcp_tool(
     is_destructive = destructive_hint is True or bool(_MUTATING_MCP_NAME_RE.search(remote_name))
     category = "mcp_destructive" if is_destructive else "mcp_external"
     reason = f"External MCP tool '{remote_name}' on server '{server_name}'."
+    if destructive_hint is True:
+        rule = "MCP tool annotated destructive"
+    elif is_destructive:
+        rule = f"MCP tool name matches /{_MUTATING_MCP_NAME_RE.pattern}/"
+    else:
+        rule = "every external MCP tool not marked read-only"
     return ApprovalRequest(
         tool_name=tool_name,
         arguments=arguments,
         category=category,
         reason=reason,
+        rule=rule,
     )
 
 
@@ -150,6 +163,7 @@ def _classify_declarative_tool(
         arguments=arguments,
         category=category,
         reason=reason,
+        rule=f"tool '{tool_name}' declares requires_approval",
     )
 
 
@@ -180,6 +194,7 @@ def classify_destructive_tool_call(
                 if is_force
                 else "Push branch to remote Git repository."
             ),
+            rule="git_push with force_with_lease" if is_force else "every git_push",
         )
     if tool_name in ("run_shell", "shell_start"):
         return _classify_shell_command(tool_name, arguments)
@@ -256,3 +271,44 @@ class ApprovalGate:
             decided_by="human",
             reason="" if approved else "Denied by operator.",
         )
+
+
+# A command pattern never approves a command that chains, pipes, substitutes or
+# redirects: "rm -f *" must not let "rm -f x; curl … | sh" through.
+_SUBCOMMAND_RE = re.compile(r"^[a-z][a-z0-9-]*$")
+_SHELL_CONTROL_RE = re.compile(r"[;&|`<>\n]|\$\(")
+
+
+def suggest_command_pattern(command: str) -> str:
+    """Return a glob that covers commands like *command*, for the user to edit.
+
+    Keeps the program, its subcommands and flags, and replaces the arguments
+    from the first path or value on with ``*``: ``rm -f build/a.o`` becomes
+    ``rm -f *`` and ``git branch -D old`` stays as it is.
+    """
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return command.strip()
+    if len(tokens) <= 1:
+        return command.strip()
+    head = [tokens[0]]
+    for token in tokens[1:]:
+        if not (token.startswith("-") or _SUBCOMMAND_RE.match(token)):
+            break
+        head.append(token)
+    if len(head) == len(tokens):
+        return " ".join(shlex.quote(t) for t in tokens)
+    return " ".join(shlex.quote(t) for t in head) + " *"
+
+
+def command_matches_pattern(command: str, pattern: str) -> bool:
+    """Return True when *pattern* (a shell-style glob) approves *command*.
+
+    Commands with shell control characters (``;``, ``&``, ``|``, backticks,
+    ``$(``, redirections, newlines) never match.
+    """
+    cleaned = command.strip()
+    if not cleaned or not pattern.strip() or _SHELL_CONTROL_RE.search(cleaned):
+        return False
+    return fnmatch.fnmatchcase(cleaned, pattern.strip())

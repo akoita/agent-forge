@@ -1,12 +1,13 @@
 # Following the agent's turn
 
-How the Studio agent panel shows each step of a turn, and streams a command's output while it runs (`available`).
+How the Studio agent panel shows each step of a turn, streams a command's output while it runs, and asks for approvals inline (`available`).
 
 ## What it does
 
 - Folds the tool steps between two agent messages into one line, such as **Read 4 files, ran 2 commands, edited app.py +12 −3**.
 - Shows each step by what it did: the command it ran, the file it read or edited, the pattern it searched.
 - Streams a running command's output into its card, then shows its exit code and run time.
+- Asks for approval inline, says which policy rule asked, and answers by keyboard.
 - Keeps long turns cheap to scroll: off-screen rows skip layout and paint.
 
 ## Where it runs
@@ -46,12 +47,27 @@ sequenceDiagram
 
 Live output stops after 64,000 characters per command. The finished card shows the result the model read, which `run_shell` caps at 50 KB.
 
+### Answering an approval
+
+With `--approval-mode prompt`, a gated step (for example `rm`, `git reset --hard`, a patch that deletes files, or `git push`) stops the turn. The request appears at the end of the timeline and takes focus. It shows the command or file operations, the reason, and the rule the approval gate matched, such as `run_shell command matches /\brm\s+/`. A counter shows how many requests wait.
+
+| Key | Answer |
+| --- | --- |
+| `Y` or `Enter` | Allow once |
+| `A` | Always allow this category for the conversation |
+| `P` | Allow commands like this: edit the suggested glob (`rm -f build/a.o` suggests `rm -f *`), then `Enter` |
+| `N` or `Esc` | Reject |
+
+- A command pattern approves later commands of this conversation that match it, and is kept when you reopen the conversation.
+- A pattern never approves a command with `;`, `&`, `|`, a backtick, `$(`, a redirect or a newline. Those always ask.
+- Other ACP clients get the same rule in `_meta.agentForge.policy` of `session/request_permission`, and answer a pattern with `optionId: "allow_pattern"` plus `_meta.agentForge.pattern`.
+
 ## How to test it
 
 ```bash
-pytest tests/unit/test_live_tool_output.py tests/unit/test_acp_conformance.py -v
+pytest tests/unit/test_live_tool_output.py tests/unit/test_acp_conformance.py tests/unit/test_acp_inline_approvals.py -v
 pytest tests/integration/test_tools_integration.py -k Streaming -v   # needs Docker
-(cd apps/studio && npx vitest run src/__tests__/TurnTimeline.test.tsx)
+(cd apps/studio && npx vitest run src/__tests__/TurnTimeline.test.tsx src/__tests__/ApprovalDialog.test.tsx)
 ```
 
 The ACP test holds a command open until Studio has received its first line, so it fails if output only arrives at the end.

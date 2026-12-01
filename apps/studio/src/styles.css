@@ -1155,7 +1155,7 @@ button:disabled {
 }
 
 .approval-dialog {
-  margin: 0 10px 8px;
+  margin: 0;
   padding: 10px;
   border-radius: 8px;
   border: 1px solid var(--warning);
@@ -1168,8 +1168,88 @@ button:disabled {
 .approval-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   font-size: 11px;
+}
+
+.approval-dialog:focus-visible,
+.approval-dialog:focus {
+  outline: 2px solid var(--warning);
+  outline-offset: 2px;
+}
+
+.approval-tool {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-muted);
+}
+
+.approval-queue {
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--warning);
+  border-radius: 999px;
+}
+
+.approval-command {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.approval-ops {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+}
+
+.approval-op.op-delete .approval-op-action {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.approval-why {
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.approval-rule {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.approval-rule-label {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 10px;
+}
+
+.approval-pattern {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.approval-pattern-row {
+  display: flex;
+  gap: 6px;
+}
+
+.approval-pattern-row input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.approval-key {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: 10px;
+  opacity: 0.7;
 }
 
 .approval-badge {
