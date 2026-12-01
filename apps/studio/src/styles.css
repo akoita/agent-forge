@@ -5167,3 +5167,124 @@ button.swarm-lane-title:focus-visible {
   background: var(--bg-hover);
   color: var(--text-main);
 }
+
+/* Inline edit in the editor (#343). */
+.inline-zone {
+  z-index: 5;
+}
+
+.inline-edit,
+.inline-review {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: 34px;
+  margin: 3px 12px 3px 4px;
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  font-family: var(--font-ui, inherit);
+  font-size: 12px;
+  color: var(--text-main);
+}
+
+.inline-edit-icon {
+  flex: none;
+  color: var(--accent-text);
+}
+
+.inline-edit-icon.is-spinning {
+  animation: inline-spin 1s linear infinite;
+}
+
+@keyframes inline-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.inline-edit-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  font-size: 13px;
+}
+
+.inline-edit-hint {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.inline-review-title {
+  flex: 1 1 auto;
+  min-width: 60px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.inline-review-check {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.inline-review-check.is-passed {
+  color: var(--success);
+}
+
+.inline-review-check.is-failed {
+  color: var(--danger-text);
+}
+
+.inline-review-actions {
+  flex: none;
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.inline-review-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.inline-review-actions kbd {
+  font-size: 10px;
+  opacity: 0.8;
+}
+
+.monaco-editor .inline-added-line {
+  background: var(--diff-added-bg);
+}
+
+.monaco-editor .inline-added-gutter {
+  margin-left: 3px;
+  width: 3px !important;
+  background: var(--diff-added-sign);
+}
+
+.inline-removed {
+  background: var(--diff-removed-bg);
+  color: var(--text-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--diff-removed-sign);
+  white-space: pre;
+  overflow: hidden;
+  font-size: 13px;
+}

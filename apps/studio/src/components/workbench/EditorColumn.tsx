@@ -1,7 +1,10 @@
+import { useMemo } from "react";
 import { useStudio } from "../../state/StudioContext";
 import { ChangesPane } from "../ChangesPane";
 import { CodeEditorPane } from "../CodeEditorPane";
 import { DiffReviewPane } from "../DiffReviewPane";
+import { InlineEditBox, InlineReviewBar } from "../InlineEdit";
+import { inlineDiff } from "../../utils/inlineEdit";
 import { MarkdownPreview } from "../MarkdownPreview";
 import { PreviewPane } from "../PreviewPane";
 import { TabBar } from "../TabBar";
@@ -18,6 +21,43 @@ export function EditorColumn({ visible }: { visible: boolean }) {
   const showsChanges = views.changes && store.changes.enabled;
   const showsDiffs = !showsChanges && views.reviewingDiff && store.allDiffs.length > 0;
   const showsPreview = !showsChanges && !showsDiffs && views.previewOpen && sandbox.preview;
+  const inline = store.inlineEdit;
+  const inlineState = inline.state;
+  const inlineHere = inlineState.phase !== "idle" && inlineState.target.path === activeTab?.path;
+  const diff = useMemo(
+    () => (inlineState.phase === "reviewing" ? inlineDiff(inlineState.hunks) : null),
+    [inlineState],
+  );
+  const inlineZone = !inlineHere
+    ? null
+    : inlineState.phase === "reviewing"
+      ? {
+          // Below the diff, so it never covers the removed lines.
+          line: Math.max(1, ...(diff?.added ?? []), ...(diff?.removed.map((b) => b.afterLine) ?? [])),
+          placement: "below" as const,
+          heightInPx: 40,
+          content: (
+            <InlineReviewBar
+              state={inlineState}
+              onAccept={() => void inline.accept()}
+              onReject={() => void inline.reject()}
+              onOpenChanges={() => store.openChanges(inlineState.otherFiles[0] ?? null)}
+            />
+          ),
+        }
+      : {
+          line: inlineState.target.line,
+          placement: "above" as const,
+          heightInPx: 40,
+          content: (
+            <InlineEditBox
+              key={`${inlineState.target.path}:${inlineState.target.line}`}
+              state={inlineState}
+              onSubmit={(text) => void inline.submit(text)}
+              onCancel={inline.cancel}
+            />
+          ),
+        };
 
   return (
     <main
@@ -119,6 +159,11 @@ export function EditorColumn({ visible }: { visible: boolean }) {
                 agentLines={store.attribution.marks}
                 onShowReceipt={store.showReceipt}
                 onSelectionChange={(sel) => store.setEditorSelection(sel ? { path: activeTab.path, ...sel } : null)}
+                onAgentAction={agent.activeSessionId ? store.runAgentAction : undefined}
+                inlineZone={inlineZone}
+                inlineDiff={inlineHere ? diff : null}
+                onInlineAccept={() => void inline.accept()}
+                onInlineReject={() => void inline.reject()}
               />
             ) : null}
             {activeTab && viewMode !== "edit" ? (

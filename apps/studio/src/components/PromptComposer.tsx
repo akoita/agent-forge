@@ -42,6 +42,8 @@ export interface ComposerHandle {
   focus(): void;
   /** Replace the draft with `text` and focus the box, caret at the end. */
   setDraft(text: string): void;
+  /** Attach context as a chip and focus the box. */
+  attach(context: PromptContext): void;
 }
 
 interface QueuedPrompt {
@@ -200,6 +202,10 @@ export function PromptComposer({
       setDraft: (text: string) => {
         setDraft(text);
         setMenuDismissed(true);
+        inputRef.current?.focus();
+      },
+      attach: (context: PromptContext) => {
+        setAttached((prev) => (prev.some((c) => contextKey(c) === contextKey(context)) ? prev : [...prev, context]));
         inputRef.current?.focus();
       },
     }),

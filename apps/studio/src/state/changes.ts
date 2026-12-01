@@ -27,18 +27,20 @@ export function useChanges({ acp, sessionId, idle, notices, reloadWorkspace }: C
   const supported = Boolean(acp.changes && acp.reviewHunks);
   const { reportError, setStatus } = notices;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<ChangesResult | null> => {
     const sid = sessionRef.current;
     if (!sid || !acp.changes) {
       setResult(EMPTY);
-      return;
+      return null;
     }
     setLoading(true);
     try {
       const next = await acp.changes(sid);
       if (sessionRef.current === sid) setResult(next);
+      return next;
     } catch (err) {
       reportError(err, "Failed to load the agent's changes.");
+      return null;
     } finally {
       setLoading(false);
     }
@@ -50,9 +52,9 @@ export function useChanges({ acp, sessionId, idle, notices, reloadWorkspace }: C
   }, [idle, sessionId, load]);
 
   const review = useCallback(
-    async (hunkIds: string[], accept: boolean) => {
+    async (hunkIds: string[], accept: boolean): Promise<boolean> => {
       const sid = sessionRef.current;
-      if (!sid || !acp.reviewHunks || hunkIds.length === 0) return;
+      if (!sid || !acp.reviewHunks || hunkIds.length === 0) return false;
       setBusy(true);
       try {
         const { applied, stale } = await acp.reviewHunks(sid, hunkIds, accept);
@@ -64,8 +66,10 @@ export function useChanges({ acp, sessionId, idle, notices, reloadWorkspace }: C
             : `${verb} ${count}`,
         );
         if (!accept && applied.length) await reloadWorkspace();
+        return stale.length === 0;
       } catch (err) {
         reportError(err, accept ? "Failed to accept the change." : "Failed to reject the change.");
+        return false;
       } finally {
         setBusy(false);
         await load();
