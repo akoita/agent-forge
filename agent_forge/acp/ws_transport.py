@@ -31,6 +31,7 @@ from agent_forge.acp.preview import PREVIEW_HOST, PortForwarder, PreviewError
 from agent_forge.acp.provider_keys import ProviderKeyService, register_provider_key_routes
 from agent_forge.acp.studio_layout import LayoutStore, register_layout_routes
 from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
+from agent_forge.acp.super_swarms import SwarmService
 from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.acp.terminal import WorkspaceTerminalSession
 from agent_forge.acp.workspace import PayloadTooLargeError, WorkspaceBridge
@@ -1335,6 +1336,7 @@ def _register_websocket_routes(
     watch_interval_seconds: float,
     sandbox_pool: WarmSandboxPool,
     thread_service: ThreadService,
+    swarm_service: SwarmService,
 ) -> None:
     @app.websocket("/ws/acp")
     async def acp_websocket(ws: WebSocket) -> None:
@@ -1346,6 +1348,7 @@ def _register_websocket_routes(
         acp_server = server_factory()
         acp_server.share_sandbox_pool(sandbox_pool)
         acp_server.share_thread_service(thread_service)
+        acp_server.share_swarm_service(swarm_service)
         try:
             await acp_server.serve(reader, writer)
         finally:
@@ -1427,6 +1430,7 @@ def create_acp_ws_app(
     )
     forwarder = PortForwarder(sandbox_pool)
     thread_service = ThreadService(dispatch_fn=super_dispatch_fn, session_store=SessionStore())
+    swarm_service = SwarmService(thread_service)
 
     @contextlib.asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -1434,6 +1438,7 @@ def create_acp_ws_app(
             yield
         finally:
             await forwarder.close_all()
+            await swarm_service.aclose()
             await thread_service.aclose()
             await sandbox_pool.close_all()
 
@@ -1462,6 +1467,7 @@ def create_acp_ws_app(
     app.state.super_dispatch = runner
     _register_workspace_super_routes(app, auth, workspace, runner)
     app.state.thread_service = thread_service
+    app.state.swarm_service = swarm_service
     _register_thread_routes(app, auth, workspace, thread_service)
     _register_thread_action_routes(app, auth, workspace, thread_service)
     provider_keys = ProviderKeyService(
@@ -1482,5 +1488,6 @@ def create_acp_ws_app(
         watch_interval_seconds,
         sandbox_pool,
         thread_service,
+        swarm_service,
     )
     return app

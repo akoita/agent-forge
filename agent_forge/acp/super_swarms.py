@@ -24,6 +24,7 @@ from pydantic import ValidationError
 
 from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.config import load_config
+from agent_forge.observability.cost import lookup_model_pricing
 from agent_forge.orchestration.events import Event, EventType
 from agent_forge.orchestration.super_agent import TicketKind, TicketState
 from agent_forge.orchestration.super_swarm import (
@@ -67,6 +68,8 @@ _READ_ONLY_ROLES = frozenset({"review", "investigate"})
 _PICK_ONE_PATTERNS = frozenset({"best_of_n"})
 """Patterns whose fan-in picks one ready member and integrates only that one."""
 _NOTE_CHARS = 600
+_ESTIMATE_OUTPUT_SHARE = 0.1
+"""Share of a worker's tokens assumed to be output when estimating cost."""
 
 
 class SwarmError(ThreadError):
@@ -129,6 +132,37 @@ class SwarmService:
             "max_cost_usd": sa.swarm_default_max_cost_usd,
             "max_minutes": sa.swarm_default_max_minutes,
             "patterns": list(SWARM_PATTERNS),
+        }
+
+    def estimate(
+        self, members: list[dict[str, Any]], *, default_model: str | None = None
+    ) -> dict[str, Any]:
+        """Estimate the most a swarm plan can spend before it runs.
+
+        Each member may use up to ``super_agent.default_ticket_max_tokens``. The
+        estimate prices those tokens at the member's model rate, assuming
+        :data:`_ESTIMATE_OUTPUT_SHARE` of them are output. A member whose model
+        has no known price makes the cost unknown (``cost_usd`` is ``None``).
+
+        Returns:
+            ``tokens``, ``cost_usd`` and ``per_member_tokens``.
+        """
+        sa = self._config().super_agent
+        per_member = sa.default_ticket_max_tokens
+        total_cost: float | None = 0.0
+        for member in members:
+            model = str(member.get("model") or default_model or "")
+            pricing = lookup_model_pricing(model) if model else None
+            if pricing is None or total_cost is None:
+                total_cost = None
+                continue
+            out_tokens = per_member * _ESTIMATE_OUTPUT_SHARE
+            total_cost += (per_member - out_tokens) * pricing["input_cost_per_token"]
+            total_cost += out_tokens * pricing["output_cost_per_token"]
+        return {
+            "tokens": per_member * len(members),
+            "per_member_tokens": per_member,
+            "cost_usd": round(total_cost, 4) if total_cost is not None else None,
         }
 
     # -- reading ---------------------------------------------------------
@@ -483,6 +517,20 @@ class SwarmService:
             worktrees_root=sa.worktree_root or None,
             branch_prefix=sa.worktree_branch_prefix,
         )
+
+    async def wait(self, root: Path, swarm_id: str, *, timeout_seconds: float) -> dict[str, Any]:
+        """Wait until a running swarm stops running, or *timeout_seconds* pass.
+
+        Returns:
+            The swarm as :meth:`detail` returns it.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + max(0.0, timeout_seconds)
+        while True:
+            item = self.detail(root, swarm_id)
+            if item["state"] != SwarmState.RUNNING.value or loop.time() >= deadline:
+                return item
+            await asyncio.sleep(min(self._poll, max(0.0, deadline - loop.time())))
 
     # -- fan-in: pick one ------------------------------------------------
 
