@@ -87,6 +87,10 @@ def thread_root(folder: Path, *, base: Path | None = None) -> Path:
     if not (shadow / ".git").exists():
         shadow.mkdir(parents=True, exist_ok=True)
         _git(shadow, "init", "-q", "-b", "main")
+        # Threads commit in this copy, so it needs an identity even when the
+        # user has none set globally.
+        _git(shadow, "config", "user.name", _IDENTITY[1].split("=", 1)[1])
+        _git(shadow, "config", "user.email", _IDENTITY[3].split("=", 1)[1])
         _git(shadow, *_IDENTITY, "commit", "-q", "--allow-empty", "-m", "Start of the private copy")
     _FOLDER_OF[shadow] = resolved
     return shadow
