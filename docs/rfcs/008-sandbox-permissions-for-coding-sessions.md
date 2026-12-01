@@ -5,7 +5,7 @@
 
 **Reader:** the maintainer deciding how a coding session gets the network and process access it needs without weakening the sandbox.
 
-**Recommendation:** keep the sandbox default-deny, and give each session one *permission level*: Locked, Ask, Build, Open or Host. A level is a named bundle of network mode, resources, execution target and approval rules. Coding sessions start at Ask, where work inside the sandbox runs freely and every privileged action needs the user's approval. Enforce every network mode in the kernel: the sandbox sits on a network with no route out, and its only exit is the host egress proxy, which applies the mode. When the agent hits a wall, it asks with an approval card instead of giving up. First fix five gaps in today's allowlist, which is advisory, not enforced.
+**Recommendation:** keep the sandbox default-deny, and add a permission picker in the composer with the four levels users know from other coding tools: Review each step, Ask at the boundary (default), Auto and Full access. Every level runs in the sandbox; a level only decides which boundary crossings (network, credentials, resources, mounts) need the user. Enforce every network mode in the kernel: the sandbox sits on a network with no route out, and its only exit is the host egress proxy, which applies the mode. When the agent hits a wall, it asks with an approval card instead of giving up. First fix five gaps in today's allowlist, which is advisory, not enforced.
 
 ## Contents
 
@@ -152,44 +152,71 @@ Without a lockfile, the card says "versions not pinned" and the agent offers to 
 
 ## Permission levels
 
-The user picks one level per session, the way other coding harnesses offer read-only, ask and full-access modes. Each level is a fixed bundle, so the user reasons about one dial instead of five settings.
+Coding harnesses converge on one control: a picker in the composer with three or four approval levels, from "ask for everything" to "full access". Agent Forge uses the same shape so it feels familiar. What differs is underneath: every level runs inside an enforced sandbox, and a level only changes which boundary crossings need the user.
 
-| Level | Network | Resources | Runs commands | Privileged actions | For |
-| --- | --- | --- | --- | --- | --- |
-| **Locked** | `off` | task defaults | in the sandbox, freely | denied, no card | unattended runs, hosted runs, untrusted repositories |
-| **Ask** | `off` until granted | coding preset | in the sandbox, freely | each one needs approval | **default for coding sessions** |
-| **Build** | `registries` | coding preset | in the sandbox, freely | other ones need approval | daily work on a project you know |
-| **Open** | `open` (public hosts) | coding preset, raise on request | in the sandbox, freely | host access still needs approval | projects that call external APIs |
-| **Host** | the user's machine | the user's machine | on the host ([ADR-033](../adr/033-execution-targets-for-interactive-sessions.md)), each command approved | not applicable | trusted folders only |
+### The picker
 
-A **privileged action** is anything that crosses the sandbox boundary:
+| Level | One-line description in the picker | Commands inside the sandbox | Boundary crossings |
+| --- | --- | --- | --- |
+| **Review each step** | Approve every command before it runs. | each one asks | each one asks |
+| **Ask at the boundary** · default | Work freely in the sandbox; ask before network, credentials or your machine. | run freely | each one asks |
+| **Auto** | Allow routine requests by rule; ask about the rest. | run freely | rules decide; the rest asks |
+| **Full access** | Open internet and higher limits, still sandboxed. | run freely | allowed, except the host |
 
-- outbound network beyond the level;
-- resources above the level's caps;
-- a server reachable from outside the user's machine (published port, not the loopback tunnel);
-- a writable mount outside `/workspace`;
-- credentials in the sandbox, such as a git token for `push`;
-- running on the host.
+Two more levels sit outside the picker:
 
-Some things no level allows, because they would end isolation rather than open it: a privileged container, the Docker socket, host paths outside the workspace, provider API keys, and the host's private network or cloud metadata. Host level is the exception by definition, and it is limited to folders the user trusted.
+- **Locked** is the level of unattended, hosted and Super-Agent worker runs: nothing crosses the boundary and nothing asks. A user can pick it in session settings for a repository they do not trust.
+- **Host execution** stays the separate, per-folder choice from [ADR-033](../adr/033-execution-targets-for-interactive-sessions.md). No picker level moves commands onto the user's machine. In a trusted folder on the host, "Review each step" is the default.
 
-The levels follow standard OS security practice:
+### Boundary crossings
 
-- **Least privilege and default deny.** Every level starts from Locked and adds named permissions. Nothing is implied.
-- **Policy is separate from code.** Levels and grants live in user config. A repository cannot raise its own level.
-- **Enforced in the kernel, not by convention.** Network limits use namespaces and an internal network; a process cannot opt out.
-- **Time-bound grants.** A grant lasts for one command or the session unless the user picks the folder.
-- **Complete audit.** Every grant, network request and blocked request is in the run journal and the turn receipt.
-- **Fail closed.** If the proxy or a policy check fails, traffic stops; it never falls back to open network.
+A boundary crossing is anything that leaves the sandbox:
 
-Inside a level, the agent can still ask for one more permission. Ask level is a card for everything; Build only asks for what is beyond registries. Raising the level itself is always the user's action in the header, never the agent's.
+| Crossing | Example |
+| --- | --- |
+| Network beyond `off` | `pip install`, calling an API |
+| Resources above the coding preset | a large build needs 4 GB |
+| A server reachable beyond the loopback tunnel | publishing a port on the LAN |
+| A writable mount outside `/workspace` | a shared cache folder |
+| Credentials inside the sandbox | a git token for `push` |
+
+No level allows the Docker socket, a privileged container, host paths outside the workspace, provider API keys, or the host's private network and cloud metadata.
+
+### How Auto decides
+
+Auto uses fixed rules, not a model, because a model judge reads the same files a prompt injection lives in.
+
+```mermaid
+flowchart TD
+    R[Agent requests a crossing] --> K{Kind}
+    K -->|registries, folder has a hashed lockfile| A[Allow for the session]
+    K -->|registries, no lockfile| A2[Allow, mark receipt 'unpinned']
+    K -->|host the user allowed before in this folder| A
+    K -->|resources within 2x the preset| A
+    K -->|credentials, open network, new host, mounts| Q[Ask the user]
+    A --> L[Log in receipt and header]
+    A2 --> L
+    Q --> L
+```
+
+An optional model reviewer may be added later, but only to *escalate*: it can turn an allow into a question, never a question into an allow.
+
+### Security principles
+
+- **Least privilege, default deny.** Every level starts from Locked and adds named crossings.
+- **Policy is separate from code.** Levels and grants live in user config. A repository cannot raise its own level, and the agent cannot change the level.
+- **Kernel enforcement.** Network limits use namespaces and an internal network, so a process cannot opt out.
+- **Time-bound grants.** A grant lasts one command or the session unless the user picks the folder.
+- **Complete audit.** Every grant, request and blocked request is in the run journal and the turn receipt.
+- **Fail closed.** If the proxy or a policy check fails, traffic stops.
 
 ## Studio surface
 
-Two small elements, no settings form.
+Three small elements, no settings form.
 
-1. **A level chip in the session header**: `Ask · network off` or `Build · 21 requests`. Clicking it opens a short popover: the five levels as a segmented control with one line each, the hosts contacted, blocked hosts with an "Allow" link, and active grants with "Revoke".
-2. **An approval card in the turn timeline** when the agent asks:
+1. **The level picker in the composer**, next to the model chip. It shows the current level, for example `Ask at the boundary`. The menu lists the four levels with their one-line descriptions. Full access is drawn in the warning color.
+2. **A status line under the picker** only when something is open: `Network: registries · 21 requests · 0 blocked`. Clicking it opens the hosts contacted, blocked hosts with an "Allow" link, and active grants with "Revoke".
+3. **An approval card in the turn timeline** when a crossing needs the user:
 
 ```text
 Allow package downloads?
@@ -228,7 +255,7 @@ Reaches pypi.org and files.pythonhosted.org only · downloads only, no uploads
 | --- | --- | --- |
 | 0 | Fix G1 to G5: internal network for any proxied mode, bwrap refuses proxied modes until bridged, `setup_command` under the proxy, proxy bound to the internal gateway. Correct TM-02. | Integration test: `curl --noproxy '*'` and a raw socket fail; allowed host succeeds; metadata IP blocked |
 | 1 | Network modes, registry sets, live mode switch, request log | Unit tests for policy; integration test per mode |
-| 2 | Permission levels, `request_sandbox_permission` tool, grants, approval card, level chip | Studio Playwright test: missing package, card, allow, app starts |
+| 2 | Level picker, `request_sandbox_permission` tool, grants, Auto rules, approval card | Studio Playwright test: missing package, card, allow, app starts |
 | 3 | Coding resource preset, lockfile checks, receipt fields, Super-Agent relay of requests | Live Haiku run on the SQLAlchemy app |
 | 4 | bwrap Unix-socket bridge | Same integration tests on bwrap |
 
@@ -239,6 +266,6 @@ Reaches pypi.org and files.pythonhosted.org only · downloads only, no uploads
 
 ## Open questions
 
-1. Should coding sessions start at Ask (recommended), or at Build when the folder has a hashed lockfile?
+1. Should coding sessions start at Ask at the boundary (recommended) or at Auto?
 2. Should `open` be possible outside trusted folders with a per-session confirmation, or only in trusted folders (recommended)?
 3. Ship phase 0 alone first (recommended), since it fixes a real gap with no UI change?
