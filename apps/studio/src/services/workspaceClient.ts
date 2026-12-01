@@ -723,8 +723,11 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadAction(threadId, "cancel");
   }
 
-  retryThread(threadId: string, options: { model?: string } = {}): Promise<ThreadsResponse> {
-    return this.threadAction(threadId, "retry", options.model ? { model: options.model } : undefined);
+  retryThread(threadId: string, options: { model?: string; fresh?: boolean } = {}): Promise<ThreadsResponse> {
+    const body: Record<string, unknown> = {};
+    if (options.model) body.model = options.model;
+    if (options.fresh) body.fresh = true;
+    return this.threadAction(threadId, "retry", Object.keys(body).length > 0 ? body : undefined);
   }
 
   integrateThread(threadId: string): Promise<ThreadsResponse> {

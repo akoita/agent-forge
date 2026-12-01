@@ -19,6 +19,7 @@ ACTION_LABELS: dict[str, str] = {
     "switch_provider": "Choose another provider",
     "new_session": "Start a new conversation",
     "add_key": "Add an API key",
+    "continue": "Continue with more budget",
 }
 
 _CLI_FLAG = re.compile(r"(?<![\w-])--[a-z][\w-]*")
@@ -108,7 +109,24 @@ def describe_error(
     )
 
 
+def _budget_kind(lower: str) -> str:
+    if lower.startswith("cost"):
+        return "cost"
+    if lower.startswith("time"):
+        return "time"
+    return "token"
+
+
 def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str, list[str]]:
+    if _has(lower, "budget exceeded", "max iterations reached"):
+        what = "step" if "iterations" in lower else _budget_kind(lower)
+        return (
+            "budget",
+            f"Stopped at agent-forge's {what} limit for one run",
+            "This is agent-forge's own per-run limit, not your provider account. The work "
+            "so far is kept: continue to pick up where it stopped, with a fresh budget.",
+            ["continue", "retry"],
+        )
     if _has(lower, "quota exhausted", "insufficient_quota", "exceeded your current quota"):
         return (
             "quota_exhausted",

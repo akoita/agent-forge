@@ -241,12 +241,12 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
 
   /** Start a failed or stopped thread again, as a new thread on the current model. */
   const retry = useCallback(
-    async (threadId: string, model?: string) => {
+    async (threadId: string, model?: string, fresh?: boolean) => {
       if (!client.retryThread) return;
       setBusy(true);
       setError("");
       try {
-        const next = await client.retryThread(threadId, { model });
+        const next = await client.retryThread(threadId, fresh ? { model, fresh } : { model });
         setThreads(next);
         const id = next.thread?.id ?? threadId;
         setSelectedThreadId(id);

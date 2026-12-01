@@ -150,6 +150,7 @@ class ThreadRetryBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     model: str | None = Field(default=None, max_length=200)
+    fresh: bool = False
 
 
 class ThreadSettingsBody(BaseModel):
@@ -545,21 +546,38 @@ class _WebSocketLineWriter:
         self._buffer.clear()
 
 
+RATE_LIMIT_DETAIL = (
+    "Too many requests to Studio's local server. This is agent-forge's own request "
+    "limit, not your model provider's. Wait a few seconds and try again."
+)
+# Signed-in clients get this many times the anonymous quota.
+SIGNED_IN_RATE_MULTIPLIER = 20
+
+
 def _attach_security_middleware(
     app: FastAPI,
     auth: ACPTransportAuth,
     limiter: SlidingWindowRateLimiter,
     *,
     has_studio_ui: bool = False,
+    session_limiter: SlidingWindowRateLimiter | None = None,
 ) -> None:
+    signed_in_limiter = session_limiter or limiter
+
     @app.middleware("http")
     async def _security_and_rate_limit(request: Request, call_next: Any) -> Any:
         origin = request.headers.get("origin")
         if origin and not auth.is_origin_allowed(origin):
             return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
         client_key = request.client.host if request.client else "local"
-        if not limiter.allow(client_key):
-            return JSONResponse({"detail": "Rate limit exceeded"}, status_code=429)
+        # A signed-in Studio polls several endpoints at once; it gets a far higher
+        # quota than an unauthenticated caller, which the limiter exists to slow.
+        signed_in = auth.get_session(
+            request.cookies.get(auth.cookie_name)
+        ) is not None or auth.verify_bearer(request.headers.get("authorization"))
+        allowed = signed_in_limiter.allow(client_key) if signed_in else limiter.allow(client_key)
+        if not allowed:
+            return JSONResponse({"detail": RATE_LIMIT_DETAIL}, status_code=429)
         response = await call_next(request)
         is_ui_route = has_studio_ui and (
             request.url.path == "/" or request.url.path.startswith("/assets/")
@@ -1280,7 +1298,8 @@ def _register_thread_action_routes(
     ) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         model = body.model if body else None
-        return await _act(threads.retry_thread(_root(), thread_id, model=model))
+        fresh = body.fresh if body else False
+        return await _act(threads.retry_thread(_root(), thread_id, model=model, fresh=fresh))
 
     @app.post("/workspace/super/threads/{thread_id}/cancel")
     async def super_thread_cancel(request: Request, thread_id: str) -> dict[str, Any]:
@@ -1559,7 +1578,16 @@ def create_acp_ws_app(
     app.state.port_forwarder = forwarder
     app.state.workspace = workspace
 
-    _attach_security_middleware(app, auth, limiter, has_studio_ui=dist_root is not None)
+    _attach_security_middleware(
+        app,
+        auth,
+        limiter,
+        has_studio_ui=dist_root is not None,
+        session_limiter=SlidingWindowRateLimiter(
+            max_requests=rate_limit_requests * SIGNED_IN_RATE_MULTIPLIER,
+            window_seconds=rate_limit_window_seconds,
+        ),
+    )
     _register_auth_and_health_routes(app, auth, workspace)
     _register_workspace_select_routes(app, auth, workspace, sandbox_pool)
     _register_workspace_file_routes(app, auth, workspace)

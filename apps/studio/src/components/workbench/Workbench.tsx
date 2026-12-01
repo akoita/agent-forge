@@ -130,10 +130,10 @@ export function Workbench() {
             onApproveThread={client.approveThread ? superAgent.approve : undefined}
             onRetryThread={
               client.retryThread
-                ? (id, model) => {
+                ? (id, model, fresh) => {
                     // Keep the chat's model chip, and later runs, on the model picked here.
                     if (model) void superSession.changeConfigOption("model", model);
-                    void superAgent.retry(id, model);
+                    void superAgent.retry(id, model, fresh);
                   }
                 : undefined
             }

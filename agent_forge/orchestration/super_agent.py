@@ -826,11 +826,15 @@ class TicketLedger:
         return [item for item in items if not item.resolved] if unresolved_only else items
 
     def allocated_active_tokens(self) -> int:
-        """Sum token budgets across active non-terminal tickets."""
+        """Sum token budgets across tickets that may still spend tokens.
+
+        A ticket ready for review has finished its run and waits on a person,
+        so it holds no budget.
+        """
         return sum(
             t.budget.max_tokens
             for t in self._tickets.values()
-            if t.state not in _TERMINAL_TICKET_STATES
+            if t.state not in _TERMINAL_TICKET_STATES and t.state != TicketState.READY_FOR_REVIEW
         )
 
     def topological_order(self) -> list[Ticket]:

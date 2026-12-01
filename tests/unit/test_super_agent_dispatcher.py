@@ -471,6 +471,78 @@ class TestSuperAgentDispatcher:
             assert "empty patch" in ticket.blocked_reason
 
     @pytest.mark.asyncio
+    async def test_a_run_stopped_by_its_budget_keeps_its_work_and_can_resume(
+        self, tmp_path: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        ledger = TicketLedger(tmp_path / "ledger")
+
+        async def _planner(*_args: Any) -> list[TicketDraft]:
+            return [TicketDraft(title="Add db", goal="Add db.py", scope_globs=["db.py"])]
+
+        router = SuperAgentRouter(repo_path=repo, ledger=ledger, planner_fn=_planner)
+        route = await router.route_input("Add db")
+        ticket_id = route.admitted_ids[0]
+
+        async def _stopped(ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            (ctx.worktree_path / "db.py").write_text("ENGINE = 'sqlite'\n", encoding="utf-8")
+            return WorkerExecutionResult(
+                success=False,
+                error="Token budget exceeded",
+                metadata={"stopped_on_limit": True},
+            )
+
+        dispatcher = SuperAgentDispatcher(
+            repo_path=repo,
+            ledger=ledger,
+            worker_fn=_stopped,
+            worktree_root=tmp_path / "wts",
+        )
+        await dispatcher.run_until_idle(parent_input_id=route.project_input.input_id)
+
+        stopped = ledger.get_ticket(ticket_id)
+        assert stopped.state == TicketState.FAILED
+        assert stopped.metadata["stopped_on_limit"] is True
+        partial = stopped.metadata["partial_commit"]
+        assert partial
+        assert _git(repo, "show", f"{partial}:db.py") == "ENGINE = 'sqlite'"
+
+        # A continuation starts from that work and its change still includes it.
+        async def _planner2(*_args: Any) -> list[TicketDraft]:
+            return [
+                TicketDraft(
+                    title="Add db",
+                    goal="Add db.py",
+                    scope_globs=["db.py"],
+                    metadata={"resume_from": partial},
+                )
+            ]
+
+        seen: list[str] = []
+
+        async def _finish(ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            seen.append((ctx.worktree_path / "db.py").read_text(encoding="utf-8"))
+            (ctx.worktree_path / "db.py").write_text(
+                "ENGINE = 'sqlite'\nTABLES = ['pets']\n", encoding="utf-8"
+            )
+            return WorkerExecutionResult(success=True, summary="Finished db.py.")
+
+        router2 = SuperAgentRouter(repo_path=repo, ledger=ledger, planner_fn=_planner2)
+        route2 = await router2.route_input("Continue db")
+        dispatcher2 = SuperAgentDispatcher(
+            repo_path=repo,
+            ledger=ledger,
+            worker_fn=_finish,
+            worktree_root=tmp_path / "wts",
+        )
+        await dispatcher2.run_until_idle(parent_input_id=route2.project_input.input_id)
+        assert seen == ["ENGINE = 'sqlite'\n"]
+        done = ledger.get_ticket(route2.admitted_ids[0])
+        assert done.state in (TicketState.READY_FOR_REVIEW, TicketState.INTEGRATED)
+        target = done.branch or "HEAD"
+        assert "TABLES" in _git(repo, "show", f"{target}:db.py")
+
+    @pytest.mark.asyncio
     async def test_empty_patch_without_a_verifier_ends_as_nothing_to_change(
         self, tmp_path: Path
     ) -> None:

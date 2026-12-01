@@ -97,6 +97,11 @@ _STATUS_BY_STATE: dict[TicketState, ThreadStatus] = {
 _QUEUED_STATES = frozenset({TicketState.INTAKE, TicketState.TRIAGED, TicketState.ADMITTED})
 _NOT_STARTED_DETAIL = "Not running. Choose Let it run to start it."
 _NO_CHANGE_DETAIL = "Nothing to change: the work was already done."
+_RESUME_NOTE = (
+    "An earlier run of this task stopped at agent-forge's per-run limit ({reason}). "
+    "Its work so far is already in this checkout. Check what is done with git diff "
+    "HEAD~1 and the files themselves, finish the remaining work, and run the tests."
+)
 _RETRIED_DETAIL = "Retried as a new thread."
 _WORK_LOST_DETAIL = "Its earlier work is no longer in the repository. Choose Let it run to redo it."
 
@@ -158,6 +163,15 @@ class _ThreadRuntime:
         if kind != "step" and last is not None and last.kind == kind and last.text == text:
             # The same note again, such as a repeated blocked merge: refresh it, do not stack it.
             last.at = time.time()
+            return
+        if (
+            kind == "state"
+            and last is not None
+            and last.kind == "error"
+            and text.endswith(last.text)
+        ):
+            # The run's outcome repeats the error just shown: say it once, as the outcome.
+            self.activity[-1] = _ActivityItem(at=time.time(), kind="error", text=text)
             return
         self.activity.append(_ActivityItem(at=time.time(), kind=kind, text=text))
 
@@ -358,6 +372,17 @@ class ThreadService:
         if status in ("running", "checking") and not live:
             status = "failed"
             detail = _STALE_DETAIL
+        stopped_on_limit = status == "failed" and bool(ticket.metadata.get("stopped_on_limit"))
+        if stopped_on_limit and ticket.ticket_id not in self._retried:
+            kept = (
+                f" Its work so far is committed on {ticket.branch}."
+                if ticket.metadata.get("partial_commit") and ticket.branch
+                else ""
+            )
+            detail = (
+                f"Stopped at agent-forge's per-run limit ({ticket.blocked_reason}).{kept} "
+                "Continue to pick up where it stopped."
+            )
         if status == "failed" and ticket.ticket_id in self._retried:
             status = "cancelled"
             detail = _RETRIED_DETAIL
@@ -620,6 +645,16 @@ class ThreadService:
                 f"Unknown kind {kind!r}. Use one of: {choices}.", status_code=400
             ) from exc
         globs = [g.strip() for g in scope or [] if isinstance(g, str) and g.strip()]
+        cfg = self._config()
+        # A thread is a whole task, not one chat turn: it gets its own, larger budget.
+        budget = (
+            TicketBudget(
+                max_tokens=cfg.super_agent.thread_max_tokens,
+                max_iterations=cfg.super_agent.thread_max_iterations,
+            )
+            if cfg is not None
+            else TicketBudget(max_tokens=500_000, max_iterations=40)
+        )
 
         async def _planner(_inp: Any, _ctx: Any, _limit: int) -> list[TicketDraft]:
             return [
@@ -629,7 +664,7 @@ class ThreadService:
                     kind=ticket_kind,
                     scope_globs=globs,
                     risk_level=RiskLevel.LOW,
-                    budget=TicketBudget(),
+                    budget=budget,
                     metadata={
                         **(metadata or {}),
                         _THREAD_SOURCE_TAG: True,
@@ -949,15 +984,19 @@ class ThreadService:
         return {**self._summary(ledger.get_ticket(ticket.ticket_id)), "outcome": "rerun"}
 
     async def retry_thread(
-        self, root: Path, ticket_id: str, *, model: str | None = None
+        self, root: Path, ticket_id: str, *, model: str | None = None, fresh: bool = False
     ) -> dict[str, Any]:
         """Run a failed or cancelled thread again, as a new thread with the same instructions.
+
+        A thread that a per-run limit stopped continues from its work so far,
+        with a fresh budget, unless *fresh* asks to start over.
 
         Args:
             root: The workspace folder.
             ticket_id: The failed or cancelled thread.
             model: A model to run on, such as one picked from the recovery card.
                 Without it, the run uses the model picked in Studio now.
+            fresh: Start from the current branch, dropping the stopped run's work.
 
         Raises:
             ThreadError: The thread did not fail or get cancelled, or the model
@@ -974,19 +1013,33 @@ class ThreadService:
             if not providers:
                 raise ThreadError(f"The model {model} is not set up in this Studio.")
             provider = providers[0]
+        partial = str(ticket.metadata.get("partial_commit") or "")
+        resume = bool(ticket.metadata.get("stopped_on_limit")) and not fresh
+        instructions = ticket.goal
+        metadata: dict[str, Any] = {"retry_of": ticket.ticket_id}
+        if resume and partial:
+            metadata["resume_from"] = partial
+            instructions = (
+                f"{ticket.goal}\n\n{_RESUME_NOTE.format(reason=ticket.blocked_reason or 'a limit')}"
+            )
         again = await self.start_thread(
             root,
             title=ticket.title,
-            instructions=ticket.goal,
+            instructions=instructions,
             kind=ticket.kind.value,
             scope=list(ticket.scope_globs),
             provider=provider,
             model=model if provider else None,
             source="retry",
-            metadata={"retry_of": ticket.ticket_id},
+            metadata=metadata,
         )
         self._retried.add(ticket.ticket_id)
-        self._rt(ticket.ticket_id).add("state", "Retried as a new thread")
+        self._rt(ticket.ticket_id).add(
+            "state",
+            "Continued as a new thread from its work so far"
+            if resume and partial
+            else "Retried as a new thread",
+        )
         return {**again, "outcome": "new_thread", "continues": ticket.ticket_id}
 
     async def _continue_ended(self, root: Path, ticket: Ticket, note: str) -> dict[str, Any]:
@@ -1232,6 +1285,8 @@ def _outcome_text(ticket: Ticket) -> str:
     if status == "needs_you":
         return f"Needs you: {ticket.blocked_reason or 'approval required'}"
     if status == "failed":
+        if ticket.metadata.get("stopped_on_limit"):
+            return f"Stopped at agent-forge's per-run limit: {ticket.blocked_reason}"
         return f"Failed: {strip_cli_advice(ticket.blocked_reason) or 'see steps'}"
     if status == "cancelled":
         return "Cancelled"
