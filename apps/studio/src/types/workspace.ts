@@ -536,7 +536,8 @@ export interface WorkspaceTransport {
   approveThread?(threadId: string): Promise<ThreadsResponse>;
   cancelThread?(threadId: string): Promise<ThreadsResponse>;
   /** Start a failed or stopped thread again as a new thread, on the current model. */
-  retryThread?(threadId: string, options?: { model?: string }): Promise<ThreadsResponse>;
+  /** `fresh` starts over instead of continuing a run a limit stopped. */
+  retryThread?(threadId: string, options?: { model?: string; fresh?: boolean }): Promise<ThreadsResponse>;
   integrateThread?(threadId: string): Promise<ThreadsResponse>;
   /** Push the thread's branch and open a pull request into the current branch. */
   openThreadPullRequest?(threadId: string): Promise<ThreadsResponse>;

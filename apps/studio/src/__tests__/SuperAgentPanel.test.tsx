@@ -250,7 +250,36 @@ describe("SuperAgentPanel", () => {
     expect(within(alert).getByRole("button", { name: /^Retry$/ })).toBeInTheDocument();
     await user.selectOptions(within(alert).getByLabelText("Model for the retry"), "claude-haiku-5-5");
     await user.click(within(alert).getByRole("button", { name: /Switch model and retry/ }));
-    expect(onRetryThread).toHaveBeenCalledWith(failed.id, "claude-haiku-5-5");
+    expect(onRetryThread).toHaveBeenCalledWith(failed.id, "claude-haiku-5-5", undefined);
+  });
+
+  it("offers to continue a thread that agent-forge's budget stopped, keeping its work", async () => {
+    const user = userEvent.setup();
+    const stopped = thread({
+      status: "failed",
+      state: "failed",
+      live: false,
+      branch: "agent-forge/super/tkt-aaaaaaaaaa-a1",
+      detail: "Stopped at agent-forge's per-run limit (Token budget exceeded).",
+      error: {
+        code: "budget",
+        title: "Stopped at agent-forge's token limit for one run",
+        cause: "This is agent-forge's own per-run limit, not your provider account.",
+        actions: [
+          { id: "continue", label: "Continue with more budget" },
+          { id: "retry", label: "Try again" },
+        ],
+      },
+    });
+    const onRetryThread = vi.fn();
+    renderPanel({ threads: [stopped], selectedThreadId: stopped.id, onRetryThread });
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText(/not your provider account/)).toBeInTheDocument();
+    expect(screen.getByText(/Work so far is kept on/)).toBeInTheDocument();
+    await user.click(within(alert).getByRole("button", { name: /Continue with more budget/ }));
+    expect(onRetryThread).toHaveBeenLastCalledWith(stopped.id, undefined, false);
+    await user.click(within(alert).getByRole("button", { name: /Start over/ }));
+    expect(onRetryThread).toHaveBeenLastCalledWith(stopped.id, undefined, true);
   });
 
   it("shows a Stop button for a running thread", async () => {

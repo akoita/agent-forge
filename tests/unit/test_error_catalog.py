@@ -150,3 +150,14 @@ async def test_failed_turn_links_its_journal_entry(
     assert error["journal"]["path"].endswith(f"{run.id}/journal.jsonl")
     assert isinstance(error["journal"]["seq"], int)
     assert "receipt" not in meta["agentForge"]
+
+
+def test_budget_stop_is_agent_forge_limit_with_continue() -> None:
+    info = describe_error("Token budget exceeded")
+    assert info.code == "budget"
+    assert "agent-forge" in info.title
+    assert "not your provider" in info.cause
+    assert info.actions[0] == "continue"
+    assert describe_error("Max iterations reached").title.startswith(
+        "Stopped at agent-forge's step limit"
+    )

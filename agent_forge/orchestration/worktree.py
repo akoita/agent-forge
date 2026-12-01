@@ -300,9 +300,19 @@ class WorktreeManager:
 
         return await asyncio.to_thread(_call)
 
-    async def create(self, run_id: str, *, base_ref: str | None = None) -> WorktreeLease:
-        """Provision a fresh branch and isolated Git worktree for *run_id*."""
-        return await self._run_locked(self._create_sync, run_id, base_ref)
+    async def create(
+        self, run_id: str, *, base_ref: str | None = None, start_from: str | None = None
+    ) -> WorktreeLease:
+        """Provision a fresh branch and isolated Git worktree for *run_id*.
+
+        Args:
+            run_id: The run the worktree belongs to.
+            base_ref: What the branch's change is measured against.
+            start_from: A commit or branch to check out instead, such as an
+                earlier attempt's unfinished work. The change is still measured
+                from where that work left *base_ref*, so it includes that work.
+        """
+        return await self._run_locked(self._create_sync, run_id, base_ref, start_from)
 
     def _branch_exists_sync(self, branch: str) -> bool:
         proc = _git_raw(
@@ -324,7 +334,9 @@ class WorktreeManager:
             worktree_path = self.worktrees_root / f"{slug}-{suffix}"
         return branch, worktree_path
 
-    def _create_sync(self, run_id: str, base_ref: str | None) -> WorktreeLease:
+    def _create_sync(
+        self, run_id: str, base_ref: str | None, start_from: str | None = None
+    ) -> WorktreeLease:
         existing = self._leases.get(run_id)
         if existing is not None and existing.state == WorktreeState.ACTIVE:
             msg = f"Worktree lease already active for run {run_id}"
@@ -335,6 +347,18 @@ class WorktreeManager:
             .decode(errors="replace")
             .strip()
         )
+        checkout_revision = base_revision
+        if start_from:
+            checkout_revision = (
+                _git(self.repo_root, "rev-parse", "--verify", f"{start_from}^{{commit}}")
+                .decode(errors="replace")
+                .strip()
+            )
+            base_revision = (
+                _git(self.repo_root, "merge-base", checkout_revision, base_revision)
+                .decode(errors="replace")
+                .strip()
+            )
         self.worktrees_root.mkdir(parents=True, exist_ok=True)
         branch, worktree_path = self._allocate_target_sync(run_id)
         _git(
@@ -344,7 +368,7 @@ class WorktreeManager:
             "-b",
             branch,
             str(worktree_path),
-            base_revision,
+            checkout_revision,
         )
         lease = WorktreeLease(
             run_id=run_id,

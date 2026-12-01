@@ -365,4 +365,4 @@ class TestSuperAgentRouterEndToEnd:
 
         repo_cfg = load_config()
         assert repo_cfg.super_agent.max_concurrent_workers == 3
-        assert repo_cfg.super_agent.max_total_tokens == 400_000
+        assert repo_cfg.super_agent.max_total_tokens == 4_000_000

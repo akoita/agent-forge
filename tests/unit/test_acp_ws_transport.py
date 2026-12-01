@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from agent_forge.acp import ACP_PROTOCOL_VERSION, ACPServer
-from agent_forge.acp.ws_transport import create_acp_ws_app
+from agent_forge.acp.ws_transport import SIGNED_IN_RATE_MULTIPLIER, create_acp_ws_app
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.session import SessionStore
 from agent_forge.cli import main
@@ -208,10 +208,24 @@ class TestACPTransportSecurity:
         app, _ = _make_app(tmp_path, rate_limit_requests=3)
         client = TestClient(app)
 
+        # Unauthenticated callers get the plain quota.
         for _ in range(3):
-            assert client.get("/workspace/tree", headers=_auth_headers()).status_code == 200
-        blocked = client.get("/workspace/tree", headers=_auth_headers())
+            assert client.get("/workspace/tree").status_code == 401
+        blocked = client.get("/workspace/tree")
         assert blocked.status_code == 429
+        assert "agent-forge's own request limit" in blocked.json()["detail"]
+
+    def test_signed_in_client_gets_a_far_higher_quota(self, tmp_path: Path) -> None:
+        app, _ = _make_app(tmp_path, rate_limit_requests=3)
+        client = TestClient(app)
+
+        # Studio polls several endpoints at once; that must not trip the limiter.
+        for _ in range(30):
+            assert client.get("/workspace/tree", headers=_auth_headers()).status_code == 200
+        quota = 3 * SIGNED_IN_RATE_MULTIPLIER
+        for _ in range(quota - 30):
+            client.get("/workspace/tree", headers=_auth_headers())
+        assert client.get("/workspace/tree", headers=_auth_headers()).status_code == 429
 
 
 class TestWorkspaceCompanionAPI:

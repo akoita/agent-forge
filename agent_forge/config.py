@@ -226,10 +226,12 @@ class SuperAgentSettings(BaseModel):
     max_active_interrupts: int = Field(default=3, ge=1, le=20)
     interrupt_window_seconds: float = Field(default=300.0, gt=0.0)
     max_interrupts_per_window: int = Field(default=5, ge=1, le=50)
-    max_total_tokens: int = Field(default=400_000, ge=10_000)
+    max_total_tokens: int = Field(default=4_000_000, ge=10_000)
     max_total_cost_usd: float | None = Field(default=None, ge=0.0)
     default_ticket_max_iterations: int = Field(default=12, ge=1, le=50)
     default_ticket_max_tokens: int = Field(default=80_000, ge=1_000)
+    thread_max_tokens: int = Field(default=500_000, ge=10_000)
+    thread_max_iterations: int = Field(default=40, ge=1, le=200)
     ledger_dir: str = ""
     verify_command: str = ""
     max_verification_retries: int = Field(default=1, ge=0, le=5)

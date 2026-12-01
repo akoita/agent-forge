@@ -303,14 +303,12 @@ class SubagentTicketWorker:
             prompt_scope=scope_text,
         )
         effective_approval = "auto" if is_read_only else ctx.approval_gate.mode
+        # The ticket's budget is the explicit bound for its worker; the parent
+        # chat's own per-run limit is sized for one conversation turn instead.
         child_cfg = replace(
             self._parent_config,
-            max_iterations=min(
-                self._parent_config.max_iterations, ctx.ticket.budget.max_iterations
-            ),
-            max_tokens_per_run=min(
-                self._parent_config.max_tokens_per_run, ctx.ticket.budget.max_tokens
-            ),
+            max_iterations=ctx.ticket.budget.max_iterations,
+            max_tokens_per_run=ctx.ticket.budget.max_tokens,
             system_prompt=system_prompt,
             approval_mode=effective_approval,
         )
@@ -352,6 +350,8 @@ class SubagentTicketWorker:
                 iterations=run.iterations,
                 files_modified=tuple(_collect_modified_files(run)),
                 session_id=session.id,
+                # A token, cost, time or step limit stopped a healthy run: its work is kept.
+                metadata={"stopped_on_limit": run.state in (RunState.TIMEOUT, RunState.PAUSED)},
             )
         finally:
             self._save_session(session, prompt, run)
@@ -758,7 +758,10 @@ class SuperAgentDispatcher:
         fn = worker_callable or self._worker_fn
         self._active_worktree_runs.add(run_id)
         try:
-            lease = await self.worktree_manager.create(run_id, base_ref=self._target_branch)
+            resume_from = str(ticket.metadata.get("resume_from") or "") or None
+            lease = await self.worktree_manager.create(
+                run_id, base_ref=self._target_branch, start_from=resume_from
+            )
             await self._publish(
                 EventType.WORKTREE_CREATED,
                 ticket.ticket_id,
@@ -781,7 +784,7 @@ class SuperAgentDispatcher:
             self._active_worktree_runs.discard(run_id)
             raise
 
-        if not worker_result.success:
+        if not worker_result.success and not worker_result.metadata.get("stopped_on_limit"):
             try:
                 await self.worktree_manager.finalize(run_id, abort=True)
             except BaseException:
@@ -796,10 +799,11 @@ class SuperAgentDispatcher:
             )
             return worker_result, None
 
+        prefix = "" if worker_result.success else "wip: "
         try:
             finalized = await self.worktree_manager.finalize(
                 run_id,
-                commit_message=f"super-agent({ticket.ticket_id}): {ticket.title[:60]}",
+                commit_message=f"{prefix}super-agent({ticket.ticket_id}): {ticket.title[:60]}",
                 keep_changed_worktree=False,
                 auto_remove_unchanged=True,
             )
@@ -856,10 +860,21 @@ class SuperAgentDispatcher:
 
             last_worker_result = worker_result
             if not worker_result.success or finalized is None:
+                partial = (
+                    finalized
+                    if finalized is not None and finalized.has_changes and finalized.commit_sha
+                    else None
+                )
                 failed = self.ledger.transition_ticket(
                     ticket.ticket_id,
                     TicketState.FAILED,
                     blocked_reason=worker_result.error or "Worker execution failed.",
+                    branch=partial.branch if partial is not None else None,
+                    metadata_update={
+                        "stopped_on_limit": bool(worker_result.metadata.get("stopped_on_limit")),
+                        "partial_commit": partial.commit_sha if partial is not None else "",
+                        "worker_session_id": worker_result.session_id,
+                    },
                 )
                 await self._emit_ticket_state(
                     EventType.SUPER_TICKET_FAILED,

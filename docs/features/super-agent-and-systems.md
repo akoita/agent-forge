@@ -83,6 +83,13 @@ Threads run on the model in the **model chip** under the Super-Agent's message b
 
 A failed thread shows what went wrong and what to do, for example **The model's quota is used up**. Pick another model on the card and choose **Switch model and retry**, or **Retry** on the same model. Either starts a new thread with the same instructions. Studio does not retry a quota error on its own, because the same model fails again.
 
+A thread can also stop at **agent-forge's own per-run limit**: tokens, steps, cost or time. This is not your provider account. A thread run gets `super_agent.thread_max_tokens` (default 500,000) and `super_agent.thread_max_iterations` (default 40). When a limit stops it, Studio commits the work so far on the thread's branch as a `wip:` commit, and the card offers:
+
+- **Continue with more budget**: a new thread starts from that work, with a fresh budget, and is told to finish it.
+- **Start over**: a new thread starts from your current branch and drops the stopped work.
+
+Studio's local server also limits how many requests one client sends. A signed-in Studio gets 20 times the anonymous quota, so normal polling never reaches it. If it does, the banner says it is Studio's own limit.
+
 ### Studio recovers on its own
 
 - **Session tokens:** when another tab renews the sign-in, an action that fails with a stale security token gets a new one and is sent once more.

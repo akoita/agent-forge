@@ -94,6 +94,8 @@ class _FakeWorkers:
     ) -> None:
         self.calls: list[DispatchRequest] = []
         self.outcome = outcome
+        # Extra fields for a failed run, such as kept work.
+        self.fail_with: dict[str, Any] = {}
         self.change = change
         self.gate = asyncio.Event()
         if not hold:
@@ -125,7 +127,9 @@ class _FakeWorkers:
             ledger.transition_ticket(tid, TicketState.CANCELLED, blocked_reason="Cancelled.")
             raise
         if self.outcome == "failed":
-            ledger.transition_ticket(tid, TicketState.FAILED, blocked_reason="worker crashed")
+            ledger.transition_ticket(
+                tid, TicketState.FAILED, blocked_reason="worker crashed", **self.fail_with
+            )
             return {"ready_for_review": [], "integrated": [], "blocked": [], "failed": [tid]}
         ledger.transition_ticket(tid, TicketState.VERIFYING)
         branch = _commit_branch(request.root, f"agent-forge/super/{tid}", self.change or {})
@@ -850,3 +854,46 @@ def test_old_integrate_wording_reads_as_merge(repo: Path) -> None:
         assert "integrate" not in row["detail"]
 
     asyncio.run(scenario())
+
+
+def test_a_thread_stopped_by_its_budget_continues_from_its_work(repo: Path) -> None:
+    async def scenario() -> None:
+        branch = _commit_branch(repo, "agent-forge/super/partial", {"db.py": "x = 1\n"})
+        sha = _git(repo, "rev-parse", branch)
+        workers = _FakeWorkers(outcome="failed")
+        workers.fail_with = {
+            "branch": branch,
+            "metadata_update": {"stopped_on_limit": True, "partial_commit": sha},
+        }
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="Add ORM", instructions="Add an ORM.")
+        await _settle(service, repo, item["id"])
+        ticket = _ticket(repo, item["id"])
+        # Thread budgets are sized for a whole task, not one chat turn.
+        assert ticket.budget.max_tokens >= 500_000
+        assert ticket.budget.max_iterations >= 40
+        row = next(t for t in service.list_threads(repo) if t["id"] == item["id"])
+        assert "per-run limit" in row["detail"]
+        assert branch in row["detail"]
+
+        workers.outcome = "ready"
+        again = await service.retry_thread(repo, item["id"])
+        follow = _ticket(repo, again["id"])
+        assert follow.metadata["resume_from"] == sha
+        assert "stopped at agent-forge's per-run limit" in follow.goal
+
+        fresh = await service.retry_thread(repo, item["id"], fresh=True)
+        assert "resume_from" not in _ticket(repo, fresh["id"]).metadata
+        await _settle(service, repo, again["id"])
+        await _settle(service, repo, fresh["id"])
+
+    asyncio.run(scenario())
+
+
+def test_an_outcome_that_repeats_the_last_error_is_shown_once() -> None:
+    from agent_forge.acp.super_threads import _ThreadRuntime
+
+    rt = _ThreadRuntime()
+    rt.add("error", "Token budget exceeded")
+    rt.add("state", "Failed: Token budget exceeded")
+    assert [(a.kind, a.text) for a in rt.activity] == [("error", "Failed: Token budget exceeded")]

@@ -172,7 +172,7 @@ export function ThreadList({ threads, counts, selectedId, onSelect, startCollaps
       {collapsed ? null : threads.length === 0 ? (
         <p className="thread-empty">
           No threads yet. Ask for a change below and the Super-Agent starts threads here. Each one
-          works in its own copy of the repo until you integrate it.
+          works in its own copy of the repo until you merge it.
         </p>
       ) : (
         <ul className="thread-rows">
@@ -345,9 +345,10 @@ export function ThreadErrorCard({
   busy: boolean;
   models?: ThreadModelChoice[];
   currentModel?: string;
-  onRetry?: (model?: string) => void;
+  onRetry?: (model?: string, fresh?: boolean) => void;
 }) {
   const [choice, setChoice] = useState(currentModel);
+  const canContinue = error.actions.some((a) => a.id === "continue");
   useEffect(() => setChoice(currentModel), [currentModel]);
   const canSwitch = error.actions.some((a) => a.id === "switch_model" || a.id === "switch_provider");
   const switching = Boolean(choice) && choice !== currentModel;
@@ -357,7 +358,22 @@ export function ThreadErrorCard({
       <div>
         <p className="thread-error-title">{error.title}</p>
         {error.cause ? <p>{error.cause}</p> : null}
-        {onRetry ? (
+        {error.code === "unknown" && error.detail ? <p className="thread-error-detail">{error.detail}</p> : null}
+        {onRetry && canContinue ? (
+          <div className="thread-error-actions">
+            <button
+              type="button"
+              className="super-btn super-btn-primary"
+              disabled={busy}
+              onClick={() => onRetry(undefined, false)}
+            >
+              <Play size={ICON} /> Continue with more budget
+            </button>
+            <button type="button" className="super-btn" disabled={busy} onClick={() => onRetry(undefined, true)}>
+              <RotateCcw size={ICON} /> Start over
+            </button>
+          </div>
+        ) : onRetry ? (
           <div className="thread-error-actions">
             {canSwitch && models.length > 0 ? (
               <label>
@@ -514,8 +530,8 @@ interface ThreadViewProps {
   onIntegrate?: () => void;
   onOpenPullRequest?: () => void;
   onReviewDiff?: () => void;
-  /** Run a failed or stopped thread again, optionally on another model. */
-  onRetry?: (model?: string) => void;
+  /** Run a failed or stopped thread again, optionally on another model or from scratch. */
+  onRetry?: (model?: string, fresh?: boolean) => void;
   /** Models the recovery card offers, and the one picked now. */
   models?: ThreadModelChoice[];
   currentModel?: string;
@@ -684,9 +700,15 @@ export function ThreadView({
           ) : null}
         </section>
 
+        {base.status === "failed" && base.branch ? (
+          <p className="thread-committed">
+            Work so far is kept on <code>{base.branch}</code>. Review diff shows it.
+          </p>
+        ) : null}
+
         {report ? (
           <section className="thread-section">
-            <h3>Worker's report</h3>
+            <h3>{base.status === "failed" ? "Last message before it stopped" : "Worker's report"}</h3>
             <div className="thread-report">
               <SafeMarkdown text={report} />
             </div>
@@ -843,7 +865,7 @@ export interface SuperAgentPanelProps {
   onSelectThread: (id: string | null) => void;
   onMessageThread: (id: string, text: string) => Promise<void> | void;
   onApproveThread?: (id: string) => void;
-  onRetryThread?: (id: string, model?: string) => void;
+  onRetryThread?: (id: string, model?: string, fresh?: boolean) => void;
   onCancelThread?: (id: string) => void;
   onIntegrateThread?: (id: string) => void;
   onOpenThreadPullRequest?: (id: string) => void;
@@ -1075,7 +1097,7 @@ export function SuperAgentPanel({
       onReviewDiff={
         onReviewThreadDiff && selected ? () => onReviewThreadDiff(selected) : undefined
       }
-      onRetry={onRetryThread ? (model) => onRetryThread(selectedThreadId, model) : undefined}
+      onRetry={onRetryThread ? (model, fresh) => onRetryThread(selectedThreadId, model, fresh) : undefined}
       models={modelChoices}
       currentModel={modelOption?.currentValue ?? ""}
     />
