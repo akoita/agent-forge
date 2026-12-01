@@ -60,10 +60,28 @@ The gear button holds the settings: the check command and the model workers use.
 
 The Super-Agent never approves anything for you. It cannot let a waiting thread run, and integrating needs your approval.
 
+### Swarms (experimental)
+
+A swarm runs several threads on one goal and keeps one result ([RFC-007](../rfcs/007-agent-swarms.md)). Swarms are off by default; turn them on with `super_agent.swarms_enabled = true` in `agent-forge.toml`.
+
+With swarms on, the Super-Agent gets five more tools. Only the `best_of_n` pattern can be started today.
+
+| Tool | What it does | Asks you first |
+| --- | --- | --- |
+| `start_swarm` | Starts a swarm from a plan: title, goal, pattern, and `count` with shared `instructions` or a `members` list | Yes. The card shows the members, models, estimated cost and the hard caps |
+| `wait_for_swarm` | Waits until the members finish or a cap stops the swarm, then returns one digest | No |
+| `read_swarm` | Reads one swarm with its candidates, or lists all swarms | No |
+| `cancel_swarm` | Stops the members and removes their branches | No |
+| `integrate_swarm` | Merges the member you chose and discards the others | Yes, always, even with `approval_mode = "auto"` |
+
+The estimate assumes each member uses up to `super_agent.default_ticket_max_tokens`, with a tenth of them as output, priced at the member's model rate. If a model has no known price, the card says the cost is unknown. The cost cap (`swarm_default_max_cost_usd`, $1 by default) stops the swarm whatever the estimate says.
+
+The Super-Agent recommends a candidate but never picks one on its own. The member that gets merged is the one named on the approval card you accept.
+
 ## How to test it
 
 ```bash
-pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
+pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_super_swarms.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
 (cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx)
 ```
 
@@ -73,7 +91,7 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py 
 | --- | --- | --- |
 | Super-Agent CLI | `agent-forge super route \| status \| inbox \| resolve \| integrate` | Ticket ledger and worktree worker dispatch |
 | Systems CLI | `agent-forge system validate \| plan \| run` | Validate, plan, and dry-run `system.yaml` |
-| Studio supervisor session | ACP `session/new` with `_meta.agentForge.role: "supervisor"` | Super-Agent chat with thread tools |
+| Studio supervisor session | ACP `session/new` with `_meta.agentForge.role: "supervisor"` | Super-Agent chat with thread tools, plus swarm tools when `super_agent.swarms_enabled` is on |
 | Threads HTTP API | `GET /workspace/super/threads`, `GET /workspace/super/threads/{id}`, `POST /workspace/super/threads/{id}/message \| approve \| cancel \| integrate`, `POST /workspace/super/threads/settings` | Studio thread list and thread view |
 | Ticket HTTP API | `GET /workspace/super/state`, `GET /workspace/super/ticket/{id}/diff`, `POST /workspace/super/route \| dispatch \| inbox/resolve \| integrate`, `POST /workspace/super/ticket/{id}/cancel` | Ticket ledger access and diff review |
 
@@ -88,5 +106,5 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py 
 - [ADR-031: Multi-Agent Cloud Platform & Super-Agent](../adr/031-multi-agent-cloud-platform-and-super-agent.md)
 - [RFC-005: Super-Agent Project Orchestration](../rfcs/005-super-agent-project-orchestration.md)
 - [RFC-006: Super-Agent as a Session Supervisor](../rfcs/006-super-agent-session-supervisor.md) (accepted, first slice implemented)
-- [RFC-007: Agent Swarms in the Super-Agent](../rfcs/007-agent-swarms.md) (accepted, [ADR-035](../adr/035-agent-swarms-pattern-runtime.md); runtime and the best-of-N fan-in, behind `super_agent.swarms_enabled`; no supervisor tools or UI yet)
+- [RFC-007: Agent Swarms in the Super-Agent](../rfcs/007-agent-swarms.md) (accepted, [ADR-035](../adr/035-agent-swarms-pattern-runtime.md); runtime, best-of-N and supervisor tools, behind `super_agent.swarms_enabled`; no Studio swarm card yet)
 - [Roadmap](../roadmap.md)

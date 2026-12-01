@@ -11,6 +11,12 @@ import pytest
 
 from agent_forge.acp.super_swarms import SwarmError, SwarmService
 from agent_forge.acp.super_threads import ThreadService
+from agent_forge.acp.supervisor import (
+    NullSandbox,
+    build_supervisor_prompt,
+    create_supervisor_registry,
+)
+from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.config import ForgeConfig, SuperAgentSettings
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.super_agent import TicketLedger, TicketState
@@ -580,5 +586,144 @@ def test_only_pick_one_patterns_choose_a_member(repo: Path) -> None:
             await swarms.select(repo, sid, _thread_id(item, "A"))
         with pytest.raises(SwarmError, match="does not pick one member"):
             await swarms.candidates(repo, sid)
+
+    asyncio.run(scenario())
+
+
+# -- supervisor tools -------------------------------------------------------
+
+_SWARM_TOOLS = {"start_swarm", "read_swarm", "wait_for_swarm", "cancel_swarm", "integrate_swarm"}
+
+
+def test_supervisor_has_swarm_tools_only_when_swarms_are_on(repo: Path) -> None:
+    threads, swarms = _services(_Members(repo))
+    on = {
+        d.name for d in create_supervisor_registry(threads, repo, swarms=swarms).list_definitions()
+    }
+    assert on >= _SWARM_TOOLS
+    assert not _SWARM_TOOLS & {
+        d.name for d in create_supervisor_registry(threads, repo).list_definitions()
+    }
+    threads_off, swarms_off = _services(_Members(repo), swarms_enabled=False)
+    off = create_supervisor_registry(threads_off, repo, swarms=swarms_off)
+    assert not _SWARM_TOOLS & {d.name for d in off.list_definitions()}
+    assert "## Swarms" in build_supervisor_prompt(repo, swarms=True)
+    assert "## Swarms" not in build_supervisor_prompt(repo)
+
+
+def test_start_swarm_card_shows_the_plan_estimate_and_cap(repo: Path) -> None:
+    threads, swarms = _services(_Members(repo), default_ticket_max_tokens=50_000)
+    tools = create_supervisor_registry(
+        threads, repo, provider="anthropic", model="claude-haiku-5-5", swarms=swarms
+    )
+    tool = tools.get("start_swarm")
+    assert tool.requires_approval is True
+    assert tool.approval_mode == "prompt"
+    card = tool.approval_summary(
+        {
+            "title": "Add clamp",
+            "goal": "Add clamp()",
+            "pattern": "best_of_n",
+            "instructions": "Add clamp() to mathx.py.",
+            "count": 2,
+            "caps": {"max_cost_usd": 0.4},
+        }
+    )
+    assert "Start a best_of_n swarm: Add clamp" in card
+    assert "2 members, up to 50,000 tokens each." in card
+    assert "Estimated cost up to $" in card
+    assert "Hard cap $0.40 and 30 minutes." in card
+    assert "- Attempt 1 (claude-haiku-5-5)" in card
+
+
+def test_estimate_prices_known_models_and_flags_unknown_ones(repo: Path) -> None:
+    _threads, swarms = _services(_Members(repo), default_ticket_max_tokens=10_000)
+    known = swarms.estimate([{"model": "claude-haiku-5-5"}, {"model": "claude-haiku-5-5"}])
+    assert known["tokens"] == 20_000
+    assert known["cost_usd"] is not None and known["cost_usd"] > 0
+    unknown = swarms.estimate([{"model": "claude-haiku-5-5"}, {"model": "no-such-model"}])
+    assert unknown["cost_usd"] is None
+
+
+def test_supervisor_runs_a_best_of_n_swarm_end_to_end(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _Members(repo, edits={"Attempt 1": "VALUE = 2\n", "Attempt 2": "VALUE = 3\n"})
+        threads, swarms = _services(workers)
+        tools = create_supervisor_registry(threads, repo, swarms=swarms)
+        box = NullSandbox()
+        started = await tools.get("start_swarm").execute(
+            {
+                "title": "Bump value",
+                "goal": "Set VALUE higher",
+                "pattern": "best_of_n",
+                "instructions": "Raise VALUE in app.py.",
+                "count": 2,
+            },
+            box,
+        )
+        assert started.error is None, started.error
+        assert "Started swarm" in started.output
+        sid = swarms.list_swarms(repo)[0]["id"]
+        digest = await tools.get("wait_for_swarm").execute(
+            {"swarm_id": sid, "timeout_seconds": 5}, box
+        )
+        assert "selecting" in digest.output
+        assert "Candidates the user can choose from:" in digest.output
+        assert "Attempt 2" in digest.output and "+1 -1" in digest.output
+        listed = await tools.get("read_swarm").execute({}, box)
+        assert sid in listed.output
+        pick = next(
+            m["thread_id"] for m in swarms.detail(repo, sid)["members"] if m["title"] == "Attempt 2"
+        )
+        merged = await tools.get("integrate_swarm").execute(
+            {"swarm_id": sid, "thread_id": pick}, box
+        )
+        assert merged.error is None, merged.error
+        assert "integrated" in merged.output
+        assert swarms.detail(repo, sid)["selection"]["by"] == "user"
+        assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 3\n"
+
+    asyncio.run(scenario())
+
+
+def test_swarm_integration_is_refused_without_the_users_approval(repo: Path) -> None:
+    async def scenario() -> None:
+        threads, swarms = _services(_Members(repo))
+        tool = create_supervisor_registry(threads, repo, swarms=swarms).get("integrate_swarm")
+        asked: list[str] = []
+
+        async def say_no(request: Any) -> bool:
+            asked.append(request.reason)
+            return False
+
+        args = {"swarm_id": "swm-0000000000", "thread_id": "tkt-0000000000"}
+        request, decision = await ApprovalGate("auto", say_no).evaluate(
+            "integrate_swarm", args, tool=tool
+        )
+        assert request is not None and request.category == "swarm_integration"
+        assert decision is not None and decision.approved is False
+        assert asked and "Merge member tkt-0000000000" in asked[0]
+        _req, denied = await ApprovalGate("deny").evaluate("integrate_swarm", args, tool=tool)
+        assert denied is not None and denied.approved is False
+
+    asyncio.run(scenario())
+
+
+def test_cancel_swarm_tool_stops_a_running_swarm(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _Members(repo, hold={"Attempt 1"})
+        threads, swarms = _services(workers)
+        tools = create_supervisor_registry(threads, repo, swarms=swarms)
+        box = NullSandbox()
+        await tools.get("start_swarm").execute(
+            {"title": "T", "goal": "G", "pattern": "best_of_n", "instructions": "Go.", "count": 1},
+            box,
+        )
+        sid = swarms.list_swarms(repo)[0]["id"]
+        cancelled = await tools.get("cancel_swarm").execute({"swarm_id": sid}, box)
+        assert "Cancelled" in cancelled.output
+        assert swarms.detail(repo, sid)["state"] == "cancelled"
+        again = await tools.get("cancel_swarm").execute({"swarm_id": sid}, box)
+        assert again.error and "already ended" in again.error
 
     asyncio.run(scenario())

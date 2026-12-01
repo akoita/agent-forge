@@ -158,7 +158,7 @@ The supervisor cannot choose a winner for the user unless the user set `select: 
 
 The settings are `super_agent.swarms_enabled` and the `super_agent.swarm_*` keys in [configuration](../configuration.md).
 
-**Implementation status:** the swarm record, its state machine, caps and the group runtime shipped with #391. The best-of-N fan-in ships with #392: list ready members with diff stats, check result and the worker's note, choose one, and integrate only that one. Supervisor tools, the Studio card, judge selection and the other patterns follow in #393–#400.
+**Implementation status:** the swarm record, its state machine, caps and the group runtime shipped with #391. The best-of-N fan-in ships with #392: list ready members with diff stats, check result and the worker's note, choose one, and integrate only that one. The supervisor tools (`start_swarm`, `read_swarm`, `wait_for_swarm`, `cancel_swarm`, `integrate_swarm`) and the cost estimate on the approval card ship with #393. The Studio card, judge selection and the other patterns follow in #394–#400.
 
 ## Alternatives
 
