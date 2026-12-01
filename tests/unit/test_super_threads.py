@@ -325,8 +325,14 @@ def test_supervisor_tools_start_list_and_read(repo: Path) -> None:
             "integrate_thread",
             "open_pull_request",
             "set_when_done",
+            "git_status",
+            "git_commit",
+            "git_unstage",
         }
         assert tools.get("integrate_thread").requires_approval is False
+        assert tools.get("git_commit").requires_approval is True
+        assert tools.get("git_unstage").requires_approval is True
+        assert tools.get("git_status").side_effecting is False
         assert tools.get("list_threads").side_effecting is False
         sandbox = NullSandbox()
         started = await tools.get("start_thread").execute(
