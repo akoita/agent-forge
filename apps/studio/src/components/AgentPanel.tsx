@@ -8,9 +8,12 @@ import type {
   PlanEntry,
   SessionConfigOption,
   SessionInfo,
+  UsageReport,
 } from "../types/acp";
 import type { TreeEntry } from "../types/workspace";
 import { ApprovalDialog } from "./ApprovalDialog";
+import { RunMeter } from "./RunMeter";
+import { TurnReceiptCard } from "./TurnReceiptCard";
 import { PromptComposer, type ComposerHandle } from "./PromptComposer";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { ActivityGroup, ThoughtLine, type ActivityStep } from "./ActivityGroup";
@@ -86,6 +89,8 @@ interface AgentPanelProps {
   pendingPermission: PermissionRequest | null;
   /** Approvals waiting, the shown one included. */
   pendingPermissionCount?: number;
+  /** Latest usage of the turn, when the agent reports it. */
+  usage?: UsageReport | null;
   promptRunning: boolean;
   agentError: string;
   /** True when the agent advertised ACP `promptCapabilities.image`. */
@@ -117,6 +122,7 @@ export function AgentPanel({
   timeline,
   pendingPermission,
   pendingPermissionCount = 1,
+  usage = null,
   promptRunning,
   agentError,
   imageInputSupported = false,
@@ -160,6 +166,12 @@ export function AgentPanel({
           {promptRunning ? "running" : connectionState}
         </span>
       </div>
+
+      <RunMeter
+        report={usage}
+        running={promptRunning}
+        onSwitchModel={(model) => onChangeConfig("model", model)}
+      />
 
       {agentError ? (
         <div className="agent-error-banner" role="alert">
@@ -283,6 +295,13 @@ export function AgentPanel({
               return (
                 <div key={entry.id} className="timeline-item">
                   <ThoughtLine text={entry.text} />
+                </div>
+              );
+            }
+            if (entry.kind === "receipt") {
+              return (
+                <div key={entry.id} className="timeline-item">
+                  <TurnReceiptCard receipt={entry.receipt} onOpenLocation={onOpenLocation} />
                 </div>
               );
             }

@@ -2327,3 +2327,178 @@ code.processes-main {
   margin: 4px 0;
   color: var(--danger);
 }
+
+/* Run meter: usage of the current turn against its limits. */
+.run-meter {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.run-meter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.meter-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-main);
+}
+
+.meter-label {
+  color: var(--text-muted);
+}
+
+.meter-bar {
+  display: inline-block;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.meter-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.meter-item.warn .meter-bar > span {
+  background: var(--warning);
+}
+
+.meter-item.over .meter-bar > span {
+  background: var(--danger);
+}
+
+.meter-item.warn,
+.meter-item.over {
+  color: var(--warning);
+}
+
+.run-meter-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--warning);
+}
+
+.run-meter-warning button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* End-of-turn receipt. */
+.turn-receipt {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  font-size: 12px;
+}
+
+.turn-receipt-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.turn-receipt-title {
+  flex: 1;
+  font-weight: 600;
+}
+
+.turn-receipt-header button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* The summary gets its own line under the title and button. */
+.turn-receipt-summary {
+  order: 3;
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.turn-receipt-files,
+.turn-receipt-commands {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.turn-receipt-files li,
+.turn-receipt-commands li {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.receipt-file {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-main);
+  font-family: var(--font-mono, monospace);
+  cursor: pointer;
+  text-align: left;
+}
+
+.receipt-file:hover,
+.receipt-file:focus-visible {
+  text-decoration: underline;
+}
+
+.receipt-added {
+  color: var(--success);
+}
+
+.receipt-removed {
+  color: var(--danger);
+}
+
+.turn-receipt-commands code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn-receipt-commands span {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.turn-receipt-commands .receipt-failed span {
+  color: var(--danger);
+}
+
+.turn-receipt-verify {
+  margin-top: 6px;
+}
+
+.turn-receipt-verify.passed {
+  color: var(--success);
+}
+
+.turn-receipt-verify.failed {
+  color: var(--danger);
+}

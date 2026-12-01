@@ -5,6 +5,7 @@ import type {
   ACPReadFileHandler,
   ACPTransport,
   ACPUpdateListener,
+  ACPUsageListener,
   InitializeResult,
   PermissionOption,
   PermissionPolicy,
@@ -16,7 +17,9 @@ import type {
   SessionNewResult,
   SessionPromptResult,
   SessionUpdate,
+  UsageReport,
 } from "../types/acp";
+import { USAGE_NOTIFICATION } from "../types/acp";
 
 const ACP_PROTOCOL_VERSION = 1;
 const DEFAULT_BATCH_INTERVAL_MS = 16;
@@ -100,6 +103,41 @@ function parsePolicy(meta: unknown): PermissionPolicy | undefined {
   };
 }
 
+function parseUsageReport(params: Record<string, unknown>): UsageReport | null {
+  const raw = params.usage as Record<string, unknown> | undefined;
+  if (typeof params.sessionId !== "string" || !raw || typeof raw !== "object") {
+    return null;
+  }
+  const num = (key: string): number => (typeof raw[key] === "number" ? (raw[key] as number) : 0);
+  const limit = (key: string): number | null =>
+    typeof raw[key] === "number" && (raw[key] as number) > 0 ? (raw[key] as number) : null;
+  const cheaper = Array.isArray(params.cheaperModels) ? params.cheaperModels : [];
+  return {
+    sessionId: params.sessionId,
+    runId: typeof params.runId === "string" ? params.runId : "",
+    usage: {
+      totalTokens: num("total_tokens"),
+      promptTokens: num("prompt_tokens"),
+      completionTokens: num("completion_tokens"),
+      costUsd: num("cost_usd"),
+      elapsedSeconds: num("elapsed_seconds"),
+      llmCalls: num("llm_calls"),
+      contextTokens: num("context_tokens"),
+      contextWindow: limit("context_window"),
+      maxTokens: limit("max_tokens"),
+      maxCostUsd: limit("max_cost_usd"),
+      maxDurationSeconds: limit("max_duration_seconds"),
+      model: typeof raw.model === "string" ? raw.model : "",
+    },
+    cheaperModels: cheaper.flatMap((item) => {
+      const option = item as { value?: unknown; name?: unknown };
+      return typeof option.value === "string"
+        ? [{ value: option.value, name: typeof option.name === "string" ? option.name : option.value }]
+        : [];
+    }),
+  };
+}
+
 export class WebSocketACPClient implements ACPTransport {
   private readonly url: string;
   private readonly createSocket: WebSocketConstructor;
@@ -110,6 +148,7 @@ export class WebSocketACPClient implements ACPTransport {
   private nextRequestId = 1;
   private pendingRequests = new Map<number, PendingRpc>();
   private updateListeners = new Set<ACPUpdateListener>();
+  private usageListeners = new Set<ACPUsageListener>();
   private permissionListeners = new Set<ACPPermissionListener>();
   private connectionListeners = new Set<ACPConnectionListener>();
   private readFileHandler: ACPReadFileHandler | null = null;
@@ -137,6 +176,13 @@ export class WebSocketACPClient implements ACPTransport {
     this.updateListeners.add(listener);
     return () => {
       this.updateListeners.delete(listener);
+    };
+  }
+
+  onUsage(listener: ACPUsageListener): () => void {
+    this.usageListeners.add(listener);
+    return () => {
+      this.usageListeners.delete(listener);
     };
   }
 
@@ -412,6 +458,15 @@ export class WebSocketACPClient implements ACPTransport {
     }
     if (frame.id !== undefined && frame.id !== null) {
       void this.handleServerRequest(frame.id, frame.method, frame.params ?? {});
+      return;
+    }
+    if (frame.method === USAGE_NOTIFICATION) {
+      const report = parseUsageReport(frame.params ?? {});
+      if (report) {
+        for (const listener of this.usageListeners) {
+          listener(report);
+        }
+      }
       return;
     }
     if (frame.method === "session/update") {

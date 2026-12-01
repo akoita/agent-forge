@@ -1,0 +1,108 @@
+import { act, render, renderHook, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { TurnReceiptCard } from "../components/TurnReceiptCard";
+import { useAcpSession } from "../hooks/useAcpSession";
+import type { ACPTransport } from "../types/acp";
+import { parseReceipt, receiptMarkdown, receiptSummary } from "../utils/receipt";
+
+const meta = {
+  runId: "run-1",
+  agentForge: {
+    receipt: {
+      files: [
+        { path: "calc.py", added: 4, removed: 1, edits: 1 },
+        { path: "old.py", added: 0, removed: 2, edits: 1 },
+      ],
+      commands: [
+        { command: "pytest -q", exit_code: 1, duration_ms: 1500 },
+        { command: "pytest -q", exit_code: 0, duration_ms: 1200 },
+      ],
+      verification: { command: "pytest -q", passed: true, exit_code: 0, reason: "" },
+      tokens: { prompt: 4500, completion: 150, total: 4650 },
+      cost_usd: 0.0123,
+      duration_seconds: 12.4,
+      tool_calls: 4,
+      state: "completed",
+    },
+  },
+};
+
+describe("turn receipt", () => {
+  it("reads the receipt from the prompt result", () => {
+    const receipt = parseReceipt(meta);
+    expect(receipt).toMatchObject({
+      runId: "run-1",
+      commands: [{ command: "pytest -q", exitCode: 1, durationMs: 1500 }, { exitCode: 0 }],
+      verification: { passed: true, exitCode: 0 },
+      costUsd: 0.0123,
+      toolCalls: 4,
+    });
+    expect(parseReceipt({ runId: "x" })).toBeNull();
+    expect(parseReceipt(undefined)).toBeNull();
+  });
+
+  it("sums up the turn in one line", () => {
+    expect(receiptSummary(parseReceipt(meta)!)).toBe(
+      "2 files +4 −3 · 2 commands (1 failed) · verified · $0.012 · 12s",
+    );
+  });
+
+  it("lists files, commands and verification, and opens a file", async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    render(<TurnReceiptCard receipt={parseReceipt(meta)!} onOpenLocation={onOpen} />);
+    const card = screen.getByRole("region", { name: "Turn receipt" });
+    expect(card).toHaveTextContent("calc.py+4−1");
+    expect(card).toHaveTextContent("$ pytest -qexit 1 · 1.5s");
+    expect(card).toHaveTextContent("Verify pytest -q: passed");
+    await user.click(screen.getByRole("button", { name: "calc.py" }));
+    expect(onOpen).toHaveBeenCalledWith("calc.py", null);
+  });
+
+  it("copies a pull request description", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    render(<TurnReceiptCard receipt={parseReceipt(meta)!} onOpenLocation={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Copy as Markdown" }));
+    const markdown = writeText.mock.calls[0][0];
+    expect(markdown).toContain("| `calc.py` | +4 | −1 |");
+    expect(markdown).toContain("- `pytest -q`: exit 1, 1.5s");
+    expect(markdown).toContain("- `pytest -q`: passed");
+    expect(markdown).toContain("4 tool calls, 4,650 tokens, $0.012, 12s.");
+    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+  });
+
+  it("says when nothing was verified or changed", () => {
+    const md = receiptMarkdown({ ...parseReceipt(meta)!, files: [], commands: [], verification: null });
+    expect(md).toContain("No file changes.");
+    expect(md).toContain("Not run in this turn.");
+  });
+});
+
+describe("useAcpSession receipt", () => {
+  it("ends a turn that called a tool with its receipt", async () => {
+    const acp = {
+      setReadFileHandler: vi.fn(),
+      getConnectionState: () => "connected",
+      onSessionUpdate: () => () => {},
+      onPermissionRequest: () => () => {},
+      onConnectionChange: () => () => {},
+      connect: vi.fn().mockResolvedValue(undefined),
+      initialize: vi.fn().mockResolvedValue({ agentCapabilities: {} }),
+      listSessions: vi.fn().mockResolvedValue({ sessions: [] }),
+      newSession: vi.fn().mockResolvedValue({ sessionId: "s", configOptions: [] }),
+      sendPrompt: vi.fn().mockResolvedValue({ stopReason: "end_turn", _meta: meta }),
+    } as unknown as ACPTransport;
+    const { result } = renderHook(() => useAcpSession({ acp }));
+    await act(async () => {
+      await result.current.startSessionFlow("/ws");
+    });
+    await act(async () => {
+      await result.current.submitPrompt("fix it");
+    });
+    const last = result.current.timeline.at(-1);
+    expect(last?.kind).toBe("receipt");
+    expect(last?.kind === "receipt" ? last.receipt.files : []).toHaveLength(2);
+  });
+});

@@ -1,0 +1,200 @@
+"""End-of-turn receipt: what a run changed, ran, verified and cost, from its journal.
+
+The receipt is derived only from the run journal, so it can be rebuilt for
+any recorded run and its numbers always match the journal.
+"""
+
+from __future__ import annotations
+
+import difflib
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from agent_forge.llm.base import TokenUsage
+from agent_forge.observability.cost import _estimate_cost
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
+    from agent_forge.agent.journal import JournalEntry
+
+#: Tools whose ``command`` argument is a shell command the receipt lists.
+_COMMAND_TOOLS = frozenset({"run_shell", "shell_start"})
+_MAX_COMMAND_CHARS = 200
+_SANDBOX_ROOT = "/workspace/"
+
+
+def _relative(path: str, root: str | None) -> str:
+    """Show a path relative to the sandbox mount or the workspace *root*."""
+    if path.startswith(_SANDBOX_ROOT):
+        return path[len(_SANDBOX_ROOT) :]
+    if root:
+        prefix = root.rstrip("/") + "/"
+        if path.startswith(prefix):
+            return path[len(prefix) :]
+    return path
+
+
+def _line_counts(old_text: str | None, new_text: str) -> tuple[int, int]:
+    """Return (added, removed) lines between two versions of a file."""
+    before = (old_text or "").splitlines()
+    after = new_text.splitlines()
+    added = removed = 0
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after).get_opcodes():
+        if tag in ("replace", "delete"):
+            removed += i2 - i1
+        if tag in ("replace", "insert"):
+            added += j2 - j1
+    return added, removed
+
+
+def _unified_counts(preview: str) -> dict[str, tuple[int, int]]:
+    """Return (added, removed) per path from a unified diff preview."""
+    counts: dict[str, list[int]] = {}
+    current: str | None = None
+    for line in preview.splitlines():
+        if line.startswith("+++ "):
+            target = line[4:].strip()
+            # A deleted file's target is /dev/null: keep its source path.
+            if target.startswith("b/"):
+                current = target[2:]
+            continue
+        if line.startswith("--- "):
+            source = line[4:].strip()
+            current = source[2:] if source.startswith("a/") else None
+            continue
+        if current is None or line.startswith(("@@", "\\")):
+            continue
+        if line.startswith("+"):
+            counts.setdefault(current, [0, 0])[0] += 1
+        elif line.startswith("-"):
+            counts.setdefault(current, [0, 0])[1] += 1
+    return {path: (a, r) for path, (a, r) in counts.items()}
+
+
+def _record_file(files: dict[str, dict[str, Any]], path: str, added: int, removed: int) -> None:
+    entry = files.setdefault(path, {"path": path, "added": 0, "removed": 0, "edits": 0})
+    entry["added"] += added
+    entry["removed"] += removed
+    entry["edits"] += 1
+
+
+def _file_changes(
+    result: Mapping[str, Any], files: dict[str, dict[str, Any]], root: str | None
+) -> None:
+    metadata = result.get("metadata")
+    if not isinstance(metadata, dict):
+        return
+    diff = metadata.get("diff")
+    if isinstance(diff, dict) and isinstance(diff.get("path"), str):
+        old = diff.get("old_text")
+        new = diff.get("new_text")
+        added, removed = _line_counts(old if isinstance(old, str) else None, str(new or ""))
+        _record_file(files, _relative(diff["path"], root), added, removed)
+        return
+    changed = metadata.get("changed_files")
+    if isinstance(changed, list) and not metadata.get("dry_run"):
+        counts = _unified_counts(str(metadata.get("diff_preview") or ""))
+        for item in changed:
+            if isinstance(item, dict) and item.get("status", "applied") == "applied":
+                path = str(item.get("path", ""))
+                if path:
+                    _record_file(files, _relative(path, root), *counts.get(path, (0, 0)))
+
+
+def _parse_time(value: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def build_turn_receipt(
+    entries: Iterable[JournalEntry],
+    *,
+    pricing_overrides: Mapping[str, Mapping[str, float]] | None = None,
+    workspace_root: str | None = None,
+) -> dict[str, Any]:
+    """Summarize one run journal as an end-of-turn receipt.
+
+    Args:
+        entries: The run's journal entries, in order.
+        pricing_overrides: Per-model USD/token overrides, as the cost tracker uses.
+        workspace_root: Host path of the workspace, stripped from file paths.
+
+    Returns:
+        A JSON-ready dict with ``files``, ``commands``, ``verification``,
+        ``tokens``, ``cost_usd``, ``duration_seconds``, ``tool_calls`` and ``state``.
+    """
+    files: dict[str, dict[str, Any]] = {}
+    commands: list[dict[str, Any]] = []
+    verification: dict[str, Any] | None = None
+    tokens = {"prompt": 0, "completion": 0, "total": 0}
+    cost = 0.0
+    tool_calls = 0
+    state = ""
+    first: datetime | None = None
+    last: datetime | None = None
+
+    for entry in entries:
+        stamp = _parse_time(entry.timestamp)
+        if stamp is not None:
+            first = first or stamp
+            last = stamp
+        data = entry.data
+        if entry.kind == "llm_response":
+            usage = data.get("usage") or {}
+            call = TokenUsage(
+                prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                completion_tokens=int(usage.get("completion_tokens") or 0),
+                total_tokens=int(usage.get("total_tokens") or 0),
+                cached_prompt_tokens=int(usage.get("cached_prompt_tokens") or 0),
+                reported_cost_usd=usage.get("reported_cost_usd"),
+            )
+            tokens["prompt"] += call.prompt_tokens
+            tokens["completion"] += call.completion_tokens
+            tokens["total"] += call.total_tokens
+            cost += _estimate_cost(
+                call,
+                str(data.get("model") or ""),
+                pricing_overrides=pricing_overrides,
+                reported_model=data.get("reported_model"),
+            )
+        elif entry.kind == "action_result":
+            tool_calls += 1
+            result = data.get("result") or {}
+            exit_code = int(result.get("exit_code") or 0)
+            arguments = data.get("arguments") or {}
+            if data.get("tool_name") in _COMMAND_TOOLS and isinstance(
+                arguments.get("command"), str
+            ):
+                commands.append(
+                    {
+                        "command": arguments["command"][:_MAX_COMMAND_CHARS],
+                        "exit_code": exit_code,
+                        "duration_ms": int(data.get("duration_ms") or 0),
+                    }
+                )
+            if exit_code == 0 and not result.get("error"):
+                _file_changes(result, files, workspace_root)
+        elif entry.kind == "verification_recorded":
+            verification = {
+                "command": data.get("command") or "",
+                "passed": bool(data.get("passed")),
+                "exit_code": data.get("exit_code"),
+                "reason": data.get("reason") or "",
+            }
+        elif entry.kind == "state_transition":
+            state = str(data.get("to_state") or state)
+
+    duration = (last - first).total_seconds() if first and last else 0.0
+    return {
+        "files": sorted(files.values(), key=lambda item: item["path"]),
+        "commands": commands,
+        "verification": verification,
+        "tokens": tokens,
+        "cost_usd": round(cost, 6),
+        "duration_seconds": round(duration, 3),
+        "tool_calls": tool_calls,
+        "state": state,
+    }

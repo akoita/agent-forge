@@ -202,6 +202,60 @@ describe("WebSocketACPClient JSON-RPC 2.0 contract", () => {
     expect(JSON.parse(sock.sent[0]).result.outcome._meta).toEqual({ agentForge: { pattern: "rm *" } });
   });
 
+  it("reads the _agentforge/usage meter", async () => {
+    const { client, getSocket } = createHarness();
+    const reports: unknown[] = [];
+    client.onUsage((report) => reports.push(report));
+    const connPromise = client.connect();
+    const sock = getSocket();
+    sock.emitOpen();
+    await connPromise;
+    sock.emitMessage({
+      jsonrpc: "2.0",
+      method: "_agentforge/usage",
+      params: {
+        sessionId: "s",
+        runId: "r",
+        usage: {
+          total_tokens: 2820,
+          prompt_tokens: 2700,
+          completion_tokens: 120,
+          cost_usd: 0.0012,
+          elapsed_seconds: 3.5,
+          llm_calls: 2,
+          context_tokens: 1500,
+          context_window: 1000000,
+          max_tokens: 10000,
+          max_cost_usd: null,
+          max_duration_seconds: null,
+          model: "claude-sonnet-5-5",
+        },
+        cheaperModels: [{ value: "claude-haiku-5-5", name: "claude-haiku-5-5 (fast)" }],
+      },
+    });
+    expect(reports).toEqual([
+      {
+        sessionId: "s",
+        runId: "r",
+        usage: {
+          totalTokens: 2820,
+          promptTokens: 2700,
+          completionTokens: 120,
+          costUsd: 0.0012,
+          elapsedSeconds: 3.5,
+          llmCalls: 2,
+          contextTokens: 1500,
+          contextWindow: 1000000,
+          maxTokens: 10000,
+          maxCostUsd: null,
+          maxDurationSeconds: null,
+          model: "claude-sonnet-5-5",
+        },
+        cheaperModels: [{ value: "claude-haiku-5-5", name: "claude-haiku-5-5 (fast)" }],
+      },
+    ]);
+  });
+
   it("handles bidirectional session/request_permission and fs/read_text_file server requests", async () => {
     const { client, getSocket } = createHarness();
     const permSpy = vi.fn();
