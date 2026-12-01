@@ -120,6 +120,49 @@ class TestPricingOverridesAndBudgets:
         assert result.error is not None and "cost" in result.error.lower()
 
 
+class TestCutOffReplies:
+    """A reply cut off at the token limit must not leave the request ending on it."""
+
+    @pytest.mark.asyncio
+    async def test_thinking_only_cut_off_reply_is_followed_by_a_user_turn(
+        self, tmp_path: Path
+    ) -> None:
+        seen: list[list[Message]] = []
+        thinking = {"type": "thinking", "thinking": "Planning...", "signature": "sig"}
+
+        class _CutOffThenDoneLLM(LLMProvider):
+            async def complete(
+                self, messages: list[Message], tools: Any = None, config: Any = None
+            ) -> LLMResponse:
+                del tools, config
+                seen.append(list(messages))
+                if len(seen) == 1:
+                    return LLMResponse(
+                        content=None, finish_reason="length", reasoning_blocks=[thinking]
+                    )
+                return LLMResponse(content="Done.", finish_reason="stop")
+
+            async def stream(
+                self, messages: list[Message], tools: Any = None, config: Any = None
+            ) -> Any:
+                yield await self.complete(messages, tools, config)
+
+        cfg = AgentConfig(
+            model="claude-sonnet-5-5", provider="anthropic", max_iterations=4, context_enabled=False
+        )
+        run = AgentRun(task="Do it", repo_path=str(tmp_path), config=cfg)
+        result = await react_loop(run, _CutOffThenDoneLLM(), ToolRegistry(), _NoopSandbox())  # type: ignore[arg-type]
+
+        assert result.state == RunState.COMPLETED
+        assert len(seen) == 2
+        assert seen[1][-1].role == Role.USER
+        _system, api_messages = AnthropicProvider._messages_to_anthropic(seen[1])
+        assert api_messages[-1]["role"] == "user"
+        for message in api_messages:
+            if message["role"] == "assistant":
+                assert message["content"][-1]["type"] != "thinking"
+
+
 class TestFrontierCapabilitiesAndContextSizing:
     """Generalized long-context patterns and ContextEngine auto-sizing."""
 
