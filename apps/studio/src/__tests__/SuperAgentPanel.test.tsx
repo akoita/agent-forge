@@ -200,6 +200,52 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByText(/Sending approves it/)).toBeInTheDocument();
   });
 
+  it("explains a quota failure and retries it on another model", async () => {
+    const user = userEvent.setup();
+    const failed = thread({
+      status: "failed",
+      state: "failed",
+      live: false,
+      detail: "Gemini quota exhausted.",
+      error: {
+        code: "quota_exhausted",
+        title: "The model's quota is used up",
+        cause: "The provider refused the request because the quota for this key is used up.",
+        actions: [
+          { id: "switch_model", label: "Switch model" },
+          { id: "retry", label: "Retry" },
+        ],
+      },
+    });
+    const onRetryThread = vi.fn();
+    renderPanel({
+      threads: [failed],
+      selectedThreadId: failed.id,
+      onRetryThread,
+      chat: chat({
+        configOptions: [
+          {
+            id: "model",
+            name: "Model",
+            type: "select",
+            currentValue: "gemini-4-hydrogen",
+            options: [
+              { value: "gemini-4-hydrogen", name: "Gemini hydrogen" },
+              { value: "claude-haiku-5-5", name: "Haiku" },
+            ],
+          },
+        ],
+      }),
+    });
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText("The model's quota is used up")).toBeInTheDocument();
+    expect(screen.queryByText(/--model/)).not.toBeInTheDocument();
+    expect(within(alert).getByRole("button", { name: /^Retry$/ })).toBeInTheDocument();
+    await user.selectOptions(within(alert).getByLabelText("Model for the retry"), "claude-haiku-5-5");
+    await user.click(within(alert).getByRole("button", { name: /Switch model and retry/ }));
+    expect(onRetryThread).toHaveBeenCalledWith(failed.id, "claude-haiku-5-5");
+  });
+
   it("shows a Stop button for a running thread", async () => {
     const user = userEvent.setup();
     const running = thread();

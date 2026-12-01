@@ -110,4 +110,48 @@ describe("HttpWorkspaceClient.watchWorkspace", () => {
     expect(FakeWatchSocket.instances).toHaveLength(2);
     vi.useRealTimers();
   });
+
+  it("recovers once from a CSRF token another tab made stale, then retries the write", async () => {
+    let sent = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/auth/session") {
+        return new Response(JSON.stringify({ csrfToken: "old", expiresIn: 3600 }), { status: 200 });
+      }
+      if (url === "/auth/session/resume") {
+        return new Response(JSON.stringify({ csrfToken: "fresh", expiresIn: 3600 }), { status: 200 });
+      }
+      if (url === "/workspace/super/threads/tkt-1/approve") {
+        sent += 1;
+        const token = new Headers(init?.headers).get("X-CSRF-Token");
+        if (token !== "fresh") {
+          return new Response(JSON.stringify({ detail: "Invalid or missing CSRF token" }), { status: 403 });
+        }
+        return new Response(JSON.stringify({ threads: [], counts: {}, settings: {} }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const client = new HttpWorkspaceClient();
+    await client.connectWithToken("t");
+    await client.approveThread!("tkt-1");
+    expect(sent).toBe(2);
+    expect(fetchMock.mock.calls.filter(([u]) => String(u) === "/auth/session/resume")).toHaveLength(1);
+  });
+
+  it("does not retry a 403 that is not about the CSRF token", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/auth/session") {
+        return new Response(JSON.stringify({ csrfToken: "a", expiresIn: 3600 }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ detail: "Path is outside the workspace" }), { status: 403 });
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+    const client = new HttpWorkspaceClient();
+    await client.connectWithToken("t");
+    await expect(client.writeFile("../x", "y")).rejects.toThrow(/outside the workspace/);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

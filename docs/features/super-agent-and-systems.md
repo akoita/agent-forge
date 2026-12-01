@@ -63,9 +63,24 @@ Threads merge while you have uncommitted changes. Changes to files the thread di
 
 Workers can run read-only git commands such as `git status` and `git diff` in their sandbox. Studio commits their changes for them. Tool caches such as `__pycache__/`, `*.pyc`, `.pytest_cache/` and `node_modules/` are never committed, even without a `.gitignore`, so parallel threads do not conflict on them.
 
-The gear button holds the settings: the check command, automatic merging, and the model workers use. They last until Studio restarts. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Ready, unchecked**.
+The gear button holds the settings: the check command and automatic merging. It also names the model threads use. The settings last until Studio restarts. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Ready, unchecked**.
 
 The Super-Agent cannot let a thread that waits for your approval run; only you can, with **Let it run**.
+
+### Choose the model threads use
+
+Threads run on the model in the **model chip** under the Super-Agent's message box. The Agent prompt shares that chip: picking a model in either one is remembered and used by both. **Let it run**, a message to a thread, and a retry use the model picked now, not the one an earlier run used.
+
+### When a thread fails
+
+A failed thread shows what went wrong and what to do, for example **The model's quota is used up**. Pick another model on the card and choose **Switch model and retry**, or **Retry** on the same model. Either starts a new thread with the same instructions. Studio does not retry a quota error on its own, because the same model fails again.
+
+### Studio recovers on its own
+
+- **Session tokens:** when another tab renews the sign-in, an action that fails with a stale security token gets a new one and is sent once more.
+- **Connection:** after the connection drops, Studio reconnects with growing waits, up to 30 seconds apart.
+- **Updates:** when Studio is updated while a tab is open, a banner offers **Reload**.
+- **Older threads:** a thread that finished under an earlier Studio version, but lost its branch, comes back **Ready** with its diff, or **Merged** when the change is already in your branch.
 
 ### Swarms (experimental)
 

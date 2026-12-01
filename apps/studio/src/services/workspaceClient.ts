@@ -168,6 +168,37 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return true;
   }
 
+  private resuming: Promise<boolean> | null = null;
+
+  /**
+   * Fetch, and recover once from a stale CSRF token.
+   *
+   * Another Studio tab, or a reload, rotates the session cookie. This tab's
+   * cookie then belongs to the new session while its CSRF token belongs to
+   * the old one, so every write fails with 403. Resuming the session with the
+   * current cookie gets a matching token; the write is then sent again.
+   */
+  private async send(url: string, init: RequestInit): Promise<Response> {
+    const resp = await fetch(url, init);
+    if (resp.status !== 403 || (init.method ?? "GET").toUpperCase() === "GET") {
+      return resp;
+    }
+    const detail = await resp.clone().text().catch(() => "");
+    if (!/csrf/i.test(detail)) {
+      return resp;
+    }
+    this.resuming ??= this.resumeSession().finally(() => {
+      this.resuming = null;
+    });
+    const resumed = await this.resuming.catch(() => false);
+    if (!resumed) {
+      return resp;
+    }
+    const headers = new Headers(init.headers);
+    headers.set("X-CSRF-Token", this.csrfToken);
+    return fetch(url, { ...init, headers });
+  }
+
   private applySession(data: SessionResponse): void {
     if (!data.csrfToken) {
       throw new Error("Server response did not include a CSRF token.");
@@ -184,7 +215,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       params.set("path", path);
     }
     const query = params.toString();
-    const resp = await fetch(this.url(`/workspace/browse${query ? `?${query}` : ""}`), {
+    const resp = await this.send(this.url(`/workspace/browse${query ? `?${query}` : ""}`), {
       method: "GET",
       credentials: "include",
     });
@@ -195,7 +226,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async openWorkspace(path: string, create = false): Promise<string> {
-    const resp = await fetch(this.url("/workspace/open"), {
+    const resp = await this.send(this.url("/workspace/open"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -234,7 +265,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       params.set("path", path);
     }
     params.set("max_depth", String(maxDepth));
-    const resp = await fetch(this.url(`/workspace/tree?${params.toString()}`), {
+    const resp = await this.send(this.url(`/workspace/tree?${params.toString()}`), {
       method: "GET",
       credentials: "include",
     });
@@ -255,7 +286,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   async readFile(path: string): Promise<WorkspaceFile> {
     const params = new URLSearchParams({ path });
-    const resp = await fetch(this.url(`/workspace/file?${params.toString()}`), {
+    const resp = await this.send(this.url(`/workspace/file?${params.toString()}`), {
       method: "GET",
       credentials: "include",
     });
@@ -279,7 +310,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     if (this.csrfToken) {
       headers["X-CSRF-Token"] = this.csrfToken;
     }
-    const resp = await fetch(this.url("/workspace/file"), {
+    const resp = await this.send(this.url("/workspace/file"), {
       method: "POST",
       credentials: "include",
       headers,
@@ -292,7 +323,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async getGitStatus(): Promise<GitStatusResponse> {
-    const resp = await fetch(this.url("/workspace/git/status"), {
+    const resp = await this.send(this.url("/workspace/git/status"), {
       method: "GET",
       credentials: "include",
     });
@@ -307,7 +338,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     if (path) {
       params.set("path", path);
     }
-    const resp = await fetch(this.url(`/workspace/git/diff?${params.toString()}`), {
+    const resp = await this.send(this.url(`/workspace/git/diff?${params.toString()}`), {
       method: "GET",
       credentials: "include",
     });
@@ -328,7 +359,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async listPreviewPorts(): Promise<PreviewPort[]> {
-    const resp = await fetch(this.url("/preview/ports"), {
+    const resp = await this.send(this.url("/preview/ports"), {
       method: "GET",
       credentials: "include",
     });
@@ -340,7 +371,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async listSandboxActivity(): Promise<SandboxActivity> {
-    const resp = await fetch(this.url("/preview/ports"), {
+    const resp = await this.send(this.url("/preview/ports"), {
       method: "GET",
       credentials: "include",
     });
@@ -353,7 +384,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   async readProcessLog(sessionId: string, processId: string): Promise<ProcessLog> {
     const path = `/preview/processes/${encodeURIComponent(sessionId)}/${encodeURIComponent(processId)}/log`;
-    const resp = await fetch(this.url(path), { method: "GET", credentials: "include" });
+    const resp = await this.send(this.url(path), { method: "GET", credentials: "include" });
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));
     }
@@ -362,7 +393,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   async stopProcess(sessionId: string, processId: string): Promise<void> {
     const path = `/preview/processes/${encodeURIComponent(sessionId)}/${encodeURIComponent(processId)}/stop`;
-    const resp = await fetch(this.url(path), {
+    const resp = await this.send(this.url(path), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -373,7 +404,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async rerunCommand(sessionId: string, command: string): Promise<RerunResult> {
-    const resp = await fetch(this.url("/preview/rerun"), {
+    const resp = await this.send(this.url("/preview/rerun"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -386,7 +417,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async stopPreviewPort(port: number, sessionId?: string): Promise<void> {
-    const resp = await fetch(this.url("/preview/stop-port"), {
+    const resp = await this.send(this.url("/preview/stop-port"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -398,7 +429,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async forwardPreviewPort(port: number, sessionId?: string): Promise<string> {
-    const resp = await fetch(this.url("/preview/forward"), {
+    const resp = await this.send(this.url("/preview/forward"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -411,7 +442,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async listProviderKeys(): Promise<ProviderKeysResponse> {
-    const resp = await fetch(this.url("/settings/provider-keys"), {
+    const resp = await this.send(this.url("/settings/provider-keys"), {
       method: "GET",
       credentials: "include",
     });
@@ -436,7 +467,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async getLayout(): Promise<StudioLayout | null> {
-    const resp = await fetch(this.url("/settings/layout"), { method: "GET", credentials: "include" });
+    const resp = await this.send(this.url("/settings/layout"), { method: "GET", credentials: "include" });
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));
     }
@@ -444,7 +475,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async saveLayout(layout: StudioLayout): Promise<void> {
-    const resp = await fetch(this.url("/settings/layout"), {
+    const resp = await this.send(this.url("/settings/layout"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -456,7 +487,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   private async postProviderKey(path: string, body: object): Promise<ProviderKeyResult> {
-    const resp = await fetch(this.url(path), {
+    const resp = await this.send(this.url(path), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -469,7 +500,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async listMemory(): Promise<MemoryResponse> {
-    const resp = await fetch(this.url("/workspace/memory"), {
+    const resp = await this.send(this.url("/workspace/memory"), {
       method: "GET",
       credentials: "include",
     });
@@ -480,7 +511,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async addMemory(text: string, category = "general"): Promise<MemoryResponse> {
-    const resp = await fetch(this.url("/workspace/memory/add"), {
+    const resp = await this.send(this.url("/workspace/memory/add"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -493,7 +524,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async removeMemory(entryId: string): Promise<MemoryResponse> {
-    const resp = await fetch(this.url("/workspace/memory/remove"), {
+    const resp = await this.send(this.url("/workspace/memory/remove"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -506,7 +537,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async clearMemory(): Promise<MemoryResponse> {
-    const resp = await fetch(this.url("/workspace/memory/clear"), {
+    const resp = await this.send(this.url("/workspace/memory/clear"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -518,7 +549,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async getSuperState(): Promise<SuperStateResponse> {
-    const resp = await fetch(this.url("/workspace/super/state"), {
+    const resp = await this.send(this.url("/workspace/super/state"), {
       method: "GET",
       credentials: "include",
     });
@@ -540,7 +571,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     if (allowQuestion) {
       body.allow_question = true;
     }
-    const resp = await fetch(this.url("/workspace/super/route"), {
+    const resp = await this.send(this.url("/workspace/super/route"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -563,7 +594,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     if (options.verifyCommand?.trim()) {
       body.verify_command = options.verifyCommand.trim();
     }
-    const resp = await fetch(this.url("/workspace/super/dispatch"), {
+    const resp = await this.send(this.url("/workspace/super/dispatch"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -576,7 +607,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async cancelSuperTicket(ticketId: string): Promise<SuperStateResponse> {
-    const resp = await fetch(
+    const resp = await this.send(
       this.url(`/workspace/super/ticket/${encodeURIComponent(ticketId)}/cancel`),
       {
         method: "POST",
@@ -595,7 +626,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     decision: "approve" | "reject",
     note = "",
   ): Promise<SuperStateResponse> {
-    const resp = await fetch(this.url("/workspace/super/inbox/resolve"), {
+    const resp = await this.send(this.url("/workspace/super/inbox/resolve"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -611,7 +642,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     strategy: "merge" | "rebase" = "merge",
     ticketIds?: string[],
   ): Promise<SuperStateResponse> {
-    const resp = await fetch(this.url("/workspace/super/integrate"), {
+    const resp = await this.send(this.url("/workspace/super/integrate"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -624,7 +655,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async getSuperTicketDiff(ticketId: string): Promise<SuperTicketDiffResponse> {
-    const resp = await fetch(
+    const resp = await this.send(
       this.url(`/workspace/super/ticket/${encodeURIComponent(ticketId)}/diff`),
       {
         method: "GET",
@@ -638,7 +669,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async listThreads(): Promise<ThreadsResponse> {
-    const resp = await fetch(this.url("/workspace/super/threads"), {
+    const resp = await this.send(this.url("/workspace/super/threads"), {
       method: "GET",
       credentials: "include",
     });
@@ -649,7 +680,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async getThread(threadId: string): Promise<SuperThreadDetail> {
-    const resp = await fetch(
+    const resp = await this.send(
       this.url(`/workspace/super/threads/${encodeURIComponent(threadId)}`),
       { method: "GET", credentials: "include" },
     );
@@ -661,10 +692,10 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   private async threadAction(
     threadId: string,
-    action: "message" | "approve" | "cancel" | "integrate",
+    action: "message" | "approve" | "cancel" | "integrate" | "retry",
     body?: Record<string, unknown>,
   ): Promise<ThreadsResponse> {
-    const resp = await fetch(
+    const resp = await this.send(
       this.url(`/workspace/super/threads/${encodeURIComponent(threadId)}/${action}`),
       {
         method: "POST",
@@ -691,12 +722,16 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadAction(threadId, "cancel");
   }
 
+  retryThread(threadId: string, options: { model?: string } = {}): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "retry", options.model ? { model: options.model } : undefined);
+  }
+
   integrateThread(threadId: string, options: { stashChanges?: boolean } = {}): Promise<ThreadsResponse> {
     return this.threadAction(threadId, "integrate", { stash_changes: Boolean(options.stashChanges) });
   }
 
   async listSwarms(): Promise<SwarmsResponse> {
-    const resp = await fetch(this.url("/workspace/super/swarms"), { method: "GET", credentials: "include" });
+    const resp = await this.send(this.url("/workspace/super/swarms"), { method: "GET", credentials: "include" });
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));
     }
@@ -704,7 +739,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async getSwarm(swarmId: string): Promise<SwarmDetailResponse> {
-    const resp = await fetch(this.url(`/workspace/super/swarms/${encodeURIComponent(swarmId)}`), {
+    const resp = await this.send(this.url(`/workspace/super/swarms/${encodeURIComponent(swarmId)}`), {
       method: "GET",
       credentials: "include",
     });
@@ -719,7 +754,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     action: "select" | "integrate" | "cancel",
     body?: Record<string, unknown>,
   ): Promise<SwarmDetailResponse> {
-    const resp = await fetch(this.url(`/workspace/super/swarms/${encodeURIComponent(swarmId)}/${action}`), {
+    const resp = await this.send(this.url(`/workspace/super/swarms/${encodeURIComponent(swarmId)}/${action}`), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
@@ -744,7 +779,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async updateThreadSettings(settings: { verifyCommand: string | null; autoIntegrate?: boolean }): Promise<ThreadsResponse> {
-    const resp = await fetch(this.url("/workspace/super/threads/settings"), {
+    const resp = await this.send(this.url("/workspace/super/threads/settings"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),

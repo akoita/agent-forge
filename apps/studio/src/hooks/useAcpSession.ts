@@ -71,6 +71,9 @@ function normalizeDiffPath(rawPath: string, workspaceRoot: string): string {
   return cleaned.replace(/^\/+/, "");
 }
 
+/** Waits before each reconnect attempt; the last one repeats. */
+const RECONNECT_DELAYS_MS = [1000, 2000, 5000, 10000, 30000];
+
 export function useAcpSession({
   acp,
   onTurnCompleted,
@@ -109,6 +112,9 @@ export function useAcpSession({
   const [healthNonce, setHealthNonce] = useState(0);
 
   const activeSessionRef = useRef<string | null>(null);
+  /** The chat was started and not reset, so a dropped connection comes back on its own. */
+  const wantConnectedRef = useRef(false);
+  const reconnectAttemptRef = useRef(0);
   const entryCounterRef = useRef(0);
   const workspaceRootRef = useRef("");
   const turnFailedExecuteRef = useRef(false);
@@ -366,6 +372,8 @@ export function useAcpSession({
       workspaceRootRef.current = workspaceRoot;
       setAgentError("");
       await acp.connect();
+      wantConnectedRef.current = true;
+      reconnectAttemptRef.current = 0;
       const init = await acp.initialize();
       const promptCaps = init?.agentCapabilities?.promptCapabilities as
         | { image?: unknown }
@@ -603,7 +611,42 @@ export function useAcpSession({
     );
   }, []);
 
+  // A dropped connection (the bridge restarted, the laptop slept) reconnects with
+  // backoff and reloads the open conversation, instead of leaving every action dead.
+  useEffect(() => {
+    if (connectionState === "connected") {
+      reconnectAttemptRef.current = 0;
+      return undefined;
+    }
+    if (connectionState !== "disconnected" && connectionState !== "error") return undefined;
+    if (!wantConnectedRef.current || !workspaceRootRef.current) return undefined;
+    let cancelled = false;
+    const delay =
+      RECONNECT_DELAYS_MS[Math.min(reconnectAttemptRef.current, RECONNECT_DELAYS_MS.length - 1)];
+    const timer = setTimeout(() => {
+      if (cancelled || !wantConnectedRef.current) return;
+      reconnectAttemptRef.current += 1;
+      void (async () => {
+        try {
+          await acp.connect();
+          await acp.initialize();
+          setPromptRunning(false);
+          setAgentError("");
+          const sid = activeSessionRef.current;
+          if (sid) await selectSession(sid);
+        } catch {
+          // The state change from the failed attempt schedules the next one.
+        }
+      })();
+    }, delay);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [acp, connectionState, selectSession]);
+
   const reset = useCallback(() => {
+    wantConnectedRef.current = false;
     acp.disconnect();
     workspaceRootRef.current = "";
     activeSessionRef.current = null;

@@ -119,6 +119,17 @@ button:disabled {
   font-size: 13px;
 }
 
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-elevated));
+  border-bottom: 1px solid var(--accent);
+  font-size: 13px;
+}
+
 .studio-main {
   display: flex;
   flex: 1;
@@ -5066,6 +5077,50 @@ button.swarm-lane-title:focus-visible {
 .swarm-candidate-actions {
   padding-left: 0;
   margin-top: auto;
+}
+
+.thread-error {
+  display: flex;
+  gap: 10px;
+  margin: 0 auto;
+  padding: 10px 12px;
+  border-left: 3px solid var(--danger, #d64545);
+  background: color-mix(in srgb, var(--danger, #d64545) 8%, transparent);
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.thread-error > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--danger, #d64545);
+}
+
+.thread-error p {
+  margin: 0 0 6px;
+}
+
+.thread-error-title {
+  font-weight: 600;
+}
+
+.thread-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.thread-error-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.thread-error-actions select {
+  max-width: 220px;
 }
 
 /* @ mentions: context attached to a prompt (#342). */

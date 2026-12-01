@@ -11,6 +11,7 @@ import {
   GitMerge,
   Loader2,
   Play,
+  RotateCcw,
   Send,
   Settings2,
   ShieldAlert,
@@ -28,6 +29,7 @@ import type {
   SwarmDetailResponse,
   SuperThread,
   SuperThreadDetail,
+  ThreadError,
   ThreadIntegration,
   ThreadSettings,
   ThreadStatus,
@@ -266,11 +268,78 @@ function IntegrationNote({
   );
 }
 
+/** A model the recovery card can switch to. */
+export interface ThreadModelChoice {
+  value: string;
+  label: string;
+}
+
+/**
+ * Why a thread failed, in plain words, with a way out: pick another model and
+ * run it again. A quota or key error does not go away by retrying the same model.
+ */
+export function ThreadErrorCard({
+  error,
+  busy,
+  models = [],
+  currentModel = "",
+  onRetry,
+}: {
+  error: ThreadError;
+  busy: boolean;
+  models?: ThreadModelChoice[];
+  currentModel?: string;
+  onRetry?: (model?: string) => void;
+}) {
+  const [choice, setChoice] = useState(currentModel);
+  useEffect(() => setChoice(currentModel), [currentModel]);
+  const canSwitch = error.actions.some((a) => a.id === "switch_model" || a.id === "switch_provider");
+  const switching = Boolean(choice) && choice !== currentModel;
+  return (
+    <div className="thread-error" role="alert">
+      <XCircle size={ICON} aria-hidden="true" />
+      <div>
+        <p className="thread-error-title">{error.title}</p>
+        {error.cause ? <p>{error.cause}</p> : null}
+        {onRetry ? (
+          <div className="thread-error-actions">
+            {canSwitch && models.length > 0 ? (
+              <label>
+                <span>Model</span>
+                <select
+                  aria-label="Model for the retry"
+                  value={choice}
+                  disabled={busy}
+                  onChange={(ev) => setChoice(ev.target.value)}
+                >
+                  {models.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <button
+              type="button"
+              className="super-btn super-btn-primary"
+              disabled={busy}
+              onClick={() => onRetry(switching ? choice : undefined)}
+            >
+              <RotateCcw size={ICON} /> {switching ? "Switch model and retry" : "Retry"}
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 /** One thread as a card in the chat: title, live status, and what to do next. */
 export function ThreadCard({ thread, busy, integration, onOpen, onReviewDiff, onIntegrate }: ThreadActionsProps) {
   const look = statusLook(thread.status, thread.unchecked);
   const now = useNow(isActive(thread));
-  const sub = isActive(thread) ? thread.current_step || "Starting" : thread.detail;
+  const sub = isActive(thread) ? thread.current_step || "Starting" : thread.error?.title || thread.detail;
   const ready = (thread.status === "ready" || thread.status === "conflict") && !thread.live;
   const hasDiff = thread.has_diff ?? Boolean(thread.branch);
   return (
@@ -384,6 +453,11 @@ interface ThreadViewProps {
   onCancel?: () => void;
   onIntegrate?: (stashChanges?: boolean) => void;
   onReviewDiff?: () => void;
+  /** Run a failed or stopped thread again, optionally on another model. */
+  onRetry?: (model?: string) => void;
+  /** Models the recovery card offers, and the one picked now. */
+  models?: ThreadModelChoice[];
+  currentModel?: string;
 }
 
 function messageHint(status: ThreadStatus): string {
@@ -415,6 +489,9 @@ export function ThreadView({
   onCancel,
   onIntegrate,
   onReviewDiff,
+  onRetry,
+  models,
+  currentModel,
 }: ThreadViewProps) {
   const base = thread ?? summary;
   const [draft, setDraft] = useState("");
@@ -498,6 +575,11 @@ export function ThreadView({
             <GitMerge size={ICON} /> Integrate
           </button>
         ) : null}
+        {(base.status === "cancelled" || (base.status === "failed" && !base.error)) && onRetry ? (
+          <button type="button" className="super-btn" disabled={busy} onClick={() => onRetry()}>
+            <RotateCcw size={ICON} /> Run again
+          </button>
+        ) : null}
         {canCancel && onCancel ? (
           <button type="button" className="super-btn super-btn-danger" disabled={busy} onClick={onCancel}>
             <X size={ICON} /> {live ? "Stop" : "Cancel"}
@@ -507,7 +589,15 @@ export function ThreadView({
 
       <div className="thread-view-body">
         {integration ? <IntegrationNote integration={integration} busy={busy} onIntegrate={onIntegrate} /> : null}
-        {base.detail && !live ? (
+        {base.status === "failed" && base.error ? (
+          <ThreadErrorCard
+            error={base.error}
+            busy={busy}
+            models={models}
+            currentModel={currentModel}
+            onRetry={onRetry}
+          />
+        ) : base.detail && !live ? (
           <p className={`thread-detail tone-${look.tone}`}>{base.detail}</p>
         ) : null}
 
@@ -671,6 +761,7 @@ export interface SuperAgentPanelProps {
   onSelectThread: (id: string | null) => void;
   onMessageThread: (id: string, text: string) => Promise<void> | void;
   onApproveThread?: (id: string) => void;
+  onRetryThread?: (id: string, model?: string) => void;
   onCancelThread?: (id: string) => void;
   onIntegrateThread?: (id: string, stashChanges?: boolean) => void;
   onReviewThreadDiff?: (thread: SuperThread) => void;
@@ -705,6 +796,7 @@ export function SuperAgentPanel({
   onSelectThread,
   onMessageThread,
   onApproveThread,
+  onRetryThread,
   onCancelThread,
   onIntegrateThread,
   onReviewThreadDiff,
@@ -722,6 +814,11 @@ export function SuperAgentPanel({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const selected = threads.find((t) => t.id === selectedThreadId) ?? null;
   const detail = threadDetail && threadDetail.id === selectedThreadId ? threadDetail : null;
+  const modelOption = chat.configOptions.find((opt) => opt.id === "model");
+  const modelChoices = useMemo(
+    () => (modelOption?.options ?? []).map((o) => ({ value: o.value, label: o.name || o.value })),
+    [modelOption],
+  );
 
   const headerExtra = (
     <span className="super-header-tools">
@@ -867,6 +964,9 @@ export function SuperAgentPanel({
       onReviewDiff={
         onReviewThreadDiff && selected ? () => onReviewThreadDiff(selected) : undefined
       }
+      onRetry={onRetryThread ? (model) => onRetryThread(selectedThreadId, model) : undefined}
+      models={modelChoices}
+      currentModel={modelOption?.currentValue ?? ""}
     />
   ) : undefined);
 

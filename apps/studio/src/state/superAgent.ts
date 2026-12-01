@@ -239,6 +239,28 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     [client, loadDetail, reportError, setError, setStatus],
   );
 
+  /** Start a failed or stopped thread again, as a new thread on the current model. */
+  const retry = useCallback(
+    async (threadId: string, model?: string) => {
+      if (!client.retryThread) return;
+      setBusy(true);
+      setError("");
+      try {
+        const next = await client.retryThread(threadId, { model });
+        setThreads(next);
+        const id = next.thread?.id ?? threadId;
+        setSelectedThreadId(id);
+        setStatus(model ? `Running again on ${model}` : "The thread is running again");
+        await loadDetail(id);
+      } catch (err) {
+        reportError(err, "The thread could not be retried.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, loadDetail, reportError, setError, setStatus],
+  );
+
   const saveSettings = useCallback(
     async (verifyCommand: string | null, autoIntegrate?: boolean) => {
       if (!client.updateThreadSettings) return;
@@ -358,6 +380,7 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     load,
     open,
     approve,
+    retry,
     cancel,
     integrate,
     message,

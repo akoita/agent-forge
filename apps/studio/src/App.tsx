@@ -6,6 +6,7 @@ import type { EditorRenderer } from "./components/CodeEditorPane";
 import type { DiffRenderer } from "./components/DiffReviewPane";
 import { WebSocketACPClient, type WebSocketConstructor } from "./services/acpClient";
 import { HttpWorkspaceClient } from "./services/workspaceClient";
+import { useUiUpdateCheck } from "./hooks/useUiUpdateCheck";
 import { StudioProvider } from "./state/StudioContext";
 import { useStudioCommands } from "./state/useStudioCommands";
 import { useStudioStore } from "./state/useStudioStore";
@@ -52,6 +53,7 @@ export function StudioApp({
     [diffRenderer, editorRenderer, terminalWsFactory],
   );
   const { conn, notices, tree, viewDispatch } = store;
+  const uiUpdated = useUiUpdateCheck();
 
   return (
     <StudioProvider value={{ store, actions, renderers }}>
@@ -67,6 +69,15 @@ export function StudioApp({
           onConnect={store.connectWithToken}
           onDisconnect={store.disconnect}
         />
+
+        {uiUpdated ? (
+          <div className="update-banner" role="status">
+            <span>Studio was updated while this tab was open. Reload to use the new version.</span>
+            <button type="button" className="btn-primary" onClick={() => window.location.reload()}>
+              Reload
+            </button>
+          </div>
+        ) : null}
 
         {notices.errorBanner ? (
           <div className="error-banner" role="alert">

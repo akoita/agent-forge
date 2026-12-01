@@ -150,6 +150,14 @@ class ThreadIntegrateBody(BaseModel):
     stash_changes: bool = False
 
 
+class ThreadRetryBody(BaseModel):
+    """Options for retrying a failed thread."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str | None = Field(default=None, max_length=200)
+
+
 class ThreadSettingsBody(BaseModel):
     """Request body for the defaults new Super-Agent threads use."""
 
@@ -1271,6 +1279,14 @@ def _register_thread_action_routes(
     async def super_thread_approve(request: Request, thread_id: str) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         return await _act(threads.approve_thread(_root(), thread_id))
+
+    @app.post("/workspace/super/threads/{thread_id}/retry")
+    async def super_thread_retry(
+        request: Request, thread_id: str, body: ThreadRetryBody | None = None
+    ) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        model = body.model if body else None
+        return await _act(threads.retry_thread(_root(), thread_id, model=model))
 
     @app.post("/workspace/super/threads/{thread_id}/cancel")
     async def super_thread_cancel(request: Request, thread_id: str) -> dict[str, Any]:

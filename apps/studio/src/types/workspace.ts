@@ -257,8 +257,19 @@ export interface SuperThread {
   integration?: ThreadIntegration | null;
   /** The swarm this thread is a member of, if any. */
   swarm_id?: string;
+  /** For a failed thread: what went wrong and how to recover. */
+  error?: ThreadError | null;
   tokens?: number;
   cost_usd?: number;
+}
+
+/** A failed thread's error, explained, with the recovery actions it offers. */
+export interface ThreadError {
+  code: string;
+  title: string;
+  cause: string;
+  actions: { id: string; label: string }[];
+  detail?: string;
 }
 
 export interface ThreadActivity {
@@ -517,6 +528,8 @@ export interface WorkspaceTransport {
   messageThread?(threadId: string, text: string): Promise<ThreadsResponse>;
   approveThread?(threadId: string): Promise<ThreadsResponse>;
   cancelThread?(threadId: string): Promise<ThreadsResponse>;
+  /** Start a failed or stopped thread again as a new thread, on the current model. */
+  retryThread?(threadId: string, options?: { model?: string }): Promise<ThreadsResponse>;
   integrateThread?(threadId: string, options?: { stashChanges?: boolean }): Promise<ThreadsResponse>;
   updateThreadSettings?(settings: { verifyCommand: string | null; autoIntegrate?: boolean }): Promise<ThreadsResponse>;
   /** Swarms of the open folder (RFC-007). */
