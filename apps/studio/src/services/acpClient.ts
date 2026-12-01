@@ -57,6 +57,7 @@ interface BufferedDelta {
 interface RpcErrorObject {
   code?: number;
   message?: string;
+  data?: unknown;
 }
 
 interface RpcFrame {
@@ -136,6 +137,17 @@ function parseUsageReport(params: Record<string, unknown>): UsageReport | null {
         : [];
     }),
   };
+}
+
+/** A JSON-RPC error response, with the agent's `data` (Agent Forge puts error cards there). */
+export class AcpRequestError extends Error {
+  readonly data: unknown;
+
+  constructor(message: string, data?: unknown) {
+    super(message);
+    this.name = "AcpRequestError";
+    this.data = data;
+  }
 }
 
 export class WebSocketACPClient implements ACPTransport {
@@ -477,6 +489,10 @@ export class WebSocketACPClient implements ACPTransport {
         return;
       }
       if (update.sessionUpdate === "agent_message_chunk") {
+        // A failed run's text: Studio shows the error card from the prompt result instead.
+        if ((update as { _meta?: { agentForge?: { runError?: boolean } } })._meta?.agentForge?.runError) {
+          return;
+        }
         const text = typeof update.content?.text === "string" ? update.content.text : "";
         if (text) {
           this.enqueueDelta(sessionId, text);
@@ -500,7 +516,7 @@ export class WebSocketACPClient implements ACPTransport {
     this.pendingRequests.delete(frame.id);
     if (frame.error) {
       const msg = frame.error.message || "ACP request failed";
-      pending.reject(new Error(msg));
+      pending.reject(new AcpRequestError(msg, frame.error.data));
       return;
     }
     pending.resolve(frame.result ?? {});

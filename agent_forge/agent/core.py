@@ -341,7 +341,7 @@ async def react_loop(
             lifecycle_bus,
             EventType.RUN_FAILED,
             run.id,
-            {"error": str(exc)},
+            {"error": str(exc), "error_type": type(exc).__name__},
         )
 
     if run.state != RunState.PAUSED:

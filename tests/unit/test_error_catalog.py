@@ -1,0 +1,145 @@
+"""Studio-aware error messages with recovery actions (#328)."""
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING, Any
+
+import httpx
+import pytest
+
+from agent_forge.acp.error_catalog import describe_error, strip_cli_advice
+from agent_forge.acp.protocol import map_stream_event_to_acp_updates
+from agent_forge.llm.errors import retries_exhausted_message
+from agent_forge.orchestration.event_stream import StreamEvent
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_CLI_FLAG = re.compile(r"(?<![\w-])--[a-z]")
+
+
+def _quota_message() -> str:
+    resp = httpx.Response(
+        429,
+        json={"error": {"message": "You exceeded your current quota, please check your plan"}},
+    )
+    return retries_exhausted_message("OpenAI", resp, 3)
+
+
+@pytest.mark.parametrize(
+    ("message", "error_type", "code", "actions"),
+    [
+        (_quota_message(), "LLMRateLimitError", "quota_exhausted", ["switch_model"]),
+        (
+            "Anthropic rate limit exceeded after 5 retries. Try again later, "
+            "or choose another model with --model.",
+            "LLMRateLimitError",
+            "rate_limited",
+            ["retry"],
+        ),
+        (
+            "Anthropic authentication failed (HTTP 401). Check your ANTHROPIC_API_KEY.",
+            "LLMAuthError",
+            "invalid_key",
+            ["add_key", "switch_provider"],
+        ),
+        (
+            "Missing API key environment variable 'GEMINI_API_KEY' for 'gemini'",
+            "RuntimeError",
+            "missing_key",
+            ["add_key", "switch_provider"],
+        ),
+        (
+            "No API key for provider 'anthropic'. Add one in Studio (API keys) "
+            "or set the ANTHROPIC_API_KEY environment variable.",
+            "RuntimeError",
+            "missing_key",
+            ["add_key", "switch_provider"],
+        ),
+        ("All connection attempts failed", "LLMTimeoutError", "network", ["retry"]),
+        ("[Errno 111] Connection refused", "ConnectError", "network", ["retry"]),
+        (
+            "Sandbox image 'agent-forge-sandbox:latest' is not available locally and could "
+            "not be pulled. Build it with `make build-sandbox`, pass --sandbox-image, or use "
+            "--sandbox-backend bwrap. Docker said: 404",
+            "SandboxStartupError",
+            "sandbox_start",
+            ["retry"],
+        ),
+        ("prompt is too long: 210000 tokens > 200000", "LLMResponseError", "context_overflow", []),
+        ("boom", "ValueError", "unknown", ["retry"]),
+    ],
+)
+def test_known_errors_get_a_title_cause_and_actions(
+    message: str, error_type: str, code: str, actions: list[str]
+) -> None:
+    info = describe_error(message, error_type=error_type)
+    assert info.code == code
+    assert info.title and info.cause
+    assert set(actions) <= set(info.actions)
+    meta = info.to_meta()
+    assert all(a["label"] for a in meta["actions"])
+    # No Studio-facing text tells the user to pass a CLI flag.
+    for text in (meta["title"], meta["cause"], meta["detail"], info.as_text()):
+        assert not _CLI_FLAG.search(text), text
+
+
+def test_keys_are_named_in_the_cause() -> None:
+    info = describe_error("Anthropic authentication failed (HTTP 401). Check ANTHROPIC_API_KEY.")
+    assert "ANTHROPIC_API_KEY" in info.cause
+    assert "Replace the key in Studio" in info.cause
+
+
+def test_strip_cli_advice_keeps_the_provider_explanation() -> None:
+    assert strip_cli_advice(_quota_message()) == (
+        "OpenAI quota exhausted: You exceeded your current quota, please check your plan."
+    )
+
+
+def test_failed_run_text_is_marked_for_clients_that_show_a_card() -> None:
+    event = StreamEvent(
+        seq=1,
+        type="run.failed",
+        run_id="r",
+        timestamp="2026-12-01T00:00:00+00:00",
+        data={"error": _quota_message(), "error_type": "LLMRateLimitError"},
+    )
+    [payload] = map_stream_event_to_acp_updates(event, "s")
+    update = payload["update"]
+    assert update["_meta"] == {"agentForge": {"runError": True}}
+    assert update["content"]["text"].startswith("The model's quota is used up.")
+    assert "--model" not in update["content"]["text"]
+
+
+@pytest.mark.asyncio
+async def test_failed_turn_links_its_journal_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock, MagicMock
+
+    from agent_forge.acp.server import ACPServer, ACPSession
+    from agent_forge.agent import persistence
+    from agent_forge.agent.core import react_loop
+    from agent_forge.agent.models import AgentConfig, AgentRun, RunState
+    from agent_forge.llm.errors import LLMAuthError
+
+    monkeypatch.setattr(persistence, "_default_runs_dir", lambda: tmp_path / "runs")
+    run = AgentRun(task="go", repo_path=str(tmp_path), config=AgentConfig())
+    llm = AsyncMock()
+    llm.complete.side_effect = LLMAuthError(
+        "Anthropic authentication failed (HTTP 401). Check your ANTHROPIC_API_KEY."
+    )
+    tools = MagicMock()
+    tools.list_definitions.return_value = []
+    await react_loop(run, llm, tools, AsyncMock())
+    assert run.state == RunState.FAILED
+
+    state: dict[str, Any] = {"error_type": "LLMAuthError"}
+    meta = ACPServer()._turn_end_meta(run, ACPSession(session_id="s", cwd=str(tmp_path)), state)
+    error = meta["agentForge"]["error"]
+    assert error["code"] == "invalid_key"
+    assert error["runId"] == run.id
+    assert error["journal"]["path"].endswith(f"{run.id}/journal.jsonl")
+    assert isinstance(error["journal"]["seq"], int)
+    assert "receipt" not in meta["agentForge"]

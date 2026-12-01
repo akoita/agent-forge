@@ -78,8 +78,8 @@ export interface SessionPromptResult {
   _meta?: {
     runId?: string;
     runState?: string;
-    /** End-of-turn receipt, sent when the turn called a tool. */
-    agentForge?: { receipt?: unknown };
+    /** End-of-turn receipt, sent when the turn called a tool; error card data when it failed. */
+    agentForge?: { receipt?: unknown; error?: unknown };
   };
 }
 
@@ -94,6 +94,17 @@ export interface TurnReceipt {
   durationSeconds: number;
   toolCalls: number;
   state: string;
+}
+
+/** A run-ending error with a title, cause and recovery actions (Agent Forge `_meta`). */
+export interface AgentErrorInfo {
+  code: string;
+  title: string;
+  cause: string;
+  actions: { id: string; label: string }[];
+  detail: string;
+  runId?: string;
+  journal?: { path: string; seq: number };
 }
 
 export interface TextContent {
