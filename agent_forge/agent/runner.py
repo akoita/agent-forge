@@ -602,6 +602,7 @@ def _prepare_agent_run_for_task(
     task_images: list[ImageContent] | None = None,
     sandbox_persists: bool = False,
     sandbox_preview: bool = False,
+    system_prompt: str | None = None,
 ) -> AgentRun:
     if dev_session is not None and dev_session.messages:
         if dev_session.system_prompt and agent_config.system_prompt is None:
@@ -610,7 +611,7 @@ def _prepare_agent_run_for_task(
             task, config=agent_config, run_id=run_id, images=task_images
         )
 
-    agent_config.system_prompt = render_task_system_prompt(
+    agent_config.system_prompt = system_prompt or render_task_system_prompt(
         task,
         tools,
         sandbox_config,
@@ -689,6 +690,7 @@ async def run_agent_task(
     verification: VerificationWorkspace | None = None,
     task_images: list[ImageContent] | None = None,
     warm_sandbox: WarmSandbox | None = None,
+    system_prompt: str | None = None,
 ) -> AgentRun:
     """Compose dependencies and execute an agent task via :func:`execute_agent_run`.
 
@@ -698,7 +700,8 @@ async def run_agent_task(
     Pass an entered :class:`VerificationWorkspace` as *verification* and its
     ``workspace`` as *repo_path* to check the patch on a clean checkout.
     Pass *task_images* to attach images to the task's user message; the
-    selected model must declare the ``vision`` capability.
+    selected model must declare the ``vision`` capability. Pass *system_prompt*
+    to replace the rendered coding-agent prompt, for a session with its own role.
 
     Raises:
         ImageInputUnsupportedError: *task_images* is set and the model cannot read images.
@@ -755,6 +758,7 @@ async def run_agent_task(
             task_images=task_images,
             sandbox_persists=warm_sandbox is not None,
             sandbox_preview=warm_sandbox is not None and warm_sandbox.previewable,
+            system_prompt=system_prompt,
         )
         run_holder.append(agent_run)
 

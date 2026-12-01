@@ -3519,6 +3519,496 @@ button.verification-pill {
   line-height: 1.8;
 }
 
+/*
+ * Super-Agent chat: the Agent panel layout, with the threads list pinned
+ * under the header and one thread opening in place of the conversation.
+ */
+.studio-agent-slot.super-slot {
+  font-size: inherit;
+}
+
+.super-header-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+}
+
+.thread-list {
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  max-height: 38%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.thread-list-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 14px;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.thread-list-title {
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.thread-list-total {
+  font-size: 11px;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 7px;
+}
+
+.thread-counts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.thread-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.thread-empty {
+  margin: 0;
+  padding: 4px 14px 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.thread-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.thread-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto 42px 14px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.thread-row:hover {
+  background: var(--bg-elevated);
+}
+
+.thread-row.is-selected {
+  background: var(--bg-elevated);
+  border-color: color-mix(in srgb, var(--tone) 45%, var(--border));
+}
+
+.thread-row-icon {
+  color: var(--tone);
+  display: inline-flex;
+}
+
+.thread-row-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.thread-row-title {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.thread-row-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.thread-row-status {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--tone);
+  white-space: nowrap;
+}
+
+.thread-row-time {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.thread-row-chevron {
+  color: var(--text-muted);
+}
+
+.thread-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.thread-view-head,
+.thread-actions,
+.thread-message > * {
+  width: 100%;
+  max-width: calc(var(--agent-column) + 32px);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.thread-view-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px 8px;
+}
+
+.thread-view-title {
+  min-width: 0;
+}
+
+.thread-view-title h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.thread-view-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.thread-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+
+.thread-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 12px;
+}
+
+.thread-view-body {
+  border-top: 1px solid var(--border);
+}
+
+.thread-view-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.thread-view-body > * {
+  width: 100%;
+  max-width: var(--agent-column);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.thread-detail {
+  margin: 0 auto;
+  padding: 8px 12px;
+  border-left: 3px solid var(--tone);
+  background: color-mix(in srgb, var(--tone) 8%, transparent);
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.thread-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.thread-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+}
+
+.thread-step {
+  padding: 4px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.thread-step:last-child {
+  border-bottom: none;
+}
+
+.thread-step.kind-state {
+  color: var(--text-muted);
+  font-family: inherit;
+}
+
+.thread-step.kind-error {
+  color: var(--danger);
+}
+
+.thread-now {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.thread-now span {
+  color: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.thread-report {
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.thread-goal {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.thread-follow-ups {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.thread-transcript summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.thread-transcript ol {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.thread-transcript li {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.transcript-role {
+  color: var(--text-muted);
+  text-transform: capitalize;
+}
+
+.transcript-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.transcript-step .transcript-text,
+.transcript-tool .transcript-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-muted);
+}
+
+.thread-message {
+  flex: none;
+  border-top: 1px solid var(--border);
+  padding: 10px 16px 12px;
+  background: var(--bg-panel);
+}
+
+.thread-message textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 44px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-main);
+  background: var(--bg-root);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.thread-message textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.thread-message-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.thread-settings {
+  flex: none;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.thread-settings label {
+  font-weight: 600;
+}
+
+.thread-settings-row {
+  display: flex;
+  gap: 8px;
+}
+
+.thread-settings-row .super-input {
+  flex: 1;
+}
+
+.thread-settings p {
+  margin: 0;
+}
+
+.super-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.super-toggle.is-active {
+  border-color: var(--accent);
+  color: var(--text-main);
+}
+
+.super-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.super-indicator-working {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.super-indicator-waiting {
+  font-size: 11px;
+  font-weight: 700;
+  color: #111;
+  background: var(--warning);
+  border-radius: 999px;
+  min-width: 16px;
+  padding: 0 5px;
+  text-align: center;
+}
+
+.thread-row .super-spin,
+.thread-count .super-spin,
+.thread-badge .super-spin {
+  flex: none;
+}
+
+/* Tones for thread rows, counts and badges outside the old panel scope. */
+.super-slot .tone-info,
+.super-toggle .tone-info {
+  --tone: var(--accent);
+}
+.super-slot .tone-warn {
+  --tone: var(--warning);
+}
+.super-slot .tone-danger {
+  --tone: var(--danger);
+}
+.super-slot .tone-success {
+  --tone: var(--success);
+}
+.super-slot .tone-neutral {
+  --tone: var(--text-muted);
+}
+.super-slot .tone-muted {
+  --tone: var(--text-faint);
+}
+
 /* Activity bar, compact title bar and resizable explorer (#325) */
 .studio-body {
   display: flex;
@@ -3702,4 +4192,30 @@ button.verification-pill {
 .rewind-item:hover,
 .rewind-item:focus-visible {
   background: var(--bg-hover);
+/* Live dot on an activity bar slot while work runs behind it */
+.activity-live {
+  position: absolute;
+  bottom: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: activity-live-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes activity-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-live {
+    animation: none;
+  }
 }

@@ -31,9 +31,11 @@ from agent_forge.acp.preview import PREVIEW_HOST, PortForwarder, PreviewError
 from agent_forge.acp.provider_keys import ProviderKeyService, register_provider_key_routes
 from agent_forge.acp.studio_layout import LayoutStore, register_layout_routes
 from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
+from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.acp.terminal import WorkspaceTerminalSession
 from agent_forge.acp.workspace import PayloadTooLargeError, WorkspaceBridge
 from agent_forge.agent.memory import RepoMemoryStore
+from agent_forge.agent.session import SessionStore
 from agent_forge.config import load_config
 from agent_forge.llm.credentials import CredentialStore
 from agent_forge.orchestration.super_agent import (
@@ -58,7 +60,7 @@ from agent_forge.orchestration.super_agent_store import (
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
     from agent_forge.acp.server import ACPServer
     from agent_forge.config import ForgeConfig
@@ -123,6 +125,24 @@ class SuperRouteBody(BaseModel):
     raw_text: str = Field(min_length=1, max_length=16_000)
     admission_mode: Literal["guarded", "strict", "auto"] | None = None
     allow_question: bool = False
+
+
+class ThreadMessageBody(BaseModel):
+    """Request body for a follow-up instruction to a Super-Agent thread."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=16_000)
+
+
+class ThreadSettingsBody(BaseModel):
+    """Request body for the defaults new Super-Agent threads use."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    verify_command: str | None = Field(default=None, max_length=1000)
+    provider: str | None = Field(default=None, max_length=64)
+    model: str | None = Field(default=None, max_length=128)
 
 
 class SuperDispatchBody(BaseModel):
@@ -1087,6 +1107,76 @@ def _register_super_run_routes(
         return await asyncio.to_thread(_super_state_payload, workspace, runner)
 
 
+def _register_thread_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    threads: ThreadService,
+) -> None:
+    def _root() -> Path:
+        return workspace.require().root
+
+    @app.get("/workspace/super/threads")
+    async def super_threads(request: Request) -> dict[str, Any]:
+        auth.authenticate_http(request)
+        return await asyncio.to_thread(threads.snapshot, _root())
+
+    @app.post("/workspace/super/threads/settings")
+    async def super_thread_settings(request: Request, body: ThreadSettingsBody) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        threads.update_settings(
+            _root(), verify_command=body.verify_command, provider=body.provider, model=body.model
+        )
+        return await asyncio.to_thread(threads.snapshot, _root())
+
+    @app.get("/workspace/super/threads/{thread_id}")
+    async def super_thread_detail(request: Request, thread_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request)
+        try:
+            return await asyncio.to_thread(threads.detail, _root(), thread_id)
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+def _register_thread_action_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    threads: ThreadService,
+) -> None:
+    def _root() -> Path:
+        return workspace.require().root
+
+    async def _act(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
+        try:
+            item = await call
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return {"thread": item, **await asyncio.to_thread(threads.snapshot, _root())}
+
+    @app.post("/workspace/super/threads/{thread_id}/message")
+    async def super_thread_message(
+        request: Request, thread_id: str, body: ThreadMessageBody
+    ) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        return await _act(threads.message_thread(_root(), thread_id, body.text, by_user=True))
+
+    @app.post("/workspace/super/threads/{thread_id}/approve")
+    async def super_thread_approve(request: Request, thread_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        return await _act(threads.approve_thread(_root(), thread_id))
+
+    @app.post("/workspace/super/threads/{thread_id}/cancel")
+    async def super_thread_cancel(request: Request, thread_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        return await _act(threads.cancel_thread(_root(), thread_id))
+
+    @app.post("/workspace/super/threads/{thread_id}/integrate")
+    async def super_thread_integrate(request: Request, thread_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        return await _act(threads.integrate_thread(_root(), thread_id))
+
+
 def _register_workspace_super_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
@@ -1229,6 +1319,7 @@ def _register_websocket_routes(
     server_factory: Callable[[], ACPServer],
     watch_interval_seconds: float,
     sandbox_pool: WarmSandboxPool,
+    thread_service: ThreadService,
 ) -> None:
     @app.websocket("/ws/acp")
     async def acp_websocket(ws: WebSocket) -> None:
@@ -1239,6 +1330,7 @@ def _register_websocket_routes(
         writer = _WebSocketLineWriter(ws)
         acp_server = server_factory()
         acp_server.share_sandbox_pool(sandbox_pool)
+        acp_server.share_thread_service(thread_service)
         try:
             await acp_server.serve(reader, writer)
         finally:
@@ -1319,6 +1411,7 @@ def create_acp_ws_app(
         idle_timeout_seconds=sandbox_idle_timeout_seconds, previewable=True
     )
     forwarder = PortForwarder(sandbox_pool)
+    thread_service = ThreadService(dispatch_fn=super_dispatch_fn, session_store=SessionStore())
 
     @contextlib.asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -1326,6 +1419,7 @@ def create_acp_ws_app(
             yield
         finally:
             await forwarder.close_all()
+            await thread_service.aclose()
             await sandbox_pool.close_all()
 
     app = FastAPI(
@@ -1352,6 +1446,9 @@ def create_acp_ws_app(
     runner = SuperDispatchRunner(super_dispatch_fn)
     app.state.super_dispatch = runner
     _register_workspace_super_routes(app, auth, workspace, runner)
+    app.state.thread_service = thread_service
+    _register_thread_routes(app, auth, workspace, thread_service)
+    _register_thread_action_routes(app, auth, workspace, thread_service)
     provider_keys = ProviderKeyService(
         config_loader=config_loader or load_config,
         store=credential_store or CredentialStore(),
@@ -1362,6 +1459,13 @@ def create_acp_ws_app(
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)
     _register_websocket_routes(
-        app, auth, limiter, workspace, server_factory, watch_interval_seconds, sandbox_pool
+        app,
+        auth,
+        limiter,
+        workspace,
+        server_factory,
+        watch_interval_seconds,
+        sandbox_pool,
+        thread_service,
     )
     return app

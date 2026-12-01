@@ -1,0 +1,779 @@
+"""Super-Agent threads: isolated worker runs that a supervisor chat starts and manages.
+
+A *thread* is one Super-Agent ticket. It runs in its own git worktree, is
+checked by the configured verify command, and waits for the user to integrate
+it. The supervisor session drives threads through tools, and Studio shows the
+same threads through REST. Both go through :class:`ThreadService`.
+
+Each thread gets its own background dispatch, limited to the thread's project
+input, so a new thread starts at once instead of waiting for running ones.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import re
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal
+
+from agent_forge.acp.super_dispatch import DispatchFn, DispatchRequest, run_admitted_tickets
+from agent_forge.config import load_config
+from agent_forge.orchestration.super_agent import (
+    AttentionBudget,
+    InvalidTicketTransitionError,
+    RiskLevel,
+    TicketBudget,
+    TicketDraft,
+    TicketKind,
+    TicketLedger,
+    TicketState,
+)
+from agent_forge.orchestration.super_agent_dispatcher import (
+    FOLLOW_UPS_KEY,
+    SuperAgentDispatcher,
+    TicketExecutionContext,
+    WorkerExecutionResult,
+    worker_session_id,
+)
+from agent_forge.orchestration.super_agent_store import (
+    build_super_router,
+    close_settled_inbox_items,
+    load_super_ledger,
+    validate_ticket_id,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+    from agent_forge.agent.session import SessionStore
+    from agent_forge.config import ForgeConfig
+    from agent_forge.orchestration.events import Event
+    from agent_forge.orchestration.super_agent import Ticket
+
+_logger = logging.getLogger(__name__)
+
+ThreadStatus = Literal[
+    "queued",
+    "running",
+    "checking",
+    "needs_you",
+    "ready",
+    "conflict",
+    "merged",
+    "failed",
+    "cancelled",
+]
+
+_STATUS_BY_STATE: dict[TicketState, ThreadStatus] = {
+    TicketState.INTAKE: "queued",
+    TicketState.TRIAGED: "queued",
+    TicketState.ADMITTED: "queued",
+    TicketState.BLOCKED_ON_HUMAN: "needs_you",
+    TicketState.DISPATCHED: "running",
+    TicketState.VERIFYING: "checking",
+    TicketState.READY_FOR_REVIEW: "ready",
+    TicketState.CONFLICT: "conflict",
+    TicketState.INTEGRATED: "merged",
+    TicketState.FAILED: "failed",
+    TicketState.CANCELLED: "cancelled",
+}
+
+_ACTIVE_STATUSES = frozenset({"queued", "running", "checking"})
+_MAX_ACTIVITY = 200
+_MAX_ARG_CHARS = 90
+_THREAD_SOURCE_TAG = "super_thread"
+_STALE_DETAIL = "Stopped when Studio closed. Send it a message to run it again."
+
+
+class ThreadError(Exception):
+    """A thread action the current state does not allow, with a user-facing reason."""
+
+    def __init__(self, message: str, *, status_code: int = 409) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+@dataclass
+class _ActivityItem:
+    at: float
+    kind: Literal["step", "state", "error"]
+    text: str
+
+    def to_json(self) -> dict[str, Any]:
+        return {"at": self.at, "kind": self.kind, "text": self.text}
+
+
+@dataclass
+class _ThreadRuntime:
+    """In-memory live state of one thread while Studio runs."""
+
+    activity: deque[_ActivityItem] = field(default_factory=lambda: deque(maxlen=_MAX_ACTIVITY))
+    task: asyncio.Task[None] | None = None
+    started_at: float | None = None
+    finished_at: float | None = None
+    current_step: str = ""
+    steps: int = 0
+    pending_notes: list[str] = field(default_factory=list)
+    error: str = ""
+    provider: str | None = None
+    model: str | None = None
+
+    def add(self, kind: Literal["step", "state", "error"], text: str) -> None:
+        self.activity.append(_ActivityItem(at=time.time(), kind=kind, text=text))
+
+
+def _short(value: Any, limit: int = _MAX_ARG_CHARS) -> str:
+    text = " ".join(str(value).split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def describe_tool_call(name: str, arguments: dict[str, Any]) -> str:
+    """Render one worker tool call as a short, readable step."""
+    for key in ("command", "path", "pattern", "query", "url", "name"):
+        if arguments.get(key):
+            return f"{name} {_short(arguments[key])}"
+    return name
+
+
+@dataclass(frozen=True)
+class ThreadSettings:
+    """Per-workspace defaults for new threads, set from Studio."""
+
+    verify_command: str | None = None
+    provider: str | None = None
+    model: str | None = None
+
+
+class ThreadService:
+    """Start, follow, steer, cancel, and integrate Super-Agent threads.
+
+    Args:
+        dispatch_fn: Runs one dispatch. Tests pass a fake; Studio uses real workers.
+        config_loader: Loads :class:`ForgeConfig` for defaults such as the verify command.
+        session_store: Where worker conversations are stored, read for thread details.
+    """
+
+    def __init__(
+        self,
+        *,
+        dispatch_fn: DispatchFn | None = None,
+        config_loader: Callable[[], ForgeConfig] | None = None,
+        session_store: SessionStore | None = None,
+    ) -> None:
+        self._dispatch_fn: DispatchFn = dispatch_fn or run_admitted_tickets
+        self._config_loader = config_loader or load_config
+        self._session_store = session_store
+        self._runtime: dict[str, _ThreadRuntime] = {}
+        self._settings: dict[str, ThreadSettings] = {}
+        self._changed = asyncio.Event()
+        self._lock = asyncio.Lock()
+        self._slots: asyncio.Semaphore | None = None
+
+    # -- configuration -------------------------------------------------
+
+    def _config(self) -> ForgeConfig | None:
+        try:
+            return self._config_loader()
+        except Exception:  # noqa: BLE001 — a bad config must not break the threads view
+            return None
+
+    def _worker_slots(self) -> asyncio.Semaphore:
+        if self._slots is None:
+            cfg = self._config()
+            limit = cfg.super_agent.max_concurrent_workers if cfg is not None else 2
+            self._slots = asyncio.Semaphore(max(1, int(limit)))
+        return self._slots
+
+    def settings(self, root: Path) -> dict[str, Any]:
+        """Return the thread defaults for *root*, with the configured verify command."""
+        current = self._settings.get(str(root), ThreadSettings())
+        cfg = self._config()
+        configured = cfg.super_agent.verify_command.strip() if cfg is not None else ""
+        return {
+            "verify_command": current.verify_command,
+            "configured_verify_command": configured,
+            "effective_verify_command": (
+                current.verify_command if current.verify_command is not None else configured
+            ),
+            "provider": current.provider or "",
+            "model": current.model or "",
+        }
+
+    def update_settings(
+        self,
+        root: Path,
+        *,
+        verify_command: str | None,
+        provider: str | None = None,
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        """Set the thread defaults for *root*. ``verify_command=None`` uses the config."""
+        cleaned = verify_command.strip() if isinstance(verify_command, str) else None
+        self._settings[str(root)] = ThreadSettings(
+            verify_command=cleaned,
+            provider=(provider or "").strip() or None,
+            model=(model or "").strip() or None,
+        )
+        return self.settings(root)
+
+    # -- reading ---------------------------------------------------------
+
+    def _rt(self, ticket_id: str) -> _ThreadRuntime:
+        return self._runtime.setdefault(ticket_id, _ThreadRuntime())
+
+    def _summary(self, ticket: Ticket) -> dict[str, Any]:
+        rt = self._runtime.get(ticket.ticket_id)
+        live = bool(rt is not None and rt.task is not None and not rt.task.done())
+        status = _STATUS_BY_STATE.get(ticket.state, "queued")
+        reason = str(ticket.metadata.get("verification_reason") or "")
+        detail = ticket.blocked_reason or ticket.verification_summary
+        if status in ("running", "checking") and not live:
+            status = "failed"
+            detail = _STALE_DETAIL
+        return {
+            "id": ticket.ticket_id,
+            "title": ticket.title,
+            "status": status,
+            "state": ticket.state.value,
+            "kind": ticket.kind.value,
+            "checked": status == "ready" and reason not in ("", "unverified"),
+            "unchecked": status == "ready" and reason == "unverified",
+            "detail": _short(detail, 240) if detail else "",
+            "current_step": rt.current_step if rt is not None and status == "running" else "",
+            "steps": rt.steps if rt is not None else 0,
+            "attempts": ticket.attempts,
+            "branch": ticket.branch,
+            "created_at": ticket.created_at,
+            "updated_at": ticket.updated_at,
+            "started_at": rt.started_at if rt is not None else None,
+            "finished_at": rt.finished_at if rt is not None else None,
+            "queued_notes": len(rt.pending_notes) if rt is not None else 0,
+            "live": live,
+        }
+
+    @staticmethod
+    def _is_thread(ticket: Ticket) -> bool:
+        return bool(ticket.metadata.get(_THREAD_SOURCE_TAG))
+
+    def _load(self, root: Path) -> TicketLedger:
+        ledger, _dir = load_super_ledger(root)
+        return ledger
+
+    def _get(self, ledger: TicketLedger, ticket_id: str) -> Ticket:
+        try:
+            clean = validate_ticket_id(ticket_id)
+        except ValueError as exc:
+            raise ThreadError(str(exc), status_code=400) from exc
+        try:
+            return ledger.get_ticket(clean)
+        except KeyError as exc:
+            raise ThreadError(f"No thread with id {clean}.", status_code=404) from exc
+
+    def list_threads(self, root: Path, *, include_tickets: bool = False) -> list[dict[str, Any]]:
+        """Return every thread of *root*, newest first.
+
+        ``include_tickets`` also lists tickets planned outside the supervisor.
+        """
+        ledger = self._load(root)
+        tickets = [t for t in ledger.list_tickets() if include_tickets or self._is_thread(t)]
+        tickets.sort(key=lambda t: t.created_at, reverse=True)
+        return [self._summary(t) for t in tickets]
+
+    def counts(self, threads: list[dict[str, Any]]) -> dict[str, int]:
+        """Count threads by status for the live indicators."""
+        out: dict[str, int] = {}
+        for item in threads:
+            out[item["status"]] = out.get(item["status"], 0) + 1
+        return out
+
+    def snapshot(self, root: Path) -> dict[str, Any]:
+        """Return the threads payload Studio polls."""
+        threads = self.list_threads(root)
+        return {"threads": threads, "counts": self.counts(threads), "settings": self.settings(root)}
+
+    def detail(self, root: Path, ticket_id: str) -> dict[str, Any]:
+        """Return one thread with its goal, steps, and worker conversation."""
+        ledger = self._load(root)
+        ticket = self._get(ledger, ticket_id)
+        rt = self._runtime.get(ticket.ticket_id)
+        return {
+            **self._summary(ticket),
+            "goal": ticket.goal,
+            "follow_ups": list(ticket.metadata.get(FOLLOW_UPS_KEY) or []),
+            "pending_notes": list(rt.pending_notes) if rt is not None else [],
+            "verification_summary": ticket.verification_summary,
+            "blocked_reason": ticket.blocked_reason,
+            "activity": [item.to_json() for item in rt.activity] if rt is not None else [],
+            "conversation": self._conversation(ticket),
+        }
+
+    def _conversation(self, ticket: Ticket) -> list[dict[str, Any]]:
+        """Read the latest worker conversation of *ticket* from the session store."""
+        if self._session_store is None or ticket.attempts < 1:
+            return []
+        try:
+            session = self._session_store.load(worker_session_id(ticket.ticket_id, ticket.attempts))
+        except Exception:  # noqa: BLE001 — no stored transcript yet
+            return []
+        rows: list[dict[str, Any]] = []
+        for message in session.messages:
+            role = getattr(message.role, "value", str(message.role))
+            if role == "system":
+                continue
+            if role == "tool":
+                text = _short(message.content, 400)
+                rows.append({"role": "tool", "text": text})
+                continue
+            if message.content and message.content.strip():
+                rows.append({"role": role, "text": message.content.strip()[:4000]})
+            for call in message.tool_calls or []:
+                rows.append(
+                    {"role": "step", "text": describe_tool_call(call.name, dict(call.arguments))}
+                )
+        return rows
+
+    # -- starting --------------------------------------------------------
+
+    async def start_thread(
+        self,
+        root: Path,
+        *,
+        title: str,
+        instructions: str,
+        kind: str = "implement",
+        scope: list[str] | None = None,
+        provider: str | None = None,
+        model: str | None = None,
+        source: str = "supervisor",
+    ) -> dict[str, Any]:
+        """Create a thread for *instructions* and start its worker.
+
+        Raises:
+            ThreadError: The title or instructions are empty, or the kind is unknown.
+        """
+        clean_title = " ".join(title.split())[:120]
+        clean_goal = instructions.strip()
+        if not clean_title or not clean_goal:
+            raise ThreadError("A thread needs a title and instructions.", status_code=400)
+        try:
+            ticket_kind = TicketKind(kind)
+        except ValueError as exc:
+            choices = ", ".join(k.value for k in TicketKind)
+            raise ThreadError(
+                f"Unknown kind {kind!r}. Use one of: {choices}.", status_code=400
+            ) from exc
+        globs = [g.strip() for g in scope or [] if isinstance(g, str) and g.strip()]
+
+        async def _planner(_inp: Any, _ctx: Any, _limit: int) -> list[TicketDraft]:
+            return [
+                TicketDraft(
+                    title=clean_title,
+                    goal=clean_goal,
+                    kind=ticket_kind,
+                    scope_globs=globs,
+                    risk_level=RiskLevel.LOW,
+                    budget=TicketBudget(),
+                    metadata={_THREAD_SOURCE_TAG: True, "started_by": source},
+                )
+            ]
+
+        async with self._lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            router = build_super_router(root, ledger, config=self._config(), planner_fn=_planner)
+            route = await router.route_input(clean_goal, source="studio")
+        if not route.tickets:
+            raise ThreadError("The thread could not be created.", status_code=500)
+        ticket = route.tickets[0]
+        rt = self._rt(ticket.ticket_id)
+        rt.add("state", "Thread created")
+        if ticket.ticket_id in route.admitted_ids:
+            self._launch(root, ticket.ticket_id, route.project_input.input_id, provider, model)
+        else:
+            rt.add("state", "Waiting for your approval before it runs")
+        self._changed.set()
+        fresh = self._load(root).get_ticket(ticket.ticket_id)
+        return self._summary(fresh)
+
+    def _launch(
+        self,
+        root: Path,
+        ticket_id: str,
+        input_id: str,
+        provider: str | None,
+        model: str | None,
+    ) -> None:
+        rt = self._rt(ticket_id)
+        if rt.task is not None and not rt.task.done():
+            return
+        settings = self._settings.get(str(root), ThreadSettings())
+        rt.provider = provider or rt.provider
+        rt.model = model or rt.model
+        request = DispatchRequest(
+            root=root,
+            provider=settings.provider or rt.provider,
+            model=settings.model or rt.model,
+            verify_command=settings.verify_command,
+            parent_input_id=input_id,
+            event_sink=lambda event: self._on_event(ticket_id, event),
+        )
+        rt.error = ""
+        rt.finished_at = None
+        rt.task = asyncio.create_task(self._run(root, ticket_id, request))
+
+    async def _run(self, root: Path, ticket_id: str, request: DispatchRequest) -> None:
+        rt = self._rt(ticket_id)
+        try:
+            async with self._worker_slots():
+                rt.started_at = time.time()
+                rt.add("state", "Worker started")
+                self._changed.set()
+                await self._dispatch_fn(request)
+        except asyncio.CancelledError:
+            rt.add("state", "Stopped")
+            raise
+        except Exception as exc:  # noqa: BLE001 — shown on the thread, never raised
+            _logger.warning("Super-Agent thread %s failed: %s", ticket_id, exc)
+            rt.error = str(exc) or exc.__class__.__name__
+            rt.add("error", rt.error)
+            await asyncio.to_thread(self._fail_if_stuck, root, ticket_id, rt.error)
+        finally:
+            rt.finished_at = time.time()
+            rt.current_step = ""
+            self._changed.set()
+        await self._after_run(root, ticket_id)
+
+    def _fail_if_stuck(self, root: Path, ticket_id: str, error: str) -> None:
+        ledger = self._load(root)
+        with contextlib.suppress(KeyError, InvalidTicketTransitionError):
+            ticket = ledger.get_ticket(ticket_id)
+            if ticket.state in (TicketState.DISPATCHED, TicketState.VERIFYING):
+                ledger.transition_ticket(ticket_id, TicketState.FAILED, blocked_reason=error)
+            elif ticket.state == TicketState.ADMITTED:
+                ledger.transition_ticket(
+                    ticket_id, TicketState.CANCELLED, blocked_reason=f"Could not start: {error}"
+                )
+
+    async def _after_run(self, root: Path, ticket_id: str) -> None:
+        """Report the outcome and apply instructions queued while the thread ran."""
+        rt = self._rt(ticket_id)
+        rt.task = None  # this run is over; a follow-up may start the next one
+        ledger = await asyncio.to_thread(self._load, root)
+        with contextlib.suppress(KeyError):
+            ticket = ledger.get_ticket(ticket_id)
+            rt.add("state", _outcome_text(ticket))
+            if rt.pending_notes and ticket.state not in (TicketState.CANCELLED,):
+                notes, rt.pending_notes = rt.pending_notes, []
+                with contextlib.suppress(ThreadError):
+                    await self.message_thread(root, ticket_id, "\n".join(notes))
+        self._changed.set()
+
+    async def _on_event(self, ticket_id: str, event: Event) -> None:
+        rt = self._rt(ticket_id)
+        kind = event.type.value
+        data = event.data or {}
+        if kind == "tool.called":
+            text = describe_tool_call(
+                str(data.get("tool_name", "tool")), data.get("arguments") or {}
+            )
+            rt.current_step = text
+            rt.steps += 1
+            rt.add("step", text)
+        elif kind == "tool.completed" and data.get("has_error"):
+            rt.add("error", f"{data.get('tool_name', 'tool')} failed: {_short(data.get('error'))}")
+        elif kind == "iteration.started":
+            rt.current_step = "Thinking"
+        elif kind == "worktree.created":
+            rt.add("state", f"Working on branch {data.get('branch', '')}".strip())
+        elif kind == "super.ticket.dispatched":
+            attempt = data.get("attempt")
+            rt.add("state", f"Attempt {attempt}" if attempt else "Running")
+        elif kind == "super.ticket.updated" and data.get("state") == TicketState.VERIFYING.value:
+            rt.current_step = "Running checks"
+            rt.add("state", "Running checks")
+        elif kind == "super.ticket.failed":
+            rt.add("error", _short(data.get("error") or "Worker failed", 240))
+        self._changed.set()
+
+    # -- waiting ---------------------------------------------------------
+
+    async def wait(
+        self,
+        root: Path,
+        *,
+        ticket_ids: list[str] | None = None,
+        timeout_seconds: float = 600.0,
+    ) -> list[dict[str, Any]]:
+        """Wait until the given threads (or all active ones) stop running, or the timeout.
+
+        Returns:
+            The summaries of the awaited threads.
+        """
+        threads = await asyncio.to_thread(self.list_threads, root)
+        wanted = set(ticket_ids or []) or {
+            t["id"] for t in threads if t["status"] in _ACTIVE_STATUSES or t["live"]
+        }
+        if not wanted:
+            return threads[:10]
+        deadline = time.monotonic() + max(1.0, timeout_seconds)
+        while True:
+            chosen = [t for t in threads if t["id"] in wanted]
+            if not any(t["status"] in _ACTIVE_STATUSES or t["live"] for t in chosen):
+                return chosen
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return chosen
+            self._changed.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._changed.wait(), timeout=min(remaining, 5.0))
+            threads = await asyncio.to_thread(self.list_threads, root)
+
+    # -- steering --------------------------------------------------------
+
+    async def message_thread(
+        self, root: Path, ticket_id: str, text: str, *, by_user: bool = True
+    ) -> dict[str, Any]:
+        """Give a thread a follow-up instruction.
+
+        A thread that has not run yet takes the note at once. A finished one runs
+        again with the note, from a fresh worktree. A running one queues it for
+        when its attempt ends. A failed, cancelled, or merged thread continues in
+        a new thread. A thread waiting for approval runs only when the user sends
+        the message (``by_user``); the supervisor's note waits for that approval.
+
+        Raises:
+            ThreadError: The text is empty or the thread does not exist.
+        """
+        note = text.strip()
+        if not note:
+            raise ThreadError("The message is empty.", status_code=400)
+        ledger = await asyncio.to_thread(self._load, root)
+        ticket = self._get(ledger, ticket_id)
+        rt = self._rt(ticket.ticket_id)
+        notes = [*list(ticket.metadata.get(FOLLOW_UPS_KEY) or []), note]
+
+        live = rt.task is not None and not rt.task.done()
+        if not live and ticket.state in (TicketState.DISPATCHED, TicketState.VERIFYING):
+            ticket = ledger.transition_ticket(
+                ticket.ticket_id, TicketState.FAILED, blocked_reason=_STALE_DETAIL
+            )
+        if live:
+            rt.pending_notes.append(note)
+            rt.add("state", f"Message queued: {_short(note)}")
+            self._changed.set()
+            return {**self._summary(ticket), "outcome": "queued"}
+
+        if ticket.state in (TicketState.FAILED, TicketState.CANCELLED, TicketState.INTEGRATED):
+            return await self._continue_ended(root, ticket, note)
+
+        update = {FOLLOW_UPS_KEY: notes}
+        if ticket.state in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
+            ledger.transition_ticket(
+                ticket.ticket_id,
+                TicketState.BLOCKED_ON_HUMAN,
+                blocked_reason="Re-running with a follow-up instruction.",
+                metadata_update=update,
+            )
+            ticket = ledger.transition_ticket(
+                ticket.ticket_id, TicketState.ADMITTED, blocked_reason="", verification_summary=""
+            )
+        elif ticket.state == TicketState.BLOCKED_ON_HUMAN and not by_user:
+            rt.pending_notes.append(note)
+            rt.add("state", f"Note saved until you approve: {_short(note)}")
+            self._changed.set()
+            return {**self._summary(ticket), "outcome": "held"}
+        elif ticket.state == TicketState.BLOCKED_ON_HUMAN:
+            notes = [*notes[:-1], *rt.pending_notes, note]
+            rt.pending_notes.clear()
+            update = {FOLLOW_UPS_KEY: notes}
+            ledger.transition_ticket(
+                ticket.ticket_id, TicketState.ADMITTED, blocked_reason="", metadata_update=update
+            )
+            self._close_ticket_inbox(ledger, ticket.ticket_id, note)
+            ticket = ledger.get_ticket(ticket.ticket_id)
+        else:
+            ticket = self._annotate(ledger, ticket, update)
+        rt.add("state", f"Follow-up: {_short(note)}")
+        if ticket.state == TicketState.ADMITTED:
+            self._launch(root, ticket.ticket_id, ticket.parent_input_id, rt.provider, rt.model)
+        self._changed.set()
+        return {**self._summary(ledger.get_ticket(ticket.ticket_id)), "outcome": "rerun"}
+
+    async def _continue_ended(self, root: Path, ticket: Ticket, note: str) -> dict[str, Any]:
+        """Start a follow-up thread for an ended *ticket*, carrying its goal as context."""
+        context = (
+            f"Earlier thread '{ticket.title}' ({ticket.ticket_id}) had this goal:\n{ticket.goal}"
+        )
+        if ticket.blocked_reason:
+            context += f"\nIt ended with: {ticket.blocked_reason}"
+        if ticket.state == TicketState.INTEGRATED:
+            context += "\nIts changes are already merged."
+        follow = await self.start_thread(
+            root,
+            title=f"{ticket.title} (follow-up)",
+            instructions=f"{note}\n\n{context}",
+            kind=ticket.kind.value,
+            scope=list(ticket.scope_globs),
+            source="follow_up",
+        )
+        self._rt(ticket.ticket_id).add("state", f"Continued in thread {follow['id']}")
+        return {**follow, "outcome": "new_thread", "continues": ticket.ticket_id}
+
+    @staticmethod
+    def _annotate(ledger: TicketLedger, ticket: Ticket, update: dict[str, Any]) -> Ticket:
+        """Add follow-ups to a ticket that has not run yet, without a state change."""
+        if ticket.state == TicketState.ADMITTED:
+            ledger.transition_ticket(
+                ticket.ticket_id, TicketState.BLOCKED_ON_HUMAN, metadata_update=update
+            )
+            return ledger.transition_ticket(ticket.ticket_id, TicketState.ADMITTED)
+        return ticket
+
+    @staticmethod
+    def _close_ticket_inbox(ledger: TicketLedger, ticket_id: str, note: str) -> None:
+        budget = AttentionBudget()
+        for item in ledger.list_inbox(unresolved_only=True):
+            if ticket_id in item.ticket_ids:
+                with contextlib.suppress(KeyError):
+                    budget.resolve_item(ledger, item.item_id, "approve", resolution_note=note)
+
+    async def approve_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
+        """Let a thread that waits for approval run."""
+        ledger = await asyncio.to_thread(self._load, root)
+        ticket = self._get(ledger, ticket_id)
+        if ticket.state != TicketState.BLOCKED_ON_HUMAN:
+            raise ThreadError("This thread is not waiting for approval.")
+        rt = self._rt(ticket.ticket_id)
+        notes = [*list(ticket.metadata.get(FOLLOW_UPS_KEY) or []), *rt.pending_notes]
+        rt.pending_notes.clear()
+        ticket = ledger.transition_ticket(
+            ticket.ticket_id,
+            TicketState.ADMITTED,
+            blocked_reason="",
+            metadata_update={FOLLOW_UPS_KEY: notes},
+        )
+        self._close_ticket_inbox(ledger, ticket.ticket_id, "approved")
+        rt.add("state", "Approved to run")
+        self._launch(root, ticket.ticket_id, ticket.parent_input_id, rt.provider, rt.model)
+        self._changed.set()
+        return self._summary(ledger.get_ticket(ticket.ticket_id))
+
+    # -- stopping and integrating ---------------------------------------
+
+    async def cancel_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
+        """Stop a thread. A running worker is cancelled; its worktree is removed.
+
+        Raises:
+            ThreadError: The thread already finished for good.
+        """
+        ledger = await asyncio.to_thread(self._load, root)
+        ticket = self._get(ledger, ticket_id)
+        rt = self._rt(ticket.ticket_id)
+        rt.pending_notes.clear()
+        task = rt.task
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+            ledger = await asyncio.to_thread(self._load, root)
+            ticket = ledger.get_ticket(ticket.ticket_id)
+        if ticket.state not in (
+            TicketState.CANCELLED,
+            TicketState.INTEGRATED,
+            TicketState.FAILED,
+        ):
+            try:
+                ledger.transition_ticket(
+                    ticket.ticket_id, TicketState.CANCELLED, blocked_reason="Cancelled"
+                )
+            except InvalidTicketTransitionError as exc:
+                raise ThreadError(str(exc)) from exc
+        elif ticket.state != TicketState.CANCELLED and task is None:
+            raise ThreadError(f"This thread already ended ({_STATUS_BY_STATE[ticket.state]}).")
+        await asyncio.to_thread(close_settled_inbox_items, ledger)
+        rt.add("state", "Cancelled")
+        self._changed.set()
+        return self._summary(ledger.get_ticket(ticket.ticket_id))
+
+    async def integrate_thread(
+        self, root: Path, ticket_id: str, *, strategy: Literal["merge", "rebase"] = "merge"
+    ) -> dict[str, Any]:
+        """Merge a ready thread's branch into the current branch.
+
+        Raises:
+            ThreadError: The thread is not ready, or the merge conflicted.
+        """
+        ledger = await asyncio.to_thread(self._load, root)
+        ticket = self._get(ledger, ticket_id)
+        if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
+            status = _STATUS_BY_STATE.get(ticket.state, ticket.state.value)
+            raise ThreadError(f"Only a ready thread can be integrated; this one is {status}.")
+
+        async def _noop(_ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            return WorkerExecutionResult(success=False, error="No worker execution configured")
+
+        dispatcher = SuperAgentDispatcher(
+            repo_path=root, ledger=ledger, worker_fn=_noop, merge_strategy=strategy
+        )
+        outcomes = await dispatcher.integrate_ready_tickets(ticket_ids=[ticket.ticket_id])
+        await asyncio.to_thread(close_settled_inbox_items, ledger)
+        final = ledger.get_ticket(ticket.ticket_id)
+        rt = self._rt(ticket.ticket_id)
+        if final.state == TicketState.INTEGRATED:
+            rt.add("state", "Merged into your branch")
+        else:
+            reason = final.blocked_reason or (outcomes[0].ticket.blocked_reason if outcomes else "")
+            rt.add("error", f"Merge did not complete: {reason or final.state.value}")
+        self._changed.set()
+        return self._summary(final)
+
+    async def aclose(self) -> None:
+        """Cancel running threads, for server shutdown."""
+        tasks = [rt.task for rt in self._runtime.values() if rt.task and not rt.task.done()]
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with contextlib.suppress(BaseException):
+                await task
+
+
+def _outcome_text(ticket: Ticket) -> str:
+    status = _STATUS_BY_STATE.get(ticket.state, "queued")
+    if status == "ready":
+        reason = str(ticket.metadata.get("verification_reason") or "")
+        if reason == "unverified":
+            return "Done, unchecked: no check command is set. Review the diff."
+        return "Done, checks passed. Ready to integrate."
+    if status == "needs_you":
+        return f"Needs you: {ticket.blocked_reason or 'approval required'}"
+    if status == "failed":
+        return f"Failed: {ticket.blocked_reason or 'see steps'}"
+    if status == "cancelled":
+        return "Cancelled"
+    if status == "conflict":
+        return "Conflicts with your branch"
+    if status == "merged":
+        return "Merged"
+    return status.capitalize()
+
+
+_TICKET_ID_RE = re.compile(r"^tkt-[0-9a-f]+$")
+
+
+def looks_like_thread_id(value: str) -> bool:
+    """Whether *value* has the shape of a thread id."""
+    return bool(_TICKET_ID_RE.match(value.strip()))
+
+
+__all__ = [
+    "ThreadError",
+    "ThreadService",
+    "ThreadSettings",
+    "ThreadStatus",
+    "describe_tool_call",
+    "looks_like_thread_id",
+]

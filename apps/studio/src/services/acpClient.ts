@@ -20,6 +20,7 @@ import type {
   SessionListResult,
   SessionLoadResult,
   SessionNewResult,
+  SessionRole,
   SessionPromptResult,
   SessionUpdate,
   UsageReport,
@@ -346,8 +347,12 @@ export class WebSocketACPClient implements ACPTransport {
     return this.call<SessionListResult>("session/list", params);
   }
 
-  async newSession(cwd: string): Promise<SessionNewResult> {
-    return this.call<SessionNewResult>("session/new", { cwd, mcpServers: [] });
+  async newSession(cwd: string, options: { role?: SessionRole } = {}): Promise<SessionNewResult> {
+    const params: Record<string, unknown> = { cwd, mcpServers: [] };
+    if (options.role && options.role !== "agent") {
+      params._meta = { agentForge: { role: options.role } };
+    }
+    return this.call<SessionNewResult>("session/new", params);
   }
 
   async loadSession(sessionId: string, cwd?: string): Promise<SessionLoadResult> {

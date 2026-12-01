@@ -21,6 +21,7 @@ from agent_forge.orchestration.super_agent import (
 
 if TYPE_CHECKING:
     from agent_forge.orchestration.events import EventBus
+    from agent_forge.orchestration.super_agent import TicketPlannerFn
 
 DEFAULT_SUPER_LEDGER_RELPATH = ".agent-forge/super-agent"
 _TICKET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -96,8 +97,12 @@ def build_super_router(
     config: ForgeConfig | None = None,
     admission_mode: Literal["guarded", "strict", "auto"] | None = None,
     event_bus: EventBus | None = None,
+    planner_fn: TicketPlannerFn | None = None,
 ) -> SuperAgentRouter:
-    """Construct a configured :class:`SuperAgentRouter` wired to *ledger*."""
+    """Construct a configured :class:`SuperAgentRouter` wired to *ledger*.
+
+    Pass *planner_fn* to supply the tickets yourself instead of the heuristic split.
+    """
     cfg = config or load_config()
     sa = cfg.super_agent
     mode = admission_mode or sa.admission_mode
@@ -113,6 +118,7 @@ def build_super_router(
         admission=admission,
         attention_budget=attention,
         event_bus=event_bus,
+        planner_fn=planner_fn,
         max_tickets_per_input=sa.max_tickets_per_input,
         default_ticket_max_iterations=sa.default_ticket_max_iterations,
         default_ticket_max_tokens=sa.default_ticket_max_tokens,

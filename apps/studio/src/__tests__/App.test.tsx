@@ -182,38 +182,64 @@ function createFakeTransport(): WorkspaceTransport & { files: Map<string, string
       memory.length = 0;
       return { path: ".agent-forge/memory.md", entries: [], raw: "", cleared: count };
     }),
-    getSuperState: vi.fn(async () => ({
-      ledger_dir: "/tmp/repo/.agent-forge/super-agent",
-      tickets: [
-        {
-          ticket_id: "tkt-ready-1",
-          parent_input_id: "inp-1",
-          title: "Ready Super Diff",
-          goal: "Update src/main.py",
-          kind: "implement",
-          state: "ready_for_review",
-          depends_on: [],
-          scope_globs: ["src/main.py"],
-          risk_level: "low",
-          branch: "agent-forge/super/tkt-ready-1",
-          verification_summary: "verified",
-          blocked_reason: "",
-          attempts: 1,
-          created_at: "2026-11-27T00:00:00Z",
-          updated_at: "2026-11-27T00:00:00Z",
-        },
-      ],
-      inbox: [],
-      summary: {
-        total: 1,
-        admitted: 0,
-        dispatched: 0,
-        ready_for_review: 1,
-        integrated: 0,
-        blocked: 0,
-        failed: 0,
-        unresolved_inbox: 0,
+    listThreads: vi.fn(async () => ({
+      threads: [{
+      id: "tkt-ready-1",
+      title: "Ready Super Diff",
+      status: "ready" as const,
+      state: "ready_for_review",
+      kind: "implement",
+      checked: true,
+      unchecked: false,
+      detail: "verified",
+      current_step: "",
+      steps: 3,
+      attempts: 1,
+      branch: "agent-forge/super/tkt-ready-1",
+      created_at: "2026-11-27T00:00:00Z",
+      updated_at: "2026-11-27T00:00:00Z",
+      started_at: 1_700_000_000,
+      finished_at: 1_700_000_090,
+      queued_notes: 0,
+      live: false,
+    }],
+      counts: { ready: 1 },
+      settings: {
+        verify_command: null,
+        configured_verify_command: "",
+        effective_verify_command: "",
+        provider: "",
+        model: "",
       },
+    })),
+    getThread: vi.fn(async () => ({
+      ...{
+      id: "tkt-ready-1",
+      title: "Ready Super Diff",
+      status: "ready" as const,
+      state: "ready_for_review",
+      kind: "implement",
+      checked: true,
+      unchecked: false,
+      detail: "verified",
+      current_step: "",
+      steps: 3,
+      attempts: 1,
+      branch: "agent-forge/super/tkt-ready-1",
+      created_at: "2026-11-27T00:00:00Z",
+      updated_at: "2026-11-27T00:00:00Z",
+      started_at: 1_700_000_000,
+      finished_at: 1_700_000_090,
+      queued_notes: 0,
+      live: false,
+    },
+      goal: "Update src/main.py",
+      follow_ups: [],
+      pending_notes: [],
+      verification_summary: "verified",
+      blocked_reason: "",
+      activity: [{ at: 1_700_000_001, kind: "step" as const, text: "write_file src/main.py" }],
+      conversation: [{ role: "assistant" as const, text: "Changed the greeting." }],
     })),
     getSuperTicketDiff: vi.fn(async (ticketId: string) => ({
       ticket_id: ticketId,
@@ -336,10 +362,15 @@ describe("StudioApp web code editor shell", () => {
     await user.click(diagBtn);
     expect(screen.getByText("Expected two blank lines")).toBeInTheDocument();
 
-    // Open Super-Agent Ticket Board and review verified ticket diff in DiffReviewPane
+    // Open the Super-Agent chat, open its thread, and review the thread's diff
     await user.click(screen.getByRole("button", { name: "Super-Agent" }));
-    expect(await screen.findByText("Ready Super Diff")).toBeInTheDocument();
-    await user.click(screen.getByLabelText("Review ticket diff tkt-ready-1"));
+    await waitFor(() =>
+      expect(acpTransport.newSession).toHaveBeenCalledWith("/tmp/repo", { role: "supervisor" }),
+    );
+    await user.click(await screen.findByLabelText("Open thread Ready Super Diff"));
+    expect((await screen.findAllByText("Changed the greeting.")).length).toBeGreaterThan(0);
+    expect(screen.getByText("write_file src/main.py")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Review diff/ }));
     expect(await screen.findByText("print('hello') -> print('super diff')")).toBeInTheDocument();
   });
 

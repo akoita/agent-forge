@@ -1,0 +1,488 @@
+"""Tests for Super-Agent threads: the service, the supervisor tools, and the REST routes."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+import time
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from agent_forge.acp.server import ACPServer, _requested_role
+from agent_forge.acp.super_threads import ThreadError, ThreadService, describe_tool_call
+from agent_forge.acp.supervisor import (
+    SUPERVISOR_ROLE,
+    NullSandbox,
+    build_supervisor_prompt,
+    create_supervisor_registry,
+)
+from agent_forge.acp.ws_transport import create_acp_ws_app
+from agent_forge.agent.session import SessionStore
+from agent_forge.orchestration.events import Event, EventType
+from agent_forge.orchestration.super_agent import TicketState
+from agent_forge.orchestration.super_agent_dispatcher import FOLLOW_UPS_KEY
+from agent_forge.orchestration.super_agent_store import load_super_ledger
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult
+
+
+def _init_repo(path: Path) -> Path:
+    env = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+    path.mkdir(parents=True, exist_ok=True)
+    for args in (
+        ("init", "-b", "main"),
+        ("config", "user.name", "Test User"),
+        ("config", "user.email", "test@example.com"),
+    ):
+        subprocess.run(["git", *args], cwd=path, env=env, check=True, capture_output=True)  # noqa: S603, S607
+    (path / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=path, env=env, check=True, capture_output=True)  # noqa: S607
+    subprocess.run(
+        ["git", "commit", "-m", "initial"],  # noqa: S607
+        cwd=path,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    return path
+
+
+class _FakeWorkers:
+    """Stands in for real workers: moves the thread's ticket through its states.
+
+    ``gate`` holds a run in the dispatched state until it is set. ``outcome``
+    picks the end state: ``ready`` (unchecked) or ``failed``.
+    """
+
+    def __init__(self, *, outcome: str = "ready", hold: bool = False) -> None:
+        self.calls: list[DispatchRequest] = []
+        self.outcome = outcome
+        self.gate = asyncio.Event()
+        if not hold:
+            self.gate.set()
+
+    async def __call__(self, request: DispatchRequest) -> DispatchResult:
+        self.calls.append(request)
+        ledger, _ = load_super_ledger(request.root)
+        ticket = next(
+            t
+            for t in ledger.list_tickets(parent_input_id=request.parent_input_id)
+            if t.state == TicketState.ADMITTED
+        )
+        tid = ticket.ticket_id
+        ledger.transition_ticket(tid, TicketState.DISPATCHED, attempts=ticket.attempts + 1)
+        sink = request.event_sink
+        if sink is not None:
+            await sink(Event(type=EventType.ITERATION_STARTED, run_id=f"{tid}-a1", data={}))
+            await sink(
+                Event(
+                    type=EventType.TOOL_CALLED,
+                    run_id=f"{tid}-a1",
+                    data={"tool_name": "shell", "arguments": {"command": "pytest -q"}},
+                )
+            )
+        try:
+            await self.gate.wait()
+        except asyncio.CancelledError:
+            ledger.transition_ticket(tid, TicketState.CANCELLED, blocked_reason="Cancelled.")
+            raise
+        if self.outcome == "failed":
+            ledger.transition_ticket(tid, TicketState.FAILED, blocked_reason="worker crashed")
+            return {"ready_for_review": [], "integrated": [], "blocked": [], "failed": [tid]}
+        ledger.transition_ticket(tid, TicketState.VERIFYING)
+        ledger.transition_ticket(
+            tid,
+            TicketState.READY_FOR_REVIEW,
+            verification_summary="No check command",
+            metadata_update={"verification_reason": "unverified"},
+        )
+        return {"ready_for_review": [tid], "integrated": [], "blocked": [], "failed": []}
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(
+        "agent_forge.orchestration.super_agent_store.USER_CONFIG_DIR",
+        tmp_path / "user-cfg",
+    )
+    return _init_repo(tmp_path / "repo")
+
+
+def _ticket(repo: Path, tid: str) -> Any:
+    ledger, _ = load_super_ledger(repo)
+    return ledger.get_ticket(tid)
+
+
+async def _settle(service: ThreadService, repo: Path, tid: str) -> dict[str, Any]:
+    done = await service.wait(repo, ticket_ids=[tid], timeout_seconds=5)
+    return done[0]
+
+
+def test_describe_tool_call_prefers_the_meaningful_argument() -> None:
+    assert describe_tool_call("shell", {"command": "pytest -q"}) == "shell pytest -q"
+    assert describe_tool_call("read_file", {"path": "app.py"}) == "read_file app.py"
+    assert describe_tool_call("think", {}) == "think"
+
+
+def test_start_thread_runs_its_own_dispatch_and_ends_ready(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers()
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(
+            repo, title="Add health route", instructions="Add GET /health to app.py."
+        )
+        assert item["status"] in ("queued", "running")
+        done = await _settle(service, repo, item["id"])
+        assert done["status"] == "ready"
+        assert done["unchecked"] is True
+        assert workers.calls[0].parent_input_id == _ticket(repo, item["id"]).parent_input_id
+        detail = service.detail(repo, item["id"])
+        texts = [a["text"] for a in detail["activity"]]
+        assert "shell pytest -q" in texts
+        assert any("unchecked" in t for t in texts)
+        snap = service.snapshot(repo)
+        assert snap["counts"] == {"ready": 1}
+
+    asyncio.run(scenario())
+
+
+def test_threads_list_ignores_tickets_planned_elsewhere(repo: Path) -> None:
+    async def scenario() -> None:
+        from agent_forge.orchestration.super_agent_store import build_super_router
+
+        ledger, _ = load_super_ledger(repo)
+        await build_super_router(repo, ledger).route_input("Edit app.py to set VALUE to 2")
+        service = ThreadService(dispatch_fn=_FakeWorkers())
+        assert service.list_threads(repo) == []
+        assert service.list_threads(repo, include_tickets=True)
+
+    asyncio.run(scenario())
+
+
+def test_message_to_ready_thread_reruns_it_with_the_follow_up(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers()
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="T", instructions="Do it.")
+        await _settle(service, repo, item["id"])
+        result = await service.message_thread(repo, item["id"], "Also add a test.")
+        assert result["outcome"] == "rerun"
+        done = await _settle(service, repo, item["id"])
+        assert done["status"] == "ready"
+        assert len(workers.calls) == 2
+        assert _ticket(repo, item["id"]).metadata[FOLLOW_UPS_KEY] == ["Also add a test."]
+
+    asyncio.run(scenario())
+
+
+def test_message_to_running_thread_is_queued_then_applied(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="T", instructions="Do it.")
+        for _ in range(100):
+            if service.list_threads(repo)[0]["status"] == "running":
+                break
+            await asyncio.sleep(0.01)
+        running = service.list_threads(repo)[0]
+        assert running["current_step"] == "shell pytest -q"
+        result = await service.message_thread(repo, item["id"], "Use port 9000.")
+        assert result["outcome"] == "queued"
+        workers.gate.set()
+        for _ in range(200):
+            if len(workers.calls) == 2 and service.list_threads(repo)[0]["status"] == "ready":
+                break
+            await asyncio.sleep(0.01)
+        assert len(workers.calls) == 2
+        assert _ticket(repo, item["id"]).metadata[FOLLOW_UPS_KEY] == ["Use port 9000."]
+
+    asyncio.run(scenario())
+
+
+def test_message_to_failed_thread_continues_in_a_new_thread(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(outcome="failed"))
+        item = await service.start_thread(repo, title="Fix bug", instructions="Fix it.")
+        done = await _settle(service, repo, item["id"])
+        assert done["status"] == "failed"
+        result = await service.message_thread(repo, item["id"], "Try the other approach.")
+        assert result["outcome"] == "new_thread"
+        assert result["id"] != item["id"]
+        new_goal = _ticket(repo, result["id"]).goal
+        assert "Try the other approach." in new_goal
+        assert "Fix it." in new_goal
+
+    asyncio.run(scenario())
+
+
+def test_cancel_stops_a_running_thread(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="T", instructions="Do it.")
+        await asyncio.sleep(0.05)
+        result = await service.cancel_thread(repo, item["id"])
+        assert result["status"] == "cancelled"
+        with pytest.raises(ThreadError):
+            await service.integrate_thread(repo, item["id"])
+
+    asyncio.run(scenario())
+
+
+def test_supervisor_note_never_approves_a_waiting_thread(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers()
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="T", instructions="Do it.")
+        await _settle(service, repo, item["id"])
+        ledger, _ = load_super_ledger(repo)
+        ledger.transition_ticket(item["id"], TicketState.BLOCKED_ON_HUMAN, blocked_reason="risky")
+        held = await service.message_thread(repo, item["id"], "Keep it small.", by_user=False)
+        assert held["outcome"] == "held"
+        assert held["status"] == "needs_you"
+        assert len(workers.calls) == 1
+        approved = await service.approve_thread(repo, item["id"])
+        assert approved["status"] in ("queued", "running")
+        await _settle(service, repo, item["id"])
+        assert _ticket(repo, item["id"]).metadata[FOLLOW_UPS_KEY] == ["Keep it small."]
+
+    asyncio.run(scenario())
+
+
+def test_stale_running_thread_reads_as_stopped(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="T", instructions="Do it.")
+        await asyncio.sleep(0.05)
+        # A second service has no live worker for the dispatched ticket, as after a restart.
+        summary = ThreadService(dispatch_fn=_FakeWorkers()).list_threads(repo)[0]
+        assert summary["id"] == item["id"]
+        assert summary["status"] == "failed"
+        assert "Studio closed" in summary["detail"]
+        workers.gate.set()
+        await _settle(service, repo, item["id"])
+
+    asyncio.run(scenario())
+
+
+def test_supervisor_tools_start_list_and_read(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers())
+        tools = create_supervisor_registry(service, repo)
+        names = {d.name for d in tools.list_definitions()}
+        assert names == {
+            "start_thread",
+            "list_threads",
+            "read_thread",
+            "wait_for_threads",
+            "message_thread",
+            "cancel_thread",
+            "integrate_thread",
+        }
+        assert tools.get("integrate_thread").requires_approval is True
+        assert tools.get("list_threads").side_effecting is False
+        sandbox = NullSandbox()
+        started = await tools.get("start_thread").execute(
+            {"title": "Docs", "instructions": "Write README usage."}, sandbox
+        )
+        assert started.error is None
+        assert "Started thread" in started.output
+        waited = await tools.get("wait_for_threads").execute({"timeout_seconds": 5}, sandbox)
+        assert "ready" in waited.output
+        listed = await tools.get("list_threads").execute({}, sandbox)
+        assert "Docs" in listed.output
+        tid = service.list_threads(repo)[0]["id"]
+        read = await tools.get("read_thread").execute({"thread_id": tid}, sandbox)
+        assert "Write README usage." in read.output
+        bad = await tools.get("read_thread").execute({"thread_id": "tkt-0000000000"}, sandbox)
+        assert bad.error
+
+    asyncio.run(scenario())
+
+
+def test_null_sandbox_refuses_commands_and_files() -> None:
+    async def scenario() -> None:
+        box = NullSandbox()
+        await box.start("/tmp")
+        assert (await box.exec("ls")).exit_code == 1
+        with pytest.raises(FileNotFoundError):
+            await box.read_file("/workspace/a")
+        with pytest.raises(PermissionError):
+            await box.write_file("/workspace/a", "x")
+
+    asyncio.run(scenario())
+
+
+def test_supervisor_prompt_names_the_workspace(repo: Path) -> None:
+    prompt = build_supervisor_prompt(repo)
+    assert "app.py" in prompt
+    assert "threads" in prompt
+
+
+def test_session_new_reads_the_supervisor_role(tmp_path: Path) -> None:
+    assert _requested_role({"_meta": {"agentForge": {"role": "supervisor"}}}) == SUPERVISOR_ROLE
+    assert _requested_role({"_meta": {"agentForge": {"role": "admin"}}}) == "agent"
+    assert _requested_role({}) == "agent"
+    store = SessionStore(tmp_path / "sessions")
+    server = ACPServer(session_store=store, approval_mode="auto")
+    session = server._create_acp_session(
+        session_id="sess_sup", cwd=str(tmp_path), mcp_servers={}, role=SUPERVISOR_ROLE
+    )
+    assert session.approval_mode == "prompt"
+    summary = store.list_sessions(repo_path=tmp_path)[0]
+    assert summary.role == SUPERVISOR_ROLE
+    assert summary.title == "Super-Agent"
+    restored = ACPServer(session_store=store)._restore_acp_session(
+        session_id="sess_sup", raw_cwd=str(tmp_path), incoming_mcp={}
+    )
+    assert restored is not None
+    assert restored.role == SUPERVISOR_ROLE
+
+
+def test_thread_routes_drive_a_thread(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_FORGE_ACP_TOKEN", "test-token")
+    workers = _FakeWorkers()
+    app = create_acp_ws_app(
+        workspace_root=repo,
+        server_factory=lambda: ACPServer(),
+        super_dispatch_fn=workers,
+    )
+    with TestClient(app) as client:
+        token = client.post("/auth/session", headers={"Authorization": "Bearer test-token"})
+        assert token.status_code == 200
+        csrf = token.json()["csrfToken"]
+        headers = {"X-CSRF-Token": csrf}
+        empty = client.get("/workspace/super/threads")
+        assert empty.status_code == 200
+        assert empty.json()["threads"] == []
+        settings = client.post(
+            "/workspace/super/threads/settings",
+            json={"verify_command": "pytest -q"},
+            headers=headers,
+        )
+        assert settings.json()["settings"]["effective_verify_command"] == "pytest -q"
+        service: ThreadService = app.state.thread_service
+
+        async def _start() -> dict[str, Any]:
+            return await service.start_thread(repo, title="T", instructions="Do it.")
+
+        item = client.portal.call(_start) if hasattr(client, "portal") else None
+        assert item is not None
+        tid = item["id"]
+        for _ in range(200):
+            if client.get("/workspace/super/threads").json()["threads"][0]["status"] == "ready":
+                break
+            time.sleep(0.01)
+        detail = client.get(f"/workspace/super/threads/{tid}")
+        assert detail.status_code == 200
+        assert detail.json()["goal"] == "Do it."
+        missing = client.get("/workspace/super/threads/tkt-0000000000")
+        assert missing.status_code == 404
+        cancel = client.post(f"/workspace/super/threads/{tid}/cancel", headers=headers)
+        assert cancel.status_code == 200
+        assert cancel.json()["thread"]["status"] == "cancelled"
+        again = client.post(f"/workspace/super/threads/{tid}/integrate", headers=headers)
+        assert again.status_code == 409
+        assert workers.calls[0].verify_command == "pytest -q"
+
+
+def test_supervisor_chat_turn_starts_a_thread_with_only_thread_tools(
+    repo: Path, tmp_path: Path
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from agent_forge.config import ForgeConfig
+    from agent_forge.llm.base import LLMResponse, TokenUsage, ToolCall
+
+    from .test_acp_stateful_sessions import _collect_until_id, _QueueReader, _QueueWriter
+
+    seen: list[dict[str, Any]] = []
+    replies = iter(
+        [
+            LLMResponse(
+                content="",
+                tool_calls=[
+                    ToolCall(
+                        id="c1",
+                        name="start_thread",
+                        arguments={"title": "Health", "instructions": "Add /health."},
+                    )
+                ],
+                usage=TokenUsage(10, 5, 15),
+                finish_reason="tool_calls",
+            ),
+            LLMResponse(
+                content="Started one thread.",
+                tool_calls=[],
+                usage=TokenUsage(10, 5, 15),
+                finish_reason="stop",
+            ),
+        ]
+    )
+
+    async def _complete(messages: list[Any], **kwargs: Any) -> LLMResponse:
+        seen.append({"system": messages[0].content, "tools": kwargs.get("tools")})
+        return next(replies)
+
+    llm = AsyncMock()
+    llm.complete.side_effect = _complete
+
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers())
+        server = ACPServer(
+            config=ForgeConfig(),
+            session_store=SessionStore(base_dir=tmp_path / "sessions"),
+            provider_factory=lambda _p, _k: llm,
+        )
+        server.share_thread_service(service)
+        reader, writer = _QueueReader(), _QueueWriter()
+        task = asyncio.create_task(server.serve(reader, writer))
+        await reader.feed({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        await _collect_until_id(writer, 1)
+        await reader.feed(
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "session/new",
+                "params": {"cwd": str(repo), "_meta": {"agentForge": {"role": "supervisor"}}},
+            }
+        )
+        _, created = await _collect_until_id(writer, 2)
+        sid = created["result"]["sessionId"]
+        await reader.feed(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "session/prompt",
+                "params": {"sessionId": sid, "prompt": [{"type": "text", "text": "Add health"}]},
+            }
+        )
+        _, done = await _collect_until_id(writer, 3)
+        assert done["result"]["stopReason"] == "end_turn"
+        await reader.feed({"jsonrpc": "2.0", "id": 4, "method": "session/list", "params": {}})
+        _, listed = await _collect_until_id(writer, 4)
+        roles = {s["sessionId"]: s["_meta"]["role"] for s in listed["result"]["sessions"]}
+        assert roles[sid] == SUPERVISOR_ROLE
+        await reader.close()
+        await task
+        threads = await service.wait(repo, timeout_seconds=5)
+        assert [t["title"] for t in threads] == ["Health"]
+
+    asyncio.run(scenario())
+    assert seen[0]["system"].startswith("You are the Super-Agent")
+    tool_names = {getattr(t, "name", None) for t in seen[0]["tools"] or []}
+    assert "start_thread" in tool_names
+    assert "shell" not in tool_names
+    assert "write_file" not in tool_names

@@ -22,20 +22,44 @@ from agent_forge.orchestration.super_agent_store import load_super_ledger
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from agent_forge.orchestration.events import Event
+
 _logger = logging.getLogger(__name__)
 
 DispatchResult = dict[str, list[str]]
 """Ticket ids grouped by outcome: ``ready_for_review``, ``integrated``, ``blocked``, ``failed``."""
 
 
+EventSink = Callable[["Event"], Awaitable[None]]
+"""Receives the worker and ticket events of one dispatch, for live progress."""
+
+WORKER_EVENT_TYPES: tuple[str, ...] = (
+    "worktree.created",
+    "iteration.started",
+    "tool.called",
+    "tool.completed",
+    "super.ticket.dispatched",
+    "super.ticket.updated",
+    "super.ticket.verified",
+    "super.ticket.failed",
+)
+"""Event types a dispatch forwards to its :data:`EventSink`."""
+
+
 @dataclass(frozen=True)
 class DispatchRequest:
-    """What a Studio dispatch runs: the workspace and optional worker overrides."""
+    """What a Studio dispatch runs: the workspace and optional worker overrides.
+
+    ``parent_input_id`` limits the dispatch to the tickets of one project input,
+    which is how one Super-Agent thread runs without waiting for the others.
+    """
 
     root: Path
     provider: str | None = None
     model: str | None = None
     verify_command: str | None = None
+    parent_input_id: str | None = None
+    event_sink: EventSink | None = None
 
 
 DispatchFn = Callable[[DispatchRequest], Awaitable[DispatchResult]]
@@ -57,6 +81,8 @@ async def run_admitted_tickets(request: DispatchRequest) -> DispatchResult:
     Raises:
         RuntimeError: Workers need an API key that is not set.
     """
+    from agent_forge.agent.session import SessionStore
+    from agent_forge.orchestration.events import EventType
     from agent_forge.orchestration.super_agent_runtime import build_super_dispatcher
 
     overrides: dict[str, Any] = {}
@@ -67,15 +93,19 @@ async def run_admitted_tickets(request: DispatchRequest) -> DispatchResult:
     cfg = load_config(cli_overrides=overrides or None)
     ledger, _dir = await asyncio.to_thread(load_super_ledger, request.root, config=cfg)
     verify = (request.verify_command or "").strip() or None
-    dispatcher, _bus = build_super_dispatcher(
+    dispatcher, bus = build_super_dispatcher(
         request.root,
         ledger,
         cfg,
         provider_override=request.provider,
         verify_command=verify,
         auto_integrate=False,
+        session_store=SessionStore(),
     )
-    batch = await dispatcher.run_until_idle()
+    if request.event_sink is not None:
+        for event_type in WORKER_EVENT_TYPES:
+            await bus.subscribe(EventType(event_type), request.event_sink)
+    batch = await dispatcher.run_until_idle(parent_input_id=request.parent_input_id)
     return {
         "ready_for_review": list(batch.ready_for_review_ids),
         "integrated": list(batch.integrated_ids),
@@ -171,9 +201,11 @@ class SuperDispatchRunner:
 
 
 __all__ = [
+    "WORKER_EVENT_TYPES",
     "DispatchFn",
     "DispatchRequest",
     "DispatchResult",
+    "EventSink",
     "SuperDispatchRunner",
     "run_admitted_tickets",
 ]

@@ -65,6 +65,8 @@ export interface PromptComposerProps {
   onChangeConfig: (configId: string, value: string) => void;
   onSend: (text: string, images: PromptImage[]) => void;
   onCancel: () => void;
+  /** Hint in the empty prompt box when idle. */
+  placeholder?: string;
 }
 
 const MAX_MENU_ITEMS = 8;
@@ -120,6 +122,7 @@ export function PromptComposer({
   onChangeConfig,
   onSend,
   onCancel,
+  placeholder = "Ask Agent Forge to change, run or explain something",
 }: PromptComposerProps) {
   const storeKey = sessionId ?? "";
   const [draft, setDraftState] = useState(() => draftStore?.get(storeKey) ?? "");
@@ -512,7 +515,7 @@ export function PromptComposer({
             enabled
               ? promptRunning
                 ? "Add a follow-up; it sends when the agent finishes"
-                : "Ask Agent Forge to change, run or explain something"
+                : placeholder
               : "Connect to start a session"
           }
           value={draft}

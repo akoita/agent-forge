@@ -1,428 +1,219 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { SuperAgentPanel } from "../components/SuperAgentPanel";
-import type { SuperStateResponse } from "../types/workspace";
+import type { AgentPanelProps } from "../components/AgentPanel";
+import { SuperAgentPanel, formatElapsed } from "../components/SuperAgentPanel";
+import type { SuperThread, SuperThreadDetail } from "../types/workspace";
 
-const SAMPLE_STATE: SuperStateResponse = {
-  ledger_dir: "/tmp/repo/.agent-forge/super-agent",
-  tickets: [
-    {
-      ticket_id: "tkt-ready",
-      parent_input_id: "inp-1",
-      title: "Add health endpoint",
-      goal: "Update app.py",
-      kind: "implement",
-      state: "ready_for_review",
-      depends_on: [],
-      scope_globs: ["app.py"],
-      risk_level: "low",
-      branch: "agent-forge/super/tkt-ready",
-      verification_summary: "pytest passed",
-      blocked_reason: "",
-      attempts: 1,
-      created_at: "2026-11-27T00:00:00Z",
-      updated_at: "2026-11-27T00:00:00Z",
-    },
-    {
-      ticket_id: "tkt-blocked",
-      parent_input_id: "inp-1",
-      title: "Deploy release",
-      goal: "Run git push",
-      kind: "implement",
-      state: "blocked_on_human",
-      depends_on: [],
-      scope_globs: ["**"],
-      risk_level: "high",
-      branch: "",
-      verification_summary: "",
-      blocked_reason: "External operation requires human approval",
-      attempts: 0,
-      created_at: "2026-11-27T00:00:00Z",
-      updated_at: "2026-11-27T00:00:00Z",
-    },
-  ],
-  inbox: [
-    {
-      item_id: "ibx-1",
-      kind: "approval",
-      ticket_ids: ["tkt-blocked"],
-      summary: "Deploy release requires approval",
-      detail: "External git push requested",
-      options: ["approve", "reject"],
-      resolved: false,
-      resolution: "",
-      created_at: "2026-11-27T00:00:00Z",
-    },
-  ],
-  summary: {
-    total: 2,
-    admitted: 0,
-    dispatched: 0,
-    ready_for_review: 1,
-    integrated: 0,
-    blocked: 1,
-    failed: 0,
-    unresolved_inbox: 1,
-  },
-};
+function thread(overrides: Partial<SuperThread> = {}): SuperThread {
+  return {
+    id: "tkt-aaaaaaaaaa",
+    title: "Add health route",
+    status: "running",
+    state: "dispatched",
+    kind: "implement",
+    checked: false,
+    unchecked: false,
+    detail: "",
+    current_step: "shell pytest -q",
+    steps: 4,
+    attempts: 1,
+    branch: "",
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+    started_at: null,
+    finished_at: null,
+    queued_notes: 0,
+    live: true,
+    ...overrides,
+  };
+}
+
+function chat(overrides: Partial<AgentPanelProps> = {}): AgentPanelProps {
+  return {
+    connected: true,
+    connectionState: "connected",
+    sessions: [],
+    activeSessionId: "sess_sup",
+    configOptions: [],
+    availableCommands: [],
+    planEntries: [],
+    timeline: [],
+    pendingPermission: null,
+    promptRunning: false,
+    agentError: "",
+    onDismissError: vi.fn(),
+    onSelectSession: vi.fn(),
+    onNewSession: vi.fn(),
+    onChangeConfig: vi.fn(),
+    onSendPrompt: vi.fn(),
+    onCancelTurn: vi.fn(),
+    onRespondPermission: vi.fn(),
+    onOpenLocation: vi.fn(),
+    ...overrides,
+  };
+}
+
+function renderPanel(props: Partial<Parameters<typeof SuperAgentPanel>[0]> = {}) {
+  const handlers = {
+    onSelectThread: vi.fn(),
+    onMessageThread: vi.fn(),
+    onApproveThread: vi.fn(),
+    onCancelThread: vi.fn(),
+    onIntegrateThread: vi.fn(),
+    onReviewThreadDiff: vi.fn(),
+    onSaveSettings: vi.fn(),
+    onClose: vi.fn(),
+  };
+  render(
+    <SuperAgentPanel
+      chat={chat()}
+      threads={[]}
+      counts={{}}
+      settings={null}
+      selectedThreadId={null}
+      threadDetail={null}
+      busy={false}
+      modelLabel="anthropic / claude-haiku-5-5"
+      {...handlers}
+      {...props}
+    />,
+  );
+  return handlers;
+}
 
 describe("SuperAgentPanel", () => {
-  it("routes inputs, resolves inbox items, integrates verified tickets, and reviews ticket diffs", async () => {
+  it("is a normal chat with an empty threads list", async () => {
     const user = userEvent.setup();
-    const onRefresh = vi.fn();
-    const onRouteInput = vi.fn();
-    const onResolveInbox = vi.fn();
-    const onIntegrateReady = vi.fn();
-    const onReviewTicketDiff = vi.fn();
-    const onClose = vi.fn();
-
-    render(
-      <SuperAgentPanel
-        open
-        connected
-        state={SAMPLE_STATE}
-        loading={false}
-        onRefresh={onRefresh}
-        onRouteInput={onRouteInput}
-        onResolveInbox={onResolveInbox}
-        onIntegrateReady={onIntegrateReady}
-        onReviewTicketDiff={onReviewTicketDiff}
-        onClose={onClose}
-      />,
-    );
-
-    expect(screen.getByText("1 need you")).toBeInTheDocument();
-    expect(screen.getByText("“Deploy release” needs your OK to run")).toBeInTheDocument();
-    expect(screen.getByText("Add health endpoint")).toBeInTheDocument();
-
-    await user.type(screen.getByLabelText("Super-Agent project input"), "Build module B");
-    await user.click(screen.getByRole("button", { name: "Plan tickets" }));
-    expect(onRouteInput).toHaveBeenCalledWith("Build module B", "guarded", false);
-
-    await user.click(screen.getByLabelText("Allow ibx-1"));
-    expect(onResolveInbox).toHaveBeenCalledWith("ibx-1", "approve");
-
-    await user.click(screen.getByRole("button", { name: "Integrate checked (1)" }));
-    expect(onIntegrateReady).toHaveBeenCalledTimes(1);
-
-    await user.click(screen.getByLabelText("Review ticket diff tkt-ready"));
-    expect(onReviewTicketDiff).toHaveBeenCalledWith(SAMPLE_STATE.tickets[0]);
+    const sendPrompt = vi.fn();
+    renderPanel({ chat: chat({ onSendPrompt: sendPrompt }) });
+    expect(screen.getByRole("complementary", { name: "Super-Agent" })).toBeInTheDocument();
+    expect(screen.getByText(/No threads yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/Plan tickets/)).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /prompt/i }), "Add a health route{Enter}");
+    expect(sendPrompt).toHaveBeenCalledWith("Add a health route", []);
   });
 
-  it("explains admitted tickets and runs or cancels them", async () => {
+  it("lists threads with live status, current step and counts", async () => {
     const user = userEvent.setup();
-    const onDispatch = vi.fn();
-    const onCancelTicket = vi.fn();
-    const admittedTicket = {
-      ...SAMPLE_STATE.tickets[1],
-      ticket_id: "tkt-admitted",
-      title: "what insight?",
-      state: "admitted",
-      risk_level: "medium",
-      blocked_reason: "",
-    };
-    const state: SuperStateResponse = {
-      ...SAMPLE_STATE,
-      tickets: [admittedTicket],
-      inbox: [],
-      summary: {
-        ...SAMPLE_STATE.summary,
-        admitted: 1,
-        ready_for_review: 0,
-        blocked: 0,
-        unresolved_inbox: 0,
-      },
-      dispatch: { running: false },
-    };
-
-    render(
-      <SuperAgentPanel
-        open
-        connected
-        state={state}
-        loading={false}
-        workerModelLabel="anthropic / claude-haiku-5-5"
-        onRefresh={vi.fn()}
-        onRouteInput={vi.fn()}
-        onDispatch={onDispatch}
-        onCancelTicket={onCancelTicket}
-        onResolveInbox={vi.fn()}
-        onIntegrateReady={vi.fn()}
-        onReviewTicketDiff={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-
-    expect(
-      screen.getByText(
-        "1 ticket ready to run with anthropic / claude-haiku-5-5. No check is set, so changes will arrive unchecked.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Not set\. Changes arrive unchecked/)).toBeInTheDocument();
-    expect(screen.getByText("Whole repository")).toBeInTheDocument();
-    expect(screen.getByText("Risk medium")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Use pytest -q" }));
-    expect(screen.getByLabelText("Verify command")).toHaveValue("pytest -q");
-    expect(screen.queryByText(/Not set\. Changes arrive unchecked/)).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Run tickets (1)" }));
-    expect(onDispatch).toHaveBeenCalledWith("pytest -q");
-
-    await user.click(screen.getByLabelText("Cancel ticket tkt-admitted"));
-    expect(onCancelTicket).toHaveBeenCalledWith(admittedTicket);
-  });
-
-  it("explains tickets that wait on a dependency", () => {
-    const base = {
-      ...SAMPLE_STATE.tickets[1],
-      state: "admitted",
-      blocked_reason: "",
-    };
-    const first = { ...base, ticket_id: "tkt-a", title: "Add subtract" };
-    const second = {
-      ...base,
-      ticket_id: "tkt-b",
-      title: "Test subtract",
-      depends_on: ["tkt-a"],
-    };
-    const state: SuperStateResponse = {
-      ...SAMPLE_STATE,
-      tickets: [first, second],
-      inbox: [],
-      runnable_ids: ["tkt-a"],
-      summary: {
-        ...SAMPLE_STATE.summary,
-        admitted: 2,
-        ready_for_review: 0,
-        blocked: 0,
-        unresolved_inbox: 0,
-      },
-    };
-    render(
-      <SuperAgentPanel
-        open
-        connected
-        state={state}
-        loading={false}
-        onRefresh={vi.fn()}
-        onRouteInput={vi.fn()}
-        onDispatch={vi.fn()}
-        onResolveInbox={vi.fn()}
-        onIntegrateReady={vi.fn()}
-        onReviewTicketDiff={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(screen.getByRole("button", { name: "Run tickets (1)" })).toBeEnabled();
-    expect(screen.getByText("Waits for Add subtract to be integrated.")).toBeInTheDocument();
-  });
-
-  it("shows running workers and disables new input while they run", () => {
-    const state: SuperStateResponse = {
-      ...SAMPLE_STATE,
-      summary: { ...SAMPLE_STATE.summary, dispatched: 1 },
-      dispatch: {
-        running: true,
-        provider: "anthropic",
-        model: "claude-haiku-5-5",
-      },
-    };
-    render(
-      <SuperAgentPanel
-        open
-        connected
-        state={state}
-        loading={false}
-        onRefresh={vi.fn()}
-        onRouteInput={vi.fn()}
-        onDispatch={vi.fn()}
-        onResolveInbox={vi.fn()}
-        onIntegrateReady={vi.fn()}
-        onReviewTicketDiff={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(
-      screen.getByText(/Workers are running with anthropic \/ claude-haiku-5-5 on 1 ticket/),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Running…" })).toBeDisabled();
-    expect(screen.getByLabelText("Super-Agent project input")).toBeDisabled();
-  });
-
-  it("offers the Agent panel when the input reads as a question", async () => {
-    const user = userEvent.setup();
-    const onAskAgent = vi.fn();
-    const onRouteInput = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ...SAMPLE_STATE,
-        routed: false,
-        suggestion: "agent",
-        message: "This reads like a question, not a goal to split into tickets.",
-      })
-      .mockResolvedValueOnce({ ...SAMPLE_STATE, routed: true });
-
-    render(
-      <SuperAgentPanel
-        open
-        connected
-        state={SAMPLE_STATE}
-        loading={false}
-        onRefresh={vi.fn()}
-        onRouteInput={onRouteInput}
-        onAskAgent={onAskAgent}
-        onResolveInbox={vi.fn()}
-        onIntegrateReady={vi.fn()}
-        onReviewTicketDiff={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-
-    await user.type(screen.getByLabelText("Super-Agent project input"), "what insight?");
-    await user.click(screen.getByRole("button", { name: "Plan tickets" }));
-    expect(
-      await screen.findByText("This reads like a question, not a goal to split into tickets."),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Create ticket anyway" }));
-    expect(onRouteInput).toHaveBeenLastCalledWith("what insight?", "guarded", true);
-
-    await user.type(screen.getByLabelText("Super-Agent project input"), "what insight?");
-    onRouteInput.mockResolvedValueOnce({
-      ...SAMPLE_STATE,
-      routed: false,
-      suggestion: "agent",
+    const handlers = renderPanel({
+      threads: [
+        thread(),
+        thread({
+          id: "tkt-bbbbbbbbbb",
+          title: "Write docs",
+          status: "ready",
+          unchecked: true,
+          live: false,
+          current_step: "",
+          detail: "No check command",
+        }),
+        thread({ id: "tkt-cccccccccc", title: "Risky change", status: "needs_you", live: false }),
+      ],
+      counts: { running: 1, ready: 1, needs_you: 1 },
     });
-    await user.click(screen.getByRole("button", { name: "Plan tickets" }));
-    await user.click(await screen.findByRole("button", { name: "Ask the Agent" }));
-    expect(onAskAgent).toHaveBeenCalledWith("what insight?");
+    const list = screen.getByRole("region", { name: "Threads" });
+    expect(within(list).getByText("shell pytest -q")).toBeInTheDocument();
+    expect(within(list).getByText("Working")).toBeInTheDocument();
+    expect(within(list).getByText("Ready, unchecked")).toBeInTheDocument();
+    expect(within(list).getAllByText(/needs you/i).length).toBeGreaterThan(0);
+    expect(within(list).getByText("1 working")).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Open thread Write docs"));
+    expect(handlers.onSelectThread).toHaveBeenCalledWith("tkt-bbbbbbbbbb");
   });
 
-  it("hands over an unchecked ticket for review and integrates it on request", async () => {
+  it("opens one thread with its steps, report, actions and a message box", async () => {
     const user = userEvent.setup();
-    const onIntegrateReady = vi.fn();
-    const unchecked = {
-      ...SAMPLE_STATE.tickets[0],
-      ticket_id: "tkt-unchecked",
-      title: "add ORM to persist",
-      verification_summary: "Not checked: no verify command is set.",
-      metadata: { verification_reason: "unverified" },
-    };
-    const state: SuperStateResponse = {
-      ...SAMPLE_STATE,
-      tickets: [unchecked],
-      inbox: [],
-      summary: {
-        ...SAMPLE_STATE.summary,
-        blocked: 0,
-        unresolved_inbox: 0,
-        unverified: 1,
-      },
-    };
-    render(
-      <SuperAgentPanel
-        open
-        connected
-        state={state}
-        loading={false}
-        onRefresh={vi.fn()}
-        onRouteInput={vi.fn()}
-        onDispatch={vi.fn()}
-        onResolveInbox={vi.fn()}
-        onIntegrateReady={onIntegrateReady}
-        onReviewTicketDiff={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(screen.getByText("Unchecked")).toBeInTheDocument();
-    expect(
-      screen.getByText("No check ran. Review the diff, then integrate it yourself."),
-    ).toBeInTheDocument();
-    // The bulk button only merges checked changes.
-    expect(screen.getByRole("button", { name: "Integrate checked (0)" })).toBeDisabled();
-    await user.click(screen.getByLabelText("Integrate ticket tkt-unchecked"));
-    expect(onIntegrateReady).toHaveBeenCalledWith(["tkt-unchecked"]);
-  });
-
-  it("words a failed check as run again or cancel", async () => {
-    const user = userEvent.setup();
-    const onResolveInbox = vi.fn();
-    const state: SuperStateResponse = {
-      ...SAMPLE_STATE,
-      inbox: [
-        {
-          ...SAMPLE_STATE.inbox[0],
-          item_id: "ibx-check",
-          summary: "Deploy release: verification failed",
-          detail: "1 failed, 3 passed",
-          options: ["retry", "cancel"],
-        },
+    const summary = thread({
+      status: "ready",
+      live: false,
+      checked: true,
+      branch: "agent-forge/super/tkt-aaaaaaaaaa",
+      detail: "Checks passed",
+    });
+    const detail: SuperThreadDetail = {
+      ...summary,
+      goal: "Add GET /health to app.py.",
+      follow_ups: ["Return JSON."],
+      pending_notes: [],
+      verification_summary: "Checks passed",
+      blocked_reason: "",
+      activity: [
+        { at: 1, kind: "state", text: "Worker started" },
+        { at: 2, kind: "step", text: "write_file app.py" },
+      ],
+      conversation: [
+        { role: "user", text: "Ticket: Add health route" },
+        { role: "assistant", text: "Added **/health**." },
       ],
     };
-    render(
-      <SuperAgentPanel
-        open
-        connected
-        state={state}
-        loading={false}
-        onRefresh={vi.fn()}
-        onRouteInput={vi.fn()}
-        onResolveInbox={onResolveInbox}
-        onIntegrateReady={vi.fn()}
-        onReviewTicketDiff={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(screen.getByText("The check failed on “Deploy release”")).toBeInTheDocument();
-    await user.click(screen.getByLabelText("Run again ibx-check"));
-    expect(onResolveInbox).toHaveBeenCalledWith("ibx-check", "approve");
-    await user.click(screen.getByLabelText("Cancel ticket ibx-check"));
-    expect(onResolveInbox).toHaveBeenLastCalledWith("ibx-check", "reject");
+    const handlers = renderPanel({
+      threads: [summary],
+      counts: { ready: 1 },
+      selectedThreadId: summary.id,
+      threadDetail: detail,
+    });
+    const view = screen.getByLabelText("Thread Add health route");
+    expect(within(view).getByText("write_file app.py")).toBeInTheDocument();
+    expect(within(view).getByText("Add GET /health to app.py.")).toBeInTheDocument();
+    expect(within(view).getByText("Return JSON.")).toBeInTheDocument();
+    expect(within(view).getByText("Worker's report")).toBeInTheDocument();
+    // The chat's prompt box gives way to the thread's own message box.
+    expect(screen.queryByRole("textbox", { name: /prompt/i })).not.toBeInTheDocument();
+
+    await user.click(within(view).getByRole("button", { name: /Review diff/ }));
+    expect(handlers.onReviewThreadDiff).toHaveBeenCalledWith(summary);
+    await user.click(within(view).getByRole("button", { name: /Integrate/ }));
+    expect(handlers.onIntegrateThread).toHaveBeenCalledWith(summary.id);
+    expect(within(view).getByText(/runs again from a fresh copy/)).toBeInTheDocument();
+    await user.type(within(view).getByLabelText("Message this thread"), "Also add a test{Enter}");
+    expect(handlers.onMessageThread).toHaveBeenCalledWith(summary.id, "Also add a test");
+    await user.click(within(view).getByRole("button", { name: /Chat/ }));
+    expect(handlers.onSelectThread).toHaveBeenCalledWith(null);
   });
 
-  it("shows the configured verify command when the field is empty", () => {
-    render(
-      <SuperAgentPanel
-        open
-        connected
-        state={{
-          ...SAMPLE_STATE,
-          configured_verify_command: "make test",
-        }}
-        loading={false}
-        onRefresh={vi.fn()}
-        onRouteInput={vi.fn()}
-        onDispatch={vi.fn()}
-        onResolveInbox={vi.fn()}
-        onIntegrateReady={vi.fn()}
-        onReviewTicketDiff={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(screen.getByText(/from agent-forge\.toml/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Verify command")).toHaveAttribute("placeholder", "make test");
+  it("lets the user approve a waiting thread and stop a running one", async () => {
+    const user = userEvent.setup();
+    const waiting = thread({ status: "needs_you", live: false, detail: "Needs approval" });
+    const handlers = renderPanel({ threads: [waiting], selectedThreadId: waiting.id });
+    await user.click(screen.getByRole("button", { name: /Let it run/ }));
+    expect(handlers.onApproveThread).toHaveBeenCalledWith(waiting.id);
+    expect(screen.getByText(/Sending approves it/)).toBeInTheDocument();
   });
 
-  it("starts the verify field from the command the last run used", () => {
-    render(
-      <SuperAgentPanel
-        open
-        connected
-        state={{
-          ...SAMPLE_STATE,
-          dispatch: { running: false, verify_command: "pytest -q" },
-        }}
-        loading={false}
-        onRefresh={vi.fn()}
-        onRouteInput={vi.fn()}
-        onDispatch={vi.fn()}
-        onResolveInbox={vi.fn()}
-        onIntegrateReady={vi.fn()}
-        onReviewTicketDiff={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(screen.getByLabelText("Verify command")).toHaveValue("pytest -q");
+  it("shows a Stop button for a running thread", async () => {
+    const user = userEvent.setup();
+    const running = thread();
+    const handlers = renderPanel({ threads: [running], selectedThreadId: running.id });
+    await user.click(screen.getByRole("button", { name: /Stop/ }));
+    expect(handlers.onCancelThread).toHaveBeenCalledWith(running.id);
+    expect(screen.getByText(/when its current attempt ends/)).toBeInTheDocument();
+  });
+
+  it("keeps the check command behind the settings button", async () => {
+    const user = userEvent.setup();
+    const handlers = renderPanel({
+      settings: {
+        verify_command: null,
+        configured_verify_command: "",
+        effective_verify_command: "",
+        provider: "",
+        model: "",
+      },
+    });
+    expect(screen.queryByLabelText("Check each thread with")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Thread settings" }));
+    expect(screen.getByText(/claude-haiku-5-5/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Check each thread with"), "pytest -q");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(handlers.onSaveSettings).toHaveBeenCalledWith("pytest -q");
+  });
+
+  it("formats elapsed time", () => {
+    expect(formatElapsed(null, null, 100)).toBe("");
+    expect(formatElapsed(100, 145, 0)).toBe("45s");
+    expect(formatElapsed(0, null, 185)).toBe("");
+    expect(formatElapsed(10, null, 200)).toBe("3m");
+    expect(formatElapsed(1, 3_901, 0)).toBe("1h 5m");
   });
 });

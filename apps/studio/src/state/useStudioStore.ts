@@ -25,6 +25,8 @@ export const DRY_RUN_PROMPT = "Show me around this folder (dry run, no model cal
 export interface StudioStoreOptions {
   client: WorkspaceTransport;
   acpClient: ACPTransport;
+  /** The Super-Agent chat's connection. */
+  superAcpClient: ACPTransport;
   diagnostics: EditorDiagnostic[];
 }
 
@@ -32,7 +34,7 @@ export interface StudioStoreOptions {
  * Every Studio domain, wired together. Each domain owns its state in its own
  * hook; this only connects them where one needs another.
  */
-export function useStudioStore({ client, acpClient, diagnostics }: StudioStoreOptions) {
+export function useStudioStore({ client, acpClient, superAcpClient, diagnostics }: StudioStoreOptions) {
   const notices = useNotices();
   const [views, viewDispatch] = useViews();
   const composerRef = useRef<ComposerHandle>(null);
@@ -60,7 +62,14 @@ export function useStudioStore({ client, acpClient, diagnostics }: StudioStoreOp
   );
 
   const memory = useMemoryStore(client, notices, tree.loadWorkspace);
-  const superAgent = useSuperAgent({ client, notices, reloadWorkspace: tree.loadWorkspace, workerProvider, workerModel, reviewDiff });
+  const superAgent = useSuperAgent({
+    client,
+    acp: superAcpClient,
+    notices,
+    reloadWorkspace: tree.loadWorkspace,
+    workspaceRoot: conn.connected ? conn.workspaceRoot : "",
+    reviewDiff,
+  });
   const sandbox = useSandboxActivity({
     client,
     active: conn.connected && Boolean(conn.workspaceRoot),

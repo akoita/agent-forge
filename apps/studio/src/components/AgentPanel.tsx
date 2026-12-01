@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef, type Ref } from "react";
+import { memo, useCallback, useMemo, useRef, type ReactNode, type Ref } from "react";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import type {
   ACPConnectionState,
@@ -25,8 +25,13 @@ import { ActivityGroup, ThoughtLine, type ActivityStep } from "./ActivityGroup";
 import { ToolCallCard, type ToolCallEntry } from "./ToolCallCard";
 import { imageDataUrl, type PromptImage } from "../utils/promptImages";
 
+export interface StarterPrompt {
+  label: string;
+  text: string;
+}
+
 /** One-click starting points for an empty conversation. */
-const STARTER_PROMPTS = [
+const STARTER_PROMPTS: StarterPrompt[] = [
   { label: "Explain this repo", text: "Explain how this repository is organized and how to run it." },
   { label: "Run the tests", text: "Run the test suite and summarize any failures with their likely cause." },
   { label: "Start the dev server", text: "Start this project's dev server in the background and tell me its port." },
@@ -75,20 +80,22 @@ export function groupTimeline(timeline: TimelineEntry[], promptRunning: boolean)
 
 const AssistantMessage = memo(function AssistantMessage({
   text,
+  label,
   onOpenFile,
 }: {
   text: string;
+  label: string;
   onOpenFile?: (path: string) => void;
 }) {
   return (
     <div className="timeline-item timeline-msg timeline-assistant">
-      <div className="timeline-role">Agent</div>
+      <div className="timeline-role">{label}</div>
       <SafeMarkdown text={text} onOpenFile={onOpenFile} />
     </div>
   );
 });
 
-interface AgentPanelProps {
+export interface AgentPanelProps {
   connected: boolean;
   connectionState: ACPConnectionState;
   sessions: SessionInfo[];
@@ -130,6 +137,22 @@ interface AgentPanelProps {
   onDryRun?: () => void;
   /** Go back to before a turn (1-based); absent when the bridge has no checkpoints. */
   onRewindTurn?: (turn: number, scope: RewindScope) => void;
+  /** Header title; the Super-Agent reuses this panel with its own. */
+  title?: string;
+  ariaLabel?: string;
+  /** Who answers in the timeline. */
+  assistantLabel?: string;
+  starterPrompts?: StarterPrompt[];
+  /** First line of the empty conversation. */
+  emptyIntro?: string;
+  /** Controls at the end of the header, such as a settings button. */
+  headerExtra?: ReactNode;
+  /** Shown under the header, above the conversation. */
+  topSlot?: ReactNode;
+  /** Replaces the conversation and prompt box, for example to show one thread. */
+  bodyOverride?: ReactNode;
+  className?: string;
+  composerPlaceholder?: string;
 }
 
 export function AgentPanel({
@@ -165,6 +188,16 @@ export function AgentPanel({
   onRecheckModel = () => {},
   onDryRun,
   onRewindTurn,
+  title = "Agent",
+  ariaLabel = "ACP Agent Panel",
+  assistantLabel = "Agent",
+  starterPrompts = STARTER_PROMPTS,
+  emptyIntro = "What should the agent do? Type below, or start from one of these:",
+  headerExtra,
+  topSlot,
+  bodyOverride,
+  className,
+  composerPlaceholder,
 }: AgentPanelProps) {
   const localComposerRef = useRef<ComposerHandle>(null);
   const composer = composerRef ?? localComposerRef;
@@ -198,9 +231,12 @@ export function AgentPanel({
   }
 
   return (
-    <aside className="studio-agent-slot" aria-label="ACP Agent Panel">
+    <aside
+      className={className ? `studio-agent-slot ${className}` : "studio-agent-slot"}
+      aria-label={ariaLabel}
+    >
       <div className="agent-panel-header">
-        <span className="agent-panel-title">Agent</span>
+        <span className="agent-panel-title">{title}</span>
         <div className="agent-session-bar">
           <label htmlFor="acp-session-select" className="sr-only">
             ACP Session
@@ -234,7 +270,13 @@ export function AgentPanel({
         <span className={`agent-conn-pill state-${connectionState}`}>
           {promptRunning ? "running" : connectionState}
         </span>
+        {headerExtra}
       </div>
+
+      {topSlot}
+
+      {bodyOverride ?? (
+      <>
 
       <RunMeter
         report={usage}
@@ -285,9 +327,9 @@ export function AgentPanel({
                   onNewSession={onNewSession}
                   onDryRun={onDryRun}
                 />
-                <p>What should the agent do? Type below, or start from one of these:</p>
+                <p>{emptyIntro}</p>
                 <div className="starter-grid">
-                  {STARTER_PROMPTS.map((starter) => (
+                  {starterPrompts.map((starter) => (
                     <button
                       key={starter.label}
                       type="button"
@@ -357,7 +399,14 @@ export function AgentPanel({
               );
             }
             if (entry.kind === "assistant") {
-              return <AssistantMessage key={entry.id} text={entry.text} onOpenFile={openFile} />;
+              return (
+                <AssistantMessage
+                  key={entry.id}
+                  text={entry.text}
+                  label={assistantLabel}
+                  onOpenFile={openFile}
+                />
+              );
             }
             if (entry.kind === "thought") {
               return (
@@ -442,7 +491,10 @@ export function AgentPanel({
         onChangeConfig={onChangeConfig}
         onSend={onSendPrompt}
         onCancel={onCancelTurn}
+        placeholder={composerPlaceholder}
       />
+      </>
+      )}
     </aside>
   );
 }

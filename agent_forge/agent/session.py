@@ -119,6 +119,8 @@ class SessionSummary:
     total_tokens: TokenUsage
     created_at: datetime
     updated_at: datetime
+    role: str = "agent"
+    """``agent`` for a coding chat, ``supervisor`` for the Super-Agent chat."""
 
 
 @dataclass
@@ -455,6 +457,7 @@ class SessionStore:
                     total_tokens=deserialize_token_usage(meta.get("total_tokens")),
                     created_at=datetime.fromisoformat(str(meta["created_at"])),
                     updated_at=datetime.fromisoformat(str(meta["updated_at"])),
+                    role=str((meta.get("metadata") or {}).get("role") or "agent"),
                 )
             )
 
