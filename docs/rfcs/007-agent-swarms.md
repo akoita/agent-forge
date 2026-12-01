@@ -1,6 +1,6 @@
 # RFC 007 — Agent Swarms in the Super-Agent
 
-**Status:** Proposed · 2026-12-01
+**Status:** Accepted · 2026-12-01 ([ADR-035](../adr/035-agent-swarms-pattern-runtime.md))
 **Related:** [RFC-005](005-super-agent-project-orchestration.md), [RFC-006](006-super-agent-session-supervisor.md), [ADR-011](../adr/011-worktree-isolated-parallel-execution.md), [ADR-031](../adr/031-multi-agent-cloud-platform-and-super-agent.md), [ADR-032](../adr/032-evidence-gated-orchestration-and-core-package-boundary.md), Milestone 24 epic [#389](https://github.com/akoita/agent-forge/issues/389)
 
 **Reader:** the maintainer deciding how the Super-Agent should run several agents on one goal.
@@ -181,7 +181,7 @@ Exact configuration names are settled in the implementation issues and documente
 
 Tracked in Milestone 24, epic [#389](https://github.com/akoita/agent-forge/issues/389).
 
-1. **Design:** this RFC ([#390](https://github.com/akoita/agent-forge/issues/390)); an ADR on acceptance.
+1. **Design:** this RFC and [ADR-035](../adr/035-agent-swarms-pattern-runtime.md) ([#390](https://github.com/akoita/agent-forge/issues/390)).
 2. **Best-of-N with user pick:** swarm record and runtime ([#391](https://github.com/akoita/agent-forge/issues/391)), the pattern ([#392](https://github.com/akoita/agent-forge/issues/392)), supervisor tools ([#393](https://github.com/akoita/agent-forge/issues/393)), Studio swarm card ([#394](https://github.com/akoita/agent-forge/issues/394)).
 3. **Selection:** judge through `DecisionPolicy` ([#395](https://github.com/akoita/agent-forge/issues/395)).
 4. **Split:** swarm branch and whole-goal check ([#396](https://github.com/akoita/agent-forge/issues/396)).
