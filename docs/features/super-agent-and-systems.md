@@ -55,6 +55,7 @@ flowchart LR
 4. In a thread, use its own message box, marked **To this thread only**, to steer it. It is the same box as the Agent's, with `@` context and the model chip. A message to a running thread is applied when its current attempt ends; a message to a finished thread runs it again from a fresh copy with your note.
 5. Use **Review diff** to see what a thread changed, before or after it merged. The diff survives the merge: Studio keeps the change under `refs/agent-forge/tickets/<id>/` before it deletes the thread's branch.
 6. Use **Stop** on a running thread, or **Let it run** on one that waits for your approval.
+7. To copy, hover a message and use its copy icon, or use **Copy chat** in the header for the whole conversation as Markdown. In a thread, the worker's report has a copy icon and **Full worker conversation** has **Copy**.
 
 ### Merge or open a pull request
 
@@ -66,6 +67,16 @@ A committed thread offers two buttons:
 | **Open PR** | Pushes the branch to `origin` and opens a GitHub pull request into your current branch. Needs a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN`, or `agent-forge auth login github`). | Not touched. |
 
 Studio never stashes or rewrites your uncommitted changes. When they would block a merge, because they overlap the thread's files or some are staged, **Merge** is disabled and the card says why under **Merge waits**. Commit your changes, or use **Open PR** instead. Once a pull request is open, the card links to it.
+
+You can also ask the Super-Agent to do it, for example "commit my changes, then merge". It has three git tools for your own checkout:
+
+| Tool | What it does | Asks you first |
+| --- | --- | --- |
+| `git_status` | Reads your branch, staged, unstaged and untracked files, and recent commits. | No |
+| `git_commit` | Commits on your current branch with your git identity and hooks. It commits what is staged, the files you name, or every change to tracked files. | Yes, every time |
+| `git_unstage` | Unstages files; the changes stay in your files. | Yes, every time |
+
+The Super-Agent uses them only when you ask in the chat, and it never stashes, resets or discards your changes.
 
 To decide once what happens to finished threads, open the gear button and pick under **When a thread is done**: **Ask me** (the default), **Merge into my branch**, or **Open a pull request**. You can also tell the Super-Agent, for example "always open a PR"; it saves the same choice. The choice is kept for the folder across Studio restarts. Set a default for all folders with `super_agent.on_thread_ready` in `agent-forge.toml`.
 

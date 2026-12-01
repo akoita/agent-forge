@@ -13,6 +13,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.acp.checkout_git import (
+    CheckoutGitError,
+    checkout_status,
+    commit_checkout,
+    unstage_checkout,
+)
 from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
 from agent_forge.tools.base import Tool, ToolRegistry, ToolResult
@@ -41,8 +47,10 @@ user's current branch, and "pull_request" opens a pull request for it. The \
 user's own uncommitted changes are never stashed or rewritten. The thread's \
 diff and conversation stay in the thread afterwards.
 
-You cannot read files, edit files, or run commands yourself. Your tools only \
-start, read, steer, stop, and land threads.
+You cannot read files, edit files, or run commands yourself. Your tools \
+start, read, steer, stop, and land threads. Three git tools act on the user's \
+own checkout: git_status reads it, and git_commit and git_unstage change it \
+only when the user asks you to, with the user's approval each time.
 
 ## How to work
 - Answer questions and small talk directly. Do not start a thread just to answer.
@@ -70,8 +78,12 @@ later threads follow it.
 - A thread with status needs_you waits for the user's own approval in the \
 Threads list. You cannot approve it; tell the user.
 - When integrate_thread says the merge is blocked by the user's own uncommitted \
-changes, explain that plainly. The thread's work stays committed on its branch; \
-they can commit their changes and merge, or open a pull request instead.
+changes, explain that plainly and offer to commit them for the user (or unstage \
+them), then merge. The thread's work stays committed on its branch meanwhile. \
+When the user says yes, or asks you to commit, call git_status, then git_commit \
+with a short message that describes their changes, then integrate_thread if \
+they asked for the merge. Never commit, unstage, or merge their checkout \
+without being asked.
 - Keep replies short and plain. Name threads by their title only. Never show \
 thread ids to the user; they are for your tool calls.
 
@@ -255,7 +267,7 @@ class _ThreadTool(Tool):
         """Run the action and turn thread errors into tool errors."""
         try:
             return ToolResult(output=await self._action(arguments))
-        except ThreadError as exc:
+        except (ThreadError, CheckoutGitError) as exc:
             return ToolResult(output="", error=str(exc), exit_code=1)
 
 
@@ -366,6 +378,24 @@ class _Actions:
     async def open_pr(self, args: dict[str, Any]) -> str:
         item = await self.service.open_thread_pr(self.workspace, _str_arg(args, "thread_id"))
         return f"Pull request: {item.get('pr_url', '')}\n{_thread_line(item)}"
+
+    async def git_status(self, _args: dict[str, Any]) -> str:
+        return (await checkout_status(self.workspace)).text()
+
+    async def git_commit(self, args: dict[str, Any]) -> str:
+        paths = args.get("paths")
+        return await commit_checkout(
+            self.workspace,
+            _str_arg(args, "message"),
+            paths=[str(p) for p in paths] if isinstance(paths, list) else None,
+            include_all=args.get("all") is True,
+        )
+
+    async def git_unstage(self, args: dict[str, Any]) -> str:
+        paths = args.get("paths")
+        return await unstage_checkout(
+            self.workspace, [str(p) for p in paths] if isinstance(paths, list) else None
+        )
 
     async def set_when_done(self, args: dict[str, Any]) -> str:
         choice = _str_arg(args, "when_done")
@@ -806,7 +836,85 @@ def create_supervisor_registry(
             side_effecting=True,
         )
     )
+    _register_checkout_tools(registry, acts)
     return registry
+
+
+def _commit_summary(args: dict[str, Any]) -> str:
+    message = _str_arg(args, "message") or "(no message)"
+    paths = args.get("paths")
+    if args.get("all") is True:
+        what = "all changes to tracked files"
+    elif isinstance(paths, list) and paths:
+        what = ", ".join(str(p) for p in paths[:6]) + (" and more" if len(paths) > 6 else "")
+    else:
+        what = "the staged changes"
+    return f"Commit {what} in your checkout: {message}"
+
+
+def _unstage_summary(args: dict[str, Any]) -> str:
+    paths = args.get("paths")
+    if isinstance(paths, list) and paths:
+        return "Unstage " + ", ".join(str(p) for p in paths[:6]) + " in your checkout"
+    return "Unstage everything in your checkout (the changes stay in your files)"
+
+
+def _register_checkout_tools(registry: ToolRegistry, acts: _Actions) -> None:
+    """Git tools on the user's own checkout, used only when the user asks."""
+    paths_param = {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "Repo-relative file paths.",
+    }
+    registry.register(
+        _ThreadTool(
+            "git_status",
+            "Show the user's own checkout: current branch, staged, unstaged and untracked "
+            "files, and recent commits.",
+            {"type": "object", "properties": {}},
+            acts.git_status,
+        )
+    )
+    registry.register(
+        _ThreadTool(
+            "git_commit",
+            "Commit in the user's own checkout, on their current branch, with their git "
+            "identity. Commits what is staged; pass paths to stage those files first, or "
+            "all=true to stage every change to tracked files. Use it only when the user asks "
+            "you to commit. The user approves each call.",
+            {
+                "type": "object",
+                "properties": {
+                    "message": {"type": "string", "description": "Commit message."},
+                    "paths": paths_param,
+                    "all": {
+                        "type": "boolean",
+                        "description": "Stage every change to tracked files first.",
+                    },
+                },
+                "required": ["message"],
+            },
+            acts.git_commit,
+            side_effecting=True,
+            requires_approval=True,
+            summary=_commit_summary,
+            category="checkout_git",
+        )
+    )
+    registry.register(
+        _ThreadTool(
+            "git_unstage",
+            "Unstage files in the user's own checkout; their changes stay in the files. No "
+            "paths unstages everything. Use it only when the user asks. The user approves "
+            "each call.",
+            {"type": "object", "properties": {"paths": paths_param}},
+            acts.git_unstage,
+            side_effecting=True,
+            requires_approval=True,
+            summary=_unstage_summary,
+            category="checkout_git",
+        )
+    )
 
 
 __all__ = [

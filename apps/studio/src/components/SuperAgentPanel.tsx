@@ -19,6 +19,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { AgentPanel, type AgentPanelProps, type StarterPrompt } from "./AgentPanel";
+import { CopyButton } from "./CopyButton";
 import { PromptComposer } from "./PromptComposer";
 import { contextAsText } from "../utils/mentions";
 import type { ToolCallEntry } from "./ToolCallCard";
@@ -708,7 +709,10 @@ export function ThreadView({
 
         {report ? (
           <section className="thread-section">
-            <h3>{base.status === "failed" ? "Last message before it stopped" : "Worker's report"}</h3>
+            <div className="thread-section-head">
+              <h3>{base.status === "failed" ? "Last message before it stopped" : "Worker's report"}</h3>
+              <CopyButton text={report} label="Copy the worker's report" className="timeline-copy" />
+            </div>
             <div className="thread-report">
               <SafeMarkdown text={report} />
             </div>
@@ -734,7 +738,20 @@ export function ThreadView({
 
         {thread && thread.conversation.length > 0 ? (
           <details className="thread-section thread-transcript">
-            <summary>Full worker conversation ({thread.conversation.length})</summary>
+            <summary>
+              Full worker conversation ({thread.conversation.length})
+              <CopyButton
+                text={() =>
+                  thread.conversation
+                    .map((row) => (row.role === "step" ? `- ${row.text}` : `**${row.role}:**\n\n${row.text}`))
+                    .join("\n\n")
+                }
+                label="Copy the worker conversation as Markdown"
+                className="btn-secondary thread-copy-transcript"
+              >
+                Copy
+              </CopyButton>
+            </summary>
             <ol>
               {thread.conversation.map((row, idx) => (
                 <li key={idx} className={`transcript-${row.role}`}>

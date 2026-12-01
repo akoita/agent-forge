@@ -24,6 +24,8 @@ import { ContextIcon, PromptComposer, type ComposerHandle, type MentionProvider 
 import { SafeMarkdown } from "./SafeMarkdown";
 import { ActivityGroup, ThoughtLine, type ActivityStep } from "./ActivityGroup";
 import { ToolCallCard, type ToolCallEntry } from "./ToolCallCard";
+import { CopyButton } from "./CopyButton";
+import { conversationMarkdown } from "../utils/conversation";
 import { imageDataUrl, type PromptImage } from "../utils/promptImages";
 
 export interface StarterPrompt {
@@ -95,7 +97,10 @@ const AssistantMessage = memo(function AssistantMessage({
 }) {
   return (
     <div className="timeline-item timeline-msg timeline-assistant">
-      <div className="timeline-role">{label}</div>
+      <div className="timeline-role">
+        {label}
+        <CopyButton text={text} label="Copy message" className="timeline-copy" />
+      </div>
       <SafeMarkdown text={text} onOpenFile={onOpenFile} />
     </div>
   );
@@ -319,6 +324,15 @@ export function AgentPanel({
           </button>
         </div>
         )}
+        {timeline.some((entry) => entry.kind === "user" || entry.kind === "assistant") ? (
+          <CopyButton
+            text={() => conversationMarkdown(timeline, assistantLabel)}
+            label="Copy the whole conversation as Markdown"
+            className="btn-secondary agent-copy-chat"
+          >
+            Copy chat
+          </CopyButton>
+        ) : null}
         {minimalChrome && connectionState === "connected" && !promptRunning ? null : (
           <span className={`agent-conn-pill state-${connectionState}`}>
             {promptRunning ? "running" : connectionState}
@@ -434,6 +448,9 @@ export function AgentPanel({
                 <div key={entry.id} className="timeline-item timeline-msg timeline-user">
                   <div className="timeline-role">
                     You
+                    {entry.text ? (
+                      <CopyButton text={entry.text} label="Copy message" className="timeline-copy" />
+                    ) : null}
                     {onRewindTurn && turnOf.get(entry.id) ? (
                       <RewindMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onRewind={onRewindTurn} />
                     ) : null}
