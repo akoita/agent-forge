@@ -2654,6 +2654,8 @@ button.verification-pill {
 
 .error-card-run code {
   font-size: 11px;
+}
+
 /* API keys dialog and the prompt box's "Add key" notice */
 .api-keys-list {
   list-style: none;
