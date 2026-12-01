@@ -5067,3 +5067,103 @@ button.swarm-lane-title:focus-visible {
   padding-left: 0;
   margin-top: auto;
 }
+
+/* @ mentions: context attached to a prompt (#342). */
+.slash-menu:has(.is-context) {
+  max-height: 300px;
+}
+
+.slash-item.is-context {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.slash-item.is-context .slash-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.slash-item.is-context .slash-name svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.slash-item.is-context .slash-desc {
+  flex: none;
+  white-space: nowrap;
+}
+
+.composer-context,
+.timeline-context {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.composer-context {
+  padding: 8px 10px 0;
+}
+
+.timeline-context {
+  margin-top: 6px;
+}
+
+.context-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 4px 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text-main);
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+}
+
+.context-chip.is-static {
+  padding-right: 7px;
+}
+
+.context-chip svg {
+  flex: none;
+  color: var(--accent-text);
+}
+
+.context-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.context-chip-remove:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}

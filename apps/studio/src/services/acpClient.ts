@@ -391,6 +391,7 @@ export class WebSocketACPClient implements ACPTransport {
     if (text) {
       prompt.push({ type: "text", text });
     }
+    prompt.push(...(options.context ?? []));
     const params: Record<string, unknown> = { sessionId, prompt };
     if (options.dryRun) {
       params._meta = { agentForge: { dryRun: true } };

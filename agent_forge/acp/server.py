@@ -1662,7 +1662,7 @@ class ACPServer:
         except PromptImageError as exc:
             await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, str(exc)))
             return
-        prompt_text = extract_prompt_text(params.get("prompt"))
+        prompt_text = extract_prompt_text(params.get("prompt"), session.cwd)
         if not prompt_text and images:
             prompt_text = IMAGE_ONLY_PROMPT_TEXT
         if not prompt_text:

@@ -71,13 +71,90 @@ describe("PromptComposer", () => {
     const { box, onSend } = renderComposer();
     await user.type(box, "Fix @pet");
     const menu = screen.getByRole("listbox", { name: "Workspace files" });
-    expect(menu).toHaveTextContent("@src/models/pet.py");
+    expect(menu).toHaveTextContent("src/models/pet.py");
     expect(menu).not.toHaveTextContent("README.md");
     await user.keyboard("{Enter}");
     expect(box).toHaveValue("Fix @src/models/pet.py ");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     await user.type(box, "please{Enter}");
     expect(onSend).toHaveBeenCalledWith("Fix @src/models/pet.py please");
+  });
+
+  it("attaches folders, symbols and live context as chips", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    const loadSymbols = vi.fn();
+    render(
+      <PromptComposer
+        sessionId="s1"
+        enabled
+        promptRunning={false}
+        availableCommands={[]}
+        configOptions={[]}
+        imageInputSupported={false}
+        files={files}
+        mentions={{
+          context: () => [
+            { kind: "terminal", label: "Terminal output", text: "$ pytest\n1 failed" },
+            {
+              kind: "selection",
+              label: "Selection, src/main.py line 3",
+              path: "src/main.py",
+              line: 3,
+              endLine: 3,
+              text: "x = 1",
+            },
+          ],
+          symbols: [
+            {
+              name: "adopt",
+              kind: "method",
+              path: "src/models/pet.py",
+              line: 7,
+              parent: "Pet",
+              signature: "def adopt(self)",
+            },
+          ],
+          loadSymbols,
+        }}
+        history={[]}
+        onChangeConfig={vi.fn()}
+        onSend={onSend}
+        onCancel={vi.fn()}
+      />,
+    );
+    const box = screen.getByLabelText("Agent prompt");
+    await user.type(box, "Why @");
+    const menu = screen.getByRole("listbox", { name: "Context to attach" });
+    // With nothing typed, live context comes first.
+    expect(menu.querySelectorAll("[role=option]")[0]).toHaveTextContent("Terminal output");
+    expect(loadSymbols).toHaveBeenCalled();
+    await user.keyboard("{Enter}");
+    expect(box).toHaveValue("Why ");
+
+    await user.type(box, "does @adopt");
+    expect(screen.getByRole("listbox", { name: "Context to attach" })).toHaveTextContent("Pet.adopt");
+    await user.keyboard("{Enter}");
+    await user.type(box, "fail in @src");
+    await user.keyboard("{Enter}");
+
+    const chips = screen.getByRole("list", { name: "Attached context" });
+    expect(chips).toHaveTextContent("Terminal output");
+    expect(chips).toHaveTextContent("Pet.adopt");
+    expect(chips).toHaveTextContent("src/");
+    await user.click(screen.getByRole("button", { name: "Remove Terminal output" }));
+    expect(chips).not.toHaveTextContent("Terminal output");
+
+    await user.type(box, "?{Enter}");
+    expect(onSend).toHaveBeenCalledWith(
+      "Why does @Pet.adopt fail in @src/ ?",
+      [],
+      [
+        { kind: "symbol", label: "Pet.adopt", path: "src/models/pet.py", line: 7, detail: "def adopt(self)" },
+        { kind: "folder", label: "src/", path: "src" },
+      ],
+    );
+    expect(screen.queryByRole("list", { name: "Attached context" })).not.toBeInTheDocument();
   });
 
   it("walks back through earlier prompts with the arrow keys", async () => {

@@ -107,7 +107,7 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByRole("button", { name: "New chat" })).toBeInTheDocument();
     expect(screen.queryByText(/Plan tickets/)).not.toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: /prompt/i }), "Add a health route{Enter}");
-    expect(sendPrompt).toHaveBeenCalledWith("Add a health route", []);
+    expect(sendPrompt).toHaveBeenCalledWith("Add a health route", [], []);
   });
 
   it("lists threads with live status, current step and counts", async () => {

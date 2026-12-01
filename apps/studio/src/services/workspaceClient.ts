@@ -1,4 +1,5 @@
 import type {
+  WorkspaceSymbol,
   FolderListing,
   PreviewPort,
   ProcessLog,
@@ -242,6 +243,14 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     }
     const data = (await resp.json()) as { entries: TreeEntry[] };
     return data.entries;
+  }
+
+  async listSymbols(): Promise<{ symbols: WorkspaceSymbol[]; truncated: boolean }> {
+    const resp = await fetch(this.url("/workspace/symbols"), { method: "GET", credentials: "include" });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as { symbols: WorkspaceSymbol[]; truncated: boolean };
   }
 
   async readFile(path: string): Promise<WorkspaceFile> {
