@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { TurnReceipt } from "../types/acp";
 import { receiptMarkdown, receiptSummary } from "../utils/receipt";
 import { formatDuration } from "../utils/toolSummary";
@@ -6,13 +6,15 @@ import { formatDuration } from "../utils/toolSummary";
 interface TurnReceiptCardProps {
   receipt: TurnReceipt;
   onOpenLocation: (path: string, line: number | null) => void;
+  /** A rewind control for this turn, when the bridge keeps checkpoints. */
+  rewind?: ReactNode;
 }
 
 /**
  * The end of a turn: files changed with line counts, commands run, the
  * verification result, cost and time. Copies as Markdown for a PR.
  */
-export function TurnReceiptCard({ receipt, onOpenLocation }: TurnReceiptCardProps) {
+export function TurnReceiptCard({ receipt, onOpenLocation, rewind }: TurnReceiptCardProps) {
   const [copied, setCopied] = useState(false);
 
   const copy = async (): Promise<void> => {
@@ -34,6 +36,7 @@ export function TurnReceiptCard({ receipt, onOpenLocation }: TurnReceiptCardProp
         <button type="button" className="btn-secondary" onClick={() => void copy()}>
           {copied ? "Copied" : "Copy as Markdown"}
         </button>
+        {rewind}
       </div>
 
       {receipt.files.length ? (

@@ -1,0 +1,80 @@
+# Checkpoints and rewind in Studio
+
+Undo a turn the agent took: put the folder back as it was, drop the turn from the conversation, or both (`available`).
+
+## What it does
+
+- Before each prompt, the bridge takes a **turn checkpoint** of the folder. After each tool call that changed a file, it takes an **edit checkpoint** named after that tool call.
+- **Rewind** on a prompt in the timeline, or on the turn's receipt, offers three scopes:
+
+| Scope | What changes |
+| --- | --- |
+| Code and conversation | Both of the rows below |
+| Code only | Every captured file returns to its bytes before the turn. Files created since are deleted. |
+| Conversation only | The turn and every later turn leave the history. Their prompt goes back into the prompt box. |
+
+- A rewind takes a **rewind checkpoint** first, so the rewind can itself be undone.
+- Cut turns stay in the session file under `archived_turns`. They are not lost.
+- Your own git repository, branches, index and stash are never touched. A folder that is not a git repository works the same way.
+
+## Where it runs
+
+Agent Forge Studio and any ACP client, on every execution target. Snapshots live on the bridge host in a private git store outside the folder, so the sandbox cannot reach them. The design is in [ADR-034](../adr/034-checkpoints-rewind-and-staged-mode.md).
+
+```mermaid
+sequenceDiagram
+    participant S as Studio
+    participant B as Bridge
+    participant C as Checkpoint store
+    S->>B: session/prompt
+    B->>C: turn checkpoint
+    Note over B: tool call writes files
+    B->>C: edit checkpoint (toolCallId)
+    S->>B: _agentforge/checkpoints/list
+    S->>B: _agentforge/rewind {checkpointId, scope}
+    B->>C: rewind checkpoint, then restore
+    B-->>S: restored, deleted, turnsKept, prompt
+```
+
+## How to use it
+
+1. Hover a prompt in the agent timeline, or the turn's receipt.
+2. Select **Rewind** and pick a scope.
+3. Studio reports the result in the status bar, for example `Rewound turn 3: 2 files restored, conversation back to turn 2`, and puts the prompt back in the prompt box to edit and send again.
+
+Rewind is refused while a turn is running. Processes the agent started keep running: stop them from the Processes tray if they serve the old code.
+
+ACP methods for other clients:
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `_agentforge/checkpoints/list` | `{sessionId}` | `{enabled, checkpoints: [{id, sessionId, turn, kind, createdAt, toolCallId, label, skipped}]}`, newest first |
+| `_agentforge/rewind` | `{sessionId, checkpointId, scope: "code" \| "conversation" \| "both"}` | `{restored, deleted, undoCheckpointId, turnsKept, prompt}` |
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `AGENT_FORGE_CHECKPOINT_DIR` | `~/.agent-forge/checkpoints` | Root of the checkpoint stores, one per folder |
+
+Checkpoints need `git` on the bridge host. Without it, `list` returns `enabled: false` with no checkpoints, and **Rewind** says the turn has no checkpoint.
+
+## How to test it
+
+```bash
+pytest tests/unit/test_checkpoints.py
+(cd apps/studio && npm run build && npx playwright test e2e/rewind.spec.ts)
+```
+
+`test_checkpoints.py` checks byte-for-byte restores (CRLF, binary, executable bit, `.gitattributes` line-ending rules), that ignored and large files are left alone, that the user's repository is untouched, and a full two-turn rewind through ACP.
+
+## Limits
+
+- `.gitignore`d files, `.git/` and files over 10 MB are not captured, so a rewind leaves them as they are. A checkpoint lists the large files it skipped.
+- Checkpoints older than 14 days are pruned.
+- Rewinding conversation rewinds the whole turn. Rewinding to one tool call inside a turn is not offered yet.
+
+## Related
+
+- [Following the agent's turn](studio-turn-timeline.md)
+- [ACP and Studio](acp-and-studio.md)

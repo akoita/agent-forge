@@ -110,6 +110,7 @@ export function Workbench() {
             composerRef={store.composerRef}
             missingKey={store.missingKey}
             onAddKey={store.openApiKeys}
+            onRewindTurn={agent.canRewind ? (turn, scope) => void store.rewindTurn(turn, scope) : undefined}
           />
         ) : null}
 

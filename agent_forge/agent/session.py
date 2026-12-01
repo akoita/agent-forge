@@ -257,6 +257,33 @@ class DevSession:
         self.updated_at = now
         return turn
 
+    def rewind_to(self, keep_turns: int) -> list[SessionTurn]:
+        """Cut the conversation back to its first *keep_turns* turns.
+
+        Messages and tool records from the cut turns are dropped, and the cut
+        turns are archived in ``metadata["archived_turns"]`` so they are not
+        lost. The context engine state is reset, since it may summarize them.
+
+        Returns:
+            The turns that were cut, oldest first.
+        """
+        keep = max(0, min(keep_turns, len(self.turns)))
+        cut = self.turns[keep:]
+        if not cut:
+            return []
+        first = cut[0]
+        self.messages = self.messages[: first.message_start_index]
+        self.tool_invocations = [
+            inv for inv in self.tool_invocations if inv.timestamp < first.started_at
+        ]
+        self.turns = self.turns[:keep]
+        archived = list(self.metadata.get("archived_turns") or [])
+        archived.extend(turn.to_dict() for turn in cut)
+        self.metadata["archived_turns"] = archived
+        self.context_state = {}
+        self.updated_at = datetime.now(UTC)
+        return cut
+
     def to_summary(self) -> SessionSummary:
         """Return compact metadata summary for listings."""
         return SessionSummary(

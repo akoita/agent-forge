@@ -40,6 +40,7 @@ def _isolated_credentials_file(
     path = tmp_path_factory.mktemp("credentials") / "credentials.json"
     monkeypatch.setenv("AGENT_FORGE_CREDENTIALS_FILE", str(path))
     monkeypatch.setenv("AGENT_FORGE_STUDIO_LAYOUT_FILE", str(path.parent / "studio-layout.json"))
+    monkeypatch.setenv("AGENT_FORGE_CHECKPOINT_DIR", str(path.parent / "checkpoints"))
 
 
 @pytest.fixture

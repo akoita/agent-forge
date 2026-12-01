@@ -51,6 +51,7 @@ from agent_forge.acp.protocol import (
     model_providers,
     translate_acp_mcp_servers,
 )
+from agent_forge.acp.session_checkpoints import LIST_METHOD, REWIND_METHOD, SessionCheckpoints
 from agent_forge.agent.approvals import (
     ApprovalGate,
     ApprovalRequest,
@@ -155,6 +156,8 @@ class ACPSession:
     """Images attached to the prompt of the turn in flight; cleared when it ends."""
     turn_dry_run: bool = False
     """The turn in flight runs on the scripted tour model, with no key; cleared when it ends."""
+    turn_number: int = 0
+    """1-based number of the turn in flight, for its checkpoints."""
 
     def __post_init__(self) -> None:
         if self.dev_session is None:
@@ -358,6 +361,7 @@ class ACPServer:
         auth_methods: list[dict[str, Any]] | None = None,
         enable_client_fs_read: bool = True,
         sandbox_pool: WarmSandboxPool | None = None,
+        checkpoints_enabled: bool | None = None,
     ) -> None:
         self._config = config or load_config()
         self._approval_mode = approval_mode
@@ -375,6 +379,9 @@ class ACPServer:
         self._run_executor = run_executor or self._default_run_executor
         self._sessions: dict[str, ACPSession] = {}
         self._model_checks = ModelCheckCache()
+        self._checkpoints = SessionCheckpoints(
+            lambda payload: self._send_json(payload), enabled=checkpoints_enabled
+        )
         self._background_tasks: set[asyncio.Task[None]] = set()
         self._pending_client_requests: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._next_outbound_id = 0
@@ -1215,6 +1222,13 @@ class ACPServer:
                 tool_call_id=call_id,
             ):
                 await self._send_json(make_notification("session/update", payload))
+            if event.type == EventType.TOOL_COMPLETED and call_id:
+                await self._checkpoints.after_tool(
+                    session,
+                    session.turn_number,
+                    str(event.data.get("tool_name", "") or ""),
+                    call_id,
+                )
 
         for etype in EventType:
             sub_ids.append(await event_bus.subscribe(etype, _forward))
@@ -1379,7 +1393,9 @@ class ACPServer:
         sub_ids, stream_state = await self._attach_acp_event_forwarder(session, event_bus)
         assert session.dev_session is not None  # noqa: S101
         turns_before = len(session.dev_session.turns)
+        session.turn_number = turns_before + 1
         try:
+            await self._checkpoints.before_turn(session, session.turn_number, prompt_text)
             if await self._maybe_handle_super_command(req_id, session, prompt_text, event_bus):
                 return
             run = await self._run_executor(
@@ -1512,6 +1528,19 @@ class ACPServer:
         self._background_tasks.add(task)
         task.add_done_callback(self._background_tasks.discard)
 
+    def _session_from(self, params: dict[str, Any]) -> ACPSession | None:
+        return self._sessions.get(str(params.get("sessionId", "")).strip())
+
+    async def _handle_list_checkpoints(
+        self, req_id: int | str | None, params: dict[str, Any]
+    ) -> None:
+        await self._checkpoints.handle_list(req_id, self._session_from(params))
+
+    async def _handle_rewind(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        await self._checkpoints.handle_rewind(
+            req_id, params, self._session_from(params), self._persist_acp_session
+        )
+
     async def _dispatch_message(self, msg: dict[str, Any]) -> None:
         if "method" not in msg:
             self._resolve_client_response(msg)
@@ -1531,6 +1560,8 @@ class ACPServer:
             "session/set_mode": self._handle_session_set_mode,
             "session/prompt": self._handle_session_prompt,
             CHECK_MODEL_METHOD: self._handle_check_model,
+            LIST_METHOD: self._handle_list_checkpoints,
+            REWIND_METHOD: self._handle_rewind,
         }
         if method == "session/cancel":
             await self._handle_session_cancel(params)

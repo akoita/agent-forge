@@ -5,7 +5,7 @@ import type { ToolCallEntry } from "../components/ToolCallCard";
 import { useAcpSession } from "../hooks/useAcpSession";
 import { useStudioLayout } from "../hooks/useStudioLayout";
 import { useTheme } from "../theme/useTheme";
-import type { ACPTransport, DiffToolCallContent } from "../types/acp";
+import type { ACPTransport, DiffToolCallContent, RewindScope } from "../types/acp";
 import type { EditorDiagnostic, PendingDiffItem, WorkspaceTransport } from "../types/workspace";
 import { normalizeWorkspacePath } from "../utils/paths";
 import { latestVerificationRun } from "../utils/verification";
@@ -263,6 +263,22 @@ export function useStudioStore({ client, acpClient, diagnostics }: StudioStoreOp
     [viewDispatch],
   );
 
+  const rewindTurn = useCallback(
+    async (turn: number, scope: RewindScope) => {
+      const result = await agent.rewindTurn(turn, scope);
+      if (!result) return;
+      const files = (result.restored?.length ?? 0) + (result.deleted?.length ?? 0);
+      const parts = [
+        scope !== "conversation" ? `${files} file${files === 1 ? "" : "s"} restored` : "",
+        scope !== "code" ? `conversation back to turn ${turn - 1}` : "",
+      ].filter(Boolean);
+      notices.setStatus(`Rewound turn ${turn}: ${parts.join(", ")}`);
+      if (result.prompt) setDraft(result.prompt);
+      void tree.loadWorkspace();
+    },
+    [agent, notices, setDraft, tree],
+  );
+
   const verificationRun = useMemo(() => latestVerificationRun(agent.timeline), [agent.timeline]);
   const activeDiagnostics = useMemo(
     () => (editor.activePath ? diagnostics.filter((d) => d.path === editor.activePath) : []),
@@ -308,6 +324,7 @@ export function useStudioStore({ client, acpClient, diagnostics }: StudioStoreOp
     closeApiKeys,
     focusPrompt,
     setDraft,
+    rewindTurn,
   };
 }
 

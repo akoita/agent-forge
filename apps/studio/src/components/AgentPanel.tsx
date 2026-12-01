@@ -7,6 +7,7 @@ import type {
   ModelHealth,
   PermissionRequest,
   PlanEntry,
+  RewindScope,
   SessionConfigOption,
   SessionInfo,
   UsageReport,
@@ -15,6 +16,7 @@ import type { TreeEntry } from "../types/workspace";
 import { ApprovalDialog } from "./ApprovalDialog";
 import { RunMeter } from "./RunMeter";
 import { TurnReceiptCard } from "./TurnReceiptCard";
+import { RewindMenu } from "./RewindMenu";
 import { ErrorCard } from "./ErrorCard";
 import { ModelHealthNotice } from "./ModelHealthNotice";
 import { PromptComposer, type ComposerHandle } from "./PromptComposer";
@@ -126,6 +128,8 @@ interface AgentPanelProps {
   onRecheckModel?: () => void;
   /** Run one turn on the keyless scripted model. */
   onDryRun?: () => void;
+  /** Go back to before a turn (1-based); absent when the bridge has no checkpoints. */
+  onRewindTurn?: (turn: number, scope: RewindScope) => void;
 }
 
 export function AgentPanel({
@@ -160,11 +164,22 @@ export function AgentPanel({
   modelHealth = { status: "unknown" },
   onRecheckModel = () => {},
   onDryRun,
+  onRewindTurn,
 }: AgentPanelProps) {
   const localComposerRef = useRef<ComposerHandle>(null);
   const composer = composerRef ?? localComposerRef;
   const composerEnabled = connected && Boolean(activeSessionId);
   const currentProvider = configOptions.find((opt) => opt.id === "provider")?.currentValue ?? "";
+  // Turn number of each user message and receipt, for rewinding.
+  const turnOf = useMemo(() => {
+    const map = new Map<string, number>();
+    let turn = 0;
+    for (const entry of timeline) {
+      if (entry.kind === "user") turn += 1;
+      if (entry.kind === "user" || entry.kind === "receipt") map.set(entry.id, turn);
+    }
+    return map;
+  }, [timeline]);
   const history = useMemo(
     () =>
       timeline
@@ -319,7 +334,12 @@ export function AgentPanel({
             if (entry.kind === "user") {
               return (
                 <div key={entry.id} className="timeline-item timeline-msg timeline-user">
-                  <div className="timeline-role">You</div>
+                  <div className="timeline-role">
+                    You
+                    {onRewindTurn && turnOf.get(entry.id) ? (
+                      <RewindMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onRewind={onRewindTurn} />
+                    ) : null}
+                  </div>
                   {entry.images && entry.images.length > 0 ? (
                     <div className="timeline-images">
                       {entry.images.map((img, idx) => (
@@ -367,7 +387,15 @@ export function AgentPanel({
             if (entry.kind === "receipt") {
               return (
                 <div key={entry.id} className="timeline-item">
-                  <TurnReceiptCard receipt={entry.receipt} onOpenLocation={onOpenLocation} />
+                  <TurnReceiptCard
+                    receipt={entry.receipt}
+                    onOpenLocation={onOpenLocation}
+                    rewind={
+                      onRewindTurn && turnOf.get(entry.id) ? (
+                        <RewindMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onRewind={onRewindTurn} />
+                      ) : null
+                    }
+                  />
                 </div>
               );
             }

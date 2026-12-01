@@ -16,6 +16,8 @@ import type {
   AgentErrorInfo,
   TurnReceipt,
   UsageReport,
+  RewindResult,
+  RewindScope,
 } from "../types/acp";
 import { AcpRequestError } from "../services/acpClient";
 import { genericAgentError, parseAgentError } from "../utils/agentError";
@@ -514,6 +516,37 @@ export function useAcpSession({
     [acp],
   );
 
+  /**
+   * Go back to before turn `turn` (1-based): its files, its messages, or both.
+   * A conversation rewind reloads the timeline from the bridge.
+   */
+  const rewindTurn = useCallback(
+    async (turn: number, scope: RewindScope): Promise<RewindResult | null> => {
+      const sessionId = activeSessionRef.current;
+      if (!sessionId || !acp.listCheckpoints || !acp.rewind) {
+        return null;
+      }
+      setAgentError("");
+      try {
+        const { checkpoints } = await acp.listCheckpoints(sessionId);
+        const target = checkpoints.find((cp) => cp.turn === turn && cp.kind === "turn");
+        if (!target) {
+          setAgentError("This turn has no checkpoint, so it cannot be rewound. Turns are saved from now on.");
+          return null;
+        }
+        const result = await acp.rewind(sessionId, target.id, scope);
+        if (scope !== "code") {
+          await selectSession(sessionId);
+        }
+        return result;
+      } catch (err) {
+        setAgentError(err instanceof Error ? err.message : "Rewind failed.");
+        return null;
+      }
+    },
+    [acp, selectSession],
+  );
+
   const markDiffApplied = useCallback((diffId: string, applied: boolean) => {
     setDiffs((prev) =>
       prev.map((item) => (item.id === diffId ? { ...item, applied } : item)),
@@ -562,6 +595,8 @@ export function useAcpSession({
     recheckModel,
     setAgentError,
     markDiffApplied,
+    rewindTurn,
+    canRewind: Boolean(acp.listCheckpoints && acp.rewind),
     startSessionFlow,
     selectSession,
     createNewSession,

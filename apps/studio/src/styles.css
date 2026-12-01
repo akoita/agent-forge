@@ -3627,3 +3627,79 @@ button.verification-pill {
   flex: none;
   color: var(--text-muted);
 }
+
+/* Rewind a turn (#339) */
+.timeline-role {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rewind {
+  position: relative;
+  margin-left: auto;
+}
+
+.rewind-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.timeline-user:hover .rewind-trigger,
+.turn-receipt:hover .rewind-trigger,
+.rewind-trigger:focus-visible,
+.rewind-trigger[aria-expanded="true"] {
+  opacity: 1;
+  border-color: var(--border);
+}
+
+.rewind-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.rewind-menu {
+  position: fixed;
+  z-index: 40;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--elevation-2);
+}
+
+.rewind-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rewind-item span {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.rewind-item:hover,
+.rewind-item:focus-visible {
+  background: var(--bg-hover);
+}
