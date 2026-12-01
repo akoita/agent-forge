@@ -18,7 +18,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import ValidationError
 
@@ -64,6 +64,9 @@ _ENDED_TICKET_STATES = frozenset(
     }
 )
 _READ_ONLY_ROLES = frozenset({"review", "investigate"})
+_PICK_ONE_PATTERNS = frozenset({"best_of_n"})
+"""Patterns whose fan-in picks one ready member and integrates only that one."""
+_NOTE_CHARS = 600
 
 
 class SwarmError(ThreadError):
@@ -189,6 +192,7 @@ class SwarmService:
             "usage": usage.model_dump(mode="json"),
             "members": members,
             "counts": _count(members),
+            "selection": dict(swarm.selection),
             "created_at": swarm.created_at,
             "started_at": swarm.started_at,
             "finished_at": swarm.finished_at,
@@ -420,7 +424,7 @@ class SwarmService:
                     root,
                     swarm.swarm_id,
                     SwarmState.FAILED,
-                    "No member finished with a ready change.",
+                    _no_ready_detail(swarm, tickets),
                 )
             return True
         return False
@@ -461,13 +465,8 @@ class SwarmService:
         ]
         if not branches:
             return
-        sa = self._config().super_agent
         try:
-            manager = WorktreeManager(
-                root,
-                worktrees_root=sa.worktree_root or None,
-                branch_prefix=sa.worktree_branch_prefix,
-            )
+            manager = self._worktrees(root)
         except WorktreeError as exc:
             _logger.warning("Swarm %s cleanup skipped: %s", swarm.swarm_id, exc)
             return
@@ -476,6 +475,171 @@ class SwarmService:
                 await manager.remove_branch(branch)
             except Exception as exc:  # noqa: BLE001 — cleanup is best effort, logged
                 _logger.warning("Swarm %s could not remove %s: %s", swarm.swarm_id, branch, exc)
+
+    def _worktrees(self, root: Path) -> WorktreeManager:
+        sa = self._config().super_agent
+        return WorktreeManager(
+            root,
+            worktrees_root=sa.worktree_root or None,
+            branch_prefix=sa.worktree_branch_prefix,
+        )
+
+    # -- fan-in: pick one ------------------------------------------------
+
+    async def candidates(self, root: Path, swarm_id: str) -> list[dict[str, Any]]:
+        """List the members a user can pick from, with what each one changed.
+
+        Each candidate is a ready member with its diff stats, its check result,
+        and the worker's last message as a short note.
+
+        Raises:
+            SwarmError: The swarm does not pick one member, or is not selecting.
+        """
+        ledger = await asyncio.to_thread(self._load, root)
+        swarm = self._get(ledger, swarm_id)
+        self._require_pick_one(swarm)
+        if swarm.state not in (SwarmState.SELECTING, SwarmState.READY):
+            raise SwarmError(f"This swarm is {swarm.state.value}; it has no candidates yet.")
+        try:
+            manager: WorktreeManager | None = self._worktrees(root)
+        except WorktreeError:
+            manager = None
+        out: list[dict[str, Any]] = []
+        tickets = {t.ticket_id: t for t in self._member_tickets(ledger, swarm)}
+        for member in swarm.members:
+            ticket = tickets.get(member.ticket_id)
+            if ticket is None or ticket.state != TicketState.READY_FOR_REVIEW:
+                continue
+            diff: dict[str, int] | None = None
+            if manager is not None and ticket.branch:
+                with contextlib.suppress(WorktreeError):
+                    diff = await manager.branch_diff_stat(ticket.branch)
+            thread = self._threads.summary(ticket)
+            out.append(
+                {
+                    "thread_id": ticket.ticket_id,
+                    "title": member.title,
+                    "provider": member.provider or "",
+                    "model": member.model or "",
+                    "branch": ticket.branch,
+                    "checked": thread["checked"],
+                    "check_summary": ticket.verification_summary,
+                    "diff": diff,
+                    "note": self._worker_note(root, ticket.ticket_id),
+                    "tokens": thread["tokens"],
+                    "cost_usd": thread["cost_usd"],
+                    "chosen": swarm.selection.get("thread_id") == ticket.ticket_id,
+                }
+            )
+        return out
+
+    def _worker_note(self, root: Path, ticket_id: str) -> str:
+        try:
+            rows = self._threads.detail(root, ticket_id).get("conversation") or []
+        except ThreadError:
+            return ""
+        for row in reversed(rows):
+            if row.get("role") == "assistant" and row.get("text"):
+                text = " ".join(str(row["text"]).split())
+                return text if len(text) <= _NOTE_CHARS else text[: _NOTE_CHARS - 1] + "…"
+        return ""
+
+    def _require_pick_one(self, swarm: Swarm) -> None:
+        if swarm.pattern not in _PICK_ONE_PATTERNS:
+            raise SwarmError(f"A {swarm.pattern} swarm does not pick one member.", status_code=400)
+
+    async def select(
+        self,
+        root: Path,
+        swarm_id: str,
+        thread_id: str,
+        *,
+        by: str = "user",
+        reason: str = "",
+    ) -> dict[str, Any]:
+        """Choose the member whose change the swarm integrates.
+
+        The choice can change until the swarm is integrated.
+
+        Raises:
+            SwarmError: The swarm is not selecting, or the member is not ready.
+        """
+        async with self._lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            swarm = self._get(ledger, swarm_id)
+            self._require_pick_one(swarm)
+            if swarm.state not in (SwarmState.SELECTING, SwarmState.READY):
+                raise SwarmError(f"This swarm is {swarm.state.value}; nothing to choose yet.")
+            member = next((m for m in swarm.members if m.ticket_id == thread_id.strip()), None)
+            if member is None:
+                raise SwarmError(
+                    f"Thread {thread_id} is not a member of this swarm.", status_code=404
+                )
+            ticket = ledger.get_ticket(member.ticket_id)
+            if ticket.state != TicketState.READY_FOR_REVIEW:
+                raise SwarmError(f"{member.title} has no ready change to choose.")
+            selection = {
+                "thread_id": member.ticket_id,
+                "title": member.title,
+                "by": by,
+                "reason": " ".join(reason.split())[:500],
+                "at": _now(),
+            }
+            updates: dict[str, Any] = {
+                "selection": selection,
+                "detail": f"Chose {member.title}.",
+            }
+            if swarm.state == SwarmState.SELECTING:
+                updates["state"] = SwarmState.READY
+            swarm = ledger.update_swarm(swarm.swarm_id, **updates)
+            self._changed(swarm)
+            return self._summary(ledger, swarm)
+
+    async def integrate(
+        self,
+        root: Path,
+        swarm_id: str,
+        *,
+        strategy: Literal["merge", "rebase"] = "merge",
+    ) -> dict[str, Any]:
+        """Merge the chosen member's change, then cancel and remove the others.
+
+        A merge that does not complete leaves the swarm ``ready`` so the user
+        can resolve it or choose another member.
+
+        Raises:
+            SwarmError: No member is chosen, or the merge did not complete.
+        """
+        async with self._lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            swarm = self._get(ledger, swarm_id)
+            self._require_pick_one(swarm)
+            if swarm.state != SwarmState.READY:
+                raise SwarmError(f"This swarm is {swarm.state.value}; choose a member first.")
+            winner = str(swarm.selection.get("thread_id") or "")
+            title = str(swarm.selection.get("title") or winner)
+            result = await self._threads.integrate_thread(root, winner, strategy=strategy)
+            ledger = await asyncio.to_thread(self._load, root)
+            if ledger.get_ticket(winner).state != TicketState.INTEGRATED:
+                swarm = ledger.update_swarm(
+                    swarm.swarm_id, detail=f"Merging {title} did not complete: {result['detail']}"
+                )
+                self._changed(swarm)
+                raise SwarmError(swarm.detail, status_code=409)
+            for ticket in self._member_tickets(ledger, swarm):
+                if ticket.ticket_id != winner and ticket.state not in _FINAL_TICKET_STATES:
+                    with contextlib.suppress(ThreadError):
+                        await self._threads.cancel_thread(root, ticket.ticket_id)
+            ledger = await asyncio.to_thread(self._load, root)
+            swarm = ledger.update_swarm(
+                swarm.swarm_id,
+                state=SwarmState.INTEGRATED,
+                detail=f"Merged {title}.",
+                finished_at=_now(),
+            )
+            await self._cleanup(root, ledger, swarm)
+            self._changed(swarm)
+            return self._summary(ledger, swarm)
 
     # -- stopping --------------------------------------------------------
 
@@ -522,6 +686,20 @@ class SwarmService:
             task = asyncio.get_running_loop().create_task(self._event_bus.publish(event))
             self._publishing.add(task)
             task.add_done_callback(self._publishing.discard)
+
+
+def _no_ready_detail(swarm: Swarm, tickets: list[Ticket]) -> str:
+    """Say that no member is ready, with each member's own outcome."""
+    by_id = {t.ticket_id: t for t in tickets}
+    lines = ["No member finished with a ready change."]
+    for member in swarm.members:
+        ticket = by_id.get(member.ticket_id)
+        if ticket is None:
+            continue
+        why = " ".join((ticket.blocked_reason or ticket.verification_summary or "").split())
+        why = why if len(why) <= 200 else why[:199] + "…"
+        lines.append(f"{member.title}: {ticket.state.value}" + (f" ({why})" if why else ""))
+    return "\n".join(lines)
 
 
 def _count(members: list[dict[str, Any]]) -> dict[str, int]:
