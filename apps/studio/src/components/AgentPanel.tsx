@@ -4,6 +4,7 @@ import type {
   ACPConnectionState,
   AvailableCommand,
   DiffToolCallContent,
+  ModelHealth,
   PermissionRequest,
   PlanEntry,
   SessionConfigOption,
@@ -15,6 +16,7 @@ import { ApprovalDialog } from "./ApprovalDialog";
 import { RunMeter } from "./RunMeter";
 import { TurnReceiptCard } from "./TurnReceiptCard";
 import { ErrorCard } from "./ErrorCard";
+import { ModelHealthNotice } from "./ModelHealthNotice";
 import { PromptComposer, type ComposerHandle } from "./PromptComposer";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { ActivityGroup, ThoughtLine, type ActivityStep } from "./ActivityGroup";
@@ -119,6 +121,11 @@ interface AgentPanelProps {
   /** Set when the selected provider has no API key; the prompt box then offers "Add key". */
   missingKey?: { provider: string; label: string; envVar: string } | null;
   onAddKey?: (provider: string) => void;
+  /** Whether the session's model answered a minimal request. */
+  modelHealth?: ModelHealth;
+  onRecheckModel?: () => void;
+  /** Run one turn on the keyless scripted model. */
+  onDryRun?: () => void;
 }
 
 export function AgentPanel({
@@ -150,6 +157,9 @@ export function AgentPanel({
   onAddKey,
   draftStore,
   composerRef,
+  modelHealth = { status: "unknown" },
+  onRecheckModel = () => {},
+  onDryRun,
 }: AgentPanelProps) {
   const localComposerRef = useRef<ComposerHandle>(null);
   const composer = composerRef ?? localComposerRef;
@@ -246,6 +256,20 @@ export function AgentPanel({
           <div className="empty-hint">
             {composerEnabled ? (
               <div className="starter-prompts">
+                <ModelHealthNotice
+                  health={
+                    // The "Add key" notice above the prompt box already says this.
+                    missingKey && modelHealth.status === "error" && modelHealth.error.code === "missing_key"
+                      ? { status: "unknown" }
+                      : modelHealth
+                  }
+                  onAddKey={onAddKey ? () => onAddKey(currentProvider) : undefined}
+                  configOptions={configOptions}
+                  onChangeConfig={onChangeConfig}
+                  onRecheck={onRecheckModel}
+                  onNewSession={onNewSession}
+                  onDryRun={onDryRun}
+                />
                 <p>What should the agent do? Type below, or start from one of these:</p>
                 <div className="starter-grid">
                   {STARTER_PROMPTS.map((starter) => (
@@ -260,6 +284,16 @@ export function AgentPanel({
                     </button>
                   ))}
                 </div>
+                {onDryRun && modelHealth.status !== "error" ? (
+                  <p className="model-health-dry">
+                    New here?{" "}
+                    <button type="button" className="link-button" onClick={onDryRun}>
+                      Try a dry run
+                    </button>{" "}
+                    : a scripted model lists this folder, reads a file and runs one command. No key,
+                    no cost, nothing changed.
+                  </p>
+                ) : null}
               </div>
             ) : connected ? (
               "Starting a session..."
@@ -372,6 +406,7 @@ export function AgentPanel({
         promptRunning={promptRunning}
         availableCommands={availableCommands}
         configOptions={configOptions}
+        modelHealth={modelHealth}
         imageInputSupported={imageInputSupported}
         files={files}
         history={history}

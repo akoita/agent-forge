@@ -11,7 +11,8 @@ import {
   type KeyboardEvent,
   type Ref,
 } from "react";
-import type { AvailableCommand, SessionConfigOption } from "../types/acp";
+import type { AvailableCommand, ModelHealth, SessionConfigOption } from "../types/acp";
+import { healthLabel } from "./ModelHealthNotice";
 import type { TreeEntry } from "../types/workspace";
 import { fuzzyFilterFiles } from "../utils/fuzzy";
 import {
@@ -50,6 +51,8 @@ export interface PromptComposerProps {
   promptRunning: boolean;
   availableCommands: AvailableCommand[];
   configOptions: SessionConfigOption[];
+  /** Shown as a dot on the model chip. */
+  modelHealth?: ModelHealth;
   imageInputSupported: boolean;
   /** Workspace files offered after "@". */
   files: TreeEntry[];
@@ -107,6 +110,7 @@ export function PromptComposer({
   promptRunning,
   availableCommands,
   configOptions,
+  modelHealth,
   imageInputSupported,
   files,
   history,
@@ -533,6 +537,14 @@ export function PromptComposer({
                 title={chipTitle(opt)}
               >
                 <span className="sr-only">{opt.name}</span>
+                {opt.id === "model" && modelHealth && modelHealth.status !== "unknown" ? (
+                  <span
+                    className={`health-dot health-${modelHealth.status}`}
+                    role="img"
+                    aria-label={healthLabel(modelHealth)}
+                    title={healthLabel(modelHealth)}
+                  />
+                ) : null}
                 <select
                   aria-label={opt.name}
                   value={opt.currentValue}

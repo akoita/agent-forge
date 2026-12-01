@@ -6,6 +6,7 @@ Standard Agent Client Protocol (`stdio` and authenticated WebSocket) plus the bu
 
 - Speaks newline-delimited JSON-RPC 2.0 ACP (`initialize`, `authenticate`, `session/new`, `session/load`, `session/list`, `session/prompt`, `session/cancel`, `session/request_permission`) over `stdio` or WebSocket.
 - Accepts inline `image` prompt blocks (`promptCapabilities.image`) and passes them to vision-capable models.
+- Answers the `_agentforge/check_model` extension request (`{sessionId}` returns `{provider, model, status: "ok" | "error", error?}` with error card fields), so a client can report a bad key or model before the first prompt, and runs a keyless scripted dry run when a prompt carries `_meta.agentForge.dryRun: true`.
 - Streams `agent_message_chunk`, structured `tool_call` / `tool_call_update` diffs, `plan`, and `subagent.*` updates.
 - Streams a running command's output as `tool_call_update` deltas marked `_meta.agentForge.outputDelta: true`. A client that ignores the flag replaces the content with each chunk, and the completing update carries the full output, exit code and `duration_ms`.
 - Sends the turn's usage and limits (tokens, cost, elapsed time, context fill) in the `_agentforge/usage` extension notification after each model call. Clients that do not know it ignore it.
@@ -119,7 +120,7 @@ flowchart LR
 ## How to test it
 
 ```bash
-pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py tests/unit/test_provider_keys.py tests/unit/test_acp_e2e_interop.py tests/unit/test_prompt_images.py -v
+pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py tests/unit/test_provider_keys.py tests/unit/test_acp_e2e_interop.py tests/unit/test_prompt_images.py tests/unit/test_model_check_and_dry_run.py -v
 (cd apps/studio && npm run typecheck && npm run test && npm run test:e2e)
 ```
 

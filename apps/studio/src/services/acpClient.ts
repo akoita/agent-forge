@@ -7,10 +7,12 @@ import type {
   ACPUpdateListener,
   ACPUsageListener,
   InitializeResult,
+  ModelCheckResult,
   PermissionOption,
   PermissionPolicy,
   PermissionOutcome,
   PromptImageInput,
+  PromptOptions,
   SessionConfigOption,
   SessionListResult,
   SessionLoadResult,
@@ -19,7 +21,7 @@ import type {
   SessionUpdate,
   UsageReport,
 } from "../types/acp";
-import { USAGE_NOTIFICATION } from "../types/acp";
+import { CHECK_MODEL_METHOD, USAGE_NOTIFICATION } from "../types/acp";
 
 const ACP_PROTOCOL_VERSION = 1;
 const DEFAULT_BATCH_INTERVAL_MS = 16;
@@ -357,6 +359,7 @@ export class WebSocketACPClient implements ACPTransport {
     sessionId: string,
     text: string,
     images: PromptImageInput[] = [],
+    options: PromptOptions = {},
   ): Promise<SessionPromptResult> {
     const prompt: Array<Record<string, unknown>> = images.map((img) => ({
       type: "image",
@@ -366,7 +369,15 @@ export class WebSocketACPClient implements ACPTransport {
     if (text) {
       prompt.push({ type: "text", text });
     }
-    return this.call<SessionPromptResult>("session/prompt", { sessionId, prompt });
+    const params: Record<string, unknown> = { sessionId, prompt };
+    if (options.dryRun) {
+      params._meta = { agentForge: { dryRun: true } };
+    }
+    return this.call<SessionPromptResult>("session/prompt", params);
+  }
+
+  async checkModel(sessionId: string): Promise<ModelCheckResult> {
+    return this.call<ModelCheckResult>(CHECK_MODEL_METHOD, { sessionId });
   }
 
   cancelSession(sessionId: string): void {

@@ -96,6 +96,30 @@ export interface TurnReceipt {
   state: string;
 }
 
+/** Result of the `_agentforge/check_model` request: does the session's model answer? */
+export interface ModelCheckResult {
+  provider: string;
+  model: string;
+  status: "ok" | "error";
+  /** Error card data (`code`, `title`, `cause`, `actions`, ...), when the check failed. */
+  error?: unknown;
+}
+
+/** Studio's view of the current model: being checked, ready, or failing with a card. */
+export type ModelHealth =
+  | { status: "unknown" }
+  | { status: "checking"; model: string }
+  | { status: "ok"; model: string }
+  | { status: "error"; model: string; error: AgentErrorInfo };
+
+/** Extension request that checks the session's model with a minimal call. */
+export const CHECK_MODEL_METHOD = "_agentforge/check_model";
+
+/** Options for one prompt. `dryRun` runs the keyless scripted tour model. */
+export interface PromptOptions {
+  dryRun?: boolean;
+}
+
 /** A run-ending error with a title, cause and recovery actions (Agent Forge `_meta`). */
 export interface AgentErrorInfo {
   code: string;
@@ -299,7 +323,10 @@ export interface ACPTransport {
     sessionId: string,
     text: string,
     images?: PromptImageInput[],
+    options?: PromptOptions,
   ): Promise<SessionPromptResult>;
+  /** Optional: transports without the extension never check the model. */
+  checkModel?(sessionId: string): Promise<ModelCheckResult>;
   cancelSession(sessionId: string): void;
   setConfigOption(
     sessionId: string,
