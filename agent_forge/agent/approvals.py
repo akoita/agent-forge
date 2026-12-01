@@ -145,7 +145,12 @@ def _classify_declarative_tool(
 ) -> ApprovalRequest | None:
     if getattr(tool, "requires_approval", False) is not True:
         return None
-    raw_category = getattr(tool, "approval_category", "tool_action")
+    category_fn = getattr(tool, "approval_category_for", None)
+    raw_category = (
+        category_fn(arguments)
+        if callable(category_fn)
+        else getattr(tool, "approval_category", "tool_action")
+    )
     category = (
         raw_category.strip()
         if isinstance(raw_category, str) and raw_category.strip()

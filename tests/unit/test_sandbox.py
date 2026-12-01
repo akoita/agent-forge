@@ -177,6 +177,7 @@ class TestSandboxExec:
                 ["bash", "-c", "echo hello"],
                 demux=True,
                 user=f"{os.getuid()}:{os.getgid()}",
+                environment=None,
             )
 
     @pytest.mark.asyncio

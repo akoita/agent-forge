@@ -149,10 +149,12 @@ class DockerSessionManager:
         container_id: str,
         user: str,
         limits: SessionLimits | None = None,
+        environment: Callable[[], dict[str, str]] | None = None,
     ) -> None:
         self._client = client
         self._container_id = container_id
         self._user = user
+        self._environment = environment
         self._limits = limits or SessionLimits()
         self._sessions: dict[str, _DockerSession] = {}
         self._stop_events: dict[str, threading.Event] = {}
@@ -237,6 +239,7 @@ class DockerSessionManager:
             stderr=True,
             tty=pty_enabled,
             user=self._user,
+            environment=(self._environment() if self._environment else None) or None,
         )
         exec_id = str(created["Id"])
         sock = self._client.api.exec_start(exec_id, socket=True, tty=pty_enabled)

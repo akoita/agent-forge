@@ -68,7 +68,10 @@ def _format_network_rule(network_enabled: bool, network_egress: str = "") -> tup
             "enabled",
         )
     return (
-        "Do NOT attempt to access the internet or external services.",
+        "The sandbox network is off. Do NOT try to reach the internet or external services "
+        "directly. If the task needs the network, for example to install dependencies, call "
+        "request_sandbox_permission when that tool is available, so the user can open it; "
+        "otherwise explain what you need.",
         "disabled",
     )
 

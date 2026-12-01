@@ -96,7 +96,7 @@ class TestModes:
         prompt = build_system_prompt("task", [], network_egress=egress)
         assert "enforced egress proxy" in prompt
         assert "pypi.org" in prompt
-        assert "Do NOT attempt to access the internet" not in prompt
+        assert "The sandbox network is off" not in prompt
         assert describe_egress(SandboxConfig(), tmp_path) == ""
 
 
@@ -218,3 +218,129 @@ class TestBackends:
                     await BwrapSandbox().start(
                         str(tmp_path), SandboxConfig(backend="bwrap", network_mode=mode)
                     )
+
+
+class _FakeModesSandbox:
+    supports_network_modes = True
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, list[str]]] = []
+
+    async def set_network_mode(self, mode: str, *, extra_domains: list[str]):
+        from agent_forge.sandbox.network_policy import EgressPolicy
+
+        self.calls.append((mode, list(extra_domains)))
+        if mode == "off":
+            return None
+        return EgressPolicy(mode=mode, domains=("pypi.org",))
+
+
+class TestRequestSandboxPermission:
+    @pytest.mark.asyncio
+    async def test_gate_always_asks_even_in_auto_mode(self) -> None:
+        from agent_forge.agent.approvals import ApprovalGate
+        from agent_forge.tools.sandbox_permission import RequestSandboxPermissionTool
+
+        tool = RequestSandboxPermissionTool()
+        args = {"mode": "registries", "reason": "Install SQLAlchemy to start the app."}
+        asked: list[str] = []
+
+        async def approver(request) -> bool:
+            asked.append(request.category)
+            return False
+
+        request, decision = await ApprovalGate("auto", approver).evaluate(
+            tool.name, args, tool=tool
+        )
+        assert request is not None and decision is not None
+        assert asked == ["sandbox_network_registries"]
+        assert not decision.approved
+        assert "package downloads" in request.reason
+
+        _, unattended = await ApprovalGate("auto").evaluate(tool.name, args, tool=tool)
+        assert unattended is not None and not unattended.approved
+
+    def test_only_registries_can_be_granted_for_the_session(self) -> None:
+        from agent_forge.acp.server import _permission_options
+        from agent_forge.agent.approvals import classify_destructive_tool_call
+        from agent_forge.tools.sandbox_permission import RequestSandboxPermissionTool
+
+        tool = RequestSandboxPermissionTool()
+
+        def option_ids(mode: str) -> list[str]:
+            request = classify_destructive_tool_call(
+                tool.name, {"mode": mode, "reason": "r", "hosts": ["api.github.com"]}, tool=tool
+            )
+            assert request is not None
+            return [o["optionId"] for o in _permission_options(request)]
+
+        assert "allow_always" in option_ids("registries")
+        assert "allow_always" not in option_ids("allowlist")
+        assert "allow_always" not in option_ids("open")
+
+    @pytest.mark.asyncio
+    async def test_execute_switches_mode_and_validates(self) -> None:
+        from agent_forge.tools.sandbox_permission import RequestSandboxPermissionTool
+
+        tool = RequestSandboxPermissionTool()
+        sandbox = _FakeModesSandbox()
+        ok = await tool.execute({"mode": "registries", "reason": "r"}, sandbox)  # type: ignore[arg-type]
+        assert ok.exit_code == 0 and "registries" in ok.output
+        bad = await tool.execute({"mode": "allowlist", "reason": "r"}, sandbox)  # type: ignore[arg-type]
+        assert bad.exit_code == 1
+        bad_host = await tool.execute(
+            {"mode": "allowlist", "hosts": ["127.0.0.1"], "reason": "r"},
+            sandbox,  # type: ignore[arg-type]
+        )
+        assert bad_host.exit_code == 1
+        assert sandbox.calls == [("registries", [])]
+
+        unsupported = await tool.execute({"mode": "open", "reason": "r"}, object())  # type: ignore[arg-type]
+        assert unsupported.exit_code == 1 and "Docker" in unsupported.error
+
+
+class TestLiveSwitch:
+    @pytest.mark.asyncio
+    async def test_docker_switches_off_to_registries_and_back(self, tmp_path: Path) -> None:
+        (tmp_path / "requirements.txt").write_text("sqlalchemy\n")
+        client = _docker_client()
+        none_network = MagicMock()
+        client.networks.get.return_value = none_network
+        with patch("agent_forge.sandbox.docker.docker") as mock_docker:
+            mock_docker.from_env.return_value = client
+            sandbox = DockerSandbox()
+            await sandbox.start(str(tmp_path), SandboxConfig())
+            try:
+                assert sandbox.network_mode == "off"
+                assert client.containers.run.call_args.kwargs["network_mode"] == "none"
+                policy = await sandbox.set_network_mode("registries")
+                assert policy is not None and "pypi.org" in policy.domains
+                network = client.networks.create.return_value
+                none_network.disconnect.assert_called_once()
+                network.connect.assert_called_once()
+                assert sandbox.network_mode == "registries"
+                assert "HTTPS_PROXY" in sandbox._exec_env
+
+                widened = await sandbox.set_network_mode("allowlist", extra_domains=["x.org"])
+                assert widened is not None and "x.org" in widened.domains
+                client.networks.create.assert_called_once()  # proxy updated in place
+
+                assert await sandbox.set_network_mode("off") is None
+                network.disconnect.assert_called_once()
+                assert sandbox.network_mode == "off"
+                assert sandbox._exec_env == {}
+            finally:
+                await sandbox.stop()
+
+    @pytest.mark.asyncio
+    async def test_legacy_open_sandbox_refuses_live_switch(self, tmp_path: Path) -> None:
+        client = _docker_client()
+        with patch("agent_forge.sandbox.docker.docker") as mock_docker:
+            mock_docker.from_env.return_value = client
+            sandbox = DockerSandbox()
+            await sandbox.start(str(tmp_path), SandboxConfig(network_enabled=True))
+            try:
+                with pytest.raises(ValueError, match="open bridge network"):
+                    await sandbox.set_network_mode("registries")
+            finally:
+                await sandbox.stop()

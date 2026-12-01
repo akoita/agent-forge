@@ -453,6 +453,12 @@ Rules that hold in every proxied mode:
 
 HTTPS is tunnelled, so the proxy checks the host and port but cannot see the method. `registry.npmjs.org` also accepts `npm publish`; so a prompt-injected command with a token planted by an attacker could publish data there. Keep Node projects in `off` mode when that matters.
 
+**Asking to open the network.** In Studio and `agent-forge chat`, the agent has a `request_sandbox_permission` tool. When a command fails because the network is off, it asks to switch modes, for example to `registries` for `pip install`. Docker sandboxes switch at once without restarting.
+
+- **A person always answers**, even when the session's approval mode is `auto`. Unattended runs have no approver, so requests are refused.
+- **Only `registries` can be allowed for the whole session.** Each `allowlist` or `open` request needs its own answer.
+- **Packages go to `/cache`,** an executable tmpfs mounted whenever `writable_cache_mounts` is on, so installs work after a live switch.
+
 Legacy settings still work. Without `network_mode`, `allowed_egress_domains` alone means an enforced allowlist of exactly those hosts, and `network_enabled = true` alone means the unproxied bridge network. In that legacy open setup, `setup_command` also runs with open network.
 
 ## Inspecting Config

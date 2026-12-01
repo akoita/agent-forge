@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from agent_forge.sandbox.network_policy import EgressPolicy
     from agent_forge.sandbox.ports import PortStream
     from agent_forge.sandbox.sessions import SessionSnapshot
 
@@ -460,6 +461,28 @@ class Sandbox(ABC):
         """
         del port
         msg = f"{type(self).__name__} cannot stop sandbox servers"
+        raise NotImplementedError(msg)
+
+    @property
+    def network_mode(self) -> str:
+        """The network mode in force; backends without live modes report ``off``."""
+        return "off"
+
+    @property
+    def supports_network_modes(self) -> bool:
+        """Whether :meth:`set_network_mode` can change the network while running."""
+        return False
+
+    async def set_network_mode(
+        self, mode: str, *, extra_domains: Sequence[str] = ()
+    ) -> EgressPolicy | None:
+        """Change the network mode of the running sandbox (RFC-008).
+
+        Raises:
+            NotImplementedError: The backend cannot enforce network modes.
+        """
+        del mode, extra_domains
+        msg = f"{type(self).__name__} cannot change its network mode"
         raise NotImplementedError(msg)
 
     async def close_all_sessions(self) -> None:  # noqa: B027 - default no-op for sandboxes without sessions

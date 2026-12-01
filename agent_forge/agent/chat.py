@@ -209,8 +209,10 @@ class ChatSessionRuntime:
             return self._tools
         if self._tools_factory is None:
             from agent_forge.tools import create_default_registry
+            from agent_forge.tools.sandbox_permission import RequestSandboxPermissionTool
 
             tools = create_default_registry()
+            tools.register(RequestSandboxPermissionTool())
         else:
             tools = self._tools_factory()
         self._mcp_manager = await _attach_mcp_tools(self.cfg, tools)
