@@ -79,6 +79,9 @@ flowchart LR
 
 - **Pull request, the usual way.** Studio checks open pull requests on GitHub about once a minute. When one merges there, the card says so and offers **Pull**. Pull fast-forwards your branch from `origin`. It refuses, with the reason, when your branch has its own commits or your uncommitted edits touch the same files.
 - **Apply.** Apply writes nothing unless every file merges cleanly. When your edits change the same lines as the thread, the card names the files and nothing changes. Your staged changes stay staged. In **Review diff**, **Apply to my file** applies one file the same way.
+- **When lines clash.** The card offers two ways forward:
+  - **Resolve with the thread** runs the thread again from its own work, with your current version of each clashing file merged in and conflict markers where lines clash. The thread resolves them in its worktree and commits. Your files and index are not touched. When the thread is ready again, **Apply to my files** merges cleanly.
+  - **Apply with conflict markers** writes the change into your files, with `<<<<<<< your files` and `>>>>>>> thread` markers around the clashing lines. Fix them, then commit. A file that one side added or removed still blocks this; resolve it with the thread instead.
 - **Merge.** Studio never stashes or rewrites your uncommitted changes. When they would block a merge, because they overlap the thread's files or some are staged, **Merge** is disabled and the card says why under **Merge waits**. Apply still works.
 
 ### Folders that are not git repositories

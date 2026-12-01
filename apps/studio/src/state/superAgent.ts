@@ -288,17 +288,23 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
 
   /** Bring a thread's change into your files as uncommitted edits, merged with yours. */
   const apply = useCallback(
-    async (threadId: string, paths?: string[]) => {
+    async (threadId: string, paths?: string[], markers?: boolean) => {
       if (!client.applyThread) return;
       setBusy(true);
       setError("");
       try {
-        const next = await client.applyThread(threadId, paths);
+        const next = await client.applyThread(threadId, paths, markers);
         setThreads(next);
         if (next.thread?.integration) {
           setStatus("Not applied. The thread says why.");
         } else {
-          setStatus(paths ? `Applied ${paths.join(", ")} to your files` : "Applied to your files, not committed");
+          setStatus(
+            markers
+              ? "Applied with conflict markers. Fix the marked lines, then commit."
+              : paths
+                ? `Applied ${paths.join(", ")} to your files`
+                : "Applied to your files, not committed",
+          );
           if (paths) {
             const ids = new Set(paths.map((p) => `super:${threadId}:${p}`));
             setDiffs((prev) => prev.map((d) => (ids.has(d.id) ? { ...d, applied: true } : d)));
@@ -313,6 +319,25 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
       }
     },
     [client, loadDetail, reloadWorkspace, reportError, setError, setStatus],
+  );
+
+  /** Have a thread merge your current files into its work and resolve the clash. */
+  const resolve = useCallback(
+    async (threadId: string) => {
+      if (!client.resolveThread) return;
+      setBusy(true);
+      setError("");
+      try {
+        setThreads(await client.resolveThread(threadId));
+        setStatus("The thread is resolving the clash with your files.");
+        await loadDetail(threadId);
+      } catch (err) {
+        reportError(err, "The thread could not start resolving the clash.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, loadDetail, reportError, setError, setStatus],
   );
 
   /** Fast-forward your branch from origin, after a thread's pull request merged. */
@@ -507,6 +532,7 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     integrate,
     openPullRequest,
     apply,
+    resolve,
     pull,
     makeGitRepository,
     message,

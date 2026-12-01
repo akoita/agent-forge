@@ -329,6 +329,7 @@ def test_supervisor_tools_start_list_and_read(repo: Path) -> None:
             "git_commit",
             "git_unstage",
             "apply_thread",
+            "resolve_thread",
             "pull_branch",
         }
         assert tools.get("integrate_thread").requires_approval is False
@@ -1013,5 +1014,93 @@ def test_threads_work_in_a_folder_that_is_not_a_git_repository(
         assert (folder / "extra.py").read_text(encoding="utf-8") == "X = 1\n"
         assert (folder / "app.py").read_text(encoding="utf-8") == "VALUE = 5\n"
         assert not (folder / ".git").exists()
+
+    asyncio.run(scenario())
+
+
+class _ResolvingWorkers(_FakeWorkers):
+    """The first run changes app.py; a later run resolves the conflict markers it is given."""
+
+    def __init__(self) -> None:
+        super().__init__(change={"app.py": "VALUE = 2\n"})
+        self.seen: list[str] = []
+
+    async def __call__(self, request: DispatchRequest) -> DispatchResult:
+        ledger, _ = load_super_ledger(request.root)
+        ticket = next(
+            t
+            for t in ledger.list_tickets(parent_input_id=request.parent_input_id)
+            if t.state == TicketState.ADMITTED
+        )
+        start = str(ticket.metadata.get("resume_from") or "")
+        if not start:
+            return await super().__call__(request)
+        self.calls.append(request)
+        tid = ticket.ticket_id
+        ledger.transition_ticket(tid, TicketState.DISPATCHED, attempts=ticket.attempts + 1)
+        branch = f"agent-forge/super/{tid}-a2"
+        wt = request.root.parent / "wt-resolve"
+        _git(request.root, "worktree", "add", "-q", "-b", branch, str(wt), start)
+        self.seen.append((wt / "app.py").read_text(encoding="utf-8"))
+        (wt / "app.py").write_text("VALUE = 11\n", encoding="utf-8")
+        _git(wt, "commit", "-qam", "resolve")
+        _git(request.root, "worktree", "remove", "--force", str(wt))
+        ledger.transition_ticket(tid, TicketState.VERIFYING)
+        ledger.transition_ticket(
+            tid, TicketState.READY_FOR_REVIEW, branch=branch, verification_summary="ok"
+        )
+        return {"ready_for_review": [tid], "integrated": [], "blocked": [], "failed": []}
+
+
+def test_resolve_lets_the_thread_fix_a_clash_with_the_users_files(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _ResolvingWorkers()
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="Bump", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        (repo / "app.py").write_text("VALUE = 9\n", encoding="utf-8")
+        _git(repo, "add", "app.py")
+        assert (await service.apply_thread(repo, item["id"]))["integration"]["status"] == "conflict"
+
+        started = await service.resolve_thread(repo, item["id"])
+        assert started["outcome"] == "resolving"
+        done = await _settle(service, repo, item["id"])
+        assert done["status"] == "ready"
+        # The thread saw the user's version and its own, with markers.
+        seen = workers.seen[0]
+        assert "<<<<<<< your files" in seen and "VALUE = 9" in seen and "VALUE = 2" in seen
+        # The user's files and index were not touched while it worked.
+        assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 9\n"
+        assert _git(repo, "diff", "--cached", "--name-only").split() == ["app.py"]
+
+        applied = await service.apply_thread(repo, item["id"])
+        assert applied["landed"] == "applied"
+        assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 11\n"
+
+    asyncio.run(scenario())
+
+
+def test_resolve_refuses_when_nothing_clashes(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"new.py": "X = 1\n"}))
+        item = await service.start_thread(repo, title="Add", instructions="Add new.py.")
+        await _settle(service, repo, item["id"])
+        with pytest.raises(ThreadError, match="Nothing clashes"):
+            await service.resolve_thread(repo, item["id"])
+
+    asyncio.run(scenario())
+
+
+def test_apply_with_markers_writes_the_clash_for_the_user_to_fix(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
+        item = await service.start_thread(repo, title="Bump", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        (repo / "app.py").write_text("VALUE = 9\n", encoding="utf-8")
+        result = await service.apply_thread(repo, item["id"], markers=True)
+        assert result["landed"] == "applied"
+        assert "conflict markers in app.py" in result["detail"]
+        text = (repo / "app.py").read_text(encoding="utf-8")
+        assert "<<<<<<< your files" in text and ">>>>>>> thread" in text
 
     asyncio.run(scenario())

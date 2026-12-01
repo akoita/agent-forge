@@ -600,7 +600,8 @@ export interface WorkspaceTransport {
   /** Push the thread's branch and open a pull request into the current branch. */
   openThreadPullRequest?(threadId: string): Promise<ThreadsResponse>;
   /** Apply a thread's change, or some of its files, to your files as uncommitted edits. */
-  applyThread?(threadId: string, paths?: string[]): Promise<ThreadsResponse>;
+  applyThread?(threadId: string, paths?: string[], markers?: boolean): Promise<ThreadsResponse>;
+  resolveThread?(threadId: string): Promise<ThreadsResponse>;
   /** Check open pull requests on GitHub. */
   refreshThreadPullRequests?(): Promise<ThreadsResponse>;
   /** Fast-forward your branch from origin. */

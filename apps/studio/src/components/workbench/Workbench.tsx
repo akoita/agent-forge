@@ -143,6 +143,10 @@ export function Workbench() {
               client.openThreadPullRequest ? (id) => void superAgent.openPullRequest(id) : undefined
             }
             onApplyThread={client.applyThread ? (id) => void superAgent.apply(id) : undefined}
+            onResolveThread={client.resolveThread ? (id) => void superAgent.resolve(id) : undefined}
+            onApplyThreadWithMarkers={
+              client.applyThread ? (id) => void superAgent.apply(id, undefined, true) : undefined
+            }
             onPull={client.pullBranch ? () => void superAgent.pull() : undefined}
             folder={superAgent.folder}
             onMakeGitRepository={

@@ -35,6 +35,8 @@ class ApplyResult:
     """Files that already matched the thread's version."""
     conflicts: list[str] = field(default_factory=list)
     """Files whose lines clash with the user's own edits; nothing was written."""
+    marked: list[str] = field(default_factory=list)
+    """Files written with conflict markers, when markers were asked for."""
 
     @property
     def ok(self) -> bool:
@@ -92,8 +94,17 @@ def _read_ours(path: Path) -> bytes | None:
     return path.read_bytes()
 
 
-def _merge3(cwd: Path, ours: bytes, base: bytes, theirs: bytes) -> bytes | None:
-    """Merge three versions of a text file; ``None`` when lines conflict."""
+_LABELS = ("-L", "your files", "-L", "before the thread", "-L", "thread")
+
+
+def _merge3(
+    cwd: Path, ours: bytes, base: bytes, theirs: bytes, *, markers: bool = False
+) -> bytes | None:
+    """Merge three versions of a text file.
+
+    Returns ``None`` when lines conflict, unless *markers* asks for the merge
+    with conflict markers around the clashing lines.
+    """
     if b"\0" in ours or b"\0" in base or b"\0" in theirs:
         return None
     with tempfile.TemporaryDirectory(prefix="af-apply-") as tmp:
@@ -102,10 +113,10 @@ def _merge3(cwd: Path, ours: bytes, base: bytes, theirs: bytes) -> bytes | None:
             p = Path(tmp) / name
             p.write_bytes(data)
             paths.append(str(p))
-        proc = _git(cwd, None, "merge-file", "-p", *paths)
-    if proc.returncode != 0:
-        return None
-    return proc.stdout
+        proc = _git(cwd, None, "merge-file", "-p", *_LABELS, *paths)
+    if proc.returncode == 0 or (markers and 0 < proc.returncode < 128):
+        return proc.stdout
+    return None
 
 
 def _write(path: Path, data: bytes | None, *, executable: bool) -> None:
@@ -130,8 +141,19 @@ def _write(path: Path, data: bytes | None, *, executable: bool) -> None:
 _Outcome = str | tuple[str, bytes | None]
 
 
-def _resolve(cwd: Path, base: bytes | None, ours: bytes | None, theirs: bytes | None) -> _Outcome:
-    """Decide one file: ``unchanged``, ``conflict``, or ``("write", data or None to delete)``."""
+def _resolve(
+    cwd: Path,
+    base: bytes | None,
+    ours: bytes | None,
+    theirs: bytes | None,
+    *,
+    markers: bool = False,
+) -> _Outcome:
+    """Decide one file: ``unchanged``, ``conflict``, ``("write", data or None to delete)``.
+
+    With *markers*, clashing lines give ``("marked", data)``: the merge with
+    conflict markers. A file added or removed on one side still conflicts.
+    """
     if ours == theirs:
         return "unchanged"
     if theirs is None:
@@ -143,7 +165,13 @@ def _resolve(cwd: Path, base: bytes | None, ours: bytes | None, theirs: bytes | 
     if ours == base:
         return ("write", theirs)
     merged = _merge3(cwd, ours, base, theirs)
-    return "conflict" if merged is None else ("write", merged)
+    if merged is not None:
+        return ("write", merged)
+    if markers:
+        marked = _merge3(cwd, ours, base, theirs, markers=True)
+        if marked is not None:
+            return ("marked", marked)
+    return "conflict"
 
 
 def apply_change(
@@ -154,6 +182,7 @@ def apply_change(
     paths: list[str] | None = None,
     git_cwd: Path | None = None,
     git_env: dict[str, str] | None = None,
+    markers: bool = False,
 ) -> ApplyResult:
     """Apply the change between two revisions to the files under *root*.
 
@@ -164,6 +193,7 @@ def apply_change(
         paths: Only these files, relative to *root*; default: every changed file.
         git_cwd: Where to run git, when the history lives outside *root*.
         git_env: Extra git environment, for a history kept outside *root*.
+        markers: Write clashing lines with conflict markers instead of refusing.
 
     Returns:
         The result. When ``conflicts`` is not empty, nothing was written.
@@ -178,7 +208,9 @@ def apply_change(
     for rel in changed:
         target = _target(root, rel)
         theirs = _blob(cwd, git_env, new_rev, rel)
-        outcome = _resolve(cwd, _blob(cwd, git_env, old_rev, rel), _read_ours(target), theirs)
+        outcome = _resolve(
+            cwd, _blob(cwd, git_env, old_rev, rel), _read_ours(target), theirs, markers=markers
+        )
         if outcome == "unchanged":
             result.unchanged.append(rel)
         elif outcome == "conflict":
@@ -186,7 +218,10 @@ def apply_change(
         elif isinstance(outcome, tuple):
             executable = theirs is not None and _is_executable(cwd, git_env, new_rev, rel)
             plan.append((target, outcome[1], executable, rel))
+            if outcome[0] == "marked":
+                result.marked.append(rel)
     if result.conflicts:
+        result.marked.clear()
         return result
     for target, data, executable, rel in plan:
         _write(target, data, executable=executable)
@@ -194,4 +229,108 @@ def apply_change(
     return result
 
 
-__all__ = ["ApplyError", "ApplyResult", "apply_change"]
+def _commit_tree(
+    cwd: Path, env: dict[str, str] | None, parent: str, files: dict[str, bytes | None], msg: str
+) -> str:
+    """A commit on *parent* with *files* replaced (``None`` removes one); no checkout."""
+    with tempfile.TemporaryDirectory(prefix="af-resolve-") as tmp:
+        index_env = {**(env or {}), "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+
+        def run(*args: str, data: bytes | None = None) -> str:
+            proc = subprocess.run(  # noqa: S603
+                ["git", *args],  # noqa: S607
+                cwd=cwd,
+                env={**os.environ, **index_env},
+                input=data,
+                capture_output=True,
+                timeout=60,
+                check=False,
+            )
+            if proc.returncode != 0:
+                detail = proc.stderr.decode(errors="replace").strip()
+                raise ApplyError(f"Could not prepare the resolution: {detail or args[0]}")
+            return proc.stdout.decode().strip()
+
+        run("read-tree", parent)
+        for rel, data in files.items():
+            if data is None:
+                run("update-index", "--force-remove", "--", rel)
+                continue
+            sha = run("hash-object", "-w", "--stdin", data=data)
+            mode = "100755" if _is_executable(cwd, env, parent, rel) else "100644"
+            run("update-index", "--add", "--cacheinfo", f"{mode},{sha},{rel}")
+        tree = run("write-tree")
+        return run(
+            "-c",
+            "user.name=Agent Forge",
+            "-c",
+            "user.email=agent-forge@localhost",
+            "commit-tree",
+            tree,
+            "-p",
+            parent,
+            "-m",
+            msg,
+        )
+
+
+@dataclass
+class Resolution:
+    """Commits that let a thread resolve its clash with the user's files."""
+
+    yours: str
+    """The thread's tip with the clashing files as the user has them now."""
+    marked: str
+    """The thread's tip with those files merged, conflict markers included."""
+    files: list[str]
+    """The files that clash."""
+
+
+def prepare_resolution(
+    root: Path,
+    old_rev: str,
+    new_rev: str,
+    *,
+    git_cwd: Path | None = None,
+) -> Resolution | None:
+    """Build the commits a thread needs to resolve a clash with the user's files.
+
+    Nothing in *root* is written and the index is not touched. Both commits sit
+    on the thread's tip, so the thread can continue from ``marked``, and
+    applying the change from ``yours`` to its new tip later merges cleanly.
+
+    Returns:
+        ``None`` when nothing clashes.
+    """
+    cwd = git_cwd or root
+    yours: dict[str, bytes | None] = {}
+    marked: dict[str, bytes | None] = {}
+    files: list[str] = []
+    for rel in _changed(cwd, None, old_rev, new_rev):
+        ours = _read_ours(_target(root, rel))
+        if ours is not None and ours.startswith(b"\0<"):
+            continue
+        theirs = _blob(cwd, None, new_rev, rel)
+        base = _blob(cwd, None, old_rev, rel)
+        outcome = _resolve(cwd, base, ours, theirs, markers=True)
+        if outcome == "unchanged":
+            continue
+        yours[rel] = ours
+        if outcome == "conflict":
+            # Added or removed on one side: the thread sees the user's version and decides.
+            files.append(rel)
+            marked[rel] = ours
+        elif isinstance(outcome, tuple):
+            marked[rel] = outcome[1]
+            if outcome[0] == "marked":
+                files.append(rel)
+    if not files:
+        return None
+    return Resolution(
+        yours=_commit_tree(cwd, None, new_rev, yours, "Your files as they are now"),
+        marked=_commit_tree(cwd, None, new_rev, marked, "Your files merged, conflicts marked"),
+        files=files,
+    )
+
+
+__all__ = ["ApplyError", "ApplyResult", "Resolution", "apply_change", "prepare_resolution"]
