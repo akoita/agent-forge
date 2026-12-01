@@ -105,7 +105,10 @@ describe("SuperAgentPanel", () => {
     expect(screen.queryByRole("region", { name: "Threads" })).not.toBeInTheDocument();
     // No session picker, usage meter or receipts: just the conversation.
     expect(screen.queryByLabelText("ACP Session")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New chat" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New chat" })).toHaveAttribute(
+      "title",
+      expect.stringMatching(/threads keep running/i),
+    );
     expect(screen.queryByText(/Plan tickets/)).not.toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: /prompt/i }), "Add a health route{Enter}");
     expect(sendPrompt).toHaveBeenCalledWith("Add a health route", [], []);

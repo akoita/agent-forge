@@ -264,6 +264,11 @@ export function AgentPanel({
             type="button"
             className="btn-secondary agent-new-chat"
             disabled={!connected || promptRunning}
+            title={
+              promptRunning
+                ? "Wait for the current reply to finish"
+                : "Start a fresh conversation. Your threads keep running and stay under All threads."
+            }
             onClick={onNewSession}
           >
             New chat
