@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import re
 import subprocess
@@ -25,6 +26,7 @@ from agent_forge.acp.error_catalog import describe_error, strip_cli_advice
 from agent_forge.acp.preferences import remembered_model
 from agent_forge.acp.protocol import model_providers
 from agent_forge.acp.super_dispatch import DispatchFn, DispatchRequest, run_admitted_tickets
+from agent_forge.acp.thread_pr import PullRequestError, open_pull_request
 from agent_forge.config import load_config
 from agent_forge.orchestration.super_agent import (
     AttentionBudget,
@@ -47,17 +49,22 @@ from agent_forge.orchestration.super_agent_store import (
     build_super_router,
     close_settled_inbox_items,
     load_super_ledger,
+    resolve_ledger_dir,
     validate_ticket_id,
 )
+from agent_forge.orchestration.worktree import WorktreeManager
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
     from pathlib import Path
 
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
     from agent_forge.orchestration.events import Event
     from agent_forge.orchestration.super_agent import Ticket
+
+    #: Opens a pull request for a branch and returns its URL. Tests pass a fake.
+    PullRequestOpener = Callable[..., Awaitable[str]]
 
 _logger = logging.getLogger(__name__)
 
@@ -146,6 +153,11 @@ class _ThreadRuntime:
         return sum(cost for _tokens, cost in self.usage_by_run.values())
 
     def add(self, kind: Literal["step", "state", "error", "blocked"], text: str) -> None:
+        last = self.activity[-1] if self.activity else None
+        if kind != "step" and last is not None and last.kind == kind and last.text == text:
+            # The same note again, such as a repeated blocked merge: refresh it, do not stack it.
+            last.at = time.time()
+            return
         self.activity.append(_ActivityItem(at=time.time(), kind=kind, text=text))
 
 
@@ -162,15 +174,20 @@ def describe_tool_call(name: str, arguments: dict[str, Any]) -> str:
     return name
 
 
+OnReady = Literal["ask", "merge", "pull_request"]
+_ON_READY_VALUES: tuple[str, ...] = ("ask", "merge", "pull_request")
+_SETTINGS_FILE = "studio-thread-settings.json"
+
+
 @dataclass(frozen=True)
 class ThreadSettings:
-    """Per-workspace defaults for new threads, set from Studio."""
+    """Per-workspace defaults for threads, set from Studio and kept across restarts."""
 
     verify_command: str | None = None
     provider: str | None = None
     model: str | None = None
-    #: Merge a thread into the current branch as soon as it is ready.
-    auto_integrate: bool = True
+    #: What to do with a thread's committed branch; None follows the config.
+    on_ready: str | None = None
 
 
 class ThreadService:
@@ -188,10 +205,12 @@ class ThreadService:
         dispatch_fn: DispatchFn | None = None,
         config_loader: Callable[[], ForgeConfig] | None = None,
         session_store: SessionStore | None = None,
+        pr_opener: PullRequestOpener | None = None,
     ) -> None:
         self._dispatch_fn: DispatchFn = dispatch_fn or run_admitted_tickets
         self._config_loader = config_loader or load_config
         self._session_store = session_store
+        self._open_pr: PullRequestOpener = pr_opener or open_pull_request
         self._runtime: dict[str, _ThreadRuntime] = {}
         self._settings: dict[str, ThreadSettings] = {}
         self._changed = asyncio.Event()
@@ -219,9 +238,50 @@ class ThreadService:
             self._slots = asyncio.Semaphore(max(1, int(limit)))
         return self._slots
 
+    def _settings_file(self, root: Path) -> Path | None:
+        cfg = self._config()
+        try:
+            return resolve_ledger_dir(root, config=cfg) / _SETTINGS_FILE
+        except Exception:  # noqa: BLE001 — no place to keep them; they last until restart
+            return None
+
+    def _current(self, root: Path) -> ThreadSettings:
+        """The settings of *root*: in memory, else saved from an earlier Studio run."""
+        key = str(root)
+        if key not in self._settings:
+            loaded = ThreadSettings()
+            path = self._settings_file(root)
+            with contextlib.suppress(OSError, ValueError, TypeError):
+                data = json.loads(path.read_text(encoding="utf-8")) if path else {}
+                on_ready = data.get("on_ready")
+                loaded = ThreadSettings(
+                    verify_command=data.get("verify_command"),
+                    on_ready=on_ready if on_ready in _ON_READY_VALUES else None,
+                )
+            self._settings[key] = loaded
+        return self._settings[key]
+
+    def _save(self, root: Path, settings: ThreadSettings) -> None:
+        self._settings[str(root)] = settings
+        path = self._settings_file(root)
+        if path is None:
+            return
+        data = {"verify_command": settings.verify_command, "on_ready": settings.on_ready}
+        with contextlib.suppress(OSError):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(data), encoding="utf-8")
+
+    def on_ready(self, root: Path) -> OnReady:
+        """What happens to a thread's committed branch in *root*: ask, merge, or open a PR."""
+        chosen = self._current(root).on_ready
+        if chosen in _ON_READY_VALUES:
+            return chosen  # type: ignore[return-value]
+        cfg = self._config()
+        return cfg.super_agent.on_thread_ready if cfg is not None else "ask"
+
     def settings(self, root: Path) -> dict[str, Any]:
         """Return the thread defaults for *root*, with the configured verify command."""
-        current = self._settings.get(str(root), ThreadSettings())
+        current = self._current(root)
         cfg = self._config()
         configured = cfg.super_agent.verify_command.strip() if cfg is not None else ""
         return {
@@ -232,7 +292,8 @@ class ThreadService:
             ),
             "provider": current.provider or "",
             "model": current.model or "",
-            "auto_integrate": current.auto_integrate,
+            "on_ready": self.on_ready(root),
+            "configured_on_ready": cfg.super_agent.on_thread_ready if cfg is not None else "ask",
         }
 
     def update_settings(
@@ -242,21 +303,41 @@ class ThreadService:
         verify_command: str | None,
         provider: str | None = None,
         model: str | None = None,
-        auto_integrate: bool | None = None,
+        on_ready: str | None = None,
     ) -> dict[str, Any]:
         """Set the thread defaults for *root*. ``verify_command=None`` uses the config.
 
-        ``auto_integrate=None`` keeps the current choice.
+        ``on_ready=None`` keeps the current choice. The settings are saved with
+        the folder's threads, so they outlast a Studio restart.
+
+        Raises:
+            ThreadError: *on_ready* is not ask, merge, or pull_request.
         """
+        if on_ready is not None and on_ready not in _ON_READY_VALUES:
+            raise ThreadError("When a thread is done: choose ask, merge, or pull_request.")
         cleaned = verify_command.strip() if isinstance(verify_command, str) else None
-        current = self._settings.get(str(root), ThreadSettings())
-        self._settings[str(root)] = ThreadSettings(
-            verify_command=cleaned,
-            provider=(provider or "").strip() or None,
-            model=(model or "").strip() or None,
-            auto_integrate=current.auto_integrate if auto_integrate is None else auto_integrate,
+        current = self._current(root)
+        self._save(
+            root,
+            ThreadSettings(
+                verify_command=cleaned,
+                provider=(provider or "").strip() or None,
+                model=(model or "").strip() or None,
+                on_ready=current.on_ready if on_ready is None else on_ready,
+            ),
         )
         return self.settings(root)
+
+    def set_on_ready(self, root: Path, on_ready: str) -> dict[str, Any]:
+        """Change only what happens to finished threads in *root*, keeping other settings."""
+        current = self._current(root)
+        return self.update_settings(
+            root,
+            verify_command=current.verify_command,
+            provider=current.provider,
+            model=current.model,
+            on_ready=on_ready,
+        )
 
     # -- reading ---------------------------------------------------------
 
@@ -313,6 +394,7 @@ class ThreadService:
             "tokens": rt.tokens if rt is not None else 0,
             "cost_usd": round(rt.cost_usd, 6) if rt is not None else 0.0,
             "swarm_id": str(ticket.metadata.get("swarm_id") or ""),
+            "pr_url": str(ticket.metadata.get("pr_url") or ""),
             "live": live,
             # The change stays viewable after a merge, from refs kept for it.
             "has_diff": bool(ticket.branch)
@@ -363,7 +445,14 @@ class ThreadService:
             str(t.metadata["retry_of"]) for t in tickets if t.metadata.get("retry_of")
         )
         tickets.sort(key=lambda t: t.created_at, reverse=True)
-        return [self._summary(t) for t in tickets]
+        return [self._with_merge_check(root, self._summary(t)) for t in tickets]
+
+    @staticmethod
+    def _with_merge_check(root: Path, item: dict[str, Any]) -> dict[str, Any]:
+        """Add why Merge would wait now, so Studio can say so before anyone clicks."""
+        waiting = item["status"] in ("ready", "conflict") and not item["live"]
+        item["merge_blocked"] = _merge_blocker(root, item["branch"]) if waiting else ""
+        return item
 
     def _recover_finished_work(self, root: Path, ledger: TicketLedger, ticket: Ticket) -> Ticket:
         """Give back a thread whose finished work an earlier Studio version dropped.
@@ -449,7 +538,7 @@ class ThreadService:
         ticket = self._recover_finished_work(root, ledger, self._get(ledger, ticket_id))
         rt = self._runtime.get(ticket.ticket_id)
         return {
-            **self._summary(ticket),
+            **self._with_merge_check(root, self._summary(ticket)),
             "goal": ticket.goal,
             "follow_ups": list(ticket.metadata.get(FOLLOW_UPS_KEY) or []),
             "pending_notes": list(rt.pending_notes) if rt is not None else [],
@@ -565,7 +654,7 @@ class ThreadService:
         rt = self._rt(ticket_id)
         if rt.task is not None and not rt.task.done():
             return
-        settings = self._settings.get(str(root), ThreadSettings())
+        settings = self._current(root)
         run_provider, run_model = self._model_for_run(settings, provider, model, rt)
         rt.provider, rt.model = run_provider, run_model
         request = DispatchRequest(
@@ -639,10 +728,11 @@ class ThreadService:
                 )
 
     async def _after_run(self, root: Path, ticket_id: str) -> None:
-        """Report the outcome, apply queued instructions, then merge a ready thread.
+        """Report the outcome, apply queued instructions, then land a ready thread.
 
-        Asking for work on the code base means asking for it in the code base, so
-        a ready thread merges on its own unless the workspace turned that off.
+        A ready thread's work is committed on its own branch. What happens next
+        follows the folder's policy: wait for the user (the default), merge the
+        branch, or open a pull request for it.
         """
         rt = self._rt(ticket_id)
         rt.task = None  # this run is over; a follow-up may start the next one
@@ -662,19 +752,26 @@ class ThreadService:
             and ticket.branch
             # Swarm members are alternatives; one is chosen, never all merged.
             and not ticket.metadata.get("swarm_id")
-            and self._settings.get(str(root), ThreadSettings()).auto_integrate
         ):
-            rt.merging = True
-            rt.current_step = "Merging into your branch"
-            self._changed.set()
-            try:
-                await self.integrate_thread(root, ticket_id)
-            except Exception as exc:  # noqa: BLE001 — shown on the thread, never raised
-                _logger.warning("Auto-merge of thread %s failed: %s", ticket_id, exc)
-                rt.add("error", f"Could not merge it: {_short(exc, 200)}")
-            finally:
-                rt.merging = False
-                rt.current_step = ""
+            rt.add("state", f"Committed on branch {ticket.branch}")
+            policy = self.on_ready(root)
+            if policy != "ask":
+                rt.merging = True
+                rt.current_step = (
+                    "Merging into your branch" if policy == "merge" else "Opening a pull request"
+                )
+                self._changed.set()
+                try:
+                    if policy == "merge":
+                        await self.integrate_thread(root, ticket_id)
+                    else:
+                        await self.open_thread_pr(root, ticket_id)
+                except Exception as exc:  # noqa: BLE001 — shown on the thread, never raised
+                    _logger.warning("Landing thread %s failed: %s", ticket_id, exc)
+                    rt.add("error", _short(exc, 200))
+                finally:
+                    rt.merging = False
+                    rt.current_step = ""
         self._changed.set()
 
     async def _on_event(self, ticket_id: str, event: Event) -> None:
@@ -984,22 +1081,19 @@ class ThreadService:
         ticket_id: str,
         *,
         strategy: Literal["merge", "rebase"] = "merge",
-        stash_changes: bool = False,
     ) -> dict[str, Any]:
-        """Merge a ready thread's branch into the current branch.
+        """Merge a ready thread's branch into the current branch with git.
 
         Uncommitted changes that the branch does not touch stay as they are.
-        When they block the merge, the thread stays ready and the result's
-        ``integration`` says why. With *stash_changes*, the user's changes are
-        stashed for the merge and restored after it.
+        Studio never stashes or rewrites them: when they overlap the branch,
+        nothing merges, the thread keeps its committed branch, and the result's
+        ``integration`` says why.
 
         Raises:
             ThreadError: The thread is not ready.
         """
         async with self._integrate_lock:
-            return await self._integrate_locked(
-                root, ticket_id, strategy=strategy, stash_changes=stash_changes
-            )
+            return await self._integrate_locked(root, ticket_id, strategy=strategy)
 
     async def _integrate_locked(
         self,
@@ -1007,7 +1101,6 @@ class ThreadService:
         ticket_id: str,
         *,
         strategy: Literal["merge", "rebase"],
-        stash_changes: bool,
     ) -> dict[str, Any]:
         ledger = await asyncio.to_thread(self._load, root)
         ticket = self._get(ledger, ticket_id)
@@ -1021,13 +1114,7 @@ class ThreadService:
         dispatcher = SuperAgentDispatcher(
             repo_path=root, ledger=ledger, worker_fn=_noop, merge_strategy=strategy
         )
-        stashed = (
-            await asyncio.to_thread(_stash_push, root, ticket.title) if stash_changes else False
-        )
-        try:
-            outcomes = await dispatcher.integrate_ready_tickets(ticket_ids=[ticket.ticket_id])
-        finally:
-            restore_problem = await asyncio.to_thread(_stash_pop, root) if stashed else ""
+        outcomes = await dispatcher.integrate_ready_tickets(ticket_ids=[ticket.ticket_id])
         await asyncio.to_thread(close_settled_inbox_items, ledger)
         final = ledger.get_ticket(ticket.ticket_id)
         rt = self._rt(ticket.ticket_id)
@@ -1035,25 +1122,56 @@ class ThreadService:
         blocked: dict[str, Any] | None = None
         if final.state == TicketState.INTEGRATED:
             rt.add("state", "Merged into your branch")
-            if restore_problem:
-                rt.add("blocked", restore_problem)
         elif integration is not None and integration.status in ("dirty", "error"):
-            # The work is intact and still ready; only the folder blocked the merge.
+            # The work is intact and committed on its branch; only the folder blocked the merge.
             blocked = {
                 "status": integration.status,
-                "detail": integration.detail,
+                "detail": _merge_blocked_detail(integration.detail, final.branch),
                 "files": list(integration.conflicted_files),
-                "can_stash": integration.status == "dirty" and strategy == "merge",
             }
-            rt.add("blocked", f"Not merged yet: {integration.detail}")
+            rt.add("blocked", f"Not merged: {integration.detail}")
         else:
             reason = final.blocked_reason or (integration.detail if integration else "")
             rt.add("error", f"Merge did not complete: {reason or final.state.value}")
-        if restore_problem:
-            blocked = {"status": "restore", "detail": restore_problem, "files": []}
         rt.integration = blocked
         self._changed.set()
         return self._summary(final)
+
+    async def open_thread_pr(self, root: Path, ticket_id: str) -> dict[str, Any]:
+        """Push a ready thread's branch and open a pull request into the current branch.
+
+        The user's working tree is not touched. The thread stays ready with its
+        pull request linked; merging happens on GitHub.
+
+        Raises:
+            ThreadError: The thread is not ready, or the pull request could not be opened.
+        """
+        async with self._integrate_lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            ticket = self._get(ledger, ticket_id)
+            if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
+                raise ThreadError("Only a thread with committed work can open a pull request.")
+            if not ticket.branch:
+                raise ThreadError("This thread has no branch to open a pull request for.")
+            existing = str(ticket.metadata.get("pr_url") or "")
+            if existing:
+                return self._summary(ticket)
+            rt = self._rt(ticket.ticket_id)
+            body = (
+                f"{ticket.goal}\n\n---\nOpened by the Agent Forge Super-Agent ({ticket.ticket_id})."
+            )
+            try:
+                url = await self._open_pr(root, branch=ticket.branch, title=ticket.title, body=body)
+            except PullRequestError as exc:
+                rt.integration = {"status": "error", "detail": str(exc), "files": []}
+                rt.add("blocked", f"No pull request: {exc}")
+                self._changed.set()
+                raise ThreadError(str(exc)) from exc
+            ledger.update_ticket_metadata(ticket.ticket_id, {"pr_url": url})
+            rt.integration = None
+            rt.add("state", f"Opened a pull request: {url}")
+            self._changed.set()
+            return self._summary(ledger.get_ticket(ticket.ticket_id))
 
     async def aclose(self) -> None:
         """Cancel running threads, for server shutdown."""
@@ -1075,24 +1193,21 @@ def _git_out(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _stash_push(root: Path, title: str) -> bool:
-    """Stash uncommitted changes to tracked files; return whether anything was stashed."""
-    before = _git_out(root, "stash", "list").stdout
-    _git_out(root, "stash", "push", "--message", f"agent-forge: before integrating {title}")
-    return _git_out(root, "stash", "list").stdout != before
+def _merge_blocked_detail(detail: str, branch: str) -> str:
+    """Say why a merge waits and that the thread's work is safe on its branch."""
+    where = f" on {branch}" if branch else ""
+    return f"{detail} The work stays committed{where}; you can also open a pull request."
 
 
-def _stash_pop(root: Path) -> str:
-    """Restore the stashed changes; return a message when they could not be restored cleanly."""
-    proc = _git_out(root, "stash", "pop")
-    if proc.returncode == 0:
+def _merge_blocker(root: Path, branch: str) -> str:
+    """Why merging *branch* now would wait for the user's own changes, or ``""``."""
+    if not branch:
         return ""
-    conflicted = _git_out(root, "diff", "--name-only", "--diff-filter=U").stdout.split()
-    where = f" in {', '.join(conflicted)}" if conflicted else ""
-    return (
-        f"Merged, but restoring your own changes conflicted{where}. Resolve the conflict "
-        "markers there; your changes are also kept in `git stash list`."
-    )
+    try:
+        found = WorktreeManager(root).merge_blocker(branch)
+    except Exception:  # noqa: BLE001 — the merge itself reports a real problem
+        return ""
+    return found[0] if found else ""
 
 
 def _outcome_text(ticket: Ticket) -> str:

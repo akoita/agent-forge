@@ -76,6 +76,7 @@ merge_strategy = "merge"         # "merge" or "rebase"
 worktree_root = ""
 worktree_branch_prefix = "agent-forge/super"
 auto_integrate = true
+on_thread_ready = "ask"          # Studio threads: "ask", "merge", or "pull_request"
 approval_mode = "prompt"         # "auto", "prompt", or "deny"
 
 [logging]

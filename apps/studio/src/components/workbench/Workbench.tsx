@@ -138,7 +138,10 @@ export function Workbench() {
                 : undefined
             }
             onCancelThread={client.cancelThread ? superAgent.cancel : undefined}
-            onIntegrateThread={client.integrateThread ? (id, stash) => void superAgent.integrate(id, stash) : undefined}
+            onIntegrateThread={client.integrateThread ? (id) => void superAgent.integrate(id) : undefined}
+            onOpenThreadPullRequest={
+              client.openThreadPullRequest ? (id) => void superAgent.openPullRequest(id) : undefined
+            }
             onReviewThreadDiff={client.getSuperTicketDiff ? (thread) => void superAgent.reviewThreadDiff(thread) : undefined}
             onSaveSettings={client.updateThreadSettings ? superAgent.saveSettings : undefined}
             onClose={() => viewDispatch({ type: "set", patch: { superAgent: false } })}

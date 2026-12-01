@@ -255,6 +255,10 @@ export interface SuperThread {
   has_diff?: boolean;
   /** Why the last merge did not happen, or a note about the merge. */
   integration?: ThreadIntegration | null;
+  /** Why Merge would wait right now (your own uncommitted changes), or empty. */
+  merge_blocked?: string;
+  /** The pull request opened for this thread's branch, if any. */
+  pr_url?: string;
   /** The swarm this thread is a member of, if any. */
   swarm_id?: string;
   /** For a failed thread: what went wrong and how to recover. */
@@ -301,18 +305,19 @@ export interface ThreadSettings {
   effective_verify_command: string;
   provider: string;
   model: string;
-  /** Threads merge into your branch as soon as they are ready. */
-  auto_integrate: boolean;
+  /** What happens to a thread's committed branch: you choose, it merges, or a PR opens. */
+  on_ready: OnReady;
+  configured_on_ready: OnReady;
 }
+
+export type OnReady = "ask" | "merge" | "pull_request";
 
 /** Why an integrate call did not merge, or a note about a merge that did. */
 export interface ThreadIntegration {
-  /** `dirty`: your uncommitted changes block it. `restore`: merged, but your changes conflicted on restore. */
-  status: "dirty" | "error" | "restore";
+  /** `dirty`: your uncommitted changes block it. `error`: the merge or pull request failed. */
+  status: "dirty" | "error";
   detail: string;
   files: string[];
-  /** Stashing your changes for the merge would unblock it. */
-  can_stash?: boolean;
 }
 
 /** Where a swarm is in its lifecycle (RFC-007). */
@@ -530,8 +535,10 @@ export interface WorkspaceTransport {
   cancelThread?(threadId: string): Promise<ThreadsResponse>;
   /** Start a failed or stopped thread again as a new thread, on the current model. */
   retryThread?(threadId: string, options?: { model?: string }): Promise<ThreadsResponse>;
-  integrateThread?(threadId: string, options?: { stashChanges?: boolean }): Promise<ThreadsResponse>;
-  updateThreadSettings?(settings: { verifyCommand: string | null; autoIntegrate?: boolean }): Promise<ThreadsResponse>;
+  integrateThread?(threadId: string): Promise<ThreadsResponse>;
+  /** Push the thread's branch and open a pull request into the current branch. */
+  openThreadPullRequest?(threadId: string): Promise<ThreadsResponse>;
+  updateThreadSettings?(settings: { verifyCommand: string | null; onReady?: OnReady }): Promise<ThreadsResponse>;
   /** Swarms of the open folder (RFC-007). */
   listSwarms?(): Promise<SwarmsResponse>;
   getSwarm?(swarmId: string): Promise<SwarmDetailResponse>;

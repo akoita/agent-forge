@@ -641,7 +641,11 @@ class ACPServer:
             ),
             discover_extensions=False,
             stream_tokens=True,
-            system_prompt=build_supervisor_prompt(session.cwd, swarms=swarms_on),
+            system_prompt=build_supervisor_prompt(
+                session.cwd,
+                swarms=swarms_on,
+                on_ready=service.on_ready(Path(session.cwd).resolve()),
+            ),
         )
 
     def _default_session_provider(self) -> str:

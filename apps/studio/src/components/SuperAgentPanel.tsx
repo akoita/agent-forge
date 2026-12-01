@@ -15,7 +15,8 @@ import {
   Send,
   Settings2,
   ShieldAlert,
-  Archive,
+  ExternalLink,
+  GitPullRequest,
   X,
   XCircle,
 } from "lucide-react";
@@ -30,6 +31,7 @@ import type {
   SuperThread,
   SuperThreadDetail,
   ThreadError,
+  OnReady,
   ThreadIntegration,
   ThreadSettings,
   ThreadStatus,
@@ -79,8 +81,8 @@ export function statusLook(status: ThreadStatus, unchecked = false): StatusLook 
       return { label: "Needs you", tone: "warn", icon: <ShieldAlert size={ICON} /> };
     case "ready":
       return unchecked
-        ? { label: "Ready, unchecked", tone: "warn", icon: <AlertTriangle size={ICON} /> }
-        : { label: "Ready", tone: "success", icon: <CheckCircle2 size={ICON} /> };
+        ? { label: "Committed, unchecked", tone: "warn", icon: <AlertTriangle size={ICON} /> }
+        : { label: "Committed", tone: "success", icon: <CheckCircle2 size={ICON} /> };
     case "conflict":
       return { label: "Conflict", tone: "warn", icon: <GitMerge size={ICON} /> };
     case "merged":
@@ -231,39 +233,91 @@ interface ThreadActionsProps {
   integration?: ThreadIntegration;
   onOpen: () => void;
   onReviewDiff?: () => void;
-  onIntegrate?: (stashChanges?: boolean) => void;
+  onIntegrate?: () => void;
+  onOpenPullRequest?: () => void;
 }
 
-/** Why a merge did not happen, and the one button that gets past it. */
-function IntegrationNote({
-  integration,
+/** A thread whose work is committed on its branch and not merged yet. */
+function isCommitted(thread: Pick<SuperThread, "status" | "live">): boolean {
+  return (thread.status === "ready" || thread.status === "conflict") && !thread.live;
+}
+
+/**
+ * Merge and Open PR for a committed thread. Merge is disabled, with the reason
+ * next to it, while your own uncommitted changes would block it; a pull request
+ * never touches your checkout. Once a pull request is open, it links there.
+ */
+function LandActions({
+  thread,
   busy,
   onIntegrate,
+  onOpenPullRequest,
 }: {
-  integration: ThreadIntegration;
+  thread: SuperThread;
   busy: boolean;
-  onIntegrate?: (stashChanges?: boolean) => void;
+  onIntegrate?: () => void;
+  onOpenPullRequest?: () => void;
 }) {
-  const merged = integration.status === "restore";
+  if (!isCommitted(thread)) return null;
+  if (thread.pr_url) {
+    return (
+      <a className="super-btn super-btn-primary" href={thread.pr_url} target="_blank" rel="noreferrer">
+        <GitPullRequest size={ICON} /> View pull request <ExternalLink size={12} />
+      </a>
+    );
+  }
+  const blocked = thread.merge_blocked ?? "";
   return (
-    <div className={`thread-integration ${merged ? "is-note" : "is-blocked"}`} role="status">
+    <>
+      {onIntegrate ? (
+        <button
+          type="button"
+          className="super-btn super-btn-primary"
+          disabled={busy || Boolean(blocked)}
+          title={blocked || "Merge this branch into your current branch with git"}
+          onClick={onIntegrate}
+        >
+          <GitMerge size={ICON} /> Merge
+        </button>
+      ) : null}
+      {onOpenPullRequest ? (
+        <button
+          type="button"
+          className="super-btn"
+          disabled={busy}
+          title="Push this branch and open a pull request. Your checkout is not touched."
+          onClick={onOpenPullRequest}
+        >
+          <GitPullRequest size={ICON} /> Open PR
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+/** Where the work is, and why Merge waits, when it does. */
+function CommittedNote({ thread }: { thread: SuperThread }) {
+  if (!isCommitted(thread) || !thread.branch) return null;
+  return (
+    <p className="thread-committed">
+      Committed on <code>{thread.branch}</code>
+      {thread.pr_url ? ". A pull request is open for it." : null}
+      {!thread.pr_url && thread.merge_blocked ? (
+        <span className="thread-committed-why">Merge waits: {thread.merge_blocked}</span>
+      ) : null}
+    </p>
+  );
+}
+
+/** Why the last Merge or Open PR did not go through. */
+function IntegrationNote({ integration }: { integration: ThreadIntegration }) {
+  return (
+    <div className="thread-integration is-blocked" role="status">
       <AlertTriangle size={ICON} aria-hidden="true" />
-      <div>
-        <p>
-          <strong>{merged ? "Merged. " : "Not merged yet. "}</strong>
-          {integration.detail}
-        </p>
-        {!merged && integration.can_stash && onIntegrate ? (
-          <button
-            type="button"
-            className="super-btn super-btn-primary"
-            disabled={busy}
-            onClick={() => onIntegrate(true)}
-          >
-            <Archive size={ICON} /> Stash my changes, integrate, restore them
-          </button>
-        ) : null}
-      </div>
+      <p>
+        <strong>{integration.status === "dirty" ? "Not merged. " : "Did not go through. "}</strong>
+        {integration.detail}
+      </p>
     </div>
   );
 }
@@ -336,11 +390,18 @@ export function ThreadErrorCard({
 }
 
 /** One thread as a card in the chat: title, live status, and what to do next. */
-export function ThreadCard({ thread, busy, integration, onOpen, onReviewDiff, onIntegrate }: ThreadActionsProps) {
+export function ThreadCard({
+  thread,
+  busy,
+  integration,
+  onOpen,
+  onReviewDiff,
+  onIntegrate,
+  onOpenPullRequest,
+}: ThreadActionsProps) {
   const look = statusLook(thread.status, thread.unchecked);
   const now = useNow(isActive(thread));
   const sub = isActive(thread) ? thread.current_step || "Starting" : thread.error?.title || thread.detail;
-  const ready = (thread.status === "ready" || thread.status === "conflict") && !thread.live;
   const hasDiff = thread.has_diff ?? Boolean(thread.branch);
   return (
     <div className={`thread-card tone-${look.tone}`} aria-label={`Thread card ${thread.title}`}>
@@ -366,13 +427,10 @@ export function ThreadCard({ thread, busy, integration, onOpen, onReviewDiff, on
             <FileDiff size={ICON} /> Review diff
           </button>
         ) : null}
-        {ready && onIntegrate ? (
-          <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={() => onIntegrate()}>
-            <GitMerge size={ICON} /> Integrate
-          </button>
-        ) : null}
+        <LandActions thread={thread} busy={busy} onIntegrate={onIntegrate} onOpenPullRequest={onOpenPullRequest} />
       </div>
-      {integration ? <IntegrationNote integration={integration} busy={busy} onIntegrate={onIntegrate} /> : null}
+      <CommittedNote thread={thread} />
+      {integration ? <IntegrationNote integration={integration} /> : null}
     </div>
   );
 }
@@ -388,7 +446,7 @@ export function updateSentence(threads: SuperThread[]): string {
   if (working > 0) return `${working} ${working === 1 ? "thread is" : "threads are"} working.`;
   const count = (status: ThreadStatus) => threads.filter((t) => t.status === status).length;
   const parts = [
-    count("ready") ? `${count("ready")} ready to review` : "",
+    count("ready") ? `${count("ready")} committed, to merge or open a PR` : "",
     count("needs_you") ? `${count("needs_you")} ${count("needs_you") === 1 ? "needs" : "need"} you` : "",
     count("conflict") ? `${count("conflict")} with a merge conflict` : "",
     count("failed") ? `${count("failed")} failed` : "",
@@ -451,7 +509,8 @@ interface ThreadViewProps {
   onMessage: (text: string) => Promise<void> | void;
   onApprove?: () => void;
   onCancel?: () => void;
-  onIntegrate?: (stashChanges?: boolean) => void;
+  onIntegrate?: () => void;
+  onOpenPullRequest?: () => void;
   onReviewDiff?: () => void;
   /** Run a failed or stopped thread again, optionally on another model. */
   onRetry?: (model?: string) => void;
@@ -488,6 +547,7 @@ export function ThreadView({
   onApprove,
   onCancel,
   onIntegrate,
+  onOpenPullRequest,
   onReviewDiff,
   onRetry,
   models,
@@ -521,7 +581,6 @@ export function ThreadView({
   }
   const look = statusLook(base.status, base.unchecked);
   const live = isActive(base);
-  const canIntegrate = (base.status === "ready" || base.status === "conflict") && !base.live;
   const canCancel = !["merged", "failed", "cancelled"].includes(base.status);
 
   async function submit(ev: FormEvent) {
@@ -565,16 +624,7 @@ export function ThreadView({
             <FileDiff size={ICON} /> Review diff
           </button>
         ) : null}
-        {canIntegrate && onIntegrate ? (
-          <button
-            type="button"
-            className="super-btn super-btn-primary"
-            disabled={busy}
-            onClick={() => onIntegrate()}
-          >
-            <GitMerge size={ICON} /> Integrate
-          </button>
-        ) : null}
+        <LandActions thread={base} busy={busy} onIntegrate={onIntegrate} onOpenPullRequest={onOpenPullRequest} />
         {(base.status === "cancelled" || (base.status === "failed" && !base.error)) && onRetry ? (
           <button type="button" className="super-btn" disabled={busy} onClick={() => onRetry()}>
             <RotateCcw size={ICON} /> Run again
@@ -588,7 +638,8 @@ export function ThreadView({
       </div>
 
       <div className="thread-view-body">
-        {integration ? <IntegrationNote integration={integration} busy={busy} onIntegrate={onIntegrate} /> : null}
+        <CommittedNote thread={base} />
+        {integration ? <IntegrationNote integration={integration} /> : null}
         {base.status === "failed" && base.error ? (
           <ThreadErrorCard
             error={base.error}
@@ -695,21 +746,27 @@ export function ThreadView({
 interface SettingsProps {
   settings: ThreadSettings | null;
   modelLabel: string;
-  onSave: (verifyCommand: string | null, autoIntegrate: boolean) => Promise<void> | void;
+  onSave: (verifyCommand: string | null, onReady: OnReady) => Promise<void> | void;
   onClose: () => void;
 }
+
+const ON_READY_CHOICES: { value: OnReady; label: string; hint: string }[] = [
+  { value: "ask", label: "Ask me", hint: "Finished threads wait, committed on their branch, until you choose Merge or Open PR." },
+  { value: "merge", label: "Merge into my branch", hint: "A finished thread merges with git, unless your own uncommitted changes overlap it." },
+  { value: "pull_request", label: "Open a pull request", hint: "A finished thread's branch is pushed and a pull request opens. Your checkout is not touched." },
+];
 
 function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: SettingsProps) {
   const [value, setValue] = useState(settings?.verify_command ?? settings?.configured_verify_command ?? "");
   const configured = settings?.configured_verify_command ?? "";
-  const [autoIntegrate, setAutoIntegrate] = useState(settings?.auto_integrate ?? true);
+  const [onReady, setOnReady] = useState<OnReady>(settings?.on_ready ?? "ask");
   return (
     <form
       className="thread-settings"
       aria-label="Thread settings"
       onSubmit={(ev) => {
         ev.preventDefault();
-        void onSave(value.trim() === configured ? null : value.trim(), autoIntegrate);
+        void onSave(value.trim() === configured ? null : value.trim(), onReady);
         onClose();
       }}
     >
@@ -732,14 +789,24 @@ function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: Settings
           : "No check: threads arrive unchecked and you review each diff yourself."}
         {configured ? ` Config default: ${configured}.` : ""}
       </p>
-      <label className="thread-settings-toggle">
-        <input type="checkbox" checked={autoIntegrate} onChange={(ev) => setAutoIntegrate(ev.target.checked)} />
-        Merge finished threads into my branch automatically
-      </label>
+      <fieldset className="thread-settings-choice">
+        <legend>When a thread is done</legend>
+        {ON_READY_CHOICES.map((choice) => (
+          <label key={choice.value} className="thread-settings-toggle">
+            <input
+              type="radio"
+              name="thread-on-ready"
+              value={choice.value}
+              checked={onReady === choice.value}
+              onChange={() => setOnReady(choice.value)}
+            />
+            {choice.label}
+          </label>
+        ))}
+      </fieldset>
       <p className="super-muted">
-        {autoIntegrate
-          ? "A thread merges as soon as it is done. Its diff and conversation stay in the thread."
-          : "Finished threads wait for you to choose Integrate."}
+        {ON_READY_CHOICES.find((c) => c.value === onReady)?.hint} Each thread commits its work on its own
+        branch first, without asking. This choice is kept for this folder.
       </p>
       <p className="super-muted">Threads use this chat's model{modelLabel ? ` (${modelLabel})` : ""}.</p>
     </form>
@@ -763,9 +830,10 @@ export interface SuperAgentPanelProps {
   onApproveThread?: (id: string) => void;
   onRetryThread?: (id: string, model?: string) => void;
   onCancelThread?: (id: string) => void;
-  onIntegrateThread?: (id: string, stashChanges?: boolean) => void;
+  onIntegrateThread?: (id: string) => void;
+  onOpenThreadPullRequest?: (id: string) => void;
   onReviewThreadDiff?: (thread: SuperThread) => void;
-  onSaveSettings?: (verifyCommand: string | null, autoIntegrate: boolean) => Promise<void> | void;
+  onSaveSettings?: (verifyCommand: string | null, onReady: OnReady) => Promise<void> | void;
   onClose: () => void;
   /** Swarms of the folder (RFC-007), empty when swarms are off. */
   swarms?: SuperSwarm[];
@@ -799,6 +867,7 @@ export function SuperAgentPanel({
   onRetryThread,
   onCancelThread,
   onIntegrateThread,
+  onOpenThreadPullRequest,
   onReviewThreadDiff,
   onSaveSettings,
   onClose,
@@ -872,9 +941,10 @@ export function SuperAgentPanel({
     (thread: SuperThread) => ({
       onOpen: () => onSelectThread(thread.id),
       onReviewDiff: onReviewThreadDiff ? () => onReviewThreadDiff(thread) : undefined,
-      onIntegrate: onIntegrateThread ? (stash?: boolean) => onIntegrateThread(thread.id, stash) : undefined,
+      onIntegrate: onIntegrateThread ? () => onIntegrateThread(thread.id) : undefined,
+      onOpenPullRequest: onOpenThreadPullRequest ? () => onOpenThreadPullRequest(thread.id) : undefined,
     }),
-    [onIntegrateThread, onReviewThreadDiff, onSelectThread],
+    [onIntegrateThread, onOpenThreadPullRequest, onReviewThreadDiff, onSelectThread],
   );
   const byId = useMemo(() => new Map(threads.map((t) => [t.id, t])), [threads]);
   const swarmsById = useMemo(() => new Map(swarms.map((s) => [s.id, s])), [swarms]);
@@ -960,7 +1030,8 @@ export function SuperAgentPanel({
       onMessage={(text) => onMessageThread(selectedThreadId, text)}
       onApprove={onApproveThread ? () => onApproveThread(selectedThreadId) : undefined}
       onCancel={onCancelThread ? () => onCancelThread(selectedThreadId) : undefined}
-      onIntegrate={onIntegrateThread ? (stash) => onIntegrateThread(selectedThreadId, stash) : undefined}
+      onIntegrate={onIntegrateThread ? () => onIntegrateThread(selectedThreadId) : undefined}
+      onOpenPullRequest={onOpenThreadPullRequest ? () => onOpenThreadPullRequest(selectedThreadId) : undefined}
       onReviewDiff={
         onReviewThreadDiff && selected ? () => onReviewThreadDiff(selected) : undefined
       }

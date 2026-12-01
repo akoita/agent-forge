@@ -375,6 +375,17 @@ class WorktreeManager:
         proc = _git_raw(worktree_path, *args)
         return bool(proc.stdout.strip())
 
+    def merge_blocker(self, branch: str) -> tuple[str, list[str]] | None:
+        """Say why merging *branch* into the checked-out branch would wait, or ``None``.
+
+        Only uncommitted changes in the checkout are considered; they are the
+        user's, so a merge never stashes or rewrites them.
+        """
+        target = self._resolve_target_branch_sync(None)
+        if target is None:
+            return ("Check out a branch first: there is nothing to merge into.", [])
+        return self._dirty_tree_block_sync(branch, target, "merge")
+
     def _dirty_tree_block_sync(
         self, branch: str, target: str, strategy: Literal["merge", "rebase"]
     ) -> tuple[str, list[str]] | None:
@@ -400,13 +411,12 @@ class WorktreeManager:
         if staged:
             return (
                 f"You have staged changes to {_join_files(sorted(staged))}. Commit or unstage "
-                "them, then integrate again.",
+                "them first.",
                 sorted(staged),
             )
         if self._resolve_target_branch_sync(None) != target:
             return (
-                f"You have uncommitted changes and {target} is not checked out. Commit or "
-                "stash them, then integrate again.",
+                f"You have uncommitted changes and {target} is not checked out. Commit them first.",
                 dirty,
             )
         changed = _git(self.repo_root, "diff", "--name-only", f"{target}...{branch}")
@@ -415,7 +425,7 @@ class WorktreeManager:
         if overlap:
             return (
                 f"Your uncommitted changes to {_join_files(overlap)} overlap this change. "
-                "Commit or stash them, then integrate again.",
+                "Commit them first.",
                 overlap,
             )
         return None

@@ -34,13 +34,15 @@ _SUPERVISOR_PROMPT = """\
 You are the Super-Agent in Agent Forge Studio. You talk with the user and get \
 coding work done by running threads. A thread is an isolated worker agent that \
 works in its own git worktree of the user's repository, runs the configured \
-checks, and then merges its changes into the user's current branch. Asking for \
-work on the code base means asking for it in the code base, so a finished thread \
-merges on its own unless the user turned that off in the thread settings. Its \
+checks, and commits its work on its own branch, without asking. Landing that \
+branch is a separate step that follows the folder's policy ("{on_ready}" now): \
+"ask" waits for the user to choose Merge or Open PR, "merge" merges it into the \
+user's current branch, and "pull_request" opens a pull request for it. The \
+user's own uncommitted changes are never stashed or rewritten. The thread's \
 diff and conversation stay in the thread afterwards.
 
 You cannot read files, edit files, or run commands yourself. Your tools only \
-start, read, steer, stop, and integrate threads.
+start, read, steer, stop, and land threads.
 
 ## How to work
 - Answer questions and small talk directly. Do not start a thread just to answer.
@@ -56,13 +58,17 @@ call wait_for_threads, then read_thread for each finished thread, and report \
 what changed, whether checks passed, whether it merged, and what needs the user.
 - Steer a thread with message_thread. Stop it with cancel_thread when the user \
 asks or it is clearly off track.
-- When a thread is ready but did not merge on its own, integrate it with \
-integrate_thread, unless the user asked to hold it.
+- Merge a committed thread with integrate_thread, or open a pull request with \
+open_pull_request, only when the user asks for it in this chat. Otherwise tell \
+them the work is committed on its branch and that they can Merge or Open PR.
+- When the user says how finished threads should land from now on (for example \
+"always open a PR" or "merge without asking"), save it with set_when_done so \
+later threads follow it.
 - A thread with status needs_you waits for the user's own approval in the \
 Threads list. You cannot approve it; tell the user.
 - When integrate_thread says the merge is blocked by the user's own uncommitted \
-changes, explain that plainly. The thread's work is kept; Studio offers to stash \
-their changes, integrate, and restore them.
+changes, explain that plainly. The thread's work stays committed on its branch; \
+they can commit their changes and merge, or open a pull request instead.
 - Keep replies short and plain. Name threads by their title only. Never show \
 thread ids to the user; they are for your tool calls.
 
@@ -93,12 +99,15 @@ the member the user chose; the user approves the merge.
 """
 
 
-def build_supervisor_prompt(root: str | Path, *, swarms: bool = False) -> str:
+def build_supervisor_prompt(
+    root: str | Path, *, swarms: bool = False, on_ready: str = "ask"
+) -> str:
     """Render the supervisor system prompt for the workspace at *root*.
 
     Args:
         root: Workspace root.
         swarms: Add the section on when and how to run a swarm.
+        on_ready: The folder's policy for finished threads: ask, merge, or pull_request.
     """
     path = Path(root)
     try:
@@ -116,6 +125,7 @@ def build_supervisor_prompt(root: str | Path, *, swarms: bool = False) -> str:
         root=path.name or str(path),
         entries=shown,
         swarms=_SWARM_PROMPT if swarms else "",
+        on_ready=on_ready,
     )
 
 
@@ -163,6 +173,12 @@ def _thread_line(item: dict[str, Any]) -> str:
 
 
 Action = Callable[[dict[str, Any]], Awaitable[str]]
+
+_WHEN_DONE_TEXT = {
+    "ask": "wait for the user to choose Merge or Open PR",
+    "merge": "merge into the current branch",
+    "pull_request": "open a pull request",
+}
 
 
 class _ThreadTool(Tool):
@@ -335,18 +351,23 @@ class _Actions:
     async def integrate(self, args: dict[str, Any]) -> str:
         item = await self.service.integrate_thread(self.workspace, _str_arg(args, "thread_id"))
         blocked = item.get("integration")
-        if blocked and blocked.get("status") != "restore":
+        if blocked:
             return (
-                f"Not merged yet: {blocked.get('detail', '')}\n"
-                "The thread is still ready and its work is kept. Tell the user what blocks "
-                "the merge. In Studio they can open the thread and choose to stash their "
-                "changes and integrate.\n"
+                f"Not merged: {blocked.get('detail', '')}\n"
+                "The work stays committed on the thread's branch. Tell the user what blocks "
+                "the merge.\n"
                 f"{_thread_line(item)}"
             )
-        if blocked:
-            note = blocked.get("detail", "")
-            return f"Merged, with a note for the user: {note}\n{_thread_line(item)}"
         return f"Integration result: {_thread_line(item)}"
+
+    async def open_pr(self, args: dict[str, Any]) -> str:
+        item = await self.service.open_thread_pr(self.workspace, _str_arg(args, "thread_id"))
+        return f"Pull request: {item.get('pr_url', '')}\n{_thread_line(item)}"
+
+    async def set_when_done(self, args: dict[str, Any]) -> str:
+        choice = _str_arg(args, "when_done")
+        self.service.set_on_ready(self.workspace, choice)
+        return f"Saved: finished threads now {_WHEN_DONE_TEXT.get(choice, choice)}."
 
 
 def _swarm_line(item: dict[str, Any]) -> str:
@@ -747,10 +768,37 @@ def create_supervisor_registry(
     registry.register(
         _ThreadTool(
             "integrate_thread",
-            "Merge a ready thread's changes into the user's current branch. Threads "
-            "usually merge on their own; use this for one that is ready but did not.",
+            "Merge a committed thread's branch into the user's current branch with git. "
+            "Use it only when the user asks for the merge.",
             {"type": "object", "properties": {"thread_id": _ID_PARAM}, "required": ["thread_id"]},
             acts.integrate,
+            side_effecting=True,
+        )
+    )
+    registry.register(
+        _ThreadTool(
+            "open_pull_request",
+            "Push a committed thread's branch and open a GitHub pull request into the "
+            "user's current branch. Use it only when the user asks for a pull request.",
+            {"type": "object", "properties": {"thread_id": _ID_PARAM}, "required": ["thread_id"]},
+            acts.open_pr,
+            side_effecting=True,
+        )
+    )
+    registry.register(
+        _ThreadTool(
+            "set_when_done",
+            "Save what happens to threads' committed branches in this folder from now on: "
+            "ask (the user chooses), merge (merge into the current branch), or "
+            "pull_request (open a pull request). Use it only when the user states this.",
+            {
+                "type": "object",
+                "properties": {
+                    "when_done": {"type": "string", "enum": ["ask", "merge", "pull_request"]}
+                },
+                "required": ["when_done"],
+            },
+            acts.set_when_done,
             side_effecting=True,
         )
     )

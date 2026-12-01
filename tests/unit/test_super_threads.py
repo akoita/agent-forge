@@ -319,6 +319,8 @@ def test_supervisor_tools_start_list_and_read(repo: Path) -> None:
             "message_thread",
             "cancel_thread",
             "integrate_thread",
+            "open_pull_request",
+            "set_when_done",
         }
         assert tools.get("integrate_thread").requires_approval is False
         assert tools.get("list_threads").side_effecting is False
@@ -358,6 +360,7 @@ def test_supervisor_prompt_names_the_workspace(repo: Path) -> None:
     prompt = build_supervisor_prompt(repo)
     assert "app.py" in prompt
     assert "threads" in prompt
+    assert '("merge" now)' in build_supervisor_prompt(repo, on_ready="merge")
 
 
 def test_session_new_reads_the_supervisor_role(tmp_path: Path) -> None:
@@ -523,7 +526,7 @@ def test_integrate_keeps_unrelated_local_edits_and_merges(repo: Path) -> None:
         _git(repo, "add", "notes.txt")
         _git(repo, "commit", "-q", "-m", "notes")
         service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
-        service.update_settings(repo, verify_command=None, auto_integrate=False)
+        service.update_settings(repo, verify_command=None)
         item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
         await _settle(service, repo, item["id"])
         (repo / "notes.txt").write_text("my edit\n", encoding="utf-8")
@@ -536,37 +539,55 @@ def test_integrate_keeps_unrelated_local_edits_and_merges(repo: Path) -> None:
     asyncio.run(scenario())
 
 
-def test_integrate_blocked_by_overlapping_edits_keeps_the_work_then_stashes(repo: Path) -> None:
+def test_merge_blocked_by_overlapping_edits_keeps_the_work_and_never_stashes(repo: Path) -> None:
     async def scenario() -> None:
         service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
-        service.update_settings(repo, verify_command=None, auto_integrate=False)
         item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
         await _settle(service, repo, item["id"])
         (repo / "app.py").write_text("VALUE = 1\nOTHER = 3\n", encoding="utf-8")
+        # Studio says why Merge would wait before anyone clicks it.
+        listed = service.list_threads(repo)[0]
+        assert "overlap" in listed["merge_blocked"]
 
-        blocked = await service.integrate_thread(repo, item["id"])
+        for _ in range(3):
+            blocked = await service.integrate_thread(repo, item["id"])
         assert blocked["status"] == "ready"
         assert blocked["integration"]["status"] == "dirty"
         assert blocked["integration"]["files"] == ["app.py"]
-        assert blocked["integration"]["can_stash"] is True
-        # The thread's branch survives a blocked merge.
+        assert "stays committed" in blocked["integration"]["detail"]
+        assert "stash" not in blocked["integration"]["detail"]
+        # The branch survives, the user's edit is untouched, and nothing was stashed.
         assert "agent-forge/super/" in _git(repo, "branch", "--list", "agent-forge/super/*")
-        assert service.detail(repo, item["id"])["activity"][-1]["kind"] == "blocked"
-
-        result = await service.integrate_thread(repo, item["id"], stash_changes=True)
-        assert result["status"] == "merged"
-        # The user's edit overlapped, so restoring it conflicts and says so; it stays stashed.
-        assert result["integration"]["status"] == "restore"
-        assert "app.py" in result["integration"]["detail"]
-        assert "agent-forge: before integrating" in _git(repo, "stash", "list")
+        assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 1\nOTHER = 3\n"
+        assert _git(repo, "stash", "list").strip() == ""
+        # Clicking again does not stack the same note.
+        blocked_notes = [
+            a for a in service.detail(repo, item["id"])["activity"] if a["kind"] == "blocked"
+        ]
+        assert len(blocked_notes) == 1
 
     asyncio.run(scenario())
 
 
-def test_ready_thread_merges_on_its_own_and_keeps_its_diff(repo: Path) -> None:
+def test_finished_thread_is_committed_and_waits_by_default(repo: Path) -> None:
     async def scenario() -> None:
         service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
-        assert service.settings(repo)["auto_integrate"] is True
+        assert service.settings(repo)["on_ready"] == "ask"
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        done = await _settle(service, repo, item["id"])
+        assert done["status"] == "ready"
+        assert done["branch"].startswith("agent-forge/super/")
+        assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 1\n"
+        texts = [a["text"] for a in service.detail(repo, item["id"])["activity"]]
+        assert f"Committed on branch {done['branch']}" in texts
+
+    asyncio.run(scenario())
+
+
+def test_merge_policy_merges_on_its_own_and_keeps_its_diff(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
+        service.set_on_ready(repo, "merge")
         item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
         done = await _settle(service, repo, item["id"])
         assert done["status"] == "merged"
@@ -584,18 +605,71 @@ def test_ready_thread_merges_on_its_own_and_keeps_its_diff(repo: Path) -> None:
     asyncio.run(scenario())
 
 
-def test_auto_merge_blocked_by_overlapping_edits_shows_why_on_the_list(repo: Path) -> None:
+def test_policy_is_saved_with_the_folder(repo: Path) -> None:
+    ThreadService().set_on_ready(repo, "pull_request")
+    assert ThreadService().settings(repo)["on_ready"] == "pull_request"
+    with pytest.raises(ThreadError):
+        ThreadService().set_on_ready(repo, "yolo")
+
+
+def test_pull_request_policy_opens_a_pr_and_leaves_the_checkout_alone(repo: Path) -> None:
+    opened: list[dict[str, Any]] = []
+
+    async def fake_opener(root: Path, *, branch: str, title: str, body: str) -> str:
+        opened.append({"root": root, "branch": branch, "title": title})
+        return "https://github.com/o/r/pull/7"
+
     async def scenario() -> None:
-        workers = _FakeWorkers(change={"app.py": "VALUE = 2\n"}, hold=True)
-        service = ThreadService(dispatch_fn=workers)
+        service = ThreadService(
+            dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}), pr_opener=fake_opener
+        )
+        service.set_on_ready(repo, "pull_request")
+        (repo / "app.py").write_text("VALUE = 1\nMINE = 1\n", encoding="utf-8")
         item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
-        (repo / "app.py").write_text("VALUE = 1\nOTHER = 3\n", encoding="utf-8")
-        workers.gate.set()
-        done = await _settle(service, repo, item["id"])
-        assert done["status"] == "ready"
-        assert done["integration"]["status"] == "dirty"
-        assert service.list_threads(repo)[0]["integration"]["can_stash"] is True
-        assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 1\nOTHER = 3\n"
+        await _settle(service, repo, item["id"])
+        row = service.list_threads(repo)[0]
+        assert row["status"] == "ready"
+        assert row["pr_url"] == "https://github.com/o/r/pull/7"
+        assert opened == [{"root": repo, "branch": row["branch"], "title": "Bump value"}]
+        assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 1\nMINE = 1\n"
+        # Opening again returns the same pull request.
+        again = await service.open_thread_pr(repo, item["id"])
+        assert again["pr_url"] == row["pr_url"]
+        assert len(opened) == 1
+
+    asyncio.run(scenario())
+
+
+def test_pull_request_failure_says_why(repo: Path) -> None:
+    from agent_forge.acp.thread_pr import PullRequestError
+
+    async def no_remote(root: Path, **_kw: Any) -> str:
+        raise PullRequestError("This folder has no 'origin' remote to open a pull request on.")
+
+    async def scenario() -> None:
+        service = ThreadService(
+            dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}), pr_opener=no_remote
+        )
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        with pytest.raises(ThreadError, match="origin"):
+            await service.open_thread_pr(repo, item["id"])
+        row = service.list_threads(repo)[0]
+        assert row["status"] == "ready"
+        assert "origin" in row["integration"]["detail"]
+
+    asyncio.run(scenario())
+
+
+def test_open_pull_request_needs_a_github_remote(repo: Path) -> None:
+    from agent_forge.acp.thread_pr import PullRequestError, open_pull_request
+
+    async def scenario() -> None:
+        with pytest.raises(PullRequestError, match="origin"):
+            await open_pull_request(repo, branch="x", title="t", body="b")
+        _git(repo, "remote", "add", "origin", "https://gitlab.com/o/r.git")
+        with pytest.raises(PullRequestError, match="GitHub"):
+            await open_pull_request(repo, branch="x", title="t", body="b")
 
     asyncio.run(scenario())
 
@@ -641,7 +715,7 @@ def _lose_work_like_before_387(repo: Path, tid: str, sha: str = "") -> str:
 def test_finished_work_lost_by_an_older_studio_comes_back_ready(repo: Path) -> None:
     async def scenario() -> None:
         service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
-        service.update_settings(repo, verify_command=None, auto_integrate=False)
+        service.update_settings(repo, verify_command=None)
         item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
         await _settle(service, repo, item["id"])
         _lose_work_like_before_387(repo, item["id"])
@@ -662,7 +736,7 @@ def test_finished_work_lost_by_an_older_studio_comes_back_ready(repo: Path) -> N
 def test_lost_work_already_in_the_branch_reads_as_merged(repo: Path) -> None:
     async def scenario() -> None:
         service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
-        service.update_settings(repo, verify_command=None, auto_integrate=False)
+        service.update_settings(repo, verify_command=None)
         item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
         await _settle(service, repo, item["id"])
         branch = _ticket(repo, item["id"]).branch
@@ -679,7 +753,7 @@ def test_lost_work_already_in_the_branch_reads_as_merged(repo: Path) -> None:
 def test_work_that_is_gone_asks_to_run_again(repo: Path) -> None:
     async def scenario() -> None:
         service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
-        service.update_settings(repo, verify_command=None, auto_integrate=False)
+        service.update_settings(repo, verify_command=None)
         item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
         await _settle(service, repo, item["id"])
         _lose_work_like_before_387(repo, item["id"], sha="0" * 40)
@@ -723,3 +797,13 @@ def test_retry_runs_a_failed_thread_again_on_the_picked_model(repo: Path) -> Non
             await service.retry_thread(repo, again["id"])
 
     asyncio.run(scenario())
+
+
+def test_ticket_workers_cannot_commit_or_branch() -> None:
+    from agent_forge.orchestration.super_agent_dispatcher import _without_git_writes
+    from agent_forge.tools import create_default_registry
+
+    names = {d.name for d in _without_git_writes(create_default_registry()).list_definitions()}
+    assert "git_commit" not in names
+    assert "git_create_branch" not in names
+    assert "read_file" in names

@@ -67,6 +67,13 @@ def _quota_message() -> str:
             "sandbox_start",
             ["retry"],
         ),
+        (
+            "Error while fetching server API version: ('Connection aborted.', "
+            "ConnectionRefusedError(111, 'Connection refused'))",
+            "",
+            "sandbox_start",
+            ["retry"],
+        ),
         ("prompt is too long: 210000 tokens > 200000", "LLMResponseError", "context_overflow", []),
         ("boom", "ValueError", "unknown", ["retry"]),
     ],

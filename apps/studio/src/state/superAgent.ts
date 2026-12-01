@@ -7,6 +7,7 @@ import type {
   SuperThreadDetail,
   SwarmDetailResponse,
   SwarmsResponse,
+  OnReady,
   ThreadIntegration,
   ThreadsResponse,
   WorkspaceTransport,
@@ -189,19 +190,18 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     [client, runAction],
   );
   const integrate = useCallback(
-    async (threadId: string, stashChanges = false) => {
+    async (threadId: string) => {
       if (!client.integrateThread) return;
       setBusy(true);
       setError("");
       try {
-        const next = await client.integrateThread(threadId, { stashChanges });
+        const next = await client.integrateThread(threadId);
         setThreads(next);
-        const note = next.thread?.integration;
         if (next.thread?.status === "merged") {
-          setStatus(note ? "Thread merged, with a note about your changes" : "Thread merged into your branch");
+          setStatus("Merged into your branch");
           await reloadWorkspace();
-        } else if (note) {
-          setStatus("Not merged yet. The thread says why and what to do.");
+        } else if (next.thread?.integration) {
+          setStatus("Not merged. The thread says why.");
         }
         await loadDetail(threadId);
       } catch (err) {
@@ -261,12 +261,35 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     [client, loadDetail, reportError, setError, setStatus],
   );
 
+  /** Push the thread's branch and open a pull request; the checkout is not touched. */
+  const openPullRequest = useCallback(
+    async (threadId: string) => {
+      if (!client.openThreadPullRequest) return;
+      setBusy(true);
+      setError("");
+      try {
+        const next = await client.openThreadPullRequest(threadId);
+        setThreads(next);
+        setStatus(next.thread?.pr_url ? "Pull request opened" : "Pull request requested");
+        await loadDetail(threadId);
+      } catch {
+        // The thread shows why, next to its buttons; no second banner.
+        setStatus("No pull request. The thread says why.");
+        await load();
+        await loadDetail(threadId);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, load, loadDetail, setError, setStatus],
+  );
+
   const saveSettings = useCallback(
-    async (verifyCommand: string | null, autoIntegrate?: boolean) => {
+    async (verifyCommand: string | null, onReady?: OnReady) => {
       if (!client.updateThreadSettings) return;
       setError("");
       try {
-        setThreads(await client.updateThreadSettings({ verifyCommand, autoIntegrate }));
+        setThreads(await client.updateThreadSettings({ verifyCommand, onReady }));
         setStatus("Thread settings saved");
       } catch (err) {
         reportError(err, "Failed to save thread settings.");
@@ -320,9 +343,20 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     return () => window.clearInterval(timer);
   }, [active, client, load, workspaceRoot]);
 
+  // Coming back to Studio, for example after committing in a terminal: refresh at once,
+  // so Merge reflects the folder as it is now.
+  useEffect(() => {
+    if (!workspaceRoot || !client.listThreads) return undefined;
+    const onFocus = () => void load();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [client, load, workspaceRoot]);
+
   // The open thread follows its list row: refetch its detail whenever the row changes.
   const row = threads?.threads.find((t) => t.id === selectedThreadId);
-  const rowStamp = row ? `${row.updated_at}|${row.steps}|${row.status}|${row.current_step}` : "";
+  const rowStamp = row
+    ? `${row.updated_at}|${row.steps}|${row.status}|${row.current_step}|${row.merge_blocked ?? ""}|${row.pr_url ?? ""}`
+    : "";
   useEffect(() => {
     if (selectedThreadId) void loadDetail(selectedThreadId);
     else setDetail(null);
@@ -383,6 +417,7 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     retry,
     cancel,
     integrate,
+    openPullRequest,
     message,
     saveSettings,
     reviewThreadDiff,

@@ -1,0 +1,97 @@
+"""Open a pull request for a Super-Agent thread's branch.
+
+The branch is pushed from the host with the user's GitHub credentials, then a
+pull request is opened against the branch the user has checked out. Tokens
+never reach a sandbox, and the user's working tree is not touched.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from agent_forge.tools.create_pr import CreatePRTool
+from agent_forge.tools.git_common import parse_github_repo
+from agent_forge.tools.git_push import GitPushTool
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from agent_forge.sandbox.base import Sandbox
+
+_PR_URL_RE = re.compile(r"https://github\.com/\S+/pull/\d+")
+
+
+class PullRequestError(RuntimeError):
+    """The pull request could not be opened; the message says why, in plain words."""
+
+
+@dataclass
+class _HostOnly:
+    """Stands in for a sandbox: these tools only need the folder on the host."""
+
+    host_workspace_path: str
+
+
+def _git(root: Path, *args: str) -> str:
+    proc = subprocess.run(  # noqa: S603
+        ["git", *args],  # noqa: S607
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise PullRequestError(proc.stderr.strip() or f"git {args[0]} failed")
+    return proc.stdout.strip()
+
+
+async def open_pull_request(root: Path, *, branch: str, title: str, body: str) -> str:
+    """Push *branch* to ``origin`` and open a pull request into the current branch.
+
+    Args:
+        root: The user's repository.
+        branch: The thread's branch.
+        title: Pull request title.
+        body: Pull request description.
+
+    Returns:
+        The pull request's URL.
+
+    Raises:
+        PullRequestError: No GitHub remote, no token, or GitHub refused it.
+    """
+    try:
+        remote_url = _git(root, "remote", "get-url", "origin")
+    except PullRequestError as exc:
+        raise PullRequestError(
+            "This folder has no 'origin' remote to open a pull request on."
+        ) from exc
+    try:
+        repo = parse_github_repo(remote_url)
+    except ValueError as exc:
+        raise PullRequestError("Pull requests need an 'origin' remote on GitHub.") from exc
+    base = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    if base == "HEAD":
+        raise PullRequestError(
+            "Check out a branch first: the pull request needs one to merge into."
+        )
+    host = _HostOnly(str(root))
+    sandbox: Sandbox = host  # type: ignore[assignment]
+    pushed = await GitPushTool().execute(
+        {"remote": "origin", "branch": branch, "set_upstream": False}, sandbox
+    )
+    if pushed.exit_code != 0:
+        raise PullRequestError(f"Could not push {branch}: {pushed.error}")
+    created = await CreatePRTool().execute(
+        {"title": title, "body": body, "head": branch, "base": base, "repo": repo}, sandbox
+    )
+    if created.exit_code != 0:
+        raise PullRequestError(created.error or "GitHub did not open the pull request.")
+    match = _PR_URL_RE.search(created.output)
+    return match.group(0) if match else created.output.strip()
+
+
+__all__ = ["PullRequestError", "open_pull_request"]

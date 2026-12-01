@@ -91,6 +91,7 @@ merge_strategy = "merge"
 [super_agent]
 enabled = false
 swarms_enabled = false           # agent swarms (RFC-007); needs enabled = true
+on_thread_ready = "ask"          # Studio threads when done: "ask", "merge", "pull_request"
 swarm_default_members = 3
 swarm_max_members = 8
 swarm_default_max_cost_usd = 1.0
