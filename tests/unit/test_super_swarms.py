@@ -57,12 +57,41 @@ def _branches(path: Path) -> list[str]:
     return [line.strip() for line in out.splitlines() if line.strip()]
 
 
+def _commit_on_branch(repo: Path, branch: str, app_py: str) -> None:
+    """Create *branch* from ``main`` with one commit that rewrites ``app.py``."""
+    blob = (
+        subprocess.run(
+            ["git", "hash-object", "-w", "--stdin"],  # noqa: S607
+            cwd=repo,
+            input=app_py.encode(),
+            check=True,
+            capture_output=True,
+        )
+        .stdout.decode()
+        .strip()
+    )
+    tree = (
+        subprocess.run(
+            ["git", "mktree"],  # noqa: S607
+            cwd=repo,
+            input=f"100644 blob {blob}\tapp.py\n".encode(),
+            check=True,
+            capture_output=True,
+        )
+        .stdout.decode()
+        .strip()
+    )
+    commit = _git(repo, "commit-tree", tree, "-p", "main", "-m", f"edit on {branch}")
+    _git(repo, "branch", branch, commit.stdout.decode().strip())
+
+
 class _Members:
     """Fake workers keyed by thread title.
 
     ``outcomes`` maps a title to ``ready`` (default) or ``failed``. Titles in
     ``hold`` wait until :attr:`gate` is set. ``cost`` makes each member report
-    that many dollars of usage before it ends.
+    that many dollars of usage before it ends. ``edits`` maps a title to the new
+    content of ``app.py``, committed on that member's branch.
     """
 
     def __init__(
@@ -72,8 +101,10 @@ class _Members:
         outcomes: dict[str, str] | None = None,
         hold: set[str] | None = None,
         cost: float = 0.0,
+        edits: dict[str, str] | None = None,
     ) -> None:
         self.repo = repo
+        self.edits = edits or {}
         self.outcomes = outcomes or {}
         self.hold = hold or set()
         self.cost = cost
@@ -108,7 +139,10 @@ class _Members:
             ledger.transition_ticket(tid, TicketState.FAILED, blocked_reason="tests failed")
             return {"ready_for_review": [], "integrated": [], "blocked": [], "failed": [tid]}
         branch = f"{_PREFIX}/{tid}-a1"
-        _git(self.repo, "branch", branch)
+        if ticket.title in self.edits:
+            _commit_on_branch(self.repo, branch, self.edits[ticket.title])
+        else:
+            _git(self.repo, "branch", branch)
         ledger.transition_ticket(tid, TicketState.VERIFYING)
         ledger.transition_ticket(
             tid,
@@ -289,7 +323,9 @@ def test_swarm_fails_when_no_member_is_ready_and_removes_nothing_it_did_not_make
         )["id"]
         await swarms.approve(repo, sid)
         done = await _until(swarms, repo, sid, "failed")
-        assert done["detail"] == "No member finished with a ready change."
+        lines = done["detail"].splitlines()
+        assert lines[0] == "No member finished with a ready change."
+        assert lines[1:] == ["A: failed (tests failed)", "B: failed (tests failed)"]
         assert done["finished_at"]
         assert _branches(repo) == ["main"]
 
@@ -423,5 +459,126 @@ def test_remove_branch_only_touches_its_own_prefix(repo: Path) -> None:
         assert await manager.remove_branch("feature/mine") is False
         assert await manager.remove_branch(f"{_PREFIX}/tkt-1-a1") is True
         assert sorted(_branches(repo)) == ["feature/mine", "main"]
+
+    asyncio.run(scenario())
+
+
+# -- best-of-N fan-in -------------------------------------------------------
+
+
+async def _selecting(
+    repo: Path, workers: _Members, *titles: str, pattern: str = "best_of_n"
+) -> tuple[ThreadService, SwarmService, str]:
+    threads, swarms = _services(workers)
+    sid = swarms.create(repo, title="T", goal="G", pattern=pattern, members=_members(*titles))["id"]
+    await swarms.approve(repo, sid)
+    await _until(swarms, repo, sid, "selecting", "failed")
+    return threads, swarms, sid
+
+
+def _thread_id(item: dict[str, Any], title: str) -> str:
+    return next(m["thread_id"] for m in item["members"] if m["title"] == title)
+
+
+def test_best_of_n_lists_ready_members_with_their_diff_and_check(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _Members(
+            repo,
+            outcomes={"C": "failed"},
+            edits={"A": "VALUE = 2\n", "B": "VALUE = 2\nNAME = 'b'\n"},
+        )
+        _threads, swarms, sid = await _selecting(repo, workers, "A", "B", "C")
+        found = await swarms.candidates(repo, sid)
+        assert [c["title"] for c in found] == ["A", "B"]
+        by_title = {c["title"]: c for c in found}
+        assert by_title["A"]["diff"] == {"files": 1, "insertions": 1, "deletions": 1}
+        assert by_title["B"]["diff"] == {"files": 1, "insertions": 2, "deletions": 1}
+        assert by_title["A"]["checked"] is True
+        assert by_title["A"]["check_summary"] == "checks passed"
+        assert not any(c["chosen"] for c in found)
+
+    asyncio.run(scenario())
+
+
+def test_best_of_n_integrates_only_the_chosen_member(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _Members(repo, edits={"A": "VALUE = 2\n", "B": "VALUE = 3\n"})
+        threads, swarms, sid = await _selecting(repo, workers, "A", "B")
+        item = swarms.detail(repo, sid)
+        chosen = await swarms.select(repo, sid, _thread_id(item, "B"), reason="smaller diff")
+        assert chosen["state"] == "ready"
+        assert chosen["selection"]["title"] == "B"
+        assert chosen["selection"]["by"] == "user"
+        assert chosen["selection"]["reason"] == "smaller diff"
+        done = await swarms.integrate(repo, sid)
+        assert done["state"] == "integrated"
+        assert done["detail"] == "Merged B."
+        statuses = {m["title"]: m["status"] for m in done["members"]}
+        assert statuses["A"] == "cancelled"
+        assert threads.detail(repo, _thread_id(item, "B"))["state"] == "integrated"
+        assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 3\n"
+        assert _branches(repo) == ["main"]
+
+    asyncio.run(scenario())
+
+
+def test_best_of_n_choice_can_change_until_integration(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _Members(repo, edits={"A": "VALUE = 2\n", "B": "VALUE = 3\n"})
+        _threads, swarms, sid = await _selecting(repo, workers, "A", "B")
+        item = swarms.detail(repo, sid)
+        await swarms.select(repo, sid, _thread_id(item, "B"))
+        again = await swarms.select(repo, sid, _thread_id(item, "A"))
+        assert again["state"] == "ready"
+        assert again["selection"]["title"] == "A"
+        found = await swarms.candidates(repo, sid)
+        assert [c["title"] for c in found if c["chosen"]] == ["A"]
+        await swarms.integrate(repo, sid)
+        assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 2\n"
+
+    asyncio.run(scenario())
+
+
+def test_best_of_n_refuses_a_member_without_a_ready_change(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _Members(repo, outcomes={"A": "failed"}, edits={"B": "VALUE = 3\n"})
+        _threads, swarms, sid = await _selecting(repo, workers, "A", "B")
+        item = swarms.detail(repo, sid)
+        with pytest.raises(SwarmError, match="no ready change"):
+            await swarms.select(repo, sid, _thread_id(item, "A"))
+        with pytest.raises(SwarmError, match="not a member"):
+            await swarms.select(repo, sid, "tkt-other")
+        with pytest.raises(SwarmError, match="choose a member first"):
+            await swarms.integrate(repo, sid)
+
+    asyncio.run(scenario())
+
+
+def test_merge_conflict_keeps_the_swarm_ready(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _Members(repo, edits={"A": "VALUE = 2\n"})
+        threads, swarms, sid = await _selecting(repo, workers, "A")
+        (repo / "app.py").write_text("VALUE = 9\n", encoding="utf-8")
+        _git(repo, "commit", "-am", "diverge")
+        item = swarms.detail(repo, sid)
+        await swarms.select(repo, sid, _thread_id(item, "A"))
+        with pytest.raises(SwarmError, match="did not complete") as err:
+            await swarms.integrate(repo, sid)
+        assert err.value.status_code == 409
+        assert swarms.detail(repo, sid)["state"] == "ready"
+        assert threads.detail(repo, _thread_id(item, "A"))["state"] != "integrated"
+
+    asyncio.run(scenario())
+
+
+def test_only_pick_one_patterns_choose_a_member(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _Members(repo, edits={"A": "VALUE = 2\n"})
+        _threads, swarms, sid = await _selecting(repo, workers, "A", pattern="split")
+        item = swarms.detail(repo, sid)
+        with pytest.raises(SwarmError, match="does not pick one member"):
+            await swarms.select(repo, sid, _thread_id(item, "A"))
+        with pytest.raises(SwarmError, match="does not pick one member"):
+            await swarms.candidates(repo, sid)
 
     asyncio.run(scenario())

@@ -561,6 +561,30 @@ class WorktreeManager:
         """
         return await self._run_locked(self._remove_branch_sync, branch)
 
+    def _branch_diff_stat_sync(self, branch: str) -> dict[str, int]:
+        out = _git(self.repo_root, "diff", "--numstat", f"HEAD...{branch}", "--")
+        files = insertions = deletions = 0
+        for line in out.decode(errors="replace").splitlines():
+            parts = line.split("\t", 2)
+            if len(parts) != 3:
+                continue
+            files += 1
+            insertions += int(parts[0]) if parts[0].isdigit() else 0
+            deletions += int(parts[1]) if parts[1].isdigit() else 0
+        return {"files": files, "insertions": insertions, "deletions": deletions}
+
+    async def branch_diff_stat(self, branch: str) -> dict[str, int]:
+        """Count what *branch* changes since it left the current branch.
+
+        Returns:
+            ``files``, ``insertions`` and ``deletions``, as ``git diff --numstat``
+            reports them against the merge base. Binary files count as files only.
+
+        Raises:
+            WorktreeError: Git could not compare the branches.
+        """
+        return await self._run_locked(self._branch_diff_stat_sync, branch)
+
     @contextlib.asynccontextmanager
     async def lease(
         self,
