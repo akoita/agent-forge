@@ -68,7 +68,7 @@ from agent_forge.agent.approvals import (
 from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.session import DevSession, SessionStore, SessionSummary, validate_session_id
-from agent_forge.config import ForgeConfig, MCPServerSettings, load_config
+from agent_forge.config import USER_CONFIG_DIR, ForgeConfig, MCPServerSettings, load_config
 from agent_forge.observability import get_logger
 from agent_forge.orchestration.event_stream import (
     JournalEventSink,
@@ -87,6 +87,9 @@ if TYPE_CHECKING:
 logger = get_logger("acp")
 
 _LIST_PAGE_SIZE = 50
+# Last provider and model picked in any session; new sessions start with them.
+_PREFERENCES_FILE = "acp-preferences.json"
+_PREFERENCES_FILE_ENV = "AGENT_FORGE_ACP_PREFERENCES_FILE"
 _VALID_APPROVAL_MODES = frozenset({"prompt", "auto", "deny"})
 _VALID_EXECUTION_MODES = frozenset({"tool_calling", "code_mode"})
 
@@ -601,10 +604,52 @@ class ACPServer:
         )
 
     def _default_session_provider(self) -> str:
-        return self._provider_override or self._config.agent.default_provider
+        if self._provider_override:
+            return self._provider_override
+        remembered = self._remembered_model()
+        if remembered is not None and not self._model_override:
+            return remembered[0]
+        return self._config.agent.default_provider
 
     def _default_session_model(self) -> str:
-        return self._model_override or self._config.agent.default_model
+        if self._model_override:
+            return self._model_override
+        remembered = self._remembered_model()
+        if remembered is not None and not self._provider_override:
+            return remembered[1]
+        return self._config.agent.default_model
+
+    @property
+    def _preferences_path(self) -> Path:
+        override = os.environ.get(_PREFERENCES_FILE_ENV, "").strip()
+        return Path(override).expanduser() if override else USER_CONFIG_DIR / _PREFERENCES_FILE
+
+    def _remembered_model(self) -> tuple[str, str] | None:
+        """Return the provider and model the user last picked, if still valid."""
+        try:
+            data = json.loads(self._preferences_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        provider = str(data.get("provider") or "").strip()
+        model = str(data.get("model") or "").strip()
+        if not provider or not model or provider not in self._config.providers:
+            return None
+        return provider, model
+
+    def _remember_model(self, session: ACPSession) -> None:
+        """Save the session's provider and model as the default for new sessions."""
+        provider = session.provider or self._default_session_provider()
+        model = session.model or self._default_session_model()
+        path = self._preferences_path
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"provider": provider, "model": model}), encoding="utf-8")
+            tmp.replace(path)
+        except OSError as exc:
+            logger.warning("acp_preferences_write_failed", error=str(exc))
 
     def _build_session_config(
         self,
@@ -1143,6 +1188,8 @@ class ACPServer:
             return
 
         self._persist_acp_session(session)
+        if config_id in ("model", "provider"):
+            self._remember_model(session)
         state = self._session_modes_and_config(session)
         config_options = state["configOptions"]
         await self._send_json(make_response(req_id, {"configOptions": config_options}))
