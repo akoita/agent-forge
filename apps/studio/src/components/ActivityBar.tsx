@@ -11,6 +11,7 @@ import {
   Search,
   Server,
   SquareTerminal,
+  SunMoon,
   type LucideIcon,
 } from "lucide-react";
 import { formatChord, type StudioAction } from "../utils/actions";
@@ -29,6 +30,7 @@ const TOP: { id: string; icon: LucideIcon; label: string }[] = [
 ];
 const BOTTOM: { id: string; icon: LucideIcon; label: string }[] = [
   { id: "view.focus", icon: Columns2, label: "Focus" },
+  { id: "view.theme", icon: SunMoon, label: "Theme" },
   { id: "settings.apiKeys", icon: KeyRound, label: "API Keys" },
   { id: "help.shortcuts", icon: Keyboard, label: "Shortcuts" },
 ];

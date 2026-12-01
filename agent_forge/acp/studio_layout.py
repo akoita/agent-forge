@@ -1,6 +1,6 @@
 """Studio pane layout, saved per workspace on the bridge host (#325).
 
-Studio keeps nothing in browser storage, so pane sizes and the focus mode live
+Studio keeps nothing in browser storage, so pane sizes, the focus mode and the theme live
 in a small JSON file next to the other Agent Forge settings. Keys are workspace
 paths; a folder with no saved layout gets Studio's defaults.
 """
@@ -36,6 +36,8 @@ class StudioLayout(BaseModel):
     explorer_collapsed: bool = Field(default=False, alias="explorerCollapsed")
     #: "agent" keeps the conversation primary; "editor" gives files the room.
     focus: str = Field(default="agent", pattern="^(agent|editor)$")
+    #: Colour theme; "system" follows the OS light, dark and contrast settings.
+    theme: str = Field(default="system", pattern="^(system|dark|light|contrast)$")
 
     model_config = {"populate_by_name": True}
 
@@ -61,27 +63,40 @@ class LayoutStore:
         """The file in use (resolved on each call so the env override applies)."""
         return self._path or default_layout_path()
 
-    def _read(self) -> dict[str, dict[str, Any]]:
+    def _read(self) -> tuple[dict[str, dict[str, Any]], str | None]:
+        """Return the per-folder layouts and the theme shared by every folder."""
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {}
-        layouts = raw.get("layouts") if isinstance(raw, dict) else None
-        return layouts if isinstance(layouts, dict) else {}
+            return {}, None
+        if not isinstance(raw, dict):
+            return {}, None
+        layouts = raw.get("layouts")
+        theme = raw.get("theme")
+        return (layouts if isinstance(layouts, dict) else {}), (
+            theme if isinstance(theme, str) else None
+        )
 
     def get(self, workspace: str) -> StudioLayout | None:
-        """Return the saved layout for *workspace*, or ``None``."""
-        entry = self._read().get(workspace)
-        if not isinstance(entry, dict):
+        """Return the saved layout for *workspace*, with the shared theme, or ``None``."""
+        layouts, theme = self._read()
+        entry = layouts.get(workspace)
+        if not isinstance(entry, dict) and theme is None:
             return None
+        merged = dict(entry) if isinstance(entry, dict) else {}
+        if theme is not None:
+            merged["theme"] = theme
         try:
-            return StudioLayout.model_validate(entry)
+            return StudioLayout.model_validate(merged)
         except ValidationError:
             return None
 
     def set(self, workspace: str, layout: StudioLayout) -> None:
-        """Save *layout* for *workspace*, keeping the most recent folders only."""
-        layouts = self._read()
+        """Save *layout* for *workspace*, keeping the most recent folders only.
+
+        The theme is saved once for every folder.
+        """
+        layouts, _ = self._read()
         layouts.pop(workspace, None)
         layouts[workspace] = layout.to_json()
         while len(layouts) > _MAX_WORKSPACES:
@@ -91,7 +106,9 @@ class LayoutStore:
         fd, tmp_name = tempfile.mkstemp(prefix=".studio-layout-", dir=path.parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump({"version": 1, "layouts": layouts}, handle, indent=2)
+                json.dump(
+                    {"version": 1, "theme": layout.theme, "layouts": layouts}, handle, indent=2
+                )
             os.replace(tmp_name, path)
         except BaseException:
             with contextlib.suppress(OSError):

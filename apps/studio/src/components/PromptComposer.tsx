@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -492,7 +493,7 @@ export function PromptComposer({
                     setAttachError("");
                   }}
                 >
-                  ×
+                  <X size={12} strokeWidth={2} aria-hidden="true" />
                 </button>
               </li>
             ))}

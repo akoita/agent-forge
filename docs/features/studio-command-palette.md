@@ -57,4 +57,4 @@ flowchart LR
 
 - [Working with the agent in Studio](studio-agent-workflow.md)
 - [Following the agent's turn](studio-turn-timeline.md)
-- [Studio layout and activity bar](studio-layout.md)
+- [Studio layout, themes and activity bar](studio-layout.md)

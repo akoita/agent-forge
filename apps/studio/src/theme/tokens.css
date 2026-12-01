@@ -1,0 +1,158 @@
+/*
+ * Studio design tokens. This is the only file that names a colour.
+ * `data-theme` on <html> picks the palette: dark (default), light or contrast.
+ * Studio sets it from the saved preference, or from the OS when that is "system".
+ */
+
+:root {
+  /* Type */
+  --font-ui: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-size-xs: 11px;
+  --font-size-sm: 12px;
+  --font-size-md: 13px;
+  --font-size-lg: 15px;
+  --font-size-xl: 18px;
+
+  /* Spacing, on a 4 px grid */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radius */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+
+  /* Dark palette */
+  color-scheme: dark;
+  --bg-root: #0f1117;
+  --bg-panel: #161922;
+  --bg-elevated: #1e2230;
+  --bg-hover: #252a3a;
+  --bg-selected: #1e293b;
+  --bg-stripe: rgba(255, 255, 255, 0.02);
+  --border: #2a3040;
+  --border-strong: #3b4458;
+  --text-main: #e6edf3;
+  --text-muted: #8b949e;
+  --text-faint: #4b5563;
+  --text-on-accent: #ffffff;
+  --accent: #3b82f6;
+  --accent-strong: #2f6fe0;
+  --accent-text: #93c5fd;
+  --focus-ring: rgba(59, 130, 246, 0.25);
+  --danger: #ef4444;
+  --danger-text: #fca5a5;
+  --danger-soft: rgba(239, 68, 68, 0.14);
+  --danger-soft-bg: #451a1a;
+  --danger-border: rgba(239, 68, 68, 0.5);
+  --warning: #f59e0b;
+  --warning-text: #f2e3b3;
+  --warning-soft: rgba(245, 158, 11, 0.06);
+  --warning-soft-bg: #2e2510;
+  --warning-border: rgba(245, 158, 11, 0.55);
+  --success: #22c55e;
+  --success-soft: rgba(34, 197, 94, 0.14);
+  --success-ring: rgba(34, 197, 94, 0.25);
+  --overlay: rgba(0, 0, 0, 0.55);
+  --overlay-strong: rgba(15, 23, 42, 0.85);
+  --text-on-overlay: #ffffff;
+  --preview-bg: #ffffff;
+
+  /* Elevation */
+  --elevation-1: 0 6px 24px rgba(0, 0, 0, 0.25);
+  --elevation-2: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  /* Run evidence: reserved for verification and approval state, nothing else */
+  --status-verified: var(--success);
+  --status-failed: var(--danger);
+  --status-pending: var(--text-muted);
+  --status-approval: var(--warning);
+
+  /* Terminal */
+  --terminal-bg: var(--bg-root);
+  --terminal-fg: var(--text-main);
+  --terminal-cursor: var(--accent);
+  --terminal-selection: rgba(59, 130, 246, 0.35);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-root: #f6f8fa;
+  --bg-panel: #ffffff;
+  --bg-elevated: #eef1f5;
+  --bg-hover: #e4e8ee;
+  --bg-selected: #dbe7fb;
+  --bg-stripe: rgba(15, 23, 42, 0.03);
+  --border: #d0d7de;
+  --border-strong: #afb8c1;
+  --text-main: #1f2328;
+  --text-muted: #59636e;
+  --text-faint: #8c959f;
+  --text-on-accent: #ffffff;
+  --accent: #2563eb;
+  --accent-strong: #1d4ed8;
+  --accent-text: #1d4ed8;
+  --focus-ring: rgba(37, 99, 235, 0.3);
+  --danger: #dc2626;
+  --danger-text: #b91c1c;
+  --danger-soft: rgba(220, 38, 38, 0.1);
+  --danger-soft-bg: #fdecec;
+  --danger-border: rgba(220, 38, 38, 0.45);
+  --warning: #b45309;
+  --warning-text: #7c4a03;
+  --warning-soft: rgba(217, 119, 6, 0.08);
+  --warning-soft-bg: #fdf3dc;
+  --warning-border: rgba(180, 83, 9, 0.5);
+  --success: #15803d;
+  --success-soft: rgba(22, 163, 74, 0.12);
+  --success-ring: rgba(22, 163, 74, 0.3);
+  --overlay: rgba(15, 23, 42, 0.35);
+  --overlay-strong: rgba(15, 23, 42, 0.75);
+  --elevation-1: 0 6px 24px rgba(15, 23, 42, 0.12);
+  --elevation-2: 0 12px 32px rgba(15, 23, 42, 0.2);
+  --terminal-selection: rgba(37, 99, 235, 0.25);
+}
+
+:root[data-theme="contrast"] {
+  color-scheme: dark;
+  --bg-root: #000000;
+  --bg-panel: #000000;
+  --bg-elevated: #0a0a0a;
+  --bg-hover: #1a1a1a;
+  --bg-selected: #002b5c;
+  --bg-stripe: rgba(255, 255, 255, 0.06);
+  --border: #8b8b8b;
+  --border-strong: #ffffff;
+  --text-main: #ffffff;
+  --text-muted: #d0d0d0;
+  --text-faint: #a8a8a8;
+  --text-on-accent: #000000;
+  --accent: #4da3ff;
+  --accent-strong: #80bdff;
+  --accent-text: #80bdff;
+  --focus-ring: #ffd400;
+  --danger: #ff6b6b;
+  --danger-text: #ff9b9b;
+  --danger-soft: rgba(255, 107, 107, 0.22);
+  --danger-soft-bg: #3a0000;
+  --danger-border: #ff6b6b;
+  --warning: #ffd400;
+  --warning-text: #ffe680;
+  --warning-soft: rgba(255, 212, 0, 0.12);
+  --warning-soft-bg: #2e2600;
+  --warning-border: #ffd400;
+  --success: #3ddc84;
+  --success-soft: rgba(61, 220, 132, 0.2);
+  --success-ring: #3ddc84;
+  --overlay: rgba(0, 0, 0, 0.8);
+  --overlay-strong: rgba(0, 0, 0, 0.92);
+  --elevation-1: 0 0 0 1px #ffffff;
+  --elevation-2: 0 0 0 2px #ffffff;
+  --terminal-selection: rgba(77, 163, 255, 0.45);
+}
