@@ -32,6 +32,15 @@ def pytest_configure(config: pytest.Config) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture(autouse=True)
+def _isolated_credentials_file(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep keys a developer saved from Studio out of every test."""
+    path = tmp_path_factory.mktemp("credentials") / "credentials.json"
+    monkeypatch.setenv("AGENT_FORGE_CREDENTIALS_FILE", str(path))
+
+
 @pytest.fixture
 def sample_repo_path() -> str:
     """Path to the sample repository used in E2E tests."""

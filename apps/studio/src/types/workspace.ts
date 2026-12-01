@@ -240,6 +240,35 @@ export interface ProcessLog {
   exitCode: number | null;
 }
 
+/** Where the key the agent uses comes from: an environment variable, the saved key file, or nowhere. */
+export type ProviderKeySource = "env" | "stored" | null;
+
+/** A provider's API key status. The bridge never sends a key, only its last four characters. */
+export interface ProviderKeyStatus {
+  provider: string;
+  envVar: string;
+  source: ProviderKeySource;
+  last4: string | null;
+  hasStoredKey: boolean;
+  storedLast4: string | null;
+  canTest: boolean;
+}
+
+export interface ProviderKeyCheck {
+  ok: boolean;
+  message: string;
+}
+
+export interface ProviderKeysResponse {
+  providers: ProviderKeyStatus[];
+  storePath: string;
+}
+
+export interface ProviderKeyResult {
+  status: ProviderKeyStatus;
+  check: ProviderKeyCheck | null;
+}
+
 /** A command run again from the verification panel. */
 export interface RerunResult {
   command: string;
@@ -300,6 +329,14 @@ export interface WorkspaceTransport {
   stopProcess?(sessionId: string, processId: string): Promise<void>;
   /** Stop whatever listens on a sandbox port. */
   stopPreviewPort?(port: number, sessionId?: string): Promise<void>;
+  /** Which providers have an API key, masked. */
+  listProviderKeys?(): Promise<ProviderKeysResponse>;
+  /** Save a key on the bridge host; the bridge tests it first unless `verify` is false. */
+  saveProviderKey?(provider: string, key: string, verify?: boolean): Promise<ProviderKeyResult>;
+  /** Test the key the agent would use now. */
+  testProviderKey?(provider: string): Promise<ProviderKeyResult>;
+  /** Delete the saved key; an environment variable still applies. */
+  removeProviderKey?(provider: string): Promise<ProviderKeyResult>;
   /** Run a command again in the session's sandbox and return its output. */
   rerunCommand?(sessionId: string, command: string): Promise<RerunResult>;
 }

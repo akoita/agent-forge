@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import os
 import shlex
 import shutil
 import subprocess
@@ -87,18 +86,15 @@ def _extract_reply(run: AgentRun) -> str:
 
 
 def _resolve_default_api_key(cfg: ForgeConfig, provider_name: str) -> str:
+    from agent_forge.llm.credentials import missing_key_message, resolve_api_key
     from agent_forge.llm.qualification import is_api_key_required
 
     provider_cfg = cfg.providers.get(provider_name)
     if provider_cfg is None:
         return ""
-    api_key = os.environ.get(provider_cfg.api_key_env, "") if provider_cfg.api_key_env else ""
+    api_key = resolve_api_key(provider_cfg.api_key_env).value
     if is_api_key_required(cfg, provider_name, base_url=provider_cfg.base_url) and not api_key:
-        msg = (
-            f"Missing API key: set {provider_cfg.api_key_env} "
-            f"environment variable for provider '{provider_name}'"
-        )
-        raise ValueError(msg)
+        raise ValueError(missing_key_message(provider_name, provider_cfg.api_key_env))
     return api_key
 
 

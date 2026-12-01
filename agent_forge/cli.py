@@ -23,6 +23,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from agent_forge.config import USER_CONFIG_DIR, ForgeConfig, load_config
+from agent_forge.llm.credentials import resolve_api_key
 from agent_forge.llm.factory import create_provider, provider_names
 
 if TYPE_CHECKING:
@@ -366,6 +367,8 @@ def models_list() -> None:
             key_status = "[dim]not needed[/dim]"
         elif os.environ.get(key_env):
             key_status = f"[green]{key_env} set[/green]"
+        elif resolve_api_key(key_env).source == "stored":
+            key_status = "[green]saved key[/green]"
         else:
             key_status = f"[yellow]{key_env} missing[/yellow]"
         table.add_row(name, item.provider, item.model, key_status)
@@ -1884,11 +1887,11 @@ def _require_provider_key(cfg: ForgeConfig, provider_name: str) -> str:
             "[bold]providers.openai-compatible.base_url[/bold]"
         )
         sys.exit(1)
-    api_key = os.environ.get(provider_cfg.api_key_env, "") if provider_cfg.api_key_env else ""
+    api_key = resolve_api_key(provider_cfg.api_key_env).value
     if is_api_key_required(cfg, provider_name, base_url=provider_cfg.base_url) and not api_key:
         err_console.print(
             f"[red]Missing API key:[/red] set [bold]{provider_cfg.api_key_env}[/bold] "
-            f"environment variable for provider '{provider_name}'"
+            f"for provider '{provider_name}', or save one in Studio (API keys)"
         )
         sys.exit(1)
     return api_key
@@ -2723,6 +2726,7 @@ def studio_launch(
         studio_dist_dir=resolved_dist,
         browse_start=Path.cwd(),
         sandbox_idle_timeout_seconds=cfg.sandbox.session_idle_timeout_seconds,
+        config_loader=lambda: cfg,
     )
     url = f"http://{host}:{port}"
     # The token rides in the URL fragment, which browsers never send to a server.

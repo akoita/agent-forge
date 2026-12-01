@@ -5,6 +5,11 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Set provider API keys from Studio (`apps/studio/`, `agent_forge/llm/credentials.py`):**
+  - An **API Keys** dialog adds, tests, replaces and removes keys for Anthropic, OpenAI, Gemini and OpenRouter. The prompt box offers **Add key** when the selected provider has none.
+  - Keys are saved server-side in `~/.agent-forge/credentials.json` (mode `0600`, override with `AGENT_FORGE_CREDENTIALS_FILE`). Studio shows only the source and last four characters.
+  - Environment variables still win; a saved key fills in when the variable is unset. `run`, `chat`, ACP and Super-Agent workers read the same fallback.
+
 - **Harbor benchmark adapter (`plugins/harbor_adapter/`):**
   - `AgentForgeHarborAgent` runs Agent Forge through `run_agent_task` inside a Harbor task container, records tokens, cost, harness commit, model, reasoning settings, sandbox and budget, and ships a deterministic `agent-forge/oracle` mode plus a smoke task (`#278`).
 

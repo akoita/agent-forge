@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentPanel } from "./components/AgentPanel";
+import { ApiKeysDialog, providerLabel } from "./components/ApiKeysDialog";
 import { CodeEditorPane, type EditorRenderer } from "./components/CodeEditorPane";
 import { MarkdownPreview } from "./components/MarkdownPreview";
 import { ConnectBar } from "./components/ConnectBar";
@@ -28,6 +29,7 @@ import type {
   MarkdownViewMode,
   MemoryEntry,
   OpenTab,
+  ProviderKeyStatus,
   PendingDiffItem,
   BackgroundProcess,
   PreviewPort,
@@ -127,6 +129,11 @@ export function StudioApp({
   const draftStore = useRef(new Map<string, string>()).current;
   const [workspaceRoot, setWorkspaceRoot] = useState("");
   const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false);
+  const [providerKeys, setProviderKeys] = useState<ProviderKeyStatus[]>([]);
+  const [keyStorePath, setKeyStorePath] = useState("");
+  const [apiKeysDialog, setApiKeysDialog] = useState<{ open: boolean; provider?: string }>({
+    open: false,
+  });
   const [openingWorkspace, setOpeningWorkspace] = useState(false);
 
   const tabsRef = useRef<OpenTab[]>([]);
@@ -201,6 +208,59 @@ export function StudioApp({
     readFileBuffer,
   });
   const verificationRun = useMemo(() => latestVerificationRun(acpSession.timeline), [acpSession.timeline]);
+
+  const loadProviderKeys = useCallback(async () => {
+    if (!client.listProviderKeys) {
+      return;
+    }
+    try {
+      const data = await client.listProviderKeys();
+      setProviderKeys(data.providers);
+      setKeyStorePath(data.storePath);
+    } catch {
+      // An older bridge without key routes: leave key management hidden.
+      setProviderKeys([]);
+    }
+  }, [client]);
+
+  const applyKeyStatus = useCallback((status: ProviderKeyStatus) => {
+    setProviderKeys((prev) => prev.map((p) => (p.provider === status.provider ? status : p)));
+  }, []);
+
+  const handleSaveProviderKey = useCallback(
+    async (provider: string, key: string) => {
+      if (!client.saveProviderKey) {
+        throw new Error("This bridge cannot save API keys.");
+      }
+      const result = await client.saveProviderKey(provider, key);
+      applyKeyStatus(result.status);
+      return result.check;
+    },
+    [applyKeyStatus, client],
+  );
+
+  const handleTestProviderKey = useCallback(
+    async (provider: string) => {
+      if (!client.testProviderKey) {
+        throw new Error("This bridge cannot test API keys.");
+      }
+      const result = await client.testProviderKey(provider);
+      applyKeyStatus(result.status);
+      return result.check;
+    },
+    [applyKeyStatus, client],
+  );
+
+  const handleRemoveProviderKey = useCallback(
+    async (provider: string) => {
+      if (!client.removeProviderKey) {
+        throw new Error("This bridge cannot remove API keys.");
+      }
+      const result = await client.removeProviderKey(provider);
+      applyKeyStatus(result.status);
+    },
+    [applyKeyStatus, client],
+  );
 
   const loadMemory = useCallback(async () => {
     if (!client.listMemory) {
@@ -489,6 +549,7 @@ export function StudioApp({
         }
         const root = client.getWorkspaceRoot?.() ?? "";
         setWorkspaceRoot(root);
+        void loadProviderKeys();
         if (!root && client.openWorkspace) {
           // Studio started without a folder: ask for one before loading anything.
           setConnected(true);
@@ -510,7 +571,7 @@ export function StudioApp({
         setConnecting(false);
       }
     },
-    [client, loadMemory, loadSuperState, loadWorkspace, startAgentSession],
+    [client, loadMemory, loadProviderKeys, loadSuperState, loadWorkspace, startAgentSession],
   );
 
   const handleConnect = useCallback(
@@ -790,6 +851,8 @@ export function StudioApp({
     setMemoryEntries([]);
     setWorkspaceRoot("");
     setWorkspacePickerOpen(false);
+    setProviderKeys([]);
+    setApiKeysDialog({ open: false });
     setEntries([]);
     setBranch("");
     setGitEntries([]);
@@ -1032,6 +1095,18 @@ export function StudioApp({
     () => (activePath ? diagnostics.filter((diag) => diag.path === activePath) : []),
     [activePath, diagnostics],
   );
+  const missingKey = useMemo(() => {
+    const status = providerKeys.find((p) => p.provider === workerProvider);
+    if (!status || status.source !== null) {
+      return null;
+    }
+    return { provider: status.provider, label: providerLabel(status.provider), envVar: status.envVar };
+  }, [providerKeys, workerProvider]);
+  const openApiKeys = useCallback((provider?: string) => {
+    setApiKeysDialog({ open: true, provider });
+  }, []);
+  const closeApiKeys = useCallback(() => setApiKeysDialog({ open: false }), []);
+
   const allDiffs = useMemo(
     () => [...acpSession.diffs, ...superDiffs],
     [acpSession.diffs, superDiffs],
@@ -1061,6 +1136,7 @@ export function StudioApp({
             return next;
           });
         }}
+        onOpenApiKeys={client.listProviderKeys && providerKeys.length > 0 ? () => openApiKeys() : undefined}
         superPanelOpen={superPanelOpen}
         superInboxCount={superState?.summary.unresolved_inbox ?? 0}
         onToggleSuperPanel={() => {
@@ -1257,6 +1333,8 @@ export function StudioApp({
             files={entries}
             draftStore={draftStore}
             composerRef={composerRef}
+            missingKey={missingKey}
+            onAddKey={openApiKeys}
           />
         ) : null}
       </div>
@@ -1330,6 +1408,17 @@ export function StudioApp({
         browse={browseFolders}
         onOpenFolder={handleOpenWorkspace}
         onCancel={workspaceRoot ? () => setWorkspacePickerOpen(false) : undefined}
+      />
+
+      <ApiKeysDialog
+        open={connected && apiKeysDialog.open}
+        providers={providerKeys}
+        storePath={keyStorePath}
+        focusProvider={apiKeysDialog.provider}
+        onSave={handleSaveProviderKey}
+        onTest={handleTestProviderKey}
+        onRemove={handleRemoveProviderKey}
+        onClose={closeApiKeys}
       />
 
       <QuickOpenModal
