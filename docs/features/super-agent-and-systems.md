@@ -88,4 +88,5 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py 
 - [ADR-031: Multi-Agent Cloud Platform & Super-Agent](../adr/031-multi-agent-cloud-platform-and-super-agent.md)
 - [RFC-005: Super-Agent Project Orchestration](../rfcs/005-super-agent-project-orchestration.md)
 - [RFC-006: Super-Agent as a Session Supervisor](../rfcs/006-super-agent-session-supervisor.md) (accepted, first slice implemented)
+- [RFC-007: Agent Swarms in the Super-Agent](../rfcs/007-agent-swarms.md) (accepted, [ADR-035](../adr/035-agent-swarms-pattern-runtime.md); not implemented yet)
 - [Roadmap](../roadmap.md)
