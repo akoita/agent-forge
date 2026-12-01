@@ -1,4 +1,10 @@
-import type { OpenTab } from "../types/workspace";
+import type { MarkdownViewMode, OpenTab } from "../types/workspace";
+
+const VIEW_MODES: { mode: MarkdownViewMode; label: string; hint: string }[] = [
+  { mode: "edit", label: "Edit", hint: "Edit the Markdown source" },
+  { mode: "split", label: "Split", hint: "Source beside a live preview" },
+  { mode: "preview", label: "Preview", hint: "Rendered preview (Ctrl+Shift+V)" },
+];
 
 interface TabBarProps {
   tabs: OpenTab[];
@@ -8,6 +14,9 @@ interface TabBarProps {
   onCloseTab: (path: string) => void;
   onSaveActive: () => void;
   onRevertActive: () => void;
+  /** Set for a Markdown tab: the current view and how to change it. */
+  markdownView?: MarkdownViewMode;
+  onMarkdownViewChange?: (mode: MarkdownViewMode) => void;
 }
 
 export function TabBar({
@@ -18,6 +27,8 @@ export function TabBar({
   onCloseTab,
   onSaveActive,
   onRevertActive,
+  markdownView,
+  onMarkdownViewChange,
 }: TabBarProps) {
   const activeTab = tabs.find((tab) => tab.path === activePath) ?? null;
 
@@ -62,6 +73,22 @@ export function TabBar({
 
       {activeTab ? (
         <div className="tab-actions">
+          {markdownView && onMarkdownViewChange ? (
+            <div className="view-toggle" role="group" aria-label="Markdown view">
+              {VIEW_MODES.map(({ mode, label, hint }) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={markdownView === mode ? "is-active" : undefined}
+                  aria-pressed={markdownView === mode}
+                  title={hint}
+                  onClick={() => onMarkdownViewChange(mode)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <button
             type="button"
             className="btn-secondary"

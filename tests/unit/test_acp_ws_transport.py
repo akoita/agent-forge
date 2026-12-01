@@ -217,6 +217,35 @@ class TestACPTransportSecurity:
 class TestWorkspaceCompanionAPI:
     """Contained file operations, git inspection, and workspace watcher."""
 
+    def test_image_route_serves_workspace_images_only(self, tmp_path: Path) -> None:
+        app, repo = _make_app(tmp_path)
+        client = TestClient(app)
+        headers = _auth_headers()
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+        (repo / "docs").mkdir(exist_ok=True)
+        (repo / "docs" / "shot.PNG").write_bytes(png)
+        (repo / "logo.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+        (tmp_path / "outside.png").write_bytes(png)
+
+        ok = client.get("/workspace/image", params={"path": "docs/shot.PNG"}, headers=headers)
+        assert ok.status_code == 200
+        assert ok.content == png
+        assert ok.headers["content-type"] == "image/png"
+        assert ok.headers["x-content-type-options"] == "nosniff"
+
+        svg = client.get("/workspace/image", params={"path": "logo.svg"}, headers=headers)
+        assert svg.status_code == 200
+        assert svg.headers["content-type"].startswith("image/svg+xml")
+        assert "sandbox" in svg.headers["content-security-policy"]
+
+        def status(path: str, hdrs: dict[str, str] | None = headers) -> int:
+            return client.get("/workspace/image", params={"path": path}, headers=hdrs).status_code
+
+        assert status("src/app.py") == 400  # not an image
+        assert status("../outside.png") == 400  # escapes the workspace
+        assert status("missing.png") == 404
+        assert status("docs/shot.PNG", hdrs={}) == 401
+
     def test_tree_read_write_git_and_containment(self, tmp_path: Path) -> None:
         app, repo = _make_app(tmp_path)
         outside = tmp_path / "secret.txt"

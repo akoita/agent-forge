@@ -57,7 +57,7 @@ export AGENT_FORGE_ACP_TOKEN="replace-with-strong-token"
 agent-forge acp --transport ws --host 127.0.0.1 --port 8765 --workspace .
 ```
 
-The bridge serves `WS /ws/acp`, `POST /auth/session`, `GET /workspace/tree`, `GET|POST /workspace/file`, `GET /workspace/git/status|diff`, `WS /ws/workspace/watch`, and `WS /ws/terminal`. Never pass tokens in URL query parameters; send `Authorization: Bearer <token>` or exchange it for a `HttpOnly` cookie session via `POST /auth/session`.
+The bridge serves `WS /ws/acp`, `POST /auth/session`, `GET /workspace/tree`, `GET|POST /workspace/file`, `GET /workspace/image`, `GET /workspace/git/status|diff`, `WS /ws/workspace/watch`, and `WS /ws/terminal`. Never pass tokens in URL query parameters; send `Authorization: Bearer <token>` or exchange it for a `HttpOnly` cookie session via `POST /auth/session`.
 
 ## Verify `stdio` Interop
 

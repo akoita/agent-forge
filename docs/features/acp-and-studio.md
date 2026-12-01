@@ -52,6 +52,21 @@ Studio follows `/ws/workspace/watch` while a folder is open. When the agent, the
 - **Keep my edits** keeps your text; **Save** then overwrites the disk version.
 - `--workspace` must name an existing folder; a missing one exits with an error instead of starting.
 
+### Previewing Markdown
+
+A `.md` tab opens rendered. Switch views with the **Edit**, **Split** and **Preview** buttons beside **Save**, or press `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) to flip between source and preview. The view applies to every Markdown tab.
+
+- **Split** shows the source beside a live preview that follows your typing and the editor's scroll position.
+- The preview renders GitHub Flavored Markdown: tables, fenced code with a **Copy** button, task lists, strikethrough, footnotes and autolinks.
+- A relative link opens that workspace file in a tab. A `#heading` link scrolls the preview. `http(s)` and `mailto` links open in a new browser tab.
+- Relative images load through `GET /workspace/image` (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO and SVG, up to 10 MB).
+
+Safety rules:
+
+- Raw HTML in the file is dropped, never injected, and `javascript:` or other unknown link schemes render as plain text.
+- Remote images are not fetched, so a README cannot track who opens it and Studio's CSP stays strict. They show as an **[image: alt]** link instead.
+- Paths that leave the workspace are not resolved. The image route serves files with a sandboxing CSP and `nosniff`, so an SVG opened directly cannot run script.
+
 ### Attaching images to a prompt
 
 Paste a screenshot into the prompt box, drop an image file on it, or click the paperclip (**Attach image**). Thumbnails appear above the box; click **×** to remove one. Send works with images alone.
@@ -86,6 +101,7 @@ pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py te
 | WebSocket & HTTP bridge | `WS /ws/acp`, `/ws/terminal`, `/ws/workspace/watch`, `/auth/session`, `/workspace/*` | Authenticated browser transport |
 | App preview | `GET /preview/ports`, `POST /preview/forward` | List servers in session sandboxes; forward one to a loopback URL. |
 | Processes | `GET /preview/processes/{session}/{process}/log`, `POST /preview/processes/{session}/{process}/stop`, `POST /preview/stop-port` | Read a background command's log tail; stop a command or whatever listens on a port. `GET /preview/ports` also lists the commands. |
+| Workspace images | `GET /workspace/image?path=` | Serve a workspace image to the Markdown preview. `400` for non-images or paths outside the workspace. |
 | Workspace selection | `GET /workspace/current`, `GET /workspace/browse`, `POST /workspace/open` | Show, browse, open or create the Studio folder. Other `/workspace/*` routes return `409` until a folder is open. |
 | Registry manifest | [`agent.json`](../../agent.json) | ACP Registry metadata |
 
