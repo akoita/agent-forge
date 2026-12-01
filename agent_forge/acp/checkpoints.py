@@ -146,14 +146,22 @@ class CheckpointStore:
         )
         return env
 
-    def _git(self, *args: str, stdin: bytes | None = None, index: Path | None = None) -> bytes:
+    def _git(
+        self,
+        *args: str,
+        stdin: bytes | None = None,
+        index: Path | None = None,
+        work_tree: Path | None = None,
+    ) -> bytes:
         env = self._env()
         if index is not None:
             env["GIT_INDEX_FILE"] = str(index)
+        if work_tree is not None:
+            env["GIT_WORK_TREE"] = str(work_tree)
         try:
             proc = subprocess.run(  # noqa: S603 - fixed git argv, no shell
                 ["git", *args],  # noqa: S607 - git is resolved from PATH on purpose
-                cwd=self.workspace,
+                cwd=work_tree or self.workspace,
                 env=env,
                 input=stdin,
                 capture_output=True,
@@ -319,19 +327,27 @@ class CheckpointStore:
 
     # -- per-hunk review (#340) ---------------------------------------------
 
-    def changes(self, session_id: str) -> dict[str, Any]:
+    def changes(self, session_id: str, *, against: Path | None = None) -> dict[str, Any]:
         """Files and hunks the user has not reviewed yet.
 
-        Hunks are the difference between the session's review base and the
-        folder now. The review base starts at the session's first turn
-        checkpoint and moves forward as hunks are accepted.
+        Live mode: hunks are the difference between the session's review base
+        and this folder now. The review base starts at the session's first
+        turn checkpoint and moves forward as hunks are accepted.
+
+        Staged mode (*against* is the user's real folder, and this store's
+        folder is the scratch copy): hunks are the difference between the
+        real folder and the copy.
         """
         with self._lock:
-            if not (self.git_dir / "HEAD").is_file():
+            if against is None and not (self.git_dir / "HEAD").is_file():
                 return {"baseId": None, "files": [], "turns": []}
             self._ensure()
             checkpoints = self._list(session_id)
-            base = self._review_base(session_id, checkpoints)
+            base = (
+                self._folder_tree(against)
+                if against is not None
+                else self._review_base(session_id, checkpoints)
+            )
             turns = [
                 {"turn": cp.turn, "prompt": cp.label}
                 for cp in reversed(checkpoints)
@@ -361,10 +377,21 @@ class CheckpointStore:
                         "hunks": [hunk.to_json() for hunk in hunks],
                     }
                 )
-            return {"baseId": base, "files": files, "turns": turns}
+            return {"baseId": None if against else base, "files": files, "turns": turns}
 
-    def review(self, session_id: str, hunk_ids: list[str], *, accept: bool) -> dict[str, Any]:
-        """Accept hunks into the review base, or reject them in the folder.
+    def review(
+        self,
+        session_id: str,
+        hunk_ids: list[str],
+        *,
+        accept: bool,
+        against: Path | None = None,
+    ) -> dict[str, Any]:
+        """Accept or reject hunks.
+
+        Live mode: accepting moves the review base; rejecting reverses the
+        hunk in this folder. Staged mode (*against* set): accepting writes the
+        hunk into the real folder; rejecting reverses it in the scratch copy.
 
         Returns the ids that were applied and the ``stale`` ids that no
         longer match a hunk (the file changed since the client listed it).
@@ -373,7 +400,11 @@ class CheckpointStore:
         with self._lock:
             self._ensure()
             checkpoints = self._list(session_id)
-            base = self._review_base(session_id, checkpoints)
+            base = (
+                self._folder_tree(against)
+                if against is not None
+                else self._review_base(session_id, checkpoints)
+            )
             if base is None:
                 return {"applied": [], "stale": sorted(wanted)}
             self._stage()
@@ -400,7 +431,10 @@ class CheckpointStore:
                     else:
                         merged, _ = merge(path, old, new, chosen)
                         mode = new_mode
-                    index_lines.append(self._index_entry(path, merged, mode))
+                    if against is not None:
+                        _write_path(against, path, merged, mode)
+                    else:
+                        index_lines.append(self._index_entry(path, merged, mode))
                 elif whole or ids == chosen:
                     self._restore_path(base, path, old)
                 else:
@@ -449,6 +483,12 @@ class CheckpointStore:
         commit = self._git("commit-tree", tree, "-p", base, stdin=message.encode()).decode().strip()
         self._git("update-ref", f"{_REVIEW_PREFIX}/{_safe_ref_part(session_id)}", commit)
 
+    def _folder_tree(self, folder: Path) -> str:
+        """Capture *folder* (not this store's folder) as a tree in this store."""
+        index = self.git_dir / "agentforge-folder-index"
+        self._stage(work_tree=folder, index=index)
+        return self._git("write-tree", index=index).decode().strip()
+
     def _restore_path(self, base: str, path: str, old: bytes | None) -> None:
         """Put *path* back as it is in *base*, or delete it when absent there."""
         target = self.workspace / path
@@ -479,15 +519,24 @@ class CheckpointStore:
 
     # -- internals ----------------------------------------------------------
 
-    def _stage(self) -> list[str]:
+    def _stage(self, *, work_tree: Path | None = None, index: Path | None = None) -> list[str]:
         """Bring the private index in line with the folder; return skipped large files."""
-        listed = self._git("ls-files", "-z", "--others", "--modified", "--exclude-standard")
+        folder = work_tree or self.workspace
+        listed = self._git(
+            "ls-files",
+            "-z",
+            "--others",
+            "--modified",
+            "--exclude-standard",
+            index=index,
+            work_tree=work_tree,
+        )
         skipped: list[str] = []
         for raw in listed.split(b"\0"):
             if not raw:
                 continue
             path = raw.decode(errors="surrogateescape")
-            full = self.workspace / path
+            full = folder / path
             try:
                 if (
                     full.is_file()
@@ -502,7 +551,7 @@ class CheckpointStore:
         # --ignore-errors still exits non-zero when a file vanished mid-add;
         # the index then holds everything that could be read.
         with contextlib.suppress(CheckpointError):
-            self._git(*args)
+            self._git(*args, index=index, work_tree=work_tree)
         return skipped
 
     def _diff(self, old_tree: str, new_tree: str) -> list[tuple[str, str]]:
@@ -586,6 +635,35 @@ class CheckpointStore:
         if stale:
             with contextlib.suppress(CheckpointError):
                 self._git("gc", "--prune=now", "--quiet")
+
+
+def _write_path(folder: Path, path: str, content: bytes | None, mode: str) -> None:
+    """Make *path* under *folder* hold *content* (``None`` deletes it)."""
+    target = folder / path
+    if folder.resolve() not in target.resolve().parents and not target.is_symlink():
+        raise CheckpointError(f"Path escapes the folder: {path}")
+    if content is None:
+        with contextlib.suppress(FileNotFoundError):
+            target.unlink()
+        parent = target.parent
+        while parent != folder and folder in parent.parents:
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_symlink() or mode == _SYMLINK_MODE:
+        with contextlib.suppress(FileNotFoundError):
+            target.unlink()
+    if mode == _SYMLINK_MODE:
+        os.symlink(os.fsdecode(content), target)
+        return
+    existed = target.is_file()
+    target.write_bytes(content)
+    current = target.stat().st_mode & 0o777 if existed else 0o644
+    target.chmod(current | 0o111 if mode == "100755" else current & ~0o111)
 
 
 def checkpoint_summary(checkpoint: Checkpoint) -> dict[str, Any]:

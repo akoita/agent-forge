@@ -152,6 +152,7 @@ export const REWIND_METHOD = "_agentforge/rewind";
 export const DIFF_METHOD = "_agentforge/checkpoints/diff";
 export const ACCEPT_HUNKS_METHOD = "_agentforge/hunks/accept";
 export const REJECT_HUNKS_METHOD = "_agentforge/hunks/reject";
+export const STAGED_METHOD = "_agentforge/staged";
 
 /** One displayed line of a hunk: context, removed or added. */
 export interface HunkLine {
@@ -181,6 +182,10 @@ export interface ChangedFile {
 /** `_agentforge/checkpoints/diff`: everything not reviewed since the review base. */
 export interface ChangesResult {
   enabled: boolean;
+  /** The agent works in a scratch copy; hunks compare the folder with the copy. */
+  staged?: boolean;
+  /** The folder the agent edits: the copy when staged. */
+  workDir?: string;
   baseId: string | null;
   files: ChangedFile[];
   turns: { turn: number; prompt: string }[];
@@ -409,6 +414,7 @@ export interface ACPTransport {
   rewind?(sessionId: string, checkpointId: string, scope: RewindScope): Promise<RewindResult>;
   changes?(sessionId: string): Promise<ChangesResult>;
   reviewHunks?(sessionId: string, hunkIds: string[], accept: boolean): Promise<HunkReviewResult>;
+  setStaged?(sessionId: string, enabled: boolean, discard?: boolean): Promise<{ staged: boolean; workDir: string }>;
   cancelSession(sessionId: string): void;
   setConfigOption(
     sessionId: string,

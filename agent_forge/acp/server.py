@@ -57,8 +57,10 @@ from agent_forge.acp.session_checkpoints import (
     LIST_METHOD,
     REJECT_METHOD,
     REWIND_METHOD,
+    STAGED_METHOD,
     SessionCheckpoints,
 )
+from agent_forge.acp.staging import STAGED_DIR_KEY
 from agent_forge.acp.super_threads import ThreadService
 from agent_forge.acp.supervisor import (
     AGENT_ROLE,
@@ -182,6 +184,19 @@ class ACPSession:
     def __post_init__(self) -> None:
         if self.dev_session is None:
             self.dev_session = DevSession(repo_path=self.cwd, id=self.session_id)
+
+    @property
+    def staged(self) -> bool:
+        """Whether the agent works in a scratch copy (staged mode, ADR-034)."""
+        return self.work_dir != self.cwd
+
+    @property
+    def work_dir(self) -> str:
+        """The folder the agent edits and runs in: the scratch copy when staged."""
+        staged = self.dev_session.metadata.get(STAGED_DIR_KEY) if self.dev_session else None
+        if isinstance(staged, str) and staged and Path(staged).is_dir():
+            return staged
+        return self.cwd
 
 
 RunExecutor = Callable[
@@ -541,21 +556,22 @@ class ACPServer:
 
         if session.context_engine is None and cfg.context.enabled:
             session.context_engine = _resolve_context_engine_for_config(
-                session.cwd,
+                session.work_dir,
                 prompt_text,
                 cfg,
                 agent_cfg,
                 dev_session=session.dev_session,
             )
 
+        # A staged agent reads its copy, not the editor's buffers of the real folder.
         tools_factory = (
             self._wrapped_tools_factory(session)
-            if self.client_supports_fs_read()
+            if self.client_supports_fs_read() and not session.staged
             else self._tools_factory
         )
         return await run_agent_task(
             prompt_text,
-            session.cwd,
+            session.work_dir,
             cfg,
             agent_cfg,
             provider_name,
@@ -759,7 +775,7 @@ class ACPServer:
         receipt = build_turn_receipt(
             entries,
             pricing_overrides=build_pricing_overrides(self._config),
-            workspace_root=session.cwd,
+            workspace_root=session.work_dir,
         )
         return receipt if receipt["tool_calls"] else None
 
@@ -1096,7 +1112,7 @@ class ACPServer:
         session = await self._resolve_session_for_load(req_id, session_id, raw_cwd, incoming_mcp)
         if session is None:
             return
-        await self._sandbox_pool.close_other_workspaces(session.cwd)
+        await self._sandbox_pool.close_other_workspaces(session.work_dir)
 
         assert session.dev_session is not None  # noqa: S101
         for payload in build_replay_updates(session.dev_session):
@@ -1697,6 +1713,11 @@ class ACPServer:
             req_id, params, self._session_from(params), accept=False
         )
 
+    async def _handle_staged(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        await self._checkpoints.handle_staged(
+            req_id, params, self._session_from(params), self._persist_acp_session
+        )
+
     async def _dispatch_message(self, msg: dict[str, Any]) -> None:
         if "method" not in msg:
             self._resolve_client_response(msg)
@@ -1721,6 +1742,7 @@ class ACPServer:
             DIFF_METHOD: self._handle_diff,
             ACCEPT_METHOD: self._handle_accept_hunks,
             REJECT_METHOD: self._handle_reject_hunks,
+            STAGED_METHOD: self._handle_staged,
         }
         if method == "session/cancel":
             await self._handle_session_cancel(params)

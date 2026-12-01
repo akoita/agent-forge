@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.acp.checkpoints import (
@@ -24,6 +25,7 @@ from agent_forge.acp.protocol import (
     make_error,
     make_response,
 )
+from agent_forge.acp.staging import STAGED_DIR_KEY, StagingError, create_copy, remove_copy
 from agent_forge.observability import get_logger
 
 if TYPE_CHECKING:
@@ -36,10 +38,16 @@ REWIND_METHOD = "_agentforge/rewind"
 DIFF_METHOD = "_agentforge/checkpoints/diff"
 ACCEPT_METHOD = "_agentforge/hunks/accept"
 REJECT_METHOD = "_agentforge/hunks/reject"
+STAGED_METHOD = "_agentforge/staged"
 
 REWIND_SCOPES = ("code", "conversation", "both")
 
 SendJson = Callable[[dict[str, Any]], Awaitable[None]]
+
+
+def _real_folder(session: ACPSession) -> Path | None:
+    """The user's folder when the session is staged, else ``None`` (live review)."""
+    return Path(session.cwd) if session.staged else None
 
 
 class SessionCheckpoints:
@@ -70,7 +78,7 @@ class SessionCheckpoints:
         label: str = "",
         only_if_changed: bool = False,
     ) -> Checkpoint | None:
-        store = self.store_for(session.cwd)
+        store = self.store_for(session.work_dir)
         if store is None:
             return None
         try:
@@ -112,7 +120,7 @@ class SessionCheckpoints:
         if session is None:
             await self._send(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown sessionId"))
             return
-        store = self.store_for(session.cwd)
+        store = self.store_for(session.work_dir)
         items = await asyncio.to_thread(store.list_checkpoints, session.session_id) if store else []
         await self._send(
             make_response(
@@ -126,18 +134,33 @@ class SessionCheckpoints:
         if session is None:
             await self._send(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown sessionId"))
             return
-        store = self.store_for(session.cwd)
+        store = self.store_for(session.work_dir)
         if store is None:
             await self._send(
-                make_response(req_id, {"enabled": False, "baseId": None, "files": [], "turns": []})
+                make_response(
+                    req_id,
+                    {"enabled": False, "staged": False, "baseId": None, "files": [], "turns": []},
+                )
             )
             return
         try:
-            changes = await asyncio.to_thread(store.changes, session.session_id)
+            changes = await asyncio.to_thread(
+                store.changes, session.session_id, against=_real_folder(session)
+            )
         except CheckpointError as exc:
             await self._send(make_error(req_id, JSONRPC_INVALID_REQUEST, str(exc)))
             return
-        await self._send(make_response(req_id, {"enabled": True, **changes}))
+        await self._send(
+            make_response(
+                req_id,
+                {
+                    "enabled": True,
+                    "staged": session.staged,
+                    "workDir": session.work_dir,
+                    **changes,
+                },
+            )
+        )
 
     async def handle_review(
         self,
@@ -155,7 +178,7 @@ class SessionCheckpoints:
         hunk_ids = (
             [str(h) for h in raw if isinstance(h, str) and h] if isinstance(raw, list) else []
         )
-        store = self.store_for(session.cwd)
+        store = self.store_for(session.work_dir)
         if not hunk_ids or store is None:
             await self._send(make_error(req_id, JSONRPC_INVALID_PARAMS, "Need a list of hunk ids"))
             return
@@ -172,12 +195,72 @@ class SessionCheckpoints:
             return
         try:
             result = await asyncio.to_thread(
-                store.review, session.session_id, hunk_ids, accept=accept
+                store.review,
+                session.session_id,
+                hunk_ids,
+                accept=accept,
+                against=_real_folder(session),
             )
         except (CheckpointError, OSError) as exc:
             await self._send(make_error(req_id, JSONRPC_INVALID_REQUEST, str(exc)))
             return
         await self._send(make_response(req_id, result))
+
+    async def handle_staged(
+        self,
+        req_id: int | str | None,
+        params: dict[str, Any],
+        session: ACPSession | None,
+        persist: Callable[[ACPSession], None],
+    ) -> None:
+        """Answer ``_agentforge/staged``: turn staged mode on or off for a session.
+
+        Turning it off is refused while staged changes are unreviewed, unless
+        ``discard`` is true; the scratch copy is then deleted.
+        """
+        if session is None or session.dev_session is None:
+            await self._send(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown sessionId"))
+            return
+        if session.active_run_task is not None and not session.active_run_task.done():
+            await self._send(
+                make_error(req_id, JSONRPC_INVALID_REQUEST, "Stop the turn before switching modes")
+            )
+            return
+        enable = bool(params.get("enabled"))
+        metadata = session.dev_session.metadata
+        if enable and not session.staged:
+            try:
+                copy = await asyncio.to_thread(create_copy, session.cwd, session.session_id)
+            except StagingError as exc:
+                await self._send(make_error(req_id, JSONRPC_INVALID_REQUEST, str(exc)))
+                return
+            metadata[STAGED_DIR_KEY] = str(copy)
+            persist(session)
+        elif not enable and session.staged:
+            store = self.store_for(session.work_dir)
+            if store is not None and not params.get("discard"):
+                pending = await asyncio.to_thread(
+                    store.changes, session.session_id, against=_real_folder(session)
+                )
+                count = sum(len(f["hunks"]) for f in pending["files"])
+                if count:
+                    await self._send(
+                        make_error(
+                            req_id,
+                            JSONRPC_INVALID_REQUEST,
+                            f"{count} staged change{'s' if count != 1 else ''} not reviewed yet."
+                            " Accept or reject them, or discard them.",
+                        )
+                    )
+                    return
+            copy_path = session.work_dir
+            metadata.pop(STAGED_DIR_KEY, None)
+            persist(session)
+            self._stores.pop(copy_path, None)
+            await asyncio.to_thread(remove_copy, copy_path)
+        await self._send(
+            make_response(req_id, {"staged": session.staged, "workDir": session.work_dir})
+        )
 
     async def handle_rewind(
         self,
@@ -197,7 +280,7 @@ class SessionCheckpoints:
             return
         scope = str(params.get("scope", "both"))
         checkpoint_id = str(params.get("checkpointId", "")).strip()
-        store = self.store_for(session.cwd)
+        store = self.store_for(session.work_dir)
         if scope not in REWIND_SCOPES or not checkpoint_id or store is None:
             await self._send(
                 make_error(req_id, JSONRPC_INVALID_PARAMS, "Need a checkpointId and a scope")

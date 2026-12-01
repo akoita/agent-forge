@@ -74,6 +74,30 @@ export function useChanges({ acp, sessionId, idle, notices, reloadWorkspace }: C
     [acp, load, reloadWorkspace, reportError, setStatus],
   );
 
+  const setStaged = useCallback(
+    async (enabled: boolean, discard = false) => {
+      const sid = sessionRef.current;
+      if (!sid || !acp.setStaged) return;
+      setBusy(true);
+      try {
+        await acp.setStaged(sid, enabled, discard);
+        setStatus(
+          enabled
+            ? "Staged mode on: the agent works in a copy until you accept its changes"
+            : discard
+              ? "Staged mode off: staged changes discarded"
+              : "Staged mode off",
+        );
+      } catch (err) {
+        reportError(err, "Failed to switch staged mode.");
+      } finally {
+        setBusy(false);
+        await load();
+      }
+    },
+    [acp, load, reportError, setStatus],
+  );
+
   const hunkCount = useMemo(() => result.files.reduce((sum, f) => sum + f.hunks.length, 0), [result.files]);
   const reset = useCallback(() => setResult(EMPTY), []);
 
@@ -82,6 +106,10 @@ export function useChanges({ acp, sessionId, idle, notices, reloadWorkspace }: C
     enabled: supported && result.enabled,
     files: result.files as ChangedFile[],
     turns: result.turns,
+    staged: Boolean(result.staged),
+    workDir: result.workDir ?? "",
+    canStage: Boolean(acp.setStaged),
+    setStaged,
     hunkCount,
     loading,
     busy,

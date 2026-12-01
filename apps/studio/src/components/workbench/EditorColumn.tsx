@@ -49,6 +49,9 @@ export function EditorColumn({ visible }: { visible: boolean }) {
           onReview={(ids, accept) => void store.changes.review(ids, accept)}
           onOpenFile={(path, line) => store.showFile(path, line)}
           onClose={() => viewDispatch({ type: "set", patch: { changes: false } })}
+          staged={store.changes.staged}
+          workDir={store.changes.workDir}
+          onSetStaged={store.changes.canStage ? (on, discard) => void store.changes.setStaged(on, discard) : undefined}
         />
       ) : showsDiffs ? (
         <DiffReviewPane

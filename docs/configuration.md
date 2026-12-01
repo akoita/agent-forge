@@ -147,6 +147,7 @@ An environment variable always wins. When it is unset or empty, Agent Forge fall
 | `AGENT_FORGE_CREDENTIALS_FILE` | `~/.agent-forge/credentials.json` | Key file Studio writes (mode `0600`) and every command reads as a fallback, keyed by the variable name above. |
 | `AGENT_FORGE_ACP_PREFERENCES_FILE` | `~/.agent-forge/acp-preferences.json` | Where Studio and other ACP clients remember the last picked provider and model, so new sessions start with it. |
 | `AGENT_FORGE_STUDIO_LAYOUT_FILE` | `~/.agent-forge/studio-layout.json` | Where Studio saves pane sizes and focus mode for each folder, and the theme and activity bar labels. |
+| `AGENT_FORGE_STAGING_DIR` | `~/.agent-forge/staging` | Where staged mode keeps the scratch copy the agent works in until you accept its changes ([ADR-034](adr/034-checkpoints-rewind-and-staged-mode.md)). |
 | `AGENT_FORGE_CHECKPOINT_DIR` | `~/.agent-forge/checkpoints` | Where the bridge keeps folder checkpoints for rewind, one private git store per folder ([ADR-034](adr/034-checkpoints-rewind-and-staged-mode.md)). |
 
 ### Config Overrides
