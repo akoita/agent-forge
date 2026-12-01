@@ -736,7 +736,7 @@ class TestStudioWithoutWorkspace:
 
         runner = CliRunner()
         with patch("agent_forge.cli.load_config", return_value=ForgeConfig()):
-            result = runner.invoke(main, ["studio", "--no-open"])
+            result = runner.invoke(main, ["studio", "--no-open", "--no-rebuild-ui"])
         assert result.exit_code == 0, result.output
         assert "pick one in Studio" in result.output
         login = TestClient(called["app"]).post(
@@ -808,7 +808,7 @@ class TestStudioAutoConnect:
         monkeypatch.chdir(tmp_path)
 
         with patch("agent_forge.cli.load_config", return_value=ForgeConfig()):
-            result = CliRunner().invoke(main, ["studio"])
+            result = CliRunner().invoke(main, ["studio", "--no-rebuild-ui"])
         assert result.exit_code == 0, result.output
         assert called["opened"].startswith("file://")
         assert "#token=" not in called["opened"]
