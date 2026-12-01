@@ -3919,6 +3919,12 @@ def super_approve(
     default=None,
 )
 @click.option(
+    "--ticket",
+    "ticket_ids",
+    multiple=True,
+    help="Integrate only this ticket, even one no verifier checked. Repeat for more.",
+)
+@click.option(
     "--output-format",
     default="text",
     type=click.Choice(["text", "json"], case_sensitive=False),
@@ -3928,9 +3934,13 @@ def super_integrate(
     ledger_dir: Path | None,
     target: str | None,
     strategy: str | None,
+    ticket_ids: tuple[str, ...],
     output_format: str,
 ) -> None:
-    """Integrate verified READY_FOR_REVIEW Super-Agent tickets in dependency order."""
+    """Integrate verified READY_FOR_REVIEW Super-Agent tickets in dependency order.
+
+    Tickets that ran with no verify command are skipped unless named with --ticket.
+    """
     from agent_forge.orchestration.super_agent import TicketState
     from agent_forge.orchestration.super_agent_store import load_super_ledger, serialize_super_state
 
@@ -3949,7 +3959,9 @@ def super_integrate(
         target_branch=target,
         build_worker=False,
     )
-    outcomes = asyncio.run(dispatcher.integrate_ready_tickets())
+    outcomes = asyncio.run(
+        dispatcher.integrate_ready_tickets(ticket_ids=list(ticket_ids) if ticket_ids else None)
+    )
     integrated_ids = [
         o.ticket.ticket_id for o in outcomes if o.ticket.state == TicketState.INTEGRATED
     ]

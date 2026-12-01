@@ -479,23 +479,30 @@ export function StudioApp({
     [client],
   );
 
-  const handleIntegrateSuperReady = useCallback(async () => {
-    if (!client.integrateSuperReady) {
-      return;
-    }
-    setSuperLoading(true);
-    setErrorBanner("");
-    try {
-      const next = await client.integrateSuperReady();
-      setSuperState(next);
-      await loadWorkspace();
-      setStatusMessage("Integrated verified Super-Agent tickets");
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : "Failed to integrate verified tickets.");
-    } finally {
-      setSuperLoading(false);
-    }
-  }, [client, loadWorkspace]);
+  const handleIntegrateSuperReady = useCallback(
+    async (ticketIds?: string[]) => {
+      if (!client.integrateSuperReady) {
+        return;
+      }
+      setSuperLoading(true);
+      setErrorBanner("");
+      try {
+        const next = await client.integrateSuperReady("merge", ticketIds);
+        setSuperState(next);
+        await loadWorkspace();
+        setStatusMessage(
+          ticketIds
+            ? "Integrated the reviewed Super-Agent ticket"
+            : "Integrated checked Super-Agent tickets",
+        );
+      } catch (err) {
+        setErrorBanner(err instanceof Error ? err.message : "Failed to integrate verified tickets.");
+      } finally {
+        setSuperLoading(false);
+      }
+    },
+    [client, loadWorkspace],
+  );
 
   const handleReviewSuperTicketDiff = useCallback(
     async (ticket: SuperTicket) => {
