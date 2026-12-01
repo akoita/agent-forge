@@ -16,7 +16,7 @@ from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.agent.core import react_loop
 from agent_forge.agent.models import AgentConfig, RunState
 from agent_forge.agent.prompts import build_system_prompt
-from agent_forge.agent.session import DevSession
+from agent_forge.agent.session import DevSession, SessionStore
 from agent_forge.agent.subagent import (
     _collect_modified_files,
     _extract_last_assistant_text,
@@ -43,6 +43,14 @@ if TYPE_CHECKING:
     from agent_forge.tools.base import ToolRegistry
 
 _READ_ONLY_KINDS = frozenset({TicketKind.RESEARCH, TicketKind.REVIEW})
+
+FOLLOW_UPS_KEY = "follow_ups"
+"""Ticket metadata key holding instructions added after the ticket was created."""
+
+
+def worker_session_id(ticket_id: str, attempt: int) -> str:
+    """Return the stored session id of a ticket's worker for one attempt."""
+    return f"worker-{ticket_id}-a{attempt}"
 
 
 @dataclass(frozen=True)
@@ -181,6 +189,14 @@ def _format_ticket_prompt(ctx: TicketExecutionContext) -> str:
     if ctx.ticket.scope_globs:
         lines.append("Owned scope globs: " + ", ".join(ctx.ticket.scope_globs))
     lines.extend(["", "Goal:", ctx.ticket.goal])
+    follow_ups = [
+        str(note).strip()
+        for note in ctx.ticket.metadata.get(FOLLOW_UPS_KEY) or []
+        if str(note).strip()
+    ]
+    if follow_ups:
+        lines.extend(["", "Follow-up instructions (newest last; they refine the goal):"])
+        lines.extend(f"- {note}" for note in follow_ups)
     if ctx.prior_verification_feedback:
         lines.extend(
             [
@@ -219,8 +235,10 @@ class SubagentTicketWorker:
         parent_tools: ToolRegistry,
         react_loop_fn: Any = None,
         event_bus: EventBus | None = None,
+        session_store: SessionStore | None = None,
     ) -> None:
         self._parent_config = parent_config
+        self._session_store = session_store
         self._sandbox_config = sandbox_config
         self._llm_factory = llm_factory
         self._sandbox_factory = sandbox_factory
@@ -280,6 +298,7 @@ class SubagentTicketWorker:
         )
         session = DevSession(
             repo_path=str(ctx.worktree_path),
+            id=worker_session_id(ctx.ticket.ticket_id, ctx.attempt),
             title=ctx.ticket.title,
             provider=child_cfg.provider,
             model=child_cfg.model,
@@ -317,12 +336,24 @@ class SubagentTicketWorker:
                 session_id=session.id,
             )
         finally:
+            self._save_session(session, prompt, run)
             try:
                 if started:
                     await sandbox.stop()
             finally:
                 self._active_sandboxes.discard(sandbox)
                 await llm.close()
+
+    def _save_session(self, session: DevSession, prompt: str, run: Any) -> None:
+        """Keep the worker's conversation so Studio can show it after the run."""
+        if self._session_store is None:
+            return
+        try:
+            if not session.turns:
+                session.record_turn(prompt=prompt, run=run)
+            self._session_store.save(session)
+        except Exception:  # noqa: BLE001 — a lost transcript must not fail the ticket
+            return
 
 
 async def verify_patch_independently(
@@ -1528,6 +1559,7 @@ class SuperAgentDispatcher:
 
 
 __all__ = [
+    "FOLLOW_UPS_KEY",
     "NO_VERIFIER_SUMMARY",
     "UNVERIFIED_REASON",
     "ConflictContext",
@@ -1543,4 +1575,5 @@ __all__ = [
     "WorkerExecutionResult",
     "is_unverified",
     "verify_patch_independently",
+    "worker_session_id",
 ]
