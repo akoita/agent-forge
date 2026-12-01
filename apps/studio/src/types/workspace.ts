@@ -269,6 +269,14 @@ export interface ProviderKeyResult {
   check: ProviderKeyCheck | null;
 }
 
+/** A command run again from the verification panel. */
+export interface RerunResult {
+  command: string;
+  exitCode: number;
+  output: string;
+  durationMs: number;
+}
+
 export interface WorkspaceTransport {
   connectWithToken(bearerToken: string): Promise<void>;
   /** Reconnect with an existing session cookie; resolves false when there is none. */
@@ -329,6 +337,8 @@ export interface WorkspaceTransport {
   testProviderKey?(provider: string): Promise<ProviderKeyResult>;
   /** Delete the saved key; an environment variable still applies. */
   removeProviderKey?(provider: string): Promise<ProviderKeyResult>;
+  /** Run a command again in the session's sandbox and return its output. */
+  rerunCommand?(sessionId: string, command: string): Promise<RerunResult>;
 }
 
 /** How a Markdown tab shows: source only, source beside a live preview, or preview only. */

@@ -62,6 +62,25 @@ _NO_SAMPLING_PARAMS_RE = re.compile(
 )
 
 
+def _token_usage(
+    *, input_tokens: int, output_tokens: int, cache_read: int, cache_write: int
+) -> TokenUsage:
+    """Map Anthropic usage to :class:`TokenUsage`.
+
+    Anthropic's ``input_tokens`` leaves out cache reads and cache writes, while
+    ``TokenUsage.prompt_tokens`` counts every prompt token (cached ones in
+    ``cached_prompt_tokens``), as the OpenAI and Gemini adapters do. Cost
+    estimates and the context meter both rely on that.
+    """
+    prompt = input_tokens + cache_read + cache_write
+    return TokenUsage(
+        prompt_tokens=prompt,
+        completion_tokens=output_tokens,
+        total_tokens=prompt + output_tokens,
+        cached_prompt_tokens=cache_read,
+    )
+
+
 def _accepts_sampling_params(model: str) -> bool:
     """Return whether the model still accepts ``temperature`` and ``top_p``."""
     return _NO_SAMPLING_PARAMS_RE.match(model.strip().lower()) is None
@@ -367,14 +386,11 @@ class AnthropicProvider(LLMProvider):
                 )
 
         usage_data = data.get("usage", {})
-        input_tokens = usage_data.get("input_tokens", 0)
-        output_tokens = usage_data.get("output_tokens", 0)
-        cached_tokens = int(usage_data.get("cache_read_input_tokens", 0))
-        usage = TokenUsage(
-            prompt_tokens=input_tokens,
-            completion_tokens=output_tokens,
-            total_tokens=input_tokens + output_tokens,
-            cached_prompt_tokens=cached_tokens,
+        usage = _token_usage(
+            input_tokens=int(usage_data.get("input_tokens") or 0),
+            output_tokens=int(usage_data.get("output_tokens") or 0),
+            cache_read=int(usage_data.get("cache_read_input_tokens") or 0),
+            cache_write=int(usage_data.get("cache_creation_input_tokens") or 0),
         )
 
         mapped_reason = self._map_finish_reason(stop_reason, tool_calls)
@@ -530,6 +546,7 @@ class _StreamAssembler:
         self._blocks: dict[int, dict[str, Any]] = {}
         self._input_json: dict[int, str] = {}
         self._input_tokens = 0
+        self._cache_write_tokens = 0
         self._output_tokens = 0
         self._cached_tokens = 0
         self._stop_reason = "end_turn"
@@ -578,6 +595,8 @@ class _StreamAssembler:
             self._output_tokens = int(usage.get("output_tokens") or 0)
         if "cache_read_input_tokens" in usage:
             self._cached_tokens = int(usage.get("cache_read_input_tokens") or 0)
+        if "cache_creation_input_tokens" in usage:
+            self._cache_write_tokens = int(usage.get("cache_creation_input_tokens") or 0)
 
     def final(self, map_finish_reason: Any) -> LLMResponse:
         """Return the tool calls, reasoning blocks and usage collected so far."""
@@ -604,11 +623,11 @@ class _StreamAssembler:
         return LLMResponse(
             content=None,
             tool_calls=tool_calls,
-            usage=TokenUsage(
-                prompt_tokens=self._input_tokens,
-                completion_tokens=self._output_tokens,
-                total_tokens=self._input_tokens + self._output_tokens,
-                cached_prompt_tokens=self._cached_tokens,
+            usage=_token_usage(
+                input_tokens=self._input_tokens,
+                output_tokens=self._output_tokens,
+                cache_read=self._cached_tokens,
+                cache_write=self._cache_write_tokens,
             ),
             model=self._model,
             finish_reason=map_finish_reason(self._stop_reason, tool_calls),

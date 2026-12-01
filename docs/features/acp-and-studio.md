@@ -8,6 +8,8 @@ Standard Agent Client Protocol (`stdio` and authenticated WebSocket) plus the bu
 - Accepts inline `image` prompt blocks (`promptCapabilities.image`) and passes them to vision-capable models.
 - Streams `agent_message_chunk`, structured `tool_call` / `tool_call_update` diffs, `plan`, and `subagent.*` updates.
 - Streams a running command's output as `tool_call_update` deltas marked `_meta.agentForge.outputDelta: true`. A client that ignores the flag replaces the content with each chunk, and the completing update carries the full output, exit code and `duration_ms`.
+- Sends the turn's usage and limits (tokens, cost, elapsed time, context fill) in the `_agentforge/usage` extension notification after each model call. Clients that do not know it ignore it.
+- Ends each `session/prompt` response of a turn that called a tool with a receipt in `_meta.agentForge.receipt`: files changed with line counts, commands, verification, tokens, cost and duration, all derived from the run journal.
 - Serves **Agent Forge Studio** (`apps/studio/`) with file tree, Monaco editor & diff review, integrated PTY terminal (`WS /ws/terminal`), repo memory editor, and Super-Agent Ticket Board.
 
 ## Where it runs
@@ -120,6 +122,7 @@ pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py te
 | WebSocket & HTTP bridge | `WS /ws/acp`, `/ws/terminal`, `/ws/workspace/watch`, `/auth/session`, `/workspace/*` | Authenticated browser transport |
 | App preview | `GET /preview/ports`, `POST /preview/forward` | List servers in session sandboxes; forward one to a loopback URL. |
 | Processes | `GET /preview/processes/{session}/{process}/log`, `POST /preview/processes/{session}/{process}/stop`, `POST /preview/stop-port` | Read a background command's log tail; stop a command or whatever listens on a port. `GET /preview/ports` also lists the commands. |
+| Verification rerun | `POST /preview/rerun` `{sessionId, command}` | Run a command again in the session's sandbox for the verification panel. Returns exit code, output (last 200,000 characters) and duration. `409` when the sandbox stopped. |
 | Workspace images | `GET /workspace/image?path=` | Serve a workspace image to the Markdown preview. `400` for non-images or paths outside the workspace. |
 | API keys | `GET /settings/provider-keys`, `POST /settings/provider-keys/save`, `/test`, `/remove` | Show masked key status per provider; save, test or delete a key in the local key file. Writes need the CSRF header. |
 | Workspace selection | `GET /workspace/current`, `GET /workspace/browse`, `POST /workspace/open` | Show, browse, open or create the Studio folder. Other `/workspace/*` routes return `409` until a folder is open. |

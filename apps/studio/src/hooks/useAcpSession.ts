@@ -11,13 +11,17 @@ import type {
   SessionConfigOption,
   SessionInfo,
   SessionUpdate,
+  TurnReceipt,
+  UsageReport,
 } from "../types/acp";
+import { parseReceipt } from "../utils/receipt";
 import type { PendingDiffItem, VerificationSummary } from "../types/workspace";
 
 export type TimelineEntry =
   | { kind: "user"; id: string; text: string; images?: PromptImageInput[] }
   | { kind: "assistant"; id: string; text: string }
   | { kind: "thought"; id: string; text: string }
+  | { kind: "receipt"; id: string; receipt: TurnReceipt }
   | ToolCallEntry;
 
 interface UseAcpSessionOptions {
@@ -58,6 +62,7 @@ export function useAcpSession({
     detail: "No verification run yet",
   });
   const [permissionQueue, setPermissionQueue] = useState<PermissionRequest[]>([]);
+  const [usage, setUsage] = useState<UsageReport | null>(null);
   const [promptRunning, setPromptRunning] = useState(false);
   const [agentError, setAgentError] = useState("");
   const [imageInputSupported, setImageInputSupported] = useState(false);
@@ -252,6 +257,12 @@ export function useAcpSession({
     const unsubPerm = acp.onPermissionRequest((req) => {
       setPermissionQueue((prev) => [...prev, req]);
     });
+    const unsubUsage =
+      acp.onUsage?.((report) => {
+        if (report.sessionId === activeSessionRef.current) {
+          setUsage(report);
+        }
+      }) ?? (() => {});
     const unsubConn = acp.onConnectionChange((state, detail) => {
       setConnectionState(state);
       if (state === "error" && detail) {
@@ -261,6 +272,7 @@ export function useAcpSession({
     return () => {
       unsubUpdate();
       unsubPerm();
+      unsubUsage();
       unsubConn();
     };
   }, [acp, applySessionUpdate]);
@@ -301,6 +313,7 @@ export function useAcpSession({
       setDiffs([]);
       setPlanEntries([]);
       setPermissionQueue([]);
+      setUsage(null);
       toolTitlesRef.current.clear();
       setVerification({ status: "idle", detail: "Session loaded" });
       activeSessionRef.current = sessionId;
@@ -326,6 +339,7 @@ export function useAcpSession({
     setDiffs([]);
     setPlanEntries([]);
     setPermissionQueue([]);
+    setUsage(null);
     toolTitlesRef.current.clear();
     setVerification({ status: "idle", detail: "New session ready" });
     try {
@@ -365,6 +379,10 @@ export function useAcpSession({
         const res = sentImages.length
           ? await acp.sendPrompt(sessionId, trimmed, sentImages)
           : await acp.sendPrompt(sessionId, trimmed);
+        const receipt = parseReceipt(res._meta);
+        if (receipt && activeSessionRef.current === sessionId) {
+          setTimeline((prev) => [...prev, { kind: "receipt", id: nextId("rcpt"), receipt }]);
+        }
         if (!turnFailedExecuteRef.current) {
           if (res.stopReason === "end_turn") {
             setVerification({ status: "passed", detail: "Turn completed cleanly" });
@@ -418,8 +436,13 @@ export function useAcpSession({
   );
 
   const respondPermission = useCallback(
-    (requestId: number, optionId: string) => {
-      acp.respondToPermission(requestId, { outcome: "selected", optionId });
+    (requestId: number, optionId: string, pattern?: string) => {
+      acp.respondToPermission(
+        requestId,
+        pattern
+          ? { outcome: "selected", optionId, _meta: { agentForge: { pattern } } }
+          : { outcome: "selected", optionId },
+      );
       setPermissionQueue((prev) => prev.filter((item) => item.requestId !== requestId));
     },
     [acp],
@@ -446,6 +469,7 @@ export function useAcpSession({
     setDiffs([]);
     setVerification({ status: "idle", detail: "No verification run yet" });
     setPermissionQueue([]);
+    setUsage(null);
     setPromptRunning(false);
     setAgentError("");
     setImageInputSupported(false);
@@ -462,6 +486,8 @@ export function useAcpSession({
     diffs,
     verification,
     pendingPermission: permissionQueue[0] ?? null,
+    pendingPermissionCount: permissionQueue.length,
+    usage,
     promptRunning,
     agentError,
     imageInputSupported,

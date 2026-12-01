@@ -25,6 +25,7 @@ from agent_forge.acp.protocol import (
     JSONRPC_INVALID_REQUEST,
     JSONRPC_METHOD_NOT_FOUND,
     JSONRPC_PARSE_ERROR,
+    USAGE_NOTIFICATION,
     PromptImageError,
     build_agent_capabilities,
     build_available_commands_update,
@@ -34,6 +35,8 @@ from agent_forge.acp.protocol import (
     build_session_config_options,
     build_session_modes,
     build_super_plan_update,
+    build_usage_notification,
+    cheaper_model_options,
     classify_tool_kind,
     extract_prompt_images,
     extract_prompt_text,
@@ -43,9 +46,15 @@ from agent_forge.acp.protocol import (
     make_response,
     map_run_state_to_stop_reason,
     map_stream_event_to_acp_updates,
+    model_providers,
     translate_acp_mcp_servers,
 )
-from agent_forge.agent.approvals import ApprovalGate, ApprovalRequest
+from agent_forge.agent.approvals import (
+    ApprovalGate,
+    ApprovalRequest,
+    command_matches_pattern,
+    suggest_command_pattern,
+)
 from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.session import DevSession, SessionStore, SessionSummary, validate_session_id
@@ -128,6 +137,8 @@ class ACPSession:
     cwd: str
     mcp_servers: dict[str, MCPServerSettings] = field(default_factory=dict)
     allowed_categories: set[str] = field(default_factory=set)
+    #: Shell command globs the user approved with "Allow commands like this".
+    allowed_command_patterns: list[str] = field(default_factory=list)
     provider: str = ""
     model: str = ""
     approval_mode: str = "prompt"
@@ -200,6 +211,10 @@ class _ClientBufferReadFileTool(Tool):
         return await self._inner.execute(arguments, sandbox)
 
 
+#: Permission option that approves this command and later ones matching a glob.
+ALLOW_PATTERN_OPTION = "allow_pattern"
+
+
 def _parse_permission_option(
     response_payload: dict[str, Any],
 ) -> tuple[bool, bool]:
@@ -210,9 +225,44 @@ def _parse_permission_option(
     option_id = str(outcome.get("optionId", "")).strip()
     if option_id == "allow_always":
         return True, True
-    if option_id == "allow_once":
+    if option_id in ("allow_once", ALLOW_PATTERN_OPTION):
         return True, False
     return False, False
+
+
+def _approved_pattern(response_payload: dict[str, Any]) -> str:
+    """Return the command glob of an "Allow commands like this" answer, else ``""``."""
+    outcome = response_payload.get("outcome")
+    if not isinstance(outcome, dict) or outcome.get("optionId") != ALLOW_PATTERN_OPTION:
+        return ""
+    meta = outcome.get("_meta")
+    agent_forge_meta = meta.get("agentForge") if isinstance(meta, dict) else None
+    pattern = agent_forge_meta.get("pattern") if isinstance(agent_forge_meta, dict) else None
+    return pattern.strip()[:500] if isinstance(pattern, str) else ""
+
+
+def _permission_options(request: ApprovalRequest) -> list[dict[str, str]]:
+    options = [
+        {"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"},
+        {"optionId": "allow_always", "name": "Always allow category", "kind": "allow_always"},
+    ]
+    if _shell_command(request):
+        options.append(
+            {
+                "optionId": ALLOW_PATTERN_OPTION,
+                "name": "Allow commands like this",
+                "kind": "allow_always",
+            }
+        )
+    options.append({"optionId": "reject_once", "name": "Reject", "kind": "reject_once"})
+    return options
+
+
+def _shell_command(request: ApprovalRequest) -> str:
+    if request.tool_name not in ("run_shell", "shell_start"):
+        return ""
+    command = request.arguments.get("command")
+    return command if isinstance(command, str) else ""
 
 
 def _clamp_protocol_version(raw_version: Any) -> int:
@@ -515,6 +565,26 @@ class ACPServer:
             ),
         }
 
+    def _turn_receipt_meta(self, run: AgentRun, session: ACPSession) -> dict[str, Any]:
+        """Return ``{"agentForge": {"receipt": ...}}`` for a turn that called a tool."""
+        from agent_forge.agent.journal import RunJournal
+        from agent_forge.agent.receipt import build_turn_receipt
+        from agent_forge.observability.cost import build_pricing_overrides
+
+        try:
+            entries = RunJournal(run.id).load()
+        except (OSError, ValueError) as exc:
+            logger.warning("acp_receipt_unavailable", run_id=run.id, error=str(exc))
+            return {}
+        receipt = build_turn_receipt(
+            entries,
+            pricing_overrides=build_pricing_overrides(self._config),
+            workspace_root=session.cwd,
+        )
+        if not receipt["tool_calls"]:
+            return {}
+        return {"agentForge": {"receipt": receipt}}
+
     async def _send_json(self, message: dict[str, Any]) -> None:
         writer = self._writer
         if writer is None:
@@ -609,6 +679,7 @@ class ACPServer:
         session.dev_session.approval_mode = session.approval_mode or self._approval_mode
         session.dev_session.metadata["acp"] = {
             "allowed_categories": sorted(session.allowed_categories),
+            "allowed_command_patterns": list(session.allowed_command_patterns),
             "execution_mode": session.execution_mode,
             "mode_id": session.mode_id,
             "mcp_servers": {
@@ -670,11 +741,17 @@ class ACPServer:
         )
         if incoming_mcp:
             mcp_servers.update(incoming_mcp)
+        raw_patterns = (
+            acp_meta.get("allowed_command_patterns") if isinstance(acp_meta, dict) else None
+        )
         session = ACPSession(
             session_id=session_id,
             cwd=target_cwd,
             mcp_servers=mcp_servers,
             allowed_categories=allowed_categories,
+            allowed_command_patterns=[
+                str(p) for p in raw_patterns or [] if isinstance(p, str) and p.strip()
+            ],
             provider=self._provider_override or dev_session.provider,
             model=self._model_override or dev_session.model,
             approval_mode=dev_session.approval_mode or self._approval_mode,
@@ -899,6 +976,10 @@ class ACPServer:
             return f"Configuration value for '{config_id}' must not be empty"
         if config_id == "model":
             session.model = value
+            providers = model_providers(self._config).get(value, [])
+            current = session.provider or self._default_session_provider()
+            if providers and current not in providers:
+                session.provider = providers[0]
             return None
         handlers: dict[str, Callable[[ACPSession, str], str | None]] = {
             "mode": self._set_session_mode_value,
@@ -992,10 +1073,25 @@ class ACPServer:
                 fut.set_result({"outcome": {"outcome": "cancelled"}})
 
     def _make_permission_gate(self, session: ACPSession) -> ApprovalGate:
+        mode = session.approval_mode or self._approval_mode
+
         async def _confirm(request: ApprovalRequest) -> bool:
             if request.category in session.allowed_categories:
                 return True
+            command = _shell_command(request)
+            if command and any(
+                command_matches_pattern(command, p) for p in session.allowed_command_patterns
+            ):
+                return True
             call_id = f"perm_{uuid.uuid4().hex[:12]}"
+            policy: dict[str, Any] = {
+                "category": request.category,
+                "reason": request.reason,
+                "rule": request.rule,
+                "mode": mode,
+            }
+            if command:
+                policy["suggestedPattern"] = suggest_command_pattern(command)
             params = {
                 "sessionId": session.session_id,
                 "toolCall": {
@@ -1005,15 +1101,9 @@ class ACPServer:
                     "status": "pending",
                     "rawInput": request.arguments,
                 },
-                "options": [
-                    {"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"},
-                    {
-                        "optionId": "allow_always",
-                        "name": "Always allow category",
-                        "kind": "allow_always",
-                    },
-                    {"optionId": "reject_once", "name": "Reject", "kind": "reject_once"},
-                ],
+                "options": _permission_options(request),
+                # Why the gate asked: the rule it evaluated, for clients that show it.
+                "_meta": {"agentForge": {"policy": policy}},
             }
             try:
                 resp = await self._request_client(
@@ -1027,9 +1117,14 @@ class ACPServer:
             approved, remember = _parse_permission_option(resp)
             if approved and remember:
                 session.allowed_categories.add(request.category)
+            pattern = _approved_pattern(resp) if approved else ""
+            if pattern and pattern not in session.allowed_command_patterns:
+                session.allowed_command_patterns.append(pattern)
+            if remember or pattern:
+                self._persist_acp_session(session)
             return approved
 
-        return ApprovalGate(mode=session.approval_mode or self._approval_mode, callback=_confirm)
+        return ApprovalGate(mode=mode, callback=_confirm)
 
     async def _attach_acp_event_forwarder(
         self,
@@ -1055,6 +1150,21 @@ class ACPServer:
             seq_counter += 1
             if event.type == EventType.ASSISTANT_DELTA and str(clean_data.get("delta", "") or ""):
                 stream_state["saw_assistant_delta"] = True
+            usage = (
+                build_usage_notification(
+                    stream_ev,
+                    session.session_id,
+                    cheaper_models=cheaper_model_options(
+                        session.model or self._default_session_model(),
+                        session.provider or self._default_session_provider(),
+                        self._config,
+                    ),
+                )
+                if stream_ev.type == "token.usage"
+                else None
+            )
+            if usage is not None:
+                await self._send_json(make_notification(USAGE_NOTIFICATION, usage))
             call_id = self._resolve_tool_call_id(event, seq_counter, tool_call_ids)
             for payload in map_stream_event_to_acp_updates(
                 stream_ev,
@@ -1259,7 +1369,11 @@ class ACPServer:
                     req_id,
                     {
                         "stopReason": map_run_state_to_stop_reason(run.state),
-                        "_meta": {"runId": run.id, "runState": run.state.value},
+                        "_meta": {
+                            "runId": run.id,
+                            "runState": run.state.value,
+                            **self._turn_receipt_meta(run, session),
+                        },
                     },
                 )
             )

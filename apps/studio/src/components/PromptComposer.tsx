@@ -68,6 +68,21 @@ const CHIP_ORDER = ["model", "mode", "approval", "provider", "execution"];
 /** Chips shown by default; the rest sit behind "More". */
 const PRIMARY_CHIPS = 2;
 
+/** CSS modifier for a chip, so the model chip can be wider than the rest. */
+function chipKind(option: SessionConfigOption): string {
+  return `${option.category ?? ""} ${option.id}`.toLowerCase().includes("model")
+    ? "model"
+    : "setting";
+}
+
+/** Tooltip naming the setting and its full current value. */
+function chipTitle(option: SessionConfigOption): string {
+  const current = option.options.find((choice) => choice.value === option.currentValue);
+  const label = current?.name ?? option.currentValue;
+  const detail = current?.description ? ` (${current.description})` : "";
+  return `${option.name}: ${label}${detail}`;
+}
+
 function chipRank(option: SessionConfigOption): number {
   const key = `${option.id} ${option.name}`.toLowerCase();
   const idx = CHIP_ORDER.findIndex((name) => key.includes(name));
@@ -395,6 +410,7 @@ export function PromptComposer({
   const sortedChips = [...configOptions].sort((a, b) => chipRank(a) - chipRank(b));
   const chips = showAllChips ? sortedChips : sortedChips.slice(0, PRIMARY_CHIPS);
   const hiddenChips = sortedChips.length - chips.length;
+  const hiddenChipNames = sortedChips.slice(chips.length).map((opt) => opt.name);
   const canSend = enabled && (draft.trim().length > 0 || attachments.length > 0);
 
   return (
@@ -511,7 +527,11 @@ export function PromptComposer({
         <div className="composer-toolbar">
           <div className="composer-chips">
             {chips.map((opt) => (
-              <label key={opt.id} className="composer-chip" title={opt.name}>
+              <label
+                key={opt.id}
+                className={`composer-chip composer-chip-${chipKind(opt)}`}
+                title={chipTitle(opt)}
+              >
                 <span className="sr-only">{opt.name}</span>
                 <select
                   aria-label={opt.name}
@@ -532,10 +552,14 @@ export function PromptComposer({
                 type="button"
                 className="composer-chip-more"
                 aria-expanded={showAllChips}
-                title={showAllChips ? "Show fewer settings" : "Show all session settings"}
+                title={
+                  showAllChips
+                    ? "Show fewer settings"
+                    : `Show more settings: ${hiddenChipNames.join(", ")}`
+                }
                 onClick={() => setShowAllChips((prev) => !prev)}
               >
-                {showAllChips ? "Less" : `+${hiddenChips}`}
+                {showAllChips ? "Fewer" : `${hiddenChips} more`}
               </button>
             ) : null}
           </div>

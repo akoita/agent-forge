@@ -1155,7 +1155,7 @@ button:disabled {
 }
 
 .approval-dialog {
-  margin: 0 10px 8px;
+  margin: 0;
   padding: 10px;
   border-radius: 8px;
   border: 1px solid var(--warning);
@@ -1168,8 +1168,88 @@ button:disabled {
 .approval-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   font-size: 11px;
+}
+
+.approval-dialog:focus-visible,
+.approval-dialog:focus {
+  outline: 2px solid var(--warning);
+  outline-offset: 2px;
+}
+
+.approval-tool {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-muted);
+}
+
+.approval-queue {
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--warning);
+  border-radius: 999px;
+}
+
+.approval-command {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.approval-ops {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+}
+
+.approval-op.op-delete .approval-op-action {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.approval-why {
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.approval-rule {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.approval-rule-label {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 10px;
+}
+
+.approval-pattern {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.approval-pattern-row {
+  display: flex;
+  gap: 6px;
+}
+
+.approval-pattern-row input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.approval-key {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: 10px;
+  opacity: 0.7;
 }
 
 .approval-badge {
@@ -1286,26 +1366,23 @@ button:disabled {
   gap: 8px;
 }
 
+/* Chips wrap to a second row rather than cutting the model name short. */
 .composer-chips {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   flex: 1;
   gap: 4px;
   min-width: 0;
-  overflow: hidden;
 }
 
 .composer-chip {
   display: inline-flex;
   flex-shrink: 0;
   min-width: 48px;
+  max-width: 100%;
   overflow: hidden;
   border-radius: 999px;
-}
-
-.composer-chip:first-child {
-  flex-shrink: 1;
 }
 
 .composer-chip select {
@@ -1329,6 +1406,10 @@ button:disabled {
   font-size: 11px;
   text-overflow: ellipsis;
   cursor: pointer;
+}
+
+.composer-chip-model select {
+  max-width: 220px;
 }
 
 .composer-chip-more {
@@ -1363,6 +1444,11 @@ button:disabled {
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
+  padding: 0;
+}
+
+.composer-icon-btn svg {
+  flex-shrink: 0;
 }
 
 .composer-icon-btn:hover:not(:disabled) {
@@ -2246,6 +2332,265 @@ code.processes-main {
 .processes-log-error {
   margin: 4px 0;
   color: var(--danger);
+}
+
+/* Run meter: usage of the current turn against its limits. */
+.run-meter {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.run-meter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.meter-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-main);
+}
+
+.meter-label {
+  color: var(--text-muted);
+}
+
+.meter-bar {
+  display: inline-block;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.meter-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.meter-item.warn .meter-bar > span {
+  background: var(--warning);
+}
+
+.meter-item.over .meter-bar > span {
+  background: var(--danger);
+}
+
+.meter-item.warn,
+.meter-item.over {
+  color: var(--warning);
+}
+
+.run-meter-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--warning);
+}
+
+.run-meter-warning button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* End-of-turn receipt. */
+.turn-receipt {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  font-size: 12px;
+}
+
+.turn-receipt-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.turn-receipt-title {
+  flex: 1;
+  font-weight: 600;
+}
+
+.turn-receipt-header button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* The summary gets its own line under the title and button. */
+.turn-receipt-summary {
+  order: 3;
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.turn-receipt-files,
+.turn-receipt-commands {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.turn-receipt-files li,
+.turn-receipt-commands li {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.receipt-file {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-main);
+  font-family: var(--font-mono, monospace);
+  cursor: pointer;
+  text-align: left;
+}
+
+.receipt-file:hover,
+.receipt-file:focus-visible {
+  text-decoration: underline;
+}
+
+.receipt-added {
+  color: var(--success);
+}
+
+.receipt-removed {
+  color: var(--danger);
+}
+
+.turn-receipt-commands code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn-receipt-commands span {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.turn-receipt-commands .receipt-failed span {
+  color: var(--danger);
+}
+
+.turn-receipt-verify {
+  margin-top: 6px;
+}
+
+.turn-receipt-verify.passed {
+  color: var(--success);
+}
+
+.turn-receipt-verify.failed {
+  color: var(--danger);
+}
+
+/* Verification panel, opened from the Verify pill. */
+button.verification-pill {
+  font: inherit;
+  cursor: pointer;
+}
+
+.verification-panel {
+  width: min(760px, calc(100vw - 32px));
+}
+
+.verification-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 12px;
+}
+
+.verification-command {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-main);
+}
+
+.verification-status {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.verification-status.verification-passed {
+  color: var(--success);
+}
+
+.verification-status.verification-failed {
+  color: var(--danger);
+}
+
+.verification-status.verification-running,
+.verification-status.verification-idle {
+  color: var(--text-muted);
+}
+
+.verification-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+}
+
+.verification-error {
+  margin: 4px 12px;
+  color: var(--danger);
+}
+
+.verification-location {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.verification-location:hover,
+.verification-location:focus-visible {
+  text-decoration: underline;
+}
+
+.verification-log {
+  margin: 4px 12px 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg-root);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* API keys dialog and the prompt box's "Add key" notice */

@@ -4,6 +4,7 @@ import type {
   ProcessLog,
   ProviderKeyResult,
   ProviderKeysResponse,
+  RerunResult,
   SandboxActivity,
   GitDiffResponse,
   GitStatusResponse,
@@ -355,6 +356,19 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));
     }
+  }
+
+  async rerunCommand(sessionId: string, command: string): Promise<RerunResult> {
+    const resp = await fetch(this.url("/preview/rerun"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify({ sessionId, command }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as RerunResult;
   }
 
   async stopPreviewPort(port: number, sessionId?: string): Promise<void> {

@@ -18,7 +18,7 @@ Agent Forge Studio (`agent-forge studio`) on `127.0.0.1`, with the Docker or bwr
 
 ### Writing a prompt
 
-The prompt box sits at the bottom of the agent panel. The model and mode pickers sit as chips right under it; **+N** shows the other session settings.
+The prompt box sits at the bottom of the agent panel. The model and mode pickers sit as chips right under it; **N more** shows the other session settings, and hovering a chip shows its full value. Each model is listed with the provider that serves it, such as `claude-haiku-5-5 · anthropic`. Picking a model also switches to its provider.
 
 | Key or action | What it does |
 | --- | --- |
