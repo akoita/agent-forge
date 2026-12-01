@@ -152,6 +152,7 @@ class SuperIntegrateBody(BaseModel):
 
     target_branch: str | None = Field(default=None, max_length=256)
     strategy: Literal["merge", "rebase"] = "merge"
+    ticket_ids: list[str] | None = Field(default=None, max_length=64)
 
 
 class ForwardPortBody(BaseModel):
@@ -870,7 +871,19 @@ def _register_workspace_memory_routes(
 def _super_state_payload(workspace: WorkspaceHolder, runner: SuperDispatchRunner) -> dict[str, Any]:
     root = workspace.require().root
     ledger, ledger_dir = load_super_ledger(root)
-    return {**serialize_super_state(ledger, ledger_dir), "dispatch": runner.snapshot(root)}
+    return {
+        **serialize_super_state(ledger, ledger_dir),
+        "dispatch": runner.snapshot(root),
+        "configured_verify_command": _configured_verify_command(),
+    }
+
+
+def _configured_verify_command() -> str:
+    """Return ``super_agent.verify_command``, which a run uses when Studio sends none."""
+    try:
+        return load_config().super_agent.verify_command.strip()
+    except Exception:  # noqa: BLE001 — a bad config must not break the board
+        return ""
 
 
 def _register_super_read_routes(
@@ -906,6 +919,16 @@ _QUESTION_HINT = (
 )
 
 
+def _clean_ticket_ids(raw: list[str] | None) -> list[str] | None:
+    """Validate optional ticket ids from a request body, as HTTP 400 on a bad id."""
+    if raw is None:
+        return None
+    try:
+        return [validate_ticket_id(tid) for tid in raw]
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 def _register_super_write_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
@@ -931,7 +954,10 @@ def _register_super_write_routes(
             route = await router.route_input(body.raw_text, source="studio")
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        state = serialize_super_state(ledger, ledger_dir)
+        state = {
+            **serialize_super_state(ledger, ledger_dir),
+            "configured_verify_command": _configured_verify_command(),
+        }
         return {
             "routed": True,
             "dispatch": runner.snapshot(root),
@@ -956,7 +982,10 @@ def _register_super_write_routes(
             raise HTTPException(
                 status_code=404, detail=f"Inbox item not found: {body.item_id}"
             ) from exc
-        state = serialize_super_state(ledger, ledger_dir)
+        state = {
+            **serialize_super_state(ledger, ledger_dir),
+            "configured_verify_command": _configured_verify_command(),
+        }
         return {
             "resolved": True,
             "transitioned_ids": [t.ticket_id for t in changed],
@@ -981,9 +1010,14 @@ def _register_super_write_routes(
             merge_strategy=body.strategy,
             target_branch=body.target_branch,
         )
-        outcomes = await dispatcher.integrate_ready_tickets()
+        outcomes = await dispatcher.integrate_ready_tickets(
+            ticket_ids=_clean_ticket_ids(body.ticket_ids)
+        )
         await asyncio.to_thread(close_settled_inbox_items, ledger)
-        state = serialize_super_state(ledger, ledger_dir)
+        state = {
+            **serialize_super_state(ledger, ledger_dir),
+            "configured_verify_command": _configured_verify_command(),
+        }
         return {
             "integrated_ids": [
                 o.ticket.ticket_id for o in outcomes if o.ticket.state == TicketState.INTEGRATED

@@ -997,6 +997,8 @@ class AttentionBudget:
                         tid,
                         target_state,
                         blocked_reason="" if decision == "approve" else resolution_note,
+                        # A re-admitted ticket starts over, so drop the old check result.
+                        verification_summary="" if decision == "approve" else None,
                     )
                 )
         return transitioned

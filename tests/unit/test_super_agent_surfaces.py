@@ -455,3 +455,63 @@ class TestSuperAgentACPAndCompanionAPI:
         assert int_resp.status_code == 200
         assert int_resp.json()["integrated_ids"] == ["tkt-diff"]
         assert "VALUE = 42" in (repo / "app.py").read_text(encoding="utf-8")
+
+    def test_ws_integrate_skips_unchecked_ticket_until_named(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(
+            "agent_forge.orchestration.super_agent_store.USER_CONFIG_DIR",
+            tmp_path / "user-cfg",
+        )
+        repo = _init_repo(tmp_path / "repo")
+        _git(repo, "checkout", "-b", "agent-forge/super/tkt-unchecked")
+        (repo / "app.py").write_text("VALUE = 7\n", encoding="utf-8")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", "Update VALUE")
+        _git(repo, "checkout", "main")
+
+        ledger, _dir = load_super_ledger(repo)
+        p_in = ledger.record_input(
+            ProjectInput(source="studio", raw_text="Fix", repo_path=str(repo))
+        )
+        ledger.add_ticket(
+            Ticket(
+                ticket_id="tkt-unchecked",
+                parent_input_id=p_in.input_id,
+                title="Update VALUE",
+                goal="Set VALUE = 7",
+                kind=TicketKind.IMPLEMENT,
+                state=TicketState.READY_FOR_REVIEW,
+                branch="agent-forge/super/tkt-unchecked",
+                verification_summary="Not checked",
+                metadata={"verification_reason": "unverified"},
+            )
+        )
+        app = create_acp_ws_app(
+            workspace_root=repo,
+            server_factory=ACPServer,
+            bearer_token="secret-token",  # noqa: S106
+        )
+        client = TestClient(app)
+        auth_resp = client.post("/auth/session", headers={"Authorization": "Bearer secret-token"})
+        csrf = auth_resp.json()["csrfToken"]
+
+        state = client.get("/workspace/super/state").json()
+        assert state["summary"]["unverified"] == 1
+        assert "configured_verify_command" in state
+
+        skipped = client.post("/workspace/super/integrate", headers={"X-CSRF-Token": csrf}, json={})
+        assert skipped.status_code == 200
+        assert skipped.json()["integrated_ids"] == []
+        assert "VALUE = 7" not in (repo / "app.py").read_text(encoding="utf-8")
+
+        named = client.post(
+            "/workspace/super/integrate",
+            headers={"X-CSRF-Token": csrf},
+            json={"ticket_ids": ["tkt-unchecked"]},
+        )
+        assert named.status_code == 200
+        assert named.json()["integrated_ids"] == ["tkt-unchecked"]
+        assert "VALUE = 7" in (repo / "app.py").read_text(encoding="utf-8")

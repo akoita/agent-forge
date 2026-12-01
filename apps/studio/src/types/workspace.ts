@@ -111,6 +111,8 @@ export interface SuperTicket {
   attempts: number;
   created_at: string;
   updated_at: string;
+  /** Free-form ledger data; `verification_reason: "unverified"` marks an unchecked change. */
+  metadata?: Record<string, unknown>;
 }
 
 export interface SuperInboxItem {
@@ -131,6 +133,8 @@ export interface SuperStateSummary {
   dispatched: number;
   verifying?: number;
   ready_for_review: number;
+  /** Ready tickets that no verify command checked. */
+  unverified?: number;
   integrated: number;
   blocked: number;
   conflict?: number;
@@ -171,6 +175,8 @@ export interface SuperStateResponse {
   /** Admitted tickets whose dependencies are done, so Run tickets can start them now. */
   runnable_ids?: string[];
   dispatch?: SuperDispatchState;
+  /** `super_agent.verify_command` from config; a run uses it when Studio sends none. */
+  configured_verify_command?: string;
   /** False when the server held back the input, for example because it reads as a question. */
   routed?: boolean;
   suggestion?: "agent";
@@ -315,7 +321,11 @@ export interface WorkspaceTransport {
     decision: "approve" | "reject",
     note?: string,
   ): Promise<SuperStateResponse>;
-  integrateSuperReady?(strategy?: "merge" | "rebase"): Promise<SuperStateResponse>;
+  /** Integrate checked ready tickets, or exactly `ticketIds` (which may be unchecked). */
+  integrateSuperReady?(
+    strategy?: "merge" | "rebase",
+    ticketIds?: string[],
+  ): Promise<SuperStateResponse>;
   getSuperTicketDiff?(ticketId: string): Promise<SuperTicketDiffResponse>;
   /** Ports that servers in the agent's sandbox listen on. */
   listPreviewPorts?(): Promise<PreviewPort[]>;

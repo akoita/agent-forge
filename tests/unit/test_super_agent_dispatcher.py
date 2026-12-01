@@ -17,6 +17,7 @@ from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.config import ForgeConfig
 from agent_forge.llm.base import Message, Role, TokenUsage
 from agent_forge.orchestration import (
+    AttentionBudget,
     EventBus,
     JournalEventSink,
     RunEventStream,
@@ -32,6 +33,7 @@ from agent_forge.orchestration import (
     TicketVerificationResult,
     WorkerExecutionResult,
 )
+from agent_forge.orchestration.super_agent_dispatcher import NO_VERIFIER_SUMMARY, is_unverified
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
 from agent_forge.tools.base import Tool, ToolRegistry, ToolResult
 
@@ -326,7 +328,10 @@ class TestSuperAgentDispatcher:
                     reason="check_failed",
                 )
             return TicketVerificationResult(
-                passed=False, summary="always failing", reason="check_failed"
+                passed=False,
+                summary="always failing",
+                stdout="FAILED tests/test_bad.py::test_bad",
+                reason="check_failed",
             )
 
         dispatcher = SuperAgentDispatcher(
@@ -341,13 +346,21 @@ class TestSuperAgentDispatcher:
 
         assert batch.integrated_ids == (retry_id,)
         assert batch.blocked_ids == (bad_id,)
+        (item,) = ledger.list_inbox(unresolved_only=True)
+        assert item.options == ["retry", "cancel"]
+        assert item.detail.startswith("always failing")
+        assert "FAILED tests/test_bad.py::test_bad" in item.detail
         assert feedback_seen and "AssertionError" in feedback_seen[0]
+        readmitted = AttentionBudget().resolve_item(ledger, item.item_id, "approve")
+        assert [t.verification_summary for t in readmitted] == [""]
         assert (repo / "retry.py").is_file()
         assert not (repo / "bad.py").exists()
         assert _git(repo, "branch", "--list", "agent-forge/super/*") == ""
 
     @pytest.mark.asyncio
-    async def test_verification_fails_closed_on_missing_verifier(self, tmp_path: Path) -> None:
+    async def test_missing_verifier_hands_over_unchecked_without_integrating(
+        self, tmp_path: Path
+    ) -> None:
         repo = _init_repo(tmp_path / "repo")
         ledger = TicketLedger(tmp_path / "ledger")
 
@@ -356,8 +369,11 @@ class TestSuperAgentDispatcher:
 
         router = SuperAgentRouter(repo_path=repo, ledger=ledger, planner_fn=_planner)
         route = await router.route_input("Touch app.py")
+        calls = 0
 
         async def _worker(ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            nonlocal calls
+            calls += 1
             (ctx.worktree_path / "app.py").write_text("X = 1\n", encoding="utf-8")
             return WorkerExecutionResult(success=True, summary="done")
 
@@ -368,14 +384,28 @@ class TestSuperAgentDispatcher:
             verify_command="",
             verifier_fn=None,
             worktree_root=tmp_path / "wts",
-            max_verification_retries=0,
+            max_verification_retries=2,
         )
         batch = await dispatcher.run_until_idle()
 
+        (ticket_id,) = route.admitted_ids
+        ticket = ledger.get_ticket(ticket_id)
+        # No retries and no Inbox block: nothing could check the change anyway.
+        assert calls == 1
+        assert ledger.list_inbox(unresolved_only=True) == []
+        assert ticket.state == TicketState.READY_FOR_REVIEW
+        assert is_unverified(ticket)
+        assert ticket.verification_summary == NO_VERIFIER_SUMMARY
+        # Fails closed: auto-integration skips a change nobody checked.
         assert batch.integrated_ids == ()
-        assert batch.blocked_ids == route.admitted_ids
+        assert batch.blocked_ids == ()
         assert not (repo / "app.py").exists()
-        assert _git(repo, "branch", "--list", "agent-forge/super/*") == ""
+        assert await dispatcher.integrate_ready_tickets() == []
+
+        # A reviewer accepts it by naming the ticket.
+        outcomes = await dispatcher.integrate_ready_tickets(ticket_ids=[ticket_id])
+        assert [o.ticket.state for o in outcomes] == [TicketState.INTEGRATED]
+        assert (repo / "app.py").read_text(encoding="utf-8") == "X = 1\n"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
