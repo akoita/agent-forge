@@ -304,3 +304,27 @@ class TestGeminiErrors:
         resp = await provider.complete(messages, config=config)
         assert resp.content is None
         assert resp.finish_reason == "error"
+
+
+class TestGeminiEmptyErrorBody:
+    """An empty error body still yields an actionable message."""
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_stream_404_names_the_model(self) -> None:
+        model = "anthropic/claude-sonnet-5-5"
+        respx.post(f"{_GEMINI_URL}/v1beta/models/{model}:streamGenerateContent").respond(
+            404, content=b""
+        )
+
+        provider = GeminiProvider(api_key="k")
+        messages = [Message(role=Role.USER, content="Hello")]
+
+        with pytest.raises(LLMResponseError) as excinfo:
+            async for _ in provider.stream(messages, config=LLMConfig(model=model)):
+                pass
+
+        text = str(excinfo.value)
+        assert "HTTP 404" in text
+        assert "'anthropic/claude-sonnet-5-5'" in text
+        assert "switch the provider" in text

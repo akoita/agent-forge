@@ -53,6 +53,29 @@ _BACKOFF_MAX = 30.0  # cap delay at 30s
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503}
 
 
+def _empty_error_detail(resp: httpx.Response) -> str:
+    """Explain an error response whose body is empty.
+
+    Gemini returns an empty 404 when the model id is not a Gemini model, for
+    example ``anthropic/claude-sonnet-5-5`` sent with the Gemini provider.
+    """
+    reason = resp.reason_phrase or "no details returned"
+    if resp.status_code != 404:
+        return reason
+    model = ""
+    try:
+        path = resp.request.url.path
+    except RuntimeError:
+        path = ""
+    if "/models/" in path:
+        model = path.split("/models/", 1)[1].rsplit(":", 1)[0]
+    target = f"model {model!r}" if model else "the requested model"
+    return (
+        f"{reason}. Gemini does not serve {target}. "
+        "Pick a Gemini model, or switch the provider to the one that serves it."
+    )
+
+
 class GeminiProvider(LLMProvider):
     """Gemini adapter using the REST API with httpx."""
 
@@ -455,5 +478,7 @@ class GeminiProvider(LLMProvider):
                 detail = body.get("error", {}).get("message", resp.text[:500])
             except Exception:  # noqa: BLE001
                 detail = resp.text[:500]
+            if not str(detail).strip():
+                detail = _empty_error_detail(resp)
             logger.error("gemini_api_error", status_code=status_code, detail=detail)
             raise LLMResponseError(f"Gemini API error (HTTP {status_code}): {detail}")

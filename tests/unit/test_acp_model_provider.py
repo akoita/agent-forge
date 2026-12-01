@@ -1,0 +1,54 @@
+"""Picking a model in an ACP session also picks the provider that serves it."""
+
+from __future__ import annotations
+
+from agent_forge.acp.protocol import build_session_config_options, model_providers
+from agent_forge.acp.server import ACPServer, ACPSession
+from agent_forge.config import ForgeConfig
+
+
+def _model_option(config: ForgeConfig, provider: str, model: str) -> dict:
+    options = build_session_config_options(
+        mode_id="code",
+        provider=provider,
+        model=model,
+        approval_mode="prompt",
+        execution_mode="tool_calling",
+        config=config,
+    )
+    return next(o for o in options if o["id"] == "model")
+
+
+def test_model_providers_maps_defaults_to_their_provider() -> None:
+    mapping = model_providers(ForgeConfig())
+    assert mapping["claude-sonnet-5-5"] == ["anthropic"]
+    assert mapping["anthropic/claude-sonnet-5-5"] == ["openrouter"]
+    assert mapping["gemini-4-hydrogen"][0] == "gemini"
+
+
+def test_selecting_another_providers_model_switches_provider() -> None:
+    server = ACPServer(config=ForgeConfig())
+    session = ACPSession(session_id="s1", cwd="/tmp", provider="gemini")
+
+    assert server._apply_config_change(session, "model", "claude-sonnet-5-5") is None
+
+    assert session.model == "claude-sonnet-5-5"
+    assert session.provider == "anthropic"
+
+
+def test_selecting_unknown_model_keeps_provider() -> None:
+    server = ACPServer(config=ForgeConfig())
+    session = ACPSession(session_id="s1", cwd="/tmp", provider="gemini")
+
+    assert server._apply_config_change(session, "model", "gemini-4-neon-preview") is None
+
+    assert session.provider == "gemini"
+
+
+def test_model_options_name_the_provider() -> None:
+    option = _model_option(ForgeConfig(), "anthropic", "claude-sonnet-5-5")
+    names = {o["value"]: o["name"] for o in option["options"]}
+
+    assert names["claude-sonnet-5-5"] == "claude-sonnet-5-5 · anthropic"
+    assert names["anthropic/claude-sonnet-5-5"] == "anthropic/claude-sonnet-5-5 · openrouter"
+    assert option["options"][0]["value"] == "claude-sonnet-5-5"

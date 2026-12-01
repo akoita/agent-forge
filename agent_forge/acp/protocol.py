@@ -127,28 +127,63 @@ def build_session_modes(current_mode_id: str) -> dict[str, Any]:
     }
 
 
-def _model_select_options(cfg: ForgeConfig, current_model: str) -> list[dict[str, str]]:
+def model_providers(cfg: ForgeConfig) -> dict[str, list[str]]:
+    """Map each configured model id to the providers that serve it.
+
+    Studio lists every provider's default model and every model profile in one
+    picker. Picking one must also switch the provider, or the request goes to
+    the wrong API (for example an OpenRouter model id sent to Gemini).
+
+    Args:
+        cfg: Loaded configuration.
+
+    Returns:
+        Model id to provider names, in configuration order.
+    """
+    mapping: dict[str, list[str]] = {}
+
+    def _add(model: str, provider: str) -> None:
+        cleaned = model.strip()
+        if not cleaned or not provider:
+            return
+        providers = mapping.setdefault(cleaned, [])
+        if provider not in providers:
+            providers.append(provider)
+
+    _add(cfg.agent.default_model, cfg.agent.default_provider)
+    for prov_name, prov in cfg.providers.items():
+        _add(prov.default_model, prov_name)
+    for profile in cfg.model_profiles.values():
+        _add(profile.model, profile.provider)
+    return mapping
+
+
+def _model_select_options(
+    cfg: ForgeConfig, current_model: str, current_provider: str = ""
+) -> list[dict[str, str]]:
+    """List model choices, each labeled with the provider that serves it.
+
+    The label names the provider so that, for example, Claude through
+    OpenRouter is not mistaken for Claude through the Anthropic API.
+    """
     seen: set[str] = set()
     options: list[dict[str, str]] = []
 
-    def _add(value: str, label: str, description: str = "") -> None:
+    def _add(value: str, provider: str, description: str) -> None:
         cleaned = value.strip()
         if not cleaned or cleaned in seen:
             return
         seen.add(cleaned)
-        opt: dict[str, str] = {"value": cleaned, "name": label}
-        if description:
-            opt["description"] = description
-        options.append(opt)
+        label = f"{cleaned} · {provider}" if provider else cleaned
+        options.append({"value": cleaned, "name": label, "description": description})
 
-    _add(current_model, current_model, "Active session model")
-    _add(cfg.agent.default_model, cfg.agent.default_model, "Configured default model")
-    for prov_name, prov in cfg.providers.items():
-        if prov.default_model:
-            _add(prov.default_model, prov.default_model, f"Provider: {prov_name}")
-    for profile_name, profile in cfg.model_profiles.items():
-        if profile.model:
-            _add(profile.model, f"{profile.model} ({profile_name})", profile.provider)
+    providers = model_providers(cfg)
+    current = current_model.strip()
+    if current:
+        # Label the active model with the provider requests actually go to.
+        _add(current, current_provider, "Active session model")
+    for model, owners in providers.items():
+        _add(model, owners[0], f"Provider: {owners[0]}")
     return options
 
 
@@ -189,7 +224,7 @@ def build_session_config_options(
             "category": "model",
             "type": "select",
             "currentValue": model,
-            "options": _model_select_options(config, model),
+            "options": _model_select_options(config, model, provider),
         },
         {
             "id": "provider",
