@@ -29,6 +29,15 @@ agent-forge studio --workspace ~/app    # or open an existing folder directly
 
 `agent-forge studio` serves the build in `apps/studio/dist/`. When that build is missing or older than the source, for example after a `git pull`, it rebuilds it with npm before starting (about 15 seconds; `npm ci` runs first only when `package-lock.json` changed). Without npm, or if the build fails, it prints the command to run and serves the previous build. `--no-rebuild-ui` turns this off.
 
+### Layout
+
+The agent conversation is Studio's main surface. It fills the space right of the file explorer, with messages and the prompt box in one centered reading column.
+
+- The file pane opens beside the conversation when you open a file, review a diff, open a preview or show the terminal. It hides again when nothing is open in it.
+- Drag the divider to resize the file pane (20% to 70% of the row). With the divider focused, the arrow keys move it and **Home** or a double-click restores 40%.
+- **Hide Agent** in the top bar gives the whole row to the files.
+- Agent messages render GitHub Flavored Markdown: tables, nested lists, task lists and code with a **Copy** button. Raw HTML is dropped and images are not fetched.
+
 ### Choosing the workspace folder
 
 `--workspace` is optional. Without it, Studio starts with no folder open:

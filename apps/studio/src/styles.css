@@ -134,9 +134,9 @@ button:disabled {
   min-height: 0;
 }
 
-.studio-sidebar,
-.studio-agent-slot {
+.studio-sidebar {
   width: 260px;
+  flex: none;
   background: var(--bg-panel);
   border-right: 1px solid var(--border);
   display: flex;
@@ -144,13 +144,73 @@ button:disabled {
   min-height: 0;
 }
 
+/*
+ * The agent conversation is Studio's main surface: it takes the free width,
+ * and the file pane sits beside it at a width the user drags.
+ */
 .studio-agent-slot {
-  width: 380px;
-  background: var(--bg-panel);
-  border-left: 1px solid var(--border);
+  flex: 1 1 0;
+  min-width: 380px;
+  background: var(--bg-root);
   display: flex;
   flex-direction: column;
   min-height: 0;
+  --agent-column: 880px;
+}
+
+/* Timeline rows and the composer share one centered reading column. */
+.studio-agent-slot .agent-timeline > *,
+.studio-agent-slot .agent-composer-wrap > *,
+.studio-agent-slot .agent-plan-box > * {
+  width: 100%;
+  max-width: var(--agent-column);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.resize-handle {
+  flex: none;
+  width: 6px;
+  margin: 0 -3px;
+  position: relative;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: var(--border);
+  transition: background 120ms ease, width 120ms ease, left 120ms ease;
+}
+
+.resize-handle:hover::after,
+.resize-handle:focus-visible::after,
+body.is-resizing .resize-handle::after {
+  left: 1px;
+  width: 3px;
+  background: var(--accent);
+}
+
+.resize-handle:focus-visible {
+  outline: none;
+}
+
+body.is-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* Iframes and Monaco would swallow the drag; let the handle keep it. */
+body.is-resizing iframe,
+body.is-resizing .studio-editor-column {
+  pointer-events: none;
 }
 
 .panel-header {
@@ -230,6 +290,16 @@ button:disabled {
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+
+.studio-editor-column.is-secondary {
+  flex: 0 0 40%;
+  min-width: 280px;
+  background: var(--bg-panel);
+}
+
+.studio-editor-column[hidden] {
+  display: none;
 }
 
 .studio-tabbar {
@@ -677,13 +747,19 @@ button:disabled {
 .agent-panel-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  gap: 10px;
+  padding: 6px 12px;
+  min-height: 40px;
+  font-size: 12px;
   color: var(--text-muted);
   border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.agent-panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
 }
 
 .agent-conn-pill {
@@ -716,10 +792,11 @@ button:disabled {
 }
 
 .agent-session-bar {
+  flex: 1;
+  min-width: 0;
   display: flex;
   gap: 6px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
+  max-width: 420px;
 }
 
 .agent-select {
@@ -759,26 +836,27 @@ button:disabled {
 .agent-timeline {
   flex: 1;
   overflow-y: auto;
-  padding: 10px;
+  padding: 20px 24px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
 }
 
 .timeline-msg {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.6;
 }
 
 .timeline-user {
-  background: #172554;
-  border-color: #1d4ed8;
+  align-self: center;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 14px;
 }
 
 .timeline-assistant {
-  background: var(--bg-root);
+  padding: 2px 2px;
 }
 
 /* Rows off screen skip layout and paint, so long turns scroll smoothly. */
@@ -911,30 +989,55 @@ button:disabled {
   word-break: break-word;
 }
 
-.safe-markdown .md-paragraph,
-.safe-markdown .md-heading,
-.safe-markdown .md-list {
-  margin: 4px 0;
+/* Agent messages reuse the Markdown preview styles, tightened for chat. */
+.safe-markdown.markdown-body {
+  max-width: none;
+  margin: 0;
+  font-size: 14px;
 }
 
-.safe-markdown .md-code-block {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px;
-  overflow-x: auto;
-  font-size: 12px;
+.safe-markdown.markdown-body > :last-child {
+  margin-bottom: 0;
 }
 
-.safe-markdown .md-inline-code {
-  background: var(--bg-elevated);
-  padding: 1px 4px;
-  border-radius: 4px;
-  font-size: 12px;
+.safe-markdown.markdown-body p,
+.safe-markdown.markdown-body ul,
+.safe-markdown.markdown-body ol,
+.safe-markdown.markdown-body blockquote,
+.safe-markdown.markdown-body table,
+.safe-markdown.markdown-body .md-pre-wrap {
+  margin-bottom: 10px;
 }
 
-.safe-markdown .md-link {
-  color: #60a5fa;
+.safe-markdown.markdown-body li > ul,
+.safe-markdown.markdown-body li > ol {
+  margin: 3px 0 0;
+}
+
+.safe-markdown.markdown-body h1,
+.safe-markdown.markdown-body h2,
+.safe-markdown.markdown-body h3,
+.safe-markdown.markdown-body h4 {
+  margin: 18px 0 8px;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.safe-markdown.markdown-body h1 {
+  font-size: 1.35em;
+}
+
+.safe-markdown.markdown-body h2 {
+  font-size: 1.2em;
+}
+
+.safe-markdown.markdown-body h3,
+.safe-markdown.markdown-body h4 {
+  font-size: 1.05em;
+}
+
+.safe-markdown.markdown-body table {
+  font-size: 13px;
 }
 
 .tool-card {
@@ -1270,8 +1373,7 @@ button:disabled {
 
 .agent-composer-wrap {
   position: relative;
-  padding: 8px 10px 10px;
-  border-top: 1px solid var(--border);
+  padding: 10px 24px 14px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1322,10 +1424,11 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: var(--bg-root);
+  background: var(--bg-panel);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 8px 8px 6px;
+  border-radius: 14px;
+  padding: 10px 10px 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
@@ -1340,18 +1443,18 @@ button:disabled {
 
 .agent-composer-input {
   width: 100%;
-  min-height: 40px;
-  max-height: 320px;
+  min-height: 72px;
+  max-height: 40vh;
   resize: none;
   overflow-y: auto;
   background: transparent;
   color: var(--text-main);
   border: none;
   outline: none;
-  padding: 2px 4px;
+  padding: 4px 6px;
   font-family: inherit;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 1.55;
 }
 
 .agent-composer-input:focus {
