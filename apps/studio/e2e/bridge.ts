@@ -11,8 +11,17 @@ const SUPER_SUMMARY = {
   unresolved_inbox: 0,
 };
 
+export interface AcpRequest {
+  id?: number;
+  method?: string;
+  params?: Record<string, unknown>;
+}
+
+/** Answers an ACP request a test cares about; returns false to fall through. */
+export type AcpHandler = (msg: AcpRequest, reply: (result: unknown) => void) => boolean;
+
 /** A bridge that remembers the layout it is sent, like the real one. */
-export async function mockBridge(page: Page, saved: { layout: unknown }): Promise<void> {
+export async function mockBridge(page: Page, saved: { layout: unknown }, acp?: AcpHandler): Promise<void> {
   await page.route("**/auth/session", (route) =>
     route.fulfill({
       status: 200,
@@ -52,8 +61,9 @@ export async function mockBridge(page: Page, saved: { layout: unknown }): Promis
   });
   await page.routeWebSocket("**/ws/acp", (ws) => {
     ws.onMessage((raw) => {
-      const msg = JSON.parse(String(raw)) as { id?: number; method?: string };
+      const msg = JSON.parse(String(raw)) as AcpRequest;
       const reply = (result: unknown) => ws.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+      if (acp?.(msg, reply)) return;
       if (msg.method === "initialize") reply({ protocolVersion: 1, agentCapabilities: {} });
       else if (msg.method === "session/list") reply({ sessions: [] });
       else if (msg.method === "session/new") reply({ sessionId: "s1", configOptions: [] });

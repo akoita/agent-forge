@@ -7,7 +7,12 @@ import type {
   ACPUpdateListener,
   ACPUsageListener,
   InitializeResult,
+  CheckpointInfo,
   ModelCheckResult,
+  RewindResult,
+  ChangesResult,
+  HunkReviewResult,
+  RewindScope,
   PermissionOption,
   PermissionPolicy,
   PermissionOutcome,
@@ -22,7 +27,15 @@ import type {
   SessionUpdate,
   UsageReport,
 } from "../types/acp";
-import { CHECK_MODEL_METHOD, USAGE_NOTIFICATION } from "../types/acp";
+import {
+  ACCEPT_HUNKS_METHOD,
+  CHECK_MODEL_METHOD,
+  DIFF_METHOD,
+  LIST_CHECKPOINTS_METHOD,
+  REJECT_HUNKS_METHOD,
+  REWIND_METHOD,
+  USAGE_NOTIFICATION,
+} from "../types/acp";
 
 const ACP_PROTOCOL_VERSION = 1;
 const DEFAULT_BATCH_INTERVAL_MS = 16;
@@ -383,6 +396,25 @@ export class WebSocketACPClient implements ACPTransport {
 
   async checkModel(sessionId: string): Promise<ModelCheckResult> {
     return this.call<ModelCheckResult>(CHECK_MODEL_METHOD, { sessionId });
+  }
+
+  async listCheckpoints(sessionId: string): Promise<{ enabled: boolean; checkpoints: CheckpointInfo[] }> {
+    return this.call(LIST_CHECKPOINTS_METHOD, { sessionId });
+  }
+
+  async rewind(sessionId: string, checkpointId: string, scope: RewindScope): Promise<RewindResult> {
+    return this.call<RewindResult>(REWIND_METHOD, { sessionId, checkpointId, scope });
+  }
+
+  async changes(sessionId: string): Promise<ChangesResult> {
+    return this.call<ChangesResult>(DIFF_METHOD, { sessionId });
+  }
+
+  async reviewHunks(sessionId: string, hunkIds: string[], accept: boolean): Promise<HunkReviewResult> {
+    return this.call<HunkReviewResult>(accept ? ACCEPT_HUNKS_METHOD : REJECT_HUNKS_METHOD, {
+      sessionId,
+      hunks: hunkIds,
+    });
   }
 
   cancelSession(sessionId: string): void {

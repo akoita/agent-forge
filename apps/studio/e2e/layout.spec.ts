@@ -38,3 +38,49 @@ for (const width of [1280, 1920]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
+
+test("the Super-Agent chat and the editor share a resizable split", async ({ page }) => {
+  const saved: { layout: unknown } = { layout: null };
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.route("**/workspace/file**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ path: "main.py", content: "print('hi')\n", size: 12, mtime_ns: 1 }),
+    }),
+  );
+  await mockBridge(page, saved);
+  await connect(page);
+
+  await page.getByRole("button", { name: "Super-Agent" }).click();
+  await page.getByRole("complementary", { name: "Workspace Explorer" }).getByText("main.py").click();
+  const editor = page.locator(".studio-editor-column");
+  await expect(editor).toBeVisible();
+  const before = (await editor.boundingBox())!.width;
+  expect(before).toBeGreaterThan(300);
+
+  const handle = page.getByRole("separator", { name: "Resize file pane" });
+  await handle.focus();
+  for (let i = 0; i < 5; i += 1) await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => (await editor.boundingBox())!.width).toBeGreaterThan(before + 50);
+});
+
+test("the activity bar expands to show labels and remembers it", async ({ page }) => {
+  const saved: { layout: unknown } = { layout: null };
+  await mockBridge(page, saved);
+  await connect(page);
+  const bar = page.getByRole("navigation", { name: "Views" });
+  await expect(bar.getByText("Terminal", { exact: true })).toHaveCount(0);
+
+  await bar.getByRole("button", { name: "Show labels" }).click();
+  await expect(bar.getByText("Terminal", { exact: true })).toBeVisible();
+  await expect.poll(() => (saved.layout as { activityExpanded?: boolean } | null)?.activityExpanded).toBe(true);
+  await page.screenshot({ path: "test-results/activity-expanded.png" });
+
+  await page.reload();
+  await page.getByLabel("ACP Bridge Token").fill("e2e-token");
+  await page.keyboard.press("Enter");
+  await expect(bar.getByRole("button", { name: "Hide labels" })).toBeVisible();
+  await bar.getByRole("button", { name: "Hide labels" }).click();
+  await expect(bar.getByText("Terminal", { exact: true })).toHaveCount(0);
+});

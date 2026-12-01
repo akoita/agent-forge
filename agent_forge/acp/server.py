@@ -51,6 +51,14 @@ from agent_forge.acp.protocol import (
     model_providers,
     translate_acp_mcp_servers,
 )
+from agent_forge.acp.session_checkpoints import (
+    ACCEPT_METHOD,
+    DIFF_METHOD,
+    LIST_METHOD,
+    REJECT_METHOD,
+    REWIND_METHOD,
+    SessionCheckpoints,
+)
 from agent_forge.acp.super_threads import ThreadService
 from agent_forge.acp.supervisor import (
     AGENT_ROLE,
@@ -68,7 +76,7 @@ from agent_forge.agent.approvals import (
 from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.session import DevSession, SessionStore, SessionSummary, validate_session_id
-from agent_forge.config import ForgeConfig, MCPServerSettings, load_config
+from agent_forge.config import USER_CONFIG_DIR, ForgeConfig, MCPServerSettings, load_config
 from agent_forge.observability import get_logger
 from agent_forge.orchestration.event_stream import (
     JournalEventSink,
@@ -87,6 +95,9 @@ if TYPE_CHECKING:
 logger = get_logger("acp")
 
 _LIST_PAGE_SIZE = 50
+# Last provider and model picked in any session; new sessions start with them.
+_PREFERENCES_FILE = "acp-preferences.json"
+_PREFERENCES_FILE_ENV = "AGENT_FORGE_ACP_PREFERENCES_FILE"
 _VALID_APPROVAL_MODES = frozenset({"prompt", "auto", "deny"})
 _VALID_EXECUTION_MODES = frozenset({"tool_calling", "code_mode"})
 
@@ -163,6 +174,8 @@ class ACPSession:
     """Images attached to the prompt of the turn in flight; cleared when it ends."""
     turn_dry_run: bool = False
     """The turn in flight runs on the scripted tour model, with no key; cleared when it ends."""
+    turn_number: int = 0
+    """1-based number of the turn in flight, for its checkpoints."""
     role: str = AGENT_ROLE
     """``agent`` for a coding chat, ``supervisor`` for the Super-Agent chat that runs threads."""
 
@@ -377,6 +390,7 @@ class ACPServer:
         auth_methods: list[dict[str, Any]] | None = None,
         enable_client_fs_read: bool = True,
         sandbox_pool: WarmSandboxPool | None = None,
+        checkpoints_enabled: bool | None = None,
     ) -> None:
         self._config = config or load_config()
         self._approval_mode = approval_mode
@@ -394,6 +408,9 @@ class ACPServer:
         self._run_executor = run_executor or self._default_run_executor
         self._sessions: dict[str, ACPSession] = {}
         self._model_checks = ModelCheckCache()
+        self._checkpoints = SessionCheckpoints(
+            lambda payload: self._send_json(payload), enabled=checkpoints_enabled
+        )
         self._background_tasks: set[asyncio.Task[None]] = set()
         self._pending_client_requests: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._next_outbound_id = 0
@@ -601,10 +618,52 @@ class ACPServer:
         )
 
     def _default_session_provider(self) -> str:
-        return self._provider_override or self._config.agent.default_provider
+        if self._provider_override:
+            return self._provider_override
+        remembered = self._remembered_model()
+        if remembered is not None and not self._model_override:
+            return remembered[0]
+        return self._config.agent.default_provider
 
     def _default_session_model(self) -> str:
-        return self._model_override or self._config.agent.default_model
+        if self._model_override:
+            return self._model_override
+        remembered = self._remembered_model()
+        if remembered is not None and not self._provider_override:
+            return remembered[1]
+        return self._config.agent.default_model
+
+    @property
+    def _preferences_path(self) -> Path:
+        override = os.environ.get(_PREFERENCES_FILE_ENV, "").strip()
+        return Path(override).expanduser() if override else USER_CONFIG_DIR / _PREFERENCES_FILE
+
+    def _remembered_model(self) -> tuple[str, str] | None:
+        """Return the provider and model the user last picked, if still valid."""
+        try:
+            data = json.loads(self._preferences_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        provider = str(data.get("provider") or "").strip()
+        model = str(data.get("model") or "").strip()
+        if not provider or not model or provider not in self._config.providers:
+            return None
+        return provider, model
+
+    def _remember_model(self, session: ACPSession) -> None:
+        """Save the session's provider and model as the default for new sessions."""
+        provider = session.provider or self._default_session_provider()
+        model = session.model or self._default_session_model()
+        path = self._preferences_path
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"provider": provider, "model": model}), encoding="utf-8")
+            tmp.replace(path)
+        except OSError as exc:
+            logger.warning("acp_preferences_write_failed", error=str(exc))
 
     def _build_session_config(
         self,
@@ -1143,6 +1202,8 @@ class ACPServer:
             return
 
         self._persist_acp_session(session)
+        if config_id in ("model", "provider"):
+            self._remember_model(session)
         state = self._session_modes_and_config(session)
         config_options = state["configOptions"]
         await self._send_json(make_response(req_id, {"configOptions": config_options}))
@@ -1304,6 +1365,13 @@ class ACPServer:
                 tool_call_id=call_id,
             ):
                 await self._send_json(make_notification("session/update", payload))
+            if event.type == EventType.TOOL_COMPLETED and call_id:
+                await self._checkpoints.after_tool(
+                    session,
+                    session.turn_number,
+                    str(event.data.get("tool_name", "") or ""),
+                    call_id,
+                )
 
         for etype in EventType:
             sub_ids.append(await event_bus.subscribe(etype, _forward))
@@ -1468,7 +1536,9 @@ class ACPServer:
         sub_ids, stream_state = await self._attach_acp_event_forwarder(session, event_bus)
         assert session.dev_session is not None  # noqa: S101
         turns_before = len(session.dev_session.turns)
+        session.turn_number = turns_before + 1
         try:
+            await self._checkpoints.before_turn(session, session.turn_number, prompt_text)
             if await self._maybe_handle_super_command(req_id, session, prompt_text, event_bus):
                 return
             run = await self._run_executor(
@@ -1601,6 +1671,32 @@ class ACPServer:
         self._background_tasks.add(task)
         task.add_done_callback(self._background_tasks.discard)
 
+    def _session_from(self, params: dict[str, Any]) -> ACPSession | None:
+        return self._sessions.get(str(params.get("sessionId", "")).strip())
+
+    async def _handle_list_checkpoints(
+        self, req_id: int | str | None, params: dict[str, Any]
+    ) -> None:
+        await self._checkpoints.handle_list(req_id, self._session_from(params))
+
+    async def _handle_rewind(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        await self._checkpoints.handle_rewind(
+            req_id, params, self._session_from(params), self._persist_acp_session
+        )
+
+    async def _handle_diff(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        await self._checkpoints.handle_diff(req_id, self._session_from(params))
+
+    async def _handle_accept_hunks(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        await self._checkpoints.handle_review(
+            req_id, params, self._session_from(params), accept=True
+        )
+
+    async def _handle_reject_hunks(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        await self._checkpoints.handle_review(
+            req_id, params, self._session_from(params), accept=False
+        )
+
     async def _dispatch_message(self, msg: dict[str, Any]) -> None:
         if "method" not in msg:
             self._resolve_client_response(msg)
@@ -1620,6 +1716,11 @@ class ACPServer:
             "session/set_mode": self._handle_session_set_mode,
             "session/prompt": self._handle_session_prompt,
             CHECK_MODEL_METHOD: self._handle_check_model,
+            LIST_METHOD: self._handle_list_checkpoints,
+            REWIND_METHOD: self._handle_rewind,
+            DIFF_METHOD: self._handle_diff,
+            ACCEPT_METHOD: self._handle_accept_hunks,
+            REJECT_METHOD: self._handle_reject_hunks,
         }
         if method == "session/cancel":
             await self._handle_session_cancel(params)

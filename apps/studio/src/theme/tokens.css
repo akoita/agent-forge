@@ -74,6 +74,12 @@
   --status-pending: var(--text-muted);
   --status-approval: var(--warning);
 
+  /* Diff lines in the changes view */
+  --diff-added-bg: var(--success-soft);
+  --diff-added-sign: var(--success);
+  --diff-removed-bg: var(--danger-soft);
+  --diff-removed-sign: var(--danger);
+
   /* Terminal */
   --terminal-bg: var(--bg-root);
   --terminal-fg: var(--text-main);

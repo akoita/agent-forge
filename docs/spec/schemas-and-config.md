@@ -238,4 +238,6 @@ Format: `AGENT_FORGE_{SECTION}_{KEY}` (uppercase, underscored). See [Configurati
 | `OPENROUTER_API_KEY`               | (direct, not prefixed) |
 | `ANTHROPIC_API_KEY`                | (direct, not prefixed) |
 | `AGENT_FORGE_CREDENTIALS_FILE`     | Key file for provider keys saved from Studio (default `~/.agent-forge/credentials.json`); used only when the provider's variable is unset |
-| `AGENT_FORGE_STUDIO_LAYOUT_FILE`   | Pane sizes and focus mode Studio saves per folder, and the theme (default `~/.agent-forge/studio-layout.json`) |
+| `AGENT_FORGE_ACP_PREFERENCES_FILE` | Last provider and model picked in an ACP session, used for new sessions (default `~/.agent-forge/acp-preferences.json`) |
+| `AGENT_FORGE_STUDIO_LAYOUT_FILE`   | Pane sizes and focus mode Studio saves per folder, and the theme and activity bar labels (default `~/.agent-forge/studio-layout.json`) |
+| `AGENT_FORGE_CHECKPOINT_DIR`       | Root of the per-folder checkpoint stores used by rewind (default `~/.agent-forge/checkpoints`) |

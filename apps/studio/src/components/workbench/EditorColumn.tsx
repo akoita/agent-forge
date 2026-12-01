@@ -1,4 +1,5 @@
 import { useStudio } from "../../state/StudioContext";
+import { ChangesPane } from "../ChangesPane";
 import { CodeEditorPane } from "../CodeEditorPane";
 import { DiffReviewPane } from "../DiffReviewPane";
 import { MarkdownPreview } from "../MarkdownPreview";
@@ -12,14 +13,17 @@ export function EditorColumn({ visible }: { visible: boolean }) {
   const { store, renderers } = useStudio();
   const { editor, views, viewDispatch, layout, agent, conn, sandbox, client } = store;
   const { activeTab, viewMode } = editor;
-  const showsDiffs = views.reviewingDiff && store.allDiffs.length > 0;
-  const showsPreview = !showsDiffs && views.previewOpen && sandbox.preview;
+  // The Super-Agent chat takes the Agent chat's place, so it shares the same split.
+  const chatOpen = views.agent || views.superAgent;
+  const showsChanges = views.changes && store.changes.enabled;
+  const showsDiffs = !showsChanges && views.reviewingDiff && store.allDiffs.length > 0;
+  const showsPreview = !showsChanges && !showsDiffs && views.previewOpen && sandbox.preview;
 
   return (
     <main
-      className={`studio-editor-column${views.agent ? " is-secondary" : ""}`}
+      className={`studio-editor-column${chatOpen ? " is-secondary" : ""}`}
       hidden={!visible}
-      style={views.agent ? { flexBasis: `${layout.editorWidth}%` } : undefined}
+      style={chatOpen ? { flexBasis: `${layout.editorWidth}%` } : undefined}
     >
       <TabBar
         tabs={editor.tabs}
@@ -35,7 +39,18 @@ export function EditorColumn({ visible }: { visible: boolean }) {
         markdownView={editor.activeIsMarkdown ? editor.markdownView : undefined}
         onMarkdownViewChange={editor.setMarkdownView}
       />
-      {showsDiffs ? (
+      {showsChanges ? (
+        <ChangesPane
+          files={store.changes.files}
+          turns={store.changes.turns}
+          loading={store.changes.loading}
+          busy={store.changes.busy}
+          focusPath={views.changesFocus}
+          onReview={(ids, accept) => void store.changes.review(ids, accept)}
+          onOpenFile={(path, line) => store.showFile(path, line)}
+          onClose={() => viewDispatch({ type: "set", patch: { changes: false } })}
+        />
+      ) : showsDiffs ? (
         <DiffReviewPane
           diffs={store.allDiffs}
           activeDiffId={views.activeDiffId}

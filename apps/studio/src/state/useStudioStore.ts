@@ -5,10 +5,11 @@ import type { ToolCallEntry } from "../components/ToolCallCard";
 import { useAcpSession } from "../hooks/useAcpSession";
 import { useStudioLayout } from "../hooks/useStudioLayout";
 import { useTheme } from "../theme/useTheme";
-import type { ACPTransport, DiffToolCallContent } from "../types/acp";
+import type { ACPTransport, DiffToolCallContent, RewindScope } from "../types/acp";
 import type { EditorDiagnostic, PendingDiffItem, WorkspaceTransport } from "../types/workspace";
 import { normalizeWorkspacePath } from "../utils/paths";
 import { latestVerificationRun } from "../utils/verification";
+import { useChanges } from "./changes";
 import { useAutoConnect, useConnection } from "./connection";
 import { useEditorTabs } from "./editorTabs";
 import { useMemoryStore } from "./memory";
@@ -52,12 +53,16 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
   const workerModel = option("model");
 
   const reviewDiff = useCallback(
-    (activeDiffId: string) => viewDispatch({ type: "set", patch: { activeDiffId, reviewingDiff: true, previewOpen: false } }),
+    (activeDiffId: string) =>
+      viewDispatch({ type: "set", patch: { activeDiffId, reviewingDiff: true, previewOpen: false, changes: false } }),
     [viewDispatch],
   );
   const setPreviewOpen = useCallback(
     (open: boolean) =>
-      viewDispatch({ type: "set", patch: open ? { previewOpen: true, reviewingDiff: false } : { previewOpen: false } }),
+      viewDispatch({
+        type: "set",
+        patch: open ? { previewOpen: true, reviewingDiff: false, changes: false } : { previewOpen: false },
+      }),
     [viewDispatch],
   );
 
@@ -78,6 +83,24 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     setPreviewOpen,
   });
   const keys = useProviderKeys(client);
+  const changes = useChanges({
+    acp: acpClient,
+    sessionId: agent.activeSessionId,
+    idle: !agent.promptRunning,
+    notices,
+    reloadWorkspace: tree.loadWorkspace,
+  });
+  /** Show the hunks to review in the editor column, at `path` when given. */
+  const openChanges = useCallback(
+    (path: string | null = null) => {
+      viewDispatch({
+        type: "set",
+        patch: { changes: true, changesFocus: path, reviewingDiff: false, previewOpen: false },
+      });
+      void changes.load();
+    },
+    [changes, viewDispatch],
+  );
 
   const { submitPrompt, recheckModel } = agent;
   const runDryRun = useCallback(() => {
@@ -149,8 +172,9 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     editor.dispatch({ type: "reset" });
     superAgent.reset();
     memory.reset();
-    viewDispatch({ type: "set", patch: { reviewingDiff: false, activeDiffId: null, terminal: false } });
-  }, [agent, editor, memory, superAgent, viewDispatch]);
+    changes.reset();
+    viewDispatch({ type: "set", patch: { reviewingDiff: false, activeDiffId: null, terminal: false, changes: false } });
+  }, [agent, changes, editor, memory, superAgent, viewDispatch]);
 
   const openWorkspace = useCallback(
     async (path: string, create: boolean) => {
@@ -213,9 +237,13 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
   const openAgentDiff = useCallback(
     (block: DiffToolCallContent, entry: ToolCallEntry) => {
       const path = normalizeWorkspacePath(block.path, client.getWorkspaceRoot?.() ?? "");
+      if (changes.enabled) {
+        openChanges(path);
+        return;
+      }
       viewDispatch({ type: "set", patch: { activeDiffId: `${entry.toolCallId}:${path}`, reviewingDiff: true } });
     },
-    [client, viewDispatch],
+    [changes.enabled, client, openChanges, viewDispatch],
   );
 
   const saveActive = useCallback(async () => {
@@ -272,6 +300,23 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     [viewDispatch],
   );
 
+  const rewindTurn = useCallback(
+    async (turn: number, scope: RewindScope) => {
+      const result = await agent.rewindTurn(turn, scope);
+      if (!result) return;
+      const files = (result.restored?.length ?? 0) + (result.deleted?.length ?? 0);
+      const parts = [
+        scope !== "conversation" ? `${files} file${files === 1 ? "" : "s"} restored` : "",
+        scope !== "code" ? `conversation back to turn ${turn - 1}` : "",
+      ].filter(Boolean);
+      notices.setStatus(`Rewound turn ${turn}: ${parts.join(", ")}`);
+      if (result.prompt) setDraft(result.prompt);
+      void tree.loadWorkspace();
+      void changes.load();
+    },
+    [agent, changes, notices, setDraft, tree],
+  );
+
   const verificationRun = useMemo(() => latestVerificationRun(agent.timeline), [agent.timeline]);
   const activeDiagnostics = useMemo(
     () => (editor.activePath ? diagnostics.filter((d) => d.path === editor.activePath) : []),
@@ -298,6 +343,8 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     superAgent,
     sandbox,
     keys,
+    changes,
+    openChanges,
     diagnostics,
     activeDiagnostics,
     verificationRun,
@@ -317,6 +364,7 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     closeApiKeys,
     focusPrompt,
     setDraft,
+    rewindTurn,
   };
 }
 

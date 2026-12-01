@@ -38,7 +38,7 @@ export function useStudioCommands(store: StudioStore) {
     activeIsMarkdown: editor.activeIsMarkdown,
     hasSession: Boolean(agent.activeSessionId),
     promptRunning: agent.promptRunning,
-    hasDiffs: store.allDiffs.length > 0,
+    hasDiffs: store.allDiffs.length > 0 || store.changes.hunkCount > 0,
     canManageKeys: store.keys.canManage,
     canListProcesses: Boolean(client.listSandboxActivity),
     openPalette: () => set({ palette: true }),
@@ -59,6 +59,8 @@ export function useStudioCommands(store: StudioStore) {
     focus: layout.focus ?? DEFAULT_LAYOUT.focus,
     theme: layout.theme ?? DEFAULT_LAYOUT.theme,
     setTheme: (theme) => updateLayout({ theme }),
+    activityExpanded: layout.activityExpanded ?? DEFAULT_LAYOUT.activityExpanded,
+    toggleActivityLabels: () => updateLayout({ activityExpanded: !layout.activityExpanded }),
     toggleMemory: () => {
       if (!views.memory) void memory.load();
       dispatch({ type: "toggle", view: "memory" });
@@ -70,7 +72,7 @@ export function useStudioCommands(store: StudioStore) {
     toggleTerminal: () => dispatch({ type: "toggle", view: "terminal" }),
     toggleVerification: () => dispatch({ type: "toggleTray", tray: "verification" }),
     toggleProcesses: () => dispatch({ type: "toggleTray", tray: "processes" }),
-    reviewDiffs: () => set({ previewOpen: false, reviewingDiff: true }),
+    reviewDiffs: () => (store.changes.enabled ? store.openChanges() : set({ previewOpen: false, reviewingDiff: true })),
     openApiKeys: () => store.openApiKeys(),
     newConversation: () => void agent.createNewSession(),
     stopTurn: agent.cancelTurn,

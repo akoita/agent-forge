@@ -1,5 +1,7 @@
 import {
   BookMarked,
+  ChevronsLeft,
+  ChevronsRight,
   Columns2,
   Files,
   GitCompare,
@@ -43,13 +45,15 @@ interface ActivityBarProps {
   badges?: Record<string, number>;
   /** Work running behind a slot, by action id; shown as a live dot with its count in the tooltip. */
   live?: Record<string, number>;
+  /** Labels beside the icons. */
+  expanded?: boolean;
 }
 
 /**
  * The vertical bar of views on the left. Every slot is a registry action, so
  * its title, shortcut and enabled state match the command palette.
  */
-export function ActivityBar({ actions, pressed, badges = {}, live = {} }: ActivityBarProps) {
+export function ActivityBar({ actions, pressed, badges = {}, live = {}, expanded = false }: ActivityBarProps) {
   const byId = new Map(actions.map((a) => [a.id, a]));
   const slot = ({ id, icon: Icon, label }: (typeof TOP)[number]) => {
     const action = byId.get(id);
@@ -72,15 +76,33 @@ export function ActivityBar({ actions, pressed, badges = {}, live = {} }: Activi
         onClick={action.run}
       >
         <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+        {expanded ? <span className="activity-label">{label}</span> : null}
         {working > 0 ? <span className="activity-live" data-testid={`live-${id}`} aria-hidden="true" /> : null}
         {badge > 0 ? <span className="activity-badge">{badge > 99 ? "99+" : badge}</span> : null}
       </button>
     );
   };
+  const labels = byId.get("view.activityLabels");
+  const Chevrons = expanded ? ChevronsLeft : ChevronsRight;
   return (
-    <nav className="activity-bar" aria-label="Views">
+    <nav className={`activity-bar${expanded ? " is-expanded" : ""}`} aria-label="Views">
       <div className="activity-group">{TOP.map(slot)}</div>
-      <div className="activity-group">{BOTTOM.map(slot)}</div>
+      <div className="activity-group">
+        {BOTTOM.map(slot)}
+        {labels ? (
+          <button
+            type="button"
+            className="activity-btn"
+            aria-label={expanded ? "Hide labels" : "Show labels"}
+            aria-expanded={expanded}
+            title={labels.title}
+            onClick={labels.run}
+          >
+            <Chevrons size={20} strokeWidth={1.75} aria-hidden="true" />
+            {expanded ? <span className="activity-label">Hide labels</span> : null}
+          </button>
+        ) : null}
+      </div>
     </nav>
   );
 }
