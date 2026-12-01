@@ -1,0 +1,117 @@
+import type { TurnReceipt } from "../types/acp";
+import { formatDuration } from "./toolSummary";
+
+type Raw = Record<string, unknown>;
+
+const num = (raw: Raw, key: string): number => (typeof raw[key] === "number" ? (raw[key] as number) : 0);
+const text = (raw: Raw, key: string): string => (typeof raw[key] === "string" ? (raw[key] as string) : "");
+const list = (raw: Raw, key: string): Raw[] =>
+  Array.isArray(raw[key])
+    ? (raw[key] as unknown[]).filter((item): item is Raw => !!item && typeof item === "object")
+    : [];
+
+/** Read the receipt from a `session/prompt` result's `_meta.agentForge.receipt`. */
+export function parseReceipt(
+  meta: { runId?: string; agentForge?: { receipt?: unknown } } | undefined,
+): TurnReceipt | null {
+  const raw = meta?.agentForge?.receipt;
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const r = raw as Raw;
+  const tokens = (r.tokens && typeof r.tokens === "object" ? r.tokens : {}) as Raw;
+  const verification = r.verification && typeof r.verification === "object" ? (r.verification as Raw) : null;
+  return {
+    runId: meta?.runId ?? "",
+    files: list(r, "files").map((f) => ({
+      path: text(f, "path"),
+      added: num(f, "added"),
+      removed: num(f, "removed"),
+      edits: num(f, "edits"),
+    })),
+    commands: list(r, "commands").map((c) => ({
+      command: text(c, "command"),
+      exitCode: num(c, "exit_code"),
+      durationMs: num(c, "duration_ms"),
+    })),
+    verification: verification
+      ? {
+          command: text(verification, "command"),
+          passed: verification.passed === true,
+          exitCode: typeof verification.exit_code === "number" ? verification.exit_code : null,
+          reason: text(verification, "reason"),
+        }
+      : null,
+    tokens: { prompt: num(tokens, "prompt"), completion: num(tokens, "completion"), total: num(tokens, "total") },
+    costUsd: num(r, "cost_usd"),
+    durationSeconds: num(r, "duration_seconds"),
+    toolCalls: num(r, "tool_calls"),
+    state: text(r, "state"),
+  };
+}
+
+export function formatReceiptCost(usd: number): string {
+  return usd >= 1 ? `$${usd.toFixed(2)}` : `$${usd.toFixed(usd >= 0.01 ? 3 : 4)}`;
+}
+
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+/** One line: files, commands, verification, cost and time. */
+export function receiptSummary(receipt: TurnReceipt): string {
+  const parts: string[] = [];
+  if (receipt.files.length) {
+    const added = receipt.files.reduce((sum, f) => sum + f.added, 0);
+    const removed = receipt.files.reduce((sum, f) => sum + f.removed, 0);
+    parts.push(`${plural(receipt.files.length, "file")} +${added} −${removed}`);
+  } else {
+    parts.push("no file changes");
+  }
+  if (receipt.commands.length) {
+    const failed = receipt.commands.filter((c) => c.exitCode !== 0).length;
+    parts.push(`${plural(receipt.commands.length, "command")}${failed ? ` (${failed} failed)` : ""}`);
+  }
+  if (receipt.verification) {
+    parts.push(receipt.verification.passed ? "verified" : "verification failed");
+  }
+  parts.push(formatReceiptCost(receipt.costUsd), formatDuration(receipt.durationSeconds * 1000));
+  return parts.join(" · ");
+}
+
+const code = (value: string): string => `\`${value.replaceAll("`", "'")}\``;
+
+/** The receipt as Markdown, for a pull request description. */
+export function receiptMarkdown(receipt: TurnReceipt): string {
+  const lines = ["## Changes", ""];
+  if (receipt.files.length) {
+    lines.push("| File | Added | Removed |", "| --- | ---: | ---: |");
+    for (const f of receipt.files) {
+      lines.push(`| ${code(f.path)} | +${f.added} | −${f.removed} |`);
+    }
+  } else {
+    lines.push("No file changes.");
+  }
+  if (receipt.commands.length) {
+    lines.push("", "## Commands run", "");
+    for (const c of receipt.commands) {
+      const status = c.exitCode === 0 ? "passed" : `exit ${c.exitCode}`;
+      lines.push(`- ${code(c.command)}: ${status}, ${formatDuration(c.durationMs)}`);
+    }
+  }
+  lines.push("", "## Verification", "");
+  if (receipt.verification) {
+    const v = receipt.verification;
+    const reason = v.reason ? `. ${v.reason}` : "";
+    lines.push(`- ${code(v.command || "verify")}: ${v.passed ? "passed" : "failed"}${reason}`);
+  } else {
+    lines.push("Not run in this turn.");
+  }
+  const tokens = receipt.tokens.total.toLocaleString("en-US");
+  lines.push(
+    "",
+    `Agent Forge turn: ${plural(receipt.toolCalls, "tool call")}, ${tokens} tokens, ` +
+      `${formatReceiptCost(receipt.costUsd)}, ${formatDuration(receipt.durationSeconds * 1000)}.`,
+  );
+  return lines.join("\n");
+}

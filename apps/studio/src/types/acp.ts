@@ -78,7 +78,22 @@ export interface SessionPromptResult {
   _meta?: {
     runId?: string;
     runState?: string;
+    /** End-of-turn receipt, sent when the turn called a tool. */
+    agentForge?: { receipt?: unknown };
   };
+}
+
+/** What a turn changed, ran, verified and cost, derived from its run journal. */
+export interface TurnReceipt {
+  runId: string;
+  files: { path: string; added: number; removed: number; edits: number }[];
+  commands: { command: string; exitCode: number; durationMs: number }[];
+  verification: { command: string; passed: boolean; exitCode: number | null; reason: string } | null;
+  tokens: { prompt: number; completion: number; total: number };
+  costUsd: number;
+  durationSeconds: number;
+  toolCalls: number;
+  state: string;
 }
 
 export interface TextContent {

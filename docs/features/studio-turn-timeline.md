@@ -1,6 +1,6 @@
 # Following the agent's turn
 
-How the Studio agent panel shows each step of a turn, streams a command's output while it runs, asks for approvals inline, and meters the turn against its limits (`available`).
+How the Studio agent panel shows each step of a turn, streams a command's output while it runs, asks for approvals inline, meters the turn against its limits, and ends it with a receipt (`available`).
 
 ## What it does
 
@@ -77,12 +77,23 @@ A meter under the panel header shows the running turn against its limits:
 - Totals match the `llm_response` usage in the run journal.
 - Other ACP clients get the same values in the `_agentforge/usage` extension notification, which clients that do not know it ignore.
 
+## Reading the turn receipt
+
+Every turn that called a tool ends with a receipt:
+
+- Files changed, with added and removed lines. Click a file to open it.
+- Commands run, with exit code and duration.
+- The verify command and its result, when the turn ran one.
+- Cost and duration of the turn.
+
+**Copy as Markdown** copies the receipt as a pull request description. The numbers come from the run journal (`~/.agent-forge/runs/<run-id>/journal.jsonl`). Other ACP clients get the receipt in `_meta.agentForge.receipt` of the `session/prompt` response.
+
 ## How to test it
 
 ```bash
-pytest tests/unit/test_live_tool_output.py tests/unit/test_acp_conformance.py tests/unit/test_acp_inline_approvals.py tests/unit/test_run_meter.py -v
+pytest tests/unit/test_live_tool_output.py tests/unit/test_acp_conformance.py tests/unit/test_acp_inline_approvals.py tests/unit/test_run_meter.py tests/unit/test_turn_receipt.py -v
 pytest tests/integration/test_tools_integration.py -k Streaming -v   # needs Docker
-(cd apps/studio && npx vitest run src/__tests__/TurnTimeline.test.tsx src/__tests__/ApprovalDialog.test.tsx src/__tests__/RunMeter.test.tsx)
+(cd apps/studio && npx vitest run src/__tests__/TurnTimeline.test.tsx src/__tests__/ApprovalDialog.test.tsx src/__tests__/RunMeter.test.tsx src/__tests__/TurnReceipt.test.tsx)
 ```
 
 The ACP test holds a command open until Studio has received its first line, so it fails if output only arrives at the end.
@@ -90,6 +101,7 @@ The ACP test holds a command open until Studio has received its first line, so i
 ## Limits
 
 - Only `run_shell` streams its output. Commands started with `shell_start` show theirs in the **Processes** tray; see [Working with the agent in Studio](studio-agent-workflow.md#seeing-and-stopping-what-the-agent-left-running).
+- A reopened conversation shows no receipts for earlier turns.
 - The run journal (`stream.jsonl`) does not store live output. A reloaded conversation shows each command's final output.
 
 ## Related

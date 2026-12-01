@@ -2395,3 +2395,97 @@ code.processes-main {
   flex-shrink: 0;
   white-space: nowrap;
 }
+
+/* End-of-turn receipt. */
+.turn-receipt {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  font-size: 12px;
+}
+
+.turn-receipt-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.turn-receipt-title {
+  font-weight: 600;
+}
+
+.turn-receipt-summary {
+  flex: 1;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.turn-receipt-files,
+.turn-receipt-commands {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.turn-receipt-files li,
+.turn-receipt-commands li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.receipt-file {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-main);
+  font-family: var(--font-mono, monospace);
+  cursor: pointer;
+  text-align: left;
+}
+
+.receipt-file:hover,
+.receipt-file:focus-visible {
+  text-decoration: underline;
+}
+
+.receipt-added {
+  color: var(--success);
+}
+
+.receipt-removed {
+  color: var(--danger);
+}
+
+.turn-receipt-commands code {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn-receipt-commands span {
+  color: var(--text-muted);
+}
+
+.turn-receipt-commands .receipt-failed span {
+  color: var(--danger);
+}
+
+.turn-receipt-verify {
+  margin-top: 6px;
+}
+
+.turn-receipt-verify.passed {
+  color: var(--success);
+}
+
+.turn-receipt-verify.failed {
+  color: var(--danger);
+}

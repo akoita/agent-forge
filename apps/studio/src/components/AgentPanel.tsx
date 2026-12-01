@@ -13,6 +13,7 @@ import type {
 import type { TreeEntry } from "../types/workspace";
 import { ApprovalDialog } from "./ApprovalDialog";
 import { RunMeter } from "./RunMeter";
+import { TurnReceiptCard } from "./TurnReceiptCard";
 import { PromptComposer, type ComposerHandle } from "./PromptComposer";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { ActivityGroup, ThoughtLine, type ActivityStep } from "./ActivityGroup";
@@ -294,6 +295,13 @@ export function AgentPanel({
               return (
                 <div key={entry.id} className="timeline-item">
                   <ThoughtLine text={entry.text} />
+                </div>
+              );
+            }
+            if (entry.kind === "receipt") {
+              return (
+                <div key={entry.id} className="timeline-item">
+                  <TurnReceiptCard receipt={entry.receipt} onOpenLocation={onOpenLocation} />
                 </div>
               );
             }

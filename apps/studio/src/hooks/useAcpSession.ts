@@ -11,14 +11,17 @@ import type {
   SessionConfigOption,
   SessionInfo,
   SessionUpdate,
+  TurnReceipt,
   UsageReport,
 } from "../types/acp";
+import { parseReceipt } from "../utils/receipt";
 import type { PendingDiffItem, VerificationSummary } from "../types/workspace";
 
 export type TimelineEntry =
   | { kind: "user"; id: string; text: string; images?: PromptImageInput[] }
   | { kind: "assistant"; id: string; text: string }
   | { kind: "thought"; id: string; text: string }
+  | { kind: "receipt"; id: string; receipt: TurnReceipt }
   | ToolCallEntry;
 
 interface UseAcpSessionOptions {
@@ -376,6 +379,10 @@ export function useAcpSession({
         const res = sentImages.length
           ? await acp.sendPrompt(sessionId, trimmed, sentImages)
           : await acp.sendPrompt(sessionId, trimmed);
+        const receipt = parseReceipt(res._meta);
+        if (receipt && activeSessionRef.current === sessionId) {
+          setTimeline((prev) => [...prev, { kind: "receipt", id: nextId("rcpt"), receipt }]);
+        }
         if (!turnFailedExecuteRef.current) {
           if (res.stopReason === "end_turn") {
             setVerification({ status: "passed", detail: "Turn completed cleanly" });

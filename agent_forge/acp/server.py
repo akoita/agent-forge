@@ -564,6 +564,26 @@ class ACPServer:
             ),
         }
 
+    def _turn_receipt_meta(self, run: AgentRun, session: ACPSession) -> dict[str, Any]:
+        """Return ``{"agentForge": {"receipt": ...}}`` for a turn that called a tool."""
+        from agent_forge.agent.journal import RunJournal
+        from agent_forge.agent.receipt import build_turn_receipt
+        from agent_forge.observability.cost import build_pricing_overrides
+
+        try:
+            entries = RunJournal(run.id).load()
+        except (OSError, ValueError) as exc:
+            logger.warning("acp_receipt_unavailable", run_id=run.id, error=str(exc))
+            return {}
+        receipt = build_turn_receipt(
+            entries,
+            pricing_overrides=build_pricing_overrides(self._config),
+            workspace_root=session.cwd,
+        )
+        if not receipt["tool_calls"]:
+            return {}
+        return {"agentForge": {"receipt": receipt}}
+
     async def _send_json(self, message: dict[str, Any]) -> None:
         writer = self._writer
         if writer is None:
@@ -1344,7 +1364,11 @@ class ACPServer:
                     req_id,
                     {
                         "stopReason": map_run_state_to_stop_reason(run.state),
-                        "_meta": {"runId": run.id, "runState": run.state.value},
+                        "_meta": {
+                            "runId": run.id,
+                            "runState": run.state.value,
+                            **self._turn_receipt_meta(run, session),
+                        },
                     },
                 )
             )

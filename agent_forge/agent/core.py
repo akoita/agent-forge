@@ -172,6 +172,8 @@ def _record_llm_response(response: LLMResponse, journal: RunJournal, iteration: 
         "completion_tokens": response.usage.completion_tokens,
         "total_tokens": response.usage.total_tokens,
     }
+    if response.usage.cached_prompt_tokens:
+        usage_payload["cached_prompt_tokens"] = response.usage.cached_prompt_tokens
     if response.usage.reported_cost_usd is not None:
         usage_payload["reported_cost_usd"] = response.usage.reported_cost_usd
     payload: dict[str, Any] = {
