@@ -116,7 +116,8 @@ def _format_workspace_facts(
             "- The user can open any server you start here in Studio: its port appears "
             "in the status bar and opens in a preview pane beside the code. Bind to "
             "0.0.0.0 or 127.0.0.1 inside the sandbox, tell the user the port, and do not "
-            "tell them to run the server themselves."
+            "tell them to run the server themselves. Start servers with shell_start, not "
+            "nohup or '&', so the user can read their logs and stop them from Studio."
         )
     else:
         lines.append(

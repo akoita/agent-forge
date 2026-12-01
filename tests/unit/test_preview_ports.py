@@ -204,7 +204,7 @@ def test_preview_routes_require_auth_and_csrf(tmp_path: Path) -> None:
         assert client.get("/preview/ports").status_code == 401
         session = client.post("/auth/session", headers={"Authorization": f"Bearer {token}"})
         csrf = session.json()["csrfToken"]
-        assert client.get("/preview/ports").json() == {"ports": []}
+        assert client.get("/preview/ports").json() == {"ports": [], "processes": []}
         assert client.post("/preview/forward", json={"port": 8000}).status_code == 403
         missing = client.post(
             "/preview/forward", json={"port": 8000}, headers={"X-CSRF-Token": csrf}
@@ -254,3 +254,135 @@ def test_studio_csp_lets_the_preview_pane_frame_loopback_servers_only(tmp_path: 
     assert "frame-src http://127.0.0.1:*;" in studio_csp
     assert "frame-ancestors 'none'" in studio_csp, "Studio itself still cannot be framed"
     assert "frame-src" not in api_csp
+
+
+class _SessionSandbox(_LoopbackSandbox):
+    """Loopback sandbox that also tracks background commands and can stop listeners."""
+
+    def __init__(self, ports: set[int]) -> None:
+        super().__init__(ports)
+        from agent_forge.sandbox.sessions import BoundedOutputSpool
+
+        self.spool = BoundedOutputSpool()
+        self.spool.append(b"x" * 40_000 + b"\nServing HTTP on 0.0.0.0 port 8000\n")
+        self.cancelled: list[str] = []
+        self.stopped_ports: list[int] = []
+
+    def _snapshot(self, offset: int | None, max_bytes: int) -> Any:
+        from agent_forge.sandbox.sessions import SessionSnapshot
+
+        return SessionSnapshot(
+            session_id="t1",
+            command="python3 -m http.server 8000",
+            running="t1" not in self.cancelled,
+            exit_code=-15 if "t1" in self.cancelled else None,
+            pty=False,
+            page=self.spool.read(offset=offset, max_bytes=max_bytes),
+            elapsed_seconds=12.5,
+        )
+
+    async def list_sessions(self) -> list[Any]:
+        return [self._snapshot(offset=0, max_bytes=1)]
+
+    async def poll_session(
+        self,
+        session_id: str,
+        *,
+        wait_seconds: float = 0.5,
+        offset: int | None = None,
+        max_bytes: int = 32 * 1024,
+    ) -> Any:
+        if session_id != "t1":
+            raise KeyError(session_id)
+        return self._snapshot(offset=offset, max_bytes=max_bytes)
+
+    async def cancel_session(self, session_id: str) -> Any:
+        if session_id != "t1":
+            raise KeyError(session_id)
+        self.cancelled.append(session_id)
+        self.ports.clear()
+        return self._snapshot(offset=0, max_bytes=1)
+
+    async def stop_listener(self, port: int) -> bool:
+        if port not in self.ports:
+            return False
+        self.stopped_ports.append(port)
+        self.ports.discard(port)
+        return True
+
+
+@pytest.mark.asyncio
+async def test_processes_tray_lists_tails_and_stops_background_commands() -> None:
+    sandbox = _SessionSandbox({8000})
+    forwarder = PortForwarder(_Pool({"s1": sandbox}))  # type: ignore[arg-type]
+    rows = await forwarder.list_processes()
+    assert rows == [
+        {
+            "sessionId": "s1",
+            "processId": "t1",
+            "command": "python3 -m http.server 8000",
+            "running": True,
+            "exitCode": None,
+            "elapsedSeconds": 12.5,
+        }
+    ]
+    log = await forwarder.read_log("s1", "t1", max_bytes=100)
+    assert log["text"].endswith("Serving HTTP on 0.0.0.0 port 8000\n")
+    assert log["truncated"] is True
+    assert sandbox.spool.cursor_offset == 0, "reading logs must not move the agent's cursor"
+
+    with pytest.raises(PreviewError, match="No background command"):
+        await forwarder.read_log("s1", "nope")
+    with pytest.raises(PreviewError, match="not running"):
+        await forwarder.stop_process("other", "t1")
+
+    await forwarder.stop_process("s1", "t1")
+    assert sandbox.cancelled == ["t1"]
+    assert (await forwarder.list_processes())[0]["running"] is False
+
+
+@pytest.mark.asyncio
+async def test_stop_port_stops_the_listener_and_closes_its_forward() -> None:
+    server, port = await _echo_http_server()
+    sandbox = _SessionSandbox({port})
+    forwarder = PortForwarder(_Pool({"s1": sandbox}))  # type: ignore[arg-type]
+    try:
+        url = await forwarder.forward(port)
+        host_port = int(url.rstrip("/").rsplit(":", 1)[1])
+        await forwarder.stop_port(port)
+        assert sandbox.stopped_ports == [port]
+        with pytest.raises(ConnectionRefusedError):
+            await asyncio.open_connection("127.0.0.1", host_port)
+        with pytest.raises(PreviewError, match="Nothing in the agent sandbox listens"):
+            await forwarder.stop_port(port)
+    finally:
+        await forwarder.close_all()
+        server.close()
+
+
+def test_process_routes_require_auth_and_csrf(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from agent_forge.acp.server import ACPServer
+    from agent_forge.acp.ws_transport import create_acp_ws_app
+    from agent_forge.config import ForgeConfig
+
+    token = "t" * 32
+    app = create_acp_ws_app(
+        workspace_root=tmp_path,
+        server_factory=lambda: ACPServer(config=ForgeConfig()),
+        bearer_token=token,
+        sandbox_idle_timeout_seconds=None,
+    )
+    with TestClient(app) as client:
+        assert client.get("/preview/processes/s1/t1/log").status_code == 401
+        session = client.post("/auth/session", headers={"Authorization": f"Bearer {token}"})
+        csrf = session.json()["csrfToken"]
+        assert client.get("/preview/ports").json() == {"ports": [], "processes": []}
+        assert client.get("/preview/processes/s1/t1/log").status_code == 404
+        assert client.post("/preview/processes/s1/t1/stop").status_code == 403
+        assert client.post("/preview/stop-port", json={"port": 8000}).status_code == 403
+        stop = client.post(
+            "/preview/stop-port", json={"port": 8000}, headers={"X-CSRF-Token": csrf}
+        )
+        assert stop.status_code == 404

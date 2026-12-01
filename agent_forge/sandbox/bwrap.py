@@ -329,6 +329,17 @@ class BwrapSandbox(Sandbox):
         pids = self._sessions.process_ids()
         return await asyncio.to_thread(host_listening_ports, pids)
 
+    async def stop_listener(self, port: int) -> bool:
+        """Cancel the background session whose process tree listens on *port*."""
+        if self._sessions is None:
+            return False
+        for session_id, pid in self._sessions.process_ids_by_session().items():
+            ports = await asyncio.to_thread(host_listening_ports, [pid])
+            if port in ports:
+                await self.cancel_session(session_id)
+                return True
+        return False
+
     async def open_port(self, port: int) -> PortStream:
         """Connect to *port*; needs the network on, which shares the host network.
 
