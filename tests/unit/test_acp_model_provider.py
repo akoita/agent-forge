@@ -81,3 +81,26 @@ def test_provider_models_setting_replaces_builtin_list() -> None:
 
     assert "claude-haiku-5-5" in values
     assert "claude-opus-5-5" not in values
+
+
+def test_new_sessions_start_with_the_last_picked_model() -> None:
+    server = ACPServer(config=ForgeConfig())
+    session = ACPSession(session_id="s1", cwd="/tmp", provider="gemini")
+    assert server._apply_config_change(session, "model", "claude-haiku-5-5") is None
+    server._remember_model(session)
+
+    restarted = ACPServer(config=ForgeConfig())
+    assert restarted._default_session_provider() == "anthropic"
+    assert restarted._default_session_model() == "claude-haiku-5-5"
+
+
+def test_cli_override_beats_the_remembered_model() -> None:
+    server = ACPServer(config=ForgeConfig())
+    session = ACPSession(
+        session_id="s1", cwd="/tmp", provider="anthropic", model="claude-haiku-5-5"
+    )
+    server._remember_model(session)
+
+    pinned = ACPServer(config=ForgeConfig(), model_override="gemini-4-neon")
+    assert pinned._default_session_model() == "gemini-4-neon"
+    assert pinned._default_session_provider() == ForgeConfig().agent.default_provider

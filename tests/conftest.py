@@ -41,6 +41,9 @@ def _isolated_credentials_file(
     monkeypatch.setenv("AGENT_FORGE_CREDENTIALS_FILE", str(path))
     monkeypatch.setenv("AGENT_FORGE_STUDIO_LAYOUT_FILE", str(path.parent / "studio-layout.json"))
     monkeypatch.setenv("AGENT_FORGE_CHECKPOINT_DIR", str(path.parent / "checkpoints"))
+    monkeypatch.setenv(
+        "AGENT_FORGE_ACP_PREFERENCES_FILE", str(path.parent / "acp-preferences.json")
+    )
 
 
 @pytest.fixture
