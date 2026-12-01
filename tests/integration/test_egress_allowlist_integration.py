@@ -133,3 +133,64 @@ async def test_egress_network_is_removed_on_stop(tmp_path: Path) -> None:
     assert client.networks.get(name).attrs["Internal"] is True
     await sandbox.stop()
     assert not client.networks.list(names=[name])
+
+
+_MODE_PROBE = textwrap.dedent(
+    """
+    import socket, urllib.request, urllib.error
+
+    def via_proxy(url, method="GET"):
+        req = urllib.request.Request(url, method=method, data=b"x" if method == "POST" else None)
+        try:
+            return str(urllib.request.urlopen(req, timeout=8).status)
+        except urllib.error.HTTPError as exc:
+            return str(exc.code)
+        except Exception as exc:
+            return f"error:{type(exc).__name__}"
+
+    s = socket.socket()
+    s.settimeout(4)
+    try:
+        s.connect(("1.1.1.1", 443))
+        print("direct_public=connected")
+    except OSError as exc:
+        print(f"direct_public=blocked:{exc.errno}")
+    print("other_host=" + via_proxy("http://example.com/"))
+    print("registry_post=" + via_proxy("http://pypi.org/legacy/", "POST"))
+    print("metadata=" + via_proxy("http://169.254.169.254/latest/meta-data/"))
+    print("registry_get=" + via_proxy("http://pypi.org/simple/"))
+    """
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["registries", "open"])
+async def test_network_modes_are_enforced(tmp_path: Path, mode: str) -> None:
+    _require_docker()
+    (tmp_path / "requirements.txt").write_text("sqlalchemy\n")
+    (tmp_path / "probe.py").write_text(_MODE_PROBE)
+    sandbox = DockerSandbox()
+    await sandbox.start(
+        str(tmp_path),
+        SandboxConfig(image=_DOCKER_IMAGE, network_mode=mode, timeout_seconds=60),
+    )
+    try:
+        result = await sandbox.exec("python3 /workspace/probe.py", timeout_seconds=60)
+        proxy = sandbox._egress_proxy
+        assert proxy is not None
+        allowed, blocked = proxy.allowed_requests, proxy.blocked_requests
+    finally:
+        await sandbox.stop()
+
+    out = _parse(result.stdout)
+    assert out["direct_public"].startswith("blocked"), out
+    assert out["metadata"] == "403", out
+    assert "pypi.org" in allowed, out
+    if mode == "registries":
+        assert out["other_host"] == "403", out
+        assert out["registry_post"] == "403", out
+        assert "example.com" in blocked
+    else:
+        # Allowed by policy; whether the upstream answers depends on the host network.
+        assert out["other_host"] != "403", out
+        assert "example.com" not in blocked, out

@@ -202,11 +202,20 @@ class EgressProxyServer:
         port: int = 0,
         auth_token: str | None = None,
         connector: ConnectorFn | None = None,
+        allow_any_public: bool = False,
+        allowed_ports: Iterable[int] = (),
+        http_methods: Iterable[str] | None = None,
     ) -> None:
-        if not allowed_domains:
-            msg = "EgressProxyServer requires at least one allowed domain"
-            raise ValueError(msg)
-        self._allowed_domains = tuple(validate_egress_domain(item) for item in allowed_domains)
+        self._allowed_domains: tuple[str, ...] = ()
+        self._allow_any_public = False
+        self._allowed_ports: frozenset[int] = frozenset()
+        self._http_methods: frozenset[str] | None = None
+        self.update_policy(
+            allowed_domains,
+            allow_any_public=allow_any_public,
+            allowed_ports=allowed_ports,
+            http_methods=http_methods,
+        )
         self._bind_host = bind_host
         self._advertise_host = advertise_host or bind_host
         self._requested_port = port
@@ -217,6 +226,39 @@ class EgressProxyServer:
         self._client_tasks: set[asyncio.Task[None]] = set()
         self._allowed_requests: list[str] = []
         self._blocked_requests: list[str] = []
+
+    def update_policy(
+        self,
+        allowed_domains: Sequence[str],
+        *,
+        allow_any_public: bool = False,
+        allowed_ports: Iterable[int] = (),
+        http_methods: Iterable[str] | None = None,
+    ) -> None:
+        """Replace what the proxy allows; applies to new connections at once.
+
+        Args:
+            allowed_domains: Exact hosts or ``*.suffix`` rules.
+            allow_any_public: Allow any public host instead of a list. Private,
+                loopback, link-local and metadata addresses stay blocked.
+            allowed_ports: Destination ports to allow; empty allows any port.
+            http_methods: Methods allowed on plain-HTTP requests; ``None``
+                allows any. HTTPS tunnels are opaque to the proxy.
+
+        Raises:
+            ValueError: If a domain is invalid, or no domain is given without
+                ``allow_any_public``.
+        """
+        domains = tuple(validate_egress_domain(item) for item in allowed_domains)
+        if not domains and not allow_any_public:
+            msg = "EgressProxyServer requires at least one allowed domain"
+            raise ValueError(msg)
+        self._allowed_domains = domains
+        self._allow_any_public = allow_any_public
+        self._allowed_ports = frozenset(int(port) for port in allowed_ports)
+        self._http_methods = (
+            None if http_methods is None else frozenset(m.upper() for m in http_methods)
+        )
 
     @property
     def bound_port(self) -> int | None:
@@ -365,7 +407,9 @@ class EgressProxyServer:
     async def _dial_allowed(
         self, host: str, port: int, writer: asyncio.StreamWriter
     ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter] | None:
-        if not is_domain_allowed(host, self._allowed_domains):
+        if not self._host_allowed(host) or (
+            self._allowed_ports and port not in self._allowed_ports
+        ):
             self._blocked_requests.append(host)
             await _write_http_error(writer, 403, "Forbidden")
             return None
@@ -380,6 +424,14 @@ class EgressProxyServer:
             return None
         self._allowed_requests.append(host)
         return conn
+
+    def _host_allowed(self, host: str) -> bool:
+        if self._allow_any_public:
+            norm = host.strip().lower().rstrip(".")
+            # IP literals and localhost are refused here; resolved addresses are
+            # checked against private ranges when dialing.
+            return bool(norm) and norm != "localhost" and not _is_ip_literal(norm)
+        return is_domain_allowed(host, self._allowed_domains)
 
     async def _handle_connect(
         self,
@@ -425,6 +477,10 @@ class EgressProxyServer:
             await _write_http_error(writer, 400, "Bad Request")
             return
         host, port, origin_path = parsed_target
+        if self._http_methods is not None and method.upper() not in self._http_methods:
+            self._blocked_requests.append(host)
+            await _write_http_error(writer, 403, "Forbidden")
+            return
         upstream = await self._dial_allowed(host, port, writer)
         if upstream is None:
             return

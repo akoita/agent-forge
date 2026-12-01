@@ -38,6 +38,7 @@ cpu_limit = 1.0
 memory_limit = "512m"
 timeout_seconds = 300
 network_enabled = false
+network_mode = ""               # "off", "registries", "allowlist" or "open"; see Network Modes
 writable_cache_mounts = true
 
 [queue]
@@ -428,18 +429,31 @@ Build images with `./scripts/build-sandbox.sh <python|node|go|rust|jvm|full|univ
 - `bwrap`: Linux bubblewrap directly
 - `auto`: prefer Docker and fall back to bubblewrap when Docker is unavailable
 
-### Egress Allowlist
+### Network Modes
 
-`allowed_egress_domains` (or `--allow-domain`) lets the sandbox reach only the listed hosts, and it is enforced, not advisory:
+`network_mode` (or `--network-mode`) sets what the sandbox can reach. Every mode except `off` is enforced: on Docker the sandbox joins its own `--internal` network with no route to the internet, the LAN or cloud metadata, and its only exit is the host egress proxy.
 
-- **Docker:** the sandbox joins its own `--internal` Docker network, which has no route to the internet, the LAN or cloud metadata. Its only exit is the host egress proxy, bound to that network's gateway, which checks every request against the list. A process that ignores `HTTP_PROXY` gets "network unreachable".
-- **The allowlist wins over `network_enabled`.** With both set, the sandbox still reaches only the listed hosts. `setup_command` runs through the same proxy.
-- **Needs a Linux Docker engine on the same machine,** because the proxy binds the network's gateway. Docker Desktop fails to start with a clear error instead of falling back to open network.
-- **Not with `published_ports`.** Published ports need the open bridge network. Use the Studio preview tunnel, which works without network.
-- **bwrap refuses an allowlist.** It could only proxy by sharing the host network, which a process could bypass. Use the Docker backend.
-- **Tools must honour `HTTP_PROXY`/`HTTPS_PROXY`.** `pip`, `npm`, `cargo`, `go` and `curl` do. Tools that open raw sockets fail closed.
+| Mode | Reaches | Limits |
+| --- | --- | --- |
+| `off` | nothing (`--network none`) | default |
+| `registries` | package registries of the ecosystems found at the workspace root, or all known registries when none are found | ports 80 and 443; plain-HTTP requests `GET`/`HEAD` only |
+| `allowlist` | registries plus `allowed_egress_domains` | ports 80 and 443 |
+| `open` | any public host by name | any port; IP literals refused |
 
-Without an allowlist, `setup_command` still runs with open network, as before. [RFC-008](rfcs/008-sandbox-permissions-for-coding-sessions.md) plans registry-only network for that step.
+Registry hosts: Python `pypi.org`, `files.pythonhosted.org`; Node `registry.npmjs.org`, `registry.yarnpkg.com`; Go `proxy.golang.org`, `sum.golang.org`; Rust `index.crates.io`, `static.crates.io`; JVM `repo.maven.apache.org`, `repo1.maven.org`, `plugins.gradle.org`. The list is in `agent_forge/sandbox/network_policy.py`.
+
+Rules that hold in every proxied mode:
+
+- **Private, loopback, link-local and metadata addresses are blocked** after DNS resolution.
+- **A process cannot opt out.** Tools that ignore `HTTP_PROXY` get "network unreachable". `pip`, `npm`, `cargo`, `go` and `curl` honour it.
+- **Docker only, on a Linux engine on the same machine,** because the proxy binds the network's gateway. Docker Desktop and bwrap fail to start with a clear error instead of opening the network.
+- **No `published_ports`.** They need the open bridge network. Use the Studio preview tunnel, which works without network.
+- **`setup_command` runs in the same mode.**
+- **The agent prompt names the mode and the reachable hosts.**
+
+HTTPS is tunnelled, so the proxy checks the host and port but cannot see the method. `registry.npmjs.org` also accepts `npm publish`; so a prompt-injected command with a token planted by an attacker could publish data there. Keep Node projects in `off` mode when that matters.
+
+Legacy settings still work. Without `network_mode`, `allowed_egress_domains` alone means an enforced allowlist of exactly those hosts, and `network_enabled = true` alone means the unproxied bridge network. In that legacy open setup, `setup_command` also runs with open network.
 
 ## Inspecting Config
 
