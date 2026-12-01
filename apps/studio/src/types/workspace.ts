@@ -202,6 +202,84 @@ export interface SuperTicketDiffResponse {
   patch: string;
 }
 
+/** Where a Super-Agent thread is: queued, working, waiting on you, or finished. */
+export type ThreadStatus =
+  | "queued"
+  | "running"
+  | "checking"
+  | "needs_you"
+  | "ready"
+  | "conflict"
+  | "merged"
+  | "failed"
+  | "cancelled";
+
+/** One Super-Agent thread: an isolated worker run, as the threads list shows it. */
+export interface SuperThread {
+  id: string;
+  title: string;
+  status: ThreadStatus;
+  state: string;
+  kind: string;
+  /** Ready, and the check command passed. */
+  checked: boolean;
+  /** Ready, but no check command ran. */
+  unchecked: boolean;
+  /** Check result, failure reason, or why it waits. */
+  detail: string;
+  /** What the worker is doing now, while it runs. */
+  current_step: string;
+  steps: number;
+  attempts: number;
+  branch: string;
+  created_at: string;
+  updated_at: string;
+  started_at: number | null;
+  finished_at: number | null;
+  /** Messages waiting for the current attempt to end. */
+  queued_notes: number;
+  /** A worker is attached to this thread right now. */
+  live: boolean;
+}
+
+export interface ThreadActivity {
+  at: number;
+  kind: "step" | "state" | "error";
+  text: string;
+}
+
+export interface ThreadConversationRow {
+  role: "user" | "assistant" | "tool" | "step";
+  text: string;
+}
+
+export interface SuperThreadDetail extends SuperThread {
+  goal: string;
+  follow_ups: string[];
+  pending_notes: string[];
+  verification_summary: string;
+  blocked_reason: string;
+  activity: ThreadActivity[];
+  conversation: ThreadConversationRow[];
+}
+
+export interface ThreadSettings {
+  /** Check command set in Studio; null uses the configured one. */
+  verify_command: string | null;
+  configured_verify_command: string;
+  effective_verify_command: string;
+  provider: string;
+  model: string;
+}
+
+export interface ThreadsResponse {
+  threads: SuperThread[];
+  counts: Partial<Record<ThreadStatus, number>>;
+  settings: ThreadSettings;
+  /** The thread an action changed. */
+  thread?: SuperThread & { outcome?: string };
+}
+
 export interface FolderEntry {
   name: string;
   path: string;
@@ -327,6 +405,14 @@ export interface WorkspaceTransport {
     ticketIds?: string[],
   ): Promise<SuperStateResponse>;
   getSuperTicketDiff?(ticketId: string): Promise<SuperTicketDiffResponse>;
+  /** Super-Agent threads of the open folder, with counts and settings. */
+  listThreads?(): Promise<ThreadsResponse>;
+  getThread?(threadId: string): Promise<SuperThreadDetail>;
+  messageThread?(threadId: string, text: string): Promise<ThreadsResponse>;
+  approveThread?(threadId: string): Promise<ThreadsResponse>;
+  cancelThread?(threadId: string): Promise<ThreadsResponse>;
+  integrateThread?(threadId: string): Promise<ThreadsResponse>;
+  updateThreadSettings?(settings: { verifyCommand: string | null }): Promise<ThreadsResponse>;
   /** Ports that servers in the agent's sandbox listen on. */
   listPreviewPorts?(): Promise<PreviewPort[]>;
   /** Forward a sandbox port to a loopback URL the browser can open. */

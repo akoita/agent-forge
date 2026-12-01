@@ -1,6 +1,6 @@
 # RFC 006 — Super-Agent as a Session Supervisor
 
-**Status:** Accepted · 2026-12-01 (not yet implemented)
+**Status:** Accepted · 2026-12-01 (first slice implemented: supervisor chat over worker threads, see [Implementation status](#implementation-status))
 **Related:** [RFC-005](005-super-agent-project-orchestration.md), [ADR-030](../adr/030-full-acp-conformance-and-remote-transport.md), [ADR-031](../adr/031-multi-agent-cloud-platform-and-super-agent.md), [ADR-032](../adr/032-evidence-gated-orchestration-and-core-package-boundary.md), Milestone 23 epic [#322](https://github.com/akoita/agent-forge/issues/322) (phase 6, many agents)
 
 **Reader:** the maintainer deciding how Studio users should run and follow several agent sessions at once.
@@ -145,6 +145,21 @@ Option A uses ACP for a conversation, which is its purpose under ADR-031. The re
 - **Unit:** state derivation for every transition above, overlap detection, attention-budget batching, and refusal to answer another session's approval.
 - **Integration:** two real sessions on a stand-in sandbox. One finishes and one waits on approval. The supervisor's digest names both with correct states.
 - **Live UX check (Haiku tier):** a scripted three-session scenario. Measure how many session switches the user needs to answer "what is waiting on me", with and without the supervisor, and how long an approval waits before the user sees it.
+
+## Implementation status
+
+The first slice ships the supervisor as a Studio chat over **worker threads**, not over interactive sessions. The maintainer chose isolated threads: each thread is one ticket that a worker runs in its own git worktree, then the check runs and the user integrates.
+
+| RFC piece | Shipped as |
+| --- | --- |
+| Supervisor session | ACP session with `_meta.agentForge.role: "supervisor"`. It has only thread tools and no sandbox, and persists like any session. |
+| `start_session`, `send_to_session` | `start_thread`, `message_thread`. Messages to a running thread queue until its attempt ends (open question 2). |
+| `list_sessions`, `read_session` | `list_threads`, `read_thread`, `wait_for_threads`. |
+| Session states | Thread status: `queued`, `running`, `checking`, `ready`, `needs_you`, `conflict`, `merged`, `cancelled`, `failed`. |
+| Never approves for the user | The supervisor cannot let a waiting thread run; `integrate_thread` needs the user's approval. |
+| Proactivity, overlap trigger | Not built yet. |
+
+User guide: [Super-Agent in Studio](../features/super-agent-and-systems.md#use-it-in-studio). Code: `agent_forge/acp/supervisor.py` and `agent_forge/acp/super_threads.py`.
 
 ## Open questions
 

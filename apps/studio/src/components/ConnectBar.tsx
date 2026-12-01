@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from "react";
+import { Loader2 } from "lucide-react";
+import type { ThreadStatus } from "../types/workspace";
 
 interface ConnectBarProps {
   connected: boolean;
@@ -17,7 +19,8 @@ interface ConnectBarProps {
   memoryPanelOpen?: boolean;
   onToggleMemoryPanel?: () => void;
   superPanelOpen?: boolean;
-  superInboxCount?: number;
+  /** Thread counts by status, for the live indicator on the Super-Agent button. */
+  superCounts?: Partial<Record<ThreadStatus, number>>;
   onToggleSuperPanel?: () => void;
   terminalOpen?: boolean;
   onToggleTerminal?: () => void;
@@ -40,7 +43,7 @@ export function ConnectBar({
   memoryPanelOpen = false,
   onToggleMemoryPanel,
   superPanelOpen = false,
-  superInboxCount = 0,
+  superCounts = {},
   onToggleSuperPanel,
   terminalOpen = false,
   onToggleTerminal,
@@ -101,12 +104,14 @@ export function ConnectBar({
               </button>
             ) : null}
             {onToggleSuperPanel ? (
-              <button type="button" className="btn-secondary" onClick={onToggleSuperPanel}>
-                {superPanelOpen
-                  ? "Hide Super-Agent"
-                  : superInboxCount > 0
-                    ? `Super-Agent (${superInboxCount})`
-                    : "Super-Agent"}
+              <button
+                type="button"
+                className={`btn-secondary super-toggle${superPanelOpen ? " is-active" : ""}`}
+                aria-pressed={superPanelOpen}
+                onClick={onToggleSuperPanel}
+              >
+                Super-Agent
+                <SuperIndicator counts={superCounts} />
               </button>
             ) : null}
             {onToggleTerminal ? (
@@ -144,5 +149,27 @@ export function ConnectBar({
         )}
       </div>
     </header>
+  );
+}
+
+/** Live thread indicator: how many work now, and how many wait for the user. */
+function SuperIndicator({ counts }: { counts: Partial<Record<ThreadStatus, number>> }) {
+  const working = (counts.running ?? 0) + (counts.checking ?? 0) + (counts.queued ?? 0);
+  const waiting = (counts.needs_you ?? 0) + (counts.ready ?? 0) + (counts.conflict ?? 0);
+  if (working === 0 && waiting === 0) return null;
+  return (
+    <span className="super-indicator" aria-hidden="true">
+      {working > 0 ? (
+        <span className="super-indicator-working" title={`${working} working`}>
+          <Loader2 size={12} className="super-spin" />
+          {working}
+        </span>
+      ) : null}
+      {waiting > 0 ? (
+        <span className="super-indicator-waiting" title={`${waiting} waiting for you`}>
+          {waiting}
+        </span>
+      ) : null}
+    </span>
   );
 }

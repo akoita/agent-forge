@@ -1,843 +1,586 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
-  CircleDashed,
   CircleSlash,
   Clock,
   FileDiff,
   GitMerge,
   Loader2,
   Play,
-  RefreshCw,
+  Send,
+  Settings2,
   ShieldAlert,
-  ShieldCheck,
-  Workflow,
   X,
   XCircle,
 } from "lucide-react";
+import { AgentPanel, type AgentPanelProps, type StarterPrompt } from "./AgentPanel";
+import { SafeMarkdown } from "./SafeMarkdown";
 import type {
-  SuperAdmissionMode,
-  SuperInboxItem,
-  SuperStateResponse,
-  SuperTicket,
+  SuperThread,
+  SuperThreadDetail,
+  ThreadSettings,
+  ThreadStatus,
 } from "../types/workspace";
 
-interface SuperAgentPanelProps {
-  open: boolean;
-  connected: boolean;
-  state: SuperStateResponse | null;
-  loading: boolean;
-  /** Provider and model the Agent panel uses; workers run with the same ones. */
-  workerModelLabel?: string;
-  onRefresh: () => Promise<void> | void;
-  onRouteInput: (
-    rawText: string,
-    admissionMode: SuperAdmissionMode,
-    allowQuestion?: boolean,
-  ) => Promise<SuperStateResponse | null | void> | SuperStateResponse | null | void;
-  onDispatch?: (verifyCommand: string) => Promise<void> | void;
-  onCancelTicket?: (ticket: SuperTicket) => Promise<void> | void;
-  onAskAgent?: (text: string) => void;
-  onResolveInbox: (itemId: string, decision: "approve" | "reject") => Promise<void> | void;
-  /** Integrate every checked ready ticket, or exactly `ticketIds` after the user reviewed them. */
-  onIntegrateReady: (ticketIds?: string[]) => Promise<void> | void;
-  onReviewTicketDiff: (ticket: SuperTicket) => Promise<void> | void;
-  onClose: () => void;
-}
-
-const SUGGESTED_VERIFY_COMMAND = "pytest -q";
-
-const ADMISSION_HINTS: Record<SuperAdmissionMode, string> = {
-  guarded: "High-risk tickets wait for your OK before a worker runs them.",
-  strict: "Every ticket that changes code waits for your OK.",
-  auto: "Tickets run without asking unless a safety check stops them.",
-};
+/** Starting points for an empty Super-Agent conversation. */
+const SUPER_STARTERS: StarterPrompt[] = [
+  {
+    label: "Split a feature into threads",
+    text: "Add a /health endpoint with a test, and document it in the README. Use separate threads.",
+  },
+  {
+    label: "Fix failing tests",
+    text: "Run the tests in a thread, then start one thread per failing area to fix it.",
+  },
+  {
+    label: "Review the codebase",
+    text: "Start a review thread that lists the three riskiest parts of this codebase.",
+  },
+  { label: "What is going on?", text: "Give me a status of every thread and what needs me." },
+];
 
 type Tone = "neutral" | "info" | "warn" | "danger" | "success" | "muted";
 
-interface StateLook {
+interface StatusLook {
   label: string;
   tone: Tone;
   icon: ReactNode;
 }
 
-const ICON_SIZE = 14;
+const ICON = 14;
 
-function stateLook(ticket: SuperTicket, running: boolean, runnable: boolean): StateLook {
-  switch (ticket.state) {
-    case "intake":
-    case "triaged":
-      return {
-        label: "Planning",
-        tone: "neutral",
-        icon: <CircleDashed size={ICON_SIZE} />,
-      };
-    case "admitted":
-      if (!runnable) {
-        return { label: "Waiting", tone: "neutral", icon: <Clock size={ICON_SIZE} /> };
-      }
-      return {
-        label: running ? "Queued" : "Ready to run",
-        tone: "neutral",
-        icon: <Clock size={ICON_SIZE} />,
-      };
-    case "dispatched":
-      return {
-        label: "Working",
-        tone: "info",
-        icon: <Loader2 size={ICON_SIZE} className="super-spin" />,
-      };
-    case "verifying":
+/** Label, color and icon of a thread status, shared by rows, badges and counts. */
+export function statusLook(status: ThreadStatus, unchecked = false): StatusLook {
+  switch (status) {
+    case "queued":
+      return { label: "Queued", tone: "neutral", icon: <Clock size={ICON} /> };
+    case "running":
+      return { label: "Working", tone: "info", icon: <Loader2 size={ICON} className="super-spin" /> };
+    case "checking":
       return {
         label: "Checking",
         tone: "info",
-        icon: <Loader2 size={ICON_SIZE} className="super-spin" />,
+        icon: <Loader2 size={ICON} className="super-spin" />,
       };
-    case "ready_for_review":
-      return isUnchecked(ticket)
-        ? {
-            label: "Unchecked",
-            tone: "warn",
-            icon: <ShieldAlert size={ICON_SIZE} />,
-          }
-        : {
-            label: "Checked",
-            tone: "success",
-            icon: <ShieldCheck size={ICON_SIZE} />,
-          };
-    case "integrated":
-      return {
-        label: "Merged",
-        tone: "success",
-        icon: <GitMerge size={ICON_SIZE} />,
-      };
-    case "blocked_on_human":
-      return {
-        label: "Needs you",
-        tone: "warn",
-        icon: <AlertTriangle size={ICON_SIZE} />,
-      };
+    case "needs_you":
+      return { label: "Needs you", tone: "warn", icon: <ShieldAlert size={ICON} /> };
+    case "ready":
+      return unchecked
+        ? { label: "Ready, unchecked", tone: "warn", icon: <AlertTriangle size={ICON} /> }
+        : { label: "Ready", tone: "success", icon: <CheckCircle2 size={ICON} /> };
     case "conflict":
-      return {
-        label: "Conflict",
-        tone: "danger",
-        icon: <AlertTriangle size={ICON_SIZE} />,
-      };
+      return { label: "Conflict", tone: "warn", icon: <GitMerge size={ICON} /> };
+    case "merged":
+      return { label: "Merged", tone: "success", icon: <GitMerge size={ICON} /> };
     case "failed":
-      return {
-        label: "Failed",
-        tone: "danger",
-        icon: <XCircle size={ICON_SIZE} />,
-      };
+      return { label: "Failed", tone: "danger", icon: <XCircle size={ICON} /> };
     case "cancelled":
-      return {
-        label: "Cancelled",
-        tone: "muted",
-        icon: <CircleSlash size={ICON_SIZE} />,
-      };
-    default:
-      return {
-        label: ticket.state.replace(/_/g, " "),
-        tone: "neutral",
-        icon: <CircleDashed size={ICON_SIZE} />,
-      };
+      return { label: "Cancelled", tone: "muted", icon: <CircleSlash size={ICON} /> };
   }
 }
 
-const CANCELLABLE_STATES = new Set([
-  "intake",
-  "triaged",
-  "admitted",
-  "blocked_on_human",
-  "ready_for_review",
-  "conflict",
-]);
+const ACTIVE: ReadonlySet<ThreadStatus> = new Set(["queued", "running", "checking"]);
 
-type LaneId = "attention" | "active" | "queued" | "review" | "done" | "stopped";
-
-const LANES: { id: LaneId; title: string; collapsed?: boolean }[] = [
-  { id: "attention", title: "Needs you" },
-  { id: "active", title: "In progress" },
-  { id: "review", title: "Ready for review" },
-  { id: "queued", title: "Queued" },
-  { id: "done", title: "Merged", collapsed: true },
-  { id: "stopped", title: "Stopped", collapsed: true },
-];
-
-function laneOf(ticket: SuperTicket): LaneId {
-  switch (ticket.state) {
-    case "blocked_on_human":
-    case "conflict":
-      return "attention";
-    case "dispatched":
-    case "verifying":
-      return "active";
-    case "ready_for_review":
-      return "review";
-    case "integrated":
-      return "done";
-    case "failed":
-    case "cancelled":
-      return "stopped";
-    default:
-      return "queued";
-  }
+export function isActive(thread: Pick<SuperThread, "status" | "live">): boolean {
+  return ACTIVE.has(thread.status) || thread.live;
 }
 
-function isUnchecked(ticket: SuperTicket): boolean {
-  return ticket.metadata?.verification_reason === "unverified";
+/** "45s", "3m", "1h 5m": how long a thread has run, or ran. */
+export function formatElapsed(startedAt: number | null, endedAt: number | null, now: number): string {
+  if (!startedAt) return "";
+  const seconds = Math.max(0, Math.round((endedAt ?? now) - startedAt));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
-
-function formatScope(globs: string[]): string {
-  const cleaned = globs.filter((glob) => glob.trim());
-  if (cleaned.length === 0 || (cleaned.length === 1 && cleaned[0] === "**")) {
-    return "Whole repository";
-  }
-  return cleaned.join(", ");
-}
-
-/** One line under a ticket title that says what is happening and what comes next. */
-function ticketHint(
-  ticket: SuperTicket,
-  runnable: boolean,
-  running: boolean,
-  titles: Map<string, string>,
-): string {
-  switch (ticket.state) {
-    case "intake":
-      return "Being planned.";
-    case "triaged":
-      return "Waiting for an admission decision.";
-    case "admitted":
-      if (!runnable) {
-        const deps = ticket.depends_on.map((dep) => titles.get(dep) ?? dep).join(", ");
-        return `Waits for ${deps} to be integrated.`;
-      }
-      return running
-        ? "Starts when a worker is free. Tickets that touch the same files run one at a time."
-        : "Choose Run to start a worker.";
-    case "dispatched":
-      return "A worker is making the change in its own worktree.";
-    case "verifying":
-      return "Running the check on a clean copy of the change.";
-    case "ready_for_review":
-      return isUnchecked(ticket)
-        ? "No check ran. Review the diff, then integrate it yourself."
-        : "The check passed. Review the diff, then integrate.";
-    case "integrated":
-      return "Merged into your branch.";
-    case "blocked_on_human":
-      return "Waiting for your answer above.";
-    case "conflict":
-      return "Clashed with another change. Review it or cancel it.";
-    case "failed":
-      return ticket.blocked_reason || "The worker stopped.";
-    case "cancelled":
-      return "Cancelled.";
-    default:
-      return "";
-  }
-}
-
-interface InboxCopy {
-  title: string;
-  body: string;
-  approve: string;
-  reject: string;
-}
-
-function isCheckFailure(item: SuperInboxItem): boolean {
-  return item.options.includes("retry") || /verification failed$/i.test(item.summary);
-}
-
-function inboxCopy(item: SuperInboxItem, ticketTitle: string): InboxCopy {
-  const name = ticketTitle || item.summary;
-  if (isCheckFailure(item)) {
-    return {
-      title: `The check failed on “${name}”`,
-      body: "Run again gives the worker another try with the check output. Cancel drops the ticket.",
-      approve: "Run again",
-      reject: "Cancel ticket",
-    };
-  }
-  if (item.kind === "conflict") {
-    return {
-      title: `“${name}” clashed with another change`,
-      body: "Run again redoes the ticket on top of the latest code. Cancel drops it.",
-      approve: "Run again",
-      reject: "Cancel ticket",
-    };
-  }
-  if (item.kind === "approval") {
-    return {
-      title: `“${name}” needs your OK to run`,
-      body: "Allow lets a worker run it. Cancel drops the ticket.",
-      approve: "Allow",
-      reject: "Cancel ticket",
-    };
-  }
-  return {
-    title: item.summary,
-    body: "Continue lets the ticket go on. Cancel drops it.",
-    approve: "Continue",
-    reject: "Cancel ticket",
-  };
-}
-
-interface Banner {
-  tone: Tone;
-  text: string;
-}
-
-/** The single most useful thing to tell the user right now. */
-function describeBanner(
-  state: SuperStateResponse | null,
-  workerModelLabel: string,
-  hasCheck: boolean,
-  runnable: number,
-  decisions: number,
-): Banner | null {
-  if (!state) {
-    return null;
-  }
-  const dispatch = state.dispatch;
-  const running = (state.summary.dispatched ?? 0) + (state.summary.verifying ?? 0);
-  if (dispatch?.running) {
-    const model = [dispatch.provider, dispatch.model].filter(Boolean).join(" / ");
-    return {
-      tone: "info",
-      text: `Workers are running${model ? ` with ${model}` : ""}${
-        running > 0 ? ` on ${plural(running, "ticket")}` : ""
-      }. The board refreshes on its own.`,
-    };
-  }
-  if (dispatch?.error) {
-    return {
-      tone: "danger",
-      text: `The last run stopped: ${dispatch.error}`,
-    };
-  }
-  if (decisions > 0) {
-    return {
-      tone: "warn",
-      text: `${plural(decisions, "ticket")} ${decisions === 1 ? "needs" : "need"} your answer.`,
-    };
-  }
-  const ready = state.summary.ready_for_review;
-  if (ready > 0) {
-    return {
-      tone: "success",
-      text: `${plural(ready, "ticket")} ready for review. Open each diff, then integrate.`,
-    };
-  }
-  if (runnable > 0) {
-    return {
-      tone: hasCheck ? "info" : "warn",
-      text: `${plural(runnable, "ticket")} ready to run${
-        workerModelLabel ? ` with ${workerModelLabel}` : ""
-      }.${hasCheck ? "" : " No check is set, so changes will arrive unchecked."}`,
-    };
-  }
-  return null;
-}
-
-export function SuperAgentPanel({
-  open,
-  connected,
-  state,
-  loading,
-  workerModelLabel = "",
-  onRefresh,
-  onRouteInput,
-  onDispatch,
-  onCancelTicket,
-  onAskAgent,
-  onResolveInbox,
-  onIntegrateReady,
-  onReviewTicketDiff,
-  onClose,
-}: SuperAgentPanelProps) {
-  const [promptInput, setPromptInput] = useState("");
-  const [admissionMode, setAdmissionMode] = useState<SuperAdmissionMode>("guarded");
-  const [heldInput, setHeldInput] = useState<{
-    text: string;
-    message: string;
-  } | null>(null);
-  const [verifyCommand, setVerifyCommand] = useState("");
-  const [verifyTouched, setVerifyTouched] = useState(false);
-  const lastRunVerify = state?.dispatch?.verify_command?.trim() ?? "";
-
-  // Start from the command the last run used, so a reload keeps the check.
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => {
-    if (!verifyTouched && lastRunVerify) {
-      setVerifyCommand(lastRunVerify);
-    }
-  }, [verifyTouched, lastRunVerify]);
+    if (!active) return undefined;
+    const timer = window.setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return now;
+}
 
-  if (!open) {
-    return null;
-  }
+/** Order of the counts in the threads bar: what needs the user first. */
+const COUNT_ORDER: ThreadStatus[] = ["needs_you", "running", "checking", "queued", "ready", "conflict", "failed"];
 
-  const tickets = state?.tickets ?? [];
-  const unresolvedInbox = (state?.inbox ?? []).filter((item) => !item.resolved);
-  const decisions = unresolvedInbox.filter((item) => item.kind !== "review_bundle");
-  const readyTickets = tickets.filter((t) => t.state === "ready_for_review");
-  const checkedReady = readyTickets.filter((t) => !isUnchecked(t)).length;
-  const runnableIds = new Set(
-    state?.runnable_ids ?? tickets.filter((t) => t.state === "admitted").map((t) => t.ticket_id),
-  );
-  const ticketTitles = new Map(tickets.map((t) => [t.ticket_id, t.title]));
-  const dispatchRunning = Boolean(state?.dispatch?.running);
-  const busy = loading || dispatchRunning;
-  const configuredVerify = state?.configured_verify_command?.trim() ?? "";
-  const effectiveVerify = verifyCommand.trim() || configuredVerify;
-  const banner = describeBanner(
-    state,
-    workerModelLabel,
-    Boolean(effectiveVerify),
-    runnableIds.size,
-    decisions.length,
-  );
-
-  const lanes = LANES.map((lane) => ({
-    ...lane,
-    tickets: tickets.filter((t) => laneOf(t) === lane.id),
-  })).filter((lane) => lane.tickets.length > 0);
-
-  async function submit(text: string, allowQuestion: boolean): Promise<void> {
-    setHeldInput(null);
-    const result = await onRouteInput(text, admissionMode, allowQuestion);
-    if (result && result.routed === false) {
-      setHeldInput({
-        text,
-        message:
-          result.message ??
-          "This reads like a question. Ask the Agent panel instead, or create a ticket anyway.",
-      });
-    }
-  }
-
-  async function handleSubmit(ev: FormEvent<HTMLFormElement>): Promise<void> {
-    ev.preventDefault();
-    const cleaned = promptInput.trim();
-    if (!cleaned || busy) {
-      return;
-    }
-    setPromptInput("");
-    await submit(cleaned, false);
-  }
-
-  function renderTicket(ticket: SuperTicket) {
-    const look = stateLook(ticket, dispatchRunning, runnableIds.has(ticket.ticket_id));
-    const ready = ticket.state === "ready_for_review";
-    const canReview = Boolean(ticket.branch) || ready;
-    const canCancel = Boolean(onCancelTicket) && CANCELLABLE_STATES.has(ticket.state);
-    const canIntegrateOne = ready && isUnchecked(ticket);
-    const details = [
-      ticket.verification_summary && ticket.state !== "admitted" ? ticket.verification_summary : "",
-      ticket.blocked_reason && !["cancelled", "failed"].includes(ticket.state)
-        ? ticket.blocked_reason
-        : "",
-    ].filter(Boolean);
-    return (
-      <li key={ticket.ticket_id} className={`super-ticket tone-${look.tone}`}>
-        <div className="super-ticket-head">
-          <span className={`super-status tone-${look.tone}`}>
-            {look.icon}
-            {look.label}
-          </span>
-          <span className="super-tag">{ticket.kind}</span>
-          {ticket.risk_level === "high" ? (
-            <span className="super-tag tone-danger">high risk</span>
-          ) : null}
-        </div>
-        <div className="super-ticket-title">{ticket.title}</div>
-        <div className="super-ticket-hint">
-          {ticketHint(ticket, runnableIds.has(ticket.ticket_id), dispatchRunning, ticketTitles)}
-        </div>
-        <div className="super-ticket-meta">
-          <span>{formatScope(ticket.scope_globs)}</span>
-          <span>Risk {ticket.risk_level}</span>
-          {ticket.attempts > 0 ? <span>{plural(ticket.attempts, "attempt")}</span> : null}
-          <span className="super-ticket-id">{ticket.ticket_id}</span>
-        </div>
-        {details.length > 0 ? (
-          <details className="super-ticket-details">
-            <summary>
-              <ChevronRight size={12} className="super-chevron" />
-              Details
-            </summary>
-            {details.map((line) => (
-              <div key={line} className="super-ticket-detail-line">
-                {line}
-              </div>
-            ))}
-          </details>
-        ) : null}
-        {canReview || canCancel ? (
-          <div className="super-ticket-actions">
-            {canReview ? (
-              <button
-                type="button"
-                className="super-btn"
-                disabled={!connected || loading}
-                aria-label={`Review ticket diff ${ticket.ticket_id}`}
-                onClick={() => void onReviewTicketDiff(ticket)}
-              >
-                <FileDiff size={ICON_SIZE} />
-                Review diff
-              </button>
-            ) : null}
-            {canIntegrateOne ? (
-              <button
-                type="button"
-                className="super-btn"
-                disabled={!connected || busy}
-                aria-label={`Integrate ticket ${ticket.ticket_id}`}
-                title="Merge this change after you reviewed it. No check ran on it."
-                onClick={() => void onIntegrateReady([ticket.ticket_id])}
-              >
-                <GitMerge size={ICON_SIZE} />
-                Integrate
-              </button>
-            ) : null}
-            {canCancel && onCancelTicket ? (
-              <button
-                type="button"
-                className="super-btn super-btn-quiet"
-                disabled={!connected || busy}
-                aria-label={`Cancel ticket ${ticket.ticket_id}`}
-                onClick={() => void onCancelTicket(ticket)}
-              >
-                Cancel
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-      </li>
-    );
-  }
-
+function ThreadCounts({ counts }: { counts: Partial<Record<ThreadStatus, number>> }) {
+  const parts = COUNT_ORDER.filter((status) => (counts[status] ?? 0) > 0);
+  if (parts.length === 0) return null;
   return (
-    <aside
-      className="studio-super-slot super-panel"
-      aria-label="Super-Agent Ticket Board and Inbox"
-    >
-      <header className="super-header">
-        <Workflow size={16} className="super-header-icon" />
-        <span className="super-header-title">Super-Agent</span>
-        {decisions.length > 0 ? (
-          <span className="super-count tone-warn" title="Tickets waiting for your answer">
-            {decisions.length} need you
+    <span className="thread-counts">
+      {parts.map((status) => {
+        const look = statusLook(status);
+        return (
+          <span key={status} className={`thread-count tone-${look.tone}`}>
+            {look.icon}
+            {counts[status]} {look.label.toLowerCase()}
           </span>
-        ) : null}
-        <span className="super-header-spacer" />
-        <button
-          type="button"
-          className="super-icon-btn"
-          aria-label="Refresh board"
-          title="Refresh board"
-          disabled={!connected || loading}
-          onClick={() => void onRefresh()}
-        >
-          <RefreshCw size={ICON_SIZE} />
-        </button>
-        <button
-          type="button"
-          className="super-icon-btn"
-          aria-label="Close Super-Agent"
-          title="Close"
-          onClick={onClose}
-        >
-          <X size={ICON_SIZE} />
-        </button>
-      </header>
+        );
+      })}
+    </span>
+  );
+}
 
-      <div className="super-scroll">
-        <form className="super-section super-composer" onSubmit={(ev) => void handleSubmit(ev)}>
-          <label htmlFor="super-goal-input" className="super-section-title">
-            New goal
-          </label>
-          {tickets.length === 0 ? (
-            <p className="super-muted">
-              Give a goal with several parts. Each part becomes a ticket that a worker builds in its
-              own worktree. For a question, use the Agent panel.
-            </p>
-          ) : null}
-          <textarea
-            id="super-goal-input"
-            aria-label="Super-Agent project input"
-            rows={tickets.length === 0 ? 3 : 2}
-            className="super-input super-textarea"
-            placeholder={"1. Add a /health endpoint in app.py\n2. Add tests for it"}
-            value={promptInput}
-            disabled={!connected || busy}
-            onChange={(ev) => setPromptInput(ev.target.value)}
-          />
-          <div className="super-composer-row">
-            <label htmlFor="super-admission-select" className="sr-only">
-              Super-Agent admission mode
-            </label>
-            <select
-              id="super-admission-select"
-              className="super-input super-select"
-              value={admissionMode}
-              disabled={!connected || busy}
-              aria-describedby="super-admission-hint"
-              onChange={(ev) => setAdmissionMode(ev.target.value as SuperAdmissionMode)}
-            >
-              <option value="guarded">Guarded</option>
-              <option value="strict">Strict</option>
-              <option value="auto">Auto</option>
-            </select>
-            <button
-              type="submit"
-              className="super-btn super-btn-primary"
-              disabled={!connected || busy || !promptInput.trim()}
-            >
-              Plan tickets
-            </button>
-          </div>
-          <div id="super-admission-hint" className="super-muted">
-            {ADMISSION_HINTS[admissionMode]}
-          </div>
-        </form>
+interface ThreadListProps {
+  threads: SuperThread[];
+  counts: Partial<Record<ThreadStatus, number>>;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}
 
-        {heldInput ? (
-          <div className="super-banner tone-warn" role="status">
-            <div>{heldInput.message}</div>
-            <div className="super-ticket-actions">
-              {onAskAgent ? (
+/** Compact, always-visible list of threads with live status. */
+export function ThreadList({ threads, counts, selectedId, onSelect }: ThreadListProps) {
+  const [collapsed, setCollapsed] = useState(false);
+  const now = useNow(threads.some(isActive));
+  return (
+    <section className="thread-list" aria-label="Threads">
+      <button
+        type="button"
+        className="thread-list-head"
+        aria-expanded={!collapsed}
+        onClick={() => setCollapsed((prev) => !prev)}
+      >
+        {collapsed ? <ChevronRight size={ICON} /> : <ChevronDown size={ICON} />}
+        <span className="thread-list-title">Threads</span>
+        <span className="thread-list-total">{threads.length}</span>
+        <ThreadCounts counts={counts} />
+      </button>
+      {collapsed ? null : threads.length === 0 ? (
+        <p className="thread-empty">
+          No threads yet. Ask for a change below and the Super-Agent starts threads here. Each one
+          works in its own copy of the repo until you integrate it.
+        </p>
+      ) : (
+        <ul className="thread-rows">
+          {threads.map((thread) => {
+            const look = statusLook(thread.status, thread.unchecked);
+            const secondary =
+              thread.status === "running" && thread.current_step
+                ? thread.current_step
+                : thread.detail;
+            return (
+              <li key={thread.id}>
                 <button
                   type="button"
-                  className="super-btn super-btn-primary"
-                  onClick={() => {
-                    onAskAgent(heldInput.text);
-                    setHeldInput(null);
-                  }}
+                  className={`thread-row tone-${look.tone}${thread.id === selectedId ? " is-selected" : ""}`}
+                  onClick={() => onSelect(thread.id)}
+                  aria-label={`Open thread ${thread.title}`}
                 >
-                  Ask the Agent
+                  <span className="thread-row-icon">{look.icon}</span>
+                  <span className="thread-row-main">
+                    <span className="thread-row-title">{thread.title}</span>
+                    {secondary ? <span className="thread-row-sub">{secondary}</span> : null}
+                  </span>
+                  <span className="thread-row-status">{look.label}</span>
+                  <span className="thread-row-time">
+                    {formatElapsed(thread.started_at, thread.finished_at, now)}
+                  </span>
+                  <ChevronRight size={ICON} className="thread-row-chevron" />
                 </button>
-              ) : null}
-              <button
-                type="button"
-                className="super-btn"
-                disabled={!connected || busy}
-                onClick={() => void submit(heldInput.text, true)}
-              >
-                Create ticket anyway
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {onDispatch ? (
-          <section className="super-section" aria-labelledby="super-verify-label">
-            <label
-              id="super-verify-label"
-              htmlFor="super-verify-input"
-              className="super-section-title"
-            >
-              Check each change
-            </label>
-            <input
-              id="super-verify-input"
-              aria-label="Verify command"
-              className="super-input super-mono"
-              placeholder={configuredVerify || "Command, for example pytest -q"}
-              value={verifyCommand}
-              disabled={!connected || busy}
-              spellCheck={false}
-              onChange={(ev) => {
-                setVerifyTouched(true);
-                setVerifyCommand(ev.target.value);
-              }}
-            />
-            {verifyCommand.trim() ? (
-              <div className="super-verify-status tone-success">
-                <ShieldCheck size={ICON_SIZE} />
-                <span>
-                  Each change runs <code>{verifyCommand.trim()}</code> in a sandbox. Only passing
-                  changes count as checked.
-                </span>
-              </div>
-            ) : configuredVerify ? (
-              <div className="super-verify-status tone-success">
-                <ShieldCheck size={ICON_SIZE} />
-                <span>
-                  Using <code>{configuredVerify}</code> from agent-forge.toml.
-                </span>
-              </div>
-            ) : (
-              <div className="super-verify-status tone-warn" role="note">
-                <ShieldAlert size={ICON_SIZE} />
-                <span>
-                  Not set. Changes arrive unchecked and you review each one yourself.
-                  <button
-                    type="button"
-                    className="super-link-btn"
-                    disabled={!connected || busy}
-                    onClick={() => {
-                      setVerifyTouched(true);
-                      setVerifyCommand(SUGGESTED_VERIFY_COMMAND);
-                    }}
-                  >
-                    Use {SUGGESTED_VERIFY_COMMAND}
-                  </button>
-                </span>
-              </div>
-            )}
-          </section>
-        ) : null}
-
-        <div className="super-actionbar">
-          {onDispatch ? (
-            <button
-              type="button"
-              className="super-btn super-btn-primary"
-              disabled={!connected || busy || runnableIds.size === 0}
-              onClick={() => void onDispatch(verifyCommand.trim())}
-            >
-              {dispatchRunning ? (
-                <>
-                  <Loader2 size={ICON_SIZE} className="super-spin" />
-                  Running…
-                </>
-              ) : (
-                <>
-                  <Play size={ICON_SIZE} />
-                  Run tickets ({runnableIds.size})
-                </>
-              )}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="super-btn"
-            disabled={!connected || busy || checkedReady === 0}
-            title="Merge every ticket whose check passed"
-            onClick={() => void onIntegrateReady()}
-          >
-            <GitMerge size={ICON_SIZE} />
-            Integrate checked ({checkedReady})
-          </button>
-        </div>
-
-        {banner ? (
-          <div className={`super-banner tone-${banner.tone}`} role="status" aria-label="Next step">
-            {banner.text}
-          </div>
-        ) : null}
-
-        {state && tickets.length > 0 ? <ProgressStrip tickets={tickets} /> : null}
-
-        {decisions.length > 0 ? (
-          <section className="super-section super-attention" aria-label="Attention Inbox">
-            <div className="super-section-title">Waiting for your answer</div>
-            <ul className="super-list">
-              {decisions.map((item) => {
-                const title = item.ticket_ids.map((id) => ticketTitles.get(id) ?? "").join(", ");
-                const copy = inboxCopy(item, title);
-                return (
-                  <li key={item.item_id} className="super-ask">
-                    <div className="super-ask-title">
-                      <AlertTriangle size={ICON_SIZE} />
-                      {copy.title}
-                    </div>
-                    {item.detail ? <div className="super-ask-detail">{item.detail}</div> : null}
-                    <div className="super-muted">{copy.body}</div>
-                    <div className="super-ticket-actions">
-                      <button
-                        type="button"
-                        className="super-btn super-btn-primary"
-                        disabled={!connected || busy}
-                        aria-label={`${copy.approve} ${item.item_id}`}
-                        onClick={() => void onResolveInbox(item.item_id, "approve")}
-                      >
-                        {copy.approve}
-                      </button>
-                      <button
-                        type="button"
-                        className="super-btn super-btn-danger"
-                        disabled={!connected || busy}
-                        aria-label={`${copy.reject} ${item.item_id}`}
-                        onClick={() => void onResolveInbox(item.item_id, "reject")}
-                      >
-                        {copy.reject}
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ) : null}
-
-        <section className="super-section super-board" aria-label="Ticket Board">
-          <div className="super-section-title">Tickets ({tickets.length})</div>
-          {tickets.length === 0 ? (
-            <div className="super-empty">
-              <CheckCircle2 size={18} />
-              <span>No tickets yet. Plan a goal above to create some.</span>
-            </div>
-          ) : (
-            lanes.map((lane) => (
-              <details key={lane.id} className="super-lane" open={!lane.collapsed}>
-                <summary className="super-lane-title">
-                  <ChevronRight size={12} className="super-chevron" />
-                  {lane.title}
-                  <span className="super-lane-count">{lane.tickets.length}</span>
-                </summary>
-                <ul className="super-list">{lane.tickets.map(renderTicket)}</ul>
-              </details>
-            ))
-          )}
-        </section>
-      </div>
-    </aside>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 
-const STRIP_SEGMENTS: { id: LaneId; label: string; tone: Tone }[] = [
-  { id: "done", label: "Merged", tone: "success" },
-  { id: "review", label: "Ready", tone: "success" },
-  { id: "active", label: "Running", tone: "info" },
-  { id: "attention", label: "Needs you", tone: "warn" },
-  { id: "queued", label: "Queued", tone: "neutral" },
-  { id: "stopped", label: "Stopped", tone: "muted" },
-];
+interface ThreadViewProps {
+  thread: SuperThreadDetail | null;
+  /** Summary from the list, shown while the detail loads. */
+  summary: SuperThread | null;
+  busy: boolean;
+  onBack: () => void;
+  onMessage: (text: string) => Promise<void> | void;
+  onApprove?: () => void;
+  onCancel?: () => void;
+  onIntegrate?: () => void;
+  onReviewDiff?: () => void;
+}
 
-/** A stacked bar of where every ticket is, readable at a glance. */
-function ProgressStrip({ tickets }: { tickets: SuperTicket[] }) {
-  const counts = STRIP_SEGMENTS.map((seg) => ({
-    ...seg,
-    count: tickets.filter((t) => laneOf(t) === seg.id).length,
-  })).filter((seg) => seg.count > 0);
+function messageHint(status: ThreadStatus): string {
+  switch (status) {
+    case "running":
+    case "checking":
+      return "It gets your message when its current attempt ends.";
+    case "queued":
+      return "It starts with your message added.";
+    case "needs_you":
+      return "Sending approves it and runs it with your message.";
+    case "ready":
+    case "conflict":
+      return "It runs again from a fresh copy with your message.";
+    default:
+      return "It continues in a new thread with your message.";
+  }
+}
+
+/** One thread, opened: live steps, the worker's report, its goal, and a way to step in. */
+export function ThreadView({
+  thread,
+  summary,
+  busy,
+  onBack,
+  onMessage,
+  onApprove,
+  onCancel,
+  onIntegrate,
+  onReviewDiff,
+}: ThreadViewProps) {
+  const base = thread ?? summary;
+  const [draft, setDraft] = useState("");
+  const stepsRef = useRef<HTMLOListElement>(null);
+  const now = useNow(Boolean(base && isActive(base)));
+  const activity = thread?.activity ?? [];
+  useEffect(() => {
+    const list = stepsRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [activity.length]);
+  const report = useMemo(() => {
+    const replies = (thread?.conversation ?? []).filter((row) => row.role === "assistant");
+    return replies.length > 0 ? replies[replies.length - 1].text : "";
+  }, [thread?.conversation]);
+
+  if (!base) {
+    return (
+      <div className="thread-view">
+        <div className="thread-view-head">
+          <button type="button" className="super-btn super-btn-quiet" onClick={onBack}>
+            <ArrowLeft size={ICON} /> Chat
+          </button>
+        </div>
+        <p className="thread-empty">This thread is no longer listed.</p>
+      </div>
+    );
+  }
+  const look = statusLook(base.status, base.unchecked);
+  const live = isActive(base);
+  const canIntegrate = base.status === "ready" || base.status === "conflict";
+  const canCancel = !["merged", "failed", "cancelled"].includes(base.status);
+
+  async function submit(ev: FormEvent) {
+    ev.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    await onMessage(text);
+    setDraft("");
+  }
+
   return (
-    <div className="super-strip" aria-label="Ticket summary">
-      <div className="super-strip-bar" aria-hidden="true">
-        {counts.map((seg) => (
-          <span
-            key={seg.id}
-            className={`super-strip-seg tone-${seg.tone}`}
-            style={{ flexGrow: seg.count }}
-          />
-        ))}
+    <div className="thread-view" aria-label={`Thread ${base.title}`}>
+      <div className="thread-view-head">
+        <button type="button" className="super-btn super-btn-quiet" onClick={onBack}>
+          <ArrowLeft size={ICON} /> Chat
+        </button>
+        <div className="thread-view-title">
+          <h2>{base.title}</h2>
+          <div className="thread-view-meta">
+            <span className={`thread-badge tone-${look.tone}`}>
+              {look.icon}
+              {look.label}
+            </span>
+            <span>{base.kind}</span>
+            {base.attempts > 0 ? <span>attempt {base.attempts}</span> : null}
+            {base.started_at ? (
+              <span>{formatElapsed(base.started_at, base.finished_at, now)}</span>
+            ) : null}
+            <code>{base.id}</code>
+          </div>
+        </div>
       </div>
-      <div className="super-strip-legend">
-        {counts.map((seg) => (
-          <span key={seg.id} className="super-strip-item">
-            <span className={`super-dot tone-${seg.tone}`} />
-            {seg.label} {seg.count}
-          </span>
-        ))}
+
+      <div className="thread-actions">
+        {base.status === "needs_you" && onApprove ? (
+          <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={onApprove}>
+            <Play size={ICON} /> Let it run
+          </button>
+        ) : null}
+        {base.branch && onReviewDiff ? (
+          <button type="button" className="super-btn" disabled={busy} onClick={onReviewDiff}>
+            <FileDiff size={ICON} /> Review diff
+          </button>
+        ) : null}
+        {canIntegrate && onIntegrate ? (
+          <button
+            type="button"
+            className="super-btn super-btn-primary"
+            disabled={busy}
+            onClick={onIntegrate}
+          >
+            <GitMerge size={ICON} /> Integrate
+          </button>
+        ) : null}
+        {canCancel && onCancel ? (
+          <button type="button" className="super-btn super-btn-danger" disabled={busy} onClick={onCancel}>
+            <X size={ICON} /> {live ? "Stop" : "Cancel"}
+          </button>
+        ) : null}
       </div>
+
+      <div className="thread-view-body">
+        {base.detail && !live ? (
+          <p className={`thread-detail tone-${look.tone}`}>{base.detail}</p>
+        ) : null}
+
+        <section className="thread-section">
+          <h3>
+            {live ? <Loader2 size={ICON} className="super-spin" /> : null}
+            {live ? "What it is doing" : "Steps"}
+          </h3>
+          {activity.length === 0 ? (
+            <p className="super-muted">
+              {live ? "Starting…" : "No steps recorded in this Studio session."}
+            </p>
+          ) : (
+            <ol className="thread-steps" ref={stepsRef}>
+              {activity.map((item, idx) => (
+                <li key={`${item.at}-${idx}`} className={`thread-step kind-${item.kind}`}>
+                  {item.text}
+                </li>
+              ))}
+            </ol>
+          )}
+          {live && base.current_step ? (
+            <p className="thread-now">
+              Now: <span>{base.current_step}</span>
+            </p>
+          ) : null}
+        </section>
+
+        {report ? (
+          <section className="thread-section">
+            <h3>Worker's report</h3>
+            <div className="thread-report">
+              <SafeMarkdown text={report} />
+            </div>
+          </section>
+        ) : null}
+
+        <section className="thread-section">
+          <h3>Instructions</h3>
+          <p className="thread-goal">{thread?.goal ?? "…"}</p>
+          {thread && thread.follow_ups.length > 0 ? (
+            <ul className="thread-follow-ups">
+              {thread.follow_ups.map((note, idx) => (
+                <li key={idx}>{note}</li>
+              ))}
+            </ul>
+          ) : null}
+          {thread && thread.pending_notes.length > 0 ? (
+            <p className="super-muted">
+              Waiting to deliver: {thread.pending_notes.join(" · ")}
+            </p>
+          ) : null}
+        </section>
+
+        {thread && thread.conversation.length > 0 ? (
+          <details className="thread-section thread-transcript">
+            <summary>Full worker conversation ({thread.conversation.length})</summary>
+            <ol>
+              {thread.conversation.map((row, idx) => (
+                <li key={idx} className={`transcript-${row.role}`}>
+                  <span className="transcript-role">{row.role === "step" ? "→" : row.role}</span>
+                  <span className="transcript-text">{row.text}</span>
+                </li>
+              ))}
+            </ol>
+          </details>
+        ) : null}
+      </div>
+
+      <form className="thread-message" onSubmit={(ev) => void submit(ev)}>
+        <textarea
+          aria-label="Message this thread"
+          placeholder="Message this thread…"
+          value={draft}
+          rows={2}
+          onChange={(ev) => setDraft(ev.target.value)}
+          onKeyDown={(ev) => {
+            if (ev.key === "Enter" && !ev.shiftKey) {
+              ev.preventDefault();
+              void submit(ev);
+            }
+          }}
+        />
+        <div className="thread-message-row">
+          <span className="super-muted">{messageHint(base.status)}</span>
+          <button type="submit" className="super-btn super-btn-primary" disabled={busy || !draft.trim()}>
+            <Send size={ICON} /> Send
+          </button>
+        </div>
+      </form>
     </div>
+  );
+}
+
+interface SettingsProps {
+  settings: ThreadSettings | null;
+  modelLabel: string;
+  onSave: (verifyCommand: string | null) => Promise<void> | void;
+  onClose: () => void;
+}
+
+function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: SettingsProps) {
+  const [value, setValue] = useState(settings?.verify_command ?? settings?.configured_verify_command ?? "");
+  const configured = settings?.configured_verify_command ?? "";
+  return (
+    <form
+      className="thread-settings"
+      aria-label="Thread settings"
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        void onSave(value.trim() === configured ? null : value.trim());
+        onClose();
+      }}
+    >
+      <label htmlFor="thread-check-command">Check each thread with</label>
+      <div className="thread-settings-row">
+        <input
+          id="thread-check-command"
+          className="super-input"
+          placeholder="Command, for example pytest -q"
+          value={value}
+          onChange={(ev) => setValue(ev.target.value)}
+        />
+        <button type="submit" className="super-btn super-btn-primary">
+          Save
+        </button>
+      </div>
+      <p className="super-muted">
+        {value.trim()
+          ? "A thread is ready only when this passes. It runs in a fresh copy of the repo."
+          : "No check: threads arrive unchecked and you review each diff yourself."}
+        {configured ? ` Config default: ${configured}.` : ""}
+      </p>
+      <p className="super-muted">Threads use this chat's model{modelLabel ? ` (${modelLabel})` : ""}.</p>
+    </form>
+  );
+}
+
+export interface SuperAgentPanelProps {
+  /** The Super-Agent conversation, rendered with the Agent panel. */
+  chat: AgentPanelProps;
+  threads: SuperThread[];
+  counts: Partial<Record<ThreadStatus, number>>;
+  settings: ThreadSettings | null;
+  selectedThreadId: string | null;
+  threadDetail: SuperThreadDetail | null;
+  busy: boolean;
+  modelLabel: string;
+  onSelectThread: (id: string | null) => void;
+  onMessageThread: (id: string, text: string) => Promise<void> | void;
+  onApproveThread?: (id: string) => void;
+  onCancelThread?: (id: string) => void;
+  onIntegrateThread?: (id: string) => void;
+  onReviewThreadDiff?: (thread: SuperThread) => void;
+  onSaveSettings?: (verifyCommand: string | null) => Promise<void> | void;
+  onClose: () => void;
+}
+
+/**
+ * The Super-Agent: a normal chat whose agent starts and manages threads, with
+ * the threads always listed above the conversation and openable one by one.
+ */
+export function SuperAgentPanel({
+  chat,
+  threads,
+  counts,
+  settings,
+  selectedThreadId,
+  threadDetail,
+  busy,
+  modelLabel,
+  onSelectThread,
+  onMessageThread,
+  onApproveThread,
+  onCancelThread,
+  onIntegrateThread,
+  onReviewThreadDiff,
+  onSaveSettings,
+  onClose,
+}: SuperAgentPanelProps) {
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const selected = threads.find((t) => t.id === selectedThreadId) ?? null;
+  const detail = threadDetail && threadDetail.id === selectedThreadId ? threadDetail : null;
+
+  const headerExtra = (
+    <span className="super-header-tools">
+      {onSaveSettings ? (
+        <button
+          type="button"
+          className="super-icon-btn"
+          aria-label="Thread settings"
+          aria-expanded={settingsOpen}
+          onClick={() => setSettingsOpen((prev) => !prev)}
+        >
+          <Settings2 size={15} />
+        </button>
+      ) : null}
+      <button type="button" className="super-icon-btn" aria-label="Close Super-Agent" onClick={onClose}>
+        <X size={15} />
+      </button>
+    </span>
+  );
+
+  const topSlot = (
+    <>
+      {settingsOpen && onSaveSettings ? (
+        <ThreadSettingsPanel
+          settings={settings}
+          modelLabel={modelLabel}
+          onSave={onSaveSettings}
+          onClose={() => setSettingsOpen(false)}
+        />
+      ) : null}
+      <ThreadList
+        threads={threads}
+        counts={counts}
+        selectedId={selectedThreadId}
+        onSelect={(id) => onSelectThread(id === selectedThreadId ? null : id)}
+      />
+    </>
+  );
+
+  const bodyOverride = selectedThreadId ? (
+    <ThreadView
+      thread={detail}
+      summary={selected}
+      busy={busy}
+      onBack={() => onSelectThread(null)}
+      onMessage={(text) => onMessageThread(selectedThreadId, text)}
+      onApprove={onApproveThread ? () => onApproveThread(selectedThreadId) : undefined}
+      onCancel={onCancelThread ? () => onCancelThread(selectedThreadId) : undefined}
+      onIntegrate={onIntegrateThread ? () => onIntegrateThread(selectedThreadId) : undefined}
+      onReviewDiff={
+        onReviewThreadDiff && selected ? () => onReviewThreadDiff(selected) : undefined
+      }
+    />
+  ) : undefined;
+
+  return (
+    <AgentPanel
+      {...chat}
+      className="super-panel super-slot"
+      title="Super-Agent"
+      ariaLabel="Super-Agent"
+      assistantLabel="Super-Agent"
+      starterPrompts={SUPER_STARTERS}
+      emptyIntro="Tell the Super-Agent what you want. It answers, or splits the work into threads that run in parallel, then follows them for you."
+      headerExtra={headerExtra}
+      topSlot={topSlot}
+      bodyOverride={bodyOverride}
+      onDryRun={undefined}
+      composerPlaceholder="Ask the Super-Agent for a change, a status, or to steer a thread"
+    />
   );
 }

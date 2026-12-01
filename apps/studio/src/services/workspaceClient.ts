@@ -13,6 +13,8 @@ import type {
   SuperDispatchOptions,
   SuperStateResponse,
   SuperTicketDiffResponse,
+  SuperThreadDetail,
+  ThreadsResponse,
   TreeEntry,
   WorkspaceChange,
   WorkspaceFile,
@@ -601,5 +603,76 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       throw new Error(await parseErrorDetail(resp));
     }
     return (await resp.json()) as SuperTicketDiffResponse;
+  }
+
+  async listThreads(): Promise<ThreadsResponse> {
+    const resp = await fetch(this.url("/workspace/super/threads"), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ThreadsResponse;
+  }
+
+  async getThread(threadId: string): Promise<SuperThreadDetail> {
+    const resp = await fetch(
+      this.url(`/workspace/super/threads/${encodeURIComponent(threadId)}`),
+      { method: "GET", credentials: "include" },
+    );
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SuperThreadDetail;
+  }
+
+  private async threadAction(
+    threadId: string,
+    action: "message" | "approve" | "cancel" | "integrate",
+    body?: Record<string, unknown>,
+  ): Promise<ThreadsResponse> {
+    const resp = await fetch(
+      this.url(`/workspace/super/threads/${encodeURIComponent(threadId)}/${action}`),
+      {
+        method: "POST",
+        credentials: "include",
+        headers: this.postHeaders(),
+        body: body ? JSON.stringify(body) : undefined,
+      },
+    );
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ThreadsResponse;
+  }
+
+  messageThread(threadId: string, text: string): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "message", { text });
+  }
+
+  approveThread(threadId: string): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "approve");
+  }
+
+  cancelThread(threadId: string): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "cancel");
+  }
+
+  integrateThread(threadId: string): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "integrate");
+  }
+
+  async updateThreadSettings(settings: { verifyCommand: string | null }): Promise<ThreadsResponse> {
+    const resp = await fetch(this.url("/workspace/super/threads/settings"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify({ verify_command: settings.verifyCommand }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ThreadsResponse;
   }
 }

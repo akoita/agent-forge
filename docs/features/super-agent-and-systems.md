@@ -7,12 +7,12 @@ Project-level Router–Worker ticket orchestration (`agent-forge super`) and dec
 - **Super-Agent (`agent-forge super`):** Routes user requests via `IntakeRouter` and an admission matrix (`guarded`, `strict`, `auto`) into a persistent `TicketLedger`, dispatches parallel worktree workers, verifies candidates, and integrates passing branches (`--auto-integrate`).
 - **No-change tickets:** When a worker returns an empty patch, the Super-Agent runs the verify command on the unchanged base revision. If it passes, the ticket is marked `integrated` with `verification_reason: already_satisfied`, because earlier work already did the job. Otherwise the ticket retries, then goes to the inbox.
 - **No verify command:** When neither a verify command nor a verifier is set, a changed ticket goes straight to `ready_for_review` with `verification_reason: unverified`. It does not retry or wait in the inbox. Automatic and bulk integration skip it; you integrate it by name after you review the diff.
-- **Studio Ticket Board & Inbox:** Plans goals into tickets, runs them with workers, shows live state and a "Next step" hint, and lets you review diffs, decide Inbox items, cancel tickets, and integrate. See [Use it in Studio](#use-it-in-studio).
+- **Studio Super-Agent chat:** A conversational supervisor that starts worker threads, follows them, steers or stops them, and integrates them after you approve. See [Use it in Studio](#use-it-in-studio).
 - **Declarative `system.yaml` (`agent_forge.systems`):** Validates `agent-forge.io/v1alpha1` multi-agent graphs (cycles, reachability, secrets, egress rules, budgets), computes topological execution stages, and runs local dry-run simulations.
 
 ## Where it runs
 
-- **Available locally:** `agent-forge super`, `agent-forge system`, Studio Ticket Board (`/workspace/super/*`), Python `SystemBuilder` (`agent_forge.systems`), and TypeScript `SystemBuilder` (`apps/studio/src/sdk/systemSdk.ts`).
+- **Available locally:** `agent-forge super`, `agent-forge system`, Studio Super-Agent chat (`/workspace/super/*`), Python `SystemBuilder` (`agent_forge.systems`), and TypeScript `SystemBuilder` (`apps/studio/src/sdk/systemSdk.ts`).
 - **Planned:** Managed multi-tenant cloud control plane and observability/kill-switch Admin Console (Milestone 18 issues `#253`–`#254`).
 
 ## How to use it
@@ -32,40 +32,38 @@ agent-forge system run examples/systems/single-agent.yaml --goal "Fix health end
 
 ## Use it in Studio
 
-Open the Super-Agent panel from the Studio top bar. Planning a goal only creates tickets; workers start when you choose **Run tickets**.
+Open the Super-Agent from the Studio top bar. It is a chat, like the Agent panel. Tell it what you want; it starts worker threads, follows them and reports back.
+
+A **thread** is one ticket that a worker runs in its own git worktree. When the worker finishes, the check command runs. You review the diff and decide whether to integrate it.
 
 ```mermaid
 flowchart LR
-  A[Plan tickets] -->|question?| Q[Ask the Agent instead]
-  A --> B[Queued]
-  B -->|Run tickets| C[Working → Checking]
-  C -->|check passes| D[Ready: Checked]
-  C -->|no check set| U[Ready: Unchecked]
-  C -->|check fails twice| I[Needs you: Run again or Cancel]
-  I -->|Run again| B
-  D -->|Review diff, Integrate checked| E[Merged]
-  U -->|Review diff, Integrate on the card| E
-  E -->|unblocks dependent tickets| B
+  U[You ask in the chat] --> S[Super-Agent]
+  S -->|start_thread| W[Working]
+  W --> C[Checking]
+  C -->|check passes| R[Ready]
+  C -->|no check set| RU[Ready, unchecked]
+  C -->|check fails| N[Needs you]
+  N -->|Let it run or a message| W
+  R -->|Review diff, Integrate after you allow it| M[Merged]
+  RU -->|Review diff, Integrate after you allow it| M
 ```
 
-1. Under **New goal**, enter a goal with several parts, for example `1. Add subtract() to calc.py` and `2. Add a test for it`. Choose **Plan tickets**.
-2. Under **Check each change**, enter a command, for example `python -m pytest -q`, or choose **Use pytest -q**. The field shows whether a check is set. An empty field falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Unchecked**.
-3. Choose **Run tickets**. Workers use the provider and model selected in the Agent panel, run in Docker sandboxes, and the board refreshes until they finish.
-4. For each ticket under **Ready for review**, choose **Review diff**. Merge checked tickets with **Integrate checked**, and an unchecked ticket with **Integrate** on its card. Studio never integrates on its own.
-5. Run again for tickets that waited on a dependency. A dependent ticket runs only after the ticket it depends on is integrated.
+1. Ask for a change, for example `Add subtract() to calc.py with a test, and a multiply() too`. The Super-Agent starts one thread per independent change.
+2. Follow the threads in the list above the chat. Each row shows its status, the step the worker is on, and the elapsed time. The top bar button shows how many threads are working and how many need you.
+3. Open any thread at any time. You see its live steps, the worker's report, the full conversation and its instructions.
+4. In a thread, use **Message this thread** to steer it. A message to a running thread is applied when its current attempt ends; a message to a finished thread runs it again from a fresh copy with your note.
+5. Use **Review diff**, then **Integrate**. You can also ask the Super-Agent to integrate; it always asks you first through an approval card.
+6. Use **Stop** on a running thread, or **Let it run** on one that waits for your approval.
 
-The board groups tickets by what they need: **Needs you**, **In progress**, **Ready for review**, **Queued**, then collapsed **Merged** and **Stopped** lanes. A bar above it shows the same counts at a glance.
+The gear button holds the settings: the check command and the model workers use. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Ready, unchecked**.
 
-When a check fails twice, the ticket waits under **Waiting for your answer**. **Run again** gives the worker another try; **Cancel ticket** drops it. A ticket that needs approval to run offers **Allow** instead.
-
-Studio holds back an input that reads as a single question, such as `what insight?`, and offers **Ask the Agent** or **Create ticket anyway**. Use **Cancel** on a ticket to drop it; its Inbox items close with it.
-
-If a run fails, the banner above the board shows the reason, such as a missing API key or no running Docker daemon.
+The Super-Agent never approves anything for you. It cannot let a waiting thread run, and integrating needs your approval.
 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
+pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
 (cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx)
 ```
 
@@ -75,7 +73,9 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py 
 | --- | --- | --- |
 | Super-Agent CLI | `agent-forge super route \| status \| inbox \| resolve \| integrate` | Ticket ledger and worktree worker dispatch |
 | Systems CLI | `agent-forge system validate \| plan \| run` | Validate, plan, and dry-run `system.yaml` |
-| Companion HTTP API | `GET /workspace/super/state`, `GET /workspace/super/ticket/{id}/diff`, `POST /workspace/super/route \| dispatch \| inbox/resolve \| integrate`, `POST /workspace/super/ticket/{id}/cancel` | Studio Ticket Board integration |
+| Studio supervisor session | ACP `session/new` with `_meta.agentForge.role: "supervisor"` | Super-Agent chat with thread tools |
+| Threads HTTP API | `GET /workspace/super/threads`, `GET /workspace/super/threads/{id}`, `POST /workspace/super/threads/{id}/message \| approve \| cancel \| integrate`, `POST /workspace/super/threads/settings` | Studio thread list and thread view |
+| Ticket HTTP API | `GET /workspace/super/state`, `GET /workspace/super/ticket/{id}/diff`, `POST /workspace/super/route \| dispatch \| inbox/resolve \| integrate`, `POST /workspace/super/ticket/{id}/cancel` | Ticket ledger access and diff review |
 
 ## Limits
 
@@ -87,5 +87,5 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py 
 - [System spec (`system.yaml`)](../system-spec.md)
 - [ADR-031: Multi-Agent Cloud Platform & Super-Agent](../adr/031-multi-agent-cloud-platform-and-super-agent.md)
 - [RFC-005: Super-Agent Project Orchestration](../rfcs/005-super-agent-project-orchestration.md)
-- [RFC-006: Super-Agent as a Session Supervisor](../rfcs/006-super-agent-session-supervisor.md) (accepted, not yet implemented)
+- [RFC-006: Super-Agent as a Session Supervisor](../rfcs/006-super-agent-session-supervisor.md) (accepted, first slice implemented)
 - [Roadmap](../roadmap.md)

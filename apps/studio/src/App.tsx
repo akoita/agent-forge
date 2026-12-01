@@ -38,15 +38,16 @@ import type {
   PendingDiffItem,
   BackgroundProcess,
   PreviewPort,
-  SuperAdmissionMode,
-  SuperStateResponse,
-  SuperTicket,
+  SuperThreadDetail,
+  ThreadsResponse,
   TreeEntry,
   WorkspaceTransport,
 } from "./types/workspace";
 import { detectLanguage } from "./utils/fuzzy";
 
-const SUPER_POLL_INTERVAL_MS = 3000;
+/** How often the threads list refreshes while a thread works, and while all are idle. */
+const THREADS_POLL_ACTIVE_MS = 1500;
+const THREADS_POLL_IDLE_MS = 8000;
 const PREVIEW_POLL_MS = 4000;
 
 /**
@@ -60,6 +61,8 @@ const EDITOR_WIDTH_MAX = 70;
 export interface StudioAppProps {
   transport?: WorkspaceTransport;
   acpTransport?: ACPTransport;
+  /** Connection for the Super-Agent chat. Defaults to its own WebSocket client. */
+  superAcpTransport?: ACPTransport;
   initialDiagnostics?: EditorDiagnostic[];
   editorRenderer?: EditorRenderer;
   diffRenderer?: DiffRenderer;
@@ -100,6 +103,7 @@ function takeFragmentToken(): string {
 export function StudioApp({
   transport,
   acpTransport,
+  superAcpTransport,
   initialDiagnostics = [],
   editorRenderer,
   diffRenderer,
@@ -107,6 +111,11 @@ export function StudioApp({
 }: StudioAppProps) {
   const client = useMemo(() => transport ?? new HttpWorkspaceClient(), [transport]);
   const acpClient = useMemo(() => acpTransport ?? new WebSocketACPClient(), [acpTransport]);
+  // The Super-Agent chat has its own connection, so its turns never block the Agent's.
+  const superAcpClient = useMemo(
+    () => superAcpTransport ?? acpTransport ?? new WebSocketACPClient(),
+    [superAcpTransport, acpTransport],
+  );
 
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -137,9 +146,12 @@ export function StudioApp({
   const [editorScrollRatio, setEditorScrollRatio] = useState<number | null>(null);
   const [memoryEntries, setMemoryEntries] = useState<MemoryEntry[]>([]);
   const [memoryLoading, setMemoryLoading] = useState(false);
-  const [superPanelOpen, setSuperPanelOpen] = useState(false);
-  const [superState, setSuperState] = useState<SuperStateResponse | null>(null);
-  const [superLoading, setSuperLoading] = useState(false);
+  /** What the chat slot shows: the coding Agent or the Super-Agent. */
+  const [chatMode, setChatMode] = useState<"agent" | "super">("agent");
+  const [threadsState, setThreadsState] = useState<ThreadsResponse | null>(null);
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  const [threadDetail, setThreadDetail] = useState<SuperThreadDetail | null>(null);
+  const [threadBusy, setThreadBusy] = useState(false);
   const [superDiffs, setSuperDiffs] = useState<PendingDiffItem[]>([]);
   const [diagnostics] = useState<EditorDiagnostic[]>(initialDiagnostics);
   const composerRef = useRef<ComposerHandle>(null);
@@ -227,10 +239,18 @@ export function StudioApp({
     onTurnCompleted: loadWorkspace,
     readFileBuffer,
   });
+  // The Super-Agent chat: same hook, supervisor role, its own connection.
+  const superSession = useAcpSession({
+    acp: superAcpClient,
+    onTurnCompleted: loadWorkspace,
+    role: "supervisor",
+  });
+  const superStartedFor = useRef<string | null>(null);
   const verificationRun = useMemo(() => latestVerificationRun(acpSession.timeline), [acpSession.timeline]);
   const { submitPrompt } = acpSession;
   const runDryRun = useCallback(() => {
     setAgentPanelOpen(true);
+    setChatMode("agent");
     void submitPrompt(DRY_RUN_PROMPT, [], { dryRun: true });
   }, [submitPrompt]);
 
@@ -357,49 +377,94 @@ export function StudioApp({
     }
   }, [client, loadWorkspace]);
 
-  const loadSuperState = useCallback(async () => {
-    if (!client.getSuperState) {
+  const loadThreads = useCallback(async () => {
+    if (!client.listThreads) {
       return;
     }
-    setSuperLoading(true);
     try {
-      const next = await client.getSuperState();
-      setSuperState(next);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : "Failed to load Super-Agent state.");
-    } finally {
-      setSuperLoading(false);
+      setThreadsState(await client.listThreads());
+    } catch {
+      // The list refreshes on its own; a missed poll is not worth a banner.
     }
   }, [client]);
 
-  const handleRouteSuperInput = useCallback(
-    async (
-      rawText: string,
-      admissionMode: SuperAdmissionMode,
-      allowQuestion = false,
-    ): Promise<SuperStateResponse | null> => {
-      if (!client.routeSuperInput) {
-        return null;
+  const loadThreadDetail = useCallback(
+    async (threadId: string) => {
+      if (!client.getThread) {
+        return;
       }
-      setSuperLoading(true);
+      try {
+        setThreadDetail(await client.getThread(threadId));
+      } catch (err) {
+        setErrorBanner(err instanceof Error ? err.message : "Failed to load the thread.");
+      }
+    },
+    [client],
+  );
+
+  const runThreadAction = useCallback(
+    async (
+      threadId: string,
+      action: ((id: string) => Promise<ThreadsResponse>) | undefined,
+      done: string,
+    ) => {
+      if (!action) {
+        return;
+      }
+      setThreadBusy(true);
       setErrorBanner("");
       try {
-        const next = await client.routeSuperInput(rawText, admissionMode, allowQuestion);
-        setSuperState(next);
-        if (next.routed !== false) {
-          const admitted = next.admitted_ids?.length ?? 0;
-          setStatusMessage(
-            admitted > 0
-              ? `Planned ${admitted} ticket(s). Choose Run tickets to start workers.`
-              : "Planned Super-Agent input",
-          );
-        }
-        return next;
+        const next = await action.call(client, threadId);
+        setThreadsState(next);
+        setStatusMessage(done);
+        await loadThreadDetail(threadId);
       } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : "Failed to route Super-Agent input.");
-        return null;
+        setErrorBanner(err instanceof Error ? err.message : "The thread action failed.");
       } finally {
-        setSuperLoading(false);
+        setThreadBusy(false);
+      }
+    },
+    [client, loadThreadDetail],
+  );
+
+  const handleMessageThread = useCallback(
+    async (threadId: string, text: string) => {
+      if (!client.messageThread) {
+        return;
+      }
+      setThreadBusy(true);
+      setErrorBanner("");
+      try {
+        const next = await client.messageThread(threadId, text);
+        setThreadsState(next);
+        const outcome = next.thread?.outcome;
+        if (outcome === "new_thread" && next.thread) {
+          setSelectedThreadId(next.thread.id);
+          setStatusMessage("That thread had ended, so a follow-up thread started");
+          await loadThreadDetail(next.thread.id);
+        } else {
+          setStatusMessage(outcome === "queued" ? "Message queued for the thread" : "Message sent");
+          await loadThreadDetail(threadId);
+        }
+      } catch (err) {
+        setErrorBanner(err instanceof Error ? err.message : "Failed to message the thread.");
+      } finally {
+        setThreadBusy(false);
+      }
+    },
+    [client, loadThreadDetail],
+  );
+
+  const handleSaveThreadSettings = useCallback(
+    async (verifyCommand: string | null) => {
+      if (!client.updateThreadSettings) {
+        return;
+      }
+      try {
+        setThreadsState(await client.updateThreadSettings({ verifyCommand }));
+        setStatusMessage(verifyCommand ? `Threads are checked with ${verifyCommand}` : "Thread check reset");
+      } catch (err) {
+        setErrorBanner(err instanceof Error ? err.message : "Failed to save thread settings.");
       }
     },
     [client],
@@ -407,123 +472,14 @@ export function StudioApp({
 
   const workerProvider =
     acpSession.configOptions.find((opt) => opt.id === "provider")?.currentValue ?? "";
-  const workerModel =
-    acpSession.configOptions.find((opt) => opt.id === "model")?.currentValue ?? "";
-
-  const handleDispatchSuperTickets = useCallback(
-    async (verifyCommand: string) => {
-      if (!client.dispatchSuperTickets) {
-        return;
-      }
-      setSuperLoading(true);
-      setErrorBanner("");
-      try {
-        const next = await client.dispatchSuperTickets({
-          provider: workerProvider || undefined,
-          model: workerModel || undefined,
-          verifyCommand,
-        });
-        setSuperState(next);
-        setStatusMessage("Super-Agent workers started");
-      } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : "Failed to start Super-Agent workers.");
-      } finally {
-        setSuperLoading(false);
-      }
-    },
-    [client, workerProvider, workerModel],
-  );
-
-  const handleCancelSuperTicket = useCallback(
-    async (ticket: SuperTicket) => {
-      if (!client.cancelSuperTicket) {
-        return;
-      }
-      setSuperLoading(true);
-      setErrorBanner("");
-      try {
-        const next = await client.cancelSuperTicket(ticket.ticket_id);
-        setSuperState(next);
-        setStatusMessage(`Cancelled ${ticket.ticket_id}`);
-      } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : "Failed to cancel ticket.");
-      } finally {
-        setSuperLoading(false);
-      }
-    },
-    [client],
-  );
-
-  const superDispatchRunning = Boolean(superState?.dispatch?.running);
-  useEffect(() => {
-    if (!superDispatchRunning || !client.getSuperState) {
-      return undefined;
-    }
-    const getState = client.getSuperState.bind(client);
-    const timer = window.setInterval(() => {
-      getState()
-        .then((next) => {
-          setSuperState(next);
-          if (!next.dispatch?.running) {
-            void loadWorkspace();
-          }
-        })
-        .catch(() => undefined);
-    }, SUPER_POLL_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [client, superDispatchRunning, loadWorkspace]);
-
-  const handleResolveSuperInbox = useCallback(
-    async (itemId: string, decision: "approve" | "reject") => {
-      if (!client.resolveSuperInbox) {
-        return;
-      }
-      setSuperLoading(true);
-      setErrorBanner("");
-      try {
-        const next = await client.resolveSuperInbox(itemId, decision);
-        setSuperState(next);
-        setStatusMessage(`Inbox item ${itemId}: ${decision}`);
-      } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : "Failed to resolve Inbox item.");
-      } finally {
-        setSuperLoading(false);
-      }
-    },
-    [client],
-  );
-
-  const handleIntegrateSuperReady = useCallback(
-    async (ticketIds?: string[]) => {
-      if (!client.integrateSuperReady) {
-        return;
-      }
-      setSuperLoading(true);
-      setErrorBanner("");
-      try {
-        const next = await client.integrateSuperReady("merge", ticketIds);
-        setSuperState(next);
-        await loadWorkspace();
-        setStatusMessage(
-          ticketIds
-            ? "Integrated the reviewed Super-Agent ticket"
-            : "Integrated checked Super-Agent tickets",
-        );
-      } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : "Failed to integrate verified tickets.");
-      } finally {
-        setSuperLoading(false);
-      }
-    },
-    [client, loadWorkspace],
-  );
 
   const handleReviewSuperTicketDiff = useCallback(
-    async (ticket: SuperTicket) => {
+    async (thread: { id: string; title: string }) => {
       if (!client.getSuperTicketDiff) {
         return;
       }
-      setSuperLoading(true);
+      const ticket = { ticket_id: thread.id, title: thread.title };
+      setThreadBusy(true);
       setErrorBanner("");
       try {
         const diffResp = await client.getSuperTicketDiff(ticket.ticket_id);
@@ -551,7 +507,7 @@ export function StudioApp({
           err instanceof Error ? err.message : `Failed to load diff for ${ticket.ticket_id}`,
         );
       } finally {
-        setSuperLoading(false);
+        setThreadBusy(false);
       }
     },
     [client],
@@ -592,9 +548,10 @@ export function StudioApp({
         await loadWorkspace();
         setConnected(true);
         setAgentPanelOpen(true);
+    setChatMode("agent");
         setStatusMessage("Connected");
         void loadMemory();
-        void loadSuperState();
+        void loadThreads();
         await startAgentSession(root);
       } catch (err) {
         setErrorBanner(err instanceof Error ? err.message : "Failed to connect.");
@@ -603,7 +560,7 @@ export function StudioApp({
         setConnecting(false);
       }
     },
-    [client, loadMemory, loadProviderKeys, loadSuperState, loadWorkspace, startAgentSession],
+    [client, loadMemory, loadProviderKeys, loadThreads, loadWorkspace, startAgentSession],
   );
 
   const handleConnect = useCallback(
@@ -839,7 +796,11 @@ export function StudioApp({
         setReviewingDiff(false);
         setActiveDiffId(null);
         setSuperDiffs([]);
-        setSuperState(null);
+        setThreadsState(null);
+        setSelectedThreadId(null);
+        setThreadDetail(null);
+        superSession.reset();
+        superStartedFor.current = null;
         setMemoryEntries([]);
         setTerminalOpen(false);
         setWorkspaceRoot(root);
@@ -847,15 +808,16 @@ export function StudioApp({
         setErrorBanner("");
         await loadWorkspace();
         setAgentPanelOpen(true);
+        setChatMode("agent");
         setStatusMessage(`Opened ${root}`);
         void loadMemory();
-        void loadSuperState();
+        void loadThreads();
         await startAgentSession(root);
       } finally {
         setOpeningWorkspace(false);
       }
     },
-    [acpSession, client, loadMemory, loadSuperState, loadWorkspace, startAgentSession],
+    [acpSession, client, loadMemory, loadThreads, loadWorkspace, startAgentSession, superSession],
   );
 
   const browseFolders = useCallback(
@@ -874,8 +836,12 @@ export function StudioApp({
     setConnected(false);
     setAgentPanelOpen(false);
     setMemoryPanelOpen(false);
-    setSuperPanelOpen(false);
-    setSuperState(null);
+    setChatMode("agent");
+    setThreadsState(null);
+    setSelectedThreadId(null);
+    setThreadDetail(null);
+    superSession.reset();
+    superStartedFor.current = null;
     setSuperDiffs([]);
     setTerminalOpen(false);
     setReviewingDiff(false);
@@ -1136,14 +1102,70 @@ export function StudioApp({
       return !prev;
     });
   }, [loadMemory]);
-  const toggleSuperPanel = useCallback(() => {
-    setSuperPanelOpen((prev) => {
-      if (!prev) void loadSuperState();
-      return !prev;
+  const superPanelOpen = agentPanelOpen && chatMode === "super";
+  const ensureSuperSession = useCallback(() => {
+    if (!workspaceRoot || superStartedFor.current === workspaceRoot) {
+      return;
+    }
+    superStartedFor.current = workspaceRoot;
+    superSession.startSessionFlow(workspaceRoot).catch((err: unknown) => {
+      superStartedFor.current = null;
+      superSession.setAgentError(
+        err instanceof Error ? err.message : "Failed to start the Super-Agent.",
+      );
     });
-  }, [loadSuperState]);
+  }, [superSession, workspaceRoot]);
+  const toggleSuperPanel = useCallback(() => {
+    if (superPanelOpen) {
+      setChatMode("agent");
+      return;
+    }
+    setChatMode("super");
+    setAgentPanelOpen(true);
+    void loadThreads();
+    ensureSuperSession();
+  }, [ensureSuperSession, loadThreads, superPanelOpen]);
+  const toggleAgentPanel = useCallback(() => {
+    if (agentPanelOpen && chatMode === "agent") {
+      setAgentPanelOpen(false);
+      return;
+    }
+    setChatMode("agent");
+    setAgentPanelOpen(true);
+  }, [agentPanelOpen, chatMode]);
+
+  // Keep thread states fresh: fast while a thread or the Super-Agent works, slow otherwise.
+  const threadsActive =
+    superSession.promptRunning ||
+    (threadsState?.threads ?? []).some(
+      (t) => t.live || t.status === "running" || t.status === "checking" || t.status === "queued",
+    );
+  useEffect(() => {
+    if (!connected || !workspaceRoot || !client.listThreads) {
+      return undefined;
+    }
+    const timer = window.setInterval(
+      () => void loadThreads(),
+      threadsActive ? THREADS_POLL_ACTIVE_MS : THREADS_POLL_IDLE_MS,
+    );
+    return () => window.clearInterval(timer);
+  }, [client, connected, loadThreads, threadsActive, workspaceRoot]);
+
+  // The open thread follows its list row: refetch its detail whenever the row changes.
+  const selectedRow = threadsState?.threads.find((t) => t.id === selectedThreadId);
+  const selectedStamp = selectedRow
+    ? `${selectedRow.updated_at}|${selectedRow.steps}|${selectedRow.status}|${selectedRow.current_step}`
+    : "";
+  useEffect(() => {
+    if (selectedThreadId) {
+      void loadThreadDetail(selectedThreadId);
+    } else {
+      setThreadDetail(null);
+    }
+  }, [loadThreadDetail, selectedThreadId, selectedStamp]);
   const focusPrompt = useCallback(() => {
     setAgentPanelOpen(true);
+    setChatMode("agent");
     requestAnimationFrame(() => composerRef.current?.focus());
   }, []);
   const canManageKeys = Boolean(client.listProviderKeys) && providerKeys.length > 0;
@@ -1203,10 +1225,12 @@ export function StudioApp({
         void handleOpenFile(item.value);
       } else if (item.kind === "session") {
         setAgentPanelOpen(true);
+    setChatMode("agent");
         void acpSession.selectSession(item.value);
       } else {
         // A past prompt or command goes back in the prompt box to edit and send.
         setAgentPanelOpen(true);
+    setChatMode("agent");
         requestAnimationFrame(() =>
           composerRef.current?.setDraft(item.kind === "command" ? `Run \`${item.value}\`` : item.value),
         );
@@ -1242,13 +1266,13 @@ export function StudioApp({
         onDisconnect={handleDisconnect}
         onRefresh={handleRefresh}
         onOpenQuickSearch={() => setQuickOpenVisible(true)}
-        agentPanelOpen={agentPanelOpen}
-        onToggleAgentPanel={() => setAgentPanelOpen((prev) => !prev)}
+        agentPanelOpen={agentPanelOpen && chatMode === "agent"}
+        onToggleAgentPanel={toggleAgentPanel}
         memoryPanelOpen={memoryPanelOpen}
         onToggleMemoryPanel={toggleMemoryPanel}
         onOpenApiKeys={client.listProviderKeys && providerKeys.length > 0 ? () => openApiKeys() : undefined}
         superPanelOpen={superPanelOpen}
-        superInboxCount={superState?.summary.unresolved_inbox ?? 0}
+        superCounts={threadsState?.counts}
         onToggleSuperPanel={toggleSuperPanel}
         terminalOpen={terminalOpen}
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
@@ -1276,7 +1300,65 @@ export function StudioApp({
           }}
         />
 
-        {agentPanelOpen ? (
+        {superPanelOpen ? (
+          <SuperAgentPanel
+            chat={{
+              connected,
+              connectionState: superSession.connectionState,
+              sessions: superSession.sessions,
+              activeSessionId: superSession.activeSessionId,
+              configOptions: superSession.configOptions,
+              availableCommands: [],
+              planEntries: superSession.planEntries,
+              timeline: superSession.timeline,
+              pendingPermission: superSession.pendingPermission,
+              pendingPermissionCount: superSession.pendingPermissionCount,
+              usage: superSession.usage,
+              promptRunning: superSession.promptRunning,
+              agentError: superSession.agentError,
+              onDismissError: () => superSession.setAgentError(""),
+              onSelectSession: (sessionId) => void superSession.selectSession(sessionId),
+              onNewSession: () => void superSession.createNewSession(),
+              onChangeConfig: (configId, value) =>
+                void superSession.changeConfigOption(configId, value),
+              onSendPrompt: (text) => void superSession.submitPrompt(text),
+              modelHealth: superSession.modelHealth,
+              onRecheckModel: superSession.recheckModel,
+              onCancelTurn: superSession.cancelTurn,
+              onRespondPermission: superSession.respondPermission,
+              onOpenLocation: handleOpenAgentLocation,
+              draftStore,
+              missingKey,
+              onAddKey: openApiKeys,
+            }}
+            threads={threadsState?.threads ?? []}
+            counts={threadsState?.counts ?? {}}
+            settings={threadsState?.settings ?? null}
+            selectedThreadId={selectedThreadId}
+            threadDetail={threadDetail}
+            busy={threadBusy}
+            modelLabel={[
+              superSession.configOptions.find((opt) => opt.id === "provider")?.currentValue,
+              superSession.configOptions.find((opt) => opt.id === "model")?.currentValue,
+            ]
+              .filter(Boolean)
+              .join(" / ")}
+            onSelectThread={setSelectedThreadId}
+            onMessageThread={handleMessageThread}
+            onApproveThread={(id) =>
+              void runThreadAction(id, client.approveThread, "The thread is running")
+            }
+            onCancelThread={(id) => void runThreadAction(id, client.cancelThread, "Thread stopped")}
+            onIntegrateThread={(id) =>
+              void runThreadAction(id, client.integrateThread, "Thread integrated").then(() =>
+                loadWorkspace(),
+              )
+            }
+            onReviewThreadDiff={(thread) => void handleReviewSuperTicketDiff(thread)}
+            onSaveSettings={client.updateThreadSettings ? handleSaveThreadSettings : undefined}
+            onClose={() => setChatMode("agent")}
+          />
+        ) : agentPanelOpen ? (
           <AgentPanel
             connected={connected}
             connectionState={acpSession.connectionState}
@@ -1449,25 +1531,7 @@ export function StudioApp({
           onClose={() => setMemoryPanelOpen(false)}
         />
 
-        <SuperAgentPanel
-          open={superPanelOpen}
-          connected={connected}
-          state={superState}
-          loading={superLoading}
-          onRefresh={loadSuperState}
-          workerModelLabel={[workerProvider, workerModel].filter(Boolean).join(" / ")}
-          onRouteInput={handleRouteSuperInput}
-          onDispatch={client.dispatchSuperTickets ? handleDispatchSuperTickets : undefined}
-          onCancelTicket={client.cancelSuperTicket ? handleCancelSuperTicket : undefined}
-          onAskAgent={(text) => {
-            setAgentPanelOpen(true);
-            void acpSession.submitPrompt(text);
-          }}
-          onResolveInbox={handleResolveSuperInbox}
-          onIntegrateReady={handleIntegrateSuperReady}
-          onReviewTicketDiff={handleReviewSuperTicketDiff}
-          onClose={() => setSuperPanelOpen(false)}
-        />
+
 
       </div>
 
