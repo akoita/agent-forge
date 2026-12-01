@@ -149,6 +149,48 @@ export interface RewindResult {
 
 export const LIST_CHECKPOINTS_METHOD = "_agentforge/checkpoints/list";
 export const REWIND_METHOD = "_agentforge/rewind";
+export const DIFF_METHOD = "_agentforge/checkpoints/diff";
+export const ACCEPT_HUNKS_METHOD = "_agentforge/hunks/accept";
+export const REJECT_HUNKS_METHOD = "_agentforge/hunks/reject";
+
+/** One displayed line of a hunk: context, removed or added. */
+export interface HunkLine {
+  kind: " " | "-" | "+";
+  text: string;
+}
+
+/** One change the user has not reviewed yet. Line numbers are 1-based. */
+export interface ChangeHunk {
+  id: string;
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: HunkLine[];
+}
+
+export interface ChangedFile {
+  path: string;
+  status: "added" | "modified" | "deleted";
+  binary: boolean;
+  /** The latest turn whose tool calls changed the file; 0 when none did. */
+  turn: number;
+  hunks: ChangeHunk[];
+}
+
+/** `_agentforge/checkpoints/diff`: everything not reviewed since the review base. */
+export interface ChangesResult {
+  enabled: boolean;
+  baseId: string | null;
+  files: ChangedFile[];
+  turns: { turn: number; prompt: string }[];
+}
+
+export interface HunkReviewResult {
+  applied: string[];
+  /** Ids that no longer match a hunk, because the file changed since it was listed. */
+  stale: string[];
+}
 
 /** Options for one prompt. `dryRun` runs the keyless scripted tour model. */
 export interface PromptOptions {
@@ -365,6 +407,8 @@ export interface ACPTransport {
   /** Optional: transports without checkpoints cannot rewind. */
   listCheckpoints?(sessionId: string): Promise<{ enabled: boolean; checkpoints: CheckpointInfo[] }>;
   rewind?(sessionId: string, checkpointId: string, scope: RewindScope): Promise<RewindResult>;
+  changes?(sessionId: string): Promise<ChangesResult>;
+  reviewHunks?(sessionId: string, hunkIds: string[], accept: boolean): Promise<HunkReviewResult>;
   cancelSession(sessionId: string): void;
   setConfigOption(
     sessionId: string,

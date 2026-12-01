@@ -1,0 +1,55 @@
+import { expect, test } from "@playwright/test";
+import { type AcpRequest, connect, mockBridge } from "./bridge";
+
+const hunk = (id: string, start: number, before: string, after: string) => ({
+  id,
+  oldStart: start,
+  oldLines: 1,
+  newStart: start,
+  newLines: 1,
+  lines: [
+    { kind: " ", text: `line ${start - 1}` },
+    { kind: "-", text: before },
+    { kind: "+", text: after },
+    { kind: " ", text: `line ${start + 1}` },
+  ],
+});
+
+test("rejecting one hunk keeps the others", async ({ page }) => {
+  let hunks = [hunk("h1", 2, "line 2", "line two"), hunk("h2", 18, "line 18", "line eighteen")];
+  const rejected: AcpRequest["params"][] = [];
+  await mockBridge(page, { layout: null }, (msg, reply) => {
+    if (msg.method === "_agentforge/checkpoints/diff") {
+      reply({
+        enabled: true,
+        baseId: "base",
+        turns: [{ turn: 1, prompt: "spell out the numbers" }],
+        files: hunks.length ? [{ path: "main.py", status: "modified", binary: false, turn: 1, hunks }] : [],
+      });
+    } else if (msg.method === "_agentforge/hunks/reject") {
+      rejected.push(msg.params);
+      const ids = (msg.params?.hunks as string[]) ?? [];
+      hunks = hunks.filter((h) => !ids.includes(h.id));
+      reply({ applied: ids, stale: [] });
+    } else {
+      return false;
+    }
+    return true;
+  });
+  await connect(page);
+
+  const changes = page.getByRole("button", { name: "Changes" });
+  await expect(changes).toBeEnabled();
+  await changes.click();
+  const pane = page.getByRole("region", { name: "Changes to review" });
+  await expect(pane.getByText("2 to review in 1 file")).toBeVisible();
+  await expect(pane.getByText("spell out the numbers")).toBeVisible();
+
+  await pane.locator(".changes-hunk").filter({ hasText: "line two" }).getByRole("button", { name: "Reject" }).click();
+
+  await expect(pane.getByText("1 to review in 1 file")).toBeVisible();
+  await expect(pane.getByText("line two")).toHaveCount(0);
+  await expect(pane.getByText("line eighteen")).toBeVisible();
+  expect(rejected).toEqual([{ sessionId: "s1", hunks: ["h1"] }]);
+  await expect(page.getByText("Rejected 1 change")).toBeVisible();
+});

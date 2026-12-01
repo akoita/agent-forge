@@ -15,6 +15,10 @@ export interface ViewState {
   /** The editor column shows the diff review instead of files. */
   reviewingDiff: boolean;
   activeDiffId: string | null;
+  /** The editor column shows the hunks to review (ADR-034). */
+  changes: boolean;
+  /** File whose hunks the changes view scrolls to. */
+  changesFocus: string | null;
   /** The editor column shows the app preview instead of files. */
   previewOpen: boolean;
   apiKeys: { open: boolean; provider?: string };
@@ -46,6 +50,8 @@ export const INITIAL_VIEWS: ViewState = {
   folderPicker: false,
   reviewingDiff: false,
   activeDiffId: null,
+  changes: false,
+  changesFocus: null,
   previewOpen: false,
   apiKeys: { open: false },
 };
@@ -73,7 +79,7 @@ export function viewsReducer(state: ViewState, action: ViewAction): ViewState {
       return { ...state, [other]: false, [action.tray]: !state[action.tray] };
     }
     case "showFiles":
-      return { ...state, reviewingDiff: false, previewOpen: false };
+      return { ...state, reviewingDiff: false, previewOpen: false, changes: false };
     case "reset":
       return INITIAL_VIEWS;
   }

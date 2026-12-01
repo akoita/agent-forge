@@ -30,6 +30,7 @@ export function Workbench() {
     layout.focus === "editor" ||
     editor.tabs.length > 0 ||
     views.reviewingDiff ||
+    views.changes ||
     views.previewOpen ||
     views.terminal;
 
@@ -46,12 +47,14 @@ export function Workbench() {
           "view.memory": views.memory,
           "view.superAgent": views.superAgent,
           "view.focus": layout.focus === "editor",
-          "agent.reviewDiffs": views.reviewingDiff,
+          "agent.reviewDiffs": views.reviewingDiff || views.changes,
         }}
         live={{ "view.superAgent": superAgent.workingCount }}
         expanded={layout.activityExpanded}
         badges={{
-          "agent.reviewDiffs": store.allDiffs.filter((d) => !d.applied).length,
+          "agent.reviewDiffs": store.changes.enabled
+            ? store.changes.hunkCount
+            : store.allDiffs.filter((d) => !d.applied).length,
           "view.superAgent": superAgent.waitingCount,
           "view.processes": sandbox.runningCount,
         }}

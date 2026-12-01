@@ -1,0 +1,292 @@
+import { Check, FileCode, Undo2, X } from "lucide-react";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import type { ChangedFile, ChangeHunk } from "../types/acp";
+
+interface ChangesPaneProps {
+  files: ChangedFile[];
+  turns: { turn: number; prompt: string }[];
+  loading: boolean;
+  busy: boolean;
+  /** Scroll to this file's first hunk when it changes. */
+  focusPath: string | null;
+  onReview: (hunkIds: string[], accept: boolean) => void;
+  onOpenFile: (path: string, line: number) => void;
+  onClose: () => void;
+}
+
+interface TurnGroup {
+  turn: number;
+  prompt: string;
+  files: ChangedFile[];
+}
+
+interface NumberedLine {
+  kind: " " | "-" | "+";
+  text: string;
+  oldNo: number | null;
+  newNo: number | null;
+}
+
+/** Old and new line numbers for each displayed line of a hunk. */
+export function numberLines(hunk: ChangeHunk): NumberedLine[] {
+  let lead = 0;
+  while (lead < hunk.lines.length && hunk.lines[lead].kind === " ") lead += 1;
+  let oldNo = hunk.oldStart - lead;
+  let newNo = hunk.newStart - lead;
+  return hunk.lines.map((line) => {
+    const numbered: NumberedLine = {
+      ...line,
+      oldNo: line.kind === "+" ? null : oldNo,
+      newNo: line.kind === "-" ? null : newNo,
+    };
+    if (line.kind !== "+") oldNo += 1;
+    if (line.kind !== "-") newNo += 1;
+    return numbered;
+  });
+}
+
+/** Files grouped under the turn that changed them, newest turn first. */
+export function groupByTurn(files: ChangedFile[], turns: { turn: number; prompt: string }[]): TurnGroup[] {
+  const prompts = new Map(turns.map((t) => [t.turn, t.prompt]));
+  const groups = new Map<number, TurnGroup>();
+  for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+    const group = groups.get(file.turn) ?? { turn: file.turn, prompt: prompts.get(file.turn) ?? "", files: [] };
+    group.files.push(file);
+    groups.set(file.turn, group);
+  }
+  return [...groups.values()].sort((a, b) => (b.turn || -1) - (a.turn || -1));
+}
+
+const STATUS_LABEL: Record<ChangedFile["status"], string> = { added: "new", modified: "edited", deleted: "deleted" };
+
+/**
+ * The agent's changes not reviewed yet, by turn, file and hunk. Accept marks
+ * a hunk reviewed; Reject reverses it in the folder. `j`/`k` walk the hunks,
+ * `a` accepts and `r` rejects the selected one.
+ */
+export function ChangesPane({
+  files,
+  turns,
+  loading,
+  busy,
+  focusPath,
+  onReview,
+  onOpenFile,
+  onClose,
+}: ChangesPaneProps) {
+  const groups = useMemo(() => groupByTurn(files, turns), [files, turns]);
+  const order = useMemo(
+    () => groups.flatMap((g) => g.files.flatMap((f) => f.hunks.map((h) => ({ file: f, hunk: h })))),
+    [groups],
+  );
+  const [selected, setSelected] = useState(0);
+  const hunkRefs = useRef(new Map<string, HTMLElement>());
+  const current = order[Math.min(selected, order.length - 1)];
+
+  // Keep the selection in range as hunks are accepted or rejected.
+  useEffect(() => {
+    if (selected >= order.length && order.length > 0) setSelected(order.length - 1);
+  }, [order.length, selected]);
+
+  useEffect(() => {
+    if (!focusPath) return;
+    const index = order.findIndex((item) => item.file.path === focusPath);
+    if (index >= 0) setSelected(index);
+    // Only when the requested file changes, not on every reload.
+  }, [focusPath]);
+
+  useEffect(() => {
+    if (current) hunkRefs.current.get(current.hunk.id)?.scrollIntoView?.({ block: "nearest" });
+  }, [current]);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target instanceof HTMLButtonElement && event.key === "Enter") return;
+    if (event.ctrlKey || event.metaKey || event.altKey || !current) return;
+    const step = (delta: number) => {
+      event.preventDefault();
+      setSelected((i) => Math.max(0, Math.min(order.length - 1, i + delta)));
+    };
+    switch (event.key) {
+      case "j":
+      case "ArrowDown":
+        step(1);
+        break;
+      case "k":
+      case "ArrowUp":
+        step(-1);
+        break;
+      case "a":
+        event.preventDefault();
+        if (!busy) onReview([current.hunk.id], true);
+        break;
+      case "r":
+        event.preventDefault();
+        if (!busy) onReview([current.hunk.id], false);
+        break;
+      case "Escape":
+        onClose();
+        break;
+    }
+  };
+
+  const allIds = order.map((item) => item.hunk.id);
+
+  return (
+    <section className="changes-pane" aria-label="Changes to review">
+      <header className="changes-header">
+        <div className="changes-title">
+          <h2>Changes</h2>
+          <span className="changes-count">
+            {loading && order.length === 0
+              ? "Loading…"
+              : order.length === 0
+                ? "Nothing to review"
+                : `${order.length} to review in ${files.length} file${files.length === 1 ? "" : "s"}`}
+          </span>
+        </div>
+        <div className="changes-actions">
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={busy || allIds.length === 0}
+            onClick={() => onReview(allIds, true)}
+          >
+            <Check size={14} aria-hidden="true" /> Accept all
+          </button>
+          <button type="button" className="icon-button" aria-label="Close changes" onClick={onClose}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+      <p className="changes-keys" aria-hidden="true">
+        <kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> accept · <kbd>r</kbd> reject
+      </p>
+
+      <div
+        className="changes-body"
+        tabIndex={0}
+        aria-label="Hunks to review"
+        onKeyDown={onKeyDown}
+      >
+        {order.length === 0 && !loading ? (
+          <div className="changes-empty">
+            <Check size={20} aria-hidden="true" />
+            <p>Every change the agent made has been reviewed.</p>
+          </div>
+        ) : null}
+        {groups.map((group) => (
+          <div key={group.turn} className="changes-turn">
+            <h3 className="changes-turn-title">
+              {group.turn ? `Turn ${group.turn}` : "Not from a tool call"}
+              {group.prompt ? <span className="changes-turn-prompt">{group.prompt}</span> : null}
+            </h3>
+            {group.files.map((file) => (
+              <article key={file.path} className="changes-file">
+                <header className="changes-file-header">
+                  <button
+                    type="button"
+                    className="changes-file-path"
+                    title="Open the file"
+                    onClick={() => onOpenFile(file.path, file.hunks[0]?.newStart ?? 1)}
+                  >
+                    <FileCode size={14} aria-hidden="true" />
+                    {file.path}
+                  </button>
+                  <span className={`changes-file-status is-${file.status}`}>{STATUS_LABEL[file.status]}</span>
+                  {file.hunks.length > 1 ? (
+                    <span className="changes-file-actions">
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        disabled={busy}
+                        onClick={() => onReview(file.hunks.map((h) => h.id), true)}
+                      >
+                        Accept file
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        disabled={busy}
+                        onClick={() => onReview(file.hunks.map((h) => h.id), false)}
+                      >
+                        Reject file
+                      </button>
+                    </span>
+                  ) : null}
+                </header>
+                {file.hunks.map((hunk) => {
+                  const isSelected = current?.hunk.id === hunk.id;
+                  return (
+                    <div
+                      key={hunk.id}
+                      id={`hunk-${hunk.id}`}
+                      ref={(el) => {
+                        if (el) hunkRefs.current.set(hunk.id, el);
+                        else hunkRefs.current.delete(hunk.id);
+                      }}
+                      className={`changes-hunk${isSelected ? " is-selected" : ""}`}
+                      aria-current={isSelected ? "true" : undefined}
+                      onClick={() => setSelected(order.findIndex((item) => item.hunk.id === hunk.id))}
+                    >
+                      <div className="changes-hunk-bar">
+                        <span className="changes-hunk-range">
+                          {file.binary
+                            ? "Binary file"
+                            : hunk.newLines === 1
+                              ? `Line ${hunk.newStart}`
+                              : hunk.newLines
+                                ? `Lines ${hunk.newStart}–${hunk.newStart + hunk.newLines - 1}`
+                                : `Removed at line ${hunk.newStart}`}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn-ghost changes-accept"
+                          disabled={busy}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onReview([hunk.id], true);
+                          }}
+                        >
+                          <Check size={14} aria-hidden="true" /> Accept
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost changes-reject"
+                          disabled={busy}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onReview([hunk.id], false);
+                          }}
+                        >
+                          <Undo2 size={14} aria-hidden="true" /> Reject
+                        </button>
+                      </div>
+                      {file.binary ? null : (
+                        <pre className="changes-lines">
+                          {numberLines(hunk).map((line, idx) => (
+                            <div key={idx} className={`changes-line is-${lineClass(line.kind)}`}>
+                              <span className="changes-no">{line.oldNo ?? ""}</span>
+                              <span className="changes-no">{line.newNo ?? ""}</span>
+                              <span className="changes-sign" aria-hidden="true">
+                                {line.kind}
+                              </span>
+                              <code>{line.text || " "}</code>
+                            </div>
+                          ))}
+                        </pre>
+                      )}
+                    </div>
+                  );
+                })}
+              </article>
+            ))}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function lineClass(kind: " " | "-" | "+"): string {
+  return kind === "+" ? "added" : kind === "-" ? "removed" : "context";
+}
