@@ -2414,11 +2414,19 @@ code.processes-main {
 }
 
 .turn-receipt-title {
+  flex: 1;
   font-weight: 600;
 }
 
+.turn-receipt-header button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* The summary gets its own line under the title and button. */
 .turn-receipt-summary {
-  flex: 1;
+  order: 3;
+  flex-basis: 100%;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2429,11 +2437,13 @@ code.processes-main {
   margin: 6px 0 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 
 .turn-receipt-files li,
 .turn-receipt-commands li {
+  min-width: 0;
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -2465,12 +2475,15 @@ code.processes-main {
 
 .turn-receipt-commands code {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .turn-receipt-commands span {
+  flex-shrink: 0;
+  white-space: nowrap;
   color: var(--text-muted);
 }
 
