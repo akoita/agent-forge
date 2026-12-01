@@ -872,7 +872,7 @@ class ThreadService:
             and not ticket.metadata.get("swarm_id")
         ):
             rt.add("state", f"Committed on branch {ticket.branch}")
-            policy = self.on_ready(root)
+            policy: str = self.on_ready(root)
             if is_private_copy(root):
                 # No branch or remote to land on: "merge" applies to the folder instead.
                 policy = "apply" if policy == "merge" else "ask"

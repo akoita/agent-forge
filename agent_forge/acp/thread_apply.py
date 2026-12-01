@@ -183,7 +183,7 @@ def apply_change(
             result.unchanged.append(rel)
         elif outcome == "conflict":
             result.conflicts.append(rel)
-        else:
+        elif isinstance(outcome, tuple):
             executable = theirs is not None and _is_executable(cwd, git_env, new_rev, rel)
             plan.append((target, outcome[1], executable, rel))
     if result.conflicts:
