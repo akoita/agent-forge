@@ -159,6 +159,8 @@ export interface AgentPanelProps {
   topSlot?: ReactNode;
   /** Replaces the conversation and prompt box, for example to show one thread. */
   bodyOverride?: ReactNode;
+  /** Shown beside the conversation, which keeps its prompt box, for example one thread. */
+  sidePanel?: ReactNode;
   className?: string;
   composerPlaceholder?: string;
   /** Hide the session picker, the usage meter and turn receipts. */
@@ -167,6 +169,17 @@ export interface AgentPanelProps {
   renderToolCall?: (entry: ToolCallEntry) => ReactNode | null;
   /** Shown after the conversation, above the prompt box. */
   timelineFooter?: ReactNode;
+}
+
+/** The conversation, with an optional panel beside it. */
+function SplitBody({ side, children }: { side?: ReactNode; children: ReactNode }) {
+  if (!side) return <>{children}</>;
+  return (
+    <div className="agent-split">
+      <div className="agent-split-main">{children}</div>
+      <div className="agent-split-side">{side}</div>
+    </div>
+  );
 }
 
 export function AgentPanel({
@@ -211,6 +224,7 @@ export function AgentPanel({
   headerExtra,
   topSlot,
   bodyOverride,
+  sidePanel,
   className,
   composerPlaceholder,
   minimalChrome = false,
@@ -264,6 +278,11 @@ export function AgentPanel({
             type="button"
             className="btn-secondary agent-new-chat"
             disabled={!connected || promptRunning}
+            title={
+              promptRunning
+                ? "Wait for the current reply to finish"
+                : "Start a fresh conversation. Your threads keep running and stay under All threads."
+            }
             onClick={onNewSession}
           >
             New chat
@@ -311,7 +330,7 @@ export function AgentPanel({
       {topSlot}
 
       {bodyOverride ?? (
-      <>
+      <SplitBody side={sidePanel}>
 
       {minimalChrome ? null : (
         <RunMeter
@@ -551,7 +570,7 @@ export function AgentPanel({
         onCancel={onCancelTurn}
         placeholder={composerPlaceholder}
       />
-      </>
+      </SplitBody>
       )}
     </aside>
   );

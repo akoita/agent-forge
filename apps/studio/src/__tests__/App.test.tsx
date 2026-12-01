@@ -373,8 +373,14 @@ describe("StudioApp web code editor shell", () => {
     const update = await screen.findByLabelText("Thread update");
     await user.click(within(update).getByRole("button", { name: /Open/ }));
     expect((await screen.findAllByText("Changed the greeting.")).length).toBeGreaterThan(0);
-    expect(screen.getByText("write_file src/main.py")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Review diff/ }));
+    // The thread opens beside the chat; review the diff from the thread itself.
+    const opened = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>(".thread-view");
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(within(opened).getByText("write_file src/main.py")).toBeInTheDocument();
+    await user.click(within(opened).getByRole("button", { name: /Review diff/ }));
     expect(await screen.findByText("print('hello') -> print('super diff')")).toBeInTheDocument();
   });
 

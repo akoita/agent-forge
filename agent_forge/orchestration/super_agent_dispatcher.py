@@ -93,6 +93,7 @@ class WorkerExecutionResult:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+NO_CHANGE_SUMMARY = "Nothing to change: the worker found the work already done."
 NO_VERIFIER_SUMMARY = "Not checked: no verify command is set. Review the diff before you merge it."
 """Summary for a ticket whose change ran with no verifier or verify command."""
 
@@ -1030,12 +1031,25 @@ class SuperAgentDispatcher:
         that touched the same file, already did the job. Escalating that to a human
         is noise, so the base revision is verified instead.
 
+        With no verifier or command configured, nothing can check the base, so
+        the ticket ends as "nothing to change" and the worker's report says why.
+
         Returns:
             The outcome for an integrated ticket, or ``None`` when the base revision
-            does not pass, or no verifier or command is configured.
+            does not pass verification.
         """
         if self._verifier_fn is None and not self._verify_command.strip():
-            return None
+            return await self._complete_no_change(
+                verifying,
+                base_revision,
+                run_id,
+                worker_result,
+                TicketVerificationResult(
+                    passed=True,
+                    summary=NO_CHANGE_SUMMARY,
+                    reason="no_change",
+                ),
+            )
         try:
             verification = await verify_patch_independently(
                 repo_root=self.repo_root,
@@ -1055,16 +1069,40 @@ class SuperAgentDispatcher:
             return None
         if not verification.passed:
             return None
+        return await self._complete_no_change(
+            verifying,
+            base_revision,
+            run_id,
+            worker_result,
+            TicketVerificationResult(
+                passed=True,
+                summary=(
+                    f"No change needed; the base revision already passes. {verification.summary}"
+                ),
+                command=verification.command,
+                exit_code=verification.exit_code,
+                reason="already_satisfied",
+            ),
+        )
 
+    async def _complete_no_change(
+        self,
+        verifying: Ticket,
+        base_revision: str,
+        run_id: str,
+        worker_result: WorkerExecutionResult,
+        verification: TicketVerificationResult,
+    ) -> TicketDispatchOutcome:
+        """Close a ticket whose worker changed nothing, without a merge."""
         await self.worktree_manager.remove(run_id, delete_branch=True)
-        summary = f"No change needed; the base revision already passes. {verification.summary}"
+        summary = verification.summary
         ready = self.ledger.transition_ticket(
             verifying.ticket_id,
             TicketState.READY_FOR_REVIEW,
             branch="",
             verification_summary=summary,
             metadata_update={
-                "verification_reason": "already_satisfied",
+                "verification_reason": verification.reason,
                 "verification_exit_code": verification.exit_code,
                 "worker_session_id": worker_result.session_id,
             },
@@ -1080,18 +1118,10 @@ class SuperAgentDispatcher:
         await self._emit_ticket_state(
             EventType.SUPER_TICKET_INTEGRATED,
             integrated,
-            {"merged_revision": base_revision, "verification_reason": "already_satisfied"},
+            {"merged_revision": base_revision, "verification_reason": verification.reason},
         )
         return TicketDispatchOutcome(
-            ticket=integrated,
-            worker_result=worker_result,
-            verification=TicketVerificationResult(
-                passed=True,
-                summary=summary,
-                command=verification.command,
-                exit_code=verification.exit_code,
-                reason="already_satisfied",
-            ),
+            ticket=integrated, worker_result=worker_result, verification=verification
         )
 
     async def _execute_ticket(self, ticket: Ticket) -> TicketDispatchOutcome:

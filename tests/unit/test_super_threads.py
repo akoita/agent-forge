@@ -807,3 +807,46 @@ def test_ticket_workers_cannot_commit_or_branch() -> None:
     assert "git_commit" not in names
     assert "git_create_branch" not in names
     assert "read_file" in names
+
+
+def test_a_thread_with_nothing_to_change_says_so_instead_of_merged(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers()
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="Add health route", instructions="Add it.")
+        await _settle(service, repo, item["id"])
+        ledger, _ = load_super_ledger(repo)
+        ledger.transition_ticket(
+            item["id"],
+            TicketState.INTEGRATED,
+            verification_summary="Nothing to change: the worker found the work already done.",
+            metadata_update={
+                "integration_status": "no_changes",
+                "verification_reason": "no_change",
+            },
+        )
+        row = next(t for t in service.list_threads(repo) if t["id"] == item["id"])
+        assert row["status"] == "merged"
+        assert row["no_change"] is True
+        assert row["detail"].startswith("Nothing to change")
+
+    asyncio.run(scenario())
+
+
+def test_old_integrate_wording_reads_as_merge(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers()
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="Document health", instructions="Doc it.")
+        await _settle(service, repo, item["id"])
+        ledger, _ = load_super_ledger(repo)
+        ledger.transition_ticket(
+            item["id"],
+            TicketState.CONFLICT,
+            verification_summary="Review the diff before you integrate it.",
+        )
+        row = next(t for t in service.list_threads(repo) if t["id"] == item["id"])
+        assert "before you merge it" in row["detail"]
+        assert "integrate" not in row["detail"]
+
+    asyncio.run(scenario())

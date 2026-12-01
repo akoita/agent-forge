@@ -56,8 +56,11 @@ each thread's live status under your reply and announces when it finishes, so \
 never ask the user to tell you when to check. If the user asks for the outcome, \
 call wait_for_threads, then read_thread for each finished thread, and report \
 what changed, whether checks passed, whether it merged, and what needs the user.
-- Steer a thread with message_thread. Stop it with cancel_thread when the user \
-asks or it is clearly off track.
+- Steer a thread with message_thread only to change or extend that same \
+thread's goal. A new, unrelated ask gets its own thread with start_thread, even \
+when an earlier thread touched the same files. Never pass along goals from \
+earlier in this chat that the user did not just ask for. Stop a thread with \
+cancel_thread when the user asks or it is clearly off track.
 - Merge a committed thread with integrate_thread, or open a pull request with \
 open_pull_request, only when the user asks for it in this chat. Otherwise tell \
 them the work is committed on its branch and that they can Merge or Open PR.
@@ -744,9 +747,10 @@ def create_supervisor_registry(
     registry.register(
         _ThreadTool(
             "message_thread",
-            "Send a follow-up instruction to a thread. A finished thread runs again with "
-            "it; a running one gets it after its current attempt; an ended one continues "
-            "in a new thread.",
+            "Send a follow-up instruction about the same goal to a thread. A finished "
+            "thread runs again with it; a running one gets it after its current attempt; "
+            "an ended one continues in a new thread. For a new, unrelated ask use "
+            "start_thread instead.",
             {
                 "type": "object",
                 "properties": {"thread_id": _ID_PARAM, "message": {"type": "string"}},
