@@ -22,6 +22,21 @@ _IGNORED_DIRS = frozenset(
 )
 
 
+#: Image types a Markdown preview may load, by file suffix. SVG is allowed because
+#: the asset route serves it with a sandboxing CSP so its scripts never run.
+IMAGE_MEDIA_TYPES: dict[str, str] = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".avif": "image/avif",
+    ".bmp": "image/bmp",
+    ".ico": "image/x-icon",
+    ".svg": "image/svg+xml",
+}
+
+
 class PayloadTooLargeError(ValueError):
     """Raised when a workspace file read/write exceeds the configured byte cap."""
 
@@ -186,6 +201,34 @@ class WorkspaceBridge:
             "mtime_ns": stat.st_mtime_ns,
             "encoding": "utf-8",
         }
+
+    def read_image(self, rel_path: str, *, max_bytes: int = 10_485_760) -> tuple[bytes, str]:
+        """Read an image inside the workspace root for a Markdown preview.
+
+        Args:
+            rel_path: Workspace-relative path of the image.
+            max_bytes: Largest image served, in bytes.
+
+        Returns:
+            The image bytes and their media type.
+
+        Raises:
+            ValueError: The path escapes the workspace or is not a known image type.
+            FileNotFoundError: The file does not exist.
+            PayloadTooLargeError: The file is larger than *max_bytes*.
+        """
+        target = self.resolve_safe_path(rel_path)
+        media_type = IMAGE_MEDIA_TYPES.get(target.suffix.lower())
+        if media_type is None:
+            msg = f"Not a previewable image: {rel_path!r}"
+            raise ValueError(msg)
+        if not target.is_file():
+            msg = f"File not found: {rel_path!r}"
+            raise FileNotFoundError(msg)
+        if target.stat().st_size > max_bytes:
+            msg = f"Image exceeds {max_bytes} bytes: {rel_path!r}"
+            raise PayloadTooLargeError(msg)
+        return target.read_bytes(), media_type
 
     def write_file(self, rel_path: str, content: str) -> dict[str, Any]:
         """Atomically write UTF-8 *content* to *rel_path* inside the workspace root."""
