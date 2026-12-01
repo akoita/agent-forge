@@ -3,6 +3,17 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WebSocketConstructor, WebSocketLike } from "../services/acpClient";
+import { onThemeChange, readToken } from "../theme/theme";
+
+/** xterm draws on a canvas, so it takes the palette from the tokens. */
+function terminalTheme() {
+  return {
+    background: readToken("--terminal-bg"),
+    foreground: readToken("--terminal-fg"),
+    cursor: readToken("--terminal-cursor"),
+    selectionBackground: readToken("--terminal-selection"),
+  };
+}
 
 const FORBIDDEN_QUERY_KEY_PATTERN = /(^|[?&])(token|api_key|access_token|auth)=/i;
 
@@ -71,16 +82,16 @@ export function TerminalPanel({
     const term = new Terminal({
       convertEol: true,
       fontSize: 12,
-      theme: {
-        background: "#0f1117",
-        foreground: "#e6edf3",
-      },
+      theme: terminalTheme(),
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
     term.open(hostRef.current);
     fitAddon.fit();
     termRef.current = term;
+    const stopTheme = onThemeChange(() => {
+      term.options.theme = terminalTheme();
+    });
     fitRef.current = fitAddon;
 
     const Factory =
@@ -135,6 +146,7 @@ export function TerminalPanel({
     window.addEventListener("resize", onWindowResize);
 
     return () => {
+      stopTheme();
       window.removeEventListener("resize", onWindowResize);
       inputSub.dispose();
       socket.close(1000, "panel closed");

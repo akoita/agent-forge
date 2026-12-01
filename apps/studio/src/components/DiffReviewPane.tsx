@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import * as monaco from "monaco-editor";
 import { ensureMonacoWorkers } from "../monacoWorkers";
+import { followMonacoTheme } from "../theme/monacoTheme";
 import type { PendingDiffItem } from "../types/workspace";
 import { detectLanguage } from "../utils/fuzzy";
 
@@ -51,7 +52,7 @@ export function DiffReviewPane({
     const diffEditor = monaco.editor.createDiffEditor(containerRef.current, {
       readOnly: true,
       renderSideBySide: true,
-      theme: "vs-dark",
+      theme: followMonacoTheme(),
       automaticLayout: true,
       minimap: { enabled: false },
       fontSize: 13,

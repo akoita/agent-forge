@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { memo, useState } from "react";
 import type { DiffToolCallContent } from "../types/acp";
 import { summarizeSteps } from "../utils/toolSummary";
@@ -66,7 +67,7 @@ export const ActivityGroup = memo(function ActivityGroup({
         onClick={() => setUserOpen(!open)}
       >
         <span className="tool-chevron" aria-hidden="true">
-          {open ? "▾" : "▸"}
+          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </span>
         {running ? <span className="activity-spinner" role="img" aria-label="running" /> : null}
         <span className="activity-summary-text">{summary}</span>

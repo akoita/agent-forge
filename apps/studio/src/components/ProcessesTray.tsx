@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { BackgroundProcess, PreviewPort, ProcessLog } from "../types/workspace";
 
@@ -126,7 +127,7 @@ export function ProcessesTray({
       <header className="processes-tray-head">
         <strong>Running in the agent sandbox</strong>
         <button type="button" className="preview-icon-btn" aria-label="Close processes" onClick={onClose}>
-          ×
+          <X size={14} strokeWidth={2} aria-hidden="true" />
         </button>
       </header>
 

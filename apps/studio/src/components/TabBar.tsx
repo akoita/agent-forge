@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import type { MarkdownViewMode, OpenTab } from "../types/workspace";
 
 const VIEW_MODES: { mode: MarkdownViewMode; label: string; hint: string }[] = [
@@ -64,7 +65,7 @@ export function TabBar({
                 onClick={() => onCloseTab(tab.path)}
                 aria-label={`Close ${label}`}
               >
-                ×
+                <X size={12} strokeWidth={2} aria-hidden="true" />
               </button>
             </div>
           );

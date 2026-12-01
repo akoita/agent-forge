@@ -32,7 +32,7 @@ agent-forge system run examples/systems/single-agent.yaml --goal "Fix health end
 
 ## Use it in Studio
 
-Open the Super-Agent from the Studio top bar. It is a chat, like the Agent panel. Tell it what you want; it starts worker threads, follows them and reports back.
+Open the Super-Agent from the activity bar on the left. It is a chat, like the Agent panel, and takes the Agent's place until you close it. Tell it what you want; it starts worker threads, follows them and reports back.
 
 A **thread** is one ticket that a worker runs in its own git worktree. When the worker finishes, the check command runs. You review the diff and decide whether to integrate it.
 
@@ -50,7 +50,7 @@ flowchart LR
 ```
 
 1. Ask for a change, for example `Add subtract() to calc.py with a test, and a multiply() too`. The Super-Agent starts one thread per independent change.
-2. Follow the threads in the list above the chat. Each row shows its status, the step the worker is on, and the elapsed time. The top bar button shows how many threads are working and how many need you.
+2. Follow the threads in the list above the chat. Each row shows its status, the step the worker is on, and the elapsed time. The Super-Agent slot on the activity bar pulses while threads work and shows how many need you.
 3. Open any thread at any time. You see its live steps, the worker's report, the full conversation and its instructions.
 4. In a thread, use **Message this thread** to steer it. A message to a running thread is applied when its current attempt ends; a message to a finished thread runs it again from a fresh copy with your note.
 5. Use **Review diff**, then **Integrate**. You can also ask the Super-Agent to integrate; it always asks you first through an approval card.

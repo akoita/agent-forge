@@ -1,0 +1,323 @@
+import { useCallback, useMemo, useRef } from "react";
+import { providerLabel } from "../components/ApiKeysDialog";
+import type { ComposerHandle } from "../components/PromptComposer";
+import type { ToolCallEntry } from "../components/ToolCallCard";
+import { useAcpSession } from "../hooks/useAcpSession";
+import { useStudioLayout } from "../hooks/useStudioLayout";
+import { useTheme } from "../theme/useTheme";
+import type { ACPTransport, DiffToolCallContent } from "../types/acp";
+import type { EditorDiagnostic, PendingDiffItem, WorkspaceTransport } from "../types/workspace";
+import { normalizeWorkspacePath } from "../utils/paths";
+import { latestVerificationRun } from "../utils/verification";
+import { useAutoConnect, useConnection } from "./connection";
+import { useEditorTabs } from "./editorTabs";
+import { useMemoryStore } from "./memory";
+import { useNotices } from "./notices";
+import { useProviderKeys } from "./providerKeys";
+import { useSandboxActivity } from "./sandboxActivity";
+import { useSuperAgent } from "./superAgent";
+import { useViews } from "./views";
+import { useWorkspaceTree } from "./workspaceTree";
+
+/** The prompt shown for a dry run; the scripted model ignores its wording. */
+export const DRY_RUN_PROMPT = "Show me around this folder (dry run, no model call)";
+
+export interface StudioStoreOptions {
+  client: WorkspaceTransport;
+  acpClient: ACPTransport;
+  /** The Super-Agent chat's connection. */
+  superAcpClient: ACPTransport;
+  diagnostics: EditorDiagnostic[];
+}
+
+/**
+ * Every Studio domain, wired together. Each domain owns its state in its own
+ * hook; this only connects them where one needs another.
+ */
+export function useStudioStore({ client, acpClient, superAcpClient, diagnostics }: StudioStoreOptions) {
+  const notices = useNotices();
+  const [views, viewDispatch] = useViews();
+  const composerRef = useRef<ComposerHandle>(null);
+  const draftStore = useRef(new Map<string, string>()).current;
+
+  const editor = useEditorTabs(client, notices);
+  const conn = useConnection(client);
+  const tree = useWorkspaceTree(client, editor.syncFromDisk, conn.connected && Boolean(conn.workspaceRoot));
+  const [layout, updateLayout] = useStudioLayout(client, conn.workspaceRoot, conn.connected);
+  const theme = useTheme(layout.theme ?? "system");
+
+  const agent = useAcpSession({ acp: acpClient, onTurnCompleted: tree.loadWorkspace, readFileBuffer: editor.readFileBuffer });
+  const option = (id: string) => agent.configOptions.find((opt) => opt.id === id)?.currentValue ?? "";
+  const workerProvider = option("provider");
+  const workerModel = option("model");
+
+  const reviewDiff = useCallback(
+    (activeDiffId: string) => viewDispatch({ type: "set", patch: { activeDiffId, reviewingDiff: true, previewOpen: false } }),
+    [viewDispatch],
+  );
+  const setPreviewOpen = useCallback(
+    (open: boolean) =>
+      viewDispatch({ type: "set", patch: open ? { previewOpen: true, reviewingDiff: false } : { previewOpen: false } }),
+    [viewDispatch],
+  );
+
+  const memory = useMemoryStore(client, notices, tree.loadWorkspace);
+  const superAgent = useSuperAgent({
+    client,
+    acp: superAcpClient,
+    notices,
+    reloadWorkspace: tree.loadWorkspace,
+    workspaceRoot: conn.connected ? conn.workspaceRoot : "",
+    reviewDiff,
+  });
+  const sandbox = useSandboxActivity({
+    client,
+    active: conn.connected && Boolean(conn.workspaceRoot),
+    setStatus: notices.setStatus,
+    previewOpen: views.previewOpen,
+    setPreviewOpen,
+  });
+  const keys = useProviderKeys(client);
+
+  const { submitPrompt, recheckModel } = agent;
+  const runDryRun = useCallback(() => {
+    viewDispatch({ type: "set", patch: { agent: true } });
+    void submitPrompt(DRY_RUN_PROMPT, [], { dryRun: true });
+  }, [submitPrompt, viewDispatch]);
+
+  /** Once the folder's files are loaded: open the agent and start a conversation there. */
+  const enterFolder = useCallback(
+    async (root: string) => {
+      viewDispatch({ type: "set", patch: { agent: true } });
+      void memory.load();
+      void superAgent.load();
+      try {
+        await agent.startSessionFlow(root);
+      } catch (err) {
+        agent.setAgentError(err instanceof Error ? err.message : "Failed to connect ACP session.");
+      }
+    },
+    [agent, memory, superAgent, viewDispatch],
+  );
+
+  const finishConnect = useCallback(
+    async (authenticate: () => Promise<boolean>) => {
+      conn.setConnecting(true);
+      notices.clearError();
+      try {
+        if (!(await authenticate())) {
+          notices.setStatus("Disconnected");
+          return;
+        }
+        const root = client.getWorkspaceRoot?.() ?? "";
+        conn.setWorkspaceRoot(root);
+        void keys.load();
+        if (!root && client.openWorkspace) {
+          // Studio started without a folder: ask for one before loading anything.
+          conn.setConnected(true);
+          viewDispatch({ type: "set", patch: { folderPicker: true } });
+          notices.setStatus("Connected. Open a folder to start.");
+          return;
+        }
+        await tree.loadWorkspace();
+        conn.setConnected(true);
+        notices.setStatus("Connected");
+        await enterFolder(root);
+      } catch (err) {
+        notices.reportError(err, "Failed to connect.");
+        notices.setStatus("Connection failed");
+      } finally {
+        conn.setConnecting(false);
+      }
+    },
+    [client, conn, enterFolder, keys, notices, tree, viewDispatch],
+  );
+
+  const connectWithToken = useCallback(
+    (token: string) =>
+      finishConnect(async () => {
+        await client.connectWithToken(token);
+        return true;
+      }),
+    [client, finishConnect],
+  );
+  useAutoConnect(client, connectWithToken, finishConnect);
+
+  /** Forget everything tied to the open folder. */
+  const clearFolderState = useCallback(() => {
+    agent.reset();
+    editor.dispatch({ type: "reset" });
+    superAgent.reset();
+    memory.reset();
+    viewDispatch({ type: "set", patch: { reviewingDiff: false, activeDiffId: null, terminal: false } });
+  }, [agent, editor, memory, superAgent, viewDispatch]);
+
+  const openWorkspace = useCallback(
+    async (path: string, create: boolean) => {
+      if (!client.openWorkspace) return;
+      conn.setOpeningWorkspace(true);
+      try {
+        // Errors propagate to the picker, which shows them next to the path.
+        const root = await client.openWorkspace(path, create);
+        clearFolderState();
+        conn.setWorkspaceRoot(root);
+        viewDispatch({ type: "set", patch: { folderPicker: false } });
+        notices.clearError();
+        await tree.loadWorkspace();
+        notices.setStatus(`Opened ${root}`);
+        await enterFolder(root);
+      } finally {
+        conn.setOpeningWorkspace(false);
+      }
+    },
+    [clearFolderState, client, conn, enterFolder, notices, tree, viewDispatch],
+  );
+
+  const disconnect = useCallback(async () => {
+    agent.reset();
+    await client.logout();
+    clearFolderState();
+    conn.setConnected(false);
+    conn.setWorkspaceRoot("");
+    keys.reset();
+    tree.reset();
+    viewDispatch({ type: "reset" });
+    notices.setStatus("Disconnected");
+  }, [agent, clearFolderState, client, conn, keys, notices, tree, viewDispatch]);
+
+  const refresh = useCallback(async () => {
+    notices.clearError();
+    try {
+      await tree.loadWorkspace();
+      notices.setStatus("Workspace refreshed");
+    } catch (err) {
+      notices.reportError(err, "Failed to refresh workspace.");
+    }
+  }, [notices, tree]);
+
+  /** Open a file in the editor column, leaving any diff review or preview. */
+  const showFile = useCallback(
+    (path: string, line: number | null = null) => {
+      viewDispatch({ type: "showFiles" });
+      void editor.openFile(path, line);
+    },
+    [editor, viewDispatch],
+  );
+  const openAgentLocation = useCallback(
+    (rawPath: string, line: number | null) => {
+      const path = normalizeWorkspacePath(rawPath, client.getWorkspaceRoot?.() ?? "");
+      if (path) showFile(path, line);
+    },
+    [client, showFile],
+  );
+  const openAgentDiff = useCallback(
+    (block: DiffToolCallContent, entry: ToolCallEntry) => {
+      const path = normalizeWorkspacePath(block.path, client.getWorkspaceRoot?.() ?? "");
+      viewDispatch({ type: "set", patch: { activeDiffId: `${entry.toolCallId}:${path}`, reviewingDiff: true } });
+    },
+    [client, viewDispatch],
+  );
+
+  const saveActive = useCallback(async () => {
+    if (await editor.saveActive()) {
+      await tree.refreshGit().catch(() => undefined);
+    }
+  }, [editor, tree]);
+
+  const allDiffs = useMemo(() => [...agent.diffs, ...superAgent.diffs], [agent.diffs, superAgent.diffs]);
+  const writeDiff = useCallback(
+    async (diff: PendingDiffItem, apply: boolean) => {
+      conn.setApplyingDiff(true);
+      notices.clearError();
+      const content = apply ? diff.newText : diff.oldText;
+      try {
+        await client.writeFile(diff.path, content);
+        agent.markDiffApplied(diff.id, apply);
+        editor.dispatch({ type: "written", path: diff.path, content });
+        await tree.loadWorkspace();
+        notices.setStatus(apply ? `Applied diff to ${diff.path}` : `Reverted diff on ${diff.path}`);
+      } catch (err) {
+        notices.reportError(err, apply ? `Failed to apply diff to ${diff.path}` : `Failed to undo diff on ${diff.path}`);
+      } finally {
+        conn.setApplyingDiff(false);
+      }
+    },
+    [agent, client, conn, editor, notices, tree],
+  );
+
+  const missingKey = useMemo(() => {
+    const status = keys.providers.find((p) => p.provider === workerProvider);
+    if (!status || status.source !== null) return null;
+    return { provider: status.provider, label: providerLabel(status.provider), envVar: status.envVar };
+  }, [keys.providers, workerProvider]);
+  const openApiKeys = useCallback(
+    (provider?: string) => viewDispatch({ type: "set", patch: { apiKeys: { open: true, provider } } }),
+    [viewDispatch],
+  );
+  const closeApiKeys = useCallback(() => {
+    viewDispatch({ type: "set", patch: { apiKeys: { open: false } } });
+    // A key added or replaced in the dialog may fix the model; check it again.
+    recheckModel();
+  }, [recheckModel, viewDispatch]);
+
+  const focusPrompt = useCallback(() => {
+    viewDispatch({ type: "set", patch: { agent: true } });
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }, [viewDispatch]);
+  const setDraft = useCallback(
+    (text: string) => {
+      viewDispatch({ type: "set", patch: { agent: true } });
+      requestAnimationFrame(() => composerRef.current?.setDraft(text));
+    },
+    [viewDispatch],
+  );
+
+  const verificationRun = useMemo(() => latestVerificationRun(agent.timeline), [agent.timeline]);
+  const activeDiagnostics = useMemo(
+    () => (editor.activePath ? diagnostics.filter((d) => d.path === editor.activePath) : []),
+    [diagnostics, editor.activePath],
+  );
+
+  return {
+    client,
+    notices,
+    views,
+    viewDispatch,
+    composerRef,
+    draftStore,
+    conn,
+    editor,
+    tree,
+    layout,
+    updateLayout,
+    theme,
+    agent,
+    workerProvider,
+    workerModel,
+    memory,
+    superAgent,
+    sandbox,
+    keys,
+    diagnostics,
+    activeDiagnostics,
+    verificationRun,
+    allDiffs,
+    missingKey,
+    runDryRun,
+    connectWithToken,
+    openWorkspace,
+    disconnect,
+    refresh,
+    showFile,
+    openAgentLocation,
+    openAgentDiff,
+    saveActive,
+    writeDiff,
+    openApiKeys,
+    closeApiKeys,
+    focusPrompt,
+    setDraft,
+  };
+}
+
+export type StudioStore = ReturnType<typeof useStudioStore>;

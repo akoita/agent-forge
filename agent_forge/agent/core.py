@@ -533,6 +533,34 @@ class _StreamAccumulator:
         )
 
 
+_CUT_OFF_NUDGE = (
+    "Your last reply stopped before it finished. Continue from where you stopped, "
+    "and keep each step short."
+)
+
+
+def _record_acting_turn(run: AgentRun, response: LLMResponse, journal: RunJournal) -> None:
+    """Record an assistant turn that did not finish the run.
+
+    A turn without tool calls here was cut off, for example at the output token
+    limit. A request must not end on an assistant turn, so a user turn asking
+    the model to go on follows it.
+    """
+    _record_message(
+        run,
+        Message(
+            role=Role.ASSISTANT,
+            content=response.content or "",
+            tool_calls=response.tool_calls,
+            reasoning_blocks=response.reasoning_blocks or None,
+            response_id=response.response_id,
+        ),
+        journal,
+    )
+    if not response.tool_calls:
+        _record_message(run, Message(role=Role.USER, content=_CUT_OFF_NUDGE), journal)
+
+
 async def _invoke_llm(
     llm: LLMProvider,
     prompt_messages: list[Message],
@@ -751,17 +779,7 @@ async def _run_loop_iterations(
             continue
 
         # 4. ACT — record message then execute tool calls with per-step journaling
-        _record_message(
-            run,
-            Message(
-                role=Role.ASSISTANT,
-                content=response.content or "",
-                tool_calls=response.tool_calls,
-                reasoning_blocks=response.reasoning_blocks or None,
-                response_id=response.response_id,
-            ),
-            journal,
-        )
+        _record_acting_turn(run, response, journal)
 
         stopped = await _execute_tool_batch(
             run,

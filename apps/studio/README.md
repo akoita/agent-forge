@@ -40,6 +40,31 @@ Open `http://127.0.0.1:8765` (built launcher) or `http://127.0.0.1:5173` (Vite d
 - **Image prompts:** Paste, drop, or attach PNG, JPEG, GIF, or WebP images in the agent composer. Studio previews and downscales them, then sends them as ACP `image` blocks. See [Attaching images](../../docs/features/acp-and-studio.md#attaching-images-to-a-prompt).
 - **Diff Review, Terminal, Memory & Launcher (`#239`):** Side-by-side Monaco `DiffEditor` review with Apply/Undo, integrated `@xterm/xterm` PTY terminal (`/ws/terminal`), verification status indicator, `.agent-forge/memory.md` Memory panel, and `agent-forge studio` local launcher.
 
+## Where state lives
+
+Read this before adding a feature: each domain owns its state in one hook under `src/state/`, so a feature rarely touches `App.tsx`.
+
+| File | Owns |
+| --- | --- |
+| `state/views.ts` | Which panels, trays and dialogs are open (a reducer) |
+| `state/editorTabs.ts` | Open files, edits, disk conflicts (a reducer) |
+| `state/workspaceTree.ts` | File tree, git status, live file sync |
+| `state/connection.ts` | Bridge connection and the open folder |
+| `state/memory.ts`, `superAgent.ts`, `sandboxActivity.ts`, `providerKeys.ts` | One bridge feature each |
+| `state/useStudioStore.ts` | Wires the domains together where one needs another |
+| `state/useStudioCommands.ts` | The action registry, palette history and shortcut handler |
+
+```mermaid
+flowchart LR
+    App[App.tsx] --> Store[useStudioStore]
+    Store --> D[Domain hooks]
+    App --> Ctx[StudioProvider]
+    Ctx --> W[workbench/* components]
+    W -->|useStudio| Store
+```
+
+Components under `src/components/workbench/` read the store with `useStudio()`. Other components take props only. Studio uses plain React reducers and context, with no state library.
+
 ## Checks
 
 ```bash

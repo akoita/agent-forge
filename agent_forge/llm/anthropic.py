@@ -320,6 +320,12 @@ class AnthropicProvider(LLMProvider):
                     }
                 )
             elif msg.role == Role.ASSISTANT:
+                if not msg.content and not msg.tool_calls:
+                    # A turn that produced only thinking (for example, it stopped
+                    # at max_tokens mid-thought) has nothing to replay. Sending
+                    # its thinking alone is rejected: the final block of an
+                    # assistant message cannot be `thinking`.
+                    continue
                 content: list[dict[str, Any]] = [
                     dict(block) for block in (msg.reasoning_blocks or ()) if isinstance(block, dict)
                 ]

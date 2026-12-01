@@ -1,0 +1,123 @@
+import { useStudio } from "../../state/StudioContext";
+import { CodeEditorPane } from "../CodeEditorPane";
+import { DiffReviewPane } from "../DiffReviewPane";
+import { MarkdownPreview } from "../MarkdownPreview";
+import { PreviewPane } from "../PreviewPane";
+import { TabBar } from "../TabBar";
+import { TerminalPanel } from "../TerminalPanel";
+import { WelcomeScreen } from "../WelcomeScreen";
+
+/** Files, diff review or app preview, with the terminal underneath. */
+export function EditorColumn({ visible }: { visible: boolean }) {
+  const { store, renderers } = useStudio();
+  const { editor, views, viewDispatch, layout, agent, conn, sandbox, client } = store;
+  const { activeTab, viewMode } = editor;
+  const showsDiffs = views.reviewingDiff && store.allDiffs.length > 0;
+  const showsPreview = !showsDiffs && views.previewOpen && sandbox.preview;
+
+  return (
+    <main
+      className={`studio-editor-column${views.agent ? " is-secondary" : ""}`}
+      hidden={!visible}
+      style={views.agent ? { flexBasis: `${layout.editorWidth}%` } : undefined}
+    >
+      <TabBar
+        tabs={editor.tabs}
+        activePath={editor.activePath}
+        saving={editor.saving}
+        onSelectTab={(path) => {
+          viewDispatch({ type: "showFiles" });
+          editor.dispatch({ type: "select", path, line: null });
+        }}
+        onCloseTab={(path) => editor.dispatch({ type: "close", path })}
+        onSaveActive={() => void store.saveActive()}
+        onRevertActive={editor.revertActive}
+        markdownView={editor.activeIsMarkdown ? editor.markdownView : undefined}
+        onMarkdownViewChange={editor.setMarkdownView}
+      />
+      {showsDiffs ? (
+        <DiffReviewPane
+          diffs={store.allDiffs}
+          activeDiffId={views.activeDiffId}
+          applying={conn.applyingDiff}
+          onSelectDiff={(id) => viewDispatch({ type: "set", patch: { activeDiffId: id } })}
+          onApplyDiff={(diff) => store.writeDiff(diff, true)}
+          onUndoDiff={(diff) => store.writeDiff(diff, false)}
+          onClose={() => viewDispatch({ type: "set", patch: { reviewingDiff: false } })}
+          diffRenderer={renderers.diffRenderer}
+        />
+      ) : showsPreview && sandbox.preview ? (
+        <PreviewPane
+          target={sandbox.preview}
+          ports={sandbox.ports}
+          onSelectPort={(p) => void sandbox.openPreview(p)}
+          onClose={() => viewDispatch({ type: "set", patch: { previewOpen: false } })}
+        />
+      ) : (
+        <>
+          {activeTab?.diskContent !== undefined ? (
+            <div className="disk-conflict-bar" role="alert">
+              <span>{activeTab.path} changed on disk while you have unsaved edits.</span>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => editor.dispatch({ type: "resolveConflict", path: activeTab.path, useDisk: true })}
+              >
+                Load disk version
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => editor.dispatch({ type: "resolveConflict", path: activeTab.path, useDisk: false })}
+              >
+                Keep my edits
+              </button>
+            </div>
+          ) : null}
+          <div className={`editor-split is-${viewMode}`}>
+            {!activeTab ? (
+              <WelcomeScreen
+                connected={conn.connected}
+                connecting={conn.connecting}
+                workspaceRoot={conn.workspaceRoot}
+                modelHealth={agent.modelHealth}
+                onOpenFolder={
+                  conn.canOpenFolder ? () => viewDispatch({ type: "set", patch: { folderPicker: true } }) : undefined
+                }
+                onDryRun={agent.activeSessionId && !agent.promptRunning ? store.runDryRun : undefined}
+                onFocusPrompt={store.focusPrompt}
+              />
+            ) : viewMode !== "preview" ? (
+              <CodeEditorPane
+                path={activeTab.path}
+                value={activeTab.content}
+                language={activeTab.language}
+                diagnostics={store.activeDiagnostics}
+                focusLine={editor.focusLine}
+                onChange={(content) => editor.dispatch({ type: "edit", path: activeTab.path, content })}
+                onSave={() => void store.saveActive()}
+                editorRenderer={renderers.editorRenderer}
+                onScrollRatio={viewMode === "split" ? editor.setScrollRatio : undefined}
+              />
+            ) : null}
+            {activeTab && viewMode !== "edit" ? (
+              <MarkdownPreview
+                path={activeTab.path}
+                source={activeTab.content}
+                imageUrl={client.imageUrl?.bind(client)}
+                onOpenFile={(target) => void editor.openFile(target)}
+                scrollRatio={viewMode === "split" ? editor.scrollRatio : null}
+              />
+            ) : null}
+          </div>
+        </>
+      )}
+      <TerminalPanel
+        open={views.terminal}
+        connected={conn.connected}
+        webSocketFactory={renderers.terminalWsFactory}
+        onClose={() => viewDispatch({ type: "set", patch: { terminal: false } })}
+      />
+    </main>
+  );
+}
