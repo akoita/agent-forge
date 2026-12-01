@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+import contextlib
 import os
 import secrets
 import shlex
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -50,6 +52,8 @@ from agent_forge.sandbox.ports import (
 from agent_forge.sandbox.sessions import SessionLimits, SessionSnapshot
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from docker.models.containers import Container
     from docker.models.networks import Network
 
@@ -98,6 +102,7 @@ class DockerSandbox(Sandbox):
         self._egress_proxy: EgressProxyServer | None = None
         self._egress_network: Network | None = None
         self._egress_policy: EgressPolicy | None = None
+        self._exec_env: dict[str, str] = {}
         self._shell: str = "bash"
         self._host_uid = os.getuid()
         self._host_gid = os.getgid()
@@ -200,6 +205,7 @@ class DockerSandbox(Sandbox):
 
         cfg = config or SandboxConfig()
         self._config = cfg
+        self._exec_env = {}
         self._shell = "bash"
 
         published_ports = self._resolve_published_ports(cfg)
@@ -236,6 +242,7 @@ class DockerSandbox(Sandbox):
                     self._client,
                     container_id=str(self._container.id),
                     user=f"{self._host_uid}:{self._host_gid}",
+                    environment=lambda: dict(self._exec_env),
                     limits=SessionLimits(
                         default_max_duration_seconds=cfg.session_duration_cap_seconds
                     ),
@@ -307,6 +314,10 @@ class DockerSandbox(Sandbox):
                 "Use the Studio preview tunnel, which works without network access."
             )
             raise SandboxStartupError(msg)
+        await self._open_egress(policy)
+
+    async def _open_egress(self, policy: EgressPolicy) -> None:
+        """Create the internal network and start the proxy that enforces *policy*."""
         try:
             network = await asyncio.to_thread(self._create_egress_network)
         except ValueError as exc:
@@ -345,6 +356,106 @@ class DockerSandbox(Sandbox):
     def egress_policy(self) -> EgressPolicy | None:
         """The enforced egress policy while a proxy runs, else ``None``."""
         return self._egress_policy if self._egress_proxy is not None else None
+
+    @property
+    def network_mode(self) -> str:
+        """The network mode in force: ``off``, a proxied mode, or ``legacy-open``."""
+        policy = self.egress_policy
+        if policy is not None:
+            return policy.mode
+        return "legacy-open" if self._legacy_open() else "off"
+
+    @property
+    def supports_network_modes(self) -> bool:
+        """Docker sandboxes switch network modes live through the egress proxy."""
+        return True
+
+    def _legacy_open(self) -> bool:
+        cfg = self._config
+        return cfg.network_enabled and not cfg.network_mode and not cfg.allowed_egress_domains
+
+    async def set_network_mode(
+        self, mode: str, *, extra_domains: Sequence[str] = ()
+    ) -> EgressPolicy | None:
+        """Change the running sandbox's network mode without restarting it.
+
+        ``off`` detaches the container from its egress network and stops the
+        proxy. Any other mode updates the running proxy, or creates the internal
+        network and proxy and attaches the container. New commands get the
+        proxy variables; background sessions started earlier keep theirs.
+
+        Args:
+            mode: ``off``, ``registries``, ``allowlist`` or ``open``.
+            extra_domains: Hosts added to ``allowlist`` mode.
+
+        Returns:
+            The policy now enforced, or ``None`` for ``off``.
+
+        Raises:
+            ValueError: For an unknown mode, invalid domains, or a sandbox on
+                the legacy open network, whose mode cannot be narrowed live.
+            RuntimeError: If the sandbox is not running.
+        """
+        if self._container is None or self._repo_path is None:
+            msg = "Sandbox is not running"
+            raise RuntimeError(msg)
+        if self._legacy_open():
+            msg = "This sandbox uses the open bridge network; restart it to change network mode"
+            raise ValueError(msg)
+        policy = resolve_egress_policy(
+            mode,
+            network_enabled=False,
+            allowed_egress_domains=list(extra_domains),
+            repo_path=self._repo_path,
+        )
+        container = self._container
+        if policy is None:
+            if self._egress_network is not None:
+                with contextlib.suppress(APIError, NotFound):
+                    await asyncio.to_thread(self._egress_network.disconnect, container, force=True)
+            await self._stop_egress_proxy()
+            self._exec_env = {}
+        elif self._egress_proxy is not None:
+            self._egress_proxy.update_policy(
+                policy.domains,
+                allow_any_public=policy.allow_any_public,
+                allowed_ports=policy.ports,
+                http_methods=policy.http_methods,
+            )
+            self._egress_policy = policy
+            self._exec_env = build_proxy_env_vars(self._egress_proxy.proxy_url)
+        else:
+            try:
+                await self._open_egress(policy)
+            except SandboxStartupError as exc:
+                raise ValueError(str(exc)) from exc
+            assert self._egress_network is not None  # noqa: S101
+            assert self._egress_proxy is not None  # noqa: S101
+            try:
+                await asyncio.to_thread(self._attach_egress_network, container)
+            except APIError as exc:
+                await self._stop_egress_proxy()
+                msg = f"Could not attach the sandbox to its egress network: {exc}"
+                raise ValueError(msg) from exc
+            self._exec_env = build_proxy_env_vars(self._egress_proxy.proxy_url)
+        self._config = replace(
+            self._config,
+            network_mode=policy.mode if policy is not None else "off",
+            allowed_egress_domains=list(extra_domains),
+            network_enabled=False,
+        )
+        logger.info(
+            "sandbox_network_mode_changed",
+            policy=policy.describe() if policy is not None else "off",
+        )
+        return policy
+
+    def _attach_egress_network(self, container: Container) -> None:
+        assert self._egress_network is not None  # noqa: S101
+        none_network = self._client.networks.get("none")
+        with contextlib.suppress(APIError, NotFound):
+            none_network.disconnect(container, force=True)
+        self._egress_network.connect(container)
 
     def _create_egress_network(self) -> Network:
         network = self._client.networks.create(
@@ -504,13 +615,21 @@ class DockerSandbox(Sandbox):
                         [shell, "-c", command],
                         demux=True,
                         user=user,
+                        environment=self._exec_env or None,
                     ),
                     timeout=timeout_seconds,
                 )
             else:
                 push = threadsafe_sink(sink, asyncio.get_running_loop())
                 exit_code, output = await asyncio.wait_for(
-                    asyncio.to_thread(_stream_exec, container, [shell, "-c", command], user, push),
+                    asyncio.to_thread(
+                        _stream_exec,
+                        container,
+                        [shell, "-c", command],
+                        user,
+                        push,
+                        self._exec_env or None,
+                    ),
                     timeout=timeout_seconds,
                 )
         except TimeoutError:
@@ -714,12 +833,12 @@ class DockerSandbox(Sandbox):
         # configuration (no mode, no allowlist) gets the unproxied bridge network.
         legacy_open = network_enabled and not cfg.network_mode and not cfg.allowed_egress_domains
         effective_network = legacy_open or proxy_active
-        # Package installs need a writable cache whenever any network is available.
-        online = network_enabled or effective_network
-        use_cache = setup_cache_dir is not None or (online and cfg.writable_cache_mounts)
+        # Mount the writable, executable /cache even with the network off: a live
+        # network switch (RFC-008) installs packages there, and /tmp is noexec.
+        use_cache = setup_cache_dir is not None or cfg.writable_cache_mounts
         tmpfs = self._build_tmpfs(
             cfg,
-            network_enabled=online,
+            network_enabled=True,
             mount_cache_tmpfs=setup_cache_dir is None,
         )
         environment = self._build_environment(cfg, use_cache=use_cache)
@@ -806,6 +925,7 @@ def _stream_exec(
     argv: list[str],
     user: str,
     push: OutputSink,
+    environment: dict[str, str] | None = None,
 ) -> tuple[int | None, tuple[bytes, bytes]]:
     """Run ``argv`` in ``container`` and push output chunks as they arrive.
 
@@ -817,7 +937,9 @@ def _stream_exec(
         msg = "container has no Docker client"
         raise APIError(msg)
     api = client.api
-    exec_id = api.exec_create(container.id, argv, stdout=True, stderr=True, user=user)["Id"]
+    exec_id = api.exec_create(
+        container.id, argv, stdout=True, stderr=True, user=user, environment=environment
+    )["Id"]
     stdout: list[bytes] = []
     stderr: list[bytes] = []
     decoders = (

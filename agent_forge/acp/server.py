@@ -93,6 +93,10 @@ from agent_forge.orchestration.event_stream import (
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
 from agent_forge.tools.base import WORKSPACE_ROOT, Tool, ToolRegistry, ToolResult, validate_path
+from agent_forge.tools.sandbox_permission import (
+    RequestSandboxPermissionTool,
+    is_session_grantable,
+)
 
 if TYPE_CHECKING:
     from agent_forge.agent.context import ContextEngine
@@ -286,10 +290,11 @@ def _approved_pattern(response_payload: dict[str, Any]) -> str:
 
 
 def _permission_options(request: ApprovalRequest) -> list[dict[str, str]]:
-    options = [
-        {"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"},
-        {"optionId": "allow_always", "name": "Always allow category", "kind": "allow_always"},
-    ]
+    options = [{"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"}]
+    if is_session_grantable(request.category):
+        options.append(
+            {"optionId": "allow_always", "name": "Always allow category", "kind": "allow_always"}
+        )
     if _shell_command(request):
         options.append(
             {
@@ -500,6 +505,8 @@ class ACPServer:
                 from agent_forge.tools import create_default_registry
 
                 registry = create_default_registry()
+            if not registry.has("request_sandbox_permission"):
+                registry.register(RequestSandboxPermissionTool())
             if self.client_supports_fs_read() and registry.has("read_file"):
                 inner = registry.get("read_file")
                 registry.register(
@@ -1327,6 +1334,7 @@ class ACPServer:
             except (TimeoutError, asyncio.CancelledError):
                 return False
             approved, remember = _parse_permission_option(resp)
+            remember = remember and is_session_grantable(request.category)
             if approved and remember:
                 session.allowed_categories.add(request.category)
             pattern = _approved_pattern(resp) if approved else ""

@@ -194,3 +194,42 @@ async def test_network_modes_are_enforced(tmp_path: Path, mode: str) -> None:
         # Allowed by policy; whether the upstream answers depends on the host network.
         assert out["other_host"] != "403", out
         assert "example.com" not in blocked, out
+
+
+@pytest.mark.asyncio
+async def test_live_switch_from_off_to_registries_and_back(tmp_path: Path) -> None:
+    _require_docker()
+    (tmp_path / "requirements.txt").write_text("sqlalchemy\n")
+    (tmp_path / "probe.py").write_text(_MODE_PROBE)
+    sandbox = DockerSandbox()
+    await sandbox.start(str(tmp_path), SandboxConfig(image=_DOCKER_IMAGE, timeout_seconds=60))
+    try:
+        before = _parse(
+            (await sandbox.exec("python3 /workspace/probe.py", timeout_seconds=60)).stdout
+        )
+        policy = await sandbox.set_network_mode("registries")
+        assert policy is not None
+        during = _parse(
+            (await sandbox.exec("python3 /workspace/probe.py", timeout_seconds=60)).stdout
+        )
+        proxy = sandbox._egress_proxy
+        assert proxy is not None
+        allowed = proxy.allowed_requests
+        await sandbox.set_network_mode("off")
+        after = _parse(
+            (await sandbox.exec("python3 /workspace/probe.py", timeout_seconds=60)).stdout
+        )
+    finally:
+        await sandbox.stop()
+
+    # Off: no proxy and no route, so even the registry fails without a 403.
+    assert before["direct_public"].startswith("blocked"), before
+    assert before["registry_get"].startswith("error"), before
+    # Registries: the proxy is the only exit and applies the policy.
+    assert during["direct_public"].startswith("blocked"), during
+    assert during["other_host"] == "403", during
+    assert during["metadata"] == "403", during
+    assert "pypi.org" in allowed, during
+    # Off again: the network is gone.
+    assert after["direct_public"].startswith("blocked"), after
+    assert after["registry_get"].startswith("error"), after
