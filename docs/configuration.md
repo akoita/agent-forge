@@ -107,6 +107,10 @@ default_model = "gpt-6.2-sol"
 [providers.anthropic]
 api_key_env = "ANTHROPIC_API_KEY"
 default_model = "claude-sonnet-5-5"
+# Models offered in pickers such as Studio's. Empty uses the built-in list:
+# gemini-4-{hydrogen,carbon,neon}, gpt-6.2-sol, gpt-6.2-astra, gpt-6-luna,
+# claude-{sonnet,haiku,opus}-5-5, claude-fable-5-2.
+models = []
 
 [providers.openai-compatible]
 base_url = ""
