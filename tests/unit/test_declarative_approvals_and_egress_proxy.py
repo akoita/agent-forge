@@ -489,25 +489,52 @@ class TestProxyConfigCliDockerBwrapAndVerification:
         container = MagicMock()
         container.id = "proxy-c1"
         container.short_id = "proxyc1"
+        network = MagicMock()
+        network.name = "agent-forge-egress-test"
+        # Loopback stands in for the internal network's gateway so the unit test can bind it.
+        network.attrs = {
+            "IPAM": {
+                "Config": [
+                    {"Subnet": "fd00::/64", "Gateway": "fd00::1"},
+                    {"Subnet": "127.0.0.0/8", "Gateway": "127.0.0.1"},
+                ]
+            }
+        }
         client = MagicMock()
         client.containers.run.return_value = container
+        client.networks.create.return_value = network
 
         with patch("agent_forge.sandbox.docker.docker") as mock_docker:
             mock_docker.from_env.return_value = client
             ds = DockerSandbox()
             await ds.start(
                 str(tmp_path),
-                SandboxConfig(network_enabled=False, allowed_egress_domains=["pypi.org"]),
+                SandboxConfig(network_enabled=True, allowed_egress_domains=["pypi.org"]),
             )
             assert ds._egress_proxy is not None
             port = ds._egress_proxy.bound_port
             assert port is not None
+            create_kwargs = client.networks.create.call_args.kwargs
+            assert create_kwargs["internal"] is True
             kwargs = client.containers.run.call_args.kwargs
+            # The allowlist wins over network_enabled: no bridge network, no host alias.
+            assert kwargs["network"] == "agent-forge-egress-test"
             assert "network_mode" not in kwargs
-            assert kwargs["extra_hosts"] == {"host.docker.internal": "host-gateway"}
-            assert f"host.docker.internal:{port}" in kwargs["environment"]["HTTPS_PROXY"]
+            assert "extra_hosts" not in kwargs
+            assert f"@127.0.0.1:{port}" in kwargs["environment"]["HTTPS_PROXY"]
             await ds.stop()
             assert ds._egress_proxy is None
+            network.remove.assert_called_once()
+
+            with pytest.raises(SandboxStartupError, match="published_ports"):
+                await DockerSandbox().start(
+                    str(tmp_path),
+                    SandboxConfig(
+                        network_enabled=True,
+                        allowed_egress_domains=["pypi.org"],
+                        published_ports=["8000"],
+                    ),
+                )
 
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
@@ -519,22 +546,31 @@ class TestProxyConfigCliDockerBwrapAndVerification:
                     str(tmp_path),
                     SandboxConfig(backend="bwrap", allowed_egress_domains=["localhost"]),
                 )
-
-            await bs.start(
-                str(tmp_path),
-                SandboxConfig(
-                    backend="bwrap",
-                    network_enabled=False,
-                    allowed_egress_domains=["pypi.org"],
-                ),
-            )
-            assert bs._egress_proxy is not None
-            bwrap_port = bs._egress_proxy.bound_port
-            argv = bs._build_bwrap_argv("echo ok")
-            assert "--unshare-net" not in argv
-            assert any(f"127.0.0.1:{bwrap_port}" in item for item in argv)
-            await bs.stop()
+            with pytest.raises(SandboxStartupError, match="cannot enforce"):
+                await bs.start(
+                    str(tmp_path),
+                    SandboxConfig(backend="bwrap", allowed_egress_domains=["pypi.org"]),
+                )
             assert bs._egress_proxy is None
+
+    @pytest.mark.asyncio
+    async def test_docker_egress_proxy_failure_removes_network(self, tmp_path: Path) -> None:
+        network = MagicMock()
+        network.name = "agent-forge-egress-test"
+        network.attrs = {"IPAM": {"Config": [{"Gateway": "203.0.113.1"}]}}
+        client = MagicMock()
+        client.networks.create.return_value = network
+
+        with patch("agent_forge.sandbox.docker.docker") as mock_docker:
+            mock_docker.from_env.return_value = client
+            ds = DockerSandbox()
+            with pytest.raises(SandboxStartupError, match="Linux Docker engine"):
+                await ds.start(
+                    str(tmp_path),
+                    SandboxConfig(allowed_egress_domains=["pypi.org"]),
+                )
+            network.remove.assert_called_once()
+            client.containers.run.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_verification_workspace_clears_allowed_egress_domains(

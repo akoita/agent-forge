@@ -51,19 +51,35 @@ from agent_forge.sandbox.sessions import SessionLimits, SessionSnapshot
 
 if TYPE_CHECKING:
     from docker.models.containers import Container
+    from docker.models.networks import Network
 
 logger = get_logger("sandbox")
 
 # Retry policy for sandbox start (spec § 7.2)
 _START_MAX_RETRIES = 2
 _START_RETRY_DELAY_S = 5.0
+_NETWORK_REMOVE_ATTEMPTS = 10
+_NETWORK_REMOVE_DELAY_S = 0.5
+
+
+def _network_gateway(network: Network) -> str:
+    """Return the IPv4 gateway of a Docker network, the host side of its bridge."""
+    configs = (network.attrs.get("IPAM") or {}).get("Config") or []
+    for item in configs:
+        gateway = str(item.get("Gateway") or "")
+        if gateway and ":" not in gateway:
+            return gateway
+    msg = f"Docker network {network.name!r} has no IPv4 gateway"
+    raise ValueError(msg)
 
 
 class DockerSandbox(Sandbox):
     """Docker-based sandbox for isolated tool execution.
 
     Each instance manages a single container with security constraints:
-    - No host network (``--network none``)
+    - No host network (``--network none``); with an egress allowlist the
+      container joins a per-sandbox ``--internal`` network whose only reachable
+      endpoint is the host egress proxy, so the allowlist cannot be bypassed
     - Read-only root filesystem (``--read-only``)
     - No new privileges (``--security-opt no-new-privileges``)
     - PID limit (``--pids-limit 256``)
@@ -80,6 +96,7 @@ class DockerSandbox(Sandbox):
         self._repo_path: str | None = None
         self._setup_cache_dir: str | None = None
         self._egress_proxy: EgressProxyServer | None = None
+        self._egress_network: Network | None = None
         self._shell: str = "bash"
         self._host_uid = os.getuid()
         self._host_gid = os.getgid()
@@ -262,28 +279,87 @@ class DockerSandbox(Sandbox):
         raise SandboxStartupError(msg) from last_exc
 
     async def _start_egress_proxy(self, cfg: SandboxConfig) -> None:
+        """Start the allowlist proxy on a per-sandbox internal network.
+
+        The container joins a Docker network created with ``internal=True``: it
+        has no route to the internet, the host LAN or cloud metadata. The proxy
+        listens only on that network's gateway address, so it is the sandbox's
+        single exit and enforces the allowlist even for processes that ignore
+        ``HTTP_PROXY``. Any failure here stops the start (fail closed).
+        """
         if not cfg.allowed_egress_domains:
             return
+        if cfg.published_ports:
+            msg = (
+                "sandbox.published_ports cannot be combined with sandbox.allowed_egress_domains: "
+                "published ports need the open bridge network, which would bypass the allowlist. "
+                "Use the Studio preview tunnel, which works without network access."
+            )
+            raise SandboxStartupError(msg)
         try:
             validated = [validate_egress_domain(domain) for domain in cfg.allowed_egress_domains]
-            # Protected by mandatory per-run Proxy-Authorization token + strict domain allowlist.
+            network = await asyncio.to_thread(self._create_egress_network)
+        except ValueError as exc:
+            msg = f"Failed to start sandbox egress proxy: {exc}"
+            raise SandboxStartupError(msg) from exc
+        except APIError as exc:
+            msg = f"Failed to create the sandbox egress network: {exc}"
+            raise SandboxStartupError(msg) from exc
+        self._egress_network = network
+        try:
+            gateway = _network_gateway(network)
+            # Bound to the internal network's gateway only; a per-run token is also required.
             proxy = EgressProxyServer(
                 validated,
-                bind_host="0.0.0.0",  # noqa: S104
-                advertise_host="host.docker.internal",
+                bind_host=gateway,
+                advertise_host=gateway,
                 auth_token=secrets.token_urlsafe(24),
             )
             await proxy.start()
         except (ValueError, OSError) as exc:
-            msg = f"Failed to start sandbox egress proxy: {exc}"
+            await self._remove_egress_network()
+            msg = (
+                f"Failed to start sandbox egress proxy: {exc}. The allowlist needs the proxy to "
+                "listen on the sandbox network's gateway, which requires a Linux Docker engine "
+                "on this machine."
+            )
             raise SandboxStartupError(msg) from exc
         self._egress_proxy = proxy
+
+    def _create_egress_network(self) -> Network:
+        network = self._client.networks.create(
+            f"agent-forge-egress-{secrets.token_hex(6)}",
+            driver="bridge",
+            internal=True,
+            labels={"agent-forge.role": "egress"},
+        )
+        network.reload()
+        return network
 
     async def _stop_egress_proxy(self) -> None:
         if self._egress_proxy is not None:
             proxy = self._egress_proxy
             self._egress_proxy = None
             await proxy.stop()
+        await self._remove_egress_network()
+
+    async def _remove_egress_network(self) -> None:
+        network = self._egress_network
+        if network is None:
+            return
+        self._egress_network = None
+        for attempt in range(_NETWORK_REMOVE_ATTEMPTS):
+            try:
+                await asyncio.to_thread(network.remove)
+                return
+            except NotFound:
+                return
+            except APIError as exc:
+                # A container started with remove=True may still be detaching.
+                if attempt == _NETWORK_REMOVE_ATTEMPTS - 1:
+                    logger.warning("egress_network_remove_failed", error=str(exc))
+                    return
+                await asyncio.sleep(_NETWORK_REMOVE_DELAY_S)
 
     @staticmethod
     async def _stop_container_instance(container: Container) -> None:
@@ -650,13 +726,13 @@ class DockerSandbox(Sandbox):
             "working_dir": cfg.workspace_path,
             "user": f"{self._host_uid}:{self._host_gid}",
         }
-        if not effective_network:
+        if proxy_active and self._egress_network is not None:
+            # Enforced allowlist: the internal network's only reachable host is the proxy.
+            run_kwargs["network"] = self._egress_network.name
+        elif not effective_network:
             run_kwargs["network_mode"] = "none"
-        else:
-            if proxy_active:
-                run_kwargs["extra_hosts"] = {"host.docker.internal": "host-gateway"}
-            if published_ports:
-                run_kwargs["ports"] = published_ports
+        elif published_ports:
+            run_kwargs["ports"] = published_ports
         return run_kwargs
 
     def _build_environment(

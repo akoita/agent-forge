@@ -428,6 +428,19 @@ Build images with `./scripts/build-sandbox.sh <python|node|go|rust|jvm|full|univ
 - `bwrap`: Linux bubblewrap directly
 - `auto`: prefer Docker and fall back to bubblewrap when Docker is unavailable
 
+### Egress Allowlist
+
+`allowed_egress_domains` (or `--allow-domain`) lets the sandbox reach only the listed hosts, and it is enforced, not advisory:
+
+- **Docker:** the sandbox joins its own `--internal` Docker network, which has no route to the internet, the LAN or cloud metadata. Its only exit is the host egress proxy, bound to that network's gateway, which checks every request against the list. A process that ignores `HTTP_PROXY` gets "network unreachable".
+- **The allowlist wins over `network_enabled`.** With both set, the sandbox still reaches only the listed hosts. `setup_command` runs through the same proxy.
+- **Needs a Linux Docker engine on the same machine,** because the proxy binds the network's gateway. Docker Desktop fails to start with a clear error instead of falling back to open network.
+- **Not with `published_ports`.** Published ports need the open bridge network. Use the Studio preview tunnel, which works without network.
+- **bwrap refuses an allowlist.** It could only proxy by sharing the host network, which a process could bypass. Use the Docker backend.
+- **Tools must honour `HTTP_PROXY`/`HTTPS_PROXY`.** `pip`, `npm`, `cargo`, `go` and `curl` do. Tools that open raw sockets fail closed.
+
+Without an allowlist, `setup_command` still runs with open network, as before. [RFC-008](rfcs/008-sandbox-permissions-for-coding-sessions.md) plans registry-only network for that step.
+
 ## Inspecting Config
 
 ```bash

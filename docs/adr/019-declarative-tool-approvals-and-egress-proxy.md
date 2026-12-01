@@ -17,6 +17,7 @@ External deployment tools provided via plugins (cloud CLIs, infrastructure orche
 2. **Host-side domain-allowlisted HTTP/CONNECT egress proxy (`agent_forge/sandbox/egress_proxy.py`):**
    - `validate_egress_domain` validates exact domains and leading wildcards (`*.googleapis.com`) while rejecting schemes, ports, paths, `localhost`, IP literals, and bare `*`.
    - `EgressProxyServer` handles HTTP forwarding and HTTPS `CONNECT` tunneling, optionally enforces per-run `Proxy-Authorization` Basic credentials, records allowed/blocked hosts, blocks non-allowlisted destinations with HTTP `403`, and checks DNS resolution against private/loopback/link-local/reserved IPs to mitigate SSRF.
+   - *Amended by [RFC-008](../rfcs/008-sandbox-permissions-for-coding-sessions.md) phase 0:* `DockerSandbox` now runs the sandbox on a per-sandbox `--internal` network whose only exit is the proxy, bound to that network's gateway, so the allowlist is enforced; `BwrapSandbox` refuses an allowlist because it cannot enforce one.
    - `DockerSandbox` and `BwrapSandbox` launch `EgressProxyServer` on demand when `sandbox.allowed_egress_domains` (or `--allow-domain`) is configured and advertise `HTTP_PROXY`/`HTTPS_PROXY` into the sandbox while `VerificationWorkspace.verify` clears `allowed_egress_domains`.
 
 ## Consequences
