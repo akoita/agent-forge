@@ -138,11 +138,18 @@ test("selection actions ask, explain and cancel from the editor", async ({ page 
   await expect(chips).toContainText("Selection, main.py line 1");
   await expect(page.getByLabel("Agent prompt")).toBeFocused();
 
-  await page.locator(".monaco-editor .view-line").first().click({ button: "right" });
+  // Select again from the keyboard and open the menu with Shift+F10, so a
+  // mouse click cannot move the cursor out of the selection.
+  await lines.click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.press("Shift+End");
+  await page.keyboard.press("Shift+F10");
   const explain = page.getByRole("menuitem", { name: "Agent: Explain this" });
-  // Monaco's menu takes a moment to take clicks after it appears; hover first.
-  await explain.hover();
-  await explain.click();
+  // Monaco's menu ignores clicks for a moment after it opens; click until it closes.
+  await expect(async () => {
+    await explain.click({ timeout: 1000 });
+    await expect(explain).toBeHidden({ timeout: 500 });
+  }).toPass();
   await expect.poll(() => state.prompts.length).toBe(1);
   const blocks = state.prompts[0]?.prompt as Array<Record<string, unknown>>;
   expect(String(blocks[0].text)).toContain("Explain what the attached code does");
