@@ -5709,3 +5709,59 @@ a.super-btn {
   display: flex;
   flex: none;
 }
+
+/* Copy buttons: an icon beside each message, shown on hover or focus. */
+.copy-button.timeline-copy {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10px;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.timeline-msg:hover .timeline-copy,
+.thread-section:hover .timeline-copy,
+.copy-button.timeline-copy:focus-visible,
+.copy-button.timeline-copy[aria-label="Copied"] {
+  opacity: 1;
+}
+
+.copy-button.timeline-copy:hover {
+  color: var(--text-main);
+  background: var(--bg-hover);
+}
+
+@media (hover: none) {
+  .copy-button.timeline-copy {
+    opacity: 1;
+  }
+}
+
+.agent-copy-chat,
+.thread-copy-transcript {
+  font-size: 12px;
+}
+
+.thread-copy-transcript {
+  margin-left: 8px;
+  padding: 1px 8px;
+}
+
+.thread-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+
+.thread-section-head h3 {
+  margin: 0;
+}
