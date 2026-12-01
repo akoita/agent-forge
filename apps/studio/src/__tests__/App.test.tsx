@@ -566,14 +566,12 @@ describe("StudioApp web code editor shell", () => {
     vi.useRealTimers();
   });
 
-  it("shows servers the agent started and opens one in a new tab", async () => {
+  it("previews a server the agent started inside Studio", async () => {
     const user = userEvent.setup();
     const transport = createFakeTransport();
     const ports: PreviewPort[] = [{ sessionId: "sess-1", port: 5173, url: null }];
     transport.listPreviewPorts = vi.fn(async () => ports);
     transport.forwardPreviewPort = vi.fn(async () => "http://127.0.0.1:41234/");
-    const tab = { opener: {} as unknown, location: { href: "about:blank" }, close: vi.fn() };
-    const openSpy = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
 
     render(
       <StudioApp
@@ -587,14 +585,18 @@ describe("StudioApp web code editor shell", () => {
     await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
     await user.click(screen.getByRole("button", { name: "Connect" }));
 
+    // A server already running at connect time gets a chip but does not take over the editor.
     const chip = await screen.findByRole("button", { name: /5173/ });
+    expect(screen.queryByTitle("Preview of port 5173")).not.toBeInTheDocument();
     await user.click(chip);
 
-    await waitFor(() => expect(tab.location.href).toBe("http://127.0.0.1:41234/"));
+    const frame = await screen.findByTitle("Preview of port 5173");
+    expect(frame).toHaveAttribute("src", "http://127.0.0.1:41234/");
     expect(transport.forwardPreviewPort).toHaveBeenCalledWith(5173, "sess-1");
-    expect(openSpy).toHaveBeenCalledWith("about:blank", "_blank");
-    expect(tab.opener).toBeNull();
-    expect(await screen.findByText("Port 5173 opened at http://127.0.0.1:41234/")).toBeInTheDocument();
+    expect(screen.getByText("Previewing port 5173")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Close preview" }));
+    expect(screen.queryByTitle("Preview of port 5173")).not.toBeInTheDocument();
 
     transport.forwardPreviewPort = vi.fn(async () => {
       throw new Error("Nothing in the agent sandbox listens on port 5173.");
@@ -603,8 +605,46 @@ describe("StudioApp web code editor shell", () => {
     expect(
       await screen.findByText(/Could not open port 5173: Nothing in the agent sandbox listens/),
     ).toBeInTheDocument();
-    expect(tab.close).toHaveBeenCalled();
-    openSpy.mockRestore();
+  });
+
+  it("opens the preview by itself when the agent starts a new server, and closes it when it stops", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const transport = createFakeTransport();
+    let ports: PreviewPort[] = [];
+    transport.listPreviewPorts = vi.fn(async () => ports);
+    transport.forwardPreviewPort = vi.fn(async () => "http://127.0.0.1:40001/");
+
+    render(
+      <StudioApp
+        transport={transport}
+        acpTransport={createFakeAcpTransport()}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+    await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(transport.listPreviewPorts).toHaveBeenCalled());
+
+    ports = [{ sessionId: "sess-1", port: 8000, url: null }];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4100);
+    });
+    expect(await screen.findByTitle("Preview of port 8000")).toHaveAttribute(
+      "src",
+      "http://127.0.0.1:40001/",
+    );
+    expect(screen.getByText(/The agent started a server on port 8000/)).toBeInTheDocument();
+
+    ports = [];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4100);
+    });
+    await waitFor(() => expect(screen.queryByTitle("Preview of port 8000")).not.toBeInTheDocument());
+    expect(screen.getByText("The server on port 8000 stopped")).toBeInTheDocument();
+    vi.useRealTimers();
   });
 
   it("jumps to the prompt box with Ctrl+L from anywhere", async () => {

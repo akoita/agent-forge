@@ -27,7 +27,7 @@ except ImportError as exc:
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_forge import __version__
-from agent_forge.acp.preview import PortForwarder, PreviewError
+from agent_forge.acp.preview import PREVIEW_HOST, PortForwarder, PreviewError
 from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
 from agent_forge.acp.terminal import WorkspaceTerminalSession
 from agent_forge.acp.workspace import PayloadTooLargeError, WorkspaceBridge
@@ -73,6 +73,9 @@ _CSP_POLICY = (
 _STUDIO_CSP_POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; worker-src 'self' blob:; connect-src 'self' ws: wss:; "
+    # The preview pane frames forwarded sandbox servers, each on its own
+    # loopback origin, so they cannot read Studio's session.
+    f"frame-src http://{PREVIEW_HOST}:*; "
     "object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
 )
 
@@ -1183,7 +1186,10 @@ def create_acp_ws_app(
         if (candidate_dist / "index.html").is_file():
             dist_root = candidate_dist
 
-    sandbox_pool = WarmSandboxPool(idle_timeout_seconds=sandbox_idle_timeout_seconds)
+    # Studio previews this pool's servers through the PortForwarder below.
+    sandbox_pool = WarmSandboxPool(
+        idle_timeout_seconds=sandbox_idle_timeout_seconds, previewable=True
+    )
     forwarder = PortForwarder(sandbox_pool)
 
     @contextlib.asynccontextmanager

@@ -21,6 +21,9 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+PREVIEW_HOST = "127.0.0.1"
+"""Loopback address the forwarded preview listeners bind to."""
+
 
 class PreviewError(Exception):
     """A port cannot be forwarded; the message is safe to show to the user."""
@@ -39,7 +42,7 @@ class _Forward:
 class PortForwarder:
     """Loopback listeners that relay to ports inside warm sandboxes."""
 
-    def __init__(self, pool: WarmSandboxPool, *, host: str = "127.0.0.1") -> None:
+    def __init__(self, pool: WarmSandboxPool, *, host: str = PREVIEW_HOST) -> None:
         self._pool = pool
         self._host = host
         self._forwards: dict[tuple[str, int], _Forward] = {}
