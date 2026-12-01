@@ -229,3 +229,28 @@ def test_warm_pool_touch_restarts_idle_timer() -> None:
     lease = pool.lease("s")
     lease.touch()  # no sandbox yet: nothing to do, must not raise
     assert lease.sandbox is None
+
+
+def test_studio_csp_lets_the_preview_pane_frame_loopback_servers_only(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from agent_forge.acp.server import ACPServer
+    from agent_forge.acp.ws_transport import create_acp_ws_app
+    from agent_forge.config import ForgeConfig
+
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<!doctype html><title>Studio</title>", encoding="utf-8")
+    app = create_acp_ws_app(
+        workspace_root=tmp_path,
+        server_factory=lambda: ACPServer(config=ForgeConfig()),
+        bearer_token="t" * 32,
+        sandbox_idle_timeout_seconds=None,
+        studio_dist_dir=dist,
+    )
+    with TestClient(app) as client:
+        studio_csp = client.get("/").headers["Content-Security-Policy"]
+        api_csp = client.get("/preview/ports").headers["Content-Security-Policy"]
+    assert "frame-src http://127.0.0.1:*;" in studio_csp
+    assert "frame-ancestors 'none'" in studio_csp, "Studio itself still cannot be framed"
+    assert "frame-src" not in api_csp

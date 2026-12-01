@@ -7,6 +7,7 @@ import type { ComposerHandle } from "./components/PromptComposer";
 import { DiffReviewPane, type DiffRenderer } from "./components/DiffReviewPane";
 import { FileExplorer } from "./components/FileExplorer";
 import { MemoryPanel } from "./components/MemoryPanel";
+import { PreviewPane, type PreviewTarget } from "./components/PreviewPane";
 import { QuickOpenModal } from "./components/QuickOpenModal";
 import { SuperAgentPanel } from "./components/SuperAgentPanel";
 import { TabBar } from "./components/TabBar";
@@ -102,6 +103,8 @@ export function StudioApp({
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [activeDiffId, setActiveDiffId] = useState<string | null>(null);
   const [reviewingDiff, setReviewingDiff] = useState(false);
+  const [preview, setPreview] = useState<PreviewTarget | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [memoryPath, setMemoryPath] = useState(".agent-forge/memory.md");
   const [memoryEntries, setMemoryEntries] = useState<MemoryEntry[]>([]);
   const [memoryLoading, setMemoryLoading] = useState(false);
@@ -567,13 +570,49 @@ export function StudioApp({
 
   // Servers the agent started in its sandbox, shown as chips in the status bar.
   const [previewPorts, setPreviewPorts] = useState<PreviewPort[]>([]);
+  const previewOpenRef = useRef(false);
+  previewOpenRef.current = previewOpen;
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
+
+  const handleOpenPreview = useCallback(
+    async (target: PreviewPort, reason?: string) => {
+      if (!client.forwardPreviewPort) {
+        return;
+      }
+      try {
+        // The bridge reuses a live listener, and replaces one whose sandbox restarted.
+        const url = await client.forwardPreviewPort(target.port, target.sessionId);
+        setPreviewPorts((prev) =>
+          prev.map((p) =>
+            p.port === target.port && p.sessionId === target.sessionId ? { ...p, url } : p,
+          ),
+        );
+        setPreview({ sessionId: target.sessionId, port: target.port, url });
+        setPreviewOpen(true);
+        setReviewingDiff(false);
+        setStatusMessage(reason ?? `Previewing port ${target.port}`);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        setStatusMessage(`Could not open port ${target.port}: ${detail}`);
+      }
+    },
+    [client],
+  );
+  const openPreviewRef = useRef(handleOpenPreview);
+  openPreviewRef.current = handleOpenPreview;
+
   useEffect(() => {
     if (!connected || !workspaceRoot || !client.listPreviewPorts) {
       setPreviewPorts([]);
+      setPreview(null);
+      setPreviewOpen(false);
       return;
     }
     const list = client.listPreviewPorts.bind(client);
     let cancelled = false;
+    // Ports already running when Studio connects are listed but not opened.
+    let seen: Set<string> | null = null;
     const refresh = (): void => {
       if (typeof document !== "undefined" && document.hidden) {
         return;
@@ -586,6 +625,21 @@ export function StudioApp({
           setPreviewPorts((prev) =>
             JSON.stringify(prev) === JSON.stringify(ports) ? prev : ports,
           );
+          const keys = new Set(ports.map((p) => `${p.sessionId}:${p.port}`));
+          const current = previewRef.current;
+          if (current && !keys.has(`${current.sessionId}:${current.port}`)) {
+            setPreview(null);
+            setPreviewOpen(false);
+            setStatusMessage(`The server on port ${current.port} stopped`);
+          }
+          const fresh = seen ? ports.find((p) => !seen?.has(`${p.sessionId}:${p.port}`)) : undefined;
+          seen = keys;
+          if (fresh && !previewOpenRef.current) {
+            void openPreviewRef.current(
+              fresh,
+              `The agent started a server on port ${fresh.port}. Showing its preview.`,
+            );
+          }
         })
         .catch(() => {
           // The next poll retries; a bridge without preview support shows no chips.
@@ -598,36 +652,6 @@ export function StudioApp({
       clearInterval(timer);
     };
   }, [client, connected, workspaceRoot]);
-
-  const handleOpenPreview = useCallback(
-    async (target: PreviewPort) => {
-      if (!client.forwardPreviewPort) {
-        return;
-      }
-      // Open the tab now, inside the click, so the popup blocker allows it.
-      const win = window.open("about:blank", "_blank");
-      try {
-        const url = await client.forwardPreviewPort(target.port, target.sessionId);
-        if (win) {
-          win.opener = null;
-          win.location.href = url;
-        } else {
-          window.open(url, "_blank", "noopener");
-        }
-        setPreviewPorts((prev) =>
-          prev.map((p) =>
-            p.port === target.port && p.sessionId === target.sessionId ? { ...p, url } : p,
-          ),
-        );
-        setStatusMessage(`Port ${target.port} opened at ${url}`);
-      } catch (error) {
-        win?.close();
-        const detail = error instanceof Error ? error.message : String(error);
-        setStatusMessage(`Could not open port ${target.port}: ${detail}`);
-      }
-    },
-    [client],
-  );
 
   const resolveDiskConflict = useCallback((path: string, useDisk: boolean) => {
     setTabs((prev) =>
@@ -995,6 +1019,7 @@ export function StudioApp({
           gitStatusMap={gitStatusMap}
           onSelectFile={(filePath) => {
             setReviewingDiff(false);
+            setPreviewOpen(false);
             void handleOpenFile(filePath);
           }}
         />
@@ -1006,6 +1031,7 @@ export function StudioApp({
             saving={saving}
             onSelectTab={(filePath) => {
               setReviewingDiff(false);
+              setPreviewOpen(false);
               setActivePath(filePath);
               setFocusLine(null);
             }}
@@ -1023,6 +1049,13 @@ export function StudioApp({
               onUndoDiff={handleUndoDiff}
               onClose={() => setReviewingDiff(false)}
               diffRenderer={diffRenderer}
+            />
+          ) : previewOpen && preview ? (
+            <PreviewPane
+              target={preview}
+              ports={previewPorts}
+              onSelectPort={(p) => void handleOpenPreview(p)}
+              onClose={() => setPreviewOpen(false)}
             />
           ) : (
             <>

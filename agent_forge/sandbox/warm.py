@@ -48,9 +48,12 @@ class WarmSandbox:
         *,
         idle_timeout_seconds: float | None = DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
         name: str = "",
+        previewable: bool = False,
     ) -> None:
         self.idle_timeout_seconds = idle_timeout_seconds
         self.name = name
+        self.previewable = previewable
+        """True when a client can open this sandbox's servers (Studio's preview pane)."""
         self._sandbox: Sandbox | None = None
         self._repo_path: str | None = None
         self._key: tuple[str, dict[str, Any]] | None = None
@@ -174,16 +177,24 @@ class WarmSandboxPool:
     """
 
     def __init__(
-        self, *, idle_timeout_seconds: float | None = DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS
+        self,
+        *,
+        idle_timeout_seconds: float | None = DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
+        previewable: bool = False,
     ) -> None:
         self.idle_timeout_seconds = idle_timeout_seconds
+        self.previewable = previewable
         self._leases: dict[str, WarmSandbox] = {}
 
     def lease(self, session_id: str) -> WarmSandbox:
         """Return the warm sandbox slot for *session_id*, creating an empty one."""
         lease = self._leases.get(session_id)
         if lease is None:
-            lease = WarmSandbox(idle_timeout_seconds=self.idle_timeout_seconds, name=session_id)
+            lease = WarmSandbox(
+                idle_timeout_seconds=self.idle_timeout_seconds,
+                name=session_id,
+                previewable=self.previewable,
+            )
             self._leases[session_id] = lease
         return lease
 

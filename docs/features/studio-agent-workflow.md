@@ -6,7 +6,7 @@ How the Studio agent panel takes prompts, keeps the agent's servers alive, and o
 
 - A prompt box built for keyboard use: `@` file mentions, `/` commands, history, queued follow-ups and per-conversation drafts.
 - One warm sandbox per conversation, so servers the agent starts keep running between turns.
-- **Ports** chips that open an app running in the sandbox in a new browser tab, even with the sandbox network off.
+- A preview pane that shows an app running in the sandbox beside the code, even with the sandbox network off.
 
 ## Where it runs
 
@@ -54,11 +54,24 @@ stateDiagram-v2
 
 ### Opening an app the agent started
 
-When a server in the agent's sandbox listens on a port, a **Ports** chip such as `8000 ↗` appears in the status bar within a few seconds. Click it to open the app in a new tab.
+When the agent starts a server in its sandbox, Studio opens it in a **preview pane** in place of the editor within a few seconds. A **Ports** chip such as `8000` also appears in the status bar; click it to reopen the preview.
+
+| Control | What it does |
+| --- | --- |
+| Path box | Type a path such as `/api/pets` and press Enter. Esc restores the current path. |
+| ↻ | Reload the page. |
+| Fit, Desktop, Tablet, Phone | Fill the pane, or emulate 1280, 768 or 390 pixels wide. |
+| ↗ | Open the same page in a browser tab. |
+| Server list | Switch between servers when the sandbox runs more than one. |
+| × | Close the preview. Opening a file also brings the editor back. |
+
+- Servers already running when Studio connects get a chip but do not take over the editor.
+- When the server stops, the preview closes and the status bar says so.
+- The agent is told that the user sees its servers in this pane, so it reports the port instead of asking the user to run the server.
 
 ```mermaid
 sequenceDiagram
-    participant B as Browser tab
+    participant B as Preview pane
     participant L as Loopback listener (127.0.0.1:random)
     participant X as Bridge
     participant S as Sandbox (network off)
@@ -71,7 +84,7 @@ sequenceDiagram
 ```
 
 - Works with the network off: Docker relays each connection through `docker exec`. bwrap needs the network on, which shares the host network.
-- Each forwarded port gets its own loopback origin, so the app runs at `/` and cannot read Studio's session or call the bridge.
+- Each forwarded port gets its own loopback origin, so the app runs at `/` and cannot read Studio's session or call the bridge. The pane frames it in a sandboxed `iframe`; Studio's CSP allows frames only from `http://127.0.0.1:*`.
 - The bridge forwards only ports a server in a running session sandbox listens on. Other ports return `404`.
 - Like `--publish-port`, the listener is reachable by any local process on this machine. It closes when the sandbox stops.
 - Using the preview resets the sandbox idle timer.
@@ -82,7 +95,7 @@ sequenceDiagram
 ```bash
 pytest tests/unit/test_warm_sandbox.py tests/unit/test_preview_ports.py -v
 pytest tests/integration/test_warm_sandbox_integration.py -v   # needs Docker or bwrap
-(cd apps/studio && npx vitest run src/__tests__/PromptComposer.test.tsx)
+(cd apps/studio && npx vitest run src/__tests__/PromptComposer.test.tsx src/__tests__/PreviewPane.test.tsx)
 ```
 
 ## Limits
@@ -90,6 +103,8 @@ pytest tests/integration/test_warm_sandbox_integration.py -v   # needs Docker or
 - Drafts and queued follow-ups live in the page. A reload keeps the conversation but drops them.
 - bwrap forwards ports only with the sandbox network on.
 - A forwarded port is reachable by any local process, like `--publish-port`.
+- The path box shows the path you asked for. Links clicked inside the page are cross-origin, so Studio cannot read where they lead.
+- The preview URL is a `127.0.0.1` address, so it works only when the browser runs on the same machine as the bridge.
 
 ## Related
 

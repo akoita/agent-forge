@@ -71,6 +71,7 @@ def _format_workspace_facts(
     published_ports: Sequence[str] | None,
     *,
     sandbox_persists: bool = False,
+    sandbox_preview: bool = False,
 ) -> str:
     """Describe where edits land and what the user can reach, so the agent never guesses."""
     lines = [
@@ -109,6 +110,13 @@ def _format_workspace_facts(
         lines.append(
             "- This sandbox shares the host network, so a server you start is reachable "
             "at http://localhost:<port> on the user's machine."
+        )
+    elif sandbox_preview and (network_enabled or sandbox_backend != "bwrap"):
+        lines.append(
+            "- The user can open any server you start here in Studio: its port appears "
+            "in the status bar and opens in a preview pane beside the code. Bind to "
+            "0.0.0.0 or 127.0.0.1 inside the sandbox, tell the user the port, and do not "
+            "tell them to run the server themselves."
         )
     else:
         lines.append(
@@ -156,6 +164,7 @@ def render_system_prompt(
     prompt_scope: str | None = None,
     extension_prompts: list[str] | None = None,
     sandbox_persists: bool = False,
+    sandbox_preview: bool = False,
     **template_vars: object,
 ) -> str:
     """Render a system prompt template with runtime context and extensions."""
@@ -173,7 +182,11 @@ def render_system_prompt(
     }
     if "{workspace_facts}" in template:
         format_vars["workspace_facts"] = _format_workspace_facts(
-            sandbox_backend, network_enabled, published_ports, sandbox_persists=sandbox_persists
+            sandbox_backend,
+            network_enabled,
+            published_ports,
+            sandbox_persists=sandbox_persists,
+            sandbox_preview=sandbox_preview,
         )
     if "{published_ports_section}" in template:
         ports_list = [p.strip() for p in (published_ports or ()) if p and p.strip()]
@@ -213,6 +226,7 @@ def build_system_prompt(
     prompt_scope: str | None = None,
     extension_prompts: list[str] | None = None,
     sandbox_persists: bool = False,
+    sandbox_preview: bool = False,
 ) -> str:
     """Render the system prompt with tool descriptions and task."""
     return render_system_prompt(
@@ -231,6 +245,7 @@ def build_system_prompt(
         prompt_scope=prompt_scope,
         extension_prompts=extension_prompts,
         sandbox_persists=sandbox_persists,
+        sandbox_preview=sandbox_preview,
     )
 
 

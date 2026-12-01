@@ -86,16 +86,11 @@ export function DiagnosticsBar({
                   key={`${p.sessionId}:${p.port}`}
                   type="button"
                   className={`port-chip${p.url ? " port-chip-forwarded" : ""}`}
-                  title={
-                    p.url
-                      ? `Open ${p.url} (sandbox port ${p.port}) in a new tab`
-                      : `Open the server on sandbox port ${p.port} in a new tab`
-                  }
+                  title={`Preview the server on sandbox port ${p.port}`}
                   onClick={() => onOpenPreview(p)}
                 >
                   <span className="port-dot" aria-hidden="true" />
                   {p.port}
-                  <span aria-hidden="true"> ↗</span>
                 </button>
               ))}
             </span>

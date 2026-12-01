@@ -33,6 +33,22 @@ def test_prompt_says_bwrap_with_network_shares_host_ports() -> None:
     assert "shares the host network" in prompt
 
 
+def test_prompt_points_to_the_studio_preview_when_the_sandbox_is_previewable() -> None:
+    prompt = _prompt(sandbox_backend="docker", network_enabled=False, sandbox_preview=True)
+    assert "opens in a preview pane beside the code" in prompt
+    assert "No sandbox port is reachable" not in prompt
+    # bwrap without network cannot relay a port, so the preview does not apply.
+    bwrap = _prompt(sandbox_backend="bwrap", network_enabled=False, sandbox_preview=True)
+    assert "No sandbox port is reachable" in bwrap
+
+
+def test_bridge_pool_marks_its_sandboxes_previewable() -> None:
+    from agent_forge.sandbox.warm import WarmSandboxPool
+
+    assert WarmSandboxPool(idle_timeout_seconds=None, previewable=True).lease("s").previewable
+    assert not WarmSandboxPool(idle_timeout_seconds=None).lease("s").previewable
+
+
 def test_hosted_prompt_does_not_claim_a_user_folder() -> None:
     prompt = build_hosted_system_prompt("Fix the bug", [])
     assert "Where Your Work Lands" not in prompt

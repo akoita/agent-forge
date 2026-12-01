@@ -1500,3 +1500,147 @@ button:disabled {
 .disk-conflict-bar span {
   flex: 1;
 }
+
+/* Preview pane: a server the agent started, shown beside the code. */
+.preview-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-root);
+}
+
+.preview-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  font-size: 12px;
+}
+
+.preview-port-label,
+.preview-port-select {
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.preview-port-select {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  padding: 3px 6px;
+  font: inherit;
+}
+
+.preview-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 15px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.preview-icon-btn:hover,
+.preview-icon-btn:focus-visible {
+  border-color: var(--border);
+  color: var(--text-main);
+}
+
+.preview-url {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 120px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  padding: 0 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.preview-url:focus-within {
+  border-color: var(--accent);
+}
+
+.preview-origin {
+  flex-shrink: 1;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-url input {
+  flex: 1;
+  min-width: 40px;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 4px 0;
+  color: var(--text-main);
+  font: inherit;
+}
+
+.preview-devices {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.preview-device {
+  border: none;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  padding: 4px 8px;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.preview-device:last-child {
+  border-right: none;
+}
+
+.preview-device.active {
+  background: var(--bg-elevated);
+  color: var(--text-main);
+}
+
+.preview-stage {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg-root);
+}
+
+.preview-frame {
+  flex-shrink: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: #fff;
+}
+
+.preview-frame[style] {
+  border-right: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+}
+
+@media (max-width: 900px) {
+  .preview-devices {
+    display: none;
+  }
+}

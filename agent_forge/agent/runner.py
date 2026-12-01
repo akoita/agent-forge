@@ -293,6 +293,7 @@ def render_task_system_prompt(
     report_schema: str | None = None,
     discover_extensions: bool = True,
     sandbox_persists: bool = False,
+    sandbox_preview: bool = False,
 ) -> str:
     """Render either the hosted or local system prompt for a task."""
     extension_prompts = (
@@ -345,6 +346,7 @@ def render_task_system_prompt(
         prompt_scope=prompt_scope,
         extension_prompts=extension_prompts,
         sandbox_persists=sandbox_persists,
+        sandbox_preview=sandbox_preview,
     )
 
 
@@ -599,6 +601,7 @@ def _prepare_agent_run_for_task(
     dev_session: DevSession | None,
     task_images: list[ImageContent] | None = None,
     sandbox_persists: bool = False,
+    sandbox_preview: bool = False,
 ) -> AgentRun:
     if dev_session is not None and dev_session.messages:
         if dev_session.system_prompt and agent_config.system_prompt is None:
@@ -617,6 +620,7 @@ def _prepare_agent_run_for_task(
         report_schema=report_schema,
         discover_extensions=discover_extensions,
         sandbox_persists=sandbox_persists,
+        sandbox_preview=sandbox_preview,
     )
     if dev_session is not None:
         return dev_session.prepare_next_run(
@@ -750,6 +754,7 @@ async def run_agent_task(
             dev_session=dev_session,
             task_images=task_images,
             sandbox_persists=warm_sandbox is not None,
+            sandbox_preview=warm_sandbox is not None and warm_sandbox.previewable,
         )
         run_holder.append(agent_run)
 
