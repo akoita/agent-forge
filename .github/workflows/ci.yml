@@ -146,11 +146,6 @@ jobs:
 
       # Screenshot baselines render with the runner's fonts. On a failure, the
       # actual images here are what a new baseline should be.
-      - name: TEMP print actual screenshots
-        if: failure()
-        working-directory: apps/studio
-        run: for f in $(find test-results -name '*-actual.png'); do echo "BEGIN64 $f"; base64 -w0 "$f"; echo; echo "END64"; done
-
       - name: Upload Playwright results on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
