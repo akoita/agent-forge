@@ -4552,3 +4552,22 @@ button.verification-pill {
   color: var(--text-main);
   font-size: var(--font-size-xs);
 }
+
+/* Lines the agent wrote this conversation (#341). Hover the bar for the turn. */
+.monaco-editor .agent-line-glyph {
+  margin-left: 6px;
+  width: 3px !important;
+  border-radius: 2px;
+  background: var(--accent);
+  cursor: pointer;
+}
+
+.monaco-editor .agent-line-glyph.is-failed {
+  background: var(--danger);
+}
+
+.timeline-item.is-flashing .turn-receipt {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  transition: outline-color 0.3s ease;
+}

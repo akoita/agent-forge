@@ -26,10 +26,13 @@ import type {
   SessionPromptResult,
   SessionUpdate,
   UsageReport,
+  AttributionResult,
 } from "../types/acp";
 import {
   ACCEPT_HUNKS_METHOD,
+  ATTRIBUTION_METHOD,
   CHECK_MODEL_METHOD,
+  CLEAR_ATTRIBUTION_METHOD,
   DIFF_METHOD,
   LIST_CHECKPOINTS_METHOD,
   REJECT_HUNKS_METHOD,
@@ -420,6 +423,14 @@ export class WebSocketACPClient implements ACPTransport {
 
   async setStaged(sessionId: string, enabled: boolean, discard = false): Promise<{ staged: boolean; workDir: string }> {
     return this.call(STAGED_METHOD, { sessionId, enabled, discard });
+  }
+
+  async attribution(sessionId: string, path: string): Promise<AttributionResult> {
+    return this.call<AttributionResult>(ATTRIBUTION_METHOD, { sessionId, path });
+  }
+
+  async clearAttribution(sessionId: string): Promise<{ cleared: boolean }> {
+    return this.call(CLEAR_ATTRIBUTION_METHOD, { sessionId });
   }
 
   cancelSession(sessionId: string): void {

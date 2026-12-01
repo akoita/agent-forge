@@ -58,7 +58,7 @@ Rewind refuses while a turn is running. Processes the agent started keep running
 
 ### 5. Attribution comes from edit checkpoints
 
-The lines a tool call wrote are the diff between its edit checkpoint and the one before it. Studio keeps a line map per file, updated as the user edits, and clears it when the user commits or asks. It is stored with the session, so it survives reloads.
+The lines a tool call wrote are the diff between its edit checkpoint and the one before it. The bridge carries those lines forward through later checkpoints and the file on disk, so a line the user edits loses its mark. It keeps a clear time per session in the checkpoint store, so marks survive reloads; a change of the user's git `HEAD` or an explicit clear moves that time forward. Studio asks for the open file's marks and lets the editor move them as the user types.
 
 ### 6. Protocol surface
 
@@ -71,6 +71,8 @@ ACP extension methods on the bridge, in the style of `_agentforge/check_model`:
 | `_agentforge/rewind` | `{sessionId, checkpointId, scope: code \| conversation \| both}` |
 | `_agentforge/hunks/reject` | Reverse chosen hunks in the folder (live) |
 | `_agentforge/hunks/accept` | Mark hunks reviewed (live) or apply them to the folder (staged) |
+| `_agentforge/attribution` | Lines of one file the agent wrote, by turn and tool call |
+| `_agentforge/attribution/clear` | Forget the marks so far |
 
 Edit checkpoints record the turn and the `toolCallId` of their tool call, so Studio matches them to timeline entries. Studio lists checkpoints when it needs them; there is no extra notification, so editors that do not know the methods see no extra traffic.
 

@@ -72,6 +72,8 @@ export function useStudioCommands(store: StudioStore) {
     toggleTerminal: () => dispatch({ type: "toggle", view: "terminal" }),
     toggleVerification: () => dispatch({ type: "toggleTray", tray: "verification" }),
     toggleProcesses: () => dispatch({ type: "toggleTray", tray: "processes" }),
+    canClearAgentLines: store.attribution.canClear,
+    clearAgentLines: () => void store.attribution.clear(),
     reviewDiffs: () => (store.changes.enabled ? store.openChanges() : set({ previewOpen: false, reviewingDiff: true })),
     openApiKeys: () => store.openApiKeys(),
     newConversation: () => void agent.createNewSession(),
