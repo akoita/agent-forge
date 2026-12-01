@@ -153,7 +153,7 @@ export function Workbench() {
             onNewSession={() => void agent.createNewSession()}
             onChangeConfig={(configId, value) => void agent.changeConfigOption(configId, value)}
             imageInputSupported={agent.imageInputSupported}
-            onSendPrompt={(text, images) => void agent.submitPrompt(text, images)}
+            onSendPrompt={(text, images, context) => void agent.submitPrompt(text, images, {}, context)}
             modelHealth={agent.modelHealth}
             onRecheckModel={agent.recheckModel}
             onDryRun={agent.promptRunning ? undefined : store.runDryRun}
@@ -162,6 +162,7 @@ export function Workbench() {
             onOpenLocation={store.openAgentLocation}
             onReviewDiff={store.openAgentDiff}
             files={tree.entries}
+            mentions={store.mentions}
             draftStore={store.draftStore}
             composerRef={store.composerRef}
             missingKey={store.missingKey}

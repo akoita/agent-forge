@@ -8,6 +8,7 @@ import type {
   ModelHealth,
   PermissionRequest,
   PlanEntry,
+  PromptContext,
   PromptImageInput,
   PromptOptions,
   SessionConfigOption,
@@ -22,11 +23,12 @@ import type {
 } from "../types/acp";
 import { AcpRequestError } from "../services/acpClient";
 import { genericAgentError, parseAgentError } from "../utils/agentError";
+import { contextBlocks } from "../utils/mentions";
 import { parseReceipt } from "../utils/receipt";
 import type { PendingDiffItem, VerificationSummary } from "../types/workspace";
 
 export type TimelineEntry =
-  | { kind: "user"; id: string; text: string; images?: PromptImageInput[] }
+  | { kind: "user"; id: string; text: string; images?: PromptImageInput[]; context?: PromptContext[] }
   | { kind: "assistant"; id: string; text: string }
   | { kind: "thought"; id: string; text: string }
   | { kind: "receipt"; id: string; receipt: TurnReceipt }
@@ -435,11 +437,19 @@ export function useAcpSession({
   }, [acp, ofRole, openSession]);
 
   const submitPrompt = useCallback(
-    async (text: string, images: PromptImageInput[] = [], options: PromptOptions = {}) => {
+    async (
+      text: string,
+      images: PromptImageInput[] = [],
+      options: PromptOptions = {},
+      context: PromptContext[] = [],
+    ) => {
       const trimmed = text.trim();
       const sessionId = activeSessionRef.current;
-      if ((!trimmed && images.length === 0) || !sessionId) {
+      if ((!trimmed && images.length === 0 && context.length === 0) || !sessionId) {
         return;
+      }
+      if (context.length > 0) {
+        options = { ...options, context: contextBlocks(context, workspaceRootRef.current ?? "") };
       }
       const sentImages = images.map(({ mimeType, data }) => ({ mimeType, data }));
       setAgentError("");
@@ -452,11 +462,13 @@ export function useAcpSession({
           id: nextId("usr"),
           text: trimmed,
           ...(sentImages.length > 0 ? { images: sentImages } : {}),
+          ...(context.length > 0 ? { context } : {}),
         },
       ]);
       setPromptRunning(true);
       try {
-        const res = options.dryRun
+        const res =
+          options.dryRun || options.context
           ? await acp.sendPrompt(sessionId, trimmed, sentImages, options)
           : sentImages.length
             ? await acp.sendPrompt(sessionId, trimmed, sentImages)

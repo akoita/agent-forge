@@ -118,6 +118,7 @@ export function EditorColumn({ visible }: { visible: boolean }) {
                 onScrollRatio={viewMode === "split" ? editor.setScrollRatio : undefined}
                 agentLines={store.attribution.marks}
                 onShowReceipt={store.showReceipt}
+                onSelectionChange={(sel) => store.setEditorSelection(sel ? { path: activeTab.path, ...sel } : null)}
               />
             ) : null}
             {activeTab && viewMode !== "edit" ? (
@@ -137,6 +138,7 @@ export function EditorColumn({ visible }: { visible: boolean }) {
         connected={conn.connected}
         webSocketFactory={renderers.terminalWsFactory}
         onClose={() => viewDispatch({ type: "set", patch: { terminal: false } })}
+        onReadText={store.setTerminalReader}
       />
     </main>
   );

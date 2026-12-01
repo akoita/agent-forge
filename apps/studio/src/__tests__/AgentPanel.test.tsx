@@ -126,7 +126,7 @@ describe("AgentPanel streaming markdown, tool cards, slash commands, and approva
       expect(composer).toHaveValue("/diff ");
     });
     await user.type(composer, "{Enter}");
-    expect(onSendPrompt).toHaveBeenCalledWith("/diff", []);
+    expect(onSendPrompt).toHaveBeenCalledWith("/diff", [], []);
   });
 });
 

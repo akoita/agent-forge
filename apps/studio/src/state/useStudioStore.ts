@@ -11,6 +11,7 @@ import { normalizeWorkspacePath } from "../utils/paths";
 import { latestVerificationRun } from "../utils/verification";
 import { useAttribution } from "./attribution";
 import { useChanges } from "./changes";
+import { useMentions } from "./mentions";
 import { useAutoConnect, useConnection } from "./connection";
 import { useEditorTabs } from "./editorTabs";
 import { useMemoryStore } from "./memory";
@@ -99,6 +100,13 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     version: changes.files,
     notices,
   });
+  const mentions = useMentions({
+    client,
+    diagnostics,
+    changes: changes.files,
+    timeline: agent.timeline,
+    idle: !agent.promptRunning,
+  });
   /** Show the hunks to review in the editor column, at `path` when given. */
   const openChanges = useCallback(
     (path: string | null = null) => {
@@ -182,8 +190,9 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     superAgent.reset();
     memory.reset();
     changes.reset();
+    mentions.resetSymbols();
     viewDispatch({ type: "set", patch: { reviewingDiff: false, activeDiffId: null, terminal: false, changes: false } });
-  }, [agent, changes, editor, memory, superAgent, viewDispatch]);
+  }, [agent, changes, editor, memory, mentions, superAgent, viewDispatch]);
 
   const openWorkspace = useCallback(
     async (path: string, create: boolean) => {
@@ -375,6 +384,9 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     openChanges,
     attribution,
     showReceipt,
+    mentions: mentions.provider,
+    setEditorSelection: mentions.setSelection,
+    setTerminalReader: mentions.setTerminalReader,
     diagnostics,
     activeDiagnostics,
     verificationRun,

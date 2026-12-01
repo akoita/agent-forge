@@ -3,6 +3,7 @@ import type { TimelineEntry } from "../hooks/useAcpSession";
 import type {
   ACPConnectionState,
   AvailableCommand,
+  PromptContext,
   DiffToolCallContent,
   ModelHealth,
   PermissionRequest,
@@ -19,7 +20,7 @@ import { TurnReceiptCard } from "./TurnReceiptCard";
 import { RewindMenu } from "./RewindMenu";
 import { ErrorCard } from "./ErrorCard";
 import { ModelHealthNotice } from "./ModelHealthNotice";
-import { PromptComposer, type ComposerHandle } from "./PromptComposer";
+import { ContextIcon, PromptComposer, type ComposerHandle, type MentionProvider } from "./PromptComposer";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { ActivityGroup, ThoughtLine, type ActivityStep } from "./ActivityGroup";
 import { ToolCallCard, type ToolCallEntry } from "./ToolCallCard";
@@ -117,13 +118,15 @@ export interface AgentPanelProps {
   onSelectSession: (sessionId: string) => void;
   onNewSession: () => void;
   onChangeConfig: (configId: string, value: string) => void;
-  onSendPrompt: (text: string, images: PromptImage[]) => void;
+  onSendPrompt: (text: string, images: PromptImage[], context?: PromptContext[]) => void;
   onCancelTurn: () => void;
   onRespondPermission: (requestId: number, optionId: string, pattern?: string) => void;
   onOpenLocation: (path: string, line: number | null) => void;
   onReviewDiff?: (diff: DiffToolCallContent, entry: ToolCallEntry) => void;
   /** Workspace files offered by "@" in the prompt box. */
   files?: TreeEntry[];
+  /** Symbols and live context for the @ picker. */
+  mentions?: MentionProvider;
   /** Unsent drafts by session id, owned by the app so they outlive this panel. */
   draftStore?: Map<string, string>;
   composerRef?: Ref<ComposerHandle>;
@@ -180,6 +183,7 @@ export function AgentPanel({
   onOpenLocation,
   onReviewDiff,
   files = [],
+  mentions,
   missingKey = null,
   onAddKey,
   draftStore,
@@ -395,6 +399,16 @@ export function AgentPanel({
                     </div>
                   ) : null}
                   {entry.text ? <div className="timeline-plain">{entry.text}</div> : null}
+                  {entry.context && entry.context.length > 0 ? (
+                    <ul className="timeline-context" aria-label="Attached context">
+                      {entry.context.map((ctx, idx) => (
+                        <li key={`${entry.id}-ctx-${idx}`} className="context-chip is-static">
+                          <ContextIcon kind={ctx.kind} />
+                          <span className="context-chip-label">{ctx.label}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
               );
             }
@@ -486,6 +500,7 @@ export function AgentPanel({
         modelHealth={modelHealth}
         imageInputSupported={imageInputSupported}
         files={files}
+        mentions={mentions}
         history={history}
         draftStore={draftStore}
         onChangeConfig={onChangeConfig}

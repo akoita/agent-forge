@@ -33,6 +33,8 @@ interface CodeEditorPaneProps {
   agentLines?: AgentLineMark[];
   /** Show a turn's receipt, from a gutter mark's hover. */
   onShowReceipt?: (turn: number) => void;
+  /** The selected text and its 1-based lines, or `null` when nothing is selected. */
+  onSelectionChange?: (selection: { line: number; endLine: number; text: string } | null) => void;
 }
 
 const NO_MARKS: AgentLineMark[] = [];
@@ -59,6 +61,7 @@ export function CodeEditorPane({
   onScrollRatio,
   agentLines = NO_MARKS,
   onShowReceipt,
+  onSelectionChange,
 }: CodeEditorPaneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -67,12 +70,14 @@ export function CodeEditorPane({
   const onSaveRef = useRef(onSave);
   const onScrollRatioRef = useRef(onScrollRatio);
   const onShowReceiptRef = useRef(onShowReceipt);
+  const onSelectionChangeRef = useRef(onSelectionChange);
   const marksRef = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
 
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
   onScrollRatioRef.current = onScrollRatio;
   onShowReceiptRef.current = onShowReceipt;
+  onSelectionChangeRef.current = onSelectionChange;
 
   useEffect(() => {
     if (editorRenderer || !containerRef.current || path === null) {
@@ -103,6 +108,24 @@ export function CodeEditorPane({
     const receiptCommand = monaco.editor.registerCommand?.(SHOW_RECEIPT_COMMAND, (_accessor, turn: unknown) => {
       if (typeof turn === "number") onShowReceiptRef.current?.(turn);
     });
+    const selectionSub = editor.onDidChangeCursorSelection?.(() => {
+      const selection = editor.getSelection();
+      const model = editor.getModel();
+      if (!selection || !model || selection.isEmpty()) {
+        onSelectionChangeRef.current?.(null);
+        return;
+      }
+      // A selection that ends at column 1 does not take in that last line.
+      const endLine =
+        selection.endColumn === 1 && selection.endLineNumber > selection.startLineNumber
+          ? selection.endLineNumber - 1
+          : selection.endLineNumber;
+      onSelectionChangeRef.current?.({
+        line: selection.startLineNumber,
+        endLine,
+        text: model.getValueInRange(selection),
+      });
+    });
     const scrollSub = editor.onDidScrollChange?.((event) => {
       const range = event.scrollHeight - editor.getLayoutInfo().height;
       onScrollRatioRef.current?.(range > 0 ? event.scrollTop / range : 0);
@@ -110,6 +133,8 @@ export function CodeEditorPane({
 
     return () => {
       scrollSub?.dispose();
+      selectionSub?.dispose();
+      onSelectionChangeRef.current?.(null);
       receiptCommand?.dispose();
       marksRef.current = null;
       changeSub.dispose();

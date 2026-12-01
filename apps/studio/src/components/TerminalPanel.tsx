@@ -4,6 +4,7 @@ import { Terminal } from "@xterm/xterm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WebSocketConstructor, WebSocketLike } from "../services/acpClient";
 import { onThemeChange, readToken } from "../theme/theme";
+import { TERMINAL_LINES } from "../utils/mentions";
 
 /** xterm draws on a canvas, so it takes the palette from the tokens. */
 function terminalTheme() {
@@ -13,6 +14,17 @@ function terminalTheme() {
     cursor: readToken("--terminal-cursor"),
     selectionBackground: readToken("--terminal-selection"),
   };
+}
+
+/** The last `TERMINAL_LINES` lines of the terminal, trailing blank lines dropped. */
+export function terminalText(term: Terminal): string {
+  const buffer = term.buffer.active;
+  const lines: string[] = [];
+  for (let i = 0; i < buffer.length; i += 1) {
+    lines.push(buffer.getLine(i)?.translateToString(true) ?? "");
+  }
+  while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop();
+  return lines.slice(-TERMINAL_LINES).join("\n");
 }
 
 const FORBIDDEN_QUERY_KEY_PATTERN = /(^|[?&])(token|api_key|access_token|auth)=/i;
@@ -38,6 +50,8 @@ interface TerminalPanelProps {
   wsUrl?: string;
   webSocketFactory?: WebSocketConstructor;
   onClose: () => void;
+  /** Gets a reader for the visible output while the terminal is open, `null` once it closes. */
+  onReadText?: (reader: (() => string) | null) => void;
 }
 
 export function TerminalPanel({
@@ -46,7 +60,10 @@ export function TerminalPanel({
   wsUrl,
   webSocketFactory,
   onClose,
+  onReadText,
 }: TerminalPanelProps) {
+  const onReadTextRef = useRef(onReadText);
+  onReadTextRef.current = onReadText;
   const hostRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -89,6 +106,7 @@ export function TerminalPanel({
     term.open(hostRef.current);
     fitAddon.fit();
     termRef.current = term;
+    onReadTextRef.current?.(() => terminalText(term));
     const stopTheme = onThemeChange(() => {
       term.options.theme = terminalTheme();
     });
@@ -150,6 +168,7 @@ export function TerminalPanel({
       window.removeEventListener("resize", onWindowResize);
       inputSub.dispose();
       socket.close(1000, "panel closed");
+      onReadTextRef.current?.(null);
       term.dispose();
       wsRef.current = null;
       termRef.current = null;

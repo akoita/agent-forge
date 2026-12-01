@@ -735,6 +735,21 @@ def _register_workspace_select_routes(
         return {"workspaceRoot": str(bridge.root)}
 
 
+def _register_workspace_symbol_route(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+) -> None:
+    @app.get("/workspace/symbols")
+    async def workspace_symbols(request: Request) -> dict[str, Any]:
+        """Definitions in the folder's source files, for Studio's @ picker."""
+        auth.authenticate_http(request)
+        from agent_forge.agent.repo_map import list_symbols
+
+        symbols, truncated = await asyncio.to_thread(list_symbols, workspace.require().root)
+        return {"symbols": symbols, "truncated": truncated}
+
+
 def _register_workspace_file_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
@@ -1438,6 +1453,7 @@ def create_acp_ws_app(
     _register_auth_and_health_routes(app, auth, workspace)
     _register_workspace_select_routes(app, auth, workspace, sandbox_pool)
     _register_workspace_file_routes(app, auth, workspace)
+    _register_workspace_symbol_route(app, auth, workspace)
     _register_workspace_image_route(app, auth, workspace)
     _register_preview_routes(app, auth, forwarder)
     _register_rerun_route(app, auth, forwarder)

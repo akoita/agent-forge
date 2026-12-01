@@ -1,4 +1,15 @@
-import { X } from "lucide-react";
+import {
+  Braces,
+  CircleAlert,
+  FileCode,
+  Folder,
+  GitCompare,
+  ReceiptText,
+  SquareTerminal,
+  TextSelect,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -12,11 +23,11 @@ import {
   type KeyboardEvent,
   type Ref,
 } from "react";
-import type { AvailableCommand, ModelHealth, SessionConfigOption } from "../types/acp";
+import type { AvailableCommand, ContextKind, ModelHealth, PromptContext, SessionConfigOption } from "../types/acp";
 import { healthLabel } from "./ModelHealthNotice";
 import { formatChord } from "../utils/actions";
 import type { TreeEntry } from "../types/workspace";
-import { fuzzyFilterFiles } from "../utils/fuzzy";
+import { contextKey, mentionDetail, rankMentions, type WorkspaceSymbol } from "../utils/mentions";
 import {
   MAX_PROMPT_IMAGES,
   SUPPORTED_IMAGE_TYPES,
@@ -37,12 +48,40 @@ interface QueuedPrompt {
   id: string;
   text: string;
   images: PromptImage[];
+  context: PromptContext[];
+}
+
+/** What the @ picker offers besides workspace files. */
+export interface MentionProvider {
+  /** Selection, terminal output, problems, changes and receipts, read when the picker opens. */
+  context(): PromptContext[];
+  symbols: WorkspaceSymbol[];
+  /** Load symbols the first time the picker opens. */
+  loadSymbols(): void;
+}
+
+const CONTEXT_ICONS: Record<ContextKind, LucideIcon> = {
+  file: FileCode,
+  folder: Folder,
+  symbol: Braces,
+  selection: TextSelect,
+  terminal: SquareTerminal,
+  problems: CircleAlert,
+  changes: GitCompare,
+  receipt: ReceiptText,
+};
+
+/** Icon for a kind of context, shared by the picker, the chips and the timeline. */
+export function ContextIcon({ kind }: { kind: ContextKind }) {
+  const Icon = CONTEXT_ICONS[kind];
+  return <Icon size={13} strokeWidth={1.8} aria-hidden="true" />;
 }
 
 interface MenuItem {
   key: string;
   label: string;
   detail: string;
+  kind?: ContextKind;
   apply: () => void;
 }
 
@@ -56,14 +95,16 @@ export interface PromptComposerProps {
   /** Shown as a dot on the model chip. */
   modelHealth?: ModelHealth;
   imageInputSupported: boolean;
-  /** Workspace files offered after "@". */
+  /** Workspace files and folders offered after "@". */
   files: TreeEntry[];
+  /** Symbols and live context offered after "@"; without it, "@" offers files only. */
+  mentions?: MentionProvider;
   /** Earlier prompts in this conversation, oldest first; ↑ walks back through them. */
   history: string[];
   /** Unsent drafts keyed by session id; survives switching conversations and hiding the panel. */
   draftStore?: Map<string, string>;
   onChangeConfig: (configId: string, value: string) => void;
-  onSend: (text: string, images: PromptImage[]) => void;
+  onSend: (text: string, images: PromptImage[], context: PromptContext[]) => void;
   onCancel: () => void;
   /** Hint in the empty prompt box when idle. */
   placeholder?: string;
@@ -117,6 +158,7 @@ export function PromptComposer({
   modelHealth,
   imageInputSupported,
   files,
+  mentions,
   history,
   draftStore,
   onChangeConfig,
@@ -130,6 +172,7 @@ export function PromptComposer({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [menuDismissed, setMenuDismissed] = useState(false);
   const [attachments, setAttachments] = useState<PromptImage[]>([]);
+  const [attached, setAttached] = useState<PromptContext[]>([]);
   const [attachError, setAttachError] = useState("");
   const [dragActive, setDragActive] = useState(false);
   const [queue, setQueue] = useState<QueuedPrompt[]>([]);
@@ -175,6 +218,7 @@ export function PromptComposer({
     setCaret(restored.length);
     setHistoryIndex(null);
     setQueue([]);
+    setAttached([]);
   }, [draftStore, storeKey]);
 
   // Grow with the text, up to a cap; then scroll inside the box.
@@ -201,7 +245,7 @@ export function PromptComposer({
     }
     const [next, ...rest] = queue;
     setQueue(rest);
-    onSend(next.text, next.images);
+    onSend(next.text, next.images, next.context);
   }, [enabled, onSend, promptRunning, queue]);
 
   const slashQuery = useMemo(() => {
@@ -209,6 +253,30 @@ export function PromptComposer({
     return match ? match[1].toLowerCase() : null;
   }, [draft]);
   const mention = useMemo(() => mentionAt(draft, caret), [draft, caret]);
+  const mentionOpen = mention !== null && !menuDismissed;
+  // Read the live context once each time the picker opens, not on every keystroke.
+  const [liveContext, setLiveContext] = useState<PromptContext[]>([]);
+  useEffect(() => {
+    if (!mentionOpen || !mentions) return;
+    setLiveContext(mentions.context());
+    mentions.loadSymbols();
+    // Only when the picker opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mentionOpen]);
+
+  const attach = useCallback(
+    (ctx: PromptContext) => {
+      if (!mention) return;
+      setAttached((prev) => (prev.some((c) => contextKey(c) === contextKey(ctx)) ? prev : [...prev, ctx]));
+      const before = draft.slice(0, mention.start);
+      const after = draft.slice(caret).replace(/^\S*/, "");
+      // Files and symbols keep a readable @name in the sentence; live context only shows as a chip.
+      const named = ctx.kind === "file" || ctx.kind === "folder" || ctx.kind === "symbol";
+      const inserted = named ? `@${ctx.label} ` : "";
+      setDraft(`${before}${inserted}${after.replace(/^\s+/, "")}`, before.length + inserted.length);
+    },
+    [caret, draft, mention, setDraft],
+  );
 
   const menuItems = useMemo<MenuItem[]>(() => {
     if (menuDismissed) {
@@ -226,24 +294,26 @@ export function PromptComposer({
         }));
     }
     if (mention !== null) {
-      const fileEntries = files.filter((entry) => entry.kind === "file");
-      return fuzzyFilterFiles(fileEntries, mention.query, MAX_MENU_ITEMS).map((entry) => ({
-        key: `file:${entry.path}`,
-        label: `@${entry.path}`,
-        detail: entry.name,
-        apply: () => {
-          const before = draft.slice(0, mention.start);
-          const after = draft.slice(caret).replace(/^\S*/, "");
-          const inserted = `@${entry.path} `;
-          setDraft(`${before}${inserted}${after.replace(/^\s+/, "")}`, before.length + inserted.length);
-        },
+      const ranked = rankMentions(
+        mention.query,
+        mentions ? liveContext : [],
+        mentions ? files : files.filter((entry) => entry.kind === "file"),
+        mentions?.symbols ?? [],
+        MAX_MENU_ITEMS,
+      );
+      return ranked.map((ctx) => ({
+        key: contextKey(ctx),
+        label: ctx.label,
+        detail: mentionDetail(ctx),
+        kind: ctx.kind,
+        apply: () => attach(ctx),
       }));
     }
     return [];
-  }, [availableCommands, caret, draft, files, mention, menuDismissed, setDraft, slashQuery]);
+  }, [attach, availableCommands, files, liveContext, mention, mentions, menuDismissed, setDraft, slashQuery]);
 
   const activeIndex = menuItems.length > 0 ? Math.min(selectedIndex, menuItems.length - 1) : 0;
-  const menuKind = slashQuery !== null ? "Commands" : "Files";
+  const menuKind = slashQuery !== null ? "Commands" : mentions ? "Add context" : "Files";
 
   async function addImageFiles(imageFiles: File[]): Promise<void> {
     if (imageFiles.length === 0) {
@@ -311,28 +381,31 @@ export function PromptComposer({
 
   function submit(): void {
     const text = draft.trim();
-    if ((!text && attachments.length === 0) || !enabled) {
+    if ((!text && attachments.length === 0 && attached.length === 0) || !enabled) {
       return;
     }
     const images = attachments;
+    const context = attached;
     setDraft("");
     setAttachments([]);
+    setAttached([]);
     setAttachError("");
     setSelectedIndex(0);
     setMenuDismissed(false);
     setHistoryIndex(null);
     if (promptRunning) {
       queueSeq += 1;
-      setQueue((prev) => [...prev, { id: `q${queueSeq}`, text, images }]);
+      setQueue((prev) => [...prev, { id: `q${queueSeq}`, text, images, context }]);
       return;
     }
-    onSend(text, images);
+    onSend(text, images, context);
   }
 
   function editQueued(item: QueuedPrompt): void {
     setQueue((prev) => prev.filter((q) => q.id !== item.id));
     setDraft(item.text);
     setAttachments(item.images);
+    setAttached(item.context);
     inputRef.current?.focus();
   }
 
@@ -420,7 +493,7 @@ export function PromptComposer({
   const chips = showAllChips ? sortedChips : sortedChips.slice(0, PRIMARY_CHIPS);
   const hiddenChips = sortedChips.length - chips.length;
   const hiddenChipNames = sortedChips.slice(chips.length).map((opt) => opt.name);
-  const canSend = enabled && (draft.trim().length > 0 || attachments.length > 0);
+  const canSend = enabled && (draft.trim().length > 0 || attachments.length > 0 || attached.length > 0);
 
   return (
     <div
@@ -433,7 +506,7 @@ export function PromptComposer({
         <div
           className="slash-menu"
           role="listbox"
-          aria-label={slashQuery !== null ? "Slash commands" : "Workspace files"}
+          aria-label={slashQuery !== null ? "Slash commands" : mentions ? "Context to attach" : "Workspace files"}
         >
           <div className="composer-menu-title">{menuKind}</div>
           {menuItems.map((item, idx) => (
@@ -442,7 +515,7 @@ export function PromptComposer({
               type="button"
               role="option"
               aria-selected={idx === activeIndex}
-              className={`slash-item${idx === activeIndex ? " is-selected" : ""}`}
+              className={`slash-item${item.kind ? " is-context" : ""}${idx === activeIndex ? " is-selected" : ""}`}
               onMouseDown={(ev) => ev.preventDefault()}
               onClick={() => {
                 item.apply();
@@ -450,7 +523,10 @@ export function PromptComposer({
                 inputRef.current?.focus();
               }}
             >
-              <span className="slash-name">{item.label}</span>
+              <span className="slash-name">
+                {item.kind ? <ContextIcon kind={item.kind} /> : null}
+                {item.label}
+              </span>
               {item.detail ? <span className="slash-desc">{item.detail}</span> : null}
             </button>
           ))}
@@ -497,6 +573,25 @@ export function PromptComposer({
                   }}
                 >
                   <X size={12} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {attached.length > 0 ? (
+          <ul className="composer-context" aria-label="Attached context">
+            {attached.map((ctx) => (
+              <li key={contextKey(ctx)} className={`context-chip is-${ctx.kind}`} title={mentionDetail(ctx)}>
+                <ContextIcon kind={ctx.kind} />
+                <span className="context-chip-label">{ctx.label}</span>
+                <button
+                  type="button"
+                  className="context-chip-remove"
+                  aria-label={`Remove ${ctx.label}`}
+                  onClick={() => setAttached((prev) => prev.filter((c) => contextKey(c) !== contextKey(ctx)))}
+                >
+                  <X size={11} strokeWidth={2} aria-hidden="true" />
                 </button>
               </li>
             ))}
@@ -653,7 +748,7 @@ export function PromptComposer({
           <kbd>⇧↵</kbd> new line
         </span>
         <span>
-          <kbd>@</kbd> file
+          <kbd>@</kbd> {mentions ? "context" : "file"}
         </span>
         <span>
           <kbd>/</kbd> command

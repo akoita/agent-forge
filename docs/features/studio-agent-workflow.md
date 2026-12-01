@@ -5,7 +5,7 @@ How Studio gets a new user to a first turn, how the agent panel takes prompts, k
 ## What it does
 
 - A welcome screen, a model check before the first prompt, and a dry run that needs no API key.
-- A prompt box built for keyboard use: `@` file mentions, `/` commands, history, queued follow-ups and per-conversation drafts.
+- A prompt box built for keyboard use: `@` mentions that attach files, symbols and live context, `/` commands, history, queued follow-ups and per-conversation drafts.
 - A turn timeline that shows each step by what it did, with live command output. See [Following the agent's turn](studio-turn-timeline.md).
 - One warm sandbox per conversation, so servers the agent starts keep running between turns.
 - A preview pane that shows an app running in the sandbox beside the code, even with the sandbox network off.
@@ -41,7 +41,7 @@ The prompt box sits at the bottom of the agent panel. The model and mode pickers
 | Key or action | What it does |
 | --- | --- |
 | `Enter` / `Shift+Enter` | Send / new line. The box grows with the text. |
-| `@` | Pick a workspace file by fuzzy name; inserts `@path/to/file`. |
+| `@` | Attach context: a file, folder, symbol, the editor selection, terminal output, problems, unreviewed changes or a turn receipt. See [Giving the agent context](studio-context.md). |
 | `/` | Pick a command the agent advertises. |
 | `↑` / `↓` | Walk back and forward through earlier prompts in this conversation. |
 | `Enter` while the agent works | Queue the message. It sends when the turn ends; **Edit** or **Remove** it before then. |
@@ -50,7 +50,6 @@ The prompt box sits at the bottom of the agent panel. The model and mode pickers
 | Starter card | In an empty conversation, fills the box with a ready prompt. |
 
 - Each conversation keeps its own unsent draft when you switch conversations or hide the panel. Drafts are not kept across a page reload, because Studio stores nothing in browser storage.
-- An `@path` mention is plain text in the prompt. The agent reads the file itself.
 
 ### Servers keep running between turns
 
@@ -144,6 +143,7 @@ pytest tests/unit/test_model_check_and_dry_run.py -v
 
 ## Related
 
+- [Giving the agent context](studio-context.md)
 - [Following the agent's turn](studio-turn-timeline.md)
 - [ACP IDE interop and Studio](acp-and-studio.md)
 - [ADR-033: Execution targets for interactive sessions](../adr/033-execution-targets-for-interactive-sessions.md)
