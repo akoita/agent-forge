@@ -42,6 +42,7 @@ WORKER_EVENT_TYPES: tuple[str, ...] = (
     "super.ticket.updated",
     "super.ticket.verified",
     "super.ticket.failed",
+    "token.usage",
 )
 """Event types a dispatch forwards to its :data:`EventSink`."""
 

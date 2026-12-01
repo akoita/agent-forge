@@ -22,6 +22,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_forge.agent.memory import MemoryEntry, RepoMemoryStore
 from agent_forge.orchestration.events import Event, EventBus, EventType
+from agent_forge.orchestration.super_swarm import (
+    Swarm,
+    SwarmState,
+    check_swarm_transition,
+)
 
 _IGNORED_REPO_DIRS = frozenset(
     {
@@ -561,6 +566,7 @@ class TicketLedger:
         self._tickets: dict[str, Ticket] = {}
         self._ticket_order: list[str] = []
         self._inbox: dict[str, InboxItem] = {}
+        self._swarms: dict[str, Swarm] = {}
         if self._dir is not None:
             self._dir.mkdir(parents=True, exist_ok=True)
 
@@ -607,6 +613,9 @@ class TicketLedger:
         elif op == "inbox":
             inbox = InboxItem.model_validate(payload)
             self._inbox[inbox.item_id] = inbox
+        elif op == "swarm":
+            swarm = Swarm.model_validate(payload)
+            self._swarms[swarm.swarm_id] = swarm
 
     def _append_record(self, op: str, payload: dict[str, Any], idempotency_key: str | None) -> None:
         self._seq += 1
@@ -636,6 +645,7 @@ class TicketLedger:
             "inputs": [item.model_dump(mode="json") for item in self._inputs.values()],
             "tickets": [self._tickets[tid].model_dump(mode="json") for tid in self._ticket_order],
             "inbox": [item.model_dump(mode="json") for item in self._inbox.values()],
+            "swarms": [item.model_dump(mode="json") for item in self._swarms.values()],
         }
         # A unique temp name per write: a server can hold several ledger instances for
         # one directory (a background dispatch and the requests that read the board).
@@ -732,6 +742,44 @@ class TicketLedger:
         self._inbox[item.item_id] = item
         self._append_record("inbox", item.model_dump(mode="json"), idempotency_key)
         return item
+
+    def add_swarm(self, swarm: Swarm) -> Swarm:
+        """Persist a new swarm record."""
+        self._swarms[swarm.swarm_id] = swarm
+        self._append_record("swarm", swarm.model_dump(mode="json"), None)
+        return swarm
+
+    def update_swarm(
+        self,
+        swarm_id: str,
+        *,
+        state: SwarmState | None = None,
+        **updates: Any,
+    ) -> Swarm:
+        """Persist field changes to a swarm, validating any state change.
+
+        Raises:
+            KeyError: No swarm has *swarm_id*.
+            InvalidSwarmTransitionError: The state change is not allowed.
+        """
+        current = self._swarms[swarm_id]
+        changes: dict[str, Any] = {**updates, "updated_at": datetime.now(UTC).isoformat()}
+        if state is not None and state != current.state:
+            check_swarm_transition(current.state, state, swarm_id)
+            changes["state"] = state
+        updated = current.model_copy(update=changes)
+        updated = Swarm.model_validate(updated.model_dump(mode="json"))
+        self._swarms[swarm_id] = updated
+        self._append_record("swarm", updated.model_dump(mode="json"), None)
+        return updated
+
+    def get_swarm(self, swarm_id: str) -> Swarm:
+        """Return a swarm by id or raise KeyError."""
+        return self._swarms[swarm_id]
+
+    def list_swarms(self) -> list[Swarm]:
+        """Return every swarm, oldest first."""
+        return sorted(self._swarms.values(), key=lambda s: s.created_at)
 
     def get_ticket(self, ticket_id: str) -> Ticket:
         """Return ticket by ID or raise KeyError."""

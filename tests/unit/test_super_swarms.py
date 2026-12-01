@@ -1,0 +1,427 @@
+"""Tests for Super-Agent swarms: the ledger record, the group runtime, caps, and cleanup."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from agent_forge.acp.super_swarms import SwarmError, SwarmService
+from agent_forge.acp.super_threads import ThreadService
+from agent_forge.config import ForgeConfig, SuperAgentSettings
+from agent_forge.orchestration.events import Event, EventBus, EventType
+from agent_forge.orchestration.super_agent import TicketLedger, TicketState
+from agent_forge.orchestration.super_agent_store import load_super_ledger
+from agent_forge.orchestration.super_swarm import (
+    InvalidSwarmTransitionError,
+    Swarm,
+    SwarmMember,
+    SwarmState,
+)
+from agent_forge.orchestration.worktree import WorktreeManager
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult
+
+_PREFIX = "agent-forge/super"
+
+
+def _git(path: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
+    env = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+    return subprocess.run(["git", *args], cwd=path, env=env, check=True, capture_output=True)  # noqa: S603, S607
+
+
+def _init_repo(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    _git(path, "init", "-b", "main")
+    _git(path, "config", "user.name", "Test User")
+    _git(path, "config", "user.email", "test@example.com")
+    (path / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+    _git(path, "add", ".")
+    _git(path, "commit", "-m", "initial")
+    return path
+
+
+def _branches(path: Path) -> list[str]:
+    out = _git(path, "branch", "--format=%(refname:short)").stdout.decode()
+    return [line.strip() for line in out.splitlines() if line.strip()]
+
+
+class _Members:
+    """Fake workers keyed by thread title.
+
+    ``outcomes`` maps a title to ``ready`` (default) or ``failed``. Titles in
+    ``hold`` wait until :attr:`gate` is set. ``cost`` makes each member report
+    that many dollars of usage before it ends.
+    """
+
+    def __init__(
+        self,
+        repo: Path,
+        *,
+        outcomes: dict[str, str] | None = None,
+        hold: set[str] | None = None,
+        cost: float = 0.0,
+    ) -> None:
+        self.repo = repo
+        self.outcomes = outcomes or {}
+        self.hold = hold or set()
+        self.cost = cost
+        self.gate = asyncio.Event()
+        self.started: list[str] = []
+
+    async def __call__(self, request: DispatchRequest) -> DispatchResult:
+        ledger, _ = load_super_ledger(request.root)
+        ticket = next(
+            t
+            for t in ledger.list_tickets(parent_input_id=request.parent_input_id)
+            if t.state == TicketState.ADMITTED
+        )
+        tid = ticket.ticket_id
+        self.started.append(ticket.title)
+        ledger.transition_ticket(tid, TicketState.DISPATCHED, attempts=ticket.attempts + 1)
+        if self.cost and request.event_sink is not None:
+            await request.event_sink(
+                Event(
+                    type=EventType.TOKEN_USAGE,
+                    run_id=f"{tid}-run",
+                    data={"run": {"total_tokens": 1_000, "cost_usd": self.cost}},
+                )
+            )
+        if ticket.title in self.hold:
+            try:
+                await self.gate.wait()
+            except asyncio.CancelledError:
+                ledger.transition_ticket(tid, TicketState.CANCELLED, blocked_reason="Cancelled.")
+                raise
+        if self.outcomes.get(ticket.title) == "failed":
+            ledger.transition_ticket(tid, TicketState.FAILED, blocked_reason="tests failed")
+            return {"ready_for_review": [], "integrated": [], "blocked": [], "failed": [tid]}
+        branch = f"{_PREFIX}/{tid}-a1"
+        _git(self.repo, "branch", branch)
+        ledger.transition_ticket(tid, TicketState.VERIFYING)
+        ledger.transition_ticket(
+            tid,
+            TicketState.READY_FOR_REVIEW,
+            branch=branch,
+            verification_summary="checks passed",
+            metadata_update={"verification_reason": "passed"},
+        )
+        return {"ready_for_review": [tid], "integrated": [], "blocked": [], "failed": []}
+
+
+def _config(**overrides: Any) -> ForgeConfig:
+    settings = {"swarms_enabled": True, "admission_mode": "auto", **overrides}
+    return ForgeConfig(super_agent=SuperAgentSettings(**settings))
+
+
+def _services(
+    workers: _Members, *, clock: Any = None, bus: EventBus | None = None, **cfg: Any
+) -> tuple[ThreadService, SwarmService]:
+    config = _config(**cfg)
+    threads = ThreadService(dispatch_fn=workers, config_loader=lambda: config)
+    kwargs: dict[str, Any] = {"config_loader": lambda: config, "poll_seconds": 0.01}
+    if clock is not None:
+        kwargs["clock"] = clock
+    swarms = SwarmService(threads, event_bus=bus, **kwargs)
+    return threads, swarms
+
+
+def _members(*titles: str) -> list[dict[str, Any]]:
+    return [{"title": t, "instructions": f"Attempt {t}: set VALUE to 2."} for t in titles]
+
+
+async def _until(swarms: SwarmService, repo: Path, sid: str, *states: str) -> dict[str, Any]:
+    for _ in range(500):
+        item = swarms.detail(repo, sid)
+        if item["state"] in states:
+            return item
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"swarm stayed {swarms.detail(repo, sid)['state']}")
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(
+        "agent_forge.orchestration.super_agent_store.USER_CONFIG_DIR",
+        tmp_path / "user-cfg",
+    )
+    return _init_repo(tmp_path / "repo")
+
+
+# -- ledger record ----------------------------------------------------------
+
+
+def test_ledger_persists_swarms_and_recovers_them(tmp_path: Path) -> None:
+    ledger = TicketLedger(tmp_path / "ledger")
+    swarm = ledger.add_swarm(
+        Swarm(
+            title="Health route",
+            goal="Add /health",
+            pattern="best_of_n",
+            members=[SwarmMember(title="A", instructions="Do it.")],
+        )
+    )
+    ledger.update_swarm(swarm.swarm_id, state=SwarmState.RUNNING, started_at="t0")
+    recovered = TicketLedger.recover(tmp_path / "ledger")
+    again = recovered.get_swarm(swarm.swarm_id)
+    assert again.state == SwarmState.RUNNING
+    assert again.started_at == "t0"
+    assert [s.swarm_id for s in recovered.list_swarms()] == [swarm.swarm_id]
+
+
+def test_ledger_refuses_an_illegal_swarm_transition(tmp_path: Path) -> None:
+    ledger = TicketLedger(tmp_path / "ledger")
+    swarm = ledger.add_swarm(Swarm(title="T", goal="G", pattern="split"))
+    with pytest.raises(InvalidSwarmTransitionError):
+        ledger.update_swarm(swarm.swarm_id, state=SwarmState.READY)
+
+
+# -- creating ---------------------------------------------------------------
+
+
+def test_create_refuses_when_swarms_are_off(repo: Path) -> None:
+    workers = _Members(repo)
+    _threads, swarms = _services(workers, swarms_enabled=False)
+    with pytest.raises(SwarmError) as err:
+        swarms.create(repo, title="T", goal="G", pattern="best_of_n", members=_members("A"))
+    assert err.value.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"pattern": "debate"}, "Unknown pattern"),
+        ({"members": _members(*"ABCDEFGHI")}, "limit is 8"),
+        ({"members": []}, "at least one member"),
+        ({"caps": {"stop_after_ready": 3}}, "stop_after_ready"),
+        ({"caps": {"members": 5}}, "caps.members is 5"),
+        ({"caps": {"max_cost_usd": -1}}, "Invalid swarm plan"),
+    ],
+)
+def test_create_refuses_plans_over_a_limit(
+    repo: Path, kwargs: dict[str, Any], message: str
+) -> None:
+    _threads, swarms = _services(_Members(repo))
+    plan: dict[str, Any] = {"pattern": "best_of_n", "members": _members("A", "B"), **kwargs}
+    with pytest.raises(SwarmError, match=message):
+        swarms.create(repo, title="T", goal="G", **plan)
+
+
+def test_create_refuses_a_cost_cap_above_the_configured_total(repo: Path) -> None:
+    _threads, swarms = _services(_Members(repo), max_total_cost_usd=0.5)
+    with pytest.raises(SwarmError, match="above the configured limit"):
+        swarms.create(repo, title="T", goal="G", pattern="best_of_n", members=_members("A"))
+
+
+def test_create_waits_for_approval_with_configured_defaults(repo: Path) -> None:
+    _threads, swarms = _services(_Members(repo), swarm_default_max_minutes=12.0)
+    item = swarms.create(repo, title="T", goal="G", pattern="best_of_n", members=_members("A", "B"))
+    assert item["state"] == "awaiting_approval"
+    assert item["caps"]["members"] == 2
+    assert item["caps"]["max_minutes"] == 12.0
+    assert [m["status"] for m in item["members"]] == ["planned", "planned"]
+
+
+# -- running ----------------------------------------------------------------
+
+
+def test_approved_swarm_runs_every_member_and_waits_for_selection(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _Members(repo, outcomes={"B": "failed"})
+        bus = EventBus()
+        seen: list[str] = []
+
+        async def on_update(event: Event) -> None:
+            seen.append(event.data["state"])
+
+        await bus.subscribe(EventType.SUPER_SWARM_UPDATED, on_update)
+        threads, swarms = _services(workers, bus=bus)
+        sid = swarms.create(
+            repo, title="T", goal="G", pattern="best_of_n", members=_members("A", "B", "C")
+        )["id"]
+        running = await swarms.approve(repo, sid)
+        assert running["state"] == "running"
+        done = await _until(swarms, repo, sid, "selecting")
+        assert done["counts"] == {"ready": 2, "failed": 1}
+        assert done["detail"] == "2 of 3 members ready."
+        assert sorted(workers.started) == ["A", "B", "C"]
+        for member in done["members"]:
+            thread = threads.detail(repo, member["thread_id"])
+            assert thread["swarm_id"] == sid
+        await asyncio.sleep(0.05)
+        assert seen[0] == "awaiting_approval"
+        assert "selecting" in seen
+
+    asyncio.run(scenario())
+
+
+def test_approve_twice_is_refused(repo: Path) -> None:
+    async def scenario() -> None:
+        _threads, swarms = _services(_Members(repo))
+        sid = swarms.create(repo, title="T", goal="G", pattern="split", members=_members("A"))["id"]
+        await swarms.approve(repo, sid)
+        with pytest.raises(SwarmError, match="not waiting for approval"):
+            await swarms.approve(repo, sid)
+        await _until(swarms, repo, sid, "selecting")
+
+    asyncio.run(scenario())
+
+
+def test_swarm_fails_when_no_member_is_ready_and_removes_nothing_it_did_not_make(
+    repo: Path,
+) -> None:
+    async def scenario() -> None:
+        workers = _Members(repo, outcomes={"A": "failed", "B": "failed"})
+        _threads, swarms = _services(workers)
+        sid = swarms.create(
+            repo, title="T", goal="G", pattern="best_of_n", members=_members("A", "B")
+        )["id"]
+        await swarms.approve(repo, sid)
+        done = await _until(swarms, repo, sid, "failed")
+        assert done["detail"] == "No member finished with a ready change."
+        assert done["finished_at"]
+        assert _branches(repo) == ["main"]
+
+    asyncio.run(scenario())
+
+
+def test_stop_after_ready_cancels_the_remaining_members(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _Members(repo, hold={"C"})
+        _threads, swarms = _services(workers)
+        sid = swarms.create(
+            repo,
+            title="T",
+            goal="G",
+            pattern="best_of_n",
+            members=_members("A", "B", "C"),
+            caps={"stop_after_ready": 2},
+        )["id"]
+        await swarms.approve(repo, sid)
+        done = await _until(swarms, repo, sid, "selecting")
+        assert done["detail"] == "2 members ready; stopped the rest."
+        statuses = {m["title"]: m["status"] for m in done["members"]}
+        assert statuses == {"A": "ready", "B": "ready", "C": "cancelled"}
+
+    asyncio.run(scenario())
+
+
+def test_cost_cap_stops_the_swarm_and_cancels_running_members(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _Members(repo, hold={"A", "B"}, cost=0.30)
+        _threads, swarms = _services(workers)
+        sid = swarms.create(
+            repo,
+            title="T",
+            goal="G",
+            pattern="best_of_n",
+            members=_members("A", "B"),
+            caps={"max_cost_usd": 0.5},
+        )["id"]
+        await swarms.approve(repo, sid)
+        done = await _until(swarms, repo, sid, "failed")
+        assert done["detail"] == "Reached the cost cap of $0.50."
+        assert done["usage"]["cost_usd"] == pytest.approx(0.6)
+        assert done["usage"]["tokens"] == 2_000
+        assert {m["status"] for m in done["members"]} == {"cancelled"}
+
+    asyncio.run(scenario())
+
+
+def test_time_cap_stops_the_swarm(repo: Path) -> None:
+    async def scenario() -> None:
+        now = [0.0]
+        workers = _Members(repo, hold={"A"})
+        _threads, swarms = _services(workers, clock=lambda: now[0])
+        sid = swarms.create(
+            repo,
+            title="T",
+            goal="G",
+            pattern="best_of_n",
+            members=_members("A"),
+            caps={"max_minutes": 1},
+        )["id"]
+        await swarms.approve(repo, sid)
+        now[0] = 61.0
+        done = await _until(swarms, repo, sid, "failed")
+        assert done["detail"] == "Reached the time cap of 1 minutes."
+
+    asyncio.run(scenario())
+
+
+# -- stopping ---------------------------------------------------------------
+
+
+def test_cancel_stops_members_and_removes_their_branches(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _Members(repo, hold={"B"})
+        _threads, swarms = _services(workers)
+        sid = swarms.create(
+            repo, title="T", goal="G", pattern="best_of_n", members=_members("A", "B")
+        )["id"]
+        await swarms.approve(repo, sid)
+        for _ in range(500):
+            item = swarms.detail(repo, sid)
+            if item["counts"].get("ready") == 1:
+                break
+            await asyncio.sleep(0.01)
+        assert any(b.startswith(_PREFIX) for b in _branches(repo))
+        done = await swarms.cancel(repo, sid)
+        assert done["state"] == "cancelled"
+        assert {m["title"]: m["status"] for m in done["members"]} == {
+            "A": "cancelled",
+            "B": "cancelled",
+        }
+        assert _branches(repo) == ["main"]
+        with pytest.raises(SwarmError, match="already ended"):
+            await swarms.cancel(repo, sid)
+
+    asyncio.run(scenario())
+
+
+def test_cancel_before_approval_ends_the_swarm(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _Members(repo)
+        _threads, swarms = _services(workers)
+        sid = swarms.create(repo, title="T", goal="G", pattern="review", members=_members("A"))[
+            "id"
+        ]
+        done = await swarms.cancel(repo, sid)
+        assert done["state"] == "cancelled"
+        assert workers.started == []
+
+    asyncio.run(scenario())
+
+
+def test_running_swarm_from_a_stopped_server_is_marked_failed(repo: Path) -> None:
+    ledger, _ = load_super_ledger(repo)
+    swarm = ledger.add_swarm(
+        Swarm(title="T", goal="G", pattern="best_of_n", state=SwarmState.RUNNING)
+    )
+    _threads, swarms = _services(_Members(repo))
+    item = swarms.detail(repo, swarm.swarm_id)
+    assert item["state"] == "failed"
+    assert item["detail"] == "Stopped when Studio closed."
+
+
+def test_remove_branch_only_touches_its_own_prefix(repo: Path) -> None:
+    async def scenario() -> None:
+        _git(repo, "branch", "feature/mine")
+        _git(repo, "branch", f"{_PREFIX}/tkt-1-a1")
+        manager = WorktreeManager(repo, branch_prefix=_PREFIX)
+        assert await manager.remove_branch("feature/mine") is False
+        assert await manager.remove_branch(f"{_PREFIX}/tkt-1-a1") is True
+        assert sorted(_branches(repo)) == ["feature/mine", "main"]
+
+    asyncio.run(scenario())
