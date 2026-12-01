@@ -389,3 +389,43 @@ describe("SuperAgentPanel", () => {
     expect(formatElapsed(1, 3_901, 0)).toBe("1h 5m");
   });
 });
+
+describe("thread tabs", () => {
+  it("keeps several threads open as tabs beside the chat, each with its own prompt box", async () => {
+    const user = userEvent.setup();
+    const first = thread({ id: "tkt-1111111111", title: "Add health route", status: "ready", live: false });
+    const second = thread({ id: "tkt-2222222222", title: "Document health", status: "running" });
+    const onSelectThread = vi.fn();
+    const base = {
+      chat: chat(),
+      threads: [first, second],
+      counts: {},
+      settings: null,
+      threadDetail: null,
+      busy: false,
+      modelLabel: "anthropic / claude-haiku-5-5",
+      onSelectThread,
+      onMessageThread: vi.fn(),
+      onClose: vi.fn(),
+    };
+    const { rerender } = render(<SuperAgentPanel {...base} selectedThreadId={first.id} />);
+    rerender(<SuperAgentPanel {...base} selectedThreadId={second.id} />);
+
+    const tabs = screen.getByRole("tablist", { name: "Open threads" });
+    expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Add health route",
+      "Document health",
+    ]);
+    expect(within(tabs).getByRole("tab", { name: /Document health/ })).toHaveAttribute("aria-selected", "true");
+    // The Super-Agent keeps its prompt box; the active thread has its own.
+    expect(screen.getByLabelText("Agent prompt")).toBeInTheDocument();
+    expect(screen.getByLabelText("Message thread Document health")).toBeInTheDocument();
+
+    await user.click(within(tabs).getByRole("tab", { name: /Add health route/ }));
+    expect(onSelectThread).toHaveBeenLastCalledWith(first.id);
+    await user.click(screen.getByRole("button", { name: "Close thread Document health" }));
+    expect(onSelectThread).toHaveBeenLastCalledWith(first.id);
+    expect(within(tabs).getAllByRole("tab")).toHaveLength(1);
+    cleanup();
+  });
+});

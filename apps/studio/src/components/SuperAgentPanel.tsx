@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -11,7 +11,6 @@ import {
   Loader2,
   Play,
   RotateCcw,
-  Send,
   Settings2,
   ShieldAlert,
   ExternalLink,
@@ -20,6 +19,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { AgentPanel, type AgentPanelProps, type StarterPrompt } from "./AgentPanel";
+import { PromptComposer } from "./PromptComposer";
+import { contextAsText } from "../utils/mentions";
 import type { ToolCallEntry } from "./ToolCallCard";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { SwarmCard, SwarmList, SwarmView, swarmIdOf } from "./SwarmCard";
@@ -518,7 +519,18 @@ interface ThreadViewProps {
   /** Models the recovery card offers, and the one picked now. */
   models?: ThreadModelChoice[];
   currentModel?: string;
+  /** The same prompt box as the Agent's: model chip, @ context and drafts. */
+  composer?: ThreadComposerProps;
 }
+
+/** What a thread's prompt box shares with the Super-Agent's. */
+export type ThreadComposerProps = Pick<
+  AgentPanelProps,
+  "configOptions" | "onChangeConfig" | "modelHealth" | "files" | "mentions" | "draftStore"
+>;
+
+/** The setting a thread's run takes from the prompt box; the rest are chat-only. */
+const THREAD_CHIPS = new Set(["model"]);
 
 function messageHint(status: ThreadStatus): string {
   switch (status) {
@@ -553,9 +565,9 @@ export function ThreadView({
   onRetry,
   models,
   currentModel,
+  composer,
 }: ThreadViewProps) {
   const base = thread ?? summary;
-  const [draft, setDraft] = useState("");
   const stepsRef = useRef<HTMLOListElement>(null);
   const now = useNow(Boolean(base && isActive(base)));
   const activity = thread?.activity ?? [];
@@ -584,13 +596,7 @@ export function ThreadView({
   const live = isActive(base);
   const canCancel = !["merged", "failed", "cancelled"].includes(base.status);
 
-  async function submit(ev: FormEvent) {
-    ev.preventDefault();
-    const text = draft.trim();
-    if (!text) return;
-    await onMessage(text);
-    setDraft("");
-  }
+  const chips = (composer?.configOptions ?? []).filter((opt) => THREAD_CHIPS.has(opt.id));
 
   return (
     <div className="thread-view" aria-label={`Thread ${base.title}`}>
@@ -719,31 +725,35 @@ export function ThreadView({
         ) : null}
       </div>
 
-      <form className="thread-message" onSubmit={(ev) => void submit(ev)}>
+      <div className="thread-message">
         <p className="thread-message-target">
           To this thread only: <strong>{base.title}</strong>
-          <span className="super-muted"> · For the Super-Agent, use its own chat box.</span>
+          <span className="super-muted"> · {messageHint(base.status)}</span>
         </p>
-        <textarea
-          aria-label={`Message thread ${base.title}`}
-          placeholder={`Tell “${base.title}” what to do next…`}
-          value={draft}
-          rows={2}
-          onChange={(ev) => setDraft(ev.target.value)}
-          onKeyDown={(ev) => {
-            if (ev.key === "Enter" && !ev.shiftKey) {
-              ev.preventDefault();
-              void submit(ev);
-            }
+        <PromptComposer
+          sessionId={`thread:${base.id}`}
+          inputId={`thread-prompt-${base.id}`}
+          inputLabel={`Message thread ${base.title}`}
+          enabled={!busy}
+          promptRunning={false}
+          availableCommands={[]}
+          configOptions={chips}
+          modelHealth={composer?.modelHealth}
+          imageInputSupported={false}
+          files={composer?.files ?? []}
+          mentions={composer?.mentions}
+          history={[]}
+          draftStore={composer?.draftStore}
+          onChangeConfig={composer?.onChangeConfig ?? (() => undefined)}
+          onSend={(text, _images, context) => {
+            const extra = contextAsText(context);
+            const message = [text.trim(), extra].filter(Boolean).join("\n\n");
+            if (message) void onMessage(message);
           }}
+          onCancel={() => undefined}
+          placeholder={`Tell “${base.title}” what to do next`}
         />
-        <div className="thread-message-row">
-          <span className="super-muted">{messageHint(base.status)}</span>
-          <button type="submit" className="super-btn super-btn-primary" disabled={busy || !draft.trim()}>
-            <Send size={ICON} /> Send
-          </button>
-        </div>
-      </form>
+      </div>
     </div>
   );
 }
@@ -886,6 +896,29 @@ export function SuperAgentPanel({
   loadSwarmPatch,
 }: SuperAgentPanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Threads open as tabs beside the chat, so several stay one click away.
+  const [openIds, setOpenIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!selectedThreadId) return;
+    setOpenIds((prev) => (prev.includes(selectedThreadId) ? prev : [...prev, selectedThreadId]));
+  }, [selectedThreadId]);
+  const closeTab = useCallback(
+    (id: string) => {
+      const index = openIds.indexOf(id);
+      const rest = openIds.filter((other) => other !== id);
+      setOpenIds(rest);
+      if (id === selectedThreadId) onSelectThread(rest[Math.min(index, rest.length - 1)] ?? null);
+    },
+    [onSelectThread, openIds, selectedThreadId],
+  );
+  const threadComposer: ThreadComposerProps = {
+    configOptions: chat.configOptions,
+    onChangeConfig: chat.onChangeConfig,
+    modelHealth: chat.modelHealth,
+    files: chat.files,
+    mentions: chat.mentions,
+    draftStore: chat.draftStore,
+  };
   const selected = threads.find((t) => t.id === selectedThreadId) ?? null;
   const detail = threadDetail && threadDetail.id === selectedThreadId ? threadDetail : null;
   const modelOption = chat.configOptions.find((opt) => opt.id === "model");
@@ -936,7 +969,7 @@ export function SuperAgentPanel({
           counts={counts}
           selectedId={selectedThreadId}
           startCollapsed
-          onSelect={(id) => onSelectThread(id === selectedThreadId ? null : id)}
+          onSelect={(id) => onSelectThread(id)}
         />
       ) : null}
     </>
@@ -1025,13 +1058,15 @@ export function SuperAgentPanel({
     />
   ) : undefined;
 
-  const threadPanel = swarmView ? undefined : (selectedThreadId ? (
+  const threadView = selectedThreadId ? (
     <ThreadView
+      key={selectedThreadId}
       thread={detail}
       summary={selected}
       busy={busy}
       integration={integrations[selectedThreadId]}
-      onBack={() => onSelectThread(null)}
+      composer={threadComposer}
+      onBack={() => closeTab(selectedThreadId)}
       onMessage={(text) => onMessageThread(selectedThreadId, text)}
       onApprove={onApproveThread ? () => onApproveThread(selectedThreadId) : undefined}
       onCancel={onCancelThread ? () => onCancelThread(selectedThreadId) : undefined}
@@ -1044,7 +1079,44 @@ export function SuperAgentPanel({
       models={modelChoices}
       currentModel={modelOption?.currentValue ?? ""}
     />
-  ) : undefined);
+  ) : null;
+  const threadPanel =
+    swarmView || openIds.length === 0 ? undefined : (
+      <div className="thread-tabs-pane">
+        <div className="thread-tabs" role="tablist" aria-label="Open threads">
+          {openIds.map((id) => {
+            const t = byId.get(id);
+            const title = t?.title ?? "Thread";
+            const look = t ? statusLook(t.status, t.unchecked, t.no_change) : null;
+            const active = id === selectedThreadId;
+            return (
+              <div key={id} className={active ? "thread-tab thread-tab-active" : "thread-tab"}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className="thread-tab-label"
+                  title={look ? `${title} · ${look.label}` : title}
+                  onClick={() => onSelectThread(id)}
+                >
+                  {look ? <span className={`thread-tab-icon tone-${look.tone}`}>{look.icon}</span> : null}
+                  <span>{title}</span>
+                </button>
+                <button
+                  type="button"
+                  className="thread-tab-close"
+                  aria-label={`Close thread ${title}`}
+                  onClick={() => closeTab(id)}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        {threadView ?? <p className="thread-empty">Pick a thread tab, or open one from All threads.</p>}
+      </div>
+    );
 
   return (
     <AgentPanel

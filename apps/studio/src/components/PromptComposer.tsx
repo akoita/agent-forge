@@ -110,6 +110,10 @@ export interface PromptComposerProps {
   onCancel: () => void;
   /** Hint in the empty prompt box when idle. */
   placeholder?: string;
+  /** Accessible name of the prompt box, for a page with more than one composer. */
+  inputLabel?: string;
+  /** DOM id of the prompt box; unique per composer on the page. */
+  inputId?: string;
 }
 
 const MAX_MENU_ITEMS = 8;
@@ -167,6 +171,8 @@ export function PromptComposer({
   onSend,
   onCancel,
   placeholder = "Ask Agent Forge to change, run or explain something",
+  inputLabel = "Agent prompt",
+  inputId = "agent-prompt-input",
 }: PromptComposerProps) {
   const storeKey = sessionId ?? "";
   const [draft, setDraftState] = useState(() => draftStore?.get(storeKey) ?? "");
@@ -604,11 +610,11 @@ export function PromptComposer({
           </ul>
         ) : null}
 
-        <label htmlFor="agent-prompt-input" className="sr-only">
-          Agent prompt
+        <label htmlFor={inputId} className="sr-only">
+          {inputLabel}
         </label>
         <textarea
-          id="agent-prompt-input"
+          id={inputId}
           ref={inputRef}
           className="agent-composer-input"
           rows={2}

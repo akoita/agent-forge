@@ -225,3 +225,17 @@ export function rankMentions(
   }
   return out;
 }
+
+/**
+ * Attached context as plain text, for a receiver that takes text only, such
+ * as a message to a thread: paths become `@path:lines`, captured text a block.
+ */
+export function contextAsText(context: PromptContext[]): string {
+  const parts = context.map((ctx) => {
+    if (ctx.text) return `${ctx.label}:\n\`\`\`\n${ctx.text}\n\`\`\``;
+    if (!ctx.path) return ctx.label;
+    const lines = ctx.line ? `:${ctx.line}${ctx.endLine && ctx.endLine !== ctx.line ? `-${ctx.endLine}` : ""}` : "";
+    return `@${ctx.path}${lines}`;
+  });
+  return parts.join("\n");
+}
