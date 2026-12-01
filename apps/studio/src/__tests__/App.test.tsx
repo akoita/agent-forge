@@ -647,6 +647,54 @@ describe("StudioApp web code editor shell", () => {
     vi.useRealTimers();
   });
 
+  it("shows Markdown rendered, with Edit, Split and Preview views", async () => {
+    const user = userEvent.setup();
+    const transport = createFakeTransport();
+    transport.files.set("README.md", "# Demo\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nSee [main](src/main.py).\n");
+    const baseTree = await transport.listTree();
+    transport.listTree = vi.fn(async () => [
+      ...baseTree,
+      { path: "README.md", name: "README.md", kind: "file" as const, size: 60, mtime_ns: 1 },
+    ]);
+    render(
+      <StudioApp
+        transport={transport}
+        acpTransport={createFakeAcpTransport()}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+    await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await user.click(await screen.findByRole("button", { name: /README\.md/i }));
+
+    // Opens rendered, without the source editor.
+    await screen.findByRole("document", { name: "Markdown preview" });
+    expect(screen.getByRole("heading", { level: 1, name: "Demo" })).toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Code Editor")).toBeNull();
+
+    // Split: edits show up live in the preview.
+    await user.click(screen.getByRole("button", { name: "Split" }));
+    const editor = screen.getByLabelText("Code Editor");
+    await user.clear(editor);
+    await user.type(editor, "## Live title");
+    expect(screen.getByRole("heading", { level: 2, name: "Live title" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByRole("document", { name: "Markdown preview" })).toBeNull();
+
+    await user.keyboard("{Control>}{Shift>}v{/Shift}{/Control}");
+    expect(await screen.findByRole("document", { name: "Markdown preview" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview" })).toHaveAttribute("aria-pressed", "true");
+
+    // Non-Markdown tabs have no view toggle.
+    await user.click(screen.getByRole("button", { name: /main\.py/i }));
+    await screen.findByLabelText("Code Editor");
+    expect(screen.queryByRole("group", { name: "Markdown view" })).toBeNull();
+  });
+
   it("jumps to the prompt box with Ctrl+L from anywhere", async () => {
     const user = userEvent.setup();
     render(

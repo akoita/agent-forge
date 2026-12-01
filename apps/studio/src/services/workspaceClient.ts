@@ -246,6 +246,10 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return (await resp.json()) as WorkspaceFile;
   }
 
+  imageUrl(path: string): string {
+    return this.url(`/workspace/image?${new URLSearchParams({ path }).toString()}`);
+  }
+
   async writeFile(
     path: string,
     content: string,

@@ -24,6 +24,8 @@ interface CodeEditorPaneProps {
   onChange: (nextValue: string) => void;
   onSave: () => void;
   editorRenderer?: EditorRenderer;
+  /** Called as the editor scrolls, with 0 at the top and 1 at the bottom. */
+  onScrollRatio?: (ratio: number) => void;
 }
 
 function mapSeverity(severity: DiagnosticSeverity): monaco.MarkerSeverity {
@@ -45,15 +47,18 @@ export function CodeEditorPane({
   onChange,
   onSave,
   editorRenderer,
+  onScrollRatio,
 }: CodeEditorPaneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const suppressingRef = useRef(false);
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
+  const onScrollRatioRef = useRef(onScrollRatio);
 
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
+  onScrollRatioRef.current = onScrollRatio;
 
   useEffect(() => {
     if (editorRenderer || !containerRef.current || path === null) {
@@ -79,8 +84,13 @@ export function CodeEditorPane({
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
       onSaveRef.current();
     });
+    const scrollSub = editor.onDidScrollChange?.((event) => {
+      const range = event.scrollHeight - editor.getLayoutInfo().height;
+      onScrollRatioRef.current?.(range > 0 ? event.scrollTop / range : 0);
+    });
 
     return () => {
+      scrollSub?.dispose();
       changeSub.dispose();
       editor.dispose();
       editorRef.current = null;

@@ -232,6 +232,8 @@ export interface WorkspaceTransport {
   openWorkspace?(path: string, create?: boolean): Promise<string>;
   listTree(path?: string, maxDepth?: number): Promise<TreeEntry[]>;
   readFile(path: string): Promise<WorkspaceFile>;
+  /** URL that loads a workspace image (for the Markdown preview), authenticated by cookie. */
+  imageUrl?(path: string): string;
   writeFile(path: string, content: string): Promise<{ path: string; size: number; mtime_ns: number }>;
   getGitStatus(): Promise<GitStatusResponse>;
   getGitDiff(path?: string, staged?: boolean): Promise<GitDiffResponse>;
@@ -259,3 +261,6 @@ export interface WorkspaceTransport {
   /** Forward a sandbox port to a loopback URL the browser can open. */
   forwardPreviewPort?(port: number, sessionId?: string): Promise<string>;
 }
+
+/** How a Markdown tab shows: source only, source beside a live preview, or preview only. */
+export type MarkdownViewMode = "edit" | "split" | "preview";

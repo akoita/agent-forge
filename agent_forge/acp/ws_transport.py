@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 try:
     from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-    from fastapi.responses import FileResponse, JSONResponse
+    from fastapi.responses import FileResponse, JSONResponse, Response
 except ImportError as exc:
     msg = (
         "ACP WebSocket/HTTP transport requires optional dependencies. "
@@ -78,6 +78,10 @@ _STUDIO_CSP_POLICY = (
     f"frame-src http://{PREVIEW_HOST}:*; "
     "object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
 )
+
+# Workspace images can be SVG; if one is opened as a page, the sandbox stops
+# its scripts from running on Studio's origin.
+_IMAGE_CSP_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 
 class WriteFileBody(BaseModel):
@@ -506,9 +510,13 @@ def _attach_security_middleware(
         is_ui_route = has_studio_ui and (
             request.url.path == "/" or request.url.path.startswith("/assets/")
         )
-        response.headers["Content-Security-Policy"] = (
-            _STUDIO_CSP_POLICY if is_ui_route else _CSP_POLICY
-        )
+        if is_ui_route:
+            csp = _STUDIO_CSP_POLICY
+        elif request.url.path == "/workspace/image":
+            csp = _IMAGE_CSP_POLICY
+        else:
+            csp = _CSP_POLICY
+        response.headers["Content-Security-Policy"] = csp
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
@@ -686,6 +694,27 @@ def _register_workspace_file_routes(
             raise HTTPException(status_code=413, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _register_workspace_image_route(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+) -> None:
+    @app.get("/workspace/image")
+    async def workspace_read_image(request: Request, path: str) -> Response:
+        """Serve a workspace image to Studio's Markdown preview."""
+        auth.authenticate_http(request)
+        try:
+            data, media_type = await asyncio.to_thread(workspace.require().read_image, path)
+        except PayloadTooLargeError as exc:
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # The security middleware adds the sandboxing image CSP and nosniff.
+        return Response(content=data, media_type=media_type, headers={"Cache-Control": "no-cache"})
 
 
 def _register_workspace_git_routes(
@@ -1216,6 +1245,7 @@ def create_acp_ws_app(
     _register_auth_and_health_routes(app, auth, workspace)
     _register_workspace_select_routes(app, auth, workspace, sandbox_pool)
     _register_workspace_file_routes(app, auth, workspace)
+    _register_workspace_image_route(app, auth, workspace)
     _register_preview_routes(app, auth, forwarder)
     _register_workspace_git_routes(app, auth, workspace)
     _register_workspace_memory_routes(app, auth, workspace)

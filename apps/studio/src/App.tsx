@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentPanel } from "./components/AgentPanel";
 import { CodeEditorPane, type EditorRenderer } from "./components/CodeEditorPane";
+import { MarkdownPreview } from "./components/MarkdownPreview";
 import { ConnectBar } from "./components/ConnectBar";
 import { DiagnosticsBar } from "./components/DiagnosticsBar";
 import type { ComposerHandle } from "./components/PromptComposer";
@@ -21,6 +22,7 @@ import type { ACPTransport, DiffToolCallContent } from "./types/acp";
 import type {
   EditorDiagnostic,
   GitStatusEntry,
+  MarkdownViewMode,
   MemoryEntry,
   OpenTab,
   PendingDiffItem,
@@ -106,6 +108,9 @@ export function StudioApp({
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [memoryPath, setMemoryPath] = useState(".agent-forge/memory.md");
+  // One view for every Markdown tab; opening a README shows it rendered first.
+  const [markdownView, setMarkdownView] = useState<MarkdownViewMode>("preview");
+  const [editorScrollRatio, setEditorScrollRatio] = useState<number | null>(null);
   const [memoryEntries, setMemoryEntries] = useState<MemoryEntry[]>([]);
   const [memoryLoading, setMemoryLoading] = useState(false);
   const [superPanelOpen, setSuperPanelOpen] = useState(false);
@@ -919,10 +924,19 @@ export function StudioApp({
     [activePath],
   );
 
+  const activeIsMarkdown = useMemo(
+    () => tabs.find((tab) => tab.path === activePath)?.language === "markdown",
+    [activePath, tabs],
+  );
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
       const mod = event.ctrlKey || event.metaKey;
-      if (mod && event.key.toLowerCase() === "p" && connected) {
+      if (mod && event.shiftKey && event.key.toLowerCase() === "v" && activeIsMarkdown) {
+        // Same shortcut as VS Code: flip a Markdown tab between source and preview.
+        event.preventDefault();
+        setMarkdownView((prev) => (prev === "preview" ? "edit" : "preview"));
+      } else if (mod && event.key.toLowerCase() === "p" && connected) {
         event.preventDefault();
         setQuickOpenVisible(true);
       } else if (mod && event.key.toLowerCase() === "s" && connected) {
@@ -937,12 +951,13 @@ export function StudioApp({
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [connected, handleSaveActive]);
+  }, [activeIsMarkdown, connected, handleSaveActive]);
 
   const activeTab = useMemo(
     () => tabs.find((tab) => tab.path === activePath) ?? null,
     [activePath, tabs],
   );
+  const viewMode: MarkdownViewMode = activeIsMarkdown ? markdownView : "edit";
   const dirtyPaths = useMemo(
     () => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)),
     [tabs],
@@ -1038,6 +1053,8 @@ export function StudioApp({
             onCloseTab={handleCloseTab}
             onSaveActive={() => void handleSaveActive()}
             onRevertActive={handleRevertActive}
+            markdownView={activeIsMarkdown ? markdownView : undefined}
+            onMarkdownViewChange={setMarkdownView}
           />
           {reviewingDiff && allDiffs.length > 0 ? (
             <DiffReviewPane
@@ -1080,16 +1097,30 @@ export function StudioApp({
                 </button>
               </div>
             ) : null}
-            <CodeEditorPane
-              path={activeTab?.path ?? null}
-              value={activeTab?.content ?? ""}
-              language={activeTab?.language ?? "plaintext"}
-              diagnostics={activeDiagnostics}
-              focusLine={focusLine}
-              onChange={handleChangeActive}
-              onSave={() => void handleSaveActive()}
-              editorRenderer={editorRenderer}
-            />
+            <div className={`editor-split is-${viewMode}`}>
+              {viewMode !== "preview" ? (
+                <CodeEditorPane
+                  path={activeTab?.path ?? null}
+                  value={activeTab?.content ?? ""}
+                  language={activeTab?.language ?? "plaintext"}
+                  diagnostics={activeDiagnostics}
+                  focusLine={focusLine}
+                  onChange={handleChangeActive}
+                  onSave={() => void handleSaveActive()}
+                  editorRenderer={editorRenderer}
+                  onScrollRatio={viewMode === "split" ? setEditorScrollRatio : undefined}
+                />
+              ) : null}
+              {activeTab && viewMode !== "edit" ? (
+                <MarkdownPreview
+                  path={activeTab.path}
+                  source={activeTab.content}
+                  imageUrl={client.imageUrl?.bind(client)}
+                  onOpenFile={(target) => void handleOpenFile(target)}
+                  scrollRatio={viewMode === "split" ? editorScrollRatio : null}
+                />
+              ) : null}
+            </div>
             </>
           )}
           <TerminalPanel
