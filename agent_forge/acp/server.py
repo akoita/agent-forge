@@ -25,6 +25,7 @@ from agent_forge.acp.protocol import (
     JSONRPC_INVALID_REQUEST,
     JSONRPC_METHOD_NOT_FOUND,
     JSONRPC_PARSE_ERROR,
+    USAGE_NOTIFICATION,
     PromptImageError,
     build_agent_capabilities,
     build_available_commands_update,
@@ -34,6 +35,8 @@ from agent_forge.acp.protocol import (
     build_session_config_options,
     build_session_modes,
     build_super_plan_update,
+    build_usage_notification,
+    cheaper_model_options,
     classify_tool_kind,
     extract_prompt_images,
     extract_prompt_text,
@@ -1122,6 +1125,21 @@ class ACPServer:
             seq_counter += 1
             if event.type == EventType.ASSISTANT_DELTA and str(clean_data.get("delta", "") or ""):
                 stream_state["saw_assistant_delta"] = True
+            usage = (
+                build_usage_notification(
+                    stream_ev,
+                    session.session_id,
+                    cheaper_models=cheaper_model_options(
+                        session.model or self._default_session_model(),
+                        session.provider or self._default_session_provider(),
+                        self._config,
+                    ),
+                )
+                if stream_ev.type == "token.usage"
+                else None
+            )
+            if usage is not None:
+                await self._send_json(make_notification(USAGE_NOTIFICATION, usage))
             call_id = self._resolve_tool_call_id(event, seq_counter, tool_call_ids)
             for payload in map_stream_event_to_acp_updates(
                 stream_ev,

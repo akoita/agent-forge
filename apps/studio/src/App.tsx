@@ -1235,6 +1235,7 @@ export function StudioApp({
             timeline={acpSession.timeline}
             pendingPermission={acpSession.pendingPermission}
             pendingPermissionCount={acpSession.pendingPermissionCount}
+            usage={acpSession.usage}
             promptRunning={acpSession.promptRunning}
             agentError={acpSession.agentError}
             onDismissError={() => acpSession.setAgentError("")}

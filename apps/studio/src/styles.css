@@ -2327,3 +2327,71 @@ code.processes-main {
   margin: 4px 0;
   color: var(--danger);
 }
+
+/* Run meter: usage of the current turn against its limits. */
+.run-meter {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.run-meter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.meter-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-main);
+}
+
+.meter-label {
+  color: var(--text-muted);
+}
+
+.meter-bar {
+  display: inline-block;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.meter-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.meter-item.warn .meter-bar > span {
+  background: var(--warning);
+}
+
+.meter-item.over .meter-bar > span {
+  background: var(--danger);
+}
+
+.meter-item.warn,
+.meter-item.over {
+  color: var(--warning);
+}
+
+.run-meter-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--warning);
+}
+
+.run-meter-warning button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}

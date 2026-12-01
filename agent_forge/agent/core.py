@@ -43,6 +43,7 @@ from agent_forge.observability import (
     set_trace_context,
     update_iteration,
 )
+from agent_forge.observability.cost import lookup_model_pricing
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.sandbox import output_stream
 
@@ -124,6 +125,45 @@ def _build_token_usage_payload(response: LLMResponse) -> dict[str, Any]:
     if response.usage.reported_cost_usd is not None:
         payload["reported_cost_usd"] = response.usage.reported_cost_usd
     return payload
+
+
+def _context_window(model: str, context_engine: ContextEngine | None) -> int | None:
+    """Return the context budget the engine enforces, else the model's input limit."""
+    if context_engine is not None and context_engine.policy.context_window_tokens:
+        return int(context_engine.policy.context_window_tokens)
+    rates = lookup_model_pricing(model) if model else None
+    limit = rates.get("max_input_tokens") if rates else None
+    return int(limit) if limit else None
+
+
+def _run_meter(
+    run: AgentRun,
+    tracker: CostTracker,
+    response: LLMResponse,
+    *,
+    elapsed_seconds: float,
+    context_engine: ContextEngine | None,
+) -> dict[str, Any]:
+    """Run totals and limits so far, for a live usage meter.
+
+    ``context_tokens`` is the prompt size of the latest call: how full the
+    model's context window is now. Totals match the run journal's
+    ``llm_response`` usage and the cost tracker.
+    """
+    return {
+        "total_tokens": run.total_tokens.total_tokens,
+        "prompt_tokens": run.total_tokens.prompt_tokens,
+        "completion_tokens": run.total_tokens.completion_tokens,
+        "cost_usd": round(tracker.total_cost(), 6),
+        "elapsed_seconds": round(elapsed_seconds, 3),
+        "llm_calls": len(tracker.entries),
+        "context_tokens": response.usage.prompt_tokens,
+        "context_window": _context_window(response.model or run.config.model, context_engine),
+        "max_tokens": run.config.max_tokens_per_run,
+        "max_cost_usd": run.config.max_cost_usd,
+        "max_duration_seconds": run.config.max_duration_seconds,
+        "model": response.model or run.config.model,
+    }
 
 
 def _record_llm_response(response: LLMResponse, journal: RunJournal, iteration: int) -> None:
@@ -650,7 +690,16 @@ async def _run_loop_iterations(
             event_bus,
             EventType.TOKEN_USAGE,
             run.id,
-            _build_token_usage_payload(response),
+            {
+                **_build_token_usage_payload(response),
+                "run": _run_meter(
+                    run,
+                    tracker,
+                    response,
+                    elapsed_seconds=time.monotonic() - loop_started,
+                    context_engine=context_engine,
+                ),
+            },
         )
 
         # 2. CHECK BUDGET & INTERRUPT

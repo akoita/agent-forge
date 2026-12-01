@@ -224,6 +224,35 @@ export type PermissionOutcome =
 export type ACPConnectionState = "disconnected" | "connecting" | "connected" | "error";
 
 export type ACPUpdateListener = (sessionId: string, update: SessionUpdate) => void;
+
+/** Totals and limits of the running turn, from the `_agentforge/usage` extension. */
+export interface RunUsage {
+  totalTokens: number;
+  promptTokens: number;
+  completionTokens: number;
+  costUsd: number;
+  elapsedSeconds: number;
+  llmCalls: number;
+  contextTokens: number;
+  contextWindow: number | null;
+  maxTokens: number | null;
+  maxCostUsd: number | null;
+  maxDurationSeconds: number | null;
+  model: string;
+}
+
+export interface UsageReport {
+  sessionId: string;
+  runId: string;
+  usage: RunUsage;
+  /** Model choices priced below the current one, cheapest first. */
+  cheaperModels: { value: string; name: string }[];
+}
+
+export type ACPUsageListener = (report: UsageReport) => void;
+
+/** ACP extension notification carrying the live run meter. */
+export const USAGE_NOTIFICATION = "_agentforge/usage";
 export type ACPPermissionListener = (request: PermissionRequest) => void;
 export type ACPConnectionListener = (state: ACPConnectionState, detail?: string) => void;
 export type ACPReadFileHandler = (
@@ -254,6 +283,8 @@ export interface ACPTransport {
   setMode(sessionId: string, modeId: string): Promise<void>;
   respondToPermission(requestId: number, outcome: PermissionOutcome): void;
   onSessionUpdate(listener: ACPUpdateListener): () => void;
+  /** Optional: transports without the usage extension never report. */
+  onUsage?(listener: ACPUsageListener): () => void;
   onPermissionRequest(listener: ACPPermissionListener): () => void;
   onConnectionChange(listener: ACPConnectionListener): () => void;
   setReadFileHandler(handler: ACPReadFileHandler | null): void;

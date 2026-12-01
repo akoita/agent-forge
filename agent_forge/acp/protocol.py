@@ -868,3 +868,78 @@ def build_replay_updates(dev_session: DevSession) -> list[dict[str, Any]]:
                 )
             )
     return updates
+
+
+#: ACP extension notification (leading underscore) with the live run meter.
+USAGE_NOTIFICATION = "_agentforge/usage"
+
+
+def _blended_price(model: str, config: ForgeConfig) -> float | None:
+    """Return input plus output USD per token for *model*, or ``None`` if unknown."""
+    from agent_forge.observability.cost import build_pricing_overrides, lookup_model_pricing
+
+    rates = lookup_model_pricing(model, pricing_overrides=build_pricing_overrides(config))
+    if not rates:
+        return None
+    return float(rates.get("input_cost_per_token", 0.0)) + float(
+        rates.get("output_cost_per_token", 0.0)
+    )
+
+
+def _model_providers(config: ForgeConfig) -> dict[str, set[str]]:
+    """Map each configured model id to the providers it is configured for."""
+    providers: dict[str, set[str]] = {}
+    for name, settings in config.providers.items():
+        if settings.default_model:
+            providers.setdefault(settings.default_model, set()).add(name)
+    for profile in config.model_profiles.values():
+        providers.setdefault(profile.model, set()).add(profile.provider)
+    return providers
+
+
+def cheaper_model_options(
+    current_model: str, provider: str, config: ForgeConfig
+) -> list[dict[str, str]]:
+    """Return the session's model choices priced below *current_model*, cheapest first.
+
+    Only models configured for the session's *provider* qualify, since a model
+    switch keeps the provider. Models without a known price are left out, so
+    the list never suggests a switch it cannot justify.
+    """
+    current = _blended_price(current_model, config)
+    if current is None:
+        return []
+    providers = _model_providers(config)
+    priced: list[tuple[float, dict[str, str]]] = []
+    for option in _model_select_options(config, current_model):
+        value = option["value"]
+        if value == current_model or provider not in providers.get(value, set()):
+            continue
+        price = _blended_price(value, config)
+        if price is not None and price < current:
+            priced.append((price, {"value": value, "name": option["name"]}))
+    return [option for _, option in sorted(priced, key=lambda item: item[0])]
+
+
+def build_usage_notification(
+    event: StreamEvent,
+    session_id: str,
+    *,
+    cheaper_models: Sequence[dict[str, str]] = (),
+) -> dict[str, Any] | None:
+    """Return ``_agentforge/usage`` params for a ``token.usage`` event, else ``None``.
+
+    ACP clients ignore extension notifications they do not know, so the meter
+    reaches Studio without changing what other clients see.
+    """
+    if event.type != "token.usage":
+        return None
+    meter = event.data.get("run")
+    if not isinstance(meter, dict):
+        return None
+    return {
+        "sessionId": session_id,
+        "runId": event.run_id,
+        "usage": dict(meter),
+        "cheaperModels": [dict(option) for option in cheaper_models],
+    }

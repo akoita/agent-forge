@@ -1,6 +1,6 @@
 # Following the agent's turn
 
-How the Studio agent panel shows each step of a turn, streams a command's output while it runs, and asks for approvals inline (`available`).
+How the Studio agent panel shows each step of a turn, streams a command's output while it runs, asks for approvals inline, and meters the turn against its limits (`available`).
 
 ## What it does
 
@@ -62,12 +62,27 @@ With `--approval-mode prompt`, a gated step (for example `rm`, `git reset --hard
 - A pattern never approves a command with `;`, `&`, `|`, a backtick, `$(`, a redirect or a newline. Those always ask.
 - Other ACP clients get the same rule in `_meta.agentForge.policy` of `session/request_permission`, and answer a pattern with `optionId: "allow_pattern"` plus `_meta.agentForge.pattern`.
 
+## Watching the turn's budget
+
+A meter under the panel header shows the running turn against its limits:
+
+| Gauge | What it counts | Limit |
+| --- | --- | --- |
+| context | Prompt tokens of the latest model call | Context engine budget, else the model's input limit |
+| tokens | All tokens of the turn | `max_tokens_per_run` |
+| cost | Estimated USD of the turn | `max_cost_usd` |
+| time | Seconds since the turn started | `max_duration_seconds` |
+
+- Past 80 percent of any limit, the meter says so. If a cheaper priced model is configured for the same provider, it offers **Use <model> next**, which switches the model for later turns.
+- Totals match the `llm_response` usage in the run journal.
+- Other ACP clients get the same values in the `_agentforge/usage` extension notification, which clients that do not know it ignore.
+
 ## How to test it
 
 ```bash
-pytest tests/unit/test_live_tool_output.py tests/unit/test_acp_conformance.py tests/unit/test_acp_inline_approvals.py -v
+pytest tests/unit/test_live_tool_output.py tests/unit/test_acp_conformance.py tests/unit/test_acp_inline_approvals.py tests/unit/test_run_meter.py -v
 pytest tests/integration/test_tools_integration.py -k Streaming -v   # needs Docker
-(cd apps/studio && npx vitest run src/__tests__/TurnTimeline.test.tsx src/__tests__/ApprovalDialog.test.tsx)
+(cd apps/studio && npx vitest run src/__tests__/TurnTimeline.test.tsx src/__tests__/ApprovalDialog.test.tsx src/__tests__/RunMeter.test.tsx)
 ```
 
 The ACP test holds a command open until Studio has received its first line, so it fails if output only arrives at the end.

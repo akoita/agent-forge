@@ -11,6 +11,7 @@ import type {
   SessionConfigOption,
   SessionInfo,
   SessionUpdate,
+  UsageReport,
 } from "../types/acp";
 import type { PendingDiffItem, VerificationSummary } from "../types/workspace";
 
@@ -58,6 +59,7 @@ export function useAcpSession({
     detail: "No verification run yet",
   });
   const [permissionQueue, setPermissionQueue] = useState<PermissionRequest[]>([]);
+  const [usage, setUsage] = useState<UsageReport | null>(null);
   const [promptRunning, setPromptRunning] = useState(false);
   const [agentError, setAgentError] = useState("");
   const [imageInputSupported, setImageInputSupported] = useState(false);
@@ -252,6 +254,12 @@ export function useAcpSession({
     const unsubPerm = acp.onPermissionRequest((req) => {
       setPermissionQueue((prev) => [...prev, req]);
     });
+    const unsubUsage =
+      acp.onUsage?.((report) => {
+        if (report.sessionId === activeSessionRef.current) {
+          setUsage(report);
+        }
+      }) ?? (() => {});
     const unsubConn = acp.onConnectionChange((state, detail) => {
       setConnectionState(state);
       if (state === "error" && detail) {
@@ -261,6 +269,7 @@ export function useAcpSession({
     return () => {
       unsubUpdate();
       unsubPerm();
+      unsubUsage();
       unsubConn();
     };
   }, [acp, applySessionUpdate]);
@@ -301,6 +310,7 @@ export function useAcpSession({
       setDiffs([]);
       setPlanEntries([]);
       setPermissionQueue([]);
+      setUsage(null);
       toolTitlesRef.current.clear();
       setVerification({ status: "idle", detail: "Session loaded" });
       activeSessionRef.current = sessionId;
@@ -326,6 +336,7 @@ export function useAcpSession({
     setDiffs([]);
     setPlanEntries([]);
     setPermissionQueue([]);
+    setUsage(null);
     toolTitlesRef.current.clear();
     setVerification({ status: "idle", detail: "New session ready" });
     try {
@@ -451,6 +462,7 @@ export function useAcpSession({
     setDiffs([]);
     setVerification({ status: "idle", detail: "No verification run yet" });
     setPermissionQueue([]);
+    setUsage(null);
     setPromptRunning(false);
     setAgentError("");
     setImageInputSupported(false);
@@ -468,6 +480,7 @@ export function useAcpSession({
     verification,
     pendingPermission: permissionQueue[0] ?? null,
     pendingPermissionCount: permissionQueue.length,
+    usage,
     promptRunning,
     agentError,
     imageInputSupported,
