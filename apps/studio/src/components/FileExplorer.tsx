@@ -3,6 +3,8 @@ import type { GitStatusEntry, TreeEntry } from "../types/workspace";
 import { buildFileTree, formatGitBadge, type FileTreeNode } from "../utils/fuzzy";
 
 interface FileExplorerProps {
+  /** Width in px; the sidebar's CSS width applies when absent. */
+  width?: number;
   entries: TreeEntry[];
   activePath: string | null;
   dirtyPaths: ReadonlySet<string>;
@@ -98,6 +100,7 @@ export function FileExplorer({
   dirtyPaths,
   gitStatusMap,
   onSelectFile,
+  width,
 }: FileExplorerProps) {
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(() => new Set());
   const tree = useMemo(() => buildFileTree(entries), [entries]);
@@ -115,7 +118,11 @@ export function FileExplorer({
   }
 
   return (
-    <aside className="studio-sidebar" aria-label="Workspace Explorer">
+    <aside
+      className="studio-sidebar"
+      aria-label="Workspace Explorer"
+      style={width ? { width: `${width}px` } : undefined}
+    >
       <div className="panel-header">Explorer</div>
       <div className="tree-container" role="tree">
         {tree.length === 0 ? (

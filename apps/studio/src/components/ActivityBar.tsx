@@ -1,0 +1,78 @@
+import {
+  BookMarked,
+  Columns2,
+  Files,
+  GitCompare,
+  Keyboard,
+  KeyRound,
+  ListChecks,
+  MessageSquare,
+  Network,
+  Search,
+  Server,
+  SquareTerminal,
+  type LucideIcon,
+} from "lucide-react";
+import { formatChord, type StudioAction } from "../utils/actions";
+
+/** Activity bar slots, top group then bottom group, each naming a registry action. */
+const TOP: { id: string; icon: LucideIcon; label: string }[] = [
+  { id: "view.explorer", icon: Files, label: "Files" },
+  { id: "palette.open", icon: Search, label: "Search" },
+  { id: "agent.reviewDiffs", icon: GitCompare, label: "Changes" },
+  { id: "view.agent", icon: MessageSquare, label: "Agent" },
+  { id: "view.terminal", icon: SquareTerminal, label: "Terminal" },
+  { id: "agent.verify", icon: ListChecks, label: "Runs" },
+  { id: "view.processes", icon: Server, label: "Ports" },
+  { id: "view.memory", icon: BookMarked, label: "Memory" },
+  { id: "view.superAgent", icon: Network, label: "Super-Agent" },
+];
+const BOTTOM: { id: string; icon: LucideIcon; label: string }[] = [
+  { id: "view.focus", icon: Columns2, label: "Focus" },
+  { id: "settings.apiKeys", icon: KeyRound, label: "API Keys" },
+  { id: "help.shortcuts", icon: Keyboard, label: "Shortcuts" },
+];
+
+interface ActivityBarProps {
+  actions: StudioAction[];
+  /** Views that are open, by action id; shown as pressed. */
+  pressed: Record<string, boolean>;
+  /** Counts shown on a slot, by action id. */
+  badges?: Record<string, number>;
+}
+
+/**
+ * The vertical bar of views on the left. Every slot is a registry action, so
+ * its title, shortcut and enabled state match the command palette.
+ */
+export function ActivityBar({ actions, pressed, badges = {} }: ActivityBarProps) {
+  const byId = new Map(actions.map((a) => [a.id, a]));
+  const slot = ({ id, icon: Icon, label }: (typeof TOP)[number]) => {
+    const action = byId.get(id);
+    if (!action) return null;
+    const keys = action.keys ? ` (${formatChord(action.keys)})` : "";
+    const badge = badges[id] ?? 0;
+    const isToggle = id in pressed;
+    return (
+      <button
+        key={id}
+        type="button"
+        className={`activity-btn${pressed[id] ? " is-active" : ""}`}
+        aria-label={label}
+        aria-pressed={isToggle ? Boolean(pressed[id]) : undefined}
+        title={`${action.title}${keys}`}
+        disabled={!action.enabled}
+        onClick={action.run}
+      >
+        <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+        {badge > 0 ? <span className="activity-badge">{badge > 99 ? "99+" : badge}</span> : null}
+      </button>
+    );
+  };
+  return (
+    <nav className="activity-bar" aria-label="Views">
+      <div className="activity-group">{TOP.map(slot)}</div>
+      <div className="activity-group">{BOTTOM.map(slot)}</div>
+    </nav>
+  );
+}

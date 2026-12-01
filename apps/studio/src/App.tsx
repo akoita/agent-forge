@@ -20,6 +20,8 @@ import { TabBar } from "./components/TabBar";
 import { TerminalPanel } from "./components/TerminalPanel";
 import { WorkspacePicker } from "./components/WorkspacePicker";
 import { WelcomeScreen } from "./components/WelcomeScreen";
+import { ActivityBar } from "./components/ActivityBar";
+import { useStudioLayout } from "./hooks/useStudioLayout";
 import { CommandPalette, ShortcutsView } from "./components/CommandPalette";
 import { useStudioActions } from "./hooks/useStudioActions";
 import { actionForEvent, collectHistory, type HistoryItem } from "./utils/actions";
@@ -44,6 +46,7 @@ import type {
   TreeEntry,
   WorkspaceTransport,
 } from "./types/workspace";
+import { DEFAULT_LAYOUT } from "./types/workspace";
 import { detectLanguage } from "./utils/fuzzy";
 
 const SUPER_POLL_INTERVAL_MS = 3000;
@@ -56,6 +59,8 @@ const PREVIEW_POLL_MS = 4000;
 const EDITOR_WIDTH_DEFAULT = 40;
 const EDITOR_WIDTH_MIN = 20;
 const EDITOR_WIDTH_MAX = 70;
+const EXPLORER_WIDTH_MIN = 160;
+const EXPLORER_WIDTH_MAX = 480;
 
 export interface StudioAppProps {
   transport?: WorkspaceTransport;
@@ -144,10 +149,10 @@ export function StudioApp({
   const [diagnostics] = useState<EditorDiagnostic[]>(initialDiagnostics);
   const composerRef = useRef<ComposerHandle>(null);
   const mainRowRef = useRef<HTMLDivElement>(null);
-  const [editorWidth, setEditorWidth] = useState(EDITOR_WIDTH_DEFAULT);
   const [verificationOpen, setVerificationOpen] = useState(false);
   const draftStore = useRef(new Map<string, string>()).current;
   const [workspaceRoot, setWorkspaceRoot] = useState("");
+  const [layout, updateLayout] = useStudioLayout(client, workspaceRoot, connected);
   const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false);
   const [providerKeys, setProviderKeys] = useState<ProviderKeyStatus[]>([]);
   const [keyStorePath, setKeyStorePath] = useState("");
@@ -1127,8 +1132,14 @@ export function StudioApp({
   );
 
   // With the agent open, the file pane shows only when it has something in it.
+  // Editor focus keeps the file pane open, with the welcome screen when it is empty.
   const editorVisible =
-    !agentPanelOpen || tabs.length > 0 || reviewingDiff || previewOpen || terminalOpen;
+    !agentPanelOpen ||
+    layout.focus === "editor" ||
+    tabs.length > 0 ||
+    reviewingDiff ||
+    previewOpen ||
+    terminalOpen;
 
   const toggleMemoryPanel = useCallback(() => {
     setMemoryPanelOpen((prev) => {
@@ -1147,6 +1158,17 @@ export function StudioApp({
     requestAnimationFrame(() => composerRef.current?.focus());
   }, []);
   const canManageKeys = Boolean(client.listProviderKeys) && providerKeys.length > 0;
+  const agentWidthRef = useRef(layout.editorWidth);
+  const toggleFocus = useCallback(() => {
+    if (layout.focus === "agent") {
+      // Remember the agent-first width so switching back restores it.
+      agentWidthRef.current = layout.editorWidth;
+      setAgentPanelOpen(true);
+      updateLayout({ focus: "editor", editorWidth: EDITOR_WIDTH_MAX });
+    } else {
+      updateLayout({ focus: "agent", editorWidth: Math.min(agentWidthRef.current, 50) });
+    }
+  }, [layout.focus, layout.editorWidth, updateLayout]);
   const actions = useStudioActions({
     connected,
     hasFolder: Boolean(workspaceRoot),
@@ -1171,6 +1193,9 @@ export function StudioApp({
     disconnect: () => void handleDisconnect(),
     focusPrompt,
     toggleAgent: () => setAgentPanelOpen((prev) => !prev),
+    toggleExplorer: () => updateLayout({ explorerCollapsed: !layout.explorerCollapsed }),
+    toggleFocus,
+    focus: layout.focus,
     toggleMemory: toggleMemoryPanel,
     toggleSuperAgent: toggleSuperPanel,
     toggleTerminal: () => setTerminalOpen((prev) => !prev),
@@ -1240,18 +1265,6 @@ export function StudioApp({
         onOpenFolder={client.openWorkspace ? () => setWorkspacePickerOpen(true) : undefined}
         onConnect={handleConnect}
         onDisconnect={handleDisconnect}
-        onRefresh={handleRefresh}
-        onOpenQuickSearch={() => setQuickOpenVisible(true)}
-        agentPanelOpen={agentPanelOpen}
-        onToggleAgentPanel={() => setAgentPanelOpen((prev) => !prev)}
-        memoryPanelOpen={memoryPanelOpen}
-        onToggleMemoryPanel={toggleMemoryPanel}
-        onOpenApiKeys={client.listProviderKeys && providerKeys.length > 0 ? () => openApiKeys() : undefined}
-        superPanelOpen={superPanelOpen}
-        superInboxCount={superState?.summary.unresolved_inbox ?? 0}
-        onToggleSuperPanel={toggleSuperPanel}
-        terminalOpen={terminalOpen}
-        onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
       />
 
       {errorBanner ? (
@@ -1263,8 +1276,31 @@ export function StudioApp({
         </div>
       ) : null}
 
+      <div className="studio-body">
+      <ActivityBar
+        actions={actions}
+        pressed={{
+          "view.explorer": !layout.explorerCollapsed,
+          "view.agent": agentPanelOpen,
+          "view.terminal": terminalOpen,
+          "agent.verify": verificationOpen,
+          "view.processes": processesOpen,
+          "view.memory": memoryPanelOpen,
+          "view.superAgent": superPanelOpen,
+          "view.focus": layout.focus === "editor",
+          "agent.reviewDiffs": reviewingDiff,
+        }}
+        badges={{
+          "agent.reviewDiffs": allDiffs.filter((d) => !d.applied).length,
+          "view.superAgent": superState?.summary.unresolved_inbox ?? 0,
+          "view.processes": processes.filter((p) => p.running).length,
+        }}
+      />
       <div className="studio-main" ref={mainRowRef}>
+        {layout.explorerCollapsed ? null : (
+          <>
         <FileExplorer
+          width={layout.explorerWidth}
           entries={entries}
           activePath={activePath}
           dirtyPaths={dirtyPaths}
@@ -1275,6 +1311,19 @@ export function StudioApp({
             void handleOpenFile(filePath);
           }}
         />
+        <ResizeHandle
+          label="Resize file explorer"
+          pane="before"
+          unit="px"
+          value={layout.explorerWidth}
+          min={EXPLORER_WIDTH_MIN}
+          max={EXPLORER_WIDTH_MAX}
+          defaultValue={DEFAULT_LAYOUT.explorerWidth}
+          containerRef={mainRowRef}
+          onChange={(value) => updateLayout({ explorerWidth: Math.round(value) })}
+        />
+          </>
+        )}
 
         {agentPanelOpen ? (
           <AgentPanel
@@ -1317,19 +1366,19 @@ export function StudioApp({
         {agentPanelOpen && editorVisible ? (
           <ResizeHandle
             label="Resize file pane"
-            value={editorWidth}
+            value={layout.editorWidth}
             min={EDITOR_WIDTH_MIN}
             max={EDITOR_WIDTH_MAX}
-            defaultValue={EDITOR_WIDTH_DEFAULT}
+            defaultValue={layout.focus === "editor" ? EDITOR_WIDTH_MAX : EDITOR_WIDTH_DEFAULT}
             containerRef={mainRowRef}
-            onChange={setEditorWidth}
+            onChange={(value) => updateLayout({ editorWidth: Math.round(value) })}
           />
         ) : null}
 
         <main
           className={`studio-editor-column${agentPanelOpen ? " is-secondary" : ""}`}
           hidden={!editorVisible}
-          style={agentPanelOpen ? { flexBasis: `${editorWidth}%` } : undefined}
+          style={agentPanelOpen ? { flexBasis: `${layout.editorWidth}%` } : undefined}
         >
           <TabBar
             tabs={tabs}
@@ -1469,6 +1518,7 @@ export function StudioApp({
           onClose={() => setSuperPanelOpen(false)}
         />
 
+      </div>
       </div>
 
       {verificationOpen ? (

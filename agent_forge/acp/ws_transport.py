@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent_forge import __version__
 from agent_forge.acp.preview import PREVIEW_HOST, PortForwarder, PreviewError
 from agent_forge.acp.provider_keys import ProviderKeyService, register_provider_key_routes
+from agent_forge.acp.studio_layout import LayoutStore, register_layout_routes
 from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
 from agent_forge.acp.terminal import WorkspaceTerminalSession
 from agent_forge.acp.workspace import PayloadTooLargeError, WorkspaceBridge
@@ -1357,6 +1358,7 @@ def create_acp_ws_app(
     )
     app.state.provider_keys = provider_keys
     register_provider_key_routes(app, auth, provider_keys)
+    register_layout_routes(app, auth, LayoutStore(), lambda: workspace.root)
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)
     _register_websocket_routes(

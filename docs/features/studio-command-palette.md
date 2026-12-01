@@ -33,6 +33,8 @@ flowchart LR
 | `Ctrl+L` | Focus the prompt box |
 | `` Ctrl+` `` | Show or hide the terminal |
 | `Ctrl+Shift+V` | Toggle Markdown preview |
+| `Ctrl+B` | Show or hide files |
+| `Ctrl+Shift+E` | Focus the editor, or focus the agent again |
 
 - In the palette, `↑` and `↓` move, `Enter` runs, and `Esc` closes.
 - A history search needs every word you type, in any order. For example, `app src` finds `src/app.py`.
@@ -55,3 +57,4 @@ flowchart LR
 
 - [Working with the agent in Studio](studio-agent-workflow.md)
 - [Following the agent's turn](studio-turn-timeline.md)
+- [Studio layout and activity bar](studio-layout.md)

@@ -11,9 +11,13 @@ interface ResizeHandleProps {
   containerRef: RefObject<HTMLElement | null>;
   onChange: (value: number) => void;
   label: string;
+  /** Which pane the handle sizes: the one after it (default) or the one before it. */
+  pane?: "after" | "before";
+  /** `percent` of the container (default) or CSS `px`. */
+  unit?: "percent" | "px";
 }
 
-const KEY_STEP = 2;
+const KEY_STEP = { percent: 2, px: 16 };
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -31,6 +35,8 @@ export function ResizeHandle({
   containerRef,
   onChange,
   label,
+  pane = "after",
+  unit = "percent",
 }: ResizeHandleProps) {
   const dragging = useRef(false);
 
@@ -39,7 +45,8 @@ export function ResizeHandle({
     if (!rect || rect.width <= 0) {
       return null;
     }
-    return clamp(((rect.right - clientX) / rect.width) * 100, min, max);
+    const span = pane === "after" ? rect.right - clientX : clientX - rect.left;
+    return clamp(unit === "px" ? span : (span / rect.width) * 100, min, max);
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
@@ -73,10 +80,12 @@ export function ResizeHandle({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     let next: number | null = null;
+    // Arrows move the handle; the sized pane grows or shrinks to match.
+    const step = KEY_STEP[unit] * (pane === "after" ? 1 : -1);
     if (event.key === "ArrowLeft") {
-      next = value + KEY_STEP;
+      next = value + step;
     } else if (event.key === "ArrowRight") {
-      next = value - KEY_STEP;
+      next = value - step;
     } else if (event.key === "Home") {
       next = defaultValue;
     }
