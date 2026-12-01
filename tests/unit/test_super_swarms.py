@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -727,3 +728,67 @@ def test_cancel_swarm_tool_stops_a_running_swarm(repo: Path) -> None:
         assert again.error and "already ended" in again.error
 
     asyncio.run(scenario())
+
+
+# -- HTTP routes ------------------------------------------------------------
+
+
+def test_swarm_routes_list_compare_choose_and_merge(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from agent_forge.acp.server import ACPServer
+    from agent_forge.acp.ws_transport import create_acp_ws_app
+
+    monkeypatch.setenv("AGENT_FORGE_ACP_TOKEN", "test-token")
+    workers = _Members(repo, edits={"A": "VALUE = 2\n", "B": "VALUE = 3\n"})
+    config = _config()
+    app = create_acp_ws_app(
+        workspace_root=repo,
+        server_factory=lambda: ACPServer(),
+        super_dispatch_fn=workers,
+        config_loader=lambda: config,
+    )
+    with TestClient(app) as client:
+        csrf = client.post("/auth/session", headers={"Authorization": "Bearer test-token"}).json()[
+            "csrfToken"
+        ]
+        headers = {"X-CSRF-Token": csrf}
+        empty = client.get("/workspace/super/swarms").json()
+        assert empty == {"enabled": True, "swarms": []}
+        swarms: SwarmService = app.state.swarm_service
+
+        async def _start() -> str:
+            sid = swarms.create(
+                repo, title="T", goal="G", pattern="best_of_n", members=_members("A", "B")
+            )["id"]
+            await swarms.approve(repo, sid)
+            return sid
+
+        sid = client.portal.call(_start)
+        for _ in range(300):
+            if client.get(f"/workspace/super/swarms/{sid}").json()["swarm"]["state"] == "selecting":
+                break
+            time.sleep(0.01)
+        full = client.get(f"/workspace/super/swarms/{sid}").json()
+        assert [c["title"] for c in full["candidates"]] == ["A", "B"]
+        pick = full["candidates"][1]["thread_id"]
+        assert (
+            client.post(
+                f"/workspace/super/swarms/{sid}/select", json={"thread_id": pick}
+            ).status_code
+            == 403
+        )
+        chosen = client.post(
+            f"/workspace/super/swarms/{sid}/select", json={"thread_id": pick}, headers=headers
+        ).json()
+        assert chosen["swarm"]["state"] == "ready"
+        assert [c["chosen"] for c in chosen["candidates"]] == [False, True]
+        merged = client.post(f"/workspace/super/swarms/{sid}/integrate", headers=headers).json()
+        assert merged["swarm"]["state"] == "integrated"
+        assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 3\n"
+        again = client.post(f"/workspace/super/swarms/{sid}/cancel", headers=headers)
+        assert again.status_code == 409
+        missing = client.get("/workspace/super/swarms/swm-0000000000")
+        assert missing.status_code == 404

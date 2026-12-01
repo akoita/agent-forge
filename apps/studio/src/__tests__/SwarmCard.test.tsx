@@ -1,0 +1,289 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { AgentPanelProps } from "../components/AgentPanel";
+import { SuperAgentPanel } from "../components/SuperAgentPanel";
+import { SwarmCard, SwarmView, formatTokens, formatUsd, swarmIdOf } from "../components/SwarmCard";
+import type { ToolCallEntry } from "../components/ToolCallCard";
+import type { SuperSwarm, SwarmCandidate, SwarmMemberRow } from "../types/workspace";
+
+function member(overrides: Partial<SwarmMemberRow> = {}): SwarmMemberRow {
+  return {
+    title: "Attempt 1",
+    role: "attempt",
+    provider: "anthropic",
+    model: "claude-haiku-5-5",
+    thread_id: "tkt-1111111111",
+    status: "running",
+    detail: "",
+    tokens: 14_633,
+    cost_usd: 0.0005,
+    ...overrides,
+  };
+}
+
+function swarm(overrides: Partial<SuperSwarm> = {}): SuperSwarm {
+  return {
+    id: "swm-aaaaaaaaaa",
+    title: "Add clamp",
+    goal: "Add clamp() so the tests pass.",
+    pattern: "best_of_n",
+    state: "running",
+    detail: "",
+    caps: { members: 2, max_cost_usd: 0.5, max_minutes: 10, max_tokens: null, stop_after_ready: null },
+    usage: { tokens: 29_271, cost_usd: 0.0010, elapsed_seconds: 8 },
+    members: [member(), member({ title: "Attempt 2", thread_id: "tkt-2222222222" })],
+    counts: { running: 2 },
+    selection: {},
+    created_at: "2026-12-01T00:00:00Z",
+    started_at: "2026-12-01T00:00:01Z",
+    finished_at: "",
+    live: true,
+    ...overrides,
+  };
+}
+
+function candidate(overrides: Partial<SwarmCandidate> = {}): SwarmCandidate {
+  return {
+    thread_id: "tkt-1111111111",
+    title: "Attempt 1",
+    provider: "anthropic",
+    model: "claude-haiku-5-5",
+    branch: "agent-forge/super/tkt-1111111111-a1",
+    checked: true,
+    check_summary: "Independent check passed: `python -m pytest -q`",
+    diff: { files: 1, insertions: 5, deletions: 0 },
+    note: "I added clamp() and both tests pass.",
+    tokens: 14_633,
+    cost_usd: 0.0005,
+    chosen: false,
+    ...overrides,
+  };
+}
+
+describe("swarm formatting", () => {
+  it("shows small costs and token counts readably", () => {
+    expect(formatUsd(0.0005)).toBe("$0.0005");
+    expect(formatUsd(0.5)).toBe("$0.50");
+    expect(formatTokens(980)).toBe("980");
+    expect(formatTokens(14_633)).toBe("14.6k");
+  });
+
+  it("finds the swarm id in a start_swarm result", () => {
+    const entry = {
+      kind: "tool",
+      id: "t1",
+      toolCallId: "c1",
+      title: "start_swarm",
+      toolKind: "other",
+      status: "completed",
+      rawInput: {},
+      content: [{ type: "content", content: { type: "text", text: "Started swarm: `swm-0123abcd99` | running" } }],
+      locations: [],
+    } as ToolCallEntry;
+    expect(swarmIdOf(entry)).toBe("swm-0123abcd99");
+  });
+});
+
+describe("SwarmCard", () => {
+  it("shows the pattern, cost against the cap, and one lane per member", async () => {
+    const user = userEvent.setup();
+    const onOpenThread = vi.fn();
+    const onCancel = vi.fn();
+    render(<SwarmCard swarm={swarm()} busy={false} onOpen={vi.fn()} onOpenThread={onOpenThread} onCancel={onCancel} />);
+    const card = screen.getByRole("region", { name: "Swarm Add clamp" });
+    expect(card).toHaveTextContent("Best of N · 2 members");
+    expect(within(card).getByText("$0.0010 of $0.50 · 29.3k tokens")).toBeInTheDocument();
+    expect(within(card).getByRole("meter", { name: "Cost against the cap" })).toBeInTheDocument();
+    const lanes = within(card).getByRole("list", { name: "Members" });
+    expect(within(lanes).getAllByRole("listitem")).toHaveLength(2);
+    await user.click(within(card).getByRole("button", { name: "Open thread Attempt 2" }));
+    expect(onOpenThread).toHaveBeenCalledWith("tkt-2222222222");
+    await user.click(within(card).getByRole("button", { name: /Stop swarm/ }));
+    expect(onCancel).toHaveBeenCalled();
+  });
+
+  it("folds waiting and cancelled lanes but keeps failed ones visible", async () => {
+    const user = userEvent.setup();
+    const s = swarm({
+      state: "selecting",
+      detail: "1 member ready; stopped the rest.",
+      members: [
+        member({ status: "ready", detail: "Checks passed" }),
+        member({ title: "Attempt 2", thread_id: "tkt-2", status: "failed", detail: "tests failed" }),
+        member({ title: "Attempt 3", thread_id: "tkt-3", status: "cancelled" }),
+        member({ title: "Attempt 4", thread_id: "", status: "planned" }),
+      ],
+    });
+    render(<SwarmCard swarm={s} busy={false} onOpen={vi.fn()} />);
+    const lanes = screen.getByRole("list", { name: "Members" });
+    expect(within(lanes).getByText("tests failed")).toBeInTheDocument();
+    expect(within(lanes).queryByText(/Attempt 3/)).not.toBeInTheDocument();
+    const fold = within(lanes).getByRole("button", { name: /1 cancelled, 1 waiting/ });
+    await user.click(fold);
+    expect(within(lanes).getByText(/Attempt 3/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Compare/ })).toBeInTheDocument();
+    expect(screen.getByText("1 member ready; stopped the rest.")).toBeInTheDocument();
+  });
+
+  it("offers no stop button once the swarm ended", () => {
+    render(<SwarmCard swarm={swarm({ state: "integrated" })} busy={false} onOpen={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /Stop swarm/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("SwarmView", () => {
+  it("shows a loading state until the swarm is known", () => {
+    render(<SwarmView detail={null} summary={null} busy={false} onBack={vi.fn()} />);
+    expect(screen.getByText(/Loading the swarm/)).toBeInTheDocument();
+  });
+
+  it("compares ready members side by side and lets the user choose and merge", async () => {
+    const user = userEvent.setup();
+    const onChoose = vi.fn();
+    const onIntegrate = vi.fn();
+    const loadPatch = vi.fn(async (id: string) =>
+      id === "tkt-1111111111" ? "@@ -1 +1,5 @@\n+def clamp(v, lo, hi):\n-old" : "",
+    );
+    const selecting = swarm({ state: "selecting", detail: "2 of 2 members ready." });
+    const { rerender } = render(
+      <SwarmView
+        detail={{
+          swarm: selecting,
+          candidates: [candidate(), candidate({ thread_id: "tkt-2222222222", title: "Attempt 2", checked: false, check_summary: "" })],
+        }}
+        summary={selecting}
+        busy={false}
+        onBack={vi.fn()}
+        onChoose={onChoose}
+        onIntegrate={onIntegrate}
+        loadPatch={loadPatch}
+      />,
+    );
+    const compare = screen.getByRole("region", { name: "Compare" });
+    const first = within(compare).getByRole("article", { name: "Candidate Attempt 1" });
+    const second = within(compare).getByRole("article", { name: "Candidate Attempt 2" });
+    expect(first).toHaveTextContent("Independent check passed");
+    expect(first).toHaveTextContent("1 file, +5 −0");
+    expect(first).toHaveTextContent("I added clamp() and both tests pass.");
+    expect(second).toHaveTextContent("Not checked");
+    await waitFor(() => expect(within(first).getByLabelText("Change")).toHaveTextContent("def clamp"));
+    await waitFor(() => expect(within(second).getByText("No changes.")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /Merge/ })).not.toBeInTheDocument();
+    await user.click(within(second).getByRole("button", { name: "Choose Attempt 2" }));
+    expect(onChoose).toHaveBeenCalledWith("tkt-2222222222");
+
+    const ready = swarm({ state: "ready", selection: { thread_id: "tkt-2222222222", title: "Attempt 2", by: "user" } });
+    rerender(
+      <SwarmView
+        detail={{ swarm: ready, candidates: [candidate(), candidate({ thread_id: "tkt-2222222222", title: "Attempt 2", chosen: true })] }}
+        summary={ready}
+        busy={false}
+        onBack={vi.fn()}
+        onChoose={onChoose}
+        onIntegrate={onIntegrate}
+        loadPatch={loadPatch}
+      />,
+    );
+    expect(within(screen.getByRole("article", { name: "Candidate Attempt 2" })).getByText("Chosen")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Merge Attempt 2" }));
+    expect(onIntegrate).toHaveBeenCalled();
+    // Patches load once per candidate, not on every render.
+    expect(loadPatch).toHaveBeenCalledTimes(2);
+  });
+
+  it("lists each member's outcome when no member is ready", () => {
+    const failed = swarm({
+      state: "failed",
+      detail: "No member finished with a ready change.\nAttempt 1: failed (tests failed)\nAttempt 2: failed (tests failed)",
+    });
+    render(<SwarmView detail={{ swarm: failed, candidates: [] }} summary={failed} busy={false} onBack={vi.fn()} />);
+    const outcome = screen.getByRole("region", { name: "Outcome" });
+    expect(outcome).toHaveTextContent("No member finished with a ready change.");
+    expect(within(outcome).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByRole("region", { name: "Compare" })).not.toBeInTheDocument();
+  });
+
+  it("keeps long changes short until asked", async () => {
+    const user = userEvent.setup();
+    const long = Array.from({ length: 120 }, (_, i) => `+line ${i}`).join("\n");
+    const s = swarm({ state: "selecting" });
+    render(
+      <SwarmView
+        detail={{ swarm: s, candidates: [candidate()] }}
+        summary={s}
+        busy={false}
+        onBack={vi.fn()}
+        loadPatch={async () => long}
+      />,
+    );
+    const button = await screen.findByRole("button", { name: "Show all 120 lines" });
+    expect(screen.queryByText("+line 119")).not.toBeInTheDocument();
+    await user.click(button);
+    expect(screen.getByText("+line 119")).toBeInTheDocument();
+  });
+});
+
+function chat(timeline: AgentPanelProps["timeline"]): AgentPanelProps {
+  return {
+    connected: true,
+    connectionState: "connected",
+    sessions: [],
+    activeSessionId: "sess_sup",
+    configOptions: [],
+    availableCommands: [],
+    planEntries: [],
+    timeline,
+    pendingPermission: null,
+    promptRunning: false,
+    agentError: "",
+    onDismissError: vi.fn(),
+    onSelectSession: vi.fn(),
+    onNewSession: vi.fn(),
+    onChangeConfig: vi.fn(),
+    onSendPrompt: vi.fn(),
+    onCancelTurn: vi.fn(),
+    onRespondPermission: vi.fn(),
+    onOpenLocation: vi.fn(),
+  };
+}
+
+describe("SuperAgentPanel with swarms", () => {
+  it("shows a started swarm as a card in the chat and lists swarms above it", async () => {
+    const user = userEvent.setup();
+    const onSelectSwarm = vi.fn();
+    const started = {
+      kind: "tool",
+      id: "t1",
+      toolCallId: "c1",
+      title: "start_swarm",
+      toolKind: "other",
+      status: "completed",
+      rawInput: {},
+      content: [{ type: "content", content: { type: "text", text: "Started swarm: `swm-aaaaaaaaaa` | running" } }],
+      locations: [],
+    } as ToolCallEntry;
+    render(
+      <SuperAgentPanel
+        chat={chat([started])}
+        threads={[]}
+        counts={{}}
+        settings={null}
+        selectedThreadId={null}
+        threadDetail={null}
+        busy={false}
+        modelLabel=""
+        onSelectThread={vi.fn()}
+        onMessageThread={vi.fn()}
+        onClose={vi.fn()}
+        swarms={[swarm()]}
+        onSelectSwarm={onSelectSwarm}
+      />,
+    );
+    const card = screen.getByRole("region", { name: "Swarm Add clamp" });
+    await user.click(within(card).getByRole("button", { name: /^Open$/ }));
+    expect(onSelectSwarm).toHaveBeenCalledWith("swm-aaaaaaaaaa");
+    const list = screen.getByRole("region", { name: "Swarms" });
+    expect(list).toHaveTextContent("1 open");
+  });
+});
