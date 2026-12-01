@@ -63,6 +63,7 @@ from agent_forge.acp.session_checkpoints import (
     STAGED_METHOD,
     SessionCheckpoints,
 )
+from agent_forge.acp.shadow_repo import thread_root
 from agent_forge.acp.staging import STAGED_DIR_KEY
 from agent_forge.acp.super_swarms import SwarmService
 from agent_forge.acp.super_threads import ThreadService
@@ -634,7 +635,7 @@ class ACPServer:
             provider_factory=provider_factory,
             tools_factory=lambda: create_supervisor_registry(
                 service,
-                session.cwd,
+                thread_root(Path(session.cwd)),
                 provider=provider,
                 model=model,
                 swarms=swarms if swarms_on else None,
@@ -644,7 +645,7 @@ class ACPServer:
             system_prompt=build_supervisor_prompt(
                 session.cwd,
                 swarms=swarms_on,
-                on_ready=service.on_ready(Path(session.cwd).resolve()),
+                on_ready=service.on_ready(thread_root(Path(session.cwd))),
             ),
         )
 

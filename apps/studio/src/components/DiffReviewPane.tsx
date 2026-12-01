@@ -92,6 +92,9 @@ export function DiffReviewPane({
     return null;
   }
 
+  // A thread's diff is applied by a three-way merge on the server, never by
+  // writing the thread's whole file over yours, and has no "undo" that would.
+  const fromThread = activeDiff.id.startsWith("super:");
   return (
     <section className="diff-review-pane" aria-label="Diff Review">
       <div className="diff-review-bar">
@@ -118,18 +121,25 @@ export function DiffReviewPane({
             type="button"
             className="btn-primary"
             disabled={applying || activeDiff.applied}
+            title={
+              fromThread
+                ? "Merge this file's change into your file, line by line. Your own edits stay."
+                : undefined
+            }
             onClick={() => void onApplyDiff(activeDiff)}
           >
-            {activeDiff.applied ? "Applied" : "Apply Diff"}
+            {activeDiff.applied ? "Applied" : fromThread ? "Apply to my file" : "Apply Diff"}
           </button>
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={applying}
-            onClick={() => void onUndoDiff(activeDiff)}
-          >
-            Undo Diff
-          </button>
+          {fromThread ? null : (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={applying}
+              onClick={() => void onUndoDiff(activeDiff)}
+            >
+              Undo Diff
+            </button>
+          )}
           <button type="button" className="btn-secondary" onClick={onClose}>
             Close Diff
           </button>

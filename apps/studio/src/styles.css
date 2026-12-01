@@ -5765,3 +5765,22 @@ a.super-btn {
 .thread-section-head h3 {
   margin: 0;
 }
+
+/* A folder that is not a git repository: threads use a private copy. */
+.folder-not-git {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  font-size: 13px;
+}
+
+.folder-not-git p {
+  margin: 0;
+  flex: 1;
+  color: var(--text-main);
+}

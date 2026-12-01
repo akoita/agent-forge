@@ -142,6 +142,12 @@ export function Workbench() {
             onOpenThreadPullRequest={
               client.openThreadPullRequest ? (id) => void superAgent.openPullRequest(id) : undefined
             }
+            onApplyThread={client.applyThread ? (id) => void superAgent.apply(id) : undefined}
+            onPull={client.pullBranch ? () => void superAgent.pull() : undefined}
+            folder={superAgent.folder}
+            onMakeGitRepository={
+              client.makeGitRepository ? () => void superAgent.makeGitRepository() : undefined
+            }
             onReviewThreadDiff={client.getSuperTicketDiff ? (thread) => void superAgent.reviewThreadDiff(thread) : undefined}
             onSaveSettings={client.updateThreadSettings ? superAgent.saveSettings : undefined}
             onClose={() => viewDispatch({ type: "set", patch: { superAgent: false } })}

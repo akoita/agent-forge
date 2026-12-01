@@ -1,0 +1,197 @@
+"""Apply a thread's change to the user's files as uncommitted edits.
+
+This is how a thread lands when a merge is not possible or not wanted: the
+folder has uncommitted changes, has no remote for a pull request, or is not a
+git repository at all. Each file is merged three ways, with the thread's base
+version as the common ancestor, the user's current file as "ours", and the
+thread's version as "theirs". The user's own edits, staged or not, stay.
+
+Nothing is written unless every file merges cleanly, so a conflict never
+leaves the folder half changed. The git index is never touched.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+_MAX_FILE_BYTES = 5_000_000
+
+
+class ApplyError(Exception):
+    """The change could not be read or written; the message is user-facing."""
+
+
+@dataclass
+class ApplyResult:
+    """What applying a thread's change did, or would have done."""
+
+    applied: list[str] = field(default_factory=list)
+    """Files written or removed."""
+    unchanged: list[str] = field(default_factory=list)
+    """Files that already matched the thread's version."""
+    conflicts: list[str] = field(default_factory=list)
+    """Files whose lines clash with the user's own edits; nothing was written."""
+
+    @property
+    def ok(self) -> bool:
+        """Whether the change was applied (no conflicts)."""
+        return not self.conflicts
+
+
+def _git(cwd: Path, env: dict[str, str] | None, *args: str) -> subprocess.CompletedProcess[bytes]:
+    full_env = {**os.environ, **env} if env else None
+    return subprocess.run(  # noqa: S603
+        ["git", *args],  # noqa: S607
+        cwd=cwd,
+        env=full_env,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def _blob(cwd: Path, env: dict[str, str] | None, rev: str, path: str) -> bytes | None:
+    proc = _git(cwd, env, "cat-file", "blob", f"{rev}:{path}")
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _is_executable(cwd: Path, env: dict[str, str] | None, rev: str, path: str) -> bool:
+    proc = _git(cwd, env, "ls-tree", rev, "--", path)
+    return proc.returncode == 0 and proc.stdout.startswith(b"100755")
+
+
+def _changed(cwd: Path, env: dict[str, str] | None, old_rev: str, new_rev: str) -> list[str]:
+    proc = _git(cwd, env, "diff", "--name-only", "-z", "--no-renames", old_rev, new_rev, "--")
+    if proc.returncode != 0:
+        detail = proc.stderr.decode(errors="replace").strip()
+        msg = f"Could not read the thread's change: {detail or 'git diff failed'}"
+        raise ApplyError(msg)
+    return [p for p in proc.stdout.decode(errors="surrogateescape").split("\0") if p]
+
+
+def _target(root: Path, rel: str) -> Path:
+    resolved_root = root.resolve()
+    target = (resolved_root / rel).resolve()
+    if resolved_root not in target.parents or ".git" in Path(rel).parts:
+        msg = f"{rel} is outside the folder."
+        raise ApplyError(msg)
+    return resolved_root / rel
+
+
+def _read_ours(path: Path) -> bytes | None:
+    if path.is_symlink() or path.is_dir():
+        return b"\0<not a regular file>"
+    if not path.exists():
+        return None
+    if path.stat().st_size > _MAX_FILE_BYTES:
+        return b"\0<too large>"
+    return path.read_bytes()
+
+
+def _merge3(cwd: Path, ours: bytes, base: bytes, theirs: bytes) -> bytes | None:
+    """Merge three versions of a text file; ``None`` when lines conflict."""
+    if b"\0" in ours or b"\0" in base or b"\0" in theirs:
+        return None
+    with tempfile.TemporaryDirectory(prefix="af-apply-") as tmp:
+        paths = []
+        for name, data in (("ours", ours), ("base", base), ("theirs", theirs)):
+            p = Path(tmp) / name
+            p.write_bytes(data)
+            paths.append(str(p))
+        proc = _git(cwd, None, "merge-file", "-p", *paths)
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def _write(path: Path, data: bytes | None, *, executable: bool) -> None:
+    if data is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        if path.exists():
+            os.chmod(tmp, path.stat().st_mode & 0o7777)
+        else:
+            os.chmod(tmp, 0o755 if executable else 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+_Outcome = str | tuple[str, bytes | None]
+
+
+def _resolve(cwd: Path, base: bytes | None, ours: bytes | None, theirs: bytes | None) -> _Outcome:
+    """Decide one file: ``unchanged``, ``conflict``, or ``("write", data or None to delete)``."""
+    if ours == theirs:
+        return "unchanged"
+    if theirs is None:
+        # The thread removed it: safe only when the user did not change it.
+        return ("write", None) if ours is None or ours == base else "conflict"
+    if base is None or ours is None:
+        # Added by the thread, or removed by the user: only safe when both are absent.
+        return ("write", theirs) if ours is None and base is None else "conflict"
+    if ours == base:
+        return ("write", theirs)
+    merged = _merge3(cwd, ours, base, theirs)
+    return "conflict" if merged is None else ("write", merged)
+
+
+def apply_change(
+    root: Path,
+    old_rev: str,
+    new_rev: str,
+    *,
+    paths: list[str] | None = None,
+    git_cwd: Path | None = None,
+    git_env: dict[str, str] | None = None,
+) -> ApplyResult:
+    """Apply the change between two revisions to the files under *root*.
+
+    Args:
+        root: The user's folder.
+        old_rev: The thread's base revision.
+        new_rev: The thread's tip revision.
+        paths: Only these files, relative to *root*; default: every changed file.
+        git_cwd: Where to run git, when the history lives outside *root*.
+        git_env: Extra git environment, for a history kept outside *root*.
+
+    Returns:
+        The result. When ``conflicts`` is not empty, nothing was written.
+    """
+    cwd = git_cwd or root
+    changed = _changed(cwd, git_env, old_rev, new_rev)
+    if paths is not None:
+        wanted = {p.strip() for p in paths if p.strip()}
+        changed = [p for p in changed if p in wanted]
+    result = ApplyResult()
+    plan: list[tuple[Path, bytes | None, bool, str]] = []
+    for rel in changed:
+        target = _target(root, rel)
+        theirs = _blob(cwd, git_env, new_rev, rel)
+        outcome = _resolve(cwd, _blob(cwd, git_env, old_rev, rel), _read_ours(target), theirs)
+        if outcome == "unchanged":
+            result.unchanged.append(rel)
+        elif outcome == "conflict":
+            result.conflicts.append(rel)
+        elif isinstance(outcome, tuple):
+            executable = theirs is not None and _is_executable(cwd, git_env, new_rev, rel)
+            plan.append((target, outcome[1], executable, rel))
+    if result.conflicts:
+        return result
+    for target, data, executable, rel in plan:
+        _write(target, data, executable=executable)
+        result.applied.append(rel)
+    return result
+
+
+__all__ = ["ApplyError", "ApplyResult", "apply_change"]

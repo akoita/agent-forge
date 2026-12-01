@@ -63,6 +63,8 @@ function renderPanel(props: Partial<Parameters<typeof SuperAgentPanel>[0]> = {})
     onCancelThread: vi.fn(),
     onIntegrateThread: vi.fn(),
     onOpenThreadPullRequest: vi.fn(),
+    onApplyThread: vi.fn(),
+    onPull: vi.fn(),
     onReviewThreadDiff: vi.fn(),
     onSaveSettings: vi.fn(),
     onClose: vi.fn(),
@@ -359,7 +361,7 @@ describe("SuperAgentPanel", () => {
 
     const ready = thread({ status: "ready", live: false, branch: "agent-forge/super/tkt-aaaaaaaaaa", detail: "Checks passed" });
     const handlers = rerender([started], [ready]);
-    expect(screen.getByLabelText("Thread update")).toHaveTextContent("Threads finished. Waiting for you: 1 committed, to merge or open a PR.");
+    expect(screen.getByLabelText("Thread update")).toHaveTextContent("Threads finished. Waiting for you: 1 committed, to open a PR, merge or apply.");
     // The card is not repeated in the update; its own buttons act.
     expect(screen.getAllByLabelText(/Thread card/)).toHaveLength(1);
     expect(screen.getByText("agent-forge/super/tkt-aaaaaaaaaa")).toBeInTheDocument();
@@ -399,6 +401,57 @@ describe("SuperAgentPanel", () => {
     expect(screen.queryByRole("button", { name: /^Merge$/ })).not.toBeInTheDocument();
   });
 
+  it("puts Open PR first with a GitHub remote, and Apply first without one", async () => {
+    const user = userEvent.setup();
+    const ready = thread({ status: "ready", live: false, branch: "agent-forge/super/tkt-aaaaaaaaaa" });
+    const handlers = renderPanel({ threads: [ready], folder: { git: true, remote: "github", branch: "main" } });
+    let buttons = within(screen.getByLabelText(`Thread card ${ready.title}`))
+      .getAllByRole("button")
+      .map((b) => b.textContent?.trim());
+    expect(buttons.indexOf("Open PR")).toBeLessThan(buttons.indexOf("Apply to my files"));
+    await user.click(screen.getByRole("button", { name: /Apply to my files/ }));
+    expect(handlers.onApplyThread).toHaveBeenCalledWith(ready.id);
+
+    cleanup();
+    renderPanel({ threads: [ready], folder: { git: true, remote: "", branch: "main" } });
+    buttons = within(screen.getByLabelText(`Thread card ${ready.title}`))
+      .getAllByRole("button")
+      .map((b) => b.textContent?.trim());
+    expect(buttons).not.toContain("Open PR");
+    expect(screen.getByRole("button", { name: /Apply to my files/ })).toHaveClass("super-btn-primary");
+    expect(screen.getByRole("button", { name: /^Merge$/ })).toBeEnabled();
+
+    cleanup();
+    renderPanel({ threads: [ready], folder: { git: false, remote: "", branch: "" } });
+    expect(screen.queryByRole("button", { name: /^Merge$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Apply to my files/ })).toBeInTheDocument();
+  });
+
+  it("explains a folder that is not a git repository and offers to make it one", async () => {
+    const user = userEvent.setup();
+    const onMakeGitRepository = vi.fn();
+    renderPanel({ folder: { git: false, remote: "", branch: "" }, onMakeGitRepository });
+    expect(screen.getByRole("note")).toHaveTextContent("This folder is not a git repository.");
+    await user.click(screen.getByRole("button", { name: "Make it a git repository" }));
+    expect(onMakeGitRepository).toHaveBeenCalled();
+  });
+
+  it("offers Pull once a thread's pull request merged on GitHub", async () => {
+    const user = userEvent.setup();
+    const merged = thread({
+      status: "merged",
+      live: false,
+      pr_url: "https://github.com/o/r/pull/7",
+      pr_state: "merged",
+      landed: "pr_merged",
+      needs_pull: true,
+      detail: "Merged on GitHub. Pull to bring it into your branch.",
+    });
+    const handlers = renderPanel({ threads: [merged], folder: { git: true, remote: "github", branch: "main" } });
+    await user.click(screen.getByRole("button", { name: /^Pull$/ }));
+    expect(handlers.onPull).toHaveBeenCalled();
+  });
+
   it("finds the thread a tool call is about, and words the update", () => {
     const entry = {
       rawInput: { thread_id: "tkt-0123456789" },
@@ -406,7 +459,7 @@ describe("SuperAgentPanel", () => {
     } as unknown as ToolCallEntry;
     expect(threadIdOf(entry)).toBe("tkt-0123456789");
     expect(updateSentence([thread({ status: "needs_you", live: false }), thread({ status: "ready", live: false })])).toBe(
-      "Threads finished. Waiting for you: 1 committed, to merge or open a PR, 1 needs you.",
+      "Threads finished. Waiting for you: 1 committed, to open a PR, merge or apply, 1 needs you.",
     );
   });
 

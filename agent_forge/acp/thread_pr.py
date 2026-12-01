@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_forge.tools.create_pr import CreatePRTool
-from agent_forge.tools.git_common import parse_github_repo
+from agent_forge.tools.git_common import github_token, parse_github_repo
 from agent_forge.tools.git_push import GitPushTool
 
 if TYPE_CHECKING:
@@ -94,4 +94,138 @@ async def open_pull_request(root: Path, *, branch: str, title: str, body: str) -
     return match.group(0) if match else created.output.strip()
 
 
-__all__ = ["PullRequestError", "open_pull_request"]
+def _remote_kind(root: Path) -> str:
+    """``github`` for a GitHub origin, ``other`` for another origin, ``""`` for none."""
+    proc = subprocess.run(
+        ["git", "remote", "get-url", "origin"],  # noqa: S607
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return ""
+    try:
+        parse_github_repo(proc.stdout.strip())
+    except ValueError:
+        return "other"
+    return "github"
+
+
+def folder_info(root: Path) -> dict[str, object]:
+    """How threads can land in *root*: whether it is a git repo and has a GitHub remote."""
+    inside = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],  # noqa: S607
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if inside.returncode != 0:
+        return {"git": False, "remote": "", "branch": ""}
+    branch = subprocess.run(
+        ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],  # noqa: S607
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return {
+        "git": True,
+        "remote": _remote_kind(root),
+        "branch": branch.stdout.strip() if branch.returncode == 0 else "",
+    }
+
+
+_PR_PARTS_RE = re.compile(r"https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)")
+
+
+async def pull_request_state(pr_url: str) -> dict[str, str]:
+    """Read a pull request's state from GitHub: ``open``, ``closed`` or ``merged``.
+
+    Returns:
+        ``{"state": ..., "merge_commit": sha or ""}``.
+
+    Raises:
+        PullRequestError: The URL is not a GitHub pull request, or GitHub did not answer.
+    """
+    import httpx
+
+    match = _PR_PARTS_RE.match(pr_url.strip())
+    if match is None:
+        raise PullRequestError("Not a GitHub pull request URL.")
+    repo, number = match.group(1), match.group(2)
+    headers = {"Accept": "application/vnd.github+json"}
+    token = github_token()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(
+                f"https://api.github.com/repos/{repo}/pulls/{number}", headers=headers
+            )
+    except httpx.HTTPError as exc:
+        raise PullRequestError(f"Could not reach GitHub: {exc}") from exc
+    if resp.status_code != 200:
+        raise PullRequestError(f"GitHub answered {resp.status_code} for {pr_url}.")
+    data = resp.json()
+    if data.get("merged"):
+        return {"state": "merged", "merge_commit": str(data.get("merge_commit_sha") or "")}
+    return {"state": str(data.get("state") or "open"), "merge_commit": ""}
+
+
+def pull_current_branch(root: Path) -> str:
+    """Update the checked-out branch from ``origin`` with a fast-forward only.
+
+    Git refuses when the pull would overwrite uncommitted changes, so the
+    user's own work is never lost or stashed.
+
+    Returns:
+        A one-line summary.
+
+    Raises:
+        PullRequestError: No branch or remote, the branches diverged, or local changes block it.
+    """
+    branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    if branch == "HEAD":
+        raise PullRequestError("Check out a branch first: there is nothing to pull into.")
+    if not _remote_kind(root):
+        raise PullRequestError("This folder has no 'origin' remote to pull from.")
+    before = _git(root, "rev-parse", "--short", "HEAD")
+    try:
+        _git(root, "fetch", "origin", branch)
+    except PullRequestError as exc:
+        raise PullRequestError(f"Could not fetch {branch} from origin: {exc}") from exc
+    proc = subprocess.run(
+        ["git", "merge", "--ff-only", "FETCH_HEAD"],  # noqa: S607
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()
+        if "overwritten" in detail:
+            raise PullRequestError(
+                "Your uncommitted changes touch files the pull updates. Commit them first, "
+                "then pull again."
+            )
+        if "fast-forward" in detail.lower() or "diverg" in detail.lower():
+            raise PullRequestError(
+                f"Your {branch} has commits that origin does not, so it cannot fast-forward. "
+                "Pull it yourself with git pull, choosing merge or rebase."
+            )
+        raise PullRequestError(detail or "git merge failed.")
+    after = _git(root, "rev-parse", "--short", "HEAD")
+    if before == after:
+        return f"{branch} is already up to date with origin."
+    return f"Pulled origin/{branch}: {before} to {after}."
+
+
+__all__ = [
+    "PullRequestError",
+    "folder_info",
+    "open_pull_request",
+    "pull_current_branch",
+    "pull_request_state",
+]

@@ -99,8 +99,12 @@ export function EditorColumn({ visible }: { visible: boolean }) {
           activeDiffId={views.activeDiffId}
           applying={conn.applyingDiff}
           onSelectDiff={(id) => viewDispatch({ type: "set", patch: { activeDiffId: id } })}
-          onApplyDiff={(diff) => store.writeDiff(diff, true)}
-          onUndoDiff={(diff) => store.writeDiff(diff, false)}
+          onApplyDiff={(diff) =>
+            diff.id.startsWith("super:")
+              ? store.superAgent.apply(diff.toolCallId, [diff.path])
+              : store.writeDiff(diff, true)
+          }
+          onUndoDiff={(diff) => (diff.id.startsWith("super:") ? undefined : store.writeDiff(diff, false))}
           onClose={() => viewDispatch({ type: "set", patch: { reviewingDiff: false } })}
           diffRenderer={renderers.diffRenderer}
         />

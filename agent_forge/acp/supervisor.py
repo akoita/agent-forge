@@ -69,9 +69,13 @@ thread's goal. A new, unrelated ask gets its own thread with start_thread, even 
 when an earlier thread touched the same files. Never pass along goals from \
 earlier in this chat that the user did not just ask for. Stop a thread with \
 cancel_thread when the user asks or it is clearly off track.
-- Merge a committed thread with integrate_thread, or open a pull request with \
-open_pull_request, only when the user asks for it in this chat. Otherwise tell \
-them the work is committed on its branch and that they can Merge or Open PR.
+- A committed thread lands in one of three ways, only when the user asks in \
+this chat: open_pull_request (the usual way when the folder has a GitHub remote; \
+after it merges on GitHub, pull_branch updates their branch), integrate_thread \
+(a local git merge), or apply_thread (the change becomes uncommitted edits in \
+their files; it works without a remote, with their own uncommitted changes, and \
+in folders that are not git repositories). Otherwise tell them the work is \
+committed on its branch and how they can land it.
 - When the user says how finished threads should land from now on (for example \
 "always open a PR" or "merge without asking"), save it with set_when_done so \
 later threads follow it.
@@ -378,6 +382,16 @@ class _Actions:
     async def open_pr(self, args: dict[str, Any]) -> str:
         item = await self.service.open_thread_pr(self.workspace, _str_arg(args, "thread_id"))
         return f"Pull request: {item.get('pr_url', '')}\n{_thread_line(item)}"
+
+    async def apply(self, args: dict[str, Any]) -> str:
+        item = await self.service.apply_thread(self.workspace, _str_arg(args, "thread_id"))
+        blocked = item.get("integration")
+        if blocked:
+            return f"{blocked.get('detail', '')}\n{_thread_line(item)}"
+        return f"Applied to the user's files, not committed.\n{_thread_line(item)}"
+
+    async def pull(self, _args: dict[str, Any]) -> str:
+        return await self.service.pull(self.workspace)
 
     async def git_status(self, _args: dict[str, Any]) -> str:
         return (await checkout_status(self.workspace)).text()
@@ -806,6 +820,30 @@ def create_supervisor_registry(
             "Use it only when the user asks for the merge.",
             {"type": "object", "properties": {"thread_id": _ID_PARAM}, "required": ["thread_id"]},
             acts.integrate,
+            side_effecting=True,
+        )
+    )
+    registry.register(
+        _ThreadTool(
+            "apply_thread",
+            "Apply a committed thread's change to the user's files as uncommitted edits, "
+            "merged line by line with their own edits. Works when a merge is blocked by "
+            "their uncommitted changes, without a remote, and in folders that are not git "
+            "repositories. Use it only when the user asks to apply or see the changes in "
+            "their files.",
+            {"type": "object", "properties": {"thread_id": _ID_PARAM}, "required": ["thread_id"]},
+            acts.apply,
+            side_effecting=True,
+        )
+    )
+    registry.register(
+        _ThreadTool(
+            "pull_branch",
+            "Fast-forward the user's current branch from origin, for example after a "
+            "thread's pull request merged on GitHub. Never overwrites uncommitted changes. "
+            "Use it only when the user asks to pull or update their branch.",
+            {"type": "object", "properties": {}},
+            acts.pull,
             side_effecting=True,
         )
     )

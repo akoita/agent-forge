@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
+  ArrowDownToLine,
+  FileDown,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -33,6 +35,7 @@ import type {
   SuperThreadDetail,
   ThreadError,
   OnReady,
+  ThreadFolder,
   ThreadIntegration,
   ThreadSettings,
   ThreadStatus,
@@ -66,7 +69,13 @@ interface StatusLook {
 const ICON = 14;
 
 /** Label, color and icon of a thread status, shared by rows, badges and counts. */
-export function statusLook(status: ThreadStatus, unchecked = false, noChange = false): StatusLook {
+export function statusLook(
+  status: ThreadStatus,
+  unchecked = false,
+  noChange = false,
+  landed = "",
+  needsPull = false,
+): StatusLook {
   switch (status) {
     case "queued":
       return { label: "Queued", tone: "neutral", icon: <Clock size={ICON} /> };
@@ -87,9 +96,10 @@ export function statusLook(status: ThreadStatus, unchecked = false, noChange = f
     case "conflict":
       return { label: "Conflict", tone: "warn", icon: <GitMerge size={ICON} /> };
     case "merged":
-      return noChange
-        ? { label: "Nothing to change", tone: "muted", icon: <CheckCircle2 size={ICON} /> }
-        : { label: "Merged", tone: "success", icon: <GitMerge size={ICON} /> };
+      if (noChange) return { label: "Nothing to change", tone: "muted", icon: <CheckCircle2 size={ICON} /> };
+      if (landed === "applied") return { label: "Applied, not committed", tone: "success", icon: <FileDown size={ICON} /> };
+      if (needsPull) return { label: "Merged on GitHub", tone: "info", icon: <GitPullRequest size={ICON} /> };
+      return { label: "Merged", tone: "success", icon: <GitMerge size={ICON} /> };
     case "failed":
       return { label: "Failed", tone: "danger", icon: <XCircle size={ICON} /> };
     case "cancelled":
@@ -178,7 +188,7 @@ export function ThreadList({ threads, counts, selectedId, onSelect, startCollaps
       ) : (
         <ul className="thread-rows">
           {threads.map((thread) => {
-            const look = statusLook(thread.status, thread.unchecked, thread.no_change);
+            const look = statusLook(thread.status, thread.unchecked, thread.no_change, thread.landed, thread.needs_pull);
             const secondary =
               thread.status === "running" && thread.current_step
                 ? thread.current_step
@@ -238,6 +248,12 @@ interface ThreadActionsProps {
   onReviewDiff?: () => void;
   onIntegrate?: () => void;
   onOpenPullRequest?: () => void;
+  /** Apply the change to your files as uncommitted edits. */
+  onApply?: () => void;
+  /** Fast-forward your branch after its pull request merged on GitHub. */
+  onPull?: () => void;
+  /** Whether the folder is a git repo with a GitHub remote. */
+  folder?: ThreadFolder | null;
 }
 
 /** A thread whose work is committed on its branch and not merged yet. */
@@ -246,54 +262,89 @@ function isCommitted(thread: Pick<SuperThread, "status" | "live">): boolean {
 }
 
 /**
- * Merge and Open PR for a committed thread. Merge is disabled, with the reason
- * next to it, while your own uncommitted changes would block it; a pull request
- * never touches your checkout. Once a pull request is open, it links there.
+ * The ways a committed thread lands. With a GitHub remote, a pull request comes
+ * first: review on GitHub, merge there, then Pull. Without one, or in a folder
+ * that is not a git repo, Apply brings the change in as uncommitted edits,
+ * merged with yours. Merge stays available for a local git merge; it waits,
+ * with the reason, while your own uncommitted changes would block it.
  */
 function LandActions({
   thread,
   busy,
+  folder,
   onIntegrate,
   onOpenPullRequest,
+  onApply,
+  onPull,
 }: {
   thread: SuperThread;
   busy: boolean;
+  folder?: ThreadFolder | null;
   onIntegrate?: () => void;
   onOpenPullRequest?: () => void;
+  onApply?: () => void;
+  onPull?: () => void;
 }) {
-  if (!isCommitted(thread)) return null;
-  if (thread.pr_url) {
+  if (thread.needs_pull && onPull) {
     return (
-      <a className="super-btn super-btn-primary" href={thread.pr_url} target="_blank" rel="noreferrer">
-        <GitPullRequest size={ICON} /> View pull request <ExternalLink size={12} />
-      </a>
+      <button
+        type="button"
+        className="super-btn super-btn-primary"
+        disabled={busy}
+        title="Fast-forward your branch from origin. Your uncommitted changes are never overwritten."
+        onClick={onPull}
+      >
+        <ArrowDownToLine size={ICON} /> Pull
+      </button>
     );
   }
+  if (!isCommitted(thread)) return null;
+  const git = folder?.git !== false;
+  const github = folder ? folder.remote === "github" : true;
   const blocked = thread.merge_blocked ?? "";
+  const pr = thread.pr_url ? (
+    <a className="super-btn super-btn-primary" href={thread.pr_url} target="_blank" rel="noreferrer">
+      <GitPullRequest size={ICON} /> View pull request <ExternalLink size={12} />
+    </a>
+  ) : onOpenPullRequest && git && github ? (
+    <button
+      type="button"
+      className="super-btn super-btn-primary"
+      disabled={busy}
+      title="Push this branch and open a pull request. Review and merge it on GitHub, then Pull."
+      onClick={onOpenPullRequest}
+    >
+      <GitPullRequest size={ICON} /> Open PR
+    </button>
+  ) : null;
+  const applyButton = onApply ? (
+    <button
+      type="button"
+      className={pr ? "super-btn" : "super-btn super-btn-primary"}
+      disabled={busy}
+      title="Add this change to your files as uncommitted edits, merged with your own. Nothing is committed."
+      onClick={onApply}
+    >
+      <FileDown size={ICON} /> Apply to my files
+    </button>
+  ) : null;
+  const merge =
+    onIntegrate && git && !thread.pr_url ? (
+      <button
+        type="button"
+        className="super-btn"
+        disabled={busy || Boolean(blocked)}
+        title={blocked || "Merge this branch into your current branch with git"}
+        onClick={onIntegrate}
+      >
+        <GitMerge size={ICON} /> Merge
+      </button>
+    ) : null;
   return (
     <>
-      {onIntegrate ? (
-        <button
-          type="button"
-          className="super-btn super-btn-primary"
-          disabled={busy || Boolean(blocked)}
-          title={blocked || "Merge this branch into your current branch with git"}
-          onClick={onIntegrate}
-        >
-          <GitMerge size={ICON} /> Merge
-        </button>
-      ) : null}
-      {onOpenPullRequest ? (
-        <button
-          type="button"
-          className="super-btn"
-          disabled={busy}
-          title="Push this branch and open a pull request. Your checkout is not touched."
-          onClick={onOpenPullRequest}
-        >
-          <GitPullRequest size={ICON} /> Open PR
-        </button>
-      ) : null}
+      {pr}
+      {applyButton}
+      {merge}
     </>
   );
 }
@@ -306,7 +357,9 @@ function CommittedNote({ thread }: { thread: SuperThread }) {
       Committed on <code>{thread.branch}</code>
       {thread.pr_url ? ". A pull request is open for it." : null}
       {!thread.pr_url && thread.merge_blocked ? (
-        <span className="thread-committed-why">Merge waits: {thread.merge_blocked}</span>
+        <span className="thread-committed-why">
+          Merge waits: {thread.merge_blocked} Apply to my files works anyway.
+        </span>
       ) : null}
     </p>
   );
@@ -318,7 +371,13 @@ function IntegrationNote({ integration }: { integration: ThreadIntegration }) {
     <div className="thread-integration is-blocked" role="status">
       <AlertTriangle size={ICON} aria-hidden="true" />
       <p>
-        <strong>{integration.status === "dirty" ? "Not merged. " : "Did not go through. "}</strong>
+        <strong>
+          {integration.status === "dirty"
+            ? "Not merged. "
+            : integration.status === "conflict"
+              ? "Not applied. "
+              : "Did not go through. "}
+        </strong>
         {integration.detail}
       </p>
     </div>
@@ -417,8 +476,11 @@ export function ThreadCard({
   onReviewDiff,
   onIntegrate,
   onOpenPullRequest,
+  onApply,
+  onPull,
+  folder,
 }: ThreadActionsProps) {
-  const look = statusLook(thread.status, thread.unchecked, thread.no_change);
+  const look = statusLook(thread.status, thread.unchecked, thread.no_change, thread.landed, thread.needs_pull);
   const now = useNow(isActive(thread));
   const sub = isActive(thread) ? thread.current_step || "Starting" : thread.error?.title || thread.detail;
   const hasDiff = thread.has_diff ?? Boolean(thread.branch);
@@ -446,7 +508,15 @@ export function ThreadCard({
             <FileDiff size={ICON} /> Review diff
           </button>
         ) : null}
-        <LandActions thread={thread} busy={busy} onIntegrate={onIntegrate} onOpenPullRequest={onOpenPullRequest} />
+        <LandActions
+          thread={thread}
+          busy={busy}
+          folder={folder}
+          onIntegrate={onIntegrate}
+          onOpenPullRequest={onOpenPullRequest}
+          onApply={onApply}
+          onPull={onPull}
+        />
       </div>
       <CommittedNote thread={thread} />
       {integration ? <IntegrationNote integration={integration} /> : null}
@@ -464,14 +534,19 @@ export function updateSentence(threads: SuperThread[]): string {
   const working = threads.filter(isActive).length;
   if (working > 0) return `${working} ${working === 1 ? "thread is" : "threads are"} working.`;
   const count = (status: ThreadStatus) => threads.filter((t) => t.status === status).length;
+  const toPull = threads.filter((t) => t.needs_pull).length;
   const parts = [
-    count("ready") ? `${count("ready")} committed, to merge or open a PR` : "",
+    count("ready") ? `${count("ready")} committed, to open a PR, merge or apply` : "",
+    toPull ? `${toPull} merged on GitHub, to pull` : "",
     count("needs_you") ? `${count("needs_you")} ${count("needs_you") === 1 ? "needs" : "need"} you` : "",
     count("conflict") ? `${count("conflict")} with a merge conflict` : "",
     count("failed") ? `${count("failed")} failed` : "",
   ].filter(Boolean);
-  const merged = count("merged");
-  const done = merged ? ` ${merged} merged into your branch.` : "";
+  const merged = threads.filter((t) => t.status === "merged" && !t.needs_pull && t.landed !== "applied").length;
+  const applied = threads.filter((t) => t.status === "merged" && t.landed === "applied").length;
+  const done =
+    (merged ? ` ${merged} merged into your branch.` : "") +
+    (applied ? ` ${applied} applied to your files, not committed.` : "");
   const waiting = parts.length ? ` Waiting for you: ${parts.join(", ")}.` : "";
   return `Threads finished.${done}${waiting}`;
 }
@@ -491,7 +566,9 @@ interface ThreadUpdateProps {
  */
 export function ThreadUpdate({ threads, shownInline, busy, integrations, actions }: ThreadUpdateProps) {
   const working = threads.filter(isActive);
-  const waiting = threads.filter((t) => !isActive(t) && (NEEDS_USER.has(t.status) || justMerged(t)));
+  const waiting = threads.filter(
+    (t) => !isActive(t) && (NEEDS_USER.has(t.status) || justMerged(t) || Boolean(t.needs_pull)),
+  );
   const shown = working.length > 0 ? [...working, ...waiting] : waiting;
   if (shown.length === 0) return null;
   const cards = shown.filter((t) => !shownInline?.has(t.id));
@@ -530,6 +607,9 @@ interface ThreadViewProps {
   onCancel?: () => void;
   onIntegrate?: () => void;
   onOpenPullRequest?: () => void;
+  onApply?: () => void;
+  onPull?: () => void;
+  folder?: ThreadFolder | null;
   onReviewDiff?: () => void;
   /** Run a failed or stopped thread again, optionally on another model or from scratch. */
   onRetry?: (model?: string, fresh?: boolean) => void;
@@ -578,6 +658,9 @@ export function ThreadView({
   onCancel,
   onIntegrate,
   onOpenPullRequest,
+  onApply,
+  onPull,
+  folder,
   onReviewDiff,
   onRetry,
   models,
@@ -609,7 +692,7 @@ export function ThreadView({
       </div>
     );
   }
-  const look = statusLook(base.status, base.unchecked, base.no_change);
+  const look = statusLook(base.status, base.unchecked, base.no_change, base.landed, base.needs_pull);
   const live = isActive(base);
   const canCancel = !["merged", "failed", "cancelled"].includes(base.status);
 
@@ -648,7 +731,15 @@ export function ThreadView({
             <FileDiff size={ICON} /> Review diff
           </button>
         ) : null}
-        <LandActions thread={base} busy={busy} onIntegrate={onIntegrate} onOpenPullRequest={onOpenPullRequest} />
+        <LandActions
+          thread={base}
+          busy={busy}
+          folder={folder}
+          onIntegrate={onIntegrate}
+          onOpenPullRequest={onOpenPullRequest}
+          onApply={onApply}
+          onPull={onPull}
+        />
         {(base.status === "cancelled" || (base.status === "failed" && !base.error)) && onRetry ? (
           <button type="button" className="super-btn" disabled={busy} onClick={() => onRetry()}>
             <RotateCcw size={ICON} /> Run again
@@ -886,6 +977,14 @@ export interface SuperAgentPanelProps {
   onCancelThread?: (id: string) => void;
   onIntegrateThread?: (id: string) => void;
   onOpenThreadPullRequest?: (id: string) => void;
+  /** Apply a thread's change to your files as uncommitted edits. */
+  onApplyThread?: (id: string) => void;
+  /** Fast-forward your branch after a thread's pull request merged. */
+  onPull?: () => void;
+  /** Whether the folder is a git repo with a GitHub remote. */
+  folder?: ThreadFolder | null;
+  /** Turn a plain folder into a git repository with a first commit. */
+  onMakeGitRepository?: () => void;
   onReviewThreadDiff?: (thread: SuperThread) => void;
   onSaveSettings?: (verifyCommand: string | null, onReady: OnReady) => Promise<void> | void;
   onClose: () => void;
@@ -922,6 +1021,10 @@ export function SuperAgentPanel({
   onCancelThread,
   onIntegrateThread,
   onOpenThreadPullRequest,
+  onApplyThread,
+  onPull,
+  folder,
+  onMakeGitRepository,
   onReviewThreadDiff,
   onSaveSettings,
   onClose,
@@ -987,6 +1090,24 @@ export function SuperAgentPanel({
 
   const topSlot = (
     <>
+      {folder && !folder.git ? (
+        <div className="folder-not-git" role="note">
+          <p>
+            <strong>This folder is not a git repository.</strong> Threads work on a private copy kept
+            outside it. Bring their work in with <em>Apply to my files</em>.
+          </p>
+          {onMakeGitRepository ? (
+            <button
+              type="button"
+              className="super-btn"
+              title="Run git init and commit the folder's files, so Merge and pull requests work too."
+              onClick={onMakeGitRepository}
+            >
+              Make it a git repository
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {settingsOpen && onSaveSettings ? (
         <ThreadSettingsPanel
           settings={settings}
@@ -1020,8 +1141,11 @@ export function SuperAgentPanel({
       onReviewDiff: onReviewThreadDiff ? () => onReviewThreadDiff(thread) : undefined,
       onIntegrate: onIntegrateThread ? () => onIntegrateThread(thread.id) : undefined,
       onOpenPullRequest: onOpenThreadPullRequest ? () => onOpenThreadPullRequest(thread.id) : undefined,
+      onApply: onApplyThread ? () => onApplyThread(thread.id) : undefined,
+      onPull,
+      folder,
     }),
-    [onIntegrateThread, onOpenThreadPullRequest, onReviewThreadDiff, onSelectThread],
+    [folder, onApplyThread, onIntegrateThread, onOpenThreadPullRequest, onPull, onReviewThreadDiff, onSelectThread],
   );
   const byId = useMemo(() => new Map(threads.map((t) => [t.id, t])), [threads]);
   const swarmsById = useMemo(() => new Map(swarms.map((s) => [s.id, s])), [swarms]);
@@ -1111,6 +1235,9 @@ export function SuperAgentPanel({
       onCancel={onCancelThread ? () => onCancelThread(selectedThreadId) : undefined}
       onIntegrate={onIntegrateThread ? () => onIntegrateThread(selectedThreadId) : undefined}
       onOpenPullRequest={onOpenThreadPullRequest ? () => onOpenThreadPullRequest(selectedThreadId) : undefined}
+      onApply={onApplyThread ? () => onApplyThread(selectedThreadId) : undefined}
+      onPull={onPull}
+      folder={folder}
       onReviewDiff={
         onReviewThreadDiff && selected ? () => onReviewThreadDiff(selected) : undefined
       }
@@ -1126,7 +1253,7 @@ export function SuperAgentPanel({
           {openIds.map((id) => {
             const t = byId.get(id);
             const title = t?.title ?? "Thread";
-            const look = t ? statusLook(t.status, t.unchecked, t.no_change) : null;
+            const look = t ? statusLook(t.status, t.unchecked, t.no_change, t.landed, t.needs_pull) : null;
             const active = id === selectedThreadId;
             return (
               <div key={id} className={active ? "thread-tab thread-tab-active" : "thread-tab"}>

@@ -328,6 +328,8 @@ def test_supervisor_tools_start_list_and_read(repo: Path) -> None:
             "git_status",
             "git_commit",
             "git_unstage",
+            "apply_thread",
+            "pull_branch",
         }
         assert tools.get("integrate_thread").requires_approval is False
         assert tools.get("git_commit").requires_approval is True
@@ -903,3 +905,113 @@ def test_an_outcome_that_repeats_the_last_error_is_shown_once() -> None:
     rt.add("error", "Token budget exceeded")
     rt.add("state", "Failed: Token budget exceeded")
     assert [(a.kind, a.text) for a in rt.activity] == [("error", "Failed: Token budget exceeded")]
+
+
+def test_apply_lands_a_thread_as_uncommitted_edits_despite_staged_changes(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"new.py": "X = 1\n"}))
+        item = await service.start_thread(repo, title="Add module", instructions="Add new.py.")
+        await _settle(service, repo, item["id"])
+        (repo / "app.py").write_text("VALUE = 7\n", encoding="utf-8")
+        _git(repo, "add", "app.py")
+        applied = await service.apply_thread(repo, item["id"])
+        assert applied["status"] == "merged"
+        assert applied["landed"] == "applied"
+        assert "not committed" in applied["detail"]
+        assert (repo / "new.py").read_text(encoding="utf-8") == "X = 1\n"
+        # The user's staged edit stays staged; the thread's file is not staged.
+        assert _git(repo, "diff", "--cached", "--name-only").split() == ["app.py"]
+        assert "new.py" in _git(repo, "status", "--porcelain")
+        # The diff stays viewable.
+        assert service.list_threads(repo)[0]["has_diff"] is True
+
+    asyncio.run(scenario())
+
+
+def test_apply_conflict_writes_nothing_and_keeps_the_thread_ready(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
+        item = await service.start_thread(repo, title="Bump", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        (repo / "app.py").write_text("VALUE = 9\n", encoding="utf-8")
+        result = await service.apply_thread(repo, item["id"])
+        assert result["status"] == "ready"
+        assert result["integration"]["status"] == "conflict"
+        assert result["integration"]["files"] == ["app.py"]
+        assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 9\n"
+
+    asyncio.run(scenario())
+
+
+def test_merged_pull_request_marks_the_thread_and_asks_for_a_pull(repo: Path) -> None:
+    async def scenario() -> None:
+        async def opener(_root: Path, **_kw: Any) -> str:
+            return "https://github.com/o/r/pull/7"
+
+        states = {"value": {"state": "open", "merge_commit": ""}}
+
+        async def reader(_url: str) -> dict[str, str]:
+            return states["value"]
+
+        service = ThreadService(
+            dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}),
+            pr_opener=opener,
+            pr_state_reader=reader,
+        )
+        item = await service.start_thread(repo, title="Bump", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        opened = await service.open_thread_pr(repo, item["id"])
+        assert opened["pr_state"] == "open"
+        assert await service.refresh_pull_requests(repo) == []
+        states["value"] = {"state": "merged", "merge_commit": "0" * 40}
+        changed = await service.refresh_pull_requests(repo)
+        assert changed[0]["status"] == "merged"
+        assert changed[0]["landed"] == "pr_merged"
+        assert changed[0]["needs_pull"] is True
+        assert "Pull" in changed[0]["detail"]
+        snap = service.snapshot(repo)
+        assert snap["folder"] == {"git": True, "remote": "", "branch": "main"}
+
+    asyncio.run(scenario())
+
+
+def test_pull_without_a_remote_says_why(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers())
+        with pytest.raises(ThreadError, match="no 'origin' remote"):
+            await service.pull(repo)
+
+    asyncio.run(scenario())
+
+
+def test_threads_work_in_a_folder_that_is_not_a_git_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_forge.acp.shadow_repo import thread_root
+
+    monkeypatch.setattr(
+        "agent_forge.orchestration.super_agent_store.USER_CONFIG_DIR", tmp_path / "user-cfg"
+    )
+
+    folder = tmp_path / "plain"
+    folder.mkdir()
+    (folder / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+
+    async def scenario() -> None:
+        root = thread_root(folder, base=tmp_path / "copies")
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"extra.py": "X = 1\n"}))
+        item = await service.start_thread(root, title="Add module", instructions="Add extra.py.")
+        done = await _settle(service, root, item["id"])
+        assert done["status"] == "ready"
+        assert service.snapshot(root)["folder"]["git"] is False
+        assert service.list_threads(root)[0]["merge_blocked"] == ""
+        with pytest.raises(ThreadError, match="not a git repository"):
+            await service.integrate_thread(root, item["id"])
+        (folder / "app.py").write_text("VALUE = 5\n", encoding="utf-8")
+        applied = await service.apply_thread(root, item["id"])
+        assert applied["landed"] == "applied"
+        assert (folder / "extra.py").read_text(encoding="utf-8") == "X = 1\n"
+        assert (folder / "app.py").read_text(encoding="utf-8") == "VALUE = 5\n"
+        assert not (folder / ".git").exists()
+
+    asyncio.run(scenario())

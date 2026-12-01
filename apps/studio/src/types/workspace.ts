@@ -298,6 +298,12 @@ export interface SuperThread {
   merge_blocked?: string;
   /** The pull request opened for this thread's branch, if any. */
   pr_url?: string;
+  /** The pull request on GitHub: open, closed, or merged. */
+  pr_state?: string;
+  /** How a merged thread reached you: merged (git merge), applied (uncommitted edits), pr_merged. */
+  landed?: string;
+  /** Its pull request merged on GitHub and your branch does not have it yet. */
+  needs_pull?: boolean;
   /** The swarm this thread is a member of, if any. */
   swarm_id?: string;
   /** For a failed thread: what went wrong and how to recover. */
@@ -353,8 +359,11 @@ export type OnReady = "ask" | "merge" | "pull_request";
 
 /** Why an integrate call did not merge, or a note about a merge that did. */
 export interface ThreadIntegration {
-  /** `dirty`: your uncommitted changes block it. `error`: the merge or pull request failed. */
-  status: "dirty" | "error";
+  /**
+   * `dirty`: your uncommitted changes block the merge. `conflict`: Apply found your
+   * edits on the same lines. `error`: the merge or pull request failed.
+   */
+  status: "dirty" | "conflict" | "error";
   detail: string;
   files: string[];
 }
@@ -431,10 +440,22 @@ export interface SwarmDetailResponse {
   candidates: SwarmCandidate[];
 }
 
+/** How threads can land in the open folder. */
+export interface ThreadFolder {
+  /** The folder is a git repository. */
+  git: boolean;
+  /** `github` for a GitHub `origin`, `other` for another origin, empty for none. */
+  remote: string;
+  branch: string;
+}
+
 export interface ThreadsResponse {
   threads: SuperThread[];
   counts: Partial<Record<ThreadStatus, number>>;
   settings: ThreadSettings;
+  folder?: ThreadFolder;
+  /** What a pull said it did. */
+  summary?: string;
   /** The thread an action changed. */
   thread?: SuperThread & { outcome?: string };
 }
@@ -578,6 +599,14 @@ export interface WorkspaceTransport {
   integrateThread?(threadId: string): Promise<ThreadsResponse>;
   /** Push the thread's branch and open a pull request into the current branch. */
   openThreadPullRequest?(threadId: string): Promise<ThreadsResponse>;
+  /** Apply a thread's change, or some of its files, to your files as uncommitted edits. */
+  applyThread?(threadId: string, paths?: string[]): Promise<ThreadsResponse>;
+  /** Check open pull requests on GitHub. */
+  refreshThreadPullRequests?(): Promise<ThreadsResponse>;
+  /** Fast-forward your branch from origin. */
+  pullBranch?(): Promise<ThreadsResponse>;
+  /** Turn a plain folder into a git repository with a first commit. */
+  makeGitRepository?(): Promise<ThreadsResponse>;
   updateThreadSettings?(settings: { verifyCommand: string | null; onReady?: OnReady }): Promise<ThreadsResponse>;
   /** Swarms of the open folder (RFC-007). */
   listSwarms?(): Promise<SwarmsResponse>;
