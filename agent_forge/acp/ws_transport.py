@@ -28,10 +28,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_forge import __version__
 from agent_forge.acp.preview import PREVIEW_HOST, PortForwarder, PreviewError
+from agent_forge.acp.provider_keys import ProviderKeyService, register_provider_key_routes
 from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
 from agent_forge.acp.terminal import WorkspaceTerminalSession
 from agent_forge.acp.workspace import PayloadTooLargeError, WorkspaceBridge
 from agent_forge.agent.memory import RepoMemoryStore
+from agent_forge.config import load_config
+from agent_forge.llm.credentials import CredentialStore
 from agent_forge.orchestration.super_agent import (
     AttentionBudget,
     InvalidTicketTransitionError,
@@ -57,6 +60,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
 
     from agent_forge.acp.server import ACPServer
+    from agent_forge.config import ForgeConfig
 
 _logger = logging.getLogger(__name__)
 
@@ -1222,12 +1226,16 @@ def create_acp_ws_app(
     browse_start: str | Path | None = None,
     super_dispatch_fn: DispatchFn | None = None,
     sandbox_idle_timeout_seconds: float | None = DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
+    config_loader: Callable[[], ForgeConfig] | None = None,
+    credential_store: CredentialStore | None = None,
 ) -> FastAPI:
     """Create the authenticated FastAPI app hosting ACP WebSocket and workspace routes.
 
     ``workspace_root`` may be ``None``: Studio then starts with no folder open and
     the client opens one through ``POST /workspace/open``. ``browse_start`` is the
     folder the picker suggests first (defaults to the user's home folder).
+    ``config_loader`` returns the provider list for the API key routes, and
+    ``credential_store`` is where Studio saves keys (default: the user key file).
     """
     origins = tuple(allowed_origins) if allowed_origins is not None else DEFAULT_ALLOWED_ORIGINS
     auth = ACPTransportAuth(
@@ -1285,6 +1293,12 @@ def create_acp_ws_app(
     runner = SuperDispatchRunner(super_dispatch_fn)
     app.state.super_dispatch = runner
     _register_workspace_super_routes(app, auth, workspace, runner)
+    provider_keys = ProviderKeyService(
+        config_loader=config_loader or load_config,
+        store=credential_store or CredentialStore(),
+    )
+    app.state.provider_keys = provider_keys
+    register_provider_key_routes(app, auth, provider_keys)
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)
     _register_websocket_routes(

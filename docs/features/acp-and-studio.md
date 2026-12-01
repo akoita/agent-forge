@@ -45,6 +45,24 @@ flowchart LR
 - **Open** accepts any absolute path, including `~/...`. **Create and open** makes the folder first.
 - Switching folders closes open tabs and the terminal, and starts a new agent session in the new folder.
 
+### Setting API keys
+
+Click **API Keys** in the top bar to add, test, replace or remove a key for Anthropic, OpenAI, Gemini or OpenRouter. When the provider of the open conversation has no key, the prompt box shows **Add key**, which opens the same dialog on that provider.
+
+```mermaid
+flowchart LR
+    A[Paste key in API Keys] --> B[Bridge tests it: one read-only model-list call]
+    B -->|rejected| C[Not saved, error shown]
+    B -->|accepted or unreachable| D[Saved to ~/.agent-forge/credentials.json, mode 0600]
+    D --> E[Next prompt uses it]
+```
+
+- **Precedence:** an environment variable such as `ANTHROPIC_API_KEY` always wins. A saved key applies only when the variable is unset or empty. The dialog says which one is in use.
+- **What Studio shows:** whether a key is set, where it comes from, and its last four characters. The bridge never sends a key back, and the browser never stores one.
+- **Where it lives:** the key file sits on the computer that runs `agent-forge studio`, readable only by your user. Set `AGENT_FORGE_CREDENTIALS_FILE` to use another path. `agent-forge run` and `chat` read the same file.
+- **Test** sends one request that lists models, so it costs no tokens. Save tests first and refuses a key the provider rejects.
+- Removing a saved key does not unset an environment variable; restart Studio without it to stop using it.
+
 ### Live file sync
 
 Studio follows `/ws/workspace/watch` while a folder is open. When the agent, the terminal or another editor changes a file, the tree, git badges and open tabs update within about a second. A tab with unsaved edits keeps them and shows a conflict bar:
@@ -89,7 +107,7 @@ flowchart LR
 ## How to test it
 
 ```bash
-pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py tests/unit/test_acp_e2e_interop.py tests/unit/test_prompt_images.py -v
+pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py tests/unit/test_provider_keys.py tests/unit/test_acp_e2e_interop.py tests/unit/test_prompt_images.py -v
 (cd apps/studio && npm run typecheck && npm run test && npm run test:e2e)
 ```
 
@@ -103,6 +121,7 @@ pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py te
 | App preview | `GET /preview/ports`, `POST /preview/forward` | List servers in session sandboxes; forward one to a loopback URL. |
 | Processes | `GET /preview/processes/{session}/{process}/log`, `POST /preview/processes/{session}/{process}/stop`, `POST /preview/stop-port` | Read a background command's log tail; stop a command or whatever listens on a port. `GET /preview/ports` also lists the commands. |
 | Workspace images | `GET /workspace/image?path=` | Serve a workspace image to the Markdown preview. `400` for non-images or paths outside the workspace. |
+| API keys | `GET /settings/provider-keys`, `POST /settings/provider-keys/save`, `/test`, `/remove` | Show masked key status per provider; save, test or delete a key in the local key file. Writes need the CSRF header. |
 | Workspace selection | `GET /workspace/current`, `GET /workspace/browse`, `POST /workspace/open` | Show, browse, open or create the Studio folder. Other `/workspace/*` routes return `409` until a folder is open. |
 | Registry manifest | [`agent.json`](../../agent.json) | ACP Registry metadata |
 
@@ -111,6 +130,7 @@ pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py te
 - `agent-forge acp --transport ws` and `agent-forge studio` require `agent-forge[service]` and bind to `127.0.0.1` by default.
 - Anyone holding the bridge token can open any folder the server user can read, the same reach the Studio terminal already has. Keep the bridge on loopback.
 - `agent-forge studio` generates a token per start unless `AGENT_FORGE_ACP_TOKEN` is set. It opens a private local page (mode `0600`, deleted on exit) that forwards to `http://127.0.0.1:8765/#token=...`, so the token stays out of process arguments and server logs. Studio removes the fragment after connecting. `POST /auth/session/resume` rotates a valid session cookie so a reload reconnects without the token.
+- Saved API keys are protected by file permissions, not encryption. Commands that run on the host in a trusted folder run as your user and could read the key file; sandboxed commands cannot, because `~/.agent-forge` is never mounted. OS keychain storage is not supported yet.
 - Token query parameters are rejected; callers must authenticate with `Authorization: Bearer` or `POST /auth/session` cookies + CSRF header.
 
 ## Related

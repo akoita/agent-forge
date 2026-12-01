@@ -143,7 +143,7 @@ agent-forge studio --workspace /tmp/buggy-app
 
 npm may warn that esbuild's install script is not covered by `allowScripts`. The build still succeeds, so you can ignore it.
 
-Your browser opens Studio and connects on its own, so there is no token to type. Ask the agent for a change. Studio asks before risky actions. A page reload within an hour reconnects too. If the browser does not open, use the connect link printed in the terminal.
+Your browser opens Studio and connects on its own, so there is no token to type. No provider key exported? Click **Add key** above the prompt box, or **API Keys** in the top bar; the key is saved on your machine, never in the browser. Ask the agent for a change. Studio asks before risky actions. A page reload within an hour reconnects too. If the browser does not open, use the connect link printed in the terminal.
 
 Ask the agent to start your app's dev server. A **Ports** chip such as `8000 ↗` appears in the status bar; click it to open the app in a new tab. The server keeps running between turns.
 

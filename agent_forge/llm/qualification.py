@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -15,6 +14,7 @@ from agent_forge.llm.capabilities import (
     is_local_endpoint,
     resolve_capabilities,
 )
+from agent_forge.llm.credentials import resolve_api_key
 from agent_forge.llm.errors import LLMError, LLMResponseError
 from agent_forge.llm.factory import create_provider, provider_names
 from agent_forge.observability.logger import REDACTED, redact_text
@@ -139,7 +139,7 @@ def resolve_profile_credentials(
 ) -> tuple[str, str, bool]:
     """Return ``(key_env, api_key, key_required)`` for *profile*."""
     key_env = resolve_profile_api_key_env(config, profile)
-    api_key = os.environ.get(key_env, "") if key_env else ""
+    api_key = resolve_api_key(key_env).value
     required = is_api_key_required(config, profile.provider, profile=profile)
     return key_env, api_key, required
 
