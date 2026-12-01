@@ -41,6 +41,9 @@ export interface StudioActionDeps {
   toggleVerification: () => void;
   toggleProcesses: () => void;
   reviewDiffs: () => void;
+  /** The bridge keeps line marks for this conversation. */
+  canClearAgentLines: boolean;
+  clearAgentLines: () => void;
   openApiKeys: () => void;
   newConversation: () => void;
   stopTurn: () => void;
@@ -70,6 +73,7 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "agent.dryRun", category: "Agent", title: "Try a dry run (no key, no cost)", enabled: d.hasSession && !d.promptRunning, run: d.dryRun },
       { id: "agent.checkModel", category: "Agent", title: "Check the model again", enabled: d.hasSession, run: d.recheckModel },
       { id: "agent.reviewDiffs", category: "Agent", title: "Review the agent's changes", enabled: d.hasDiffs, run: d.reviewDiffs },
+      { id: "agent.clearLineMarks", category: "Agent", title: "Clear the agent's line marks", enabled: d.canClearAgentLines, run: d.clearAgentLines },
       { id: "agent.verify", category: "Agent", title: "Show verification", enabled: d.connected, run: d.toggleVerification },
       { id: "view.agent", category: "View", title: "Show or hide the agent", enabled: d.connected, run: d.toggleAgent },
       { id: "view.explorer", category: "View", title: "Show or hide files", keys: { mod: true, key: "b" }, enabled: true, run: d.toggleExplorer },

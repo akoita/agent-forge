@@ -1,6 +1,6 @@
 # Checkpoints, rewind and change review in Studio
 
-Undo a turn the agent took, or review its changes hunk by hunk: keep the good ones and reverse the rest (`available`).
+Undo a turn the agent took, review its changes hunk by hunk, and see which lines it wrote (`available`).
 
 ## What it does
 
@@ -59,6 +59,15 @@ By default review is **live**: the agent writes straight into your folder, so it
 - Switching back to **Live** with changes still staged asks first, then discards them and deletes the copy.
 - The mode is saved with the conversation, so a reload keeps it.
 
+### Agent lines in the editor
+
+The editor marks the lines the agent wrote in this conversation with a bar in the gutter. The bar is red when the turn's verification failed.
+
+- Hover the bar to see the turn, its prompt and its verification result. **Show the turn's receipt** scrolls the agent chat to that turn's receipt.
+- A line you edit and save loses its mark. Lines the agent wrote and you then accepted keep theirs.
+- Marks survive reloads. A commit in your repository clears them, and so does **Clear the agent's line marks** in the command palette (`Ctrl+Shift+P`).
+- In staged mode, only lines you have accepted into your folder are marked.
+
 A rejected hunk is reversed byte for byte, line endings included. If the file changed since the list was loaded, the hunk is left alone and the status bar says so.
 
 Rewind and reject are refused while a turn is running. Processes the agent started keep running: stop them from the Processes tray if they serve the old code.
@@ -73,6 +82,8 @@ ACP methods for other clients:
 | `_agentforge/hunks/accept` | `{sessionId, hunks: [id]}` | `{applied, stale}`: the hunks join the review base |
 | `_agentforge/hunks/reject` | `{sessionId, hunks: [id]}` | `{applied, stale}`: the hunks are reversed in the folder (the copy when staged) |
 | `_agentforge/staged` | `{sessionId, enabled, discard?}` | `{staged, workDir}`; turning it off with unreviewed changes is refused unless `discard` |
+| `_agentforge/attribution` | `{sessionId, path}` | `{enabled, ranges: [{start, end, turn, toolCallId}], turns: [{turn, prompt, verification}]}`; lines are 1-based and inclusive |
+| `_agentforge/attribution/clear` | `{sessionId}` | `{cleared}` |
 
 Hunks are measured against the session's **review base**. It starts at the first turn checkpoint and moves forward as you accept hunks. It is a private ref in the checkpoint store, so it survives reloads. In staged mode, hunks compare your folder with the copy instead.
 
@@ -88,11 +99,11 @@ Checkpoints need `git` on the bridge host. Without it, `list` returns `enabled: 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_checkpoints.py tests/unit/test_hunk_review.py tests/unit/test_staged_mode.py
-(cd apps/studio && npm run build && npx playwright test e2e/rewind.spec.ts e2e/changes.spec.ts)
+pytest tests/unit/test_checkpoints.py tests/unit/test_hunk_review.py tests/unit/test_staged_mode.py tests/unit/test_attribution.py
+(cd apps/studio && npm run build && npx playwright test e2e/rewind.spec.ts e2e/changes.spec.ts e2e/attribution.spec.ts)
 ```
 
-`test_checkpoints.py` checks byte-for-byte restores (CRLF, binary, executable bit, `.gitattributes` line-ending rules), that ignored and large files are left alone, that the user's repository is untouched, and a full two-turn rewind through ACP.
+`test_attribution.py` checks that marks follow later edits, survive a bridge restart and clear on commit or by command. `test_checkpoints.py` checks byte-for-byte restores (CRLF, binary, executable bit, `.gitattributes` line-ending rules), that ignored and large files are left alone, that the user's repository is untouched, and a full two-turn rewind through ACP.
 
 ## Limits
 
@@ -100,6 +111,7 @@ pytest tests/unit/test_checkpoints.py tests/unit/test_hunk_review.py tests/unit/
 - Checkpoints older than 14 days are pruned.
 - Binary, added, deleted and symlinked files are one hunk for the whole file. A change of only the executable bit is not listed; rewind covers it.
 - Staged mode copies the whole folder, `.git` and ignored files included, and is refused for folders over 500 MB. Servers the agent starts run from the copy.
+- Line marks come from checkpoints, so a file over 10 MB or ignored by git has none.
 - Rewinding conversation rewinds the whole turn. Rewinding to one tool call inside a turn is not offered yet.
 
 ## Related

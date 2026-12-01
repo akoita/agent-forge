@@ -2,7 +2,9 @@ import { useEffect, useRef, type ReactNode } from "react";
 import * as monaco from "monaco-editor";
 import { ensureMonacoWorkers } from "../monacoWorkers";
 import { followMonacoTheme } from "../theme/monacoTheme";
+import type { AgentLineMark } from "../state/attribution";
 import type { DiagnosticSeverity, EditorDiagnostic } from "../types/workspace";
+import { agentLineClass, agentLineHover, SHOW_RECEIPT_COMMAND } from "../utils/agentLines";
 
 export interface EditorRendererProps {
   path: string;
@@ -27,7 +29,13 @@ interface CodeEditorPaneProps {
   editorRenderer?: EditorRenderer;
   /** Called as the editor scrolls, with 0 at the top and 1 at the bottom. */
   onScrollRatio?: (ratio: number) => void;
+  /** Lines the agent wrote, marked in the gutter. */
+  agentLines?: AgentLineMark[];
+  /** Show a turn's receipt, from a gutter mark's hover. */
+  onShowReceipt?: (turn: number) => void;
 }
+
+const NO_MARKS: AgentLineMark[] = [];
 
 function mapSeverity(severity: DiagnosticSeverity): monaco.MarkerSeverity {
   if (severity === "error") {
@@ -49,6 +57,8 @@ export function CodeEditorPane({
   onSave,
   editorRenderer,
   onScrollRatio,
+  agentLines = NO_MARKS,
+  onShowReceipt,
 }: CodeEditorPaneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -56,10 +66,13 @@ export function CodeEditorPane({
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
   const onScrollRatioRef = useRef(onScrollRatio);
+  const onShowReceiptRef = useRef(onShowReceipt);
+  const marksRef = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
 
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
   onScrollRatioRef.current = onScrollRatio;
+  onShowReceiptRef.current = onShowReceipt;
 
   useEffect(() => {
     if (editorRenderer || !containerRef.current || path === null) {
@@ -85,6 +98,11 @@ export function CodeEditorPane({
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
       onSaveRef.current();
     });
+    marksRef.current = editor.createDecorationsCollection?.() ?? null;
+    // The hover's receipt link runs this; only that command is trusted.
+    const receiptCommand = monaco.editor.registerCommand?.(SHOW_RECEIPT_COMMAND, (_accessor, turn: unknown) => {
+      if (typeof turn === "number") onShowReceiptRef.current?.(turn);
+    });
     const scrollSub = editor.onDidScrollChange?.((event) => {
       const range = event.scrollHeight - editor.getLayoutInfo().height;
       onScrollRatioRef.current?.(range > 0 ? event.scrollTop / range : 0);
@@ -92,6 +110,8 @@ export function CodeEditorPane({
 
     return () => {
       scrollSub?.dispose();
+      receiptCommand?.dispose();
+      marksRef.current = null;
       changeSub.dispose();
       editor.dispose();
       editorRef.current = null;
@@ -137,6 +157,29 @@ export function CodeEditorPane({
     }));
     monaco.editor.setModelMarkers(model, "agent-forge", markers);
   }, [editorRenderer, path, diagnostics]);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    const marks = marksRef.current;
+    if (editorRenderer || !editor || !marks || path === null) {
+      return;
+    }
+    editor.updateOptions({ glyphMargin: agentLines.length > 0 });
+    marks.set(
+      agentLines.map((mark) => ({
+        range: new monaco.Range(mark.start, 1, mark.end, 1),
+        options: {
+          isWholeLine: true,
+          glyphMarginClassName: agentLineClass(mark),
+          glyphMarginHoverMessage: {
+            value: agentLineHover(mark),
+            isTrusted: { enabledCommands: [SHOW_RECEIPT_COMMAND] },
+          },
+          stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+        },
+      })),
+    );
+  }, [editorRenderer, path, value, agentLines]);
 
   useEffect(() => {
     const editor = editorRef.current;

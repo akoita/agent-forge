@@ -435,7 +435,7 @@ export function AgentPanel({
             }
             if (entry.kind === "receipt") {
               return (
-                <div key={entry.id} className="timeline-item">
+                <div key={entry.id} className="timeline-item" data-receipt-turn={turnOf.get(entry.id)}>
                   <TurnReceiptCard
                     receipt={entry.receipt}
                     onOpenLocation={onOpenLocation}

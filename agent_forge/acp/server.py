@@ -53,6 +53,8 @@ from agent_forge.acp.protocol import (
 )
 from agent_forge.acp.session_checkpoints import (
     ACCEPT_METHOD,
+    ATTRIBUTION_METHOD,
+    CLEAR_ATTRIBUTION_METHOD,
     DIFF_METHOD,
     LIST_METHOD,
     REJECT_METHOD,
@@ -1587,6 +1589,13 @@ class ACPServer:
                         },
                     )
                 )
+            end_meta = self._turn_end_meta(run, session, stream_state)
+            await self._checkpoints.after_turn(
+                session,
+                session.turn_number,
+                run.id,
+                end_meta.get("agentForge", {}).get("receipt"),
+            )
             await self._send_json(
                 make_response(
                     req_id,
@@ -1595,7 +1604,7 @@ class ACPServer:
                         "_meta": {
                             "runId": run.id,
                             "runState": run.state.value,
-                            **self._turn_end_meta(run, session, stream_state),
+                            **end_meta,
                         },
                     },
                 )
@@ -1718,6 +1727,14 @@ class ACPServer:
             req_id, params, self._session_from(params), self._persist_acp_session
         )
 
+    async def _handle_attribution(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        await self._checkpoints.handle_attribution(req_id, params, self._session_from(params))
+
+    async def _handle_clear_attribution(
+        self, req_id: int | str | None, params: dict[str, Any]
+    ) -> None:
+        await self._checkpoints.handle_clear_attribution(req_id, self._session_from(params))
+
     async def _dispatch_message(self, msg: dict[str, Any]) -> None:
         if "method" not in msg:
             self._resolve_client_response(msg)
@@ -1743,6 +1760,8 @@ class ACPServer:
             ACCEPT_METHOD: self._handle_accept_hunks,
             REJECT_METHOD: self._handle_reject_hunks,
             STAGED_METHOD: self._handle_staged,
+            ATTRIBUTION_METHOD: self._handle_attribution,
+            CLEAR_ATTRIBUTION_METHOD: self._handle_clear_attribution,
         }
         if method == "session/cancel":
             await self._handle_session_cancel(params)
