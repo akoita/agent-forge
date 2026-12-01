@@ -158,6 +158,15 @@ class ForwardPortBody(BaseModel):
     session_id: str | None = Field(default=None, alias="sessionId", max_length=128)
 
 
+class RerunCommandBody(BaseModel):
+    """Request body for running a command again in a session's sandbox."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    session_id: str = Field(alias="sessionId", min_length=1, max_length=128)
+    command: str = Field(min_length=1, max_length=8_000)
+
+
 class OpenWorkspaceBody(BaseModel):
     """Request body for opening (and optionally creating) a Studio workspace folder."""
 
@@ -595,6 +604,20 @@ def _register_auth_and_health_routes(
         resp = JSONResponse({"status": "logged_out"}, status_code=200)
         resp.delete_cookie(key=auth.cookie_name, path="/")
         return resp
+
+
+def _register_rerun_route(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    forwarder: PortForwarder,
+) -> None:
+    @app.post("/preview/rerun")
+    async def preview_rerun(request: Request, body: RerunCommandBody) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        try:
+            return await forwarder.run_command(body.session_id, body.command)
+        except PreviewError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 def _register_preview_routes(
@@ -1280,6 +1303,7 @@ def create_acp_ws_app(
     _register_workspace_file_routes(app, auth, workspace)
     _register_workspace_image_route(app, auth, workspace)
     _register_preview_routes(app, auth, forwarder)
+    _register_rerun_route(app, auth, forwarder)
     _register_workspace_git_routes(app, auth, workspace)
     _register_workspace_memory_routes(app, auth, workspace)
     runner = SuperDispatchRunner(super_dispatch_fn)

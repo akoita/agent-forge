@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -26,6 +27,12 @@ LOG_TAIL_BYTES = 32 * 1024
 """How much of a background command's output the processes tray shows."""
 
 """Loopback address the forwarded preview listeners bind to."""
+
+RERUN_TIMEOUT_SECONDS = 600
+"""Longest a command rerun from the verification panel may take."""
+
+RERUN_OUTPUT_CHARS = 200_000
+"""Output a rerun returns, from the end, so a long log keeps its failures."""
 
 
 class PreviewError(Exception):
@@ -117,6 +124,33 @@ class PortForwarder:
             "truncated": snap.page.offset > 0,
             "running": snap.running,
             "exitCode": snap.exit_code,
+        }
+
+    async def run_command(
+        self, session_id: str, command: str, *, timeout_seconds: int = RERUN_TIMEOUT_SECONDS
+    ) -> dict[str, Any]:
+        """Run *command* again in the session's sandbox, as the user asked from Studio.
+
+        The verification panel's Rerun button uses this. The command runs where
+        the agent ran it, so it sees the same files and tools.
+
+        Raises:
+            PreviewError: The session sandbox is not running.
+        """
+        sandbox = self._running_sandbox(session_id)
+        lease = self._pool.get(session_id)
+        if lease is not None:
+            lease.touch()
+        started = time.monotonic()
+        result = await sandbox.exec(command, timeout_seconds=timeout_seconds)
+        output = result.stdout + (result.stderr if result.stderr else "")
+        if len(output) > RERUN_OUTPUT_CHARS:
+            output = "[earlier output cut]\n" + output[-RERUN_OUTPUT_CHARS:]
+        return {
+            "command": command,
+            "exitCode": result.exit_code,
+            "output": output,
+            "durationMs": int((time.monotonic() - started) * 1000),
         }
 
     async def stop_process(self, session_id: str, process_id: str) -> None:

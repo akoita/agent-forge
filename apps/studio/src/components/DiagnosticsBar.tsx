@@ -17,6 +17,9 @@ interface DiagnosticsBarProps {
   runningProcesses?: number;
   processesOpen?: boolean;
   onToggleProcesses?: () => void;
+  /** Opens the verification panel from the Verify pill. */
+  onOpenVerification?: () => void;
+  verificationOpen?: boolean;
 }
 
 export function DiagnosticsBar({
@@ -34,6 +37,8 @@ export function DiagnosticsBar({
   processesOpen = false,
   onToggleProcesses,
   onOpenPreview,
+  onOpenVerification,
+  verificationOpen = false,
 }: DiagnosticsBarProps) {
   const [expanded, setExpanded] = useState(false);
   const errors = diagnostics.filter((d) => d.severity === "error").length;
@@ -71,7 +76,17 @@ export function DiagnosticsBar({
             <span>Errors: {errors}</span>
             <span>Warnings: {warnings}</span>
           </button>
-          {verification ? (
+          {verification && onOpenVerification ? (
+            <button
+              type="button"
+              className={`verification-pill verification-${verification.status}`}
+              title={`${verification.detail}. Open the verification log`}
+              aria-expanded={verificationOpen}
+              onClick={onOpenVerification}
+            >
+              Verify: {verification.status}
+            </button>
+          ) : verification ? (
             <span
               className={`verification-pill verification-${verification.status}`}
               title={verification.detail}

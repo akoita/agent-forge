@@ -271,6 +271,11 @@ describe("StudioApp web code editor shell", () => {
     await user.type(composer, "Explain main.py{Enter}");
     expect(await screen.findByText("Reply to: Explain main.py")).toBeInTheDocument();
     expect(screen.getByText("Verify: passed")).toBeInTheDocument();
+    // The pill opens the verification panel; Escape closes it.
+    await user.click(screen.getByRole("button", { name: "Verify: passed" }));
+    expect(screen.getByRole("region", { name: "Verification" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("region", { name: "Verification" })).not.toBeInTheDocument();
 
     // Open inline Diff Review, apply diff, undo diff, then close diff
     await user.click(screen.getByRole("button", { name: "Review Diff" }));
