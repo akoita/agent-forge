@@ -1,0 +1,75 @@
+import { useMemo } from "react";
+import type { StudioAction } from "../utils/actions";
+
+/** What the registry needs from the app: state flags and the handlers actions call. */
+export interface StudioActionDeps {
+  connected: boolean;
+  hasFolder: boolean;
+  canOpenFolder: boolean;
+  hasActiveTab: boolean;
+  activeIsMarkdown: boolean;
+  hasSession: boolean;
+  promptRunning: boolean;
+  hasDiffs: boolean;
+  canManageKeys: boolean;
+  canListProcesses: boolean;
+  openPalette: () => void;
+  openShortcuts: () => void;
+  openQuickOpen: () => void;
+  openFolder: () => void;
+  saveActive: () => void;
+  closeActiveTab: () => void;
+  toggleMarkdownView: () => void;
+  refresh: () => void;
+  disconnect: () => void;
+  focusPrompt: () => void;
+  toggleAgent: () => void;
+  toggleMemory: () => void;
+  toggleSuperAgent: () => void;
+  toggleTerminal: () => void;
+  toggleVerification: () => void;
+  toggleProcesses: () => void;
+  reviewDiffs: () => void;
+  openApiKeys: () => void;
+  newConversation: () => void;
+  stopTurn: () => void;
+  dryRun: () => void;
+  recheckModel: () => void;
+}
+
+/**
+ * The single list of Studio actions. The command palette, the global shortcut
+ * handler and the shortcuts view all read it.
+ */
+export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
+  const d = deps;
+  return useMemo<StudioAction[]>(
+    () => [
+      { id: "palette.open", category: "View", title: "Show all actions", keys: { mod: true, shift: true, key: "p" }, enabled: true, run: d.openPalette },
+      { id: "help.shortcuts", category: "Help", title: "Keyboard shortcuts", enabled: true, run: d.openShortcuts },
+      { id: "file.quickOpen", category: "File", title: "Go to file…", keys: { mod: true, key: "p" }, enabled: d.connected && d.hasFolder, run: d.openQuickOpen },
+      { id: "file.openFolder", category: "File", title: "Open folder…", enabled: d.connected && d.canOpenFolder, run: d.openFolder },
+      { id: "file.save", category: "File", title: "Save file", keys: { mod: true, key: "s" }, enabled: d.connected && d.hasActiveTab, run: d.saveActive },
+      { id: "file.close", category: "File", title: "Close file", enabled: d.hasActiveTab, run: d.closeActiveTab },
+      { id: "file.markdownView", category: "File", title: "Toggle Markdown preview", keys: { mod: true, shift: true, key: "v" }, enabled: d.activeIsMarkdown, run: d.toggleMarkdownView },
+      { id: "file.refresh", category: "File", title: "Refresh files", enabled: d.connected && d.hasFolder, run: d.refresh },
+      { id: "agent.focus", category: "Agent", title: "Focus prompt box", keys: { mod: true, key: "l" }, enabled: d.connected, run: d.focusPrompt },
+      { id: "agent.new", category: "Agent", title: "New conversation", enabled: d.connected && d.hasFolder && !d.promptRunning, run: d.newConversation },
+      { id: "agent.stop", category: "Agent", title: "Stop the running turn", enabled: d.promptRunning, run: d.stopTurn },
+      { id: "agent.dryRun", category: "Agent", title: "Try a dry run (no key, no cost)", enabled: d.hasSession && !d.promptRunning, run: d.dryRun },
+      { id: "agent.checkModel", category: "Agent", title: "Check the model again", enabled: d.hasSession, run: d.recheckModel },
+      { id: "agent.reviewDiffs", category: "Agent", title: "Review the agent's changes", enabled: d.hasDiffs, run: d.reviewDiffs },
+      { id: "agent.verify", category: "Agent", title: "Show verification", enabled: d.connected, run: d.toggleVerification },
+      { id: "view.agent", category: "View", title: "Show or hide the agent", enabled: d.connected, run: d.toggleAgent },
+      { id: "view.terminal", category: "View", title: "Show or hide the terminal", keys: { mod: true, key: "`" }, enabled: d.connected, run: d.toggleTerminal },
+      { id: "view.processes", category: "View", title: "Show running processes", enabled: d.connected && d.canListProcesses, run: d.toggleProcesses },
+      { id: "view.memory", category: "View", title: "Show or hide memory", enabled: d.connected, run: d.toggleMemory },
+      { id: "view.superAgent", category: "View", title: "Show or hide Super-Agent", enabled: d.connected, run: d.toggleSuperAgent },
+      { id: "settings.apiKeys", category: "Settings", title: "API keys…", enabled: d.canManageKeys, run: d.openApiKeys },
+      { id: "session.disconnect", category: "Session", title: "Disconnect", enabled: d.connected, run: d.disconnect },
+    ],
+    // Every field is a flag or a handler; list them so the registry tracks them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    Object.values(d),
+  );
+}

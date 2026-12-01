@@ -20,6 +20,9 @@ import { TabBar } from "./components/TabBar";
 import { TerminalPanel } from "./components/TerminalPanel";
 import { WorkspacePicker } from "./components/WorkspacePicker";
 import { WelcomeScreen } from "./components/WelcomeScreen";
+import { CommandPalette, ShortcutsView } from "./components/CommandPalette";
+import { useStudioActions } from "./hooks/useStudioActions";
+import { actionForEvent, collectHistory, type HistoryItem } from "./utils/actions";
 import type { ToolCallEntry } from "./components/ToolCallCard";
 import { useAcpSession } from "./hooks/useAcpSession";
 import { WebSocketACPClient, type WebSocketConstructor } from "./services/acpClient";
@@ -119,6 +122,8 @@ export function StudioApp({
   const [activePath, setActivePath] = useState<string | null>(null);
   const [focusLine, setFocusLine] = useState<number | null>(null);
   const [quickOpenVisible, setQuickOpenVisible] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [agentPanelOpen, setAgentPanelOpen] = useState(false);
   const [memoryPanelOpen, setMemoryPanelOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
@@ -1071,29 +1076,6 @@ export function StudioApp({
     [activePath, tabs],
   );
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent): void {
-      const mod = event.ctrlKey || event.metaKey;
-      if (mod && event.shiftKey && event.key.toLowerCase() === "v" && activeIsMarkdown) {
-        // Same shortcut as VS Code: flip a Markdown tab between source and preview.
-        event.preventDefault();
-        setMarkdownView((prev) => (prev === "preview" ? "edit" : "preview"));
-      } else if (mod && event.key.toLowerCase() === "p" && connected) {
-        event.preventDefault();
-        setQuickOpenVisible(true);
-      } else if (mod && event.key.toLowerCase() === "s" && connected) {
-        event.preventDefault();
-        void handleSaveActive();
-      } else if (mod && event.key.toLowerCase() === "l" && connected) {
-        // Jump to the prompt box from anywhere, opening the agent panel if needed.
-        event.preventDefault();
-        setAgentPanelOpen(true);
-        requestAnimationFrame(() => composerRef.current?.focus());
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeIsMarkdown, connected, handleSaveActive]);
 
   const activeTab = useMemo(
     () => tabs.find((tab) => tab.path === activePath) ?? null,
@@ -1141,6 +1123,106 @@ export function StudioApp({
   const editorVisible =
     !agentPanelOpen || tabs.length > 0 || reviewingDiff || previewOpen || terminalOpen;
 
+  const toggleMemoryPanel = useCallback(() => {
+    setMemoryPanelOpen((prev) => {
+      if (!prev) void loadMemory();
+      return !prev;
+    });
+  }, [loadMemory]);
+  const toggleSuperPanel = useCallback(() => {
+    setSuperPanelOpen((prev) => {
+      if (!prev) void loadSuperState();
+      return !prev;
+    });
+  }, [loadSuperState]);
+  const focusPrompt = useCallback(() => {
+    setAgentPanelOpen(true);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }, []);
+  const canManageKeys = Boolean(client.listProviderKeys) && providerKeys.length > 0;
+  const actions = useStudioActions({
+    connected,
+    hasFolder: Boolean(workspaceRoot),
+    canOpenFolder: Boolean(client.openWorkspace),
+    hasActiveTab: Boolean(activePath),
+    activeIsMarkdown,
+    hasSession: Boolean(acpSession.activeSessionId),
+    promptRunning: acpSession.promptRunning,
+    hasDiffs: allDiffs.length > 0,
+    canManageKeys,
+    canListProcesses: Boolean(client.listSandboxActivity),
+    openPalette: () => setPaletteOpen(true),
+    openShortcuts: () => setShortcutsOpen(true),
+    openQuickOpen: () => setQuickOpenVisible(true),
+    openFolder: () => setWorkspacePickerOpen(true),
+    saveActive: () => void handleSaveActive(),
+    closeActiveTab: () => {
+      if (activePath) handleCloseTab(activePath);
+    },
+    toggleMarkdownView: () => setMarkdownView((prev) => (prev === "preview" ? "edit" : "preview")),
+    refresh: () => void handleRefresh(),
+    disconnect: () => void handleDisconnect(),
+    focusPrompt,
+    toggleAgent: () => setAgentPanelOpen((prev) => !prev),
+    toggleMemory: toggleMemoryPanel,
+    toggleSuperAgent: toggleSuperPanel,
+    toggleTerminal: () => setTerminalOpen((prev) => !prev),
+    toggleVerification: () => {
+      setProcessesOpen(false);
+      setVerificationOpen((open) => !open);
+    },
+    toggleProcesses: () => {
+      setVerificationOpen(false);
+      setProcessesOpen((open) => !open);
+    },
+    reviewDiffs: () => {
+      setPreviewOpen(false);
+      setReviewingDiff(true);
+    },
+    openApiKeys: () => openApiKeys(),
+    newConversation: () => void acpSession.createNewSession(),
+    stopTurn: acpSession.cancelTurn,
+    dryRun: runDryRun,
+    recheckModel: acpSession.recheckModel,
+  });
+  const history = useMemo(
+    () => collectHistory(acpSession.timeline, acpSession.sessions, acpSession.activeSessionId),
+    [acpSession.timeline, acpSession.sessions, acpSession.activeSessionId],
+  );
+  const pickHistory = useCallback(
+    (item: HistoryItem) => {
+      if (item.kind === "file") {
+        setReviewingDiff(false);
+        void handleOpenFile(item.value);
+      } else if (item.kind === "session") {
+        setAgentPanelOpen(true);
+        void acpSession.selectSession(item.value);
+      } else {
+        // A past prompt or command goes back in the prompt box to edit and send.
+        setAgentPanelOpen(true);
+        requestAnimationFrame(() =>
+          composerRef.current?.setDraft(item.kind === "command" ? `Run \`${item.value}\`` : item.value),
+        );
+      }
+    },
+    [acpSession, handleOpenFile],
+  );
+
+  // One handler for every shortcut in the registry.
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      const action = actionForEvent(actionsRef.current, event);
+      if (action) {
+        event.preventDefault();
+        action.run();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   return (
     <div className="studio-shell">
       <ConnectBar
@@ -1156,27 +1238,11 @@ export function StudioApp({
         agentPanelOpen={agentPanelOpen}
         onToggleAgentPanel={() => setAgentPanelOpen((prev) => !prev)}
         memoryPanelOpen={memoryPanelOpen}
-        onToggleMemoryPanel={() => {
-          setMemoryPanelOpen((prev) => {
-            const next = !prev;
-            if (next) {
-              void loadMemory();
-            }
-            return next;
-          });
-        }}
+        onToggleMemoryPanel={toggleMemoryPanel}
         onOpenApiKeys={client.listProviderKeys && providerKeys.length > 0 ? () => openApiKeys() : undefined}
         superPanelOpen={superPanelOpen}
         superInboxCount={superState?.summary.unresolved_inbox ?? 0}
-        onToggleSuperPanel={() => {
-          setSuperPanelOpen((prev) => {
-            const next = !prev;
-            if (next) {
-              void loadSuperState();
-            }
-            return next;
-          });
-        }}
+        onToggleSuperPanel={toggleSuperPanel}
         terminalOpen={terminalOpen}
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
       />
@@ -1324,10 +1390,7 @@ export function StudioApp({
                   modelHealth={acpSession.modelHealth}
                   onOpenFolder={client.openWorkspace ? () => setWorkspacePickerOpen(true) : undefined}
                   onDryRun={acpSession.activeSessionId && !acpSession.promptRunning ? runDryRun : undefined}
-                  onFocusPrompt={() => {
-                    setAgentPanelOpen(true);
-                    requestAnimationFrame(() => composerRef.current?.focus());
-                  }}
+                  onFocusPrompt={focusPrompt}
                 />
               ) : viewMode !== "preview" ? (
                 <CodeEditorPane
@@ -1482,6 +1545,15 @@ export function StudioApp({
         onRemove={handleRemoveProviderKey}
         onClose={closeApiKeys}
       />
+
+      <CommandPalette
+        open={paletteOpen}
+        actions={actions}
+        history={history}
+        onClose={() => setPaletteOpen(false)}
+        onPickHistory={pickHistory}
+      />
+      <ShortcutsView open={shortcutsOpen} actions={actions} onClose={() => setShortcutsOpen(false)} />
 
       <QuickOpenModal
         open={quickOpenVisible}

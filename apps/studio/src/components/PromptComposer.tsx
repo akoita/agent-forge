@@ -13,6 +13,7 @@ import {
 } from "react";
 import type { AvailableCommand, ModelHealth, SessionConfigOption } from "../types/acp";
 import { healthLabel } from "./ModelHealthNotice";
+import { formatChord } from "../utils/actions";
 import type { TreeEntry } from "../types/workspace";
 import { fuzzyFilterFiles } from "../utils/fuzzy";
 import {
@@ -655,6 +656,9 @@ export function PromptComposer({
         </span>
         <span>
           <kbd>↑</kbd> history
+        </span>
+        <span>
+          <kbd>{formatChord({ mod: true, shift: true, key: "p" })}</kbd> actions
         </span>
         {promptRunning ? (
           <span>
