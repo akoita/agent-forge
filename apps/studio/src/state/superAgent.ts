@@ -171,7 +171,7 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   );
 
   const reviewThreadDiff = useCallback(
-    async (thread: Pick<SuperThread, "id" | "title">) => {
+    async (thread: Pick<SuperThread, "id" | "title"> & { status?: SuperThread["status"] }) => {
       if (!client.getSuperTicketDiff) return;
       setBusy(true);
       try {
@@ -183,7 +183,8 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
           path: file.path,
           oldText: file.oldText,
           newText: file.newText,
-          applied: false,
+          // A merged thread's change is already in the branch; it is shown, not applied again.
+          applied: thread.status === "merged",
         }));
         if (mapped.length === 0) {
           setStatus(`No changes found for ${thread.title}`);

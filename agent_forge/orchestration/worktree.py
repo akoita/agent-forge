@@ -30,6 +30,19 @@ if TYPE_CHECKING:
 logger = get_logger("worktree")
 
 DEFAULT_BRANCH_PREFIX = "agent-forge/run"
+
+#: Tool caches a worker's commands leave behind. They are never part of a
+#: change, even in a repository without a .gitignore for them; committing them
+#: makes parallel branches conflict on binary files.
+GENERATED_PATHSPEC_EXCLUDES: tuple[str, ...] = (
+    ":(exclude,glob)**/__pycache__/**",
+    ":(exclude,glob)**/*.py[co]",
+    ":(exclude,glob)**/.pytest_cache/**",
+    ":(exclude,glob)**/.mypy_cache/**",
+    ":(exclude,glob)**/.ruff_cache/**",
+    ":(exclude,glob)**/node_modules/**",
+    ":(exclude,glob)**/.DS_Store",
+)
 _LOCKS_GUARD = threading.Lock()
 _REPO_LOCKS: dict[Path, threading.Lock] = {}
 
@@ -450,6 +463,7 @@ class WorktreeManager:
                 "-A",
                 "--",
                 ".",
+                *GENERATED_PATHSPEC_EXCLUDES,
                 env_extra=env_extra,
             )
             diff_bytes = _git(
@@ -495,9 +509,16 @@ class WorktreeManager:
             logger.info("worktree_aborted", run_id=run_id, branch=lease.branch)
             return lease
 
+    def _has_staged_changes_sync(self, worktree_path: Path) -> bool:
+        if not worktree_path.exists():
+            return False
+        return _git_raw(worktree_path, "diff", "--cached", "--quiet").returncode == 1
+
     def _commit_changes_sync(self, lease: WorktreeLease, message: str) -> str:
         if self._working_tree_dirty_sync(lease.worktree_path):
-            _git(lease.worktree_path, "add", "-A", "--", ".")
+            _git(lease.worktree_path, "add", "-A", "--", ".", *GENERATED_PATHSPEC_EXCLUDES)
+        # Tool caches alone leave nothing staged, and nothing to commit.
+        if self._has_staged_changes_sync(lease.worktree_path):
             _git(
                 lease.worktree_path,
                 "-c",
@@ -535,7 +556,8 @@ class WorktreeManager:
             lease.has_changes = False
             lease.state = WorktreeState.REMOVED
             return lease
-        if not self._has_changes_sync(lease):
+        # Tool caches alone (see GENERATED_PATHSPEC_EXCLUDES) are no change.
+        if not self._has_changes_sync(lease) or not self._capture_diff_sync(lease).strip():
             lease.has_changes = False
             if auto_remove_unchanged:
                 self._remove_worktree_sync(lease.worktree_path)

@@ -259,7 +259,12 @@ class ThreadService:
         elif status == "queued" and not live:
             # Nothing will pick it up on its own, for example after a restart.
             status = "needs_you"
-            detail = _NOT_STARTED_DETAIL
+            detail = (
+                f"{_short(ticket.blocked_reason, 160)}. Choose Let it run to redo it on your "
+                "current branch."
+                if ticket.blocked_reason
+                else _NOT_STARTED_DETAIL
+            )
         return {
             "id": ticket.ticket_id,
             "title": ticket.title,

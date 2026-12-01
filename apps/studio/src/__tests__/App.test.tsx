@@ -210,6 +210,7 @@ function createFakeTransport(): WorkspaceTransport & { files: Map<string, string
         effective_verify_command: "",
         provider: "",
         model: "",
+        auto_integrate: false,
       },
     })),
     getThread: vi.fn(async () => ({

@@ -531,3 +531,46 @@ class TestConfigAndCLIWorktrees:
         res = runner.invoke(main, ["worktrees", "integrate", "c2", "--repo", str(repo)])
         assert res.exit_code == 1
         assert "Conflict" in res.output
+
+
+def test_tool_caches_are_never_committed(tmp_path: Path) -> None:
+    """Bytecode and test caches stay out of a worker's branch and its patch."""
+    repo = _init_repo(tmp_path / "repo")
+    manager = WorktreeManager(repo, worktrees_root=tmp_path / "wts")
+
+    async def scenario() -> None:
+        lease = await manager.create("cache-run")
+        (lease.worktree_path / "__pycache__").mkdir()
+        (lease.worktree_path / "__pycache__" / "app.cpython-312.pyc").write_bytes(b"\x00\x01")
+        (lease.worktree_path / ".pytest_cache").mkdir()
+        (lease.worktree_path / ".pytest_cache" / "README.md").write_text("cache\n")
+        (lease.worktree_path / "real.txt").write_text("change\n")
+        done = await manager.finalize("cache-run")
+        assert done.has_changes
+        assert "real.txt" in done.patch
+        assert "__pycache__" not in done.patch
+        files = subprocess.run(  # noqa: S603
+            ["git", "ls-tree", "-r", "--name-only", done.branch],  # noqa: S607
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+        assert "real.txt" in files
+        assert not any("__pycache__" in f or ".pytest_cache" in f for f in files)
+
+    asyncio.run(scenario())
+
+
+def test_only_tool_caches_is_no_change(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path / "repo")
+    manager = WorktreeManager(repo, worktrees_root=tmp_path / "wts")
+
+    async def scenario() -> None:
+        lease = await manager.create("cache-only")
+        (lease.worktree_path / "__pycache__").mkdir()
+        (lease.worktree_path / "__pycache__" / "x.pyc").write_bytes(b"\x00")
+        done = await manager.finalize("cache-only")
+        assert not done.has_changes
+
+    asyncio.run(scenario())

@@ -61,7 +61,7 @@ To review each change before it lands, open the gear button and clear **Merge fi
 
 Threads merge while you have uncommitted changes. Changes to files the thread did not touch stay as they are. When your changes overlap the thread's files, or some are staged, the merge waits and the card says why; the thread keeps its work. Choose **Stash my changes, integrate, restore them** to merge anyway. If restoring your changes conflicts, the card names the files, and your changes stay in `git stash list`.
 
-Workers can run read-only git commands such as `git status` and `git diff` in their sandbox. Studio commits their changes for them.
+Workers can run read-only git commands such as `git status` and `git diff` in their sandbox. Studio commits their changes for them. Tool caches such as `__pycache__/`, `*.pyc`, `.pytest_cache/` and `node_modules/` are never committed, even without a `.gitignore`, so parallel threads do not conflict on them.
 
 The gear button holds the settings: the check command, automatic merging, and the model workers use. They last until Studio restarts. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Ready, unchecked**.
 
