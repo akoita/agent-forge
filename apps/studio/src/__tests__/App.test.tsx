@@ -695,6 +695,55 @@ describe("StudioApp web code editor shell", () => {
     expect(screen.queryByRole("group", { name: "Markdown view" })).toBeNull();
   });
 
+  it("opens the processes tray and stops a command the agent left running", async () => {
+    const user = userEvent.setup();
+    const transport = createFakeTransport();
+    let running = true;
+    transport.listSandboxActivity = vi.fn(async () => ({
+      ports: running ? [{ sessionId: "sess-1", port: 8000, url: null }] : [],
+      processes: [
+        {
+          sessionId: "sess-1",
+          processId: "t1",
+          command: "python3 -m http.server 8000",
+          running,
+          exitCode: running ? null : -15,
+          elapsedSeconds: 30,
+        },
+      ],
+    }));
+    transport.stopProcess = vi.fn(async () => {
+      running = false;
+    });
+    transport.readProcessLog = vi.fn(async () => ({
+      text: "Serving HTTP on 0.0.0.0 port 8000",
+      truncated: false,
+      running: true,
+      exitCode: null,
+    }));
+
+    render(
+      <StudioApp
+        transport={transport}
+        acpTransport={createFakeAcpTransport()}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+    await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+
+    await user.click(await screen.findByRole("button", { name: "Processes 1" }));
+    await user.click(screen.getByRole("button", { name: "Stop python3 -m http.server 8000" }));
+    expect(transport.stopProcess).toHaveBeenCalledWith("sess-1", "t1");
+    expect(await screen.findByText("Stopped python3 -m http.server 8000")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("list", { name: "Background commands" })).toHaveTextContent("exit -15"),
+    );
+    expect(screen.queryByRole("list", { name: "Servers" })).not.toBeInTheDocument();
+  });
+
   it("jumps to the prompt box with Ctrl+L from anywhere", async () => {
     const user = userEvent.setup();
     render(

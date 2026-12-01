@@ -128,6 +128,60 @@ def host_listening_ports(root_pids: list[int], proc_root: str = "/proc") -> set[
     return ports
 
 
+STOP_LISTENER_SCRIPT = """
+import os, signal, sys, time
+hexport = "%04X" % int(sys.argv[1])
+inodes = set()
+for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+    try:
+        lines = open(table).read().splitlines()[1:]
+    except OSError:
+        continue
+    for line in lines:
+        f = line.split()
+        if len(f) > 9 and f[3] == "0A" and f[1].rsplit(":", 1)[1] == hexport:
+            inodes.add(f[9])
+pids = set()
+for name in os.listdir("/proc"):
+    if not name.isdigit() or int(name) == os.getpid():
+        continue
+    try:
+        fds = os.listdir("/proc/%s/fd" % name)
+    except OSError:
+        continue
+    for fd in fds:
+        try:
+            link = os.readlink("/proc/%s/fd/%s" % (name, fd))
+        except OSError:
+            continue
+        if link.startswith("socket:[") and link[8:-1] in inodes:
+            pids.add(int(name))
+            break
+def alive(pid):
+    try:
+        return open("/proc/%d/stat" % pid).read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+for pid in pids:
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        pass
+for _ in range(30):
+    if not any(alive(p) for p in pids):
+        break
+    time.sleep(0.1)
+for pid in pids:
+    if alive(pid):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+print(len(pids))
+"""
+"""Python run inside a sandbox to stop the processes listening on ``argv[1]``."""
+
+
 class PortStream(ABC):
     """A byte stream to one TCP connection inside a sandbox."""
 

@@ -1,6 +1,8 @@
 import type {
   FolderListing,
   PreviewPort,
+  ProcessLog,
+  SandboxActivity,
   GitDiffResponse,
   GitStatusResponse,
   MemoryResponse,
@@ -318,6 +320,51 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     }
     const data = (await resp.json()) as { ports?: PreviewPort[] };
     return data.ports ?? [];
+  }
+
+  async listSandboxActivity(): Promise<SandboxActivity> {
+    const resp = await fetch(this.url("/preview/ports"), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    const data = (await resp.json()) as Partial<SandboxActivity>;
+    return { ports: data.ports ?? [], processes: data.processes ?? [] };
+  }
+
+  async readProcessLog(sessionId: string, processId: string): Promise<ProcessLog> {
+    const path = `/preview/processes/${encodeURIComponent(sessionId)}/${encodeURIComponent(processId)}/log`;
+    const resp = await fetch(this.url(path), { method: "GET", credentials: "include" });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ProcessLog;
+  }
+
+  async stopProcess(sessionId: string, processId: string): Promise<void> {
+    const path = `/preview/processes/${encodeURIComponent(sessionId)}/${encodeURIComponent(processId)}/stop`;
+    const resp = await fetch(this.url(path), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+  }
+
+  async stopPreviewPort(port: number, sessionId?: string): Promise<void> {
+    const resp = await fetch(this.url("/preview/stop-port"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify(sessionId ? { port, sessionId } : { port }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
   }
 
   async forwardPreviewPort(port: number, sessionId?: string): Promise<string> {

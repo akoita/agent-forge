@@ -409,5 +409,18 @@ class Sandbox(ABC):
         msg = f"{type(self).__name__} cannot forward sandbox ports"
         raise NotImplementedError(msg)
 
+    async def stop_listener(self, port: int) -> bool:
+        """Stop the processes that listen on *port* inside the sandbox.
+
+        Returns:
+            ``True`` when a process was stopped, ``False`` when none listened.
+
+        Raises:
+            NotImplementedError: The backend cannot stop sandbox servers.
+        """
+        del port
+        msg = f"{type(self).__name__} cannot stop sandbox servers"
+        raise NotImplementedError(msg)
+
     async def close_all_sessions(self) -> None:  # noqa: B027 - default no-op for sandboxes without sessions
         """Cancel all active terminal sessions on sandbox shutdown."""
