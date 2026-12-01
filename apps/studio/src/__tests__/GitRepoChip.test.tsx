@@ -1,0 +1,110 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { countChanges, GitRepoChip, timeAgo } from "../components/GitRepoChip";
+import type { GitStatusResponse } from "../types/workspace";
+
+const github: GitStatusResponse = {
+  is_repo: true,
+  branch: "feat/git-info",
+  upstream: "origin/feat/git-info",
+  ahead: 2,
+  behind: 1,
+  head: { sha: "abcdef1234567", short_sha: "abcdef1", subject: "feat: show git info", time: null },
+  remote: {
+    name: "origin",
+    url: "git@github.com:akoita/agent-forge.git",
+    host: "github.com",
+    kind: "github",
+    path: "akoita/agent-forge",
+    web_url: "https://github.com/akoita/agent-forge",
+    links: {
+      repo: "https://github.com/akoita/agent-forge",
+      branch: "https://github.com/akoita/agent-forge/tree/feat/git-info",
+      pulls: "https://github.com/akoita/agent-forge/pulls?q=is:pr%20head:feat/git-info",
+      new_pull: "https://github.com/akoita/agent-forge/compare/feat/git-info?expand=1",
+      commit: "https://github.com/akoita/agent-forge/commit/abcdef1234567",
+    },
+  },
+  entries: [
+    { index: "M", worktree: " ", path: "src/a.ts" },
+    { index: " ", worktree: "M", path: "src/b.ts" },
+    { index: "?", worktree: "?", path: "notes.md" },
+  ],
+};
+
+describe("GitRepoChip", () => {
+  it("shows the branch, sync counts and a dirty mark in the top bar", () => {
+    render(<GitRepoChip status={github} />);
+    const chip = screen.getByRole("button", { name: /feat\/git-info/ });
+    expect(chip).toHaveAttribute("title", expect.stringContaining("2 commits to push"));
+    expect(screen.getByLabelText("2 to push")).toBeInTheDocument();
+    expect(screen.getByLabelText("1 to pull")).toBeInTheDocument();
+    expect(screen.getByLabelText("3 uncommitted")).toBeInTheDocument();
+  });
+
+  it("opens a card with changes, the last commit and host links", async () => {
+    const onOpenFile = vi.fn();
+    const onRefresh = vi.fn();
+    render(<GitRepoChip status={github} onOpenFile={onOpenFile} onRefresh={onRefresh} />);
+    await userEvent.click(screen.getByRole("button", { name: /feat\/git-info/ }));
+    expect(onRefresh).toHaveBeenCalledOnce();
+    const card = screen.getByRole("dialog", { name: "Git repository" });
+    expect(card).toHaveTextContent("tracks origin/feat/git-info");
+    expect(card).toHaveTextContent("2 commits to push");
+    expect(card).toHaveTextContent("3 files: 1 staged, 1 changed, 1 new");
+    expect(screen.getByRole("link", { name: /New pull request/ })).toHaveAttribute(
+      "href",
+      "https://github.com/akoita/agent-forge/compare/feat/git-info?expand=1",
+    );
+    expect(screen.getByRole("link", { name: "abcdef1" })).toHaveAttribute("href", github.remote!.links.commit);
+    await userEvent.click(screen.getByRole("button", { name: "src/b.ts" }));
+    expect(onOpenFile).toHaveBeenCalledWith("src/b.ts");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("explains a branch that is not pushed and a clean tree", async () => {
+    const status: GitStatusResponse = {
+      ...github,
+      upstream: "",
+      ahead: 0,
+      behind: 0,
+      entries: [],
+      remote: { ...github.remote!, links: { repo: github.remote!.web_url } },
+    };
+    render(<GitRepoChip status={status} />);
+    await userEvent.click(screen.getByRole("button", { name: /feat\/git-info/ }));
+    const card = screen.getByRole("dialog");
+    expect(card).toHaveTextContent("Not pushed to origin yet.");
+    expect(card).toHaveTextContent("The working tree is clean.");
+    expect(screen.queryByRole("link", { name: /Pull requests/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Repository/ })).toBeInTheDocument();
+  });
+
+  it("names a detached HEAD by its commit and closes on Escape", async () => {
+    render(<GitRepoChip status={{ ...github, branch: "", detached: true, upstream: "" }} />);
+    await userEvent.click(screen.getByRole("button", { name: /abcdef1/ }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Detached at abcdef1");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("git helpers", () => {
+  it("counts staged, changed, new and conflicted files", () => {
+    expect(
+      countChanges([
+        { index: "M", worktree: "M", path: "a" },
+        { index: "U", worktree: "U", path: "b" },
+        { index: "?", worktree: "?", path: "c" },
+      ]),
+    ).toEqual({ staged: 1, changed: 1, untracked: 1, conflicted: 1 });
+  });
+
+  it("formats commit age", () => {
+    const now = 1_000_000_000_000;
+    expect(timeAgo(now / 1000 - 30, now)).toBe("just now");
+    expect(timeAgo(now / 1000 - 3 * 3600, now)).toBe("3 hours ago");
+    expect(timeAgo(now / 1000 - 86400, now)).toBe("1 day ago");
+  });
+});

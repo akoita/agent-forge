@@ -9,6 +9,15 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from agent_forge.acp.git_repo import (
+    BranchHeader,
+    describe_remote,
+    parse_branch_header,
+    parse_remote_urls,
+    pick_remote,
+    remote_links,
+)
+
 _IGNORED_DIRS = frozenset(
     {
         ".git",
@@ -314,16 +323,28 @@ class WorkspaceBridge:
         )
 
     async def git_status(self) -> dict[str, Any]:
-        """Return Git branch and per-file porcelain status inside the workspace."""
-        code, stdout, stderr = await self._run_git("status", "--porcelain=v1", "-b")
+        """Return the folder's git branch, sync state, remote, and per-file status.
+
+        The result always has ``is_repo``, ``branch`` and ``entries``. For a
+        repository it also has ``upstream``, ``ahead``, ``behind``,
+        ``upstream_gone``, ``detached``, ``unborn``, ``head`` (the last commit
+        or ``None``) and ``remote`` (or ``None``). Remote URLs never carry
+        credentials. Ahead and behind counts are as of the last fetch.
+        """
+        try:
+            code, stdout, stderr = await self._run_git("status", "--porcelain=v1", "-b")
+        except FileNotFoundError:
+            return {"is_repo": False, "branch": "", "entries": [], "error": "git is not installed"}
         if code != 0:
-            return {"branch": "", "entries": [], "error": stderr.strip()}
-        lines = stdout.splitlines()
-        branch = ""
+            result: dict[str, Any] = {"is_repo": False, "branch": "", "entries": []}
+            if "not a git repository" not in stderr:
+                result["error"] = stderr.strip()
+            return result
+        header = BranchHeader()
         entries: list[dict[str, str]] = []
-        for line in lines:
+        for line in stdout.splitlines():
             if line.startswith("## "):
-                branch = line[3:].split("...", 1)[0].strip()
+                header = parse_branch_header(line)
                 continue
             if len(line) >= 4:
                 entries.append(
@@ -333,7 +354,49 @@ class WorkspaceBridge:
                         "path": line[3:].strip(),
                     }
                 )
-        return {"branch": branch, "entries": entries}
+        (log_code, log_out, _), (_, config_out, _) = await asyncio.gather(
+            self._run_git("log", "-1", "--format=%H%x1f%h%x1f%s%x1f%ct"),
+            self._run_git("config", "--get-regexp", r"^remote\..*\.url$"),
+        )
+        head: dict[str, Any] | None = None
+        fields = log_out.strip().split("\x1f")
+        if log_code == 0 and len(fields) == 4:
+            head = {
+                "sha": fields[0],
+                "short_sha": fields[1],
+                "subject": fields[2],
+                "time": int(fields[3]) if fields[3].isdigit() else None,
+            }
+        remotes = parse_remote_urls(config_out)
+        remote_name = pick_remote(remotes, header.upstream)
+        remote: dict[str, Any] | None = None
+        if remote_name:
+            info = describe_remote(remote_name, remotes[remote_name])
+            # Link to the branch as the remote names it, which can differ locally.
+            prefix = f"{remote_name}/"
+            remote_branch = (
+                header.upstream.removeprefix(prefix) if header.upstream.startswith(prefix) else ""
+            )
+            info.links = remote_links(
+                info,
+                branch=remote_branch,
+                pushed=bool(remote_branch) and not header.upstream_gone,
+                commit=head["sha"] if head else "",
+            )
+            remote = info.to_dict()
+        return {
+            "is_repo": True,
+            "branch": header.branch,
+            "upstream": header.upstream,
+            "ahead": header.ahead,
+            "behind": header.behind,
+            "upstream_gone": header.upstream_gone,
+            "detached": header.detached,
+            "unborn": header.unborn,
+            "head": head,
+            "remote": remote,
+            "entries": entries,
+        }
 
     async def git_diff(
         self, rel_path: str | None = None, *, staged: bool = False

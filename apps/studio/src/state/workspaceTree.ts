@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { GitStatusEntry, TreeEntry, WorkspaceTransport } from "../types/workspace";
+import type { GitStatusEntry, GitStatusResponse, TreeEntry, WorkspaceTransport } from "../types/workspace";
 
 const WATCH_BATCH_MS = 150;
+/** The file watcher skips `.git`, so commits and checkouts are picked up by polling. */
+const GIT_POLL_MS = 15_000;
 
 /**
  * The folder's file tree and git status. `syncTabs` re-reads open files, so a
@@ -15,11 +17,14 @@ export function useWorkspaceTree(
   const [entries, setEntries] = useState<TreeEntry[]>([]);
   const [branch, setBranch] = useState("");
   const [gitEntries, setGitEntries] = useState<GitStatusEntry[]>([]);
+  // The whole status, for the repository card in the top bar.
+  const [git, setGit] = useState<GitStatusResponse | null>(null);
 
   const refreshGit = useCallback(async () => {
     const status = await client.getGitStatus();
     setBranch(status.branch);
     setGitEntries(status.entries);
+    setGit(status);
   }, [client]);
 
   const loadWorkspace = useCallback(async () => {
@@ -32,6 +37,7 @@ export function useWorkspaceTree(
     setEntries([]);
     setBranch("");
     setGitEntries([]);
+    setGit(null);
   }, []);
 
   // Live file sync: follow disk changes while a folder is open, batching bursts.
@@ -63,9 +69,24 @@ export function useWorkspaceTree(
     };
   }, [client, refreshGit, syncTabs, watching]);
 
+  // Commits, checkouts and fetches change only `.git`, which the watcher skips:
+  // poll while the tab is visible, and refresh when the window regains focus.
+  useEffect(() => {
+    if (!watching) return;
+    const refresh = (): void => {
+      if (document.visibilityState === "visible") void refreshGit().catch(() => undefined);
+    };
+    const timer = setInterval(refresh, GIT_POLL_MS);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [refreshGit, watching]);
+
   const gitStatusMap = useMemo(() => new Map(gitEntries.map((item) => [item.path, item])), [gitEntries]);
 
-  return { entries, branch, gitStatusMap, loadWorkspace, refreshGit, reset };
+  return { entries, branch, git, gitStatusMap, loadWorkspace, refreshGit, reset };
 }
 
 export type WorkspaceTree = ReturnType<typeof useWorkspaceTree>;
