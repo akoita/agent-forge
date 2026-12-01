@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -14,14 +14,17 @@ import {
   Send,
   Settings2,
   ShieldAlert,
+  Archive,
   X,
   XCircle,
 } from "lucide-react";
 import { AgentPanel, type AgentPanelProps, type StarterPrompt } from "./AgentPanel";
+import type { ToolCallEntry } from "./ToolCallCard";
 import { SafeMarkdown } from "./SafeMarkdown";
 import type {
   SuperThread,
   SuperThreadDetail,
+  ThreadIntegration,
   ThreadSettings,
   ThreadStatus,
 } from "../types/workspace";
@@ -135,11 +138,13 @@ interface ThreadListProps {
   counts: Partial<Record<ThreadStatus, number>>;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** Start folded to one line of counts; the chat already shows each thread as a card. */
+  startCollapsed?: boolean;
 }
 
-/** Compact, always-visible list of threads with live status. */
-export function ThreadList({ threads, counts, selectedId, onSelect }: ThreadListProps) {
-  const [collapsed, setCollapsed] = useState(false);
+/** Every thread with its live status, folded to one line of counts until opened. */
+export function ThreadList({ threads, counts, selectedId, onSelect, startCollapsed = false }: ThreadListProps) {
+  const [collapsed, setCollapsed] = useState(startCollapsed);
   const now = useNow(threads.some(isActive));
   return (
     <section className="thread-list" aria-label="Threads">
@@ -150,7 +155,7 @@ export function ThreadList({ threads, counts, selectedId, onSelect }: ThreadList
         onClick={() => setCollapsed((prev) => !prev)}
       >
         {collapsed ? <ChevronRight size={ICON} /> : <ChevronDown size={ICON} />}
-        <span className="thread-list-title">Threads</span>
+        <span className="thread-list-title">All threads</span>
         <span className="thread-list-total">{threads.length}</span>
         <ThreadCounts counts={counts} />
       </button>
@@ -195,16 +200,185 @@ export function ThreadList({ threads, counts, selectedId, onSelect }: ThreadList
   );
 }
 
+
+/** Statuses that wait on the user, in the order the update card lists them. */
+const NEEDS_USER: ReadonlySet<ThreadStatus> = new Set(["needs_you", "conflict", "ready", "failed"]);
+
+/** The thread id a supervisor tool call is about: from its output, else its input. */
+export function threadIdOf(entry: ToolCallEntry): string {
+  const texts: string[] = [];
+  if (typeof entry.rawOutput === "string") texts.push(entry.rawOutput);
+  for (const block of entry.content) {
+    if (block.type === "content" && block.content.type === "text") texts.push(block.content.text);
+  }
+  for (const text of texts) {
+    const match = /`(tkt-[0-9a-f]+)`/.exec(text);
+    if (match) return match[1];
+  }
+  const input = entry.rawInput as { thread_id?: unknown } | undefined;
+  return typeof input?.thread_id === "string" ? input.thread_id : "";
+}
+
+interface ThreadActionsProps {
+  thread: SuperThread;
+  busy: boolean;
+  integration?: ThreadIntegration;
+  onOpen: () => void;
+  onReviewDiff?: () => void;
+  onIntegrate?: (stashChanges?: boolean) => void;
+}
+
+/** Why a merge did not happen, and the one button that gets past it. */
+function IntegrationNote({
+  integration,
+  busy,
+  onIntegrate,
+}: {
+  integration: ThreadIntegration;
+  busy: boolean;
+  onIntegrate?: (stashChanges?: boolean) => void;
+}) {
+  const merged = integration.status === "restore";
+  return (
+    <div className={`thread-integration ${merged ? "is-note" : "is-blocked"}`} role="status">
+      <AlertTriangle size={ICON} aria-hidden="true" />
+      <div>
+        <p>
+          <strong>{merged ? "Merged. " : "Not merged yet. "}</strong>
+          {integration.detail}
+        </p>
+        {!merged && integration.can_stash && onIntegrate ? (
+          <button
+            type="button"
+            className="super-btn super-btn-primary"
+            disabled={busy}
+            onClick={() => onIntegrate(true)}
+          >
+            <Archive size={ICON} /> Stash my changes, integrate, restore them
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** One thread as a card in the chat: title, live status, and what to do next. */
+export function ThreadCard({ thread, busy, integration, onOpen, onReviewDiff, onIntegrate }: ThreadActionsProps) {
+  const look = statusLook(thread.status, thread.unchecked);
+  const now = useNow(isActive(thread));
+  const sub = isActive(thread) ? thread.current_step || "Starting" : thread.detail;
+  const ready = (thread.status === "ready" || thread.status === "conflict") && !thread.live;
+  const hasDiff = thread.has_diff ?? Boolean(thread.branch);
+  return (
+    <div className={`thread-card tone-${look.tone}`} aria-label={`Thread card ${thread.title}`}>
+      <div className="thread-card-main">
+        <span className="thread-row-icon">{look.icon}</span>
+        <div className="thread-card-text">
+          <span className="thread-card-title">{thread.title}</span>
+          {sub ? <span className="thread-card-sub">{sub}</span> : null}
+        </div>
+        <span className="thread-card-status">
+          {look.label}
+          {thread.started_at ? (
+            <span className="thread-row-time">{formatElapsed(thread.started_at, thread.finished_at, now)}</span>
+          ) : null}
+        </span>
+      </div>
+      <div className="thread-card-actions">
+        <button type="button" className="super-btn super-btn-quiet" onClick={onOpen}>
+          Open <ChevronRight size={ICON} />
+        </button>
+        {hasDiff && !isActive(thread) && onReviewDiff ? (
+          <button type="button" className="super-btn" disabled={busy} onClick={onReviewDiff}>
+            <FileDiff size={ICON} /> Review diff
+          </button>
+        ) : null}
+        {ready && onIntegrate ? (
+          <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={() => onIntegrate()}>
+            <GitMerge size={ICON} /> Integrate
+          </button>
+        ) : null}
+      </div>
+      {integration ? <IntegrationNote integration={integration} busy={busy} onIntegrate={onIntegrate} /> : null}
+    </div>
+  );
+}
+
+/** A thread that merged while Studio ran; the update reports it once it lands. */
+function justMerged(thread: SuperThread): boolean {
+  return thread.status === "merged" && thread.finished_at !== null;
+}
+
+/** "Threads finished. 2 merged into your branch. Waiting for you: 1 needs you." */
+export function updateSentence(threads: SuperThread[]): string {
+  const working = threads.filter(isActive).length;
+  if (working > 0) return `${working} ${working === 1 ? "thread is" : "threads are"} working.`;
+  const count = (status: ThreadStatus) => threads.filter((t) => t.status === status).length;
+  const parts = [
+    count("ready") ? `${count("ready")} ready to review` : "",
+    count("needs_you") ? `${count("needs_you")} ${count("needs_you") === 1 ? "needs" : "need"} you` : "",
+    count("conflict") ? `${count("conflict")} with a merge conflict` : "",
+    count("failed") ? `${count("failed")} failed` : "",
+  ].filter(Boolean);
+  const merged = count("merged");
+  const done = merged ? ` ${merged} merged into your branch.` : "";
+  const waiting = parts.length ? ` Waiting for you: ${parts.join(", ")}.` : "";
+  return `Threads finished.${done}${waiting}`;
+}
+
+interface ThreadUpdateProps {
+  threads: SuperThread[];
+  /** Threads the chat already shows as cards; the update names them without repeating the card. */
+  shownInline?: ReadonlySet<string>;
+  busy: boolean;
+  integrations: Record<string, ThreadIntegration>;
+  actions: (thread: SuperThread) => Omit<ThreadActionsProps, "thread" | "busy" | "integration">;
+}
+
+/**
+ * The Super-Agent's own report at the end of the chat: what is still working,
+ * then what finished and waits for the user. It updates live, without a turn.
+ */
+export function ThreadUpdate({ threads, shownInline, busy, integrations, actions }: ThreadUpdateProps) {
+  const working = threads.filter(isActive);
+  const waiting = threads.filter((t) => !isActive(t) && (NEEDS_USER.has(t.status) || justMerged(t)));
+  const shown = working.length > 0 ? [...working, ...waiting] : waiting;
+  if (shown.length === 0) return null;
+  const cards = shown.filter((t) => !shownInline?.has(t.id));
+  return (
+    <section className="thread-update" aria-label="Thread update">
+      <div className="timeline-role">
+        Super-Agent <span className="thread-update-live">{working.length > 0 ? "live" : "update"}</span>
+      </div>
+      <p className="thread-update-text">{updateSentence(shown)}</p>
+      {cards.length === 0 ? null : (
+      <div className="thread-update-cards">
+        {cards.map((thread) => (
+          <ThreadCard
+            key={thread.id}
+            thread={thread}
+            busy={busy}
+            integration={integrations[thread.id]}
+            {...actions(thread)}
+          />
+        ))}
+      </div>
+      )}
+    </section>
+  );
+}
+
 interface ThreadViewProps {
   thread: SuperThreadDetail | null;
   /** Summary from the list, shown while the detail loads. */
   summary: SuperThread | null;
   busy: boolean;
+  integration?: ThreadIntegration;
   onBack: () => void;
   onMessage: (text: string) => Promise<void> | void;
   onApprove?: () => void;
   onCancel?: () => void;
-  onIntegrate?: () => void;
+  onIntegrate?: (stashChanges?: boolean) => void;
   onReviewDiff?: () => void;
 }
 
@@ -230,6 +404,7 @@ export function ThreadView({
   thread,
   summary,
   busy,
+  integration,
   onBack,
   onMessage,
   onApprove,
@@ -265,7 +440,7 @@ export function ThreadView({
   }
   const look = statusLook(base.status, base.unchecked);
   const live = isActive(base);
-  const canIntegrate = base.status === "ready" || base.status === "conflict";
+  const canIntegrate = (base.status === "ready" || base.status === "conflict") && !base.live;
   const canCancel = !["merged", "failed", "cancelled"].includes(base.status);
 
   async function submit(ev: FormEvent) {
@@ -294,7 +469,6 @@ export function ThreadView({
             {base.started_at ? (
               <span>{formatElapsed(base.started_at, base.finished_at, now)}</span>
             ) : null}
-            <code>{base.id}</code>
           </div>
         </div>
       </div>
@@ -305,7 +479,7 @@ export function ThreadView({
             <Play size={ICON} /> Let it run
           </button>
         ) : null}
-        {base.branch && onReviewDiff ? (
+        {(base.has_diff ?? Boolean(base.branch)) && onReviewDiff ? (
           <button type="button" className="super-btn" disabled={busy} onClick={onReviewDiff}>
             <FileDiff size={ICON} /> Review diff
           </button>
@@ -315,7 +489,7 @@ export function ThreadView({
             type="button"
             className="super-btn super-btn-primary"
             disabled={busy}
-            onClick={onIntegrate}
+            onClick={() => onIntegrate()}
           >
             <GitMerge size={ICON} /> Integrate
           </button>
@@ -328,6 +502,7 @@ export function ThreadView({
       </div>
 
       <div className="thread-view-body">
+        {integration ? <IntegrationNote integration={integration} busy={busy} onIntegrate={onIntegrate} /> : null}
         {base.detail && !live ? (
           <p className={`thread-detail tone-${look.tone}`}>{base.detail}</p>
         ) : null}
@@ -426,20 +601,21 @@ export function ThreadView({
 interface SettingsProps {
   settings: ThreadSettings | null;
   modelLabel: string;
-  onSave: (verifyCommand: string | null) => Promise<void> | void;
+  onSave: (verifyCommand: string | null, autoIntegrate: boolean) => Promise<void> | void;
   onClose: () => void;
 }
 
 function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: SettingsProps) {
   const [value, setValue] = useState(settings?.verify_command ?? settings?.configured_verify_command ?? "");
   const configured = settings?.configured_verify_command ?? "";
+  const [autoIntegrate, setAutoIntegrate] = useState(settings?.auto_integrate ?? true);
   return (
     <form
       className="thread-settings"
       aria-label="Thread settings"
       onSubmit={(ev) => {
         ev.preventDefault();
-        void onSave(value.trim() === configured ? null : value.trim());
+        void onSave(value.trim() === configured ? null : value.trim(), autoIntegrate);
         onClose();
       }}
     >
@@ -462,6 +638,15 @@ function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: Settings
           : "No check: threads arrive unchecked and you review each diff yourself."}
         {configured ? ` Config default: ${configured}.` : ""}
       </p>
+      <label className="thread-settings-toggle">
+        <input type="checkbox" checked={autoIntegrate} onChange={(ev) => setAutoIntegrate(ev.target.checked)} />
+        Merge finished threads into my branch automatically
+      </label>
+      <p className="super-muted">
+        {autoIntegrate
+          ? "A thread merges as soon as it is done. Its diff and conversation stay in the thread."
+          : "Finished threads wait for you to choose Integrate."}
+      </p>
       <p className="super-muted">Threads use this chat's model{modelLabel ? ` (${modelLabel})` : ""}.</p>
     </form>
   );
@@ -476,14 +661,16 @@ export interface SuperAgentPanelProps {
   selectedThreadId: string | null;
   threadDetail: SuperThreadDetail | null;
   busy: boolean;
+  /** Integrate calls that did not merge, or merged with a note, by thread id. */
+  integrations?: Record<string, ThreadIntegration>;
   modelLabel: string;
   onSelectThread: (id: string | null) => void;
   onMessageThread: (id: string, text: string) => Promise<void> | void;
   onApproveThread?: (id: string) => void;
   onCancelThread?: (id: string) => void;
-  onIntegrateThread?: (id: string) => void;
+  onIntegrateThread?: (id: string, stashChanges?: boolean) => void;
   onReviewThreadDiff?: (thread: SuperThread) => void;
-  onSaveSettings?: (verifyCommand: string | null) => Promise<void> | void;
+  onSaveSettings?: (verifyCommand: string | null, autoIntegrate: boolean) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -499,6 +686,7 @@ export function SuperAgentPanel({
   selectedThreadId,
   threadDetail,
   busy,
+  integrations = {},
   modelLabel,
   onSelectThread,
   onMessageThread,
@@ -542,13 +730,64 @@ export function SuperAgentPanel({
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}
-      <ThreadList
-        threads={threads}
-        counts={counts}
-        selectedId={selectedThreadId}
-        onSelect={(id) => onSelectThread(id === selectedThreadId ? null : id)}
-      />
+      {threads.length > 0 ? (
+        <ThreadList
+          threads={threads}
+          counts={counts}
+          selectedId={selectedThreadId}
+          startCollapsed
+          onSelect={(id) => onSelectThread(id === selectedThreadId ? null : id)}
+        />
+      ) : null}
     </>
+  );
+
+  const actions = useCallback(
+    (thread: SuperThread) => ({
+      onOpen: () => onSelectThread(thread.id),
+      onReviewDiff: onReviewThreadDiff ? () => onReviewThreadDiff(thread) : undefined,
+      onIntegrate: onIntegrateThread ? (stash?: boolean) => onIntegrateThread(thread.id, stash) : undefined,
+    }),
+    [onIntegrateThread, onReviewThreadDiff, onSelectThread],
+  );
+  const byId = useMemo(() => new Map(threads.map((t) => [t.id, t])), [threads]);
+
+  // A started thread shows as a live card where the Super-Agent started it.
+  const renderToolCall = useCallback(
+    (entry: ToolCallEntry): ReactNode | null => {
+      if (entry.title !== "start_thread") return null;
+      const thread = byId.get(threadIdOf(entry));
+      if (!thread) return null;
+      return (
+        <ThreadCard
+          thread={thread}
+          busy={busy}
+          integration={integrations[thread.id]}
+          {...actions(thread)}
+        />
+      );
+    },
+    [actions, busy, byId, integrations],
+  );
+
+  const shownInline = useMemo(
+    () =>
+      new Set(
+        chat.timeline
+          .filter((entry): entry is ToolCallEntry => entry.kind === "tool" && entry.title === "start_thread")
+          .map(threadIdOf)
+          .filter((id) => byId.has(id)),
+      ),
+    [byId, chat.timeline],
+  );
+  const timelineFooter = chat.promptRunning ? null : (
+    <ThreadUpdate
+      threads={threads}
+      shownInline={shownInline}
+      busy={busy}
+      integrations={integrations}
+      actions={actions}
+    />
   );
 
   const bodyOverride = selectedThreadId ? (
@@ -556,11 +795,12 @@ export function SuperAgentPanel({
       thread={detail}
       summary={selected}
       busy={busy}
+      integration={integrations[selectedThreadId]}
       onBack={() => onSelectThread(null)}
       onMessage={(text) => onMessageThread(selectedThreadId, text)}
       onApprove={onApproveThread ? () => onApproveThread(selectedThreadId) : undefined}
       onCancel={onCancelThread ? () => onCancelThread(selectedThreadId) : undefined}
-      onIntegrate={onIntegrateThread ? () => onIntegrateThread(selectedThreadId) : undefined}
+      onIntegrate={onIntegrateThread ? (stash) => onIntegrateThread(selectedThreadId, stash) : undefined}
       onReviewDiff={
         onReviewThreadDiff && selected ? () => onReviewThreadDiff(selected) : undefined
       }
@@ -579,6 +819,9 @@ export function SuperAgentPanel({
       headerExtra={headerExtra}
       topSlot={topSlot}
       bodyOverride={bodyOverride}
+      minimalChrome
+      renderToolCall={renderToolCall}
+      timelineFooter={timelineFooter}
       onDryRun={undefined}
       composerPlaceholder="Ask the Super-Agent for a change, a status, or to steer a thread"
     />

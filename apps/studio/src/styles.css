@@ -3944,6 +3944,147 @@ button.verification-pill {
 .thread-settings p {
   margin: 0;
 }
+.thread-settings label.thread-settings-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+
+/* Super-Agent: thread cards in the chat, the live update, and merge notes */
+.agent-new-chat {
+  font-size: 12px;
+}
+
+
+.thread-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--tone, var(--border));
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+.thread-card-main {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+}
+
+.thread-card-main .thread-row-icon {
+  margin-top: 2px;
+  color: var(--tone);
+}
+
+.thread-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.thread-card-title {
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.thread-card-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-card-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tone);
+  white-space: nowrap;
+}
+
+.thread-card-status .thread-row-time {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.thread-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 28px;
+}
+
+.thread-update {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.thread-update-live {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.thread-update-text {
+  margin: 0;
+  color: var(--text-main);
+}
+
+.thread-update-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.thread-integration {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--text-main);
+  font-size: 13px;
+}
+
+.thread-integration svg {
+  margin-top: 2px;
+  color: var(--warning);
+}
+
+.thread-integration p {
+  margin: 0 0 6px;
+}
+
+.thread-integration.is-note p {
+  margin: 0;
+}
+
+.thread-view-body > .thread-integration {
+  max-width: 760px;
+  margin: 0 auto 12px;
+}
+
+.thread-step.kind-blocked {
+  color: var(--warning);
+}
 
 .super-toggle {
   display: inline-flex;

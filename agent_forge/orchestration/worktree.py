@@ -30,6 +30,19 @@ if TYPE_CHECKING:
 logger = get_logger("worktree")
 
 DEFAULT_BRANCH_PREFIX = "agent-forge/run"
+
+#: Tool caches a worker's commands leave behind. They are never part of a
+#: change, even in a repository without a .gitignore for them; committing them
+#: makes parallel branches conflict on binary files.
+GENERATED_PATHSPEC_EXCLUDES: tuple[str, ...] = (
+    ":(exclude,glob)**/__pycache__/**",
+    ":(exclude,glob)**/*.py[co]",
+    ":(exclude,glob)**/.pytest_cache/**",
+    ":(exclude,glob)**/.mypy_cache/**",
+    ":(exclude,glob)**/.ruff_cache/**",
+    ":(exclude,glob)**/node_modules/**",
+    ":(exclude,glob)**/.DS_Store",
+)
 _LOCKS_GUARD = threading.Lock()
 _REPO_LOCKS: dict[Path, threading.Lock] = {}
 
@@ -73,10 +86,15 @@ class IntegrationResult:
     branch: str
     target_branch: str
     strategy: Literal["merge", "rebase"]
-    status: Literal["merged", "no_changes", "conflict", "error"]
+    status: Literal["merged", "no_changes", "conflict", "dirty", "error"]
     merged_revision: str | None = None
     conflicted_files: list[str] = field(default_factory=list)
     detail: str = ""
+
+
+def _join_files(paths: list[str], limit: int = 4) -> str:
+    shown = ", ".join(paths[:limit])
+    return f"{shown} and {len(paths) - limit} more" if len(paths) > limit else shown
 
 
 @dataclass
@@ -357,6 +375,51 @@ class WorktreeManager:
         proc = _git_raw(worktree_path, *args)
         return bool(proc.stdout.strip())
 
+    def _dirty_tree_block_sync(
+        self, branch: str, target: str, strategy: Literal["merge", "rebase"]
+    ) -> tuple[str, list[str]] | None:
+        """Say why uncommitted changes block integrating *branch*, or ``None``.
+
+        A merge leaves uncommitted changes alone when they are unstaged, the
+        target branch is checked out, and the branch touches none of the same
+        files. Untracked files such as ``__pycache__/`` never block; git still
+        refuses a merge that would overwrite one, so nothing is lost.
+        """
+        status = _git_raw(self.repo_root, "status", "--porcelain", "--untracked-files=no")
+        lines = [line for line in status.stdout.decode(errors="replace").splitlines() if line]
+        if not lines:
+            return None
+        dirty = sorted({line[3:].split(" -> ")[-1].strip('"') for line in lines})
+        staged = [line[3:] for line in lines if line[0] not in (" ", "?")]
+        if strategy == "rebase":
+            return (
+                "Rebasing needs a clean working tree, and you have uncommitted changes to "
+                f"{_join_files(dirty)}. Commit or stash them, then integrate again.",
+                dirty,
+            )
+        if staged:
+            return (
+                f"You have staged changes to {_join_files(sorted(staged))}. Commit or unstage "
+                "them, then integrate again.",
+                sorted(staged),
+            )
+        if self._resolve_target_branch_sync(None) != target:
+            return (
+                f"You have uncommitted changes and {target} is not checked out. Commit or "
+                "stash them, then integrate again.",
+                dirty,
+            )
+        changed = _git(self.repo_root, "diff", "--name-only", f"{target}...{branch}")
+        touched = set(changed.decode(errors="replace").splitlines())
+        overlap = [path for path in dirty if path in touched]
+        if overlap:
+            return (
+                f"Your uncommitted changes to {_join_files(overlap)} overlap this change. "
+                "Commit or stash them, then integrate again.",
+                overlap,
+            )
+        return None
+
     def _branch_commit_count_sync(self, base_revision: str, branch: str) -> int:
         if not self._branch_exists_sync(branch):
             return 0
@@ -400,6 +463,7 @@ class WorktreeManager:
                 "-A",
                 "--",
                 ".",
+                *GENERATED_PATHSPEC_EXCLUDES,
                 env_extra=env_extra,
             )
             diff_bytes = _git(
@@ -445,9 +509,16 @@ class WorktreeManager:
             logger.info("worktree_aborted", run_id=run_id, branch=lease.branch)
             return lease
 
+    def _has_staged_changes_sync(self, worktree_path: Path) -> bool:
+        if not worktree_path.exists():
+            return False
+        return _git_raw(worktree_path, "diff", "--cached", "--quiet").returncode == 1
+
     def _commit_changes_sync(self, lease: WorktreeLease, message: str) -> str:
         if self._working_tree_dirty_sync(lease.worktree_path):
-            _git(lease.worktree_path, "add", "-A", "--", ".")
+            _git(lease.worktree_path, "add", "-A", "--", ".", *GENERATED_PATHSPEC_EXCLUDES)
+        # Tool caches alone leave nothing staged, and nothing to commit.
+        if self._has_staged_changes_sync(lease.worktree_path):
             _git(
                 lease.worktree_path,
                 "-c",
@@ -485,7 +556,8 @@ class WorktreeManager:
             lease.has_changes = False
             lease.state = WorktreeState.REMOVED
             return lease
-        if not self._has_changes_sync(lease):
+        # Tool caches alone (see GENERATED_PATHSPEC_EXCLUDES) are no change.
+        if not self._has_changes_sync(lease) or not self._capture_diff_sync(lease).strip():
             lease.has_changes = False
             if auto_remove_unchanged:
                 self._remove_worktree_sync(lease.worktree_path)
@@ -800,19 +872,17 @@ class WorktreeManager:
                 status="error",
                 detail=f"Branch does not exist: {branch}",
             )
-        # Untracked files such as __pycache__/ do not block integration. Git still
-        # refuses a merge that would overwrite one, so nothing is lost.
-        if self._working_tree_dirty_sync(self.repo_root, include_untracked=False):
+        blocked = self._dirty_tree_block_sync(branch, resolved_target, strategy)
+        if blocked is not None:
+            detail, files = blocked
             return IntegrationResult(
                 run_id=resolved_run_id,
                 branch=branch,
                 target_branch=resolved_target,
                 strategy=strategy,
-                status="error",
-                detail=(
-                    "Primary repository has uncommitted changes to tracked files. "
-                    "Commit or stash them, then integrate again."
-                ),
+                status="dirty",
+                conflicted_files=files,
+                detail=detail,
             )
         ahead_raw = _git(self.repo_root, "rev-list", "--count", f"{resolved_target}..{branch}")
         if int(ahead_raw.decode(errors="replace").strip() or "0") == 0:

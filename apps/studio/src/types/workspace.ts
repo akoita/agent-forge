@@ -239,13 +239,18 @@ export interface SuperThread {
   finished_at: number | null;
   /** Messages waiting for the current attempt to end. */
   queued_notes: number;
-  /** A worker is attached to this thread right now. */
+  /** A worker is attached to this thread right now, or it is merging. */
   live: boolean;
+  /** Its change can be shown, also after it merged. */
+  has_diff?: boolean;
+  /** Why the last merge did not happen, or a note about the merge. */
+  integration?: ThreadIntegration | null;
 }
 
 export interface ThreadActivity {
   at: number;
-  kind: "step" | "state" | "error";
+  /** `blocked`: something outside the thread, such as your own edits, held it up. */
+  kind: "step" | "state" | "error" | "blocked";
   text: string;
 }
 
@@ -271,6 +276,18 @@ export interface ThreadSettings {
   effective_verify_command: string;
   provider: string;
   model: string;
+  /** Threads merge into your branch as soon as they are ready. */
+  auto_integrate: boolean;
+}
+
+/** Why an integrate call did not merge, or a note about a merge that did. */
+export interface ThreadIntegration {
+  /** `dirty`: your uncommitted changes block it. `restore`: merged, but your changes conflicted on restore. */
+  status: "dirty" | "error" | "restore";
+  detail: string;
+  files: string[];
+  /** Stashing your changes for the merge would unblock it. */
+  can_stash?: boolean;
 }
 
 export interface ThreadsResponse {
@@ -412,8 +429,8 @@ export interface WorkspaceTransport {
   messageThread?(threadId: string, text: string): Promise<ThreadsResponse>;
   approveThread?(threadId: string): Promise<ThreadsResponse>;
   cancelThread?(threadId: string): Promise<ThreadsResponse>;
-  integrateThread?(threadId: string): Promise<ThreadsResponse>;
-  updateThreadSettings?(settings: { verifyCommand: string | null }): Promise<ThreadsResponse>;
+  integrateThread?(threadId: string, options?: { stashChanges?: boolean }): Promise<ThreadsResponse>;
+  updateThreadSettings?(settings: { verifyCommand: string | null; autoIntegrate?: boolean }): Promise<ThreadsResponse>;
   /** Ports that servers in the agent's sandbox listen on. */
   listPreviewPorts?(): Promise<PreviewPort[]>;
   /** Forward a sandbox port to a loopback URL the browser can open. */

@@ -5,6 +5,7 @@ import type {
   PendingDiffItem,
   SuperThread,
   SuperThreadDetail,
+  ThreadIntegration,
   ThreadsResponse,
   WorkspaceTransport,
 } from "../types/workspace";
@@ -105,9 +106,28 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     [client, runAction],
   );
   const integrate = useCallback(
-    (threadId: string) =>
-      void runAction(threadId, client.integrateThread, "Thread integrated").then(() => reloadWorkspace()),
-    [client, reloadWorkspace, runAction],
+    async (threadId: string, stashChanges = false) => {
+      if (!client.integrateThread) return;
+      setBusy(true);
+      setError("");
+      try {
+        const next = await client.integrateThread(threadId, { stashChanges });
+        setThreads(next);
+        const note = next.thread?.integration;
+        if (next.thread?.status === "merged") {
+          setStatus(note ? "Thread merged, with a note about your changes" : "Thread merged into your branch");
+          await reloadWorkspace();
+        } else if (note) {
+          setStatus("Not merged yet. The thread says why and what to do.");
+        }
+        await loadDetail(threadId);
+      } catch (err) {
+        reportError(err, "The thread could not be integrated.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, loadDetail, reloadWorkspace, reportError, setError, setStatus],
   );
 
   const message = useCallback(
@@ -137,12 +157,12 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   );
 
   const saveSettings = useCallback(
-    async (verifyCommand: string | null) => {
+    async (verifyCommand: string | null, autoIntegrate?: boolean) => {
       if (!client.updateThreadSettings) return;
       setError("");
       try {
-        setThreads(await client.updateThreadSettings({ verifyCommand }));
-        setStatus(verifyCommand ? `Threads are checked with ${verifyCommand}` : "Thread check reset");
+        setThreads(await client.updateThreadSettings({ verifyCommand, autoIntegrate }));
+        setStatus("Thread settings saved");
       } catch (err) {
         reportError(err, "Failed to save thread settings.");
       }
@@ -151,7 +171,7 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   );
 
   const reviewThreadDiff = useCallback(
-    async (thread: Pick<SuperThread, "id" | "title">) => {
+    async (thread: Pick<SuperThread, "id" | "title"> & { status?: SuperThread["status"] }) => {
       if (!client.getSuperTicketDiff) return;
       setBusy(true);
       try {
@@ -163,7 +183,8 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
           path: file.path,
           oldText: file.oldText,
           newText: file.newText,
-          applied: false,
+          // A merged thread's change is already in the branch; it is shown, not applied again.
+          applied: thread.status === "merged",
         }));
         if (mapped.length === 0) {
           setStatus(`No changes found for ${thread.title}`);
@@ -212,6 +233,9 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   }, [resetSession]);
 
   const counts = threads?.counts ?? {};
+  /** Merges that did not happen, or happened with a note, by thread. */
+  const integrations: Record<string, ThreadIntegration> = {};
+  for (const t of threads?.threads ?? []) if (t.integration) integrations[t.id] = t.integration;
   return {
     session,
     threads: threads?.threads ?? [],
@@ -225,6 +249,7 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     detail,
     busy,
     diffs,
+    integrations,
     load,
     open,
     approve,

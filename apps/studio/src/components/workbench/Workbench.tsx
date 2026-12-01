@@ -120,6 +120,7 @@ export function Workbench() {
             selectedThreadId={superAgent.selectedThreadId}
             threadDetail={superAgent.detail}
             busy={superAgent.busy}
+            integrations={superAgent.integrations}
             modelLabel={["provider", "model"]
               .map((id) => superSession.configOptions.find((opt) => opt.id === id)?.currentValue)
               .filter(Boolean)
@@ -128,7 +129,7 @@ export function Workbench() {
             onMessageThread={superAgent.message}
             onApproveThread={client.approveThread ? superAgent.approve : undefined}
             onCancelThread={client.cancelThread ? superAgent.cancel : undefined}
-            onIntegrateThread={client.integrateThread ? superAgent.integrate : undefined}
+            onIntegrateThread={client.integrateThread ? (id, stash) => void superAgent.integrate(id, stash) : undefined}
             onReviewThreadDiff={client.getSuperTicketDiff ? (thread) => void superAgent.reviewThreadDiff(thread) : undefined}
             onSaveSettings={client.updateThreadSettings ? superAgent.saveSettings : undefined}
             onClose={() => viewDispatch({ type: "set", patch: { superAgent: false } })}

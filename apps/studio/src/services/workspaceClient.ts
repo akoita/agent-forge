@@ -680,16 +680,16 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadAction(threadId, "cancel");
   }
 
-  integrateThread(threadId: string): Promise<ThreadsResponse> {
-    return this.threadAction(threadId, "integrate");
+  integrateThread(threadId: string, options: { stashChanges?: boolean } = {}): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "integrate", { stash_changes: Boolean(options.stashChanges) });
   }
 
-  async updateThreadSettings(settings: { verifyCommand: string | null }): Promise<ThreadsResponse> {
+  async updateThreadSettings(settings: { verifyCommand: string | null; autoIntegrate?: boolean }): Promise<ThreadsResponse> {
     const resp = await fetch(this.url("/workspace/super/threads/settings"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
-      body: JSON.stringify({ verify_command: settings.verifyCommand }),
+      body: JSON.stringify({ verify_command: settings.verifyCommand, auto_integrate: settings.autoIntegrate }),
     });
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));

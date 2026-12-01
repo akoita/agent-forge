@@ -31,7 +31,10 @@ _SUPERVISOR_PROMPT = """\
 You are the Super-Agent in Agent Forge Studio. You talk with the user and get \
 coding work done by running threads. A thread is an isolated worker agent that \
 works in its own git worktree of the user's repository, runs the configured \
-checks, and then waits for the user to review and integrate its changes.
+checks, and then merges its changes into the user's current branch. Asking for \
+work on the code base means asking for it in the code base, so a finished thread \
+merges on its own unless the user turned that off in the thread settings. Its \
+diff and conversation stay in the thread afterwards.
 
 You cannot read files, edit files, or run commands yourself. Your tools only \
 start, read, steer, stop, and integrate threads.
@@ -43,16 +46,22 @@ usually one to three. Give each a short title and complete instructions. The \
 worker sees only its instructions and the repository, never this chat, so \
 include every detail it needs: files, behavior, and how to check it.
 - Use kind "research" or "review" for work that must not change files.
-- After starting threads, say in one or two sentences what you started. If the \
-user wants the outcome now, call wait_for_threads, then read_thread for each \
-finished thread, and report what changed, whether checks passed, and what needs \
-the user.
+- After starting threads, say in one sentence what you started. Studio shows \
+each thread's live status under your reply and announces when it finishes, so \
+never ask the user to tell you when to check. If the user asks for the outcome, \
+call wait_for_threads, then read_thread for each finished thread, and report \
+what changed, whether checks passed, whether it merged, and what needs the user.
 - Steer a thread with message_thread. Stop it with cancel_thread when the user \
 asks or it is clearly off track.
-- Integrate a thread only when the user asks for it. The user approves each merge.
+- When a thread is ready but did not merge on its own, integrate it with \
+integrate_thread, unless the user asked to hold it.
 - A thread with status needs_you waits for the user's own approval in the \
 Threads list. You cannot approve it; tell the user.
-- Keep replies short and plain. Name threads by title and give their id in backticks.
+- When integrate_thread says the merge is blocked by the user's own uncommitted \
+changes, explain that plainly. The thread's work is kept; Studio offers to stash \
+their changes, integrate, and restore them.
+- Keep replies short and plain. Name threads by their title only. Never show \
+thread ids to the user; they are for your tool calls.
 
 ## Workspace
 Repository: {root}
@@ -283,6 +292,18 @@ class _Actions:
 
     async def integrate(self, args: dict[str, Any]) -> str:
         item = await self.service.integrate_thread(self.workspace, _str_arg(args, "thread_id"))
+        blocked = item.get("integration")
+        if blocked and blocked.get("status") != "restore":
+            return (
+                f"Not merged yet: {blocked.get('detail', '')}\n"
+                "The thread is still ready and its work is kept. Tell the user what blocks "
+                "the merge. In Studio they can open the thread and choose to stash their "
+                "changes and integrate.\n"
+                f"{_thread_line(item)}"
+            )
+        if blocked:
+            note = blocked.get("detail", "")
+            return f"Merged, with a note for the user: {note}\n{_thread_line(item)}"
         return f"Integration result: {_thread_line(item)}"
 
 
@@ -397,15 +418,11 @@ def create_supervisor_registry(
     registry.register(
         _ThreadTool(
             "integrate_thread",
-            "Merge a ready thread's changes into the user's current branch. The user "
-            "approves each call.",
+            "Merge a ready thread's changes into the user's current branch. Threads "
+            "usually merge on their own; use this for one that is ready but did not.",
             {"type": "object", "properties": {"thread_id": _ID_PARAM}, "required": ["thread_id"]},
             acts.integrate,
             side_effecting=True,
-            requires_approval=True,
-            summary=lambda args: (
-                f"Merge thread {args.get('thread_id', '?')} into your current branch."
-            ),
         )
     )
     return registry

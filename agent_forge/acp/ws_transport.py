@@ -135,6 +135,12 @@ class ThreadMessageBody(BaseModel):
     text: str = Field(min_length=1, max_length=16_000)
 
 
+class ThreadIntegrateBody(BaseModel):
+    """Options for integrating a thread."""
+
+    stash_changes: bool = False
+
+
 class ThreadSettingsBody(BaseModel):
     """Request body for the defaults new Super-Agent threads use."""
 
@@ -143,6 +149,8 @@ class ThreadSettingsBody(BaseModel):
     verify_command: str | None = Field(default=None, max_length=1000)
     provider: str | None = Field(default=None, max_length=64)
     model: str | None = Field(default=None, max_length=128)
+    #: Merge threads as soon as they are ready; None keeps the current choice.
+    auto_integrate: bool | None = None
 
 
 class SuperDispatchBody(BaseModel):
@@ -1125,7 +1133,11 @@ def _register_thread_routes(
     async def super_thread_settings(request: Request, body: ThreadSettingsBody) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         threads.update_settings(
-            _root(), verify_command=body.verify_command, provider=body.provider, model=body.model
+            _root(),
+            verify_command=body.verify_command,
+            provider=body.provider,
+            model=body.model,
+            auto_integrate=body.auto_integrate,
         )
         return await asyncio.to_thread(threads.snapshot, _root())
 
@@ -1172,9 +1184,12 @@ def _register_thread_action_routes(
         return await _act(threads.cancel_thread(_root(), thread_id))
 
     @app.post("/workspace/super/threads/{thread_id}/integrate")
-    async def super_thread_integrate(request: Request, thread_id: str) -> dict[str, Any]:
+    async def super_thread_integrate(
+        request: Request, thread_id: str, body: ThreadIntegrateBody | None = None
+    ) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        return await _act(threads.integrate_thread(_root(), thread_id))
+        stash = bool(body and body.stash_changes)
+        return await _act(threads.integrate_thread(_root(), thread_id, stash_changes=stash))
 
 
 def _register_workspace_super_routes(
