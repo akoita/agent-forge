@@ -1,7 +1,7 @@
 # RFC 006 — Super-Agent as a Session Supervisor
 
 **Status:** Accepted · 2026-12-01 (first slice implemented: supervisor chat over worker threads, see [Implementation status](#implementation-status))
-**Related:** [RFC-005](005-super-agent-project-orchestration.md), [ADR-030](../adr/030-full-acp-conformance-and-remote-transport.md), [ADR-031](../adr/031-multi-agent-cloud-platform-and-super-agent.md), [ADR-032](../adr/032-evidence-gated-orchestration-and-core-package-boundary.md), Milestone 23 epic [#322](https://github.com/akoita/agent-forge/issues/322) (phase 6, many agents)
+**Related:** [RFC-005](005-super-agent-project-orchestration.md), [ADR-030](../adr/030-full-acp-conformance-and-remote-transport.md), [ADR-031](../adr/031-multi-agent-cloud-platform-and-super-agent.md), [ADR-032](../adr/032-evidence-gated-orchestration-and-core-package-boundary.md), Milestone 23 epic [#322](https://github.com/akoita/agent-forge/issues/322) (phase 6, many agents), [RFC-007](007-agent-swarms.md) (swarms of worker threads)
 
 **Reader:** the maintainer deciding how Studio users should run and follow several agent sessions at once.
 

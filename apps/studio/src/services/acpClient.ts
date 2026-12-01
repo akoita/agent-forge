@@ -33,6 +33,7 @@ import {
   DIFF_METHOD,
   LIST_CHECKPOINTS_METHOD,
   REJECT_HUNKS_METHOD,
+  STAGED_METHOD,
   REWIND_METHOD,
   USAGE_NOTIFICATION,
 } from "../types/acp";
@@ -415,6 +416,10 @@ export class WebSocketACPClient implements ACPTransport {
       sessionId,
       hunks: hunkIds,
     });
+  }
+
+  async setStaged(sessionId: string, enabled: boolean, discard = false): Promise<{ staged: boolean; workDir: string }> {
+    return this.call(STAGED_METHOD, { sessionId, enabled, discard });
   }
 
   cancelSession(sessionId: string): void {

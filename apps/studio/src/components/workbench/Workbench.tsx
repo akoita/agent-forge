@@ -168,6 +168,18 @@ export function Workbench() {
             missingKey={store.missingKey}
             onAddKey={store.openApiKeys}
             onRewindTurn={agent.canRewind ? (turn, scope) => void store.rewindTurn(turn, scope) : undefined}
+            headerExtra={
+              store.changes.staged ? (
+                <button
+                  type="button"
+                  className="staged-pill"
+                  title="The agent works in a copy of the folder. Open Changes to accept its edits into your folder."
+                  onClick={() => store.openChanges()}
+                >
+                  Staged · {store.changes.hunkCount}
+                </button>
+              ) : undefined
+            }
           />
         ) : null}
 
