@@ -2500,6 +2500,29 @@ def _resolve_studio_dist_dir(explicit: Path | None) -> Path | None:
     return repo_dist if (repo_dist / "index.html").is_file() else None
 
 
+_STUDIO_SOURCE_INPUTS = ("src", "index.html", "package.json", "package-lock.json")
+
+
+def _studio_ui_is_stale(dist_dir: Path) -> bool:
+    """Return True when the Studio source changed after ``dist_dir`` was built.
+
+    Only a repo checkout has the source next to ``dist/``; a packaged UI is
+    never reported stale. ``git pull`` gives changed files a new mtime, so a
+    pull without ``npm run build`` shows up here.
+    """
+    app_root = dist_dir.parent
+    built_at = (dist_dir / "index.html").stat().st_mtime
+    for name in _STUDIO_SOURCE_INPUTS:
+        source = app_root / name
+        if not source.exists():
+            continue
+        paths = source.rglob("*") if source.is_dir() else (source,)
+        for path in paths:
+            if path.is_file() and path.stat().st_mtime > built_at:
+                return True
+    return False
+
+
 def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) -> tuple[str, ...]:
     origins = [
         f"http://{host}:{port}",
@@ -2653,6 +2676,12 @@ def studio_launch(
         f"(workspace={resolved_workspace or 'none, pick one in Studio'}, {ui_note}, "
         f"token_env={auth_token_env})"
     )
+    if resolved_dist is not None and _studio_ui_is_stale(resolved_dist):
+        console.print(
+            "[bold yellow]Studio UI is older than its source[/bold yellow]: this build "
+            "predates your latest pull, so recent Studio changes are missing. Rebuild it, "
+            f"then restart Studio:\n  cd {resolved_dist.parent} && npm ci && npm run build"
+        )
     if not env_token:
         # A token generated for this launch only; showing it is how the user connects.
         console.print(f"Connect link (valid until Studio stops): {connect_url}")

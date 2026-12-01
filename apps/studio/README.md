@@ -4,7 +4,7 @@ Lightweight React + TypeScript + Monaco Editor shell connecting to Agent Forge's
 
 ## Run Locally
 
-1. Build once (`npm run build`) and launch Studio + bridge in one command from the repository root:
+1. Build the UI (`npm ci && npm run build` in `apps/studio/`), then launch Studio + bridge in one command from the repository root. Rebuild after every `git pull`: `agent-forge studio` serves the last build, and it warns when that build is older than the source.
 
 ```bash
 agent-forge studio                  # opens the browser already connected

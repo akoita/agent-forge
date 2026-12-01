@@ -20,11 +20,13 @@ Local editors (Zed, JetBrains, Neovim) over `stdio`, or local browser clients ov
 # Start stdio ACP server for editors
 agent-forge acp --approval-mode prompt
 
-# Build and launch Agent Forge Studio on loopback
-(cd apps/studio && npm install && npm run build)
+# Build and launch Agent Forge Studio on loopback (rebuild after every git pull)
+(cd apps/studio && npm ci && npm run build)
 agent-forge studio                      # pick or create a folder in the browser
 agent-forge studio --workspace ~/app    # or open an existing folder directly
 ```
+
+`agent-forge studio` serves the last build in `apps/studio/dist/`. When the source changed after that build, for example after a `git pull`, it prints **Studio UI is older than its source** with the rebuild command. Rebuild, restart Studio, and reload the page.
 
 ### Choosing the workspace folder
 
