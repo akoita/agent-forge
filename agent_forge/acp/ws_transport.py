@@ -597,7 +597,40 @@ def _register_preview_routes(
     @app.get("/preview/ports")
     async def preview_ports(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request)
-        return {"ports": await forwarder.list_ports()}
+        return {
+            "ports": await forwarder.list_ports(),
+            "processes": await forwarder.list_processes(),
+        }
+
+    @app.get("/preview/processes/{session_id}/{process_id}/log")
+    async def preview_process_log(
+        request: Request, session_id: str, process_id: str
+    ) -> dict[str, Any]:
+        auth.authenticate_http(request)
+        try:
+            return await forwarder.read_log(session_id, process_id)
+        except PreviewError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/preview/processes/{session_id}/{process_id}/stop")
+    async def preview_process_stop(
+        request: Request, session_id: str, process_id: str
+    ) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        try:
+            await forwarder.stop_process(session_id, process_id)
+        except PreviewError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"stopped": True}
+
+    @app.post("/preview/stop-port")
+    async def preview_stop_port(request: Request, body: ForwardPortBody) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        try:
+            await forwarder.stop_port(body.port, body.session_id)
+        except PreviewError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"stopped": True}
 
     @app.post("/preview/forward")
     async def preview_forward(request: Request, body: ForwardPortBody) -> dict[str, Any]:

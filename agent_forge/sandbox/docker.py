@@ -38,6 +38,7 @@ from agent_forge.sandbox.egress_proxy import (
 )
 from agent_forge.sandbox.ports import (
     RELAY_SCRIPT,
+    STOP_LISTENER_SCRIPT,
     DockerExecPortStream,
     PortStream,
     parse_listening_ports,
@@ -339,6 +340,17 @@ class DockerSandbox(Sandbox):
             return set()
         result = await self.exec("cat /proc/net/tcp /proc/net/tcp6 2>/dev/null", timeout_seconds=10)
         return parse_listening_ports(result.stdout)
+
+    async def stop_listener(self, port: int) -> bool:
+        """Stop the container processes listening on *port* (TERM, then KILL)."""
+        if self._container is None:
+            return False
+        command = f"python3 -c {shlex.quote(STOP_LISTENER_SCRIPT)} {int(port)}"
+        result = await self.exec(command, timeout_seconds=15)
+        if result.exit_code != 0:
+            msg = f"could not stop the server on port {port}: {result.stderr.strip()[:200]}"
+            raise RuntimeError(msg)
+        return result.stdout.strip() not in ("", "0")
 
     async def open_port(self, port: int) -> PortStream:
         """Relay a connection to *port* through ``docker exec``; works with the network off."""

@@ -216,6 +216,30 @@ export interface PreviewPort {
   url: string | null;
 }
 
+/** A background command the agent started in its sandbox (dev server, watcher). */
+export interface BackgroundProcess {
+  sessionId: string;
+  processId: string;
+  command: string;
+  running: boolean;
+  exitCode: number | null;
+  elapsedSeconds: number;
+}
+
+/** Servers and background commands in the agent's sandboxes. */
+export interface SandboxActivity {
+  ports: PreviewPort[];
+  processes: BackgroundProcess[];
+}
+
+/** The tail of a background command's output. */
+export interface ProcessLog {
+  text: string;
+  truncated: boolean;
+  running: boolean;
+  exitCode: number | null;
+}
+
 export interface WorkspaceTransport {
   connectWithToken(bearerToken: string): Promise<void>;
   /** Reconnect with an existing session cookie; resolves false when there is none. */
@@ -258,4 +282,12 @@ export interface WorkspaceTransport {
   listPreviewPorts?(): Promise<PreviewPort[]>;
   /** Forward a sandbox port to a loopback URL the browser can open. */
   forwardPreviewPort?(port: number, sessionId?: string): Promise<string>;
+  /** Ports plus the background commands that run in the agent's sandboxes. */
+  listSandboxActivity?(): Promise<SandboxActivity>;
+  /** Tail of a background command's output; does not affect what the agent reads. */
+  readProcessLog?(sessionId: string, processId: string): Promise<ProcessLog>;
+  /** Stop a background command and its children. */
+  stopProcess?(sessionId: string, processId: string): Promise<void>;
+  /** Stop whatever listens on a sandbox port. */
+  stopPreviewPort?(port: number, sessionId?: string): Promise<void>;
 }

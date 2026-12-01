@@ -8,6 +8,7 @@ import { DiffReviewPane, type DiffRenderer } from "./components/DiffReviewPane";
 import { FileExplorer } from "./components/FileExplorer";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { PreviewPane, type PreviewTarget } from "./components/PreviewPane";
+import { ProcessesTray } from "./components/ProcessesTray";
 import { QuickOpenModal } from "./components/QuickOpenModal";
 import { SuperAgentPanel } from "./components/SuperAgentPanel";
 import { TabBar } from "./components/TabBar";
@@ -24,6 +25,7 @@ import type {
   MemoryEntry,
   OpenTab,
   PendingDiffItem,
+  BackgroundProcess,
   PreviewPort,
   SuperAdmissionMode,
   SuperStateResponse,
@@ -570,6 +572,9 @@ export function StudioApp({
 
   // Servers the agent started in its sandbox, shown as chips in the status bar.
   const [previewPorts, setPreviewPorts] = useState<PreviewPort[]>([]);
+  const [processes, setProcesses] = useState<BackgroundProcess[]>([]);
+  const [processesOpen, setProcessesOpen] = useState(false);
+  const [activityTick, setActivityTick] = useState(0);
   const previewOpenRef = useRef(false);
   previewOpenRef.current = previewOpen;
   const previewRef = useRef(preview);
@@ -602,14 +607,63 @@ export function StudioApp({
   const openPreviewRef = useRef(handleOpenPreview);
   openPreviewRef.current = handleOpenPreview;
 
+  const handleStopPort = useCallback(
+    async (target: PreviewPort) => {
+      if (!client.stopPreviewPort) {
+        return;
+      }
+      try {
+        await client.stopPreviewPort(target.port, target.sessionId);
+        setStatusMessage(`Stopped the server on port ${target.port}`);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        setStatusMessage(`Could not stop port ${target.port}: ${detail}`);
+      }
+      setActivityTick((t) => t + 1);
+    },
+    [client],
+  );
+
+  const handleStopProcess = useCallback(
+    async (target: BackgroundProcess) => {
+      if (!client.stopProcess) {
+        return;
+      }
+      try {
+        await client.stopProcess(target.sessionId, target.processId);
+        setStatusMessage(`Stopped ${target.command}`);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        setStatusMessage(`Could not stop ${target.command}: ${detail}`);
+      }
+      setActivityTick((t) => t + 1);
+    },
+    [client],
+  );
+
+  const loadProcessLog = useCallback(
+    (target: BackgroundProcess) => {
+      if (!client.readProcessLog) {
+        return Promise.reject(new Error("This bridge cannot read process logs."));
+      }
+      return client.readProcessLog(target.sessionId, target.processId);
+    },
+    [client],
+  );
+
   useEffect(() => {
-    if (!connected || !workspaceRoot || !client.listPreviewPorts) {
+    const list = client.listSandboxActivity
+      ? client.listSandboxActivity.bind(client)
+      : client.listPreviewPorts
+        ? async () => ({ ports: await client.listPreviewPorts!(), processes: [] })
+        : null;
+    if (!connected || !workspaceRoot || !list) {
       setPreviewPorts([]);
+      setProcesses([]);
       setPreview(null);
       setPreviewOpen(false);
       return;
     }
-    const list = client.listPreviewPorts.bind(client);
     let cancelled = false;
     // Ports already running when Studio connects are listed but not opened.
     let seen: Set<string> | null = null;
@@ -618,13 +672,14 @@ export function StudioApp({
         return;
       }
       void list()
-        .then((ports) => {
+        .then(({ ports, processes: procs }) => {
           if (cancelled) {
             return;
           }
           setPreviewPorts((prev) =>
             JSON.stringify(prev) === JSON.stringify(ports) ? prev : ports,
           );
+          setProcesses((prev) => (JSON.stringify(prev) === JSON.stringify(procs) ? prev : procs));
           const keys = new Set(ports.map((p) => `${p.sessionId}:${p.port}`));
           const current = previewRef.current;
           if (current && !keys.has(`${current.sessionId}:${current.port}`)) {
@@ -651,7 +706,7 @@ export function StudioApp({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [client, connected, workspaceRoot]);
+  }, [client, connected, workspaceRoot, activityTick]);
 
   const resolveDiskConflict = useCallback((path: string, useDisk: boolean) => {
     setTabs((prev) =>
@@ -1169,6 +1224,21 @@ export function StudioApp({
         ) : null}
       </div>
 
+      {processesOpen ? (
+        <ProcessesTray
+          ports={previewPorts}
+          processes={processes}
+          onClose={() => setProcessesOpen(false)}
+          onPreview={(p) => {
+            setProcessesOpen(false);
+            void handleOpenPreview(p);
+          }}
+          onStopPort={handleStopPort}
+          onStopProcess={handleStopProcess}
+          loadLog={loadProcessLog}
+        />
+      ) : null}
+
       <DiagnosticsBar
         activePath={activeTab?.path ?? null}
         language={activeTab?.language ?? "plaintext"}
@@ -1180,6 +1250,13 @@ export function StudioApp({
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
         previewPorts={previewPorts}
         onOpenPreview={client.forwardPreviewPort ? (p) => void handleOpenPreview(p) : undefined}
+        runningProcesses={processes.filter((p) => p.running).length}
+        processesOpen={processesOpen}
+        onToggleProcesses={
+          client.listSandboxActivity && (processes.length > 0 || previewPorts.length > 0 || processesOpen)
+            ? () => setProcessesOpen((open) => !open)
+            : undefined
+        }
         onSelectDiagnostic={(diag) => {
           setReviewingDiff(false);
           void handleOpenFile(diag.path, diag.line);

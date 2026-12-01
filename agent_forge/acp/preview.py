@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 PREVIEW_HOST = "127.0.0.1"
+LOG_TAIL_BYTES = 32 * 1024
+"""How much of a background command's output the processes tray shows."""
+
 """Loopback address the forwarded preview listeners bind to."""
 
 
@@ -69,6 +72,86 @@ class PortForwarder:
                 )
         return rows
 
+    async def list_processes(self) -> list[dict[str, Any]]:
+        """Background commands the agent started in each running session sandbox."""
+        rows: list[dict[str, Any]] = []
+        for session_id, sandbox in self._pool.running().items():
+            try:
+                snapshots = await sandbox.list_sessions()
+            except Exception as exc:  # noqa: BLE001 - a sandbox that cannot report has none
+                logger.debug("preview_list_processes_failed", session_id=session_id, error=str(exc))
+                continue
+            rows.extend(
+                {
+                    "sessionId": session_id,
+                    "processId": snap.session_id,
+                    "command": snap.command,
+                    "running": snap.running,
+                    "exitCode": snap.exit_code,
+                    "elapsedSeconds": snap.elapsed_seconds,
+                }
+                for snap in snapshots
+            )
+        return rows
+
+    async def read_log(
+        self, session_id: str, process_id: str, *, max_bytes: int = LOG_TAIL_BYTES
+    ) -> dict[str, Any]:
+        """Return the tail of a background command's output without moving the agent's cursor.
+
+        Raises:
+            PreviewError: The session sandbox or the command is unknown.
+        """
+        sandbox = self._running_sandbox(session_id)
+        try:
+            probe = await sandbox.poll_session(process_id, wait_seconds=0, offset=0, max_bytes=1)
+            start = max(probe.page.window_start_offset, probe.page.total_bytes - max_bytes)
+            snap = await sandbox.poll_session(
+                process_id, wait_seconds=0, offset=start, max_bytes=max_bytes
+            )
+        except (KeyError, ValueError, NotImplementedError) as exc:
+            msg = f"No background command {process_id} in this session."
+            raise PreviewError(msg) from exc
+        return {
+            "text": snap.page.text,
+            "truncated": snap.page.offset > 0,
+            "running": snap.running,
+            "exitCode": snap.exit_code,
+        }
+
+    async def stop_process(self, session_id: str, process_id: str) -> None:
+        """Stop a background command and its process group.
+
+        Raises:
+            PreviewError: The session sandbox or the command is unknown.
+        """
+        sandbox = self._running_sandbox(session_id)
+        try:
+            await sandbox.cancel_session(process_id)
+        except (KeyError, ValueError, NotImplementedError) as exc:
+            msg = f"No background command {process_id} in this session."
+            raise PreviewError(msg) from exc
+        await self._close_port_forwards(session_id)
+
+    async def stop_port(self, port: int, session_id: str | None = None) -> None:
+        """Stop whatever listens on *port* in a session sandbox, then drop its forward.
+
+        Raises:
+            PreviewError: Nothing listens on *port*, or the backend cannot stop it.
+        """
+        session_id, sandbox = await self._find_sandbox(port, session_id)
+        try:
+            stopped = await sandbox.stop_listener(port)
+        except NotImplementedError as exc:
+            msg = "This sandbox cannot stop servers from Studio. Ask the agent to stop it."
+            raise PreviewError(msg) from exc
+        except RuntimeError as exc:
+            raise PreviewError(str(exc)) from exc
+        if not stopped:
+            msg = f"Nothing in the agent sandbox listens on port {port}."
+            raise PreviewError(msg)
+        await self._close_port_forwards(session_id, port)
+
     async def forward(self, port: int, session_id: str | None = None) -> str:
         """Start (or reuse) a loopback listener for *port* and return its URL.
 
@@ -94,6 +177,28 @@ class PortForwarder:
             for forward in list(self._forwards.values()):
                 await self._close_forward(forward)
             self._forwards.clear()
+
+    def _running_sandbox(self, session_id: str) -> Sandbox:
+        sandbox = self._pool.running().get(session_id)
+        if sandbox is None:
+            msg = "That agent sandbox is not running."
+            raise PreviewError(msg)
+        return sandbox
+
+    async def _close_port_forwards(self, session_id: str, port: int | None = None) -> None:
+        """Drop listeners whose sandbox port no longer serves (all of a session's by default)."""
+        sandbox = self._pool.running().get(session_id)
+        try:
+            live = await sandbox.listening_ports() if sandbox is not None else set()
+        except Exception:  # noqa: BLE001 - treat as "no ports"
+            live = set()
+        async with self._lock:
+            for key, forward in list(self._forwards.items()):
+                if forward.session_id != session_id or (port is not None and forward.port != port):
+                    continue
+                if forward.port not in live:
+                    await self._close_forward(forward)
+                    del self._forwards[key]
 
     def _url(self, forward: _Forward) -> str:
         return f"http://{self._host}:{forward.host_port}/"

@@ -115,3 +115,46 @@ async def test_preview_forwards_a_server_from_a_sandbox_without_network(tmp_path
     finally:
         await forwarder.close_all()
         await pool.close_all()
+
+
+@pytest.mark.asyncio
+async def test_processes_tray_stop_frees_the_port(tmp_path: Path) -> None:
+    from agent_forge.acp.preview import PortForwarder
+    from agent_forge.sandbox.warm import WarmSandboxPool
+
+    config = _config_for("docker")
+    (tmp_path / "index.html").write_text("tray\n", encoding="utf-8")
+    pool = WarmSandboxPool(idle_timeout_seconds=None)
+    forwarder = PortForwarder(pool)
+    lease = pool.lease("studio-session")
+    try:
+        sandbox = await lease.acquire(str(tmp_path), config)
+        started = await ShellStartTool().execute(
+            {"command": "python3 -u -m http.server 8765", "pty": False, "wait_seconds": 1.5},
+            sandbox,
+        )
+        assert started.exit_code == 0, started.error
+        # A server started outside the terminal tool, as `nohup ... &` would.
+        detached = await sandbox.exec(
+            "nohup python3 -m http.server 8766 >/tmp/s.log 2>&1 & sleep 1.5; echo started"
+        )
+        assert detached.exit_code == 0, detached.stderr
+        lease.release()
+
+        ports = {row["port"] for row in await forwarder.list_ports()}
+        assert {8765, 8766} <= ports
+        [process] = await forwarder.list_processes()
+        assert process["command"] == "python3 -u -m http.server 8765"
+        assert process["running"] is True
+        log = await forwarder.read_log("studio-session", process["processId"])
+        assert "Serving HTTP" in log["text"]
+
+        await forwarder.stop_process("studio-session", process["processId"])
+        await forwarder.stop_port(8766)
+        await asyncio.sleep(0.5)
+        ports = {row["port"] for row in await forwarder.list_ports()}
+        assert 8765 not in ports, "stopping the command frees its port"
+        assert 8766 not in ports, "stopping the port frees it"
+    finally:
+        await forwarder.close_all()
+        await pool.close_all()

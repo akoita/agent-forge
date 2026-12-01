@@ -14,6 +14,9 @@ interface DiagnosticsBarProps {
   /** Servers the agent started in its sandbox. */
   previewPorts?: PreviewPort[];
   onOpenPreview?: (port: PreviewPort) => void;
+  runningProcesses?: number;
+  processesOpen?: boolean;
+  onToggleProcesses?: () => void;
 }
 
 export function DiagnosticsBar({
@@ -27,6 +30,9 @@ export function DiagnosticsBar({
   onToggleTerminal,
   onSelectDiagnostic,
   previewPorts = [],
+  runningProcesses = 0,
+  processesOpen = false,
+  onToggleProcesses,
   onOpenPreview,
 }: DiagnosticsBarProps) {
   const [expanded, setExpanded] = useState(false);
@@ -94,6 +100,17 @@ export function DiagnosticsBar({
                 </button>
               ))}
             </span>
+          ) : null}
+          {onToggleProcesses ? (
+            <button
+              type="button"
+              className={`statusbar-btn${processesOpen ? " active" : ""}`}
+              aria-expanded={processesOpen}
+              title="Servers and background commands the agent started"
+              onClick={onToggleProcesses}
+            >
+              Processes{runningProcesses > 0 ? ` ${runningProcesses}` : ""}
+            </button>
           ) : null}
           {statusMessage ? <span className="statusbar-note">{statusMessage}</span> : null}
         </div>

@@ -7,6 +7,7 @@ How the Studio agent panel takes prompts, keeps the agent's servers alive, and o
 - A prompt box built for keyboard use: `@` file mentions, `/` commands, history, queued follow-ups and per-conversation drafts.
 - One warm sandbox per conversation, so servers the agent starts keep running between turns.
 - A preview pane that shows an app running in the sandbox beside the code, even with the sandbox network off.
+- A **Processes** tray that lists what the agent left running, with logs and a stop button.
 
 ## Where it runs
 
@@ -90,18 +91,33 @@ sequenceDiagram
 - Using the preview resets the sandbox idle timer.
 - Unattended runs (`agent-forge run`, the queue, the hosted service) still start and stop one sandbox per run.
 
+### Seeing and stopping what the agent left running
+
+Click **Processes** in the status bar (it shows how many commands run). The tray lists:
+
+| Section | Shows | Actions |
+| --- | --- | --- |
+| Servers | Every port a sandbox server listens on | **Preview**, **Stop** |
+| Background commands | Commands the agent started with `shell_start`, running first, with run time or exit code | **Logs** (last 32 KB, follows while running), **Stop** |
+
+- **Stop** on a command ends its whole process group. **Stop** on a server ends whatever listens on that port, even a server started with `nohup ... &`.
+- Reading logs never changes what the agent reads with `shell_poll`.
+- The agent is told to start servers with `shell_start`, so they show up here with their logs.
+- Esc closes the tray.
+
 ## How to test it
 
 ```bash
 pytest tests/unit/test_warm_sandbox.py tests/unit/test_preview_ports.py -v
-pytest tests/integration/test_warm_sandbox_integration.py -v   # needs Docker or bwrap
-(cd apps/studio && npx vitest run src/__tests__/PromptComposer.test.tsx src/__tests__/PreviewPane.test.tsx)
+pytest tests/integration/test_warm_sandbox_integration.py -v   # needs Docker or bwrap; covers stop freeing the port
+(cd apps/studio && npx vitest run src/__tests__/PromptComposer.test.tsx src/__tests__/PreviewPane.test.tsx src/__tests__/ProcessesTray.test.tsx)
 ```
 
 ## Limits
 
 - Drafts and queued follow-ups live in the page. A reload keeps the conversation but drops them.
-- bwrap forwards ports only with the sandbox network on.
+- bwrap forwards ports only with the sandbox network on. It can stop a server only when a `shell_start` command owns it.
+- The tray does not yet say which turn started a command.
 - A forwarded port is reachable by any local process, like `--publish-port`.
 - The path box shows the path you asked for. Links clicked inside the page are cross-origin, so Studio cannot read where they lead.
 - The preview URL is a `127.0.0.1` address, so it works only when the browser runs on the same machine as the bridge.
