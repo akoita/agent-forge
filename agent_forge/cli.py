@@ -2554,7 +2554,7 @@ def _ensure_studio_ui_built(app_root: Path, out: Console) -> None:
     if not installed.is_file() or (
         lockfile.is_file() and lockfile.stat().st_mtime > installed.stat().st_mtime
     ):
-        steps.append([npm, "ci", "--no-audit", "--no-fund"])
+        steps.append([npm, "ci", "--no-audit", "--no-fund"])  # boundary-ok: npm flag
     steps.append([npm, "run", "build"])
     out.print("Studio UI is missing or older than its source; rebuilding it (npm run build)...")
     for step in steps:
