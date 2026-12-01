@@ -41,13 +41,15 @@ interface ActivityBarProps {
   pressed: Record<string, boolean>;
   /** Counts shown on a slot, by action id. */
   badges?: Record<string, number>;
+  /** Work running behind a slot, by action id; shown as a live dot with its count in the tooltip. */
+  live?: Record<string, number>;
 }
 
 /**
  * The vertical bar of views on the left. Every slot is a registry action, so
  * its title, shortcut and enabled state match the command palette.
  */
-export function ActivityBar({ actions, pressed, badges = {} }: ActivityBarProps) {
+export function ActivityBar({ actions, pressed, badges = {}, live = {} }: ActivityBarProps) {
   const byId = new Map(actions.map((a) => [a.id, a]));
   const slot = ({ id, icon: Icon, label }: (typeof TOP)[number]) => {
     const action = byId.get(id);
@@ -55,6 +57,9 @@ export function ActivityBar({ actions, pressed, badges = {} }: ActivityBarProps)
     const keys = action.keys ? ` (${formatChord(action.keys)})` : "";
     const badge = badges[id] ?? 0;
     const isToggle = id in pressed;
+    const working = live[id] ?? 0;
+    const liveText = working > 0 ? ` · ${working} working` : "";
+    const waitingText = badge > 0 ? ` · ${badge} need you` : "";
     return (
       <button
         key={id}
@@ -62,11 +67,12 @@ export function ActivityBar({ actions, pressed, badges = {} }: ActivityBarProps)
         className={`activity-btn${pressed[id] ? " is-active" : ""}`}
         aria-label={label}
         aria-pressed={isToggle ? Boolean(pressed[id]) : undefined}
-        title={`${action.title}${keys}`}
+        title={`${action.title}${keys}${liveText}${waitingText}`}
         disabled={!action.enabled}
         onClick={action.run}
       >
         <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+        {working > 0 ? <span className="activity-live" data-testid={`live-${id}`} aria-hidden="true" /> : null}
         {badge > 0 ? <span className="activity-badge">{badge > 99 ? "99+" : badge}</span> : null}
       </button>
     );

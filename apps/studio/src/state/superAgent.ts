@@ -1,183 +1,240 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAcpSession } from "../hooks/useAcpSession";
+import type { ACPTransport } from "../types/acp";
 import type {
   PendingDiffItem,
-  SuperAdmissionMode,
-  SuperStateResponse,
-  SuperTicket,
+  SuperThread,
+  SuperThreadDetail,
+  ThreadsResponse,
   WorkspaceTransport,
 } from "../types/workspace";
 import type { Notices } from "./notices";
 
-const SUPER_POLL_INTERVAL_MS = 3000;
+/** How often the threads list refreshes while a thread works, and while all are idle. */
+const THREADS_POLL_ACTIVE_MS = 1500;
+const THREADS_POLL_IDLE_MS = 8000;
 
 interface SuperAgentDeps {
   client: WorkspaceTransport;
+  /** The Super-Agent chat's own connection, so its turns never block the Agent's. */
+  acp: ACPTransport;
   notices: Notices;
   reloadWorkspace: () => Promise<void>;
-  /** Provider and model the workers use, from the agent session. */
-  workerProvider: string;
-  workerModel: string;
-  /** Show a ticket's branch diff in the review pane. */
+  /** The open folder; threads load and poll only while one is open. */
+  workspaceRoot: string;
+  /** Show a thread's branch diff in the review pane. */
   reviewDiff: (firstId: string) => void;
 }
 
-/** Super-Agent board state, ticket diffs and the calls that move tickets. */
-export function useSuperAgent({ client, notices, reloadWorkspace, workerProvider, workerModel, reviewDiff }: SuperAgentDeps) {
-  const [state, setState] = useState<SuperStateResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+type ThreadAction = (threadId: string) => Promise<ThreadsResponse>;
+
+/** The Super-Agent chat, its worker threads, and the calls that steer them. */
+export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspaceRoot, reviewDiff }: SuperAgentDeps) {
+  const session = useAcpSession({ acp, onTurnCompleted: reloadWorkspace, role: "supervisor" });
+  const [threads, setThreads] = useState<ThreadsResponse | null>(null);
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<SuperThreadDetail | null>(null);
+  const [busy, setBusy] = useState(false);
   const [diffs, setDiffs] = useState<PendingDiffItem[]>([]);
+  const startedFor = useRef<string | null>(null);
   const { setStatus, setError, reportError } = notices;
 
-  /** Run one board call with the shared loading flag and error reporting. */
-  const call = useCallback(
-    async <T,>(fn: () => Promise<T>, fallback: string): Promise<T | null> => {
-      setLoading(true);
+  const load = useCallback(async () => {
+    if (!client.listThreads) return;
+    try {
+      setThreads(await client.listThreads());
+    } catch {
+      // The list refreshes on its own; a missed poll is not worth a banner.
+    }
+  }, [client]);
+
+  const loadDetail = useCallback(
+    async (threadId: string) => {
+      if (!client.getThread) return;
+      try {
+        setDetail(await client.getThread(threadId));
+      } catch (err) {
+        reportError(err, "Failed to load the thread.");
+      }
+    },
+    [client, reportError],
+  );
+
+  /** Start, or resume, the Super-Agent conversation for the open folder once. */
+  const { startSessionFlow, setAgentError } = session;
+  const ensureSession = useCallback(() => {
+    if (!workspaceRoot || startedFor.current === workspaceRoot) return;
+    startedFor.current = workspaceRoot;
+    startSessionFlow(workspaceRoot).catch((err: unknown) => {
+      startedFor.current = null;
+      setAgentError(err instanceof Error ? err.message : "Failed to start the Super-Agent.");
+    });
+  }, [setAgentError, startSessionFlow, workspaceRoot]);
+
+  /** Opening the panel: refresh threads and make sure the conversation is there. */
+  const open = useCallback(() => {
+    void load();
+    ensureSession();
+  }, [ensureSession, load]);
+
+  /** Run one thread action with the busy flag, then refresh the list and the open thread. */
+  const runAction = useCallback(
+    async (threadId: string, action: ThreadAction | undefined, done: string) => {
+      if (!action) return;
+      setBusy(true);
       setError("");
       try {
-        return await fn();
+        setThreads(await action.call(client, threadId));
+        setStatus(done);
+        await loadDetail(threadId);
       } catch (err) {
-        reportError(err, fallback);
-        return null;
+        reportError(err, "The thread action failed.");
       } finally {
-        setLoading(false);
+        setBusy(false);
       }
     },
-    [reportError, setError],
+    [client, loadDetail, reportError, setError, setStatus],
   );
 
-  const load = useCallback(async () => {
-    if (!client.getSuperState) return;
-    setLoading(true);
-    try {
-      setState(await client.getSuperState());
-    } catch (err) {
-      reportError(err, "Failed to load Super-Agent state.");
-    } finally {
-      setLoading(false);
-    }
-  }, [client, reportError]);
+  const approve = useCallback(
+    (threadId: string) => void runAction(threadId, client.approveThread, "The thread is running"),
+    [client, runAction],
+  );
+  const cancel = useCallback(
+    (threadId: string) => void runAction(threadId, client.cancelThread, "Thread stopped"),
+    [client, runAction],
+  );
+  const integrate = useCallback(
+    (threadId: string) =>
+      void runAction(threadId, client.integrateThread, "Thread integrated").then(() => reloadWorkspace()),
+    [client, reloadWorkspace, runAction],
+  );
 
-  const routeInput = useCallback(
-    async (rawText: string, mode: SuperAdmissionMode, allowQuestion = false): Promise<SuperStateResponse | null> => {
-      if (!client.routeSuperInput) return null;
-      const next = await call(() => client.routeSuperInput!(rawText, mode, allowQuestion), "Failed to route Super-Agent input.");
-      if (next) {
-        setState(next);
-        if (next.routed !== false) {
-          const admitted = next.admitted_ids?.length ?? 0;
-          setStatus(
-            admitted > 0 ? `Planned ${admitted} ticket(s). Choose Run tickets to start workers.` : "Planned Super-Agent input",
-          );
+  const message = useCallback(
+    async (threadId: string, text: string) => {
+      if (!client.messageThread) return;
+      setBusy(true);
+      setError("");
+      try {
+        const next = await client.messageThread(threadId, text);
+        setThreads(next);
+        const outcome = next.thread?.outcome;
+        if (outcome === "new_thread" && next.thread) {
+          setSelectedThreadId(next.thread.id);
+          setStatus("That thread had ended, so a follow-up thread started");
+          await loadDetail(next.thread.id);
+        } else {
+          setStatus(outcome === "queued" ? "Message queued for the thread" : "Message sent");
+          await loadDetail(threadId);
         }
-      }
-      return next;
-    },
-    [call, client, setStatus],
-  );
-
-  const dispatch = useCallback(
-    async (verifyCommand: string) => {
-      if (!client.dispatchSuperTickets) return;
-      const next = await call(
-        () =>
-          client.dispatchSuperTickets!({
-            provider: workerProvider || undefined,
-            model: workerModel || undefined,
-            verifyCommand,
-          }),
-        "Failed to start Super-Agent workers.",
-      );
-      if (next) {
-        setState(next);
-        setStatus("Super-Agent workers started");
+      } catch (err) {
+        reportError(err, "Failed to message the thread.");
+      } finally {
+        setBusy(false);
       }
     },
-    [call, client, setStatus, workerModel, workerProvider],
+    [client, loadDetail, reportError, setError, setStatus],
   );
 
-  const cancelTicket = useCallback(
-    async (ticket: SuperTicket) => {
-      if (!client.cancelSuperTicket) return;
-      const next = await call(() => client.cancelSuperTicket!(ticket.ticket_id), "Failed to cancel ticket.");
-      if (next) {
-        setState(next);
-        setStatus(`Cancelled ${ticket.ticket_id}`);
+  const saveSettings = useCallback(
+    async (verifyCommand: string | null) => {
+      if (!client.updateThreadSettings) return;
+      setError("");
+      try {
+        setThreads(await client.updateThreadSettings({ verifyCommand }));
+        setStatus(verifyCommand ? `Threads are checked with ${verifyCommand}` : "Thread check reset");
+      } catch (err) {
+        reportError(err, "Failed to save thread settings.");
       }
     },
-    [call, client, setStatus],
+    [client, reportError, setError, setStatus],
   );
 
-  const resolveInbox = useCallback(
-    async (itemId: string, decision: "approve" | "reject") => {
-      if (!client.resolveSuperInbox) return;
-      const next = await call(() => client.resolveSuperInbox!(itemId, decision), "Failed to resolve Inbox item.");
-      if (next) {
-        setState(next);
-        setStatus(`Inbox item ${itemId}: ${decision}`);
-      }
-    },
-    [call, client, setStatus],
-  );
-
-  const integrateReady = useCallback(
-    async (ticketIds?: string[]) => {
-      if (!client.integrateSuperReady) return;
-      await call(async () => {
-        setState(await client.integrateSuperReady!("merge", ticketIds));
-        await reloadWorkspace();
-        setStatus(ticketIds ? "Integrated the reviewed Super-Agent ticket" : "Integrated checked Super-Agent tickets");
-      }, "Failed to integrate verified tickets.");
-    },
-    [call, client, reloadWorkspace, setStatus],
-  );
-
-  const reviewTicketDiff = useCallback(
-    async (ticket: SuperTicket) => {
+  const reviewThreadDiff = useCallback(
+    async (thread: Pick<SuperThread, "id" | "title">) => {
       if (!client.getSuperTicketDiff) return;
-      const resp = await call(() => client.getSuperTicketDiff!(ticket.ticket_id), `Failed to load diff for ${ticket.ticket_id}`);
-      if (!resp) return;
-      const mapped: PendingDiffItem[] = resp.files.map((file) => ({
-        id: `super:${ticket.ticket_id}:${file.path}`,
-        toolCallId: ticket.ticket_id,
-        title: ticket.title,
-        path: file.path,
-        oldText: file.oldText,
-        newText: file.newText,
-        applied: false,
-      }));
-      if (mapped.length === 0) {
-        setStatus(`No branch diff files found for ${ticket.ticket_id}`);
-        return;
+      setBusy(true);
+      try {
+        const resp = await client.getSuperTicketDiff(thread.id);
+        const mapped: PendingDiffItem[] = resp.files.map((file) => ({
+          id: `super:${thread.id}:${file.path}`,
+          toolCallId: thread.id,
+          title: thread.title,
+          path: file.path,
+          oldText: file.oldText,
+          newText: file.newText,
+          applied: false,
+        }));
+        if (mapped.length === 0) {
+          setStatus(`No changes found for ${thread.title}`);
+          return;
+        }
+        const ids = new Set(mapped.map((m) => m.id));
+        setDiffs((prev) => [...prev.filter((item) => !ids.has(item.id)), ...mapped]);
+        reviewDiff(mapped[0].id);
+      } catch (err) {
+        reportError(err, `Failed to load the diff for ${thread.title}`);
+      } finally {
+        setBusy(false);
       }
-      const ids = new Set(mapped.map((m) => m.id));
-      setDiffs((prev) => [...prev.filter((item) => !ids.has(item.id)), ...mapped]);
-      reviewDiff(mapped[0].id);
     },
-    [call, client, reviewDiff, setStatus],
+    [client, reportError, reviewDiff, setStatus],
   );
 
-  // Poll while workers run; reload files once they stop.
-  const running = Boolean(state?.dispatch?.running);
+  // Keep thread states fresh: fast while a thread or the Super-Agent works, slow otherwise.
+  const active =
+    session.promptRunning ||
+    (threads?.threads ?? []).some(
+      (t) => t.live || t.status === "running" || t.status === "checking" || t.status === "queued",
+    );
   useEffect(() => {
-    if (!running || !client.getSuperState) return undefined;
-    const getState = client.getSuperState.bind(client);
-    const timer = window.setInterval(() => {
-      getState()
-        .then((next) => {
-          setState(next);
-          if (!next.dispatch?.running) void reloadWorkspace();
-        })
-        .catch(() => undefined);
-    }, SUPER_POLL_INTERVAL_MS);
+    if (!workspaceRoot || !client.listThreads) return undefined;
+    const timer = window.setInterval(() => void load(), active ? THREADS_POLL_ACTIVE_MS : THREADS_POLL_IDLE_MS);
     return () => window.clearInterval(timer);
-  }, [client, running, reloadWorkspace]);
+  }, [active, client, load, workspaceRoot]);
 
+  // The open thread follows its list row: refetch its detail whenever the row changes.
+  const row = threads?.threads.find((t) => t.id === selectedThreadId);
+  const rowStamp = row ? `${row.updated_at}|${row.steps}|${row.status}|${row.current_step}` : "";
+  useEffect(() => {
+    if (selectedThreadId) void loadDetail(selectedThreadId);
+    else setDetail(null);
+  }, [loadDetail, selectedThreadId, rowStamp]);
+
+  const { reset: resetSession } = session;
   const reset = useCallback(() => {
-    setState(null);
+    setThreads(null);
+    setSelectedThreadId(null);
+    setDetail(null);
     setDiffs([]);
-  }, []);
+    resetSession();
+    startedFor.current = null;
+  }, [resetSession]);
 
-  return { state, loading, diffs, load, routeInput, dispatch, cancelTicket, resolveInbox, integrateReady, reviewTicketDiff, reset };
+  const counts = threads?.counts ?? {};
+  return {
+    session,
+    threads: threads?.threads ?? [],
+    counts,
+    /** Threads with a worker on them, for the activity bar. */
+    workingCount: (counts.running ?? 0) + (counts.checking ?? 0),
+    waitingCount: counts.needs_you ?? 0,
+    settings: threads?.settings ?? null,
+    selectedThreadId,
+    selectThread: setSelectedThreadId,
+    detail,
+    busy,
+    diffs,
+    load,
+    open,
+    approve,
+    cancel,
+    integrate,
+    message,
+    saveSettings,
+    reviewThreadDiff,
+    reset,
+  };
 }
 
 export type SuperAgentStore = ReturnType<typeof useSuperAgent>;

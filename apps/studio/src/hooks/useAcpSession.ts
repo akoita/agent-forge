@@ -12,6 +12,7 @@ import type {
   PromptOptions,
   SessionConfigOption,
   SessionInfo,
+  SessionRole,
   SessionUpdate,
   AgentErrorInfo,
   TurnReceipt,
@@ -35,6 +36,15 @@ interface UseAcpSessionOptions {
   acp: ACPTransport;
   onTurnCompleted?: () => Promise<void> | void;
   readFileBuffer?: ACPReadFileHandler;
+  /**
+   * "supervisor" drives the Super-Agent chat: it resumes the folder's latest
+   * Super-Agent conversation and lists only those. Default "agent".
+   */
+  role?: SessionRole;
+}
+
+function sessionRole(info: SessionInfo): SessionRole {
+  return info._meta?.role === "supervisor" ? "supervisor" : "agent";
 }
 
 function normalizeDiffPath(rawPath: string, workspaceRoot: string): string {
@@ -53,7 +63,17 @@ export function useAcpSession({
   acp,
   onTurnCompleted,
   readFileBuffer,
+  role = "agent",
 }: UseAcpSessionOptions) {
+  const ofRole = useCallback(
+    (list: SessionInfo[]) => list.filter((info) => sessionRole(info) === role),
+    [role],
+  );
+  const openSession = useCallback(
+    (cwd: string) =>
+      role === "supervisor" ? acp.newSession(cwd, { role }) : acp.newSession(cwd),
+    [acp, role],
+  );
   const [connectionState, setConnectionState] = useState<ACPConnectionState>(
     acp.getConnectionState(),
   );
@@ -87,7 +107,9 @@ export function useAcpSession({
   }, [activeSessionId]);
 
   useEffect(() => {
-    acp.setReadFileHandler(readFileBuffer ?? null);
+    // A chat without editor buffers (the Super-Agent) leaves the handler alone.
+    if (!readFileBuffer) return undefined;
+    acp.setReadFileHandler(readFileBuffer);
     return () => acp.setReadFileHandler(null);
   }, [acp, readFileBuffer]);
 
@@ -339,18 +361,24 @@ export function useAcpSession({
       setImageInputSupported(promptCaps?.image === true);
 
       const listResp = await acp.listSessions(workspaceRoot || undefined);
-      setSessions(listResp.sessions);
+      setSessions(ofRole(listResp.sessions));
 
-      if (workspaceRoot) {
-        const created = await acp.newSession(workspaceRoot);
+      const resume = role === "supervisor" ? ofRole(listResp.sessions)[0] : undefined;
+      if (workspaceRoot && resume) {
+        activeSessionRef.current = resume.sessionId;
+        setActiveSessionId(resume.sessionId);
+        const loaded = await acp.loadSession(resume.sessionId, workspaceRoot);
+        setConfigOptions(loaded.configOptions);
+      } else if (workspaceRoot) {
+        const created = await openSession(workspaceRoot);
         activeSessionRef.current = created.sessionId;
         setActiveSessionId(created.sessionId);
         setConfigOptions(created.configOptions);
         const refreshed = await acp.listSessions(workspaceRoot);
-        setSessions(refreshed.sessions);
+        setSessions(ofRole(refreshed.sessions));
       }
     },
-    [acp],
+    [acp, ofRole, openSession, role],
   );
 
   const selectSession = useCallback(
@@ -393,16 +421,16 @@ export function useAcpSession({
     toolTitlesRef.current.clear();
     setVerification({ status: "idle", detail: "New session ready" });
     try {
-      const created = await acp.newSession(cwd);
+      const created = await openSession(cwd);
       activeSessionRef.current = created.sessionId;
       setActiveSessionId(created.sessionId);
       setConfigOptions(created.configOptions);
       const listResp = await acp.listSessions(cwd);
-      setSessions(listResp.sessions);
+      setSessions(ofRole(listResp.sessions));
     } catch (err) {
       setAgentError(err instanceof Error ? err.message : "Failed to create ACP session.");
     }
-  }, [acp]);
+  }, [acp, ofRole, openSession]);
 
   const submitPrompt = useCallback(
     async (text: string, images: PromptImageInput[] = [], options: PromptOptions = {}) => {
@@ -456,7 +484,7 @@ export function useAcpSession({
         }
         if (workspaceRootRef.current) {
           const listResp = await acp.listSessions(workspaceRootRef.current);
-          setSessions(listResp.sessions);
+          setSessions(ofRole(listResp.sessions));
         }
         await onTurnCompleted?.();
       } catch (err) {
@@ -473,7 +501,7 @@ export function useAcpSession({
         setPermissionQueue((prev) => prev.filter((item) => item.sessionId !== sessionId));
       }
     },
-    [acp, nextId, onTurnCompleted],
+    [acp, nextId, ofRole, onTurnCompleted],
   );
 
   const cancelTurn = useCallback(() => {

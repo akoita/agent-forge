@@ -27,8 +27,12 @@ export interface SessionInfo {
     provider?: string;
     model?: string;
     turnCount?: number;
+    /** "supervisor" for a Super-Agent chat, "agent" (or absent) for a coding chat. */
+    role?: SessionRole;
   };
 }
+
+export type SessionRole = "agent" | "supervisor";
 
 export interface SessionListResult {
   sessions: SessionInfo[];
@@ -317,7 +321,7 @@ export interface ACPTransport {
   getConnectionState(): ACPConnectionState;
   initialize(): Promise<InitializeResult>;
   listSessions(cwd?: string, cursor?: string): Promise<SessionListResult>;
-  newSession(cwd: string): Promise<SessionNewResult>;
+  newSession(cwd: string, options?: { role?: SessionRole }): Promise<SessionNewResult>;
   loadSession(sessionId: string, cwd?: string): Promise<SessionLoadResult>;
   sendPrompt(
     sessionId: string,

@@ -23,8 +23,10 @@ export function Workbench() {
 
   // With the agent open, the file pane shows only when it has something in it.
   // Editor focus keeps the file pane open, with the welcome screen when it is empty.
+  const chatOpen = views.agent || views.superAgent;
+  const superSession = superAgent.session;
   const editorVisible =
-    !views.agent ||
+    !chatOpen ||
     layout.focus === "editor" ||
     editor.tabs.length > 0 ||
     views.reviewingDiff ||
@@ -46,9 +48,10 @@ export function Workbench() {
           "view.focus": layout.focus === "editor",
           "agent.reviewDiffs": views.reviewingDiff,
         }}
+        live={{ "view.superAgent": superAgent.workingCount }}
         badges={{
           "agent.reviewDiffs": store.allDiffs.filter((d) => !d.applied).length,
-          "view.superAgent": superAgent.state?.summary.unresolved_inbox ?? 0,
+          "view.superAgent": superAgent.waitingCount,
           "view.processes": sandbox.runningCount,
         }}
       />
@@ -77,7 +80,56 @@ export function Workbench() {
           </>
         )}
 
-        {views.agent ? (
+        {views.superAgent ? (
+          <SuperAgentPanel
+            chat={{
+              connected: conn.connected,
+              connectionState: superSession.connectionState,
+              sessions: superSession.sessions,
+              activeSessionId: superSession.activeSessionId,
+              configOptions: superSession.configOptions,
+              availableCommands: [],
+              planEntries: superSession.planEntries,
+              timeline: superSession.timeline,
+              pendingPermission: superSession.pendingPermission,
+              pendingPermissionCount: superSession.pendingPermissionCount,
+              usage: superSession.usage,
+              promptRunning: superSession.promptRunning,
+              agentError: superSession.agentError,
+              onDismissError: () => superSession.setAgentError(""),
+              onSelectSession: (sessionId) => void superSession.selectSession(sessionId),
+              onNewSession: () => void superSession.createNewSession(),
+              onChangeConfig: (configId, value) => void superSession.changeConfigOption(configId, value),
+              onSendPrompt: (text) => void superSession.submitPrompt(text),
+              modelHealth: superSession.modelHealth,
+              onRecheckModel: superSession.recheckModel,
+              onCancelTurn: superSession.cancelTurn,
+              onRespondPermission: superSession.respondPermission,
+              onOpenLocation: store.openAgentLocation,
+              draftStore: store.draftStore,
+              missingKey: store.missingKey,
+              onAddKey: store.openApiKeys,
+            }}
+            threads={superAgent.threads}
+            counts={superAgent.counts}
+            settings={superAgent.settings}
+            selectedThreadId={superAgent.selectedThreadId}
+            threadDetail={superAgent.detail}
+            busy={superAgent.busy}
+            modelLabel={["provider", "model"]
+              .map((id) => superSession.configOptions.find((opt) => opt.id === id)?.currentValue)
+              .filter(Boolean)
+              .join(" / ")}
+            onSelectThread={superAgent.selectThread}
+            onMessageThread={superAgent.message}
+            onApproveThread={client.approveThread ? superAgent.approve : undefined}
+            onCancelThread={client.cancelThread ? superAgent.cancel : undefined}
+            onIntegrateThread={client.integrateThread ? superAgent.integrate : undefined}
+            onReviewThreadDiff={client.getSuperTicketDiff ? (thread) => void superAgent.reviewThreadDiff(thread) : undefined}
+            onSaveSettings={client.updateThreadSettings ? superAgent.saveSettings : undefined}
+            onClose={() => viewDispatch({ type: "set", patch: { superAgent: false } })}
+          />
+        ) : views.agent ? (
           <AgentPanel
             connected={conn.connected}
             connectionState={agent.connectionState}
@@ -113,7 +165,7 @@ export function Workbench() {
           />
         ) : null}
 
-        {views.agent && editorVisible ? (
+        {chatOpen && editorVisible ? (
           <ResizeHandle
             label="Resize file pane"
             value={layout.editorWidth}
@@ -141,25 +193,6 @@ export function Workbench() {
           onClose={() => viewDispatch({ type: "set", patch: { memory: false } })}
         />
 
-        <SuperAgentPanel
-          open={views.superAgent}
-          connected={conn.connected}
-          state={superAgent.state}
-          loading={superAgent.loading}
-          onRefresh={superAgent.load}
-          workerModelLabel={[store.workerProvider, store.workerModel].filter(Boolean).join(" / ")}
-          onRouteInput={superAgent.routeInput}
-          onDispatch={client.dispatchSuperTickets ? superAgent.dispatch : undefined}
-          onCancelTicket={client.cancelSuperTicket ? superAgent.cancelTicket : undefined}
-          onAskAgent={(text) => {
-            viewDispatch({ type: "set", patch: { agent: true } });
-            void agent.submitPrompt(text);
-          }}
-          onResolveInbox={superAgent.resolveInbox}
-          onIntegrateReady={superAgent.integrateReady}
-          onReviewTicketDiff={superAgent.reviewTicketDiff}
-          onClose={() => viewDispatch({ type: "set", patch: { superAgent: false } })}
-        />
       </div>
     </div>
   );

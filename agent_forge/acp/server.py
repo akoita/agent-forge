@@ -51,6 +51,14 @@ from agent_forge.acp.protocol import (
     model_providers,
     translate_acp_mcp_servers,
 )
+from agent_forge.acp.super_threads import ThreadService
+from agent_forge.acp.supervisor import (
+    AGENT_ROLE,
+    SUPERVISOR_ROLE,
+    build_supervisor_prompt,
+    create_supervisor_registry,
+    null_sandbox_factory,
+)
 from agent_forge.agent.approvals import (
     ApprovalGate,
     ApprovalRequest,
@@ -155,6 +163,8 @@ class ACPSession:
     """Images attached to the prompt of the turn in flight; cleared when it ends."""
     turn_dry_run: bool = False
     """The turn in flight runs on the scripted tour model, with no key; cleared when it ends."""
+    role: str = AGENT_ROLE
+    """``agent`` for a coding chat, ``supervisor`` for the Super-Agent chat that runs threads."""
 
     def __post_init__(self) -> None:
         if self.dev_session is None:
@@ -302,6 +312,14 @@ def _apply_mode_selection(session: ACPSession, mode_id: str) -> None:
         session.approval_mode = "prompt"
 
 
+def _requested_role(params: dict[str, Any]) -> str:
+    """Read the session role a client asks for in ``_meta.agentForge.role``."""
+    meta = params.get("_meta")
+    forge = meta.get("agentForge") if isinstance(meta, dict) else None
+    role = forge.get("role") if isinstance(forge, dict) else None
+    return SUPERVISOR_ROLE if role == SUPERVISOR_ROLE else AGENT_ROLE
+
+
 def _map_session_summary(summary: SessionSummary) -> dict[str, Any]:
     return {
         "sessionId": summary.id,
@@ -312,6 +330,7 @@ def _map_session_summary(summary: SessionSummary) -> dict[str, Any]:
             "provider": summary.provider,
             "model": summary.model,
             "turnCount": summary.turn_count,
+            "role": summary.role or AGENT_ROLE,
         },
     }
 
@@ -387,6 +406,7 @@ class ACPServer:
         # A shared pool (the Studio bridge) outlives this connection, so sandboxes
         # survive a browser reload. Without one, the server owns a private pool.
         self._owns_sandbox_pool = sandbox_pool is None
+        self._thread_service: ThreadService | None = None
         self._sandbox_pool = sandbox_pool or WarmSandboxPool(
             idle_timeout_seconds=getattr(
                 self._config.sandbox,
@@ -488,6 +508,20 @@ class ACPServer:
             if is_api_key_required(cfg, provider_name, base_url=base_url) and not api_key:
                 raise RuntimeError(missing_key_message(provider_name, env_name))
 
+        if session.role == SUPERVISOR_ROLE:
+            return await self._run_supervisor_turn(
+                session,
+                prompt_text,
+                cfg,
+                agent_cfg,
+                provider_name,
+                api_key,
+                provider_factory,
+                event_bus,
+                approval_gate,
+                cancellation_token,
+            )
+
         if session.context_engine is None and cfg.context.enabled:
             session.context_engine = _resolve_context_engine_for_config(
                 session.cwd,
@@ -520,6 +554,50 @@ class ACPServer:
             task_images=list(session.turn_images) or None,
             stream_tokens=True,
             warm_sandbox=self._sandbox_pool.lease(session.session_id),
+        )
+
+    async def _run_supervisor_turn(
+        self,
+        session: ACPSession,
+        prompt_text: str,
+        cfg: ForgeConfig,
+        agent_cfg: AgentConfig,
+        provider_name: str,
+        api_key: str,
+        provider_factory: Any,
+        event_bus: EventBus,
+        approval_gate: ApprovalGate,
+        cancellation_token: CancellationToken,
+    ) -> AgentRun:
+        """Run one Super-Agent turn: thread tools only, no sandbox, no repo context."""
+        from agent_forge.agent.runner import run_agent_task
+
+        sup_cfg = cfg.model_copy(deep=True)
+        sup_cfg.context.enabled = False
+        sup_cfg.subagents.enabled = False
+        sup_cfg.mcp.servers = {}
+        agent_cfg.context_enabled = False
+        service = self.thread_service
+        provider, model = agent_cfg.provider, agent_cfg.model
+        return await run_agent_task(
+            prompt_text,
+            session.cwd,
+            sup_cfg,
+            agent_cfg,
+            provider_name,
+            api_key,
+            event_bus=event_bus,
+            cancellation_token=cancellation_token,
+            approval_gate=approval_gate,
+            dev_session=session.dev_session,
+            sandbox_factory=null_sandbox_factory,
+            provider_factory=provider_factory,
+            tools_factory=lambda: create_supervisor_registry(
+                service, session.cwd, provider=provider, model=model
+            ),
+            discover_extensions=False,
+            stream_tokens=True,
+            system_prompt=build_supervisor_prompt(session.cwd),
         )
 
     def _default_session_provider(self) -> str:
@@ -718,6 +796,7 @@ class ACPServer:
         session.dev_session.provider = session.provider or self._default_session_provider()
         session.dev_session.model = session.model or self._default_session_model()
         session.dev_session.approval_mode = session.approval_mode or self._approval_mode
+        session.dev_session.metadata["role"] = session.role
         session.dev_session.metadata["acp"] = {
             "allowed_categories": sorted(session.allowed_categories),
             "allowed_command_patterns": list(session.allowed_command_patterns),
@@ -735,6 +814,7 @@ class ACPServer:
         session_id: str,
         cwd: str,
         mcp_servers: dict[str, MCPServerSettings],
+        role: str = AGENT_ROLE,
     ) -> ACPSession:
         provider = self._default_session_provider()
         model = self._default_session_model()
@@ -759,7 +839,12 @@ class ACPServer:
             execution_mode=execution_mode,
             mode_id=mode_id,
             dev_session=dev_session,
+            role=role,
         )
+        if role == SUPERVISOR_ROLE:
+            dev_session.title = "Super-Agent"
+            # Merging a thread always asks the user, whatever the chat's mode.
+            session.approval_mode = "prompt"
         self._sessions[session_id] = session
         self._persist_acp_session(session)
         return session
@@ -799,6 +884,9 @@ class ACPServer:
             execution_mode=execution_mode,
             mode_id=mode_id,
             dev_session=dev_session,
+            role=SUPERVISOR_ROLE
+            if dev_session.metadata.get("role") == SUPERVISOR_ROLE
+            else AGENT_ROLE,
         )
         self._sessions[session_id] = session
         return session
@@ -861,6 +949,7 @@ class ACPServer:
             session_id=session_id,
             cwd=resolved_cwd,
             mcp_servers=mcp_servers,
+            role=_requested_role(params),
         )
         await self._sandbox_pool.close_other_workspaces(resolved_cwd)
         await self._send_json(
@@ -1559,6 +1648,17 @@ class ACPServer:
             await asyncio.gather(*active_tasks, return_exceptions=True)
         if self._owns_sandbox_pool:
             await self._sandbox_pool.close_all()
+
+    def share_thread_service(self, service: ThreadService) -> None:
+        """Use the bridge's thread service, so Studio and the supervisor see the same threads."""
+        self._thread_service = service
+
+    @property
+    def thread_service(self) -> ThreadService:
+        """Thread service the supervisor's tools act on."""
+        if self._thread_service is None:
+            self._thread_service = ThreadService(session_store=self._session_store)
+        return self._thread_service
 
     def share_sandbox_pool(self, pool: WarmSandboxPool) -> None:
         """Use a pool that outlives this connection; its owner stops the sandboxes."""

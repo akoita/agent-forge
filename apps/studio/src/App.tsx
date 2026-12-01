@@ -15,6 +15,8 @@ import type { EditorDiagnostic, WorkspaceTransport } from "./types/workspace";
 export interface StudioAppProps {
   transport?: WorkspaceTransport;
   acpTransport?: ACPTransport;
+  /** Connection for the Super-Agent chat. Defaults to its own WebSocket client. */
+  superAcpTransport?: ACPTransport;
   initialDiagnostics?: EditorDiagnostic[];
   editorRenderer?: EditorRenderer;
   diffRenderer?: DiffRenderer;
@@ -30,6 +32,7 @@ const NO_DIAGNOSTICS: EditorDiagnostic[] = [];
 export function StudioApp({
   transport,
   acpTransport,
+  superAcpTransport,
   initialDiagnostics = NO_DIAGNOSTICS,
   editorRenderer,
   diffRenderer,
@@ -37,7 +40,12 @@ export function StudioApp({
 }: StudioAppProps) {
   const client = useMemo(() => transport ?? new HttpWorkspaceClient(), [transport]);
   const acpClient = useMemo(() => acpTransport ?? new WebSocketACPClient(), [acpTransport]);
-  const store = useStudioStore({ client, acpClient, diagnostics: initialDiagnostics });
+  // The Super-Agent chat has its own connection, so its turns never block the Agent's.
+  const superAcpClient = useMemo(
+    () => superAcpTransport ?? acpTransport ?? new WebSocketACPClient(),
+    [superAcpTransport, acpTransport],
+  );
+  const store = useStudioStore({ client, acpClient, superAcpClient, diagnostics: initialDiagnostics });
   const { actions, history, pickHistory } = useStudioCommands(store);
   const renderers = useMemo(
     () => ({ editorRenderer, diffRenderer, terminalWsFactory }),

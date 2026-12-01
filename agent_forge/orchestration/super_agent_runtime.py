@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from agent_forge.agent.approvals import ApprovalGate
+    from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
     from agent_forge.orchestration.super_agent import TicketLedger
 
@@ -58,6 +59,7 @@ def build_super_dispatcher(
     target_branch: str | None = None,
     provider_override: str | None = None,
     build_worker: bool = True,
+    session_store: SessionStore | None = None,
 ) -> tuple[SuperAgentDispatcher, EventBus]:
     """Construct a :class:`SuperAgentDispatcher` and its event bus from *cfg*.
 
@@ -74,6 +76,8 @@ def build_super_dispatcher(
         target_branch: Branch that verified tickets integrate into.
         provider_override: Provider for workers instead of the configured default.
         build_worker: ``False`` builds a dispatcher that only integrates.
+        session_store: Where workers save their conversations, so a client can
+            show each ticket's steps later. ``None`` keeps them in memory only.
 
     Returns:
         The dispatcher and the event bus it publishes ticket updates on.
@@ -110,6 +114,7 @@ def build_super_dispatcher(
             sandbox_factory=create_sandbox,
             parent_tools=create_default_registry(),
             event_bus=event_bus,
+            session_store=session_store,
         )
 
     if approval_gate is None:
