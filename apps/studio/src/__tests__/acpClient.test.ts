@@ -167,6 +167,41 @@ describe("WebSocketACPClient JSON-RPC 2.0 contract", () => {
     await cfgPromise;
   });
 
+  it("reads the approval policy and sends an approved command pattern", async () => {
+    const { client, getSocket } = createHarness();
+    const seen: unknown[] = [];
+    client.onPermissionRequest((req) => seen.push(req.policy));
+    const connPromise = client.connect();
+    const sock = getSocket();
+    sock.emitOpen();
+    await connPromise;
+    const policy = {
+      category: "file_deletion",
+      reason: "Shell command deletes files via 'rm'.",
+      rule: "run_shell command matches /rm/",
+      mode: "prompt",
+      suggestedPattern: "rm *",
+    };
+    sock.emitMessage({
+      jsonrpc: "2.0",
+      id: 41,
+      method: "session/request_permission",
+      params: {
+        sessionId: "s",
+        toolCall: { title: "run_shell", kind: "execute", rawInput: { command: "rm a" } },
+        options: [{ optionId: "allow_pattern", name: "Allow commands like this", kind: "allow_always" }],
+        _meta: { agentForge: { policy } },
+      },
+    });
+    expect(seen).toEqual([policy]);
+    client.respondToPermission(41, {
+      outcome: "selected",
+      optionId: "allow_pattern",
+      _meta: { agentForge: { pattern: "rm *" } },
+    });
+    expect(JSON.parse(sock.sent[0]).result.outcome._meta).toEqual({ agentForge: { pattern: "rm *" } });
+  });
+
   it("handles bidirectional session/request_permission and fs/read_text_file server requests", async () => {
     const { client, getSocket } = createHarness();
     const permSpy = vi.fn();

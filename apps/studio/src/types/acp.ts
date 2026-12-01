@@ -185,6 +185,9 @@ export interface PermissionOption {
   kind: "allow_once" | "allow_always" | "reject_once" | "reject_always";
 }
 
+/** Option id of "Allow commands like this"; the answer carries the edited glob. */
+export const ALLOW_PATTERN_OPTION = "allow_pattern";
+
 export interface PermissionRequest {
   requestId: number;
   sessionId: string;
@@ -196,10 +199,26 @@ export interface PermissionRequest {
     rawInput?: unknown;
   };
   options: PermissionOption[];
+  /** Why the approval gate asked, when the agent says (Agent Forge `_meta`). */
+  policy?: PermissionPolicy;
+}
+
+/** The approval rule an Agent Forge gate evaluated for a request. */
+export interface PermissionPolicy {
+  category: string;
+  reason: string;
+  rule: string;
+  mode: string;
+  /** Glob offered for "Allow commands like this" on shell commands. */
+  suggestedPattern?: string;
 }
 
 export type PermissionOutcome =
-  | { outcome: "selected"; optionId: string }
+  | {
+      outcome: "selected";
+      optionId: string;
+      _meta?: { agentForge?: { pattern?: string } };
+    }
   | { outcome: "cancelled" };
 
 export type ACPConnectionState = "disconnected" | "connecting" | "connected" | "error";

@@ -7,6 +7,7 @@ import type {
   ACPUpdateListener,
   InitializeResult,
   PermissionOption,
+  PermissionPolicy,
   PermissionOutcome,
   PromptImageInput,
   SessionConfigOption,
@@ -83,6 +84,22 @@ function assertSafeWsUrl(rawUrl: string): string {
  * Typed ACP JSON-RPC 2.0 WebSocket client with frame-coalesced delta streaming
  * and bidirectional server-request handling (`session/request_permission`, `fs/read_text_file`).
  */
+function parsePolicy(meta: unknown): PermissionPolicy | undefined {
+  const raw = (meta as { agentForge?: { policy?: Record<string, unknown> } } | undefined)?.agentForge
+    ?.policy;
+  if (!raw || typeof raw !== "object") {
+    return undefined;
+  }
+  const text = (key: string): string => (typeof raw[key] === "string" ? (raw[key] as string) : "");
+  return {
+    category: text("category"),
+    reason: text("reason"),
+    rule: text("rule"),
+    mode: text("mode"),
+    suggestedPattern: text("suggestedPattern") || undefined,
+  };
+}
+
 export class WebSocketACPClient implements ACPTransport {
   private readonly url: string;
   private readonly createSocket: WebSocketConstructor;
@@ -460,6 +477,7 @@ export class WebSocketACPClient implements ACPTransport {
             rawInput: toolCallRaw.rawInput,
           },
           options: optionsRaw,
+          policy: parsePolicy(params._meta),
         });
       }
       return;

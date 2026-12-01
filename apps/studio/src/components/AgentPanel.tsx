@@ -84,6 +84,8 @@ interface AgentPanelProps {
   planEntries: PlanEntry[];
   timeline: TimelineEntry[];
   pendingPermission: PermissionRequest | null;
+  /** Approvals waiting, the shown one included. */
+  pendingPermissionCount?: number;
   promptRunning: boolean;
   agentError: string;
   /** True when the agent advertised ACP `promptCapabilities.image`. */
@@ -94,7 +96,7 @@ interface AgentPanelProps {
   onChangeConfig: (configId: string, value: string) => void;
   onSendPrompt: (text: string, images: PromptImage[]) => void;
   onCancelTurn: () => void;
-  onRespondPermission: (requestId: number, optionId: string) => void;
+  onRespondPermission: (requestId: number, optionId: string, pattern?: string) => void;
   onOpenLocation: (path: string, line: number | null) => void;
   onReviewDiff?: (diff: DiffToolCallContent, entry: ToolCallEntry) => void;
   /** Workspace files offered by "@" in the prompt box. */
@@ -114,6 +116,7 @@ export function AgentPanel({
   planEntries,
   timeline,
   pendingPermission,
+  pendingPermissionCount = 1,
   promptRunning,
   agentError,
   imageInputSupported = false,
@@ -290,11 +293,14 @@ export function AgentPanel({
             );
           })
         )}
+        {pendingPermission ? (
+          <ApprovalDialog
+            request={pendingPermission}
+            queueLength={pendingPermissionCount}
+            onRespond={onRespondPermission}
+          />
+        ) : null}
       </div>
-
-      {pendingPermission ? (
-        <ApprovalDialog request={pendingPermission} onRespond={onRespondPermission} />
-      ) : null}
 
       <PromptComposer
         ref={composer}

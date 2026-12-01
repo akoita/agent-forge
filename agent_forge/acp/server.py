@@ -45,7 +45,12 @@ from agent_forge.acp.protocol import (
     map_stream_event_to_acp_updates,
     translate_acp_mcp_servers,
 )
-from agent_forge.agent.approvals import ApprovalGate, ApprovalRequest
+from agent_forge.agent.approvals import (
+    ApprovalGate,
+    ApprovalRequest,
+    command_matches_pattern,
+    suggest_command_pattern,
+)
 from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.session import DevSession, SessionStore, SessionSummary, validate_session_id
@@ -128,6 +133,8 @@ class ACPSession:
     cwd: str
     mcp_servers: dict[str, MCPServerSettings] = field(default_factory=dict)
     allowed_categories: set[str] = field(default_factory=set)
+    #: Shell command globs the user approved with "Allow commands like this".
+    allowed_command_patterns: list[str] = field(default_factory=list)
     provider: str = ""
     model: str = ""
     approval_mode: str = "prompt"
@@ -200,6 +207,10 @@ class _ClientBufferReadFileTool(Tool):
         return await self._inner.execute(arguments, sandbox)
 
 
+#: Permission option that approves this command and later ones matching a glob.
+ALLOW_PATTERN_OPTION = "allow_pattern"
+
+
 def _parse_permission_option(
     response_payload: dict[str, Any],
 ) -> tuple[bool, bool]:
@@ -210,9 +221,44 @@ def _parse_permission_option(
     option_id = str(outcome.get("optionId", "")).strip()
     if option_id == "allow_always":
         return True, True
-    if option_id == "allow_once":
+    if option_id in ("allow_once", ALLOW_PATTERN_OPTION):
         return True, False
     return False, False
+
+
+def _approved_pattern(response_payload: dict[str, Any]) -> str:
+    """Return the command glob of an "Allow commands like this" answer, else ``""``."""
+    outcome = response_payload.get("outcome")
+    if not isinstance(outcome, dict) or outcome.get("optionId") != ALLOW_PATTERN_OPTION:
+        return ""
+    meta = outcome.get("_meta")
+    agent_forge_meta = meta.get("agentForge") if isinstance(meta, dict) else None
+    pattern = agent_forge_meta.get("pattern") if isinstance(agent_forge_meta, dict) else None
+    return pattern.strip()[:500] if isinstance(pattern, str) else ""
+
+
+def _permission_options(request: ApprovalRequest) -> list[dict[str, str]]:
+    options = [
+        {"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"},
+        {"optionId": "allow_always", "name": "Always allow category", "kind": "allow_always"},
+    ]
+    if _shell_command(request):
+        options.append(
+            {
+                "optionId": ALLOW_PATTERN_OPTION,
+                "name": "Allow commands like this",
+                "kind": "allow_always",
+            }
+        )
+    options.append({"optionId": "reject_once", "name": "Reject", "kind": "reject_once"})
+    return options
+
+
+def _shell_command(request: ApprovalRequest) -> str:
+    if request.tool_name not in ("run_shell", "shell_start"):
+        return ""
+    command = request.arguments.get("command")
+    return command if isinstance(command, str) else ""
 
 
 def _clamp_protocol_version(raw_version: Any) -> int:
@@ -609,6 +655,7 @@ class ACPServer:
         session.dev_session.approval_mode = session.approval_mode or self._approval_mode
         session.dev_session.metadata["acp"] = {
             "allowed_categories": sorted(session.allowed_categories),
+            "allowed_command_patterns": list(session.allowed_command_patterns),
             "execution_mode": session.execution_mode,
             "mode_id": session.mode_id,
             "mcp_servers": {
@@ -670,11 +717,17 @@ class ACPServer:
         )
         if incoming_mcp:
             mcp_servers.update(incoming_mcp)
+        raw_patterns = (
+            acp_meta.get("allowed_command_patterns") if isinstance(acp_meta, dict) else None
+        )
         session = ACPSession(
             session_id=session_id,
             cwd=target_cwd,
             mcp_servers=mcp_servers,
             allowed_categories=allowed_categories,
+            allowed_command_patterns=[
+                str(p) for p in raw_patterns or [] if isinstance(p, str) and p.strip()
+            ],
             provider=self._provider_override or dev_session.provider,
             model=self._model_override or dev_session.model,
             approval_mode=dev_session.approval_mode or self._approval_mode,
@@ -992,10 +1045,25 @@ class ACPServer:
                 fut.set_result({"outcome": {"outcome": "cancelled"}})
 
     def _make_permission_gate(self, session: ACPSession) -> ApprovalGate:
+        mode = session.approval_mode or self._approval_mode
+
         async def _confirm(request: ApprovalRequest) -> bool:
             if request.category in session.allowed_categories:
                 return True
+            command = _shell_command(request)
+            if command and any(
+                command_matches_pattern(command, p) for p in session.allowed_command_patterns
+            ):
+                return True
             call_id = f"perm_{uuid.uuid4().hex[:12]}"
+            policy: dict[str, Any] = {
+                "category": request.category,
+                "reason": request.reason,
+                "rule": request.rule,
+                "mode": mode,
+            }
+            if command:
+                policy["suggestedPattern"] = suggest_command_pattern(command)
             params = {
                 "sessionId": session.session_id,
                 "toolCall": {
@@ -1005,15 +1073,9 @@ class ACPServer:
                     "status": "pending",
                     "rawInput": request.arguments,
                 },
-                "options": [
-                    {"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"},
-                    {
-                        "optionId": "allow_always",
-                        "name": "Always allow category",
-                        "kind": "allow_always",
-                    },
-                    {"optionId": "reject_once", "name": "Reject", "kind": "reject_once"},
-                ],
+                "options": _permission_options(request),
+                # Why the gate asked: the rule it evaluated, for clients that show it.
+                "_meta": {"agentForge": {"policy": policy}},
             }
             try:
                 resp = await self._request_client(
@@ -1027,9 +1089,14 @@ class ACPServer:
             approved, remember = _parse_permission_option(resp)
             if approved and remember:
                 session.allowed_categories.add(request.category)
+            pattern = _approved_pattern(resp) if approved else ""
+            if pattern and pattern not in session.allowed_command_patterns:
+                session.allowed_command_patterns.append(pattern)
+            if remember or pattern:
+                self._persist_acp_session(session)
             return approved
 
-        return ApprovalGate(mode=session.approval_mode or self._approval_mode, callback=_confirm)
+        return ApprovalGate(mode=mode, callback=_confirm)
 
     async def _attach_acp_event_forwarder(
         self,
