@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 import logging
 import re
+import subprocess
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -83,6 +84,9 @@ _STATUS_BY_STATE: dict[TicketState, ThreadStatus] = {
     TicketState.CANCELLED: "cancelled",
 }
 
+_QUEUED_STATES = frozenset({TicketState.INTAKE, TicketState.TRIAGED, TicketState.ADMITTED})
+_NOT_STARTED_DETAIL = "Not running. Choose Let it run to start it."
+
 _ACTIVE_STATUSES = frozenset({"queued", "running", "checking"})
 _MAX_ACTIVITY = 200
 _MAX_ARG_CHARS = 90
@@ -101,7 +105,7 @@ class ThreadError(Exception):
 @dataclass
 class _ActivityItem:
     at: float
-    kind: Literal["step", "state", "error"]
+    kind: Literal["step", "state", "error", "blocked"]
     text: str
 
     def to_json(self) -> dict[str, Any]:
@@ -122,8 +126,21 @@ class _ThreadRuntime:
     error: str = ""
     provider: str | None = None
     model: str | None = None
+    #: Why the last merge did not happen, or a note about the merge, shown on the thread.
+    integration: dict[str, Any] | None = None
+    #: The finished run is merging into the current branch right now.
+    merging: bool = False
+    usage_by_run: dict[str, tuple[int, float]] = field(default_factory=dict)
 
-    def add(self, kind: Literal["step", "state", "error"], text: str) -> None:
+    @property
+    def tokens(self) -> int:
+        return sum(tokens for tokens, _cost in self.usage_by_run.values())
+
+    @property
+    def cost_usd(self) -> float:
+        return sum(cost for _tokens, cost in self.usage_by_run.values())
+
+    def add(self, kind: Literal["step", "state", "error", "blocked"], text: str) -> None:
         self.activity.append(_ActivityItem(at=time.time(), kind=kind, text=text))
 
 
@@ -147,6 +164,8 @@ class ThreadSettings:
     verify_command: str | None = None
     provider: str | None = None
     model: str | None = None
+    #: Merge a thread into the current branch as soon as it is ready.
+    auto_integrate: bool = True
 
 
 class ThreadService:
@@ -172,6 +191,8 @@ class ThreadService:
         self._settings: dict[str, ThreadSettings] = {}
         self._changed = asyncio.Event()
         self._lock = asyncio.Lock()
+        # One merge at a time: two threads finishing together must not race in the folder.
+        self._integrate_lock = asyncio.Lock()
         self._slots: asyncio.Semaphore | None = None
 
     # -- configuration -------------------------------------------------
@@ -202,6 +223,7 @@ class ThreadService:
             ),
             "provider": current.provider or "",
             "model": current.model or "",
+            "auto_integrate": current.auto_integrate,
         }
 
     def update_settings(
@@ -211,13 +233,19 @@ class ThreadService:
         verify_command: str | None,
         provider: str | None = None,
         model: str | None = None,
+        auto_integrate: bool | None = None,
     ) -> dict[str, Any]:
-        """Set the thread defaults for *root*. ``verify_command=None`` uses the config."""
+        """Set the thread defaults for *root*. ``verify_command=None`` uses the config.
+
+        ``auto_integrate=None`` keeps the current choice.
+        """
         cleaned = verify_command.strip() if isinstance(verify_command, str) else None
+        current = self._settings.get(str(root), ThreadSettings())
         self._settings[str(root)] = ThreadSettings(
             verify_command=cleaned,
             provider=(provider or "").strip() or None,
             model=(model or "").strip() or None,
+            auto_integrate=current.auto_integrate if auto_integrate is None else auto_integrate,
         )
         return self.settings(root)
 
@@ -228,13 +256,24 @@ class ThreadService:
 
     def _summary(self, ticket: Ticket) -> dict[str, Any]:
         rt = self._runtime.get(ticket.ticket_id)
-        live = bool(rt is not None and rt.task is not None and not rt.task.done())
+        live = bool(rt is not None and (rt.merging or (rt.task is not None and not rt.task.done())))
         status = _STATUS_BY_STATE.get(ticket.state, "queued")
         reason = str(ticket.metadata.get("verification_reason") or "")
         detail = ticket.blocked_reason or ticket.verification_summary
         if status in ("running", "checking") and not live:
             status = "failed"
             detail = _STALE_DETAIL
+        elif status == "merged":
+            detail = "Merged into your branch."
+        elif status == "queued" and not live:
+            # Nothing will pick it up on its own, for example after a restart.
+            status = "needs_you"
+            detail = (
+                f"{_short(ticket.blocked_reason, 160)}. Choose Let it run to redo it on your "
+                "current branch."
+                if ticket.blocked_reason
+                else _NOT_STARTED_DETAIL
+            )
         return {
             "id": ticket.ticket_id,
             "title": ticket.title,
@@ -244,7 +283,9 @@ class ThreadService:
             "checked": status == "ready" and reason not in ("", "unverified"),
             "unchecked": status == "ready" and reason == "unverified",
             "detail": _short(detail, 240) if detail else "",
-            "current_step": rt.current_step if rt is not None and status == "running" else "",
+            "current_step": (
+                rt.current_step if rt is not None and (status == "running" or rt.merging) else ""
+            ),
             "steps": rt.steps if rt is not None else 0,
             "attempts": ticket.attempts,
             "branch": ticket.branch,
@@ -253,7 +294,21 @@ class ThreadService:
             "started_at": rt.started_at if rt is not None else None,
             "finished_at": rt.finished_at if rt is not None else None,
             "queued_notes": len(rt.pending_notes) if rt is not None else 0,
+            "tokens": rt.tokens if rt is not None else 0,
+            "cost_usd": round(rt.cost_usd, 6) if rt is not None else 0.0,
+            "swarm_id": str(ticket.metadata.get("swarm_id") or ""),
             "live": live,
+            # The change stays viewable after a merge, from refs kept for it.
+            "has_diff": bool(ticket.branch)
+            or (
+                ticket.state == TicketState.INTEGRATED
+                and ticket.metadata.get("integration_status") == "merged"
+            ),
+            "integration": (
+                rt.integration
+                if rt is not None and rt.integration and status in ("ready", "merged")
+                else None
+            ),
         }
 
     @staticmethod
@@ -350,8 +405,12 @@ class ThreadService:
         provider: str | None = None,
         model: str | None = None,
         source: str = "supervisor",
+        metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Create a thread for *instructions* and start its worker.
+
+        ``metadata`` is stored on the thread's ticket, for example the swarm it
+        belongs to.
 
         Raises:
             ThreadError: The title or instructions are empty, or the kind is unknown.
@@ -378,7 +437,11 @@ class ThreadService:
                     scope_globs=globs,
                     risk_level=RiskLevel.LOW,
                     budget=TicketBudget(),
-                    metadata={_THREAD_SOURCE_TAG: True, "started_by": source},
+                    metadata={
+                        **(metadata or {}),
+                        _THREAD_SOURCE_TAG: True,
+                        "started_by": source,
+                    },
                 )
             ]
 
@@ -423,6 +486,7 @@ class ThreadService:
         )
         rt.error = ""
         rt.finished_at = None
+        rt.integration = None
         rt.task = asyncio.create_task(self._run(root, ticket_id, request))
 
     async def _run(self, root: Path, ticket_id: str, request: DispatchRequest) -> None:
@@ -459,17 +523,42 @@ class ThreadService:
                 )
 
     async def _after_run(self, root: Path, ticket_id: str) -> None:
-        """Report the outcome and apply instructions queued while the thread ran."""
+        """Report the outcome, apply queued instructions, then merge a ready thread.
+
+        Asking for work on the code base means asking for it in the code base, so
+        a ready thread merges on its own unless the workspace turned that off.
+        """
         rt = self._rt(ticket_id)
         rt.task = None  # this run is over; a follow-up may start the next one
         ledger = await asyncio.to_thread(self._load, root)
-        with contextlib.suppress(KeyError):
+        try:
             ticket = ledger.get_ticket(ticket_id)
-            rt.add("state", _outcome_text(ticket))
-            if rt.pending_notes and ticket.state not in (TicketState.CANCELLED,):
-                notes, rt.pending_notes = rt.pending_notes, []
-                with contextlib.suppress(ThreadError):
-                    await self.message_thread(root, ticket_id, "\n".join(notes))
+        except KeyError:
+            self._changed.set()
+            return
+        rt.add("state", _outcome_text(ticket))
+        if rt.pending_notes and ticket.state not in (TicketState.CANCELLED,):
+            notes, rt.pending_notes = rt.pending_notes, []
+            with contextlib.suppress(ThreadError):
+                await self.message_thread(root, ticket_id, "\n".join(notes))
+        elif (
+            ticket.state == TicketState.READY_FOR_REVIEW
+            and ticket.branch
+            # Swarm members are alternatives; one is chosen, never all merged.
+            and not ticket.metadata.get("swarm_id")
+            and self._settings.get(str(root), ThreadSettings()).auto_integrate
+        ):
+            rt.merging = True
+            rt.current_step = "Merging into your branch"
+            self._changed.set()
+            try:
+                await self.integrate_thread(root, ticket_id)
+            except Exception as exc:  # noqa: BLE001 — shown on the thread, never raised
+                _logger.warning("Auto-merge of thread %s failed: %s", ticket_id, exc)
+                rt.add("error", f"Could not merge it: {_short(exc, 200)}")
+            finally:
+                rt.merging = False
+                rt.current_step = ""
         self._changed.set()
 
     async def _on_event(self, ticket_id: str, event: Event) -> None:
@@ -497,6 +586,35 @@ class ThreadService:
             rt.add("state", "Running checks")
         elif kind == "super.ticket.failed":
             rt.add("error", _short(data.get("error") or "Worker failed", 240))
+        elif kind == "token.usage":
+            meter = data.get("run") or {}
+            with contextlib.suppress(TypeError, ValueError):
+                rt.usage_by_run[event.run_id] = (
+                    int(meter.get("total_tokens") or 0),
+                    float(meter.get("cost_usd") or 0.0),
+                )
+        self._changed.set()
+
+    def ledger(self, root: Path) -> TicketLedger:
+        """Load the ticket ledger of *root*, as the thread views read it."""
+        return self._load(root)
+
+    def summary(self, ticket: Ticket) -> dict[str, Any]:
+        """Return the thread summary of *ticket*."""
+        return self._summary(ticket)
+
+    def usage(self, ticket_id: str) -> tuple[int, float]:
+        """Tokens and dollars a thread's workers used while this server ran."""
+        rt = self._runtime.get(ticket_id)
+        return (rt.tokens, rt.cost_usd) if rt is not None else (0, 0.0)
+
+    def is_live(self, ticket_id: str) -> bool:
+        """Whether a worker of this thread is running in this server now."""
+        rt = self._runtime.get(ticket_id)
+        return bool(rt is not None and rt.task is not None and not rt.task.done())
+
+    def notify_changed(self) -> None:
+        """Wake anyone waiting on thread changes, for example after a swarm update."""
         self._changed.set()
 
     # -- waiting ---------------------------------------------------------
@@ -645,17 +763,19 @@ class ThreadService:
         """Let a thread that waits for approval run."""
         ledger = await asyncio.to_thread(self._load, root)
         ticket = self._get(ledger, ticket_id)
-        if ticket.state != TicketState.BLOCKED_ON_HUMAN:
-            raise ThreadError("This thread is not waiting for approval.")
         rt = self._rt(ticket.ticket_id)
-        notes = [*list(ticket.metadata.get(FOLLOW_UPS_KEY) or []), *rt.pending_notes]
-        rt.pending_notes.clear()
-        ticket = ledger.transition_ticket(
-            ticket.ticket_id,
-            TicketState.ADMITTED,
-            blocked_reason="",
-            metadata_update={FOLLOW_UPS_KEY: notes},
-        )
+        idle_queued = ticket.state in _QUEUED_STATES and (rt.task is None or rt.task.done())
+        if ticket.state != TicketState.BLOCKED_ON_HUMAN and not idle_queued:
+            raise ThreadError("This thread is not waiting for approval.")
+        if ticket.state == TicketState.BLOCKED_ON_HUMAN:
+            notes = [*list(ticket.metadata.get(FOLLOW_UPS_KEY) or []), *rt.pending_notes]
+            rt.pending_notes.clear()
+            ticket = ledger.transition_ticket(
+                ticket.ticket_id,
+                TicketState.ADMITTED,
+                blocked_reason="",
+                metadata_update={FOLLOW_UPS_KEY: notes},
+            )
         self._close_ticket_inbox(ledger, ticket.ticket_id, "approved")
         rt.add("state", "Approved to run")
         self._launch(root, ticket.ticket_id, ticket.parent_input_id, rt.provider, rt.model)
@@ -700,13 +820,36 @@ class ThreadService:
         return self._summary(ledger.get_ticket(ticket.ticket_id))
 
     async def integrate_thread(
-        self, root: Path, ticket_id: str, *, strategy: Literal["merge", "rebase"] = "merge"
+        self,
+        root: Path,
+        ticket_id: str,
+        *,
+        strategy: Literal["merge", "rebase"] = "merge",
+        stash_changes: bool = False,
     ) -> dict[str, Any]:
         """Merge a ready thread's branch into the current branch.
 
+        Uncommitted changes that the branch does not touch stay as they are.
+        When they block the merge, the thread stays ready and the result's
+        ``integration`` says why. With *stash_changes*, the user's changes are
+        stashed for the merge and restored after it.
+
         Raises:
-            ThreadError: The thread is not ready, or the merge conflicted.
+            ThreadError: The thread is not ready.
         """
+        async with self._integrate_lock:
+            return await self._integrate_locked(
+                root, ticket_id, strategy=strategy, stash_changes=stash_changes
+            )
+
+    async def _integrate_locked(
+        self,
+        root: Path,
+        ticket_id: str,
+        *,
+        strategy: Literal["merge", "rebase"],
+        stash_changes: bool,
+    ) -> dict[str, Any]:
         ledger = await asyncio.to_thread(self._load, root)
         ticket = self._get(ledger, ticket_id)
         if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
@@ -719,15 +862,37 @@ class ThreadService:
         dispatcher = SuperAgentDispatcher(
             repo_path=root, ledger=ledger, worker_fn=_noop, merge_strategy=strategy
         )
-        outcomes = await dispatcher.integrate_ready_tickets(ticket_ids=[ticket.ticket_id])
+        stashed = (
+            await asyncio.to_thread(_stash_push, root, ticket.title) if stash_changes else False
+        )
+        try:
+            outcomes = await dispatcher.integrate_ready_tickets(ticket_ids=[ticket.ticket_id])
+        finally:
+            restore_problem = await asyncio.to_thread(_stash_pop, root) if stashed else ""
         await asyncio.to_thread(close_settled_inbox_items, ledger)
         final = ledger.get_ticket(ticket.ticket_id)
         rt = self._rt(ticket.ticket_id)
+        integration = outcomes[0].integration if outcomes else None
+        blocked: dict[str, Any] | None = None
         if final.state == TicketState.INTEGRATED:
             rt.add("state", "Merged into your branch")
+            if restore_problem:
+                rt.add("blocked", restore_problem)
+        elif integration is not None and integration.status in ("dirty", "error"):
+            # The work is intact and still ready; only the folder blocked the merge.
+            blocked = {
+                "status": integration.status,
+                "detail": integration.detail,
+                "files": list(integration.conflicted_files),
+                "can_stash": integration.status == "dirty" and strategy == "merge",
+            }
+            rt.add("blocked", f"Not merged yet: {integration.detail}")
         else:
-            reason = final.blocked_reason or (outcomes[0].ticket.blocked_reason if outcomes else "")
+            reason = final.blocked_reason or (integration.detail if integration else "")
             rt.add("error", f"Merge did not complete: {reason or final.state.value}")
+        if restore_problem:
+            blocked = {"status": "restore", "detail": restore_problem, "files": []}
+        rt.integration = blocked
         self._changed.set()
         return self._summary(final)
 
@@ -741,13 +906,43 @@ class ThreadService:
                 await task
 
 
+def _git_out(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603
+        ["git", *args],  # noqa: S607
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _stash_push(root: Path, title: str) -> bool:
+    """Stash uncommitted changes to tracked files; return whether anything was stashed."""
+    before = _git_out(root, "stash", "list").stdout
+    _git_out(root, "stash", "push", "--message", f"agent-forge: before integrating {title}")
+    return _git_out(root, "stash", "list").stdout != before
+
+
+def _stash_pop(root: Path) -> str:
+    """Restore the stashed changes; return a message when they could not be restored cleanly."""
+    proc = _git_out(root, "stash", "pop")
+    if proc.returncode == 0:
+        return ""
+    conflicted = _git_out(root, "diff", "--name-only", "--diff-filter=U").stdout.split()
+    where = f" in {', '.join(conflicted)}" if conflicted else ""
+    return (
+        f"Merged, but restoring your own changes conflicted{where}. Resolve the conflict "
+        "markers there; your changes are also kept in `git stash list`."
+    )
+
+
 def _outcome_text(ticket: Ticket) -> str:
     status = _STATUS_BY_STATE.get(ticket.state, "queued")
     if status == "ready":
         reason = str(ticket.metadata.get("verification_reason") or "")
         if reason == "unverified":
-            return "Done, unchecked: no check command is set. Review the diff."
-        return "Done, checks passed. Ready to integrate."
+            return "Done, unchecked: no check command is set."
+        return "Done, checks passed."
     if status == "needs_you":
         return f"Needs you: {ticket.blocked_reason or 'approval required'}"
     if status == "failed":

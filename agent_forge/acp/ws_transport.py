@@ -31,6 +31,7 @@ from agent_forge.acp.preview import PREVIEW_HOST, PortForwarder, PreviewError
 from agent_forge.acp.provider_keys import ProviderKeyService, register_provider_key_routes
 from agent_forge.acp.studio_layout import LayoutStore, register_layout_routes
 from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
+from agent_forge.acp.super_swarms import SwarmService
 from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.acp.terminal import WorkspaceTerminalSession
 from agent_forge.acp.workspace import PayloadTooLargeError, WorkspaceBridge
@@ -127,12 +128,26 @@ class SuperRouteBody(BaseModel):
     allow_question: bool = False
 
 
+class SwarmSelectBody(BaseModel):
+    """Request body naming the swarm member the user chose."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    thread_id: str = Field(min_length=1, max_length=64)
+
+
 class ThreadMessageBody(BaseModel):
     """Request body for a follow-up instruction to a Super-Agent thread."""
 
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(min_length=1, max_length=16_000)
+
+
+class ThreadIntegrateBody(BaseModel):
+    """Options for integrating a thread."""
+
+    stash_changes: bool = False
 
 
 class ThreadSettingsBody(BaseModel):
@@ -143,6 +158,8 @@ class ThreadSettingsBody(BaseModel):
     verify_command: str | None = Field(default=None, max_length=1000)
     provider: str | None = Field(default=None, max_length=64)
     model: str | None = Field(default=None, max_length=128)
+    #: Merge threads as soon as they are ready; None keeps the current choice.
+    auto_integrate: bool | None = None
 
 
 class SuperDispatchBody(BaseModel):
@@ -1140,7 +1157,11 @@ def _register_thread_routes(
     async def super_thread_settings(request: Request, body: ThreadSettingsBody) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         threads.update_settings(
-            _root(), verify_command=body.verify_command, provider=body.provider, model=body.model
+            _root(),
+            verify_command=body.verify_command,
+            provider=body.provider,
+            model=body.model,
+            auto_integrate=body.auto_integrate,
         )
         return await asyncio.to_thread(threads.snapshot, _root())
 
@@ -1151,6 +1172,76 @@ def _register_thread_routes(
             return await asyncio.to_thread(threads.detail, _root(), thread_id)
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+async def _swarm_with_candidates(swarms: SwarmService, root: Path, swarm_id: str) -> dict[str, Any]:
+    """One swarm, plus the members a user can pick from once a best-of-N swarm finished."""
+    item = await asyncio.to_thread(swarms.detail, root, swarm_id)
+    candidates: list[dict[str, Any]] = []
+    if item["pattern"] == "best_of_n" and item["state"] in ("selecting", "ready"):
+        candidates = await swarms.candidates(root, swarm_id)
+    return {"swarm": item, "candidates": candidates}
+
+
+def _register_swarm_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    swarms: SwarmService,
+) -> None:
+    def _root() -> Path:
+        return workspace.require().root
+
+    @app.get("/workspace/super/swarms")
+    async def super_swarms(request: Request) -> dict[str, Any]:
+        auth.authenticate_http(request)
+        items = await asyncio.to_thread(swarms.list_swarms, _root())
+        return {"enabled": bool(swarms.defaults()["enabled"]), "swarms": items}
+
+    @app.get("/workspace/super/swarms/{swarm_id}")
+    async def super_swarm_detail(request: Request, swarm_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request)
+        try:
+            return await _swarm_with_candidates(swarms, _root(), swarm_id)
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+def _register_swarm_action_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    swarms: SwarmService,
+) -> None:
+    def _root() -> Path:
+        return workspace.require().root
+
+    async def _act(call: Awaitable[dict[str, Any]], swarm_id: str) -> dict[str, Any]:
+        try:
+            await call
+            return await _swarm_with_candidates(swarms, _root(), swarm_id)
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    @app.post("/workspace/super/swarms/{swarm_id}/select")
+    async def super_swarm_select(
+        request: Request, swarm_id: str, body: SwarmSelectBody
+    ) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        call = swarms.select(
+            _root(), swarm_id, body.thread_id, by="user", reason="chosen in Studio"
+        )
+        return await _act(call, swarm_id)
+
+    @app.post("/workspace/super/swarms/{swarm_id}/integrate")
+    async def super_swarm_integrate(request: Request, swarm_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        return await _act(swarms.integrate(_root(), swarm_id), swarm_id)
+
+    @app.post("/workspace/super/swarms/{swarm_id}/cancel")
+    async def super_swarm_cancel(request: Request, swarm_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        return await _act(swarms.cancel(_root(), swarm_id), swarm_id)
 
 
 def _register_thread_action_routes(
@@ -1187,9 +1278,12 @@ def _register_thread_action_routes(
         return await _act(threads.cancel_thread(_root(), thread_id))
 
     @app.post("/workspace/super/threads/{thread_id}/integrate")
-    async def super_thread_integrate(request: Request, thread_id: str) -> dict[str, Any]:
+    async def super_thread_integrate(
+        request: Request, thread_id: str, body: ThreadIntegrateBody | None = None
+    ) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        return await _act(threads.integrate_thread(_root(), thread_id))
+        stash = bool(body and body.stash_changes)
+        return await _act(threads.integrate_thread(_root(), thread_id, stash_changes=stash))
 
 
 def _register_workspace_super_routes(
@@ -1335,6 +1429,7 @@ def _register_websocket_routes(
     watch_interval_seconds: float,
     sandbox_pool: WarmSandboxPool,
     thread_service: ThreadService,
+    swarm_service: SwarmService,
 ) -> None:
     @app.websocket("/ws/acp")
     async def acp_websocket(ws: WebSocket) -> None:
@@ -1346,6 +1441,7 @@ def _register_websocket_routes(
         acp_server = server_factory()
         acp_server.share_sandbox_pool(sandbox_pool)
         acp_server.share_thread_service(thread_service)
+        acp_server.share_swarm_service(swarm_service)
         try:
             await acp_server.serve(reader, writer)
         finally:
@@ -1427,6 +1523,7 @@ def create_acp_ws_app(
     )
     forwarder = PortForwarder(sandbox_pool)
     thread_service = ThreadService(dispatch_fn=super_dispatch_fn, session_store=SessionStore())
+    swarm_service = SwarmService(thread_service, config_loader=config_loader or load_config)
 
     @contextlib.asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -1434,6 +1531,7 @@ def create_acp_ws_app(
             yield
         finally:
             await forwarder.close_all()
+            await swarm_service.aclose()
             await thread_service.aclose()
             await sandbox_pool.close_all()
 
@@ -1463,8 +1561,11 @@ def create_acp_ws_app(
     app.state.super_dispatch = runner
     _register_workspace_super_routes(app, auth, workspace, runner)
     app.state.thread_service = thread_service
+    app.state.swarm_service = swarm_service
     _register_thread_routes(app, auth, workspace, thread_service)
     _register_thread_action_routes(app, auth, workspace, thread_service)
+    _register_swarm_routes(app, auth, workspace, swarm_service)
+    _register_swarm_action_routes(app, auth, workspace, swarm_service)
     provider_keys = ProviderKeyService(
         config_loader=config_loader or load_config,
         store=credential_store or CredentialStore(),
@@ -1483,5 +1584,6 @@ def create_acp_ws_app(
         watch_interval_seconds,
         sandbox_pool,
         thread_service,
+        swarm_service,
     )
     return app

@@ -15,6 +15,8 @@ import type {
   SuperStateResponse,
   SuperTicketDiffResponse,
   SuperThreadDetail,
+  SwarmDetailResponse,
+  SwarmsResponse,
   ThreadsResponse,
   TreeEntry,
   WorkspaceChange,
@@ -689,16 +691,64 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadAction(threadId, "cancel");
   }
 
-  integrateThread(threadId: string): Promise<ThreadsResponse> {
-    return this.threadAction(threadId, "integrate");
+  integrateThread(threadId: string, options: { stashChanges?: boolean } = {}): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "integrate", { stash_changes: Boolean(options.stashChanges) });
   }
 
-  async updateThreadSettings(settings: { verifyCommand: string | null }): Promise<ThreadsResponse> {
+  async listSwarms(): Promise<SwarmsResponse> {
+    const resp = await fetch(this.url("/workspace/super/swarms"), { method: "GET", credentials: "include" });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SwarmsResponse;
+  }
+
+  async getSwarm(swarmId: string): Promise<SwarmDetailResponse> {
+    const resp = await fetch(this.url(`/workspace/super/swarms/${encodeURIComponent(swarmId)}`), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SwarmDetailResponse;
+  }
+
+  private async swarmAction(
+    swarmId: string,
+    action: "select" | "integrate" | "cancel",
+    body?: Record<string, unknown>,
+  ): Promise<SwarmDetailResponse> {
+    const resp = await fetch(this.url(`/workspace/super/swarms/${encodeURIComponent(swarmId)}/${action}`), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SwarmDetailResponse;
+  }
+
+  selectSwarmMember(swarmId: string, threadId: string): Promise<SwarmDetailResponse> {
+    return this.swarmAction(swarmId, "select", { thread_id: threadId });
+  }
+
+  integrateSwarm(swarmId: string): Promise<SwarmDetailResponse> {
+    return this.swarmAction(swarmId, "integrate");
+  }
+
+  cancelSwarm(swarmId: string): Promise<SwarmDetailResponse> {
+    return this.swarmAction(swarmId, "cancel");
+  }
+
+  async updateThreadSettings(settings: { verifyCommand: string | null; autoIntegrate?: boolean }): Promise<ThreadsResponse> {
     const resp = await fetch(this.url("/workspace/super/threads/settings"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
-      body: JSON.stringify({ verify_command: settings.verifyCommand }),
+      body: JSON.stringify({ verify_command: settings.verifyCommand, auto_integrate: settings.autoIntegrate }),
     });
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));

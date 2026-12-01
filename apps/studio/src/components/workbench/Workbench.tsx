@@ -120,6 +120,7 @@ export function Workbench() {
             selectedThreadId={superAgent.selectedThreadId}
             threadDetail={superAgent.detail}
             busy={superAgent.busy}
+            integrations={superAgent.integrations}
             modelLabel={["provider", "model"]
               .map((id) => superSession.configOptions.find((opt) => opt.id === id)?.currentValue)
               .filter(Boolean)
@@ -128,10 +129,20 @@ export function Workbench() {
             onMessageThread={superAgent.message}
             onApproveThread={client.approveThread ? superAgent.approve : undefined}
             onCancelThread={client.cancelThread ? superAgent.cancel : undefined}
-            onIntegrateThread={client.integrateThread ? superAgent.integrate : undefined}
+            onIntegrateThread={client.integrateThread ? (id, stash) => void superAgent.integrate(id, stash) : undefined}
             onReviewThreadDiff={client.getSuperTicketDiff ? (thread) => void superAgent.reviewThreadDiff(thread) : undefined}
             onSaveSettings={client.updateThreadSettings ? superAgent.saveSettings : undefined}
             onClose={() => viewDispatch({ type: "set", patch: { superAgent: false } })}
+            swarms={superAgent.swarms}
+            selectedSwarmId={superAgent.selectedSwarmId}
+            swarmDetail={superAgent.swarmDetail}
+            onSelectSwarm={superAgent.selectSwarm}
+            onChooseSwarmMember={client.selectSwarmMember ? superAgent.chooseSwarmMember : undefined}
+            onIntegrateSwarm={client.integrateSwarm ? superAgent.integrateSwarm : undefined}
+            onCancelSwarm={client.cancelSwarm ? superAgent.cancelSwarm : undefined}
+            loadSwarmPatch={
+              client.getSuperTicketDiff ? async (id) => (await client.getSuperTicketDiff!(id)).patch : undefined
+            }
           />
         ) : views.agent ? (
           <AgentPanel

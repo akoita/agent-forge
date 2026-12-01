@@ -11,11 +11,14 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
 from agent_forge.tools.base import Tool, ToolRegistry, ToolResult
+
+if TYPE_CHECKING:
+    from agent_forge.acp.super_swarms import SwarmService
 
 SUPERVISOR_ROLE = "supervisor"
 """Session role of the Super-Agent chat."""
@@ -31,7 +34,10 @@ _SUPERVISOR_PROMPT = """\
 You are the Super-Agent in Agent Forge Studio. You talk with the user and get \
 coding work done by running threads. A thread is an isolated worker agent that \
 works in its own git worktree of the user's repository, runs the configured \
-checks, and then waits for the user to review and integrate its changes.
+checks, and then merges its changes into the user's current branch. Asking for \
+work on the code base means asking for it in the code base, so a finished thread \
+merges on its own unless the user turned that off in the thread settings. Its \
+diff and conversation stay in the thread afterwards.
 
 You cannot read files, edit files, or run commands yourself. Your tools only \
 start, read, steer, stop, and integrate threads.
@@ -43,25 +49,57 @@ usually one to three. Give each a short title and complete instructions. The \
 worker sees only its instructions and the repository, never this chat, so \
 include every detail it needs: files, behavior, and how to check it.
 - Use kind "research" or "review" for work that must not change files.
-- After starting threads, say in one or two sentences what you started. If the \
-user wants the outcome now, call wait_for_threads, then read_thread for each \
-finished thread, and report what changed, whether checks passed, and what needs \
-the user.
+- After starting threads, say in one sentence what you started. Studio shows \
+each thread's live status under your reply and announces when it finishes, so \
+never ask the user to tell you when to check. If the user asks for the outcome, \
+call wait_for_threads, then read_thread for each finished thread, and report \
+what changed, whether checks passed, whether it merged, and what needs the user.
 - Steer a thread with message_thread. Stop it with cancel_thread when the user \
 asks or it is clearly off track.
-- Integrate a thread only when the user asks for it. The user approves each merge.
+- When a thread is ready but did not merge on its own, integrate it with \
+integrate_thread, unless the user asked to hold it.
 - A thread with status needs_you waits for the user's own approval in the \
 Threads list. You cannot approve it; tell the user.
-- Keep replies short and plain. Name threads by title and give their id in backticks.
+- When integrate_thread says the merge is blocked by the user's own uncommitted \
+changes, explain that plainly. The thread's work is kept; Studio offers to stash \
+their changes, integrate, and restore them.
+- Keep replies short and plain. Name threads by their title only. Never show \
+thread ids to the user; they are for your tool calls.
 
-## Workspace
+{swarms}## Workspace
 Repository: {root}
 Top-level entries: {entries}
 """
 
+_SWARM_PROMPT = """\
+## Swarms
+A swarm runs several threads on one goal and keeps one result. It costs about \
+as many times more as it has members, so propose one only when the gain is worth it:
+- The task is hard or ambiguous, and one attempt often fails or goes the wrong way.
+- The user asks for options, several attempts, or "the best" solution.
+- A check (tests, type check) can tell a good attempt from a bad one.
+Use a single thread for small, clear changes, and for work without a check.
 
-def build_supervisor_prompt(root: str | Path) -> str:
-    """Render the supervisor system prompt for the workspace at *root*."""
+Patterns you can start now:
+- best_of_n: 2 or 3 members get the same instructions, ideally on different \
+models; the user picks one ready member and only that one is merged.
+
+Call start_swarm with the plan; the user sees the cost estimate and approves it. \
+Then call wait_for_swarm, which returns one digest when the members finish. \
+Report the candidates in a few lines (check result, size of change, the worker's \
+note) and recommend one, but let the user choose. Merge with integrate_swarm and \
+the member the user chose; the user approves the merge.
+
+"""
+
+
+def build_supervisor_prompt(root: str | Path, *, swarms: bool = False) -> str:
+    """Render the supervisor system prompt for the workspace at *root*.
+
+    Args:
+        root: Workspace root.
+        swarms: Add the section on when and how to run a swarm.
+    """
     path = Path(root)
     try:
         names = sorted(
@@ -74,7 +112,11 @@ def build_supervisor_prompt(root: str | Path) -> str:
     shown = ", ".join(names[:_TOP_LEVEL_LIMIT]) or "(empty)"
     if len(names) > _TOP_LEVEL_LIMIT:
         shown += f", and {len(names) - _TOP_LEVEL_LIMIT} more"
-    return _SUPERVISOR_PROMPT.format(root=path.name or str(path), entries=shown)
+    return _SUPERVISOR_PROMPT.format(
+        root=path.name or str(path),
+        entries=shown,
+        swarms=_SWARM_PROMPT if swarms else "",
+    )
 
 
 class NullSandbox(Sandbox):
@@ -136,6 +178,8 @@ class _ThreadTool(Tool):
         side_effecting: bool = False,
         requires_approval: bool = False,
         summary: Callable[[dict[str, Any]], str] | None = None,
+        category: str = "thread_integration",
+        always_ask: bool = False,
     ) -> None:
         self._name = name
         self._description = description
@@ -144,6 +188,8 @@ class _ThreadTool(Tool):
         self._side_effecting = side_effecting
         self._requires_approval = requires_approval
         self._summary = summary
+        self._category = category
+        self._always_ask = always_ask
 
     @property
     def name(self) -> str:
@@ -171,9 +217,14 @@ class _ThreadTool(Tool):
         return self._requires_approval
 
     @property
+    def approval_mode(self) -> str:
+        """``prompt`` for tools the user must approve even when approvals are automatic."""
+        return "prompt" if self._always_ask else "inherit"
+
+    @property
     def approval_category(self) -> str:
         """Approval category shown to the user."""
-        return "thread_integration"
+        return self._category
 
     def approval_summary(self, arguments: dict[str, Any]) -> str:
         """Readable approval prompt."""
@@ -283,7 +334,300 @@ class _Actions:
 
     async def integrate(self, args: dict[str, Any]) -> str:
         item = await self.service.integrate_thread(self.workspace, _str_arg(args, "thread_id"))
+        blocked = item.get("integration")
+        if blocked and blocked.get("status") != "restore":
+            return (
+                f"Not merged yet: {blocked.get('detail', '')}\n"
+                "The thread is still ready and its work is kept. Tell the user what blocks "
+                "the merge. In Studio they can open the thread and choose to stash their "
+                "changes and integrate.\n"
+                f"{_thread_line(item)}"
+            )
+        if blocked:
+            note = blocked.get("detail", "")
+            return f"Merged, with a note for the user: {note}\n{_thread_line(item)}"
         return f"Integration result: {_thread_line(item)}"
+
+
+def _swarm_line(item: dict[str, Any]) -> str:
+    usage = item["usage"]
+    parts = [
+        f"`{item['id']}`",
+        item["state"],
+        item["pattern"],
+        item["title"],
+        f"${usage['cost_usd']:.3f} of ${item['caps']['max_cost_usd']:.2f}",
+    ]
+    counts = ", ".join(f"{n} {status}" for status, n in sorted(item["counts"].items()))
+    if counts:
+        parts.append(counts)
+    if item.get("detail"):
+        parts.append(item["detail"].splitlines()[0])
+    return " | ".join(parts)
+
+
+def _member_lines(item: dict[str, Any]) -> list[str]:
+    rows = []
+    for member in item["members"]:
+        model = f" ({member['model']})" if member["model"] else ""
+        line = f"- `{member['thread_id'] or '-'}` {member['status']} {member['title']}{model}"
+        if member["detail"] and member["status"] != "running":
+            line += f": {member['detail']}"
+        rows.append(line)
+    return rows
+
+
+def _candidate_line(c: dict[str, Any]) -> str:
+    diff = c["diff"]
+    size = (
+        f"{diff['files']} files, +{diff['insertions']} -{diff['deletions']}"
+        if diff
+        else "size unknown"
+    )
+    check = "check passed" if c["checked"] else "not checked"
+    model = f" ({c['model']})" if c["model"] else ""
+    line = f"- `{c['thread_id']}` {c['title']}{model}: {check}, {size}"
+    if c["chosen"]:
+        line += ", chosen"
+    if c["note"]:
+        line += f"\n  Worker's note: {c['note']}"
+    return line
+
+
+def _plan_members(
+    args: dict[str, Any], provider: str | None, model: str | None
+) -> list[dict[str, Any]]:
+    """Turn the tool's plan into swarm members, filling the session's model."""
+    raw = args.get("members")
+    members: list[dict[str, Any]] = []
+    if isinstance(raw, list) and raw:
+        for entry in raw:
+            if isinstance(entry, dict):
+                members.append(dict(entry))
+    else:
+        count = args.get("count")
+        n = int(count) if isinstance(count, int | float) and count >= 1 else 0
+        instructions = _str_arg(args, "instructions")
+        members = [{"title": f"Attempt {i}", "instructions": instructions} for i in range(1, n + 1)]
+    for member in members:
+        if not member.get("model"):
+            member["provider"] = member.get("provider") or provider
+            member["model"] = model
+    return members
+
+
+@dataclass
+class _SwarmActions:
+    """The supervisor's swarm tools over one workspace."""
+
+    swarms: SwarmService
+    workspace: Path
+    provider: str | None
+    model: str | None
+
+    def summary(self, args: dict[str, Any]) -> str:
+        members = _plan_members(args, self.provider, self.model)
+        defaults = self.swarms.defaults()
+        raw_caps = args.get("caps")
+        caps: dict[str, Any] = raw_caps if isinstance(raw_caps, dict) else {}
+        cap = float(caps.get("max_cost_usd") or defaults["max_cost_usd"])
+        minutes = float(caps.get("max_minutes") or defaults["max_minutes"])
+        est = self.swarms.estimate(members, default_model=self.model)
+        cost = f"up to ${est['cost_usd']:.2f}" if est["cost_usd"] is not None else "unknown"
+        lines = [
+            f"Start a {_str_arg(args, 'pattern') or '?'} swarm: {_str_arg(args, 'title')}",
+            f"{len(members)} members, up to {est['per_member_tokens']:,} tokens each.",
+            f"Estimated cost {cost}. Hard cap ${cap:.2f} and {minutes:g} minutes.",
+        ]
+        lines += [f"- {m.get('title', '?')} ({m.get('model') or 'default model'})" for m in members]
+        return "\n".join(lines)
+
+    async def start(self, args: dict[str, Any]) -> str:
+        caps = args.get("caps")
+        item = self.swarms.create(
+            self.workspace,
+            title=_str_arg(args, "title"),
+            goal=_str_arg(args, "goal") or _str_arg(args, "instructions"),
+            pattern=_str_arg(args, "pattern"),
+            members=_plan_members(args, self.provider, self.model),
+            caps=caps if isinstance(caps, dict) else None,
+        )
+        item = await self.swarms.approve(self.workspace, item["id"])
+        return "\n".join([f"Started swarm: {_swarm_line(item)}", *_member_lines(item)])
+
+    async def read(self, args: dict[str, Any]) -> str:
+        swarm_id = _str_arg(args, "swarm_id")
+        if not swarm_id:
+            items = self.swarms.list_swarms(self.workspace)
+            if not items:
+                return "No swarms yet."
+            return "\n".join([f"{len(items)} swarms:", *map(_swarm_line, items[:20])])
+        return await self._digest(self.swarms.detail(self.workspace, swarm_id))
+
+    async def wait(self, args: dict[str, Any]) -> str:
+        raw = args.get("timeout_seconds")
+        timeout = float(raw) if isinstance(raw, int | float) and raw > 0 else _DEFAULT_WAIT_SECONDS
+        item = await self.swarms.wait(
+            self.workspace,
+            _str_arg(args, "swarm_id"),
+            timeout_seconds=min(timeout, _MAX_WAIT_SECONDS),
+        )
+        return await self._digest(item)
+
+    async def _digest(self, item: dict[str, Any]) -> str:
+        """One message for the whole swarm: state, members, and candidates to pick from."""
+        lines = [_swarm_line(item)]
+        if item["detail"] and "\n" in item["detail"]:
+            lines += item["detail"].splitlines()[1:]
+        else:
+            lines += _member_lines(item)
+        if item["state"] in ("selecting", "ready") and item["pattern"] == "best_of_n":
+            found = await self.swarms.candidates(self.workspace, item["id"])
+            lines += ["", "Candidates the user can choose from:", *map(_candidate_line, found)]
+        elif item["state"] == "running":
+            lines += ["", "Still running."]
+        return "\n".join(lines)
+
+    async def cancel(self, args: dict[str, Any]) -> str:
+        item = await self.swarms.cancel(self.workspace, _str_arg(args, "swarm_id"))
+        return f"Cancelled: {_swarm_line(item)}"
+
+    async def integrate(self, args: dict[str, Any]) -> str:
+        swarm_id = _str_arg(args, "swarm_id")
+        thread_id = _str_arg(args, "thread_id")
+        if thread_id:
+            await self.swarms.select(
+                self.workspace, swarm_id, thread_id, by="user", reason="approved in chat"
+            )
+        item = await self.swarms.integrate(self.workspace, swarm_id)
+        return f"Integration result: {_swarm_line(item)}"
+
+
+_SWARM_ID_PARAM = {"type": "string", "description": "Swarm id, for example swm-1a2b3c4d5e."}
+
+
+def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
+    defaults = acts.swarms.defaults()
+    registry.register(
+        _ThreadTool(
+            "start_swarm",
+            "Start a swarm: several threads on one goal under one cost and time cap. The "
+            "user approves the plan and its cost estimate first. For best_of_n, give "
+            "instructions and count (or a members list to set a model per member).",
+            {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "description": "Short title, under 60 characters."},
+                    "goal": {"type": "string", "description": "What the swarm must achieve."},
+                    "pattern": {"type": "string", "enum": ["best_of_n"]},
+                    "instructions": {
+                        "type": "string",
+                        "description": "Complete instructions every member gets.",
+                    },
+                    "count": {
+                        "type": "integer",
+                        "description": f"Number of members, default {defaults['members']}, "
+                        f"at most {defaults['max_members']}.",
+                    },
+                    "members": {
+                        "type": "array",
+                        "description": "Optional: one entry per member instead of count.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": {"type": "string"},
+                                "instructions": {"type": "string"},
+                                "provider": {"type": "string"},
+                                "model": {"type": "string"},
+                            },
+                            "required": ["title", "instructions"],
+                        },
+                    },
+                    "caps": {
+                        "type": "object",
+                        "description": "Optional hard limits. Defaults: "
+                        f"${defaults['max_cost_usd']:.2f}, {defaults['max_minutes']:g} minutes.",
+                        "properties": {
+                            "max_cost_usd": {"type": "number"},
+                            "max_minutes": {"type": "number"},
+                            "stop_after_ready": {"type": "integer"},
+                        },
+                    },
+                },
+                "required": ["title", "goal", "pattern"],
+            },
+            acts.start,
+            side_effecting=True,
+            requires_approval=True,
+            summary=acts.summary,
+            category="swarm_start",
+            always_ask=True,
+        )
+    )
+    registry.register(
+        _ThreadTool(
+            "read_swarm",
+            "Read a swarm: state, cost so far, members, and for a finished best_of_n swarm "
+            "the candidates to choose from. Without swarm_id, list the swarms.",
+            {"type": "object", "properties": {"swarm_id": _SWARM_ID_PARAM}},
+            acts.read,
+        )
+    )
+    registry.register(
+        _ThreadTool(
+            "wait_for_swarm",
+            "Wait until a swarm's members finish or a cap stops it, then return one digest "
+            "of the whole swarm.",
+            {
+                "type": "object",
+                "properties": {
+                    "swarm_id": _SWARM_ID_PARAM,
+                    "timeout_seconds": {
+                        "type": "number",
+                        "description": f"Default {_DEFAULT_WAIT_SECONDS:.0f}, at most "
+                        f"{_MAX_WAIT_SECONDS:.0f}.",
+                    },
+                },
+                "required": ["swarm_id"],
+            },
+            acts.wait,
+        )
+    )
+    registry.register(
+        _ThreadTool(
+            "cancel_swarm",
+            "Stop a swarm: cancel its members and discard their work.",
+            {
+                "type": "object",
+                "properties": {"swarm_id": _SWARM_ID_PARAM},
+                "required": ["swarm_id"],
+            },
+            acts.cancel,
+            side_effecting=True,
+        )
+    )
+    registry.register(
+        _ThreadTool(
+            "integrate_swarm",
+            "Merge the member the user chose into the user's current branch, and discard "
+            "the other members. Pass the chosen member's thread_id. The user approves each "
+            "call.",
+            {
+                "type": "object",
+                "properties": {"swarm_id": _SWARM_ID_PARAM, "thread_id": _ID_PARAM},
+                "required": ["swarm_id", "thread_id"],
+            },
+            acts.integrate,
+            side_effecting=True,
+            requires_approval=True,
+            summary=lambda args: (
+                f"Merge member {args.get('thread_id', '?')} of swarm "
+                f"{args.get('swarm_id', '?')} into your current branch, and discard the others."
+            ),
+            category="swarm_integration",
+            always_ask=True,
+        )
+    )
 
 
 def create_supervisor_registry(
@@ -292,6 +636,7 @@ def create_supervisor_registry(
     *,
     provider: str | None = None,
     model: str | None = None,
+    swarms: SwarmService | None = None,
 ) -> ToolRegistry:
     """Build the supervisor's tools for the workspace at *root*.
 
@@ -300,9 +645,14 @@ def create_supervisor_registry(
         root: Workspace root the threads run against.
         provider: Provider for new threads' workers, by default the session's.
         model: Model for new threads' workers, by default the session's.
+        swarms: Swarm service; its tools are added when swarms are enabled.
     """
     acts = _Actions(service, Path(root).resolve(), provider, model)
     registry = ToolRegistry()
+    if swarms is not None and swarms.defaults()["enabled"]:
+        _register_swarm_tools(
+            registry, _SwarmActions(swarms, Path(root).resolve(), provider, model)
+        )
     registry.register(
         _ThreadTool(
             "start_thread",
@@ -397,15 +747,11 @@ def create_supervisor_registry(
     registry.register(
         _ThreadTool(
             "integrate_thread",
-            "Merge a ready thread's changes into the user's current branch. The user "
-            "approves each call.",
+            "Merge a ready thread's changes into the user's current branch. Threads "
+            "usually merge on their own; use this for one that is ready but did not.",
             {"type": "object", "properties": {"thread_id": _ID_PARAM}, "required": ["thread_id"]},
             acts.integrate,
             side_effecting=True,
-            requires_approval=True,
-            summary=lambda args: (
-                f"Merge thread {args.get('thread_id', '?')} into your current branch."
-            ),
         )
     )
     return registry

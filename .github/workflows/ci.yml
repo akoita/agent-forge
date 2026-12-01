@@ -144,6 +144,16 @@ jobs:
         working-directory: apps/studio
         run: npm run test:e2e
 
+      # Screenshot baselines render with the runner's fonts. On a failure, the
+      # actual images here are what a new baseline should be.
+      - name: Upload Playwright results on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: studio-playwright-results
+          path: apps/studio/test-results/
+          retention-days: 7
+
   secrets:
     name: Secrets Scan
     runs-on: ubuntu-latest

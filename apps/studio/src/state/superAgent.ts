@@ -5,6 +5,9 @@ import type {
   PendingDiffItem,
   SuperThread,
   SuperThreadDetail,
+  SwarmDetailResponse,
+  SwarmsResponse,
+  ThreadIntegration,
   ThreadsResponse,
   WorkspaceTransport,
 } from "../types/workspace";
@@ -36,6 +39,9 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   const [detail, setDetail] = useState<SuperThreadDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [diffs, setDiffs] = useState<PendingDiffItem[]>([]);
+  const [swarms, setSwarms] = useState<SwarmsResponse | null>(null);
+  const [selectedSwarmId, setSelectedSwarmId] = useState<string | null>(null);
+  const [swarmDetail, setSwarmDetail] = useState<SwarmDetailResponse | null>(null);
   const startedFor = useRef<string | null>(null);
   const { setStatus, setError, reportError } = notices;
 
@@ -46,7 +52,85 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     } catch {
       // The list refreshes on its own; a missed poll is not worth a banner.
     }
+    if (!client.listSwarms) return;
+    try {
+      setSwarms(await client.listSwarms());
+    } catch {
+      // Same as the threads: the next poll tries again.
+    }
   }, [client]);
+
+  const loadSwarm = useCallback(
+    async (swarmId: string) => {
+      if (!client.getSwarm) return;
+      try {
+        setSwarmDetail(await client.getSwarm(swarmId));
+      } catch (err) {
+        reportError(err, "Failed to load the swarm.");
+      }
+    },
+    [client, reportError],
+  );
+
+  /** Run one swarm action with the busy flag, then refresh the swarm and the lists. */
+  const runSwarmAction = useCallback(
+    async (swarmId: string, call: (() => Promise<SwarmDetailResponse>) | undefined, done: string) => {
+      if (!call) return;
+      setBusy(true);
+      setError("");
+      try {
+        const next = await call();
+        setSwarmDetail(next);
+        setStatus(done);
+        if (next.swarm.state === "integrated") await reloadWorkspace();
+        await load();
+      } catch (err) {
+        reportError(err, "The swarm action failed.");
+        await loadSwarm(swarmId);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [load, loadSwarm, reloadWorkspace, reportError, setError, setStatus],
+  );
+
+  const chooseSwarmMember = useCallback(
+    (swarmId: string, threadId: string) =>
+      void runSwarmAction(
+        swarmId,
+        client.selectSwarmMember ? () => client.selectSwarmMember!(swarmId, threadId) : undefined,
+        "Member chosen. Merge it when you are ready.",
+      ),
+    [client, runSwarmAction],
+  );
+  const integrateSwarm = useCallback(
+    (swarmId: string) =>
+      void runSwarmAction(
+        swarmId,
+        client.integrateSwarm ? () => client.integrateSwarm!(swarmId) : undefined,
+        "Merged the chosen member into your branch",
+      ),
+    [client, runSwarmAction],
+  );
+  const cancelSwarm = useCallback(
+    (swarmId: string) =>
+      void runSwarmAction(
+        swarmId,
+        client.cancelSwarm ? () => client.cancelSwarm!(swarmId) : undefined,
+        "Swarm stopped",
+      ),
+    [client, runSwarmAction],
+  );
+
+  /** Open a swarm's compare view, or close it with `null`. Opening one closes an open thread. */
+  const selectSwarm = useCallback((swarmId: string | null) => {
+    setSelectedSwarmId(swarmId);
+    if (swarmId) setSelectedThreadId(null);
+  }, []);
+  const selectThread = useCallback((threadId: string | null) => {
+    setSelectedThreadId(threadId);
+    if (threadId) setSelectedSwarmId(null);
+  }, []);
 
   const loadDetail = useCallback(
     async (threadId: string) => {
@@ -105,9 +189,28 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     [client, runAction],
   );
   const integrate = useCallback(
-    (threadId: string) =>
-      void runAction(threadId, client.integrateThread, "Thread integrated").then(() => reloadWorkspace()),
-    [client, reloadWorkspace, runAction],
+    async (threadId: string, stashChanges = false) => {
+      if (!client.integrateThread) return;
+      setBusy(true);
+      setError("");
+      try {
+        const next = await client.integrateThread(threadId, { stashChanges });
+        setThreads(next);
+        const note = next.thread?.integration;
+        if (next.thread?.status === "merged") {
+          setStatus(note ? "Thread merged, with a note about your changes" : "Thread merged into your branch");
+          await reloadWorkspace();
+        } else if (note) {
+          setStatus("Not merged yet. The thread says why and what to do.");
+        }
+        await loadDetail(threadId);
+      } catch (err) {
+        reportError(err, "The thread could not be integrated.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, loadDetail, reloadWorkspace, reportError, setError, setStatus],
   );
 
   const message = useCallback(
@@ -137,12 +240,12 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   );
 
   const saveSettings = useCallback(
-    async (verifyCommand: string | null) => {
+    async (verifyCommand: string | null, autoIntegrate?: boolean) => {
       if (!client.updateThreadSettings) return;
       setError("");
       try {
-        setThreads(await client.updateThreadSettings({ verifyCommand }));
-        setStatus(verifyCommand ? `Threads are checked with ${verifyCommand}` : "Thread check reset");
+        setThreads(await client.updateThreadSettings({ verifyCommand, autoIntegrate }));
+        setStatus("Thread settings saved");
       } catch (err) {
         reportError(err, "Failed to save thread settings.");
       }
@@ -151,7 +254,7 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   );
 
   const reviewThreadDiff = useCallback(
-    async (thread: Pick<SuperThread, "id" | "title">) => {
+    async (thread: Pick<SuperThread, "id" | "title"> & { status?: SuperThread["status"] }) => {
       if (!client.getSuperTicketDiff) return;
       setBusy(true);
       try {
@@ -163,7 +266,8 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
           path: file.path,
           oldText: file.oldText,
           newText: file.newText,
-          applied: false,
+          // A merged thread's change is already in the branch; it is shown, not applied again.
+          applied: thread.status === "merged",
         }));
         if (mapped.length === 0) {
           setStatus(`No changes found for ${thread.title}`);
@@ -186,7 +290,8 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     session.promptRunning ||
     (threads?.threads ?? []).some(
       (t) => t.live || t.status === "running" || t.status === "checking" || t.status === "queued",
-    );
+    ) ||
+    (swarms?.swarms ?? []).some((s) => s.state === "running");
   useEffect(() => {
     if (!workspaceRoot || !client.listThreads) return undefined;
     const timer = window.setInterval(() => void load(), active ? THREADS_POLL_ACTIVE_MS : THREADS_POLL_IDLE_MS);
@@ -201,17 +306,33 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     else setDetail(null);
   }, [loadDetail, selectedThreadId, rowStamp]);
 
+  // The open swarm follows its list row the same way.
+  const swarmRow = swarms?.swarms.find((s) => s.id === selectedSwarmId);
+  const swarmStamp = swarmRow
+    ? `${swarmRow.state}|${swarmRow.usage.cost_usd}|${JSON.stringify(swarmRow.counts)}|${swarmRow.selection.thread_id ?? ""}`
+    : "";
+  useEffect(() => {
+    if (selectedSwarmId) void loadSwarm(selectedSwarmId);
+    else setSwarmDetail(null);
+  }, [loadSwarm, selectedSwarmId, swarmStamp]);
+
   const { reset: resetSession } = session;
   const reset = useCallback(() => {
     setThreads(null);
     setSelectedThreadId(null);
     setDetail(null);
     setDiffs([]);
+    setSwarms(null);
+    setSelectedSwarmId(null);
+    setSwarmDetail(null);
     resetSession();
     startedFor.current = null;
   }, [resetSession]);
 
   const counts = threads?.counts ?? {};
+  /** Merges that did not happen, or happened with a note, by thread. */
+  const integrations: Record<string, ThreadIntegration> = {};
+  for (const t of threads?.threads ?? []) if (t.integration) integrations[t.id] = t.integration;
   return {
     session,
     threads: threads?.threads ?? [],
@@ -221,10 +342,19 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     waitingCount: counts.needs_you ?? 0,
     settings: threads?.settings ?? null,
     selectedThreadId,
-    selectThread: setSelectedThreadId,
+    selectThread,
+    swarms: swarms?.swarms ?? [],
+    swarmsEnabled: swarms?.enabled ?? false,
+    selectedSwarmId,
+    selectSwarm,
+    swarmDetail: swarmDetail && swarmDetail.swarm.id === selectedSwarmId ? swarmDetail : null,
+    chooseSwarmMember,
+    integrateSwarm,
+    cancelSwarm,
     detail,
     busy,
     diffs,
+    integrations,
     load,
     open,
     approve,

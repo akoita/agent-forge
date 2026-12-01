@@ -69,6 +69,15 @@ export function useStudioCommands(store: StudioStore) {
       if (!views.superAgent) superAgent.open();
       dispatch({ type: "toggle", view: "superAgent" });
     },
+    hasSwarms: superAgent.swarms.length > 0,
+    showSwarms: () => {
+      if (!views.superAgent) {
+        superAgent.open();
+        dispatch({ type: "set", patch: { superAgent: true } });
+      }
+      const newest = superAgent.swarms[0];
+      if (newest) superAgent.selectSwarm(newest.id);
+    },
     toggleTerminal: () => dispatch({ type: "toggle", view: "terminal" }),
     toggleVerification: () => dispatch({ type: "toggleTray", tray: "verification" }),
     toggleProcesses: () => dispatch({ type: "toggleTray", tray: "processes" }),

@@ -37,6 +37,10 @@ export interface StudioActionDeps {
   toggleActivityLabels: () => void;
   toggleMemory: () => void;
   toggleSuperAgent: () => void;
+  /** Swarms are on and the folder has at least one. */
+  hasSwarms: boolean;
+  /** Open the Super-Agent on the newest swarm. */
+  showSwarms: () => void;
   toggleTerminal: () => void;
   toggleVerification: () => void;
   toggleProcesses: () => void;
@@ -89,6 +93,7 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "view.processes", category: "View", title: "Show running processes", enabled: d.connected && d.canListProcesses, run: d.toggleProcesses },
       { id: "view.memory", category: "View", title: "Show or hide memory", enabled: d.connected, run: d.toggleMemory },
       { id: "view.superAgent", category: "View", title: "Show or hide Super-Agent", enabled: d.connected, run: d.toggleSuperAgent },
+      { id: "view.swarms", category: "View", title: "Show swarms", enabled: d.connected && d.hasSwarms, run: d.showSwarms },
       {
         id: "view.activityLabels",
         category: "View",

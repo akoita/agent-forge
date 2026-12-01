@@ -63,6 +63,43 @@ def validate_ro_bind_path(raw_path: str) -> str:
     return str(resolved)
 
 
+def linked_worktree_git_dir(repo_path: str) -> str | None:
+    """Return the shared ``.git`` directory of a linked git worktree, or ``None``.
+
+    A linked worktree's ``.git`` is a file that points at a host path, such as
+    ``gitdir: /repo/.git/worktrees/name``. Inside a sandbox that path does not
+    exist, so git fails. Mounting the returned directory read-only at the same
+    path lets ``git status``, ``git diff`` and ``git log`` work; writes such as
+    commits still fail, and the harness commits the worker's changes itself.
+    """
+    marker = Path(repo_path) / ".git"
+    if not marker.is_file():
+        return None
+    try:
+        first_line = marker.read_text(encoding="utf-8").splitlines()[0]
+    except (OSError, IndexError, UnicodeDecodeError):
+        return None
+    if not first_line.startswith("gitdir:"):
+        return None
+    gitdir = Path(first_line.removeprefix("gitdir:").strip())
+    if not gitdir.is_absolute():
+        gitdir = (marker.parent / gitdir).resolve()
+    commondir_file = gitdir / "commondir"
+    try:
+        common_raw = commondir_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    common = Path(common_raw)
+    if not common.is_absolute():
+        common = (gitdir / common).resolve()
+    if not common.is_dir():
+        return None
+    try:
+        return validate_ro_bind_path(str(common))
+    except ValueError:
+        return None
+
+
 _SENSITIVE_ENV_SUFFIXES: tuple[str, ...] = (
     "_API_KEY",
     "_SECRET",

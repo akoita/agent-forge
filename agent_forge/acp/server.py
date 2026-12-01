@@ -63,6 +63,7 @@ from agent_forge.acp.session_checkpoints import (
     SessionCheckpoints,
 )
 from agent_forge.acp.staging import STAGED_DIR_KEY
+from agent_forge.acp.super_swarms import SwarmService
 from agent_forge.acp.super_threads import ThreadService
 from agent_forge.acp.supervisor import (
     AGENT_ROLE,
@@ -441,6 +442,7 @@ class ACPServer:
         # survive a browser reload. Without one, the server owns a private pool.
         self._owns_sandbox_pool = sandbox_pool is None
         self._thread_service: ThreadService | None = None
+        self._swarm_service: SwarmService | None = None
         self._sandbox_pool = sandbox_pool or WarmSandboxPool(
             idle_timeout_seconds=getattr(
                 self._config.sandbox,
@@ -613,6 +615,11 @@ class ACPServer:
         sup_cfg.mcp.servers = {}
         agent_cfg.context_enabled = False
         service = self.thread_service
+        swarms = self.swarm_service
+        try:
+            swarms_on = bool(swarms.defaults()["enabled"])
+        except Exception:  # noqa: BLE001 — a bad config must not break the supervisor
+            swarms_on = False
         provider, model = agent_cfg.provider, agent_cfg.model
         return await run_agent_task(
             prompt_text,
@@ -628,11 +635,15 @@ class ACPServer:
             sandbox_factory=null_sandbox_factory,
             provider_factory=provider_factory,
             tools_factory=lambda: create_supervisor_registry(
-                service, session.cwd, provider=provider, model=model
+                service,
+                session.cwd,
+                provider=provider,
+                model=model,
+                swarms=swarms if swarms_on else None,
             ),
             discover_extensions=False,
             stream_tokens=True,
-            system_prompt=build_supervisor_prompt(session.cwd),
+            system_prompt=build_supervisor_prompt(session.cwd, swarms=swarms_on),
         )
 
     def _default_session_provider(self) -> str:
@@ -1801,6 +1812,17 @@ class ACPServer:
         if self._thread_service is None:
             self._thread_service = ThreadService(session_store=self._session_store)
         return self._thread_service
+
+    def share_swarm_service(self, service: SwarmService) -> None:
+        """Use the bridge's swarm service, so every connection follows the same swarms."""
+        self._swarm_service = service
+
+    @property
+    def swarm_service(self) -> SwarmService:
+        """Swarm service the supervisor's swarm tools act on."""
+        if self._swarm_service is None:
+            self._swarm_service = SwarmService(self.thread_service)
+        return self._swarm_service
 
     def share_sandbox_pool(self, pool: WarmSandboxPool) -> None:
         """Use a pool that outlives this connection; its owner stops the sandboxes."""

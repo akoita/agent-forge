@@ -7,7 +7,7 @@ Project-level Router–Worker ticket orchestration (`agent-forge super`) and dec
 - **Super-Agent (`agent-forge super`):** Routes user requests via `IntakeRouter` and an admission matrix (`guarded`, `strict`, `auto`) into a persistent `TicketLedger`, dispatches parallel worktree workers, verifies candidates, and integrates passing branches (`--auto-integrate`).
 - **No-change tickets:** When a worker returns an empty patch, the Super-Agent runs the verify command on the unchanged base revision. If it passes, the ticket is marked `integrated` with `verification_reason: already_satisfied`, because earlier work already did the job. Otherwise the ticket retries, then goes to the inbox.
 - **No verify command:** When neither a verify command nor a verifier is set, a changed ticket goes straight to `ready_for_review` with `verification_reason: unverified`. It does not retry or wait in the inbox. Automatic and bulk integration skip it; you integrate it by name after you review the diff.
-- **Studio Super-Agent chat:** A conversational supervisor that starts worker threads, follows them, steers or stops them, and integrates them after you approve. See [Use it in Studio](#use-it-in-studio).
+- **Studio Super-Agent chat:** A conversational supervisor that starts worker threads, follows them, steers or stops them. A finished thread merges into your branch on its own; its diff and conversation stay in the thread. See [Use it in Studio](#use-it-in-studio).
 - **Declarative `system.yaml` (`agent_forge.systems`):** Validates `agent-forge.io/v1alpha1` multi-agent graphs (cycles, reachability, secrets, egress rules, budgets), computes topological execution stages, and runs local dry-run simulations.
 
 ## Where it runs
@@ -34,7 +34,7 @@ agent-forge system run examples/systems/single-agent.yaml --goal "Fix health end
 
 Open the Super-Agent from the activity bar on the left. It is a chat, like the Agent panel, and takes the Agent's place until you close it. Tell it what you want; it starts worker threads, follows them and reports back.
 
-A **thread** is one ticket that a worker runs in its own git worktree. When the worker finishes, the check command runs. You review the diff and decide whether to integrate it.
+A **thread** is one ticket that a worker runs in its own git worktree. When the worker finishes, the check command runs. A thread that is ready merges into your current branch on its own, because asking for work on the code base means asking for it there.
 
 ```mermaid
 flowchart LR
@@ -45,26 +45,61 @@ flowchart LR
   C -->|no check set| RU[Ready, unchecked]
   C -->|check fails| N[Needs you]
   N -->|Let it run or a message| W
-  R -->|Review diff, Integrate after you allow it| M[Merged]
-  RU -->|Review diff, Integrate after you allow it| M
+  R -->|merges on its own| M[Merged]
+  RU -->|merges on its own| M
+  M -->|Review diff any time| M
 ```
 
 1. Ask for a change, for example `Add subtract() to calc.py with a test, and a multiply() too`. The Super-Agent starts one thread per independent change.
-2. Follow the threads in the list above the chat. Each row shows its status, the step the worker is on, and the elapsed time. The Super-Agent slot on the activity bar pulses while threads work and shows how many need you.
-3. Open any thread at any time. You see its live steps, the worker's report, the full conversation and its instructions.
+2. Follow each thread on its card in the chat. The card shows the title, a live status, the step the worker is on and the elapsed time. When threads finish, an update at the end of the chat says what merged and what waits for you. The Super-Agent slot on the activity bar pulses while threads work and shows how many need you.
+3. Open any thread at any time from its card, or from **All threads** above the chat. You see its live steps, the worker's report, the full conversation and its instructions.
 4. In a thread, use **Message this thread** to steer it. A message to a running thread is applied when its current attempt ends; a message to a finished thread runs it again from a fresh copy with your note.
-5. Use **Review diff**, then **Integrate**. You can also ask the Super-Agent to integrate; it always asks you first through an approval card.
+5. Use **Review diff** to see what a thread changed, before or after it merged. The diff survives the merge: Studio keeps the change under `refs/agent-forge/tickets/<id>/` before it deletes the thread's branch.
 6. Use **Stop** on a running thread, or **Let it run** on one that waits for your approval.
 
-The gear button holds the settings: the check command and the model workers use. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Ready, unchecked**.
+To review each change before it lands, open the gear button and clear **Merge finished threads into my branch automatically**. Finished threads then wait as **Ready** until you choose **Integrate**, or ask the Super-Agent to integrate them.
 
-The Super-Agent never approves anything for you. It cannot let a waiting thread run, and integrating needs your approval.
+Threads merge while you have uncommitted changes. Changes to files the thread did not touch stay as they are. When your changes overlap the thread's files, or some are staged, the merge waits and the card says why; the thread keeps its work. Choose **Stash my changes, integrate, restore them** to merge anyway. If restoring your changes conflicts, the card names the files, and your changes stay in `git stash list`.
+
+Workers can run read-only git commands such as `git status` and `git diff` in their sandbox. Studio commits their changes for them. Tool caches such as `__pycache__/`, `*.pyc`, `.pytest_cache/` and `node_modules/` are never committed, even without a `.gitignore`, so parallel threads do not conflict on them.
+
+The gear button holds the settings: the check command, automatic merging, and the model workers use. They last until Studio restarts. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Ready, unchecked**.
+
+The Super-Agent cannot let a thread that waits for your approval run; only you can, with **Let it run**.
+
+### Swarms (experimental)
+
+A swarm runs several threads on one goal and keeps one result ([RFC-007](../rfcs/007-agent-swarms.md)). Swarms are off by default; turn them on with `super_agent.swarms_enabled = true` in `agent-forge.toml`.
+
+With swarms on, the Super-Agent gets five more tools. Only the `best_of_n` pattern can be started today.
+
+| Tool | What it does | Asks you first |
+| --- | --- | --- |
+| `start_swarm` | Starts a swarm from a plan: title, goal, pattern, and `count` with shared `instructions` or a `members` list | Yes. The card shows the members, models, estimated cost and the hard caps |
+| `wait_for_swarm` | Waits until the members finish or a cap stops the swarm, then returns one digest | No |
+| `read_swarm` | Reads one swarm with its candidates, or lists all swarms | No |
+| `cancel_swarm` | Stops the members and removes their branches | No |
+| `integrate_swarm` | Merges the member you chose and discards the others | Yes, always, even with `approval_mode = "auto"` |
+
+The estimate assumes each member uses up to `super_agent.default_ticket_max_tokens`, with a tenth of them as output, priced at the member's model rate. If a model has no known price, the card says the cost is unknown. The cost cap (`swarm_default_max_cost_usd`, $1 by default) stops the swarm whatever the estimate says.
+
+The Super-Agent recommends a candidate but never picks one on its own. The member that gets merged is the one named on the approval card you accept.
+
+In Studio, a started swarm shows as one card in the Super-Agent chat. It lists every member with its model, status, tokens and cost, under a bar of the swarm's cost against its cap. **Compare** opens the ready members side by side: check result, change size, the worker's note and the patch. Choose one, then **Merge**; Studio discards the others. **Stop swarm** cancels it at any point. The command palette's **Show swarms** opens the newest swarm, and the **Swarms** row above the chat lists them all.
+
+| Swarm HTTP route | Purpose |
+| --- | --- |
+| `GET /workspace/super/swarms` | Every swarm of the folder, and whether swarms are on |
+| `GET /workspace/super/swarms/{id}` | One swarm, with its candidates once it is selecting or ready |
+| `POST /workspace/super/swarms/{id}/select` | Choose a member (`{"thread_id": "tkt-..."}`) |
+| `POST /workspace/super/swarms/{id}/integrate` | Merge the chosen member and discard the others |
+| `POST /workspace/super/swarms/{id}/cancel` | Stop the swarm |
 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
-(cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx)
+pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_super_swarms.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
+(cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx src/__tests__/SwarmCard.test.tsx && npx playwright test e2e/swarms.spec.ts)
 ```
 
 ## Surfaces
@@ -73,7 +108,7 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py 
 | --- | --- | --- |
 | Super-Agent CLI | `agent-forge super route \| status \| inbox \| resolve \| integrate` | Ticket ledger and worktree worker dispatch |
 | Systems CLI | `agent-forge system validate \| plan \| run` | Validate, plan, and dry-run `system.yaml` |
-| Studio supervisor session | ACP `session/new` with `_meta.agentForge.role: "supervisor"` | Super-Agent chat with thread tools |
+| Studio supervisor session | ACP `session/new` with `_meta.agentForge.role: "supervisor"` | Super-Agent chat with thread tools, plus swarm tools when `super_agent.swarms_enabled` is on |
 | Threads HTTP API | `GET /workspace/super/threads`, `GET /workspace/super/threads/{id}`, `POST /workspace/super/threads/{id}/message \| approve \| cancel \| integrate`, `POST /workspace/super/threads/settings` | Studio thread list and thread view |
 | Ticket HTTP API | `GET /workspace/super/state`, `GET /workspace/super/ticket/{id}/diff`, `POST /workspace/super/route \| dispatch \| inbox/resolve \| integrate`, `POST /workspace/super/ticket/{id}/cancel` | Ticket ledger access and diff review |
 
@@ -88,5 +123,5 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py 
 - [ADR-031: Multi-Agent Cloud Platform & Super-Agent](../adr/031-multi-agent-cloud-platform-and-super-agent.md)
 - [RFC-005: Super-Agent Project Orchestration](../rfcs/005-super-agent-project-orchestration.md)
 - [RFC-006: Super-Agent as a Session Supervisor](../rfcs/006-super-agent-session-supervisor.md) (accepted, first slice implemented)
-- [RFC-007: Agent Swarms in the Super-Agent](../rfcs/007-agent-swarms.md) (accepted, [ADR-035](../adr/035-agent-swarms-pattern-runtime.md); not implemented yet)
+- [RFC-007: Agent Swarms in the Super-Agent](../rfcs/007-agent-swarms.md) (accepted, [ADR-035](../adr/035-agent-swarms-pattern-runtime.md); runtime, best-of-N, supervisor tools and the Studio swarm card, behind `super_agent.swarms_enabled`)
 - [Roadmap](../roadmap.md)

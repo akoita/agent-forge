@@ -27,6 +27,7 @@ from agent_forge.sandbox.base import (
     SandboxState,
     apply_sandbox_cache_env,
     create_setup_cache_dir,
+    linked_worktree_git_dir,
     parse_published_ports,
     sanitize_sandbox_env,
 )
@@ -626,6 +627,9 @@ class DockerSandbox(Sandbox):
         }
         if setup_cache_dir is not None:
             volumes[setup_cache_dir] = {"bind": "/cache", "mode": "rw"}
+        git_dir = linked_worktree_git_dir(repo_path)
+        if git_dir is not None:
+            volumes[git_dir] = {"bind": git_dir, "mode": "ro"}
 
         run_kwargs: dict[str, Any] = {
             "image": image,

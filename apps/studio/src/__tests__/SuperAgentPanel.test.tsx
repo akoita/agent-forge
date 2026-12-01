@@ -1,8 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentPanelProps } from "../components/AgentPanel";
-import { SuperAgentPanel, formatElapsed } from "../components/SuperAgentPanel";
+import { SuperAgentPanel, formatElapsed, threadIdOf, updateSentence } from "../components/SuperAgentPanel";
+import type { ToolCallEntry } from "../components/ToolCallCard";
 import type { SuperThread, SuperThreadDetail } from "../types/workspace";
 
 function thread(overrides: Partial<SuperThread> = {}): SuperThread {
@@ -82,13 +83,28 @@ function renderPanel(props: Partial<Parameters<typeof SuperAgentPanel>[0]> = {})
   return handlers;
 }
 
+function renderWithTimeline(timeline: AgentPanelProps["timeline"], threads: SuperThread[]) {
+  let handlers = renderPanel({ chat: chat({ timeline }), threads });
+  return {
+    rerender: (nextTimeline: AgentPanelProps["timeline"], nextThreads: SuperThread[]) => {
+      cleanup();
+      handlers = renderPanel({ chat: chat({ timeline: nextTimeline }), threads: nextThreads });
+      return handlers;
+    },
+    handlers,
+  };
+}
+
 describe("SuperAgentPanel", () => {
   it("is a normal chat with an empty threads list", async () => {
     const user = userEvent.setup();
     const sendPrompt = vi.fn();
     renderPanel({ chat: chat({ onSendPrompt: sendPrompt }) });
     expect(screen.getByRole("complementary", { name: "Super-Agent" })).toBeInTheDocument();
-    expect(screen.getByText(/No threads yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Threads" })).not.toBeInTheDocument();
+    // No session picker, usage meter or receipts: just the conversation.
+    expect(screen.queryByLabelText("ACP Session")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New chat" })).toBeInTheDocument();
     expect(screen.queryByText(/Plan tickets/)).not.toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: /prompt/i }), "Add a health route{Enter}");
     expect(sendPrompt).toHaveBeenCalledWith("Add a health route", [], []);
@@ -113,6 +129,9 @@ describe("SuperAgentPanel", () => {
       counts: { running: 1, ready: 1, needs_you: 1 },
     });
     const list = screen.getByRole("region", { name: "Threads" });
+    // Folded to one line of counts until opened.
+    expect(within(list).queryByText("shell pytest -q")).not.toBeInTheDocument();
+    await user.click(within(list).getByRole("button", { name: /All threads/ }));
     expect(within(list).getByText("shell pytest -q")).toBeInTheDocument();
     expect(within(list).getByText("Working")).toBeInTheDocument();
     expect(within(list).getByText("Ready, unchecked")).toBeInTheDocument();
@@ -164,7 +183,7 @@ describe("SuperAgentPanel", () => {
     await user.click(within(view).getByRole("button", { name: /Review diff/ }));
     expect(handlers.onReviewThreadDiff).toHaveBeenCalledWith(summary);
     await user.click(within(view).getByRole("button", { name: /Integrate/ }));
-    expect(handlers.onIntegrateThread).toHaveBeenCalledWith(summary.id);
+    expect(handlers.onIntegrateThread).toHaveBeenCalledWith(summary.id, undefined);
     expect(within(view).getByText(/runs again from a fresh copy/)).toBeInTheDocument();
     await user.type(within(view).getByLabelText("Message this thread"), "Also add a test{Enter}");
     expect(handlers.onMessageThread).toHaveBeenCalledWith(summary.id, "Also add a test");
@@ -199,6 +218,7 @@ describe("SuperAgentPanel", () => {
         effective_verify_command: "",
         provider: "",
         model: "",
+        auto_integrate: true,
       },
     });
     expect(screen.queryByLabelText("Check each thread with")).not.toBeInTheDocument();
@@ -206,7 +226,94 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByText(/claude-haiku-5-5/)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Check each thread with"), "pytest -q");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(handlers.onSaveSettings).toHaveBeenCalledWith("pytest -q");
+    expect(handlers.onSaveSettings).toHaveBeenCalledWith("pytest -q", true);
+    await user.click(screen.getByRole("button", { name: "Thread settings" }));
+    await user.click(screen.getByLabelText("Merge finished threads into my branch automatically"));
+    expect(screen.getByText("Finished threads wait for you to choose Integrate.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(handlers.onSaveSettings).toHaveBeenLastCalledWith(null, false);
+  });
+
+  it("keeps a merged thread's diff one click away", async () => {
+    const user = userEvent.setup();
+    const merged = thread({
+      status: "merged",
+      state: "integrated",
+      live: false,
+      has_diff: true,
+      current_step: "",
+      started_at: 100,
+      finished_at: 160,
+    });
+    const handlers = renderPanel({ threads: [merged], counts: { merged: 1 } });
+    const update = screen.getByLabelText("Thread update");
+    expect(update).toHaveTextContent("Threads finished. 1 merged into your branch.");
+    expect(within(update).queryByRole("button", { name: /Integrate/ })).not.toBeInTheDocument();
+    await user.click(within(update).getByRole("button", { name: /Review diff/ }));
+    expect(handlers.onReviewThreadDiff).toHaveBeenCalled();
+  });
+
+  it("shows a started thread as a live card in the chat, and reports when threads finish", async () => {
+    const user = userEvent.setup();
+    const started: ToolCallEntry = {
+      kind: "tool",
+      id: "t1",
+      toolCallId: "call-1",
+      title: "start_thread",
+      toolKind: "other",
+      status: "completed",
+      rawInput: { title: "Add health route" },
+      content: [{ type: "content", content: { type: "text", text: "Started thread: `tkt-aaaaaaaaaa` | queued | Add health route" } }],
+      locations: [],
+    };
+    const working = thread();
+    const { rerender } = renderWithTimeline([started], [working]);
+    const card = screen.getByLabelText("Thread card Add health route");
+    expect(within(card).getByText("Working")).toBeInTheDocument();
+    expect(within(card).getByText("shell pytest -q")).toBeInTheDocument();
+    expect(screen.getByLabelText("Thread update")).toHaveTextContent("1 thread is working.");
+    expect(screen.queryByText("tkt-aaaaaaaaaa")).not.toBeInTheDocument();
+
+    const ready = thread({ status: "ready", live: false, branch: "agent-forge/super/tkt-aaaaaaaaaa", detail: "Checks passed" });
+    const handlers = rerender([started], [ready]);
+    expect(screen.getByLabelText("Thread update")).toHaveTextContent("Threads finished. Waiting for you: 1 ready to review.");
+    // The card is not repeated in the update; its own buttons act.
+    expect(screen.getAllByLabelText(/Thread card/)).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: /Integrate/ }));
+    expect(handlers.onIntegrateThread).toHaveBeenCalledWith(ready.id, undefined);
+    await user.click(screen.getByRole("button", { name: /Open/ }));
+    expect(handlers.onSelectThread).toHaveBeenCalledWith(ready.id);
+  });
+
+  it("explains a blocked merge and offers to stash and integrate", async () => {
+    const user = userEvent.setup();
+    const ready = thread({ status: "ready", live: false, branch: "b", detail: "Checks passed" });
+    const handlers = renderPanel({
+      threads: [ready],
+      integrations: {
+        [ready.id]: {
+          status: "dirty",
+          detail: "Your uncommitted changes to app.py overlap this change.",
+          files: ["app.py"],
+          can_stash: true,
+        },
+      },
+    });
+    expect(screen.getByText(/Not merged yet/)).toBeInTheDocument();
+    expect(screen.getByText(/overlap this change/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Stash my changes/ }));
+    expect(handlers.onIntegrateThread).toHaveBeenCalledWith(ready.id, true);
+  });
+
+  it("finds the thread a tool call is about, and words the update", () => {
+    const entry = {
+      rawInput: { thread_id: "tkt-0123456789" },
+      content: [],
+    } as unknown as ToolCallEntry;
+    expect(threadIdOf(entry)).toBe("tkt-0123456789");
+    expect(updateSentence([thread({ status: "needs_you", live: false }), thread({ status: "ready", live: false })])).toBe(
+      "Threads finished. Waiting for you: 1 ready to review, 1 needs you.",
+    );
   });
 
   it("formats elapsed time", () => {

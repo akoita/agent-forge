@@ -22,6 +22,7 @@ from agent_forge.sandbox.base import (
     SandboxState,
     apply_sandbox_cache_env,
     create_setup_cache_dir,
+    linked_worktree_git_dir,
     parse_published_port,
     parse_published_ports,
     sanitize_sandbox_env,
@@ -508,6 +509,10 @@ class BwrapSandbox(Sandbox):
 
         for toolchain_path in self._collect_toolchain_ro_binds():
             argv.extend(["--ro-bind", toolchain_path, toolchain_path])
+
+        git_dir = linked_worktree_git_dir(self._repo_path)
+        if git_dir is not None:
+            argv.extend(["--ro-bind", git_dir, git_dir])
 
         argv.extend(
             [
