@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import itertools
 import json
 import os
 import shutil
@@ -20,6 +21,8 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+
+from agent_forge.acp.hunks import file_hunks, is_binary, merge, whole_file_hunk
 
 #: Environment variable that moves the checkpoint store.
 CHECKPOINT_DIR_ENV = "AGENT_FORGE_CHECKPOINT_DIR"
@@ -31,6 +34,10 @@ MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_AGE_SECONDS = 14 * 24 * 3600
 
 _REF_PREFIX = "refs/agentforge"
+#: Per session, the state the user has reviewed up to (live mode).
+_REVIEW_PREFIX = "refs/agentforge-review"
+_SYMLINK_MODE = "120000"
+_ZERO_OID = "0" * 40
 _GIT_TIMEOUT = 120
 
 #: Tools that never change files; no checkpoint is taken after them.
@@ -139,12 +146,15 @@ class CheckpointStore:
         )
         return env
 
-    def _git(self, *args: str, stdin: bytes | None = None) -> bytes:
+    def _git(self, *args: str, stdin: bytes | None = None, index: Path | None = None) -> bytes:
+        env = self._env()
+        if index is not None:
+            env["GIT_INDEX_FILE"] = str(index)
         try:
             proc = subprocess.run(  # noqa: S603 - fixed git argv, no shell
                 ["git", *args],  # noqa: S607 - git is resolved from PATH on purpose
                 cwd=self.workspace,
-                env=self._env(),
+                env=env,
                 input=stdin,
                 capture_output=True,
                 timeout=_GIT_TIMEOUT,
@@ -306,6 +316,166 @@ class CheckpointStore:
                     stdin=b"\0".join(p.encode() for p in restored),
                 )
             return RestoreResult(restored=restored, deleted=deleted, undo=undo)
+
+    # -- per-hunk review (#340) ---------------------------------------------
+
+    def changes(self, session_id: str) -> dict[str, Any]:
+        """Files and hunks the user has not reviewed yet.
+
+        Hunks are the difference between the session's review base and the
+        folder now. The review base starts at the session's first turn
+        checkpoint and moves forward as hunks are accepted.
+        """
+        with self._lock:
+            if not (self.git_dir / "HEAD").is_file():
+                return {"baseId": None, "files": [], "turns": []}
+            self._ensure()
+            checkpoints = self._list(session_id)
+            base = self._review_base(session_id, checkpoints)
+            turns = [
+                {"turn": cp.turn, "prompt": cp.label}
+                for cp in reversed(checkpoints)
+                if cp.kind == "turn"
+            ]
+            if base is None:
+                return {"baseId": None, "files": [], "turns": turns}
+            self._stage()
+            now = self._git("write-tree").decode().strip()
+            owner = self._turn_of_paths(checkpoints)
+            files = []
+            for status, path in self._diff(self._tree_of(base), now):
+                old, old_mode = self._blob(base, path)
+                new, new_mode = self._blob(now, path)
+                if _SYMLINK_MODE in (old_mode, new_mode):
+                    hunks = [whole_file_hunk(path, old, new)] if old != new else []
+                else:
+                    hunks = file_hunks(path, old, new)
+                if not hunks:
+                    continue
+                files.append(
+                    {
+                        "path": path,
+                        "status": {"A": "added", "D": "deleted"}.get(status, "modified"),
+                        "binary": len(hunks) == 1 and not hunks[0].lines and old != new,
+                        "turn": owner.get(path, 0),
+                        "hunks": [hunk.to_json() for hunk in hunks],
+                    }
+                )
+            return {"baseId": base, "files": files, "turns": turns}
+
+    def review(self, session_id: str, hunk_ids: list[str], *, accept: bool) -> dict[str, Any]:
+        """Accept hunks into the review base, or reject them in the folder.
+
+        Returns the ids that were applied and the ``stale`` ids that no
+        longer match a hunk (the file changed since the client listed it).
+        """
+        wanted = set(hunk_ids)
+        with self._lock:
+            self._ensure()
+            checkpoints = self._list(session_id)
+            base = self._review_base(session_id, checkpoints)
+            if base is None:
+                return {"applied": [], "stale": sorted(wanted)}
+            self._stage()
+            now = self._git("write-tree").decode().strip()
+            applied: set[str] = set()
+            index_lines: list[bytes] = []
+            for _status, path in self._diff(self._tree_of(base), now):
+                old, old_mode = self._blob(base, path)
+                new, new_mode = self._blob(now, path)
+                if _SYMLINK_MODE in (old_mode, new_mode):
+                    hunks = [whole_file_hunk(path, old, new)]
+                    whole = True
+                else:
+                    hunks = file_hunks(path, old, new)
+                    whole = old is None or new is None or is_binary(old) or is_binary(new)
+                ids = {h.id for h in hunks}
+                chosen = ids & wanted
+                if not chosen:
+                    continue
+                applied |= chosen
+                if accept:
+                    if whole:
+                        merged, mode = new, new_mode
+                    else:
+                        merged, _ = merge(path, old, new, chosen)
+                        mode = new_mode
+                    index_lines.append(self._index_entry(path, merged, mode))
+                elif whole or ids == chosen:
+                    self._restore_path(base, path, old)
+                else:
+                    merged, _ = merge(path, old, new, ids - chosen)
+                    target = self.workspace / path
+                    target.write_bytes(merged or b"")
+            if accept and index_lines:
+                self._advance_review_base(session_id, base, index_lines)
+            return {"applied": sorted(applied), "stale": sorted(wanted - applied)}
+
+    def _review_base(self, session_id: str, checkpoints: list[Checkpoint]) -> str | None:
+        ref = f"{_REVIEW_PREFIX}/{_safe_ref_part(session_id)}"
+        out = self._git("for-each-ref", "--format=%(objectname)", ref).decode().strip()
+        if out:
+            return out
+        first_turn = [cp for cp in checkpoints if cp.kind == "turn"]
+        return first_turn[-1].id if first_turn else None
+
+    def _blob(self, tree: str, path: str) -> tuple[bytes | None, str]:
+        """Content and mode of *path* in *tree*, or ``(None, "")`` when absent."""
+        listed = self._git("ls-tree", "-z", tree, "--", path)
+        entry = listed.split(b"\0", 1)[0].decode(errors="surrogateescape")
+        if not entry:
+            return None, ""
+        mode, _type, oid = entry.split("\t", 1)[0].split(" ")
+        return self._git("cat-file", "blob", oid), mode
+
+    def _index_entry(self, path: str, content: bytes | None, mode: str) -> bytes:
+        if content is None:
+            return f"0 {_ZERO_OID}\t{path}".encode(errors="surrogateescape")
+        oid = self._git("hash-object", "-w", "--stdin", stdin=content).decode().strip()
+        return f"{mode or '100644'} {oid}\t{path}".encode(errors="surrogateescape")
+
+    def _advance_review_base(self, session_id: str, base: str, entries: list[bytes]) -> None:
+        index = self.git_dir / "agentforge-review-index"
+        index.unlink(missing_ok=True)
+        try:
+            self._git("read-tree", base, index=index)
+            info = b"\0".join(entries) + b"\0"
+            self._git("update-index", "-z", "--index-info", stdin=info, index=index)
+            tree = self._git("write-tree", index=index).decode().strip()
+        finally:
+            index.unlink(missing_ok=True)
+        meta = {"sessionId": session_id, "kind": "review", "createdAt": time.time()}
+        message = "agentforge-review\n\n" + json.dumps(meta, sort_keys=True)
+        commit = self._git("commit-tree", tree, "-p", base, stdin=message.encode()).decode().strip()
+        self._git("update-ref", f"{_REVIEW_PREFIX}/{_safe_ref_part(session_id)}", commit)
+
+    def _restore_path(self, base: str, path: str, old: bytes | None) -> None:
+        """Put *path* back as it is in *base*, or delete it when absent there."""
+        target = self.workspace / path
+        if old is None:
+            with contextlib.suppress(FileNotFoundError):
+                target.unlink()
+            self._remove_empty_parents(target.parent)
+            return
+        self._git(
+            "checkout",
+            "--force",
+            base,
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
+            stdin=path.encode(errors="surrogateescape"),
+        )
+
+    def _turn_of_paths(self, checkpoints: list[Checkpoint]) -> dict[str, int]:
+        """The latest turn whose tool calls changed each path."""
+        owner: dict[str, int] = {}
+        ordered = list(reversed(checkpoints))
+        for prev, cp in itertools.pairwise(ordered):
+            if cp.kind != "edit":
+                continue
+            for _status, path in self._diff(prev.tree, cp.tree):
+                owner[path] = cp.turn
+        return owner
 
     # -- internals ----------------------------------------------------------
 

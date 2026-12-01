@@ -4251,3 +4251,238 @@ button.verification-pill {
   right: var(--space-2);
   transform: translateY(-50%);
 }
+
+/* Changes view: hunks to accept or reject (ADR-034, #340) */
+.changes-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-root);
+}
+
+.changes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.changes-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.changes-title h2 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+.changes-count,
+.changes-keys {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.changes-keys {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.changes-keys kbd {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.changes-actions,
+.changes-file-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.changes-actions button,
+.changes-hunk-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.changes-actions .icon-button {
+  border-color: transparent;
+  background: transparent;
+  padding: var(--space-1);
+}
+
+.changes-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.changes-body:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.changes-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) 0;
+  color: var(--text-muted);
+}
+
+.changes-turn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.changes-turn-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-md);
+}
+
+.changes-turn-prompt {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-weight: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.changes-file {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  overflow: hidden;
+}
+
+.changes-file-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.changes-file-path {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.changes-file-path:hover {
+  text-decoration: underline;
+}
+
+.changes-file-status {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.changes-file-actions {
+  margin-left: auto;
+}
+
+.btn-ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.changes-hunk {
+  border-left: 3px solid transparent;
+}
+
+.changes-hunk + .changes-hunk {
+  border-top: 1px solid var(--border);
+}
+
+.changes-hunk.is-selected {
+  border-left-color: var(--accent);
+  background: var(--bg-selected);
+}
+
+.changes-hunk-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+}
+
+.changes-hunk-range {
+  margin-right: auto;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.changes-lines {
+  margin: 0;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.changes-line {
+  display: grid;
+  grid-template-columns: 3.5em 3.5em 1.5em 1fr;
+}
+
+.changes-line.is-added {
+  background: var(--diff-added-bg);
+}
+
+.changes-line.is-removed {
+  background: var(--diff-removed-bg);
+}
+
+.changes-line.is-added .changes-sign {
+  color: var(--diff-added-sign);
+}
+
+.changes-line.is-removed .changes-sign {
+  color: var(--diff-removed-sign);
+}
+
+.changes-no {
+  padding-right: var(--space-2);
+  color: var(--text-faint);
+  text-align: right;
+  user-select: none;
+}
+
+.changes-line code {
+  font: inherit;
+  white-space: pre;
+}

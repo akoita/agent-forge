@@ -287,3 +287,77 @@ class TestRewindThroughACP:
         finally:
             await reader.close()
             await asyncio.wait_for(task, timeout=5.0)
+
+    @pytest.mark.asyncio
+    async def test_rejecting_one_hunk_keeps_the_others(self, tmp_path: Path) -> None:
+        ws = tmp_path / "ws"
+        ws.mkdir()
+        original = "".join(f"line {n}\n" for n in range(1, 21))
+        (ws / "app.py").write_text(original)
+        edited = original.replace("line 2\n", "line two\n").replace("line 18\n", "line 18!\n")
+
+        async def _executor(
+            session: ACPSession,
+            prompt_text: str,
+            cfg: ForgeConfig,
+            agent_cfg: AgentConfig,
+            bus: EventBus,
+            gate: ApprovalGate,
+            token: CancellationToken,
+        ) -> AgentRun:
+            del cfg, agent_cfg, gate, token
+            run = AgentRun(task=prompt_text, repo_path=session.cwd, config=AgentConfig())
+            data = {"tool_name": "write_file", "tool_call_id": "t1"}
+            await bus.publish(Event(EventType.TOOL_CALLED, run.id, data=data))
+            (ws / "app.py").write_text(edited)
+            await bus.publish(Event(EventType.TOOL_COMPLETED, run.id, data=data))
+            run.state = RunState.COMPLETED
+            return run
+
+        reader, writer = _QueueReader(), _QueueWriter()
+        server = ACPServer(
+            approval_mode="auto",
+            run_executor=_executor,
+            session_store=SessionStore(tmp_path / "sessions"),
+            checkpoints_enabled=True,
+        )
+
+        async def call(req_id: int, method: str, params: dict[str, Any]) -> dict[str, Any]:
+            await reader.feed({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params})
+            while True:
+                msg = await asyncio.wait_for(writer.messages.get(), timeout=10.0)
+                if msg.get("id") == req_id:
+                    return msg
+
+        task = asyncio.create_task(server.serve(reader, writer))
+        try:
+            await call(1, "initialize", {})
+            sid = (await call(2, "session/new", {"cwd": str(ws)}))["result"]["sessionId"]
+            await call(
+                3, "session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": "go"}]}
+            )
+            diff = (await call(4, "_agentforge/checkpoints/diff", {"sessionId": sid}))["result"]
+            assert diff["enabled"] is True
+            (app,) = diff["files"]
+            assert app["path"] == "app.py" and app["turn"] == 1
+            first, second = app["hunks"]
+
+            rejected = await call(
+                5, "_agentforge/hunks/reject", {"sessionId": sid, "hunks": [first["id"]]}
+            )
+            assert rejected["result"] == {"applied": [first["id"]], "stale": []}
+            assert (ws / "app.py").read_text() == original.replace("line 18\n", "line 18!\n")
+
+            accepted = await call(
+                6, "_agentforge/hunks/accept", {"sessionId": sid, "hunks": [second["id"]]}
+            )
+            assert accepted["result"]["applied"] == [second["id"]]
+            after = (await call(7, "_agentforge/checkpoints/diff", {"sessionId": sid}))["result"]
+            assert after["files"] == []
+            assert (ws / "app.py").read_text() == original.replace("line 18\n", "line 18!\n")
+
+            empty = await call(8, "_agentforge/hunks/reject", {"sessionId": sid, "hunks": []})
+            assert "error" in empty
+        finally:
+            await reader.close()
+            await asyncio.wait_for(task, timeout=5.0)

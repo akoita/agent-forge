@@ -1,6 +1,6 @@
-# Checkpoints and rewind in Studio
+# Checkpoints, rewind and change review in Studio
 
-Undo a turn the agent took: put the folder back as it was, drop the turn from the conversation, or both (`available`).
+Undo a turn the agent took, or review its changes hunk by hunk: keep the good ones and reverse the rest (`available`).
 
 ## What it does
 
@@ -15,6 +15,7 @@ Undo a turn the agent took: put the folder back as it was, drop the turn from th
 
 - A rewind takes a **rewind checkpoint** first, so the rewind can itself be undone.
 - Cut turns stay in the session file under `archived_turns`. They are not lost.
+- The **Changes** view lists every change you have not reviewed yet, grouped by the turn that made it, then by file and hunk. **Accept** marks a hunk reviewed. **Reject** reverses only that hunk in the folder and keeps every other change.
 - Your own git repository, branches, index and stash are never touched. A folder that is not a git repository works the same way.
 
 ## Where it runs
@@ -42,7 +43,15 @@ sequenceDiagram
 2. Select **Rewind** and pick a scope.
 3. Studio reports the result in the status bar, for example `Rewound turn 3: 2 files restored, conversation back to turn 2`, and puts the prompt back in the prompt box to edit and send again.
 
-Rewind is refused while a turn is running. Processes the agent started keep running: stop them from the Processes tray if they serve the old code.
+To review changes:
+
+1. Select **Changes** in the activity bar, or **Review** on a tool call that edited a file.
+2. Walk the hunks with `j` and `k` (or the arrow keys). Press `a` to accept the selected hunk or `r` to reject it. **Accept file**, **Reject file** and **Accept all** act on several at once.
+3. Select a file name to open it in the editor at the hunk.
+
+A rejected hunk is reversed byte for byte, line endings included. If the file changed since the list was loaded, the hunk is left alone and the status bar says so.
+
+Rewind and reject are refused while a turn is running. Processes the agent started keep running: stop them from the Processes tray if they serve the old code.
 
 ACP methods for other clients:
 
@@ -50,6 +59,11 @@ ACP methods for other clients:
 | --- | --- | --- |
 | `_agentforge/checkpoints/list` | `{sessionId}` | `{enabled, checkpoints: [{id, sessionId, turn, kind, createdAt, toolCallId, label, skipped}]}`, newest first |
 | `_agentforge/rewind` | `{sessionId, checkpointId, scope: "code" \| "conversation" \| "both"}` | `{restored, deleted, undoCheckpointId, turnsKept, prompt}` |
+| `_agentforge/checkpoints/diff` | `{sessionId}` | `{enabled, baseId, turns: [{turn, prompt}], files: [{path, status, binary, turn, hunks: [{id, oldStart, oldLines, newStart, newLines, lines: [{kind, text}]}]}]}` |
+| `_agentforge/hunks/accept` | `{sessionId, hunks: [id]}` | `{applied, stale}`: the hunks join the review base |
+| `_agentforge/hunks/reject` | `{sessionId, hunks: [id]}` | `{applied, stale}`: the hunks are reversed in the folder |
+
+Hunks are measured against the session's **review base**. It starts at the first turn checkpoint and moves forward as you accept hunks. It is a private ref in the checkpoint store, so it survives reloads.
 
 ## Configuration
 
@@ -62,8 +76,8 @@ Checkpoints need `git` on the bridge host. Without it, `list` returns `enabled: 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_checkpoints.py
-(cd apps/studio && npm run build && npx playwright test e2e/rewind.spec.ts)
+pytest tests/unit/test_checkpoints.py tests/unit/test_hunk_review.py
+(cd apps/studio && npm run build && npx playwright test e2e/rewind.spec.ts e2e/changes.spec.ts)
 ```
 
 `test_checkpoints.py` checks byte-for-byte restores (CRLF, binary, executable bit, `.gitattributes` line-ending rules), that ignored and large files are left alone, that the user's repository is untouched, and a full two-turn rewind through ACP.
@@ -72,6 +86,8 @@ pytest tests/unit/test_checkpoints.py
 
 - `.gitignore`d files, `.git/` and files over 10 MB are not captured, so a rewind leaves them as they are. A checkpoint lists the large files it skipped.
 - Checkpoints older than 14 days are pruned.
+- Binary, added, deleted and symlinked files are one hunk for the whole file. A change of only the executable bit is not listed; rewind covers it.
+- Staged mode, where changes reach the folder only when accepted, is not available yet.
 - Rewinding conversation rewinds the whole turn. Rewinding to one tool call inside a turn is not offered yet.
 
 ## Related

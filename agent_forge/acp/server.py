@@ -51,7 +51,14 @@ from agent_forge.acp.protocol import (
     model_providers,
     translate_acp_mcp_servers,
 )
-from agent_forge.acp.session_checkpoints import LIST_METHOD, REWIND_METHOD, SessionCheckpoints
+from agent_forge.acp.session_checkpoints import (
+    ACCEPT_METHOD,
+    DIFF_METHOD,
+    LIST_METHOD,
+    REJECT_METHOD,
+    REWIND_METHOD,
+    SessionCheckpoints,
+)
 from agent_forge.acp.super_threads import ThreadService
 from agent_forge.acp.supervisor import (
     AGENT_ROLE,
@@ -1677,6 +1684,19 @@ class ACPServer:
             req_id, params, self._session_from(params), self._persist_acp_session
         )
 
+    async def _handle_diff(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        await self._checkpoints.handle_diff(req_id, self._session_from(params))
+
+    async def _handle_accept_hunks(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        await self._checkpoints.handle_review(
+            req_id, params, self._session_from(params), accept=True
+        )
+
+    async def _handle_reject_hunks(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        await self._checkpoints.handle_review(
+            req_id, params, self._session_from(params), accept=False
+        )
+
     async def _dispatch_message(self, msg: dict[str, Any]) -> None:
         if "method" not in msg:
             self._resolve_client_response(msg)
@@ -1698,6 +1718,9 @@ class ACPServer:
             CHECK_MODEL_METHOD: self._handle_check_model,
             LIST_METHOD: self._handle_list_checkpoints,
             REWIND_METHOD: self._handle_rewind,
+            DIFF_METHOD: self._handle_diff,
+            ACCEPT_METHOD: self._handle_accept_hunks,
+            REJECT_METHOD: self._handle_reject_hunks,
         }
         if method == "session/cancel":
             await self._handle_session_cancel(params)
