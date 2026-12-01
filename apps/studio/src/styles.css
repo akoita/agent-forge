@@ -2654,4 +2654,102 @@ button.verification-pill {
 
 .error-card-run code {
   font-size: 11px;
+/* API keys dialog and the prompt box's "Add key" notice */
+.api-keys-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.api-keys-row {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.api-keys-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.api-keys-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.api-keys-dot.is-set {
+  background: var(--success);
+}
+
+.api-keys-dot.is-missing {
+  background: var(--text-muted);
+}
+
+.api-keys-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 180px;
+}
+
+.api-keys-status {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.api-keys-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.api-keys-note {
+  font-size: 12px;
+}
+
+.api-keys-note.is-ok {
+  color: var(--success);
+}
+
+.api-keys-note.is-error {
+  color: #fca5a5;
+}
+
+.api-keys-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.api-keys-footer .workspace-picker-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-key-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--warning);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  font-size: 12px;
+}
+
+.composer-key-notice span {
+  flex: 1;
 }

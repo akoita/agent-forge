@@ -232,3 +232,4 @@ Format: `AGENT_FORGE_{SECTION}_{KEY}` (uppercase, underscored). See [Configurati
 | `OPENAI_API_KEY`                   | (direct, not prefixed) |
 | `OPENROUTER_API_KEY`               | (direct, not prefixed) |
 | `ANTHROPIC_API_KEY`                | (direct, not prefixed) |
+| `AGENT_FORGE_CREDENTIALS_FILE`     | Key file for provider keys saved from Studio (default `~/.agent-forge/credentials.json`); used only when the provider's variable is unset |

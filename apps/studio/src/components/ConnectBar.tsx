@@ -21,6 +21,8 @@ interface ConnectBarProps {
   onToggleSuperPanel?: () => void;
   terminalOpen?: boolean;
   onToggleTerminal?: () => void;
+  /** Open the API keys dialog. Omitted when the bridge cannot manage keys. */
+  onOpenApiKeys?: () => void;
 }
 
 export function ConnectBar({
@@ -42,6 +44,7 @@ export function ConnectBar({
   onToggleSuperPanel,
   terminalOpen = false,
   onToggleTerminal,
+  onOpenApiKeys,
 }: ConnectBarProps) {
   const [tokenInput, setTokenInput] = useState("");
   const folderName = workspaceRoot.split(/[\\/]/).filter(Boolean).pop() ?? "";
@@ -109,6 +112,11 @@ export function ConnectBar({
             {onToggleTerminal ? (
               <button type="button" className="btn-secondary" onClick={onToggleTerminal}>
                 {terminalOpen ? "Hide Terminal" : "Terminal"}
+              </button>
+            ) : null}
+            {onOpenApiKeys ? (
+              <button type="button" className="btn-secondary" onClick={onOpenApiKeys}>
+                API Keys
               </button>
             ) : null}
             <button type="button" className="btn-danger" onClick={() => void onDisconnect()}>

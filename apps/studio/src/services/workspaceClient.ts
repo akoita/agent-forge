@@ -2,6 +2,8 @@ import type {
   FolderListing,
   PreviewPort,
   ProcessLog,
+  ProviderKeyResult,
+  ProviderKeysResponse,
   RerunResult,
   SandboxActivity,
   GitDiffResponse,
@@ -392,6 +394,44 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       throw new Error(await parseErrorDetail(resp));
     }
     return ((await resp.json()) as { url: string }).url;
+  }
+
+  async listProviderKeys(): Promise<ProviderKeysResponse> {
+    const resp = await fetch(this.url("/settings/provider-keys"), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ProviderKeysResponse;
+  }
+
+  /** The key goes to the bridge in a POST body only; Studio never stores it. */
+  async saveProviderKey(provider: string, key: string, verify = true): Promise<ProviderKeyResult> {
+    return this.postProviderKey("/settings/provider-keys/save", { provider, key, verify });
+  }
+
+  async testProviderKey(provider: string): Promise<ProviderKeyResult> {
+    return this.postProviderKey("/settings/provider-keys/test", { provider });
+  }
+
+  async removeProviderKey(provider: string): Promise<ProviderKeyResult> {
+    const data = await this.postProviderKey("/settings/provider-keys/remove", { provider });
+    return { status: data.status, check: null };
+  }
+
+  private async postProviderKey(path: string, body: object): Promise<ProviderKeyResult> {
+    const resp = await fetch(this.url(path), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ProviderKeyResult;
   }
 
   async listMemory(): Promise<MemoryResponse> {

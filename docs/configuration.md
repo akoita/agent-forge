@@ -136,6 +136,12 @@ fallback_models = []
 | `ANTHROPIC_API_KEY` | Anthropic     |
 | `OPENROUTER_API_KEY` | OpenRouter gateway |
 
+An environment variable always wins. When it is unset or empty, Agent Forge falls back to a key saved from Studio's **API Keys** dialog.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `AGENT_FORGE_CREDENTIALS_FILE` | `~/.agent-forge/credentials.json` | Key file Studio writes (mode `0600`) and every command reads as a fallback, keyed by the variable name above. |
+
 ### Config Overrides
 
 Override any setting with `AGENT_FORGE_{SECTION}_{KEY}`:

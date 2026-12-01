@@ -6,10 +6,10 @@ composition root so both surfaces run admitted tickets the same way.
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.runner import build_agent_config, build_sandbox_config
+from agent_forge.llm.credentials import missing_key_message, resolve_api_key
 from agent_forge.llm.factory import create_provider
 from agent_forge.llm.qualification import is_api_key_required
 from agent_forge.orchestration.events import EventBus
@@ -33,15 +33,15 @@ def resolve_worker_api_key(cfg: ForgeConfig, provider_name: str) -> str:
     """Return the API key for *provider_name*, or raise when one is required and missing.
 
     Raises:
-        RuntimeError: The provider needs a key and its environment variable is unset.
+        RuntimeError: The provider needs a key and neither its environment variable
+            nor the local key file has one.
     """
     prov_cfg = cfg.providers.get(provider_name)
     env_name = prov_cfg.api_key_env if prov_cfg is not None else ""
     base_url = prov_cfg.base_url if prov_cfg is not None else ""
-    api_key = os.environ.get(env_name, "") if env_name else ""
+    api_key = resolve_api_key(env_name).value
     if is_api_key_required(cfg, provider_name, base_url=base_url) and not api_key:
-        msg = f"Missing API key environment variable '{env_name}' for '{provider_name}'"
-        raise RuntimeError(msg)
+        raise RuntimeError(missing_key_message(provider_name, env_name))
     return api_key
 
 

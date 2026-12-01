@@ -110,6 +110,9 @@ interface AgentPanelProps {
   /** Unsent drafts by session id, owned by the app so they outlive this panel. */
   draftStore?: Map<string, string>;
   composerRef?: Ref<ComposerHandle>;
+  /** Set when the selected provider has no API key; the prompt box then offers "Add key". */
+  missingKey?: { provider: string; label: string; envVar: string } | null;
+  onAddKey?: (provider: string) => void;
 }
 
 export function AgentPanel({
@@ -137,6 +140,8 @@ export function AgentPanel({
   onOpenLocation,
   onReviewDiff,
   files = [],
+  missingKey = null,
+  onAddKey,
   draftStore,
   composerRef,
 }: AgentPanelProps) {
@@ -338,6 +343,18 @@ export function AgentPanel({
           />
         ) : null}
       </div>
+
+      {missingKey && onAddKey ? (
+        <div className="composer-key-notice" role="status">
+          <span>
+            {missingKey.label} needs an API key before the agent can run. Add one here, or set{" "}
+            <code>{missingKey.envVar}</code> and restart Studio.
+          </span>
+          <button type="button" className="btn-primary" onClick={() => onAddKey(missingKey.provider)}>
+            Add key
+          </button>
+        </div>
+      ) : null}
 
       <PromptComposer
         ref={composer}
