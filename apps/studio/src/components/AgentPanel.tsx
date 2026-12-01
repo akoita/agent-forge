@@ -14,6 +14,7 @@ import type { TreeEntry } from "../types/workspace";
 import { ApprovalDialog } from "./ApprovalDialog";
 import { RunMeter } from "./RunMeter";
 import { TurnReceiptCard } from "./TurnReceiptCard";
+import { ErrorCard } from "./ErrorCard";
 import { PromptComposer, type ComposerHandle } from "./PromptComposer";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { ActivityGroup, ThoughtLine, type ActivityStep } from "./ActivityGroup";
@@ -295,6 +296,23 @@ export function AgentPanel({
               return (
                 <div key={entry.id} className="timeline-item">
                   <ThoughtLine text={entry.text} />
+                </div>
+              );
+            }
+            if (entry.kind === "error") {
+              return (
+                <div key={entry.id} className="timeline-item">
+                  <ErrorCard
+                    error={entry.error}
+                    configOptions={configOptions}
+                    onRetry={
+                      entry.prompt && !promptRunning && composerEnabled
+                        ? () => onSendPrompt(entry.prompt, [])
+                        : undefined
+                    }
+                    onNewSession={onNewSession}
+                    onChangeConfig={onChangeConfig}
+                  />
                 </div>
               );
             }

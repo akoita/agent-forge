@@ -1,0 +1,137 @@
+import { act, render, renderHook, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { ErrorCard } from "../components/ErrorCard";
+import { useAcpSession } from "../hooks/useAcpSession";
+import { AcpRequestError } from "../services/acpClient";
+import type { ACPTransport, SessionConfigOption } from "../types/acp";
+import { parseAgentError } from "../utils/agentError";
+
+const quota = {
+  agentForge: {
+    error: {
+      code: "quota_exhausted",
+      title: "The model's quota is used up",
+      cause: "The provider refused the request until the quota resets.",
+      actions: [
+        { id: "switch_model", label: "Choose another model" },
+        { id: "retry", label: "Try again" },
+      ],
+      detail: "Gemini quota exhausted: You exceeded your current quota.",
+      runId: "run-9",
+      journal: { path: "/home/u/.agent-forge/runs/run-9/journal.jsonl", seq: 14 },
+    },
+  },
+};
+
+const models: SessionConfigOption[] = [
+  {
+    id: "model",
+    name: "Model",
+    type: "select",
+    currentValue: "gemini-4-neon",
+    options: [
+      { value: "gemini-4-neon", name: "gemini-4-neon" },
+      { value: "gemini-4-hydrogen", name: "gemini-4-hydrogen" },
+    ],
+  },
+];
+
+describe("error card", () => {
+  it("shows what happened, why, and the journal entry", () => {
+    render(
+      <ErrorCard
+        error={parseAgentError(quota)!}
+        configOptions={models}
+        onRetry={vi.fn()}
+        onNewSession={vi.fn()}
+        onChangeConfig={vi.fn()}
+      />,
+    );
+    const card = screen.getByRole("alert", { name: "The model's quota is used up" });
+    expect(card).toHaveTextContent("The provider refused the request until the quota resets.");
+    expect(card).toHaveTextContent("Run run-9, journal entry #14");
+    expect(card).not.toHaveTextContent("--model");
+  });
+
+  it("switches the model in place and retries the prompt", async () => {
+    const user = userEvent.setup();
+    const onChangeConfig = vi.fn();
+    const onRetry = vi.fn();
+    render(
+      <ErrorCard
+        error={parseAgentError(quota)!}
+        configOptions={models}
+        onRetry={onRetry}
+        onNewSession={vi.fn()}
+        onChangeConfig={onChangeConfig}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Choose another model" }));
+    await user.selectOptions(screen.getByLabelText(/Model for the next turn/), "gemini-4-hydrogen");
+    expect(onChangeConfig).toHaveBeenCalledWith("model", "gemini-4-hydrogen");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalled();
+  });
+
+  it("hides actions Studio cannot take", () => {
+    render(
+      <ErrorCard
+        error={parseAgentError(quota)!}
+        configOptions={[]}
+        onNewSession={vi.fn()}
+        onChangeConfig={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Choose another model" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+});
+
+function transport(sendPrompt: ReturnType<typeof vi.fn>): ACPTransport {
+  return {
+    setReadFileHandler: vi.fn(),
+    getConnectionState: () => "connected",
+    onSessionUpdate: () => () => {},
+    onPermissionRequest: () => () => {},
+    onConnectionChange: () => () => {},
+    connect: vi.fn().mockResolvedValue(undefined),
+    initialize: vi.fn().mockResolvedValue({ agentCapabilities: {} }),
+    listSessions: vi.fn().mockResolvedValue({ sessions: [] }),
+    newSession: vi.fn().mockResolvedValue({ sessionId: "s", configOptions: [] }),
+    sendPrompt,
+  } as unknown as ACPTransport;
+}
+
+describe("useAcpSession errors", () => {
+  it.each([
+    ["a failed run", vi.fn().mockResolvedValue({ stopReason: "end_turn", _meta: quota })],
+    ["a failed request", vi.fn().mockRejectedValue(new AcpRequestError("quota", quota))],
+  ])("turns %s into an error card", async (_label, sendPrompt) => {
+    const { result } = renderHook(() => useAcpSession({ acp: transport(sendPrompt) }));
+    await act(async () => {
+      await result.current.startSessionFlow("/ws");
+    });
+    await act(async () => {
+      await result.current.submitPrompt("fix it");
+    });
+    const last = result.current.timeline.at(-1);
+    expect(last?.kind).toBe("error");
+    expect(last?.kind === "error" ? last.prompt : "").toBe("fix it");
+    expect(result.current.agentError).toBe("");
+    expect(result.current.verification.status).toBe("failed");
+  });
+
+  it("keeps the banner for an error the agent did not describe", async () => {
+    const { result } = renderHook(() =>
+      useAcpSession({ acp: transport(vi.fn().mockRejectedValue(new Error("socket closed"))) }),
+    );
+    await act(async () => {
+      await result.current.startSessionFlow("/ws");
+    });
+    await act(async () => {
+      await result.current.submitPrompt("go");
+    });
+    expect(result.current.agentError).toBe("socket closed");
+  });
+});

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Protocol
 
+from agent_forge.acp.error_catalog import describe_error
 from agent_forge.acp.protocol import (
     ACP_MODE_IDS,
     ACP_PROTOCOL_VERSION,
@@ -56,7 +57,7 @@ from agent_forge.agent.approvals import (
     suggest_command_pattern,
 )
 from agent_forge.agent.budget import CancellationToken
-from agent_forge.agent.models import AgentConfig, AgentRun
+from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.session import DevSession, SessionStore, SessionSummary, validate_session_id
 from agent_forge.config import ForgeConfig, MCPServerSettings, load_config
 from agent_forge.observability import get_logger
@@ -565,25 +566,55 @@ class ACPServer:
             ),
         }
 
-    def _turn_receipt_meta(self, run: AgentRun, session: ACPSession) -> dict[str, Any]:
-        """Return ``{"agentForge": {"receipt": ...}}`` for a turn that called a tool."""
+    def _turn_end_meta(
+        self, run: AgentRun, session: ACPSession, stream_state: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Return the turn's receipt and, for a failed run, its error card data."""
         from agent_forge.agent.journal import RunJournal
+
+        try:
+            journal = RunJournal(run.id)
+            entries = journal.load()
+        except (OSError, ValueError) as exc:
+            logger.warning("acp_journal_unavailable", run_id=run.id, error=str(exc))
+            journal, entries = None, []
+        meta: dict[str, Any] = {}
+        receipt = self._turn_receipt(entries, session)
+        if receipt is not None:
+            meta["receipt"] = receipt
+        if run.state == RunState.FAILED:
+            failed_seq = next(
+                (
+                    e.seq
+                    for e in reversed(entries)
+                    if e.kind == "state_transition" and e.data.get("to_state") == "failed"
+                ),
+                None,
+            )
+            link = (
+                {"path": str(journal.path), "seq": failed_seq}
+                if journal is not None and failed_seq is not None
+                else None
+            )
+            meta["error"] = describe_error(
+                run.error or "The run failed.",
+                error_type=str(stream_state.get("error_type") or ""),
+                run_id=run.id,
+                journal=link,
+            ).to_meta()
+        return {"agentForge": meta} if meta else {}
+
+    def _turn_receipt(self, entries: list[Any], session: ACPSession) -> dict[str, Any] | None:
+        """Return the receipt of a turn that called a tool, else ``None``."""
         from agent_forge.agent.receipt import build_turn_receipt
         from agent_forge.observability.cost import build_pricing_overrides
 
-        try:
-            entries = RunJournal(run.id).load()
-        except (OSError, ValueError) as exc:
-            logger.warning("acp_receipt_unavailable", run_id=run.id, error=str(exc))
-            return {}
         receipt = build_turn_receipt(
             entries,
             pricing_overrides=build_pricing_overrides(self._config),
             workspace_root=session.cwd,
         )
-        if not receipt["tool_calls"]:
-            return {}
-        return {"agentForge": {"receipt": receipt}}
+        return receipt if receipt["tool_calls"] else None
 
     async def _send_json(self, message: dict[str, Any]) -> None:
         writer = self._writer
@@ -1130,11 +1161,11 @@ class ACPServer:
         self,
         session: ACPSession,
         event_bus: EventBus,
-    ) -> tuple[list[str], dict[str, bool]]:
+    ) -> tuple[list[str], dict[str, Any]]:
         seq_counter = 0
         tool_call_ids = _ToolCallIds()
         sub_ids: list[str] = []
-        stream_state = {"saw_assistant_delta": False}
+        stream_state: dict[str, Any] = {"saw_assistant_delta": False, "error_type": ""}
 
         async def _forward(event: Event) -> None:
             nonlocal seq_counter
@@ -1150,6 +1181,8 @@ class ACPServer:
             seq_counter += 1
             if event.type == EventType.ASSISTANT_DELTA and str(clean_data.get("delta", "") or ""):
                 stream_state["saw_assistant_delta"] = True
+            if event.type == EventType.RUN_FAILED:
+                stream_state["error_type"] = str(clean_data.get("error_type") or "")
             usage = (
                 build_usage_notification(
                     stream_ev,
@@ -1372,14 +1405,22 @@ class ACPServer:
                         "_meta": {
                             "runId": run.id,
                             "runState": run.state.value,
-                            **self._turn_receipt_meta(run, session),
+                            **self._turn_end_meta(run, session, stream_state),
                         },
                     },
                 )
             )
         except Exception as exc:
             logger.exception("acp_prompt_failed", session_id=session.session_id, exc_info=exc)
-            await self._send_json(make_error(req_id, JSONRPC_INTERNAL_ERROR, str(exc)))
+            info = describe_error(str(exc), error_type=type(exc).__name__)
+            await self._send_json(
+                make_error(
+                    req_id,
+                    JSONRPC_INTERNAL_ERROR,
+                    info.as_text(),
+                    data={"agentForge": {"error": info.to_meta()}},
+                )
+            )
         finally:
             for sid in sub_ids:
                 await event_bus.unsubscribe(sid)

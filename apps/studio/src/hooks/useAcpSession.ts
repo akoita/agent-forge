@@ -11,9 +11,12 @@ import type {
   SessionConfigOption,
   SessionInfo,
   SessionUpdate,
+  AgentErrorInfo,
   TurnReceipt,
   UsageReport,
 } from "../types/acp";
+import { AcpRequestError } from "../services/acpClient";
+import { parseAgentError } from "../utils/agentError";
 import { parseReceipt } from "../utils/receipt";
 import type { PendingDiffItem, VerificationSummary } from "../types/workspace";
 
@@ -22,6 +25,8 @@ export type TimelineEntry =
   | { kind: "assistant"; id: string; text: string }
   | { kind: "thought"; id: string; text: string }
   | { kind: "receipt"; id: string; receipt: TurnReceipt }
+  /** A run-ending error; ``prompt`` is what to resend for "Try again". */
+  | { kind: "error"; id: string; error: AgentErrorInfo; prompt: string }
   | ToolCallEntry;
 
 interface UseAcpSessionOptions {
@@ -380,8 +385,17 @@ export function useAcpSession({
           ? await acp.sendPrompt(sessionId, trimmed, sentImages)
           : await acp.sendPrompt(sessionId, trimmed);
         const receipt = parseReceipt(res._meta);
-        if (receipt && activeSessionRef.current === sessionId) {
-          setTimeline((prev) => [...prev, { kind: "receipt", id: nextId("rcpt"), receipt }]);
+        const runError = parseAgentError(res._meta);
+        if (activeSessionRef.current === sessionId && (receipt || runError)) {
+          setTimeline((prev) => [
+            ...prev,
+            ...(receipt ? [{ kind: "receipt" as const, id: nextId("rcpt"), receipt }] : []),
+            ...(runError ? [{ kind: "error" as const, id: nextId("err"), error: runError, prompt: trimmed }] : []),
+          ]);
+        }
+        if (runError) {
+          turnFailedExecuteRef.current = true;
+          setVerification({ status: "failed", detail: runError.title });
         }
         if (!turnFailedExecuteRef.current) {
           if (res.stopReason === "end_turn") {
@@ -401,7 +415,12 @@ export function useAcpSession({
       } catch (err) {
         const msg = err instanceof Error ? err.message : "ACP prompt failed.";
         setVerification({ status: "failed", detail: msg });
-        setAgentError(msg);
+        const card = err instanceof AcpRequestError ? parseAgentError(err.data) : null;
+        if (card) {
+          setTimeline((prev) => [...prev, { kind: "error", id: nextId("err"), error: card, prompt: trimmed }]);
+        } else {
+          setAgentError(msg);
+        }
       } finally {
         setPromptRunning(false);
         setPermissionQueue((prev) => prev.filter((item) => item.sessionId !== sessionId));

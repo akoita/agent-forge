@@ -171,9 +171,9 @@ async def test_prompt_response_carries_the_receipt(
     monkeypatch.setattr(persistence, "_default_runs_dir", lambda: tmp_path / "runs")
     run, _ = await _recorded_run(tmp_path)
     server = ACPServer()
-    meta = server._turn_receipt_meta(run, ACPSession(session_id="s", cwd=str(tmp_path)))
+    meta = server._turn_end_meta(run, ACPSession(session_id="s", cwd=str(tmp_path)), {})
     assert meta["agentForge"]["receipt"]["tool_calls"] == 3
 
     # A turn without a recorded journal, or without tool calls, sends none.
     other = AgentRun(task="Hi", repo_path=str(tmp_path), config=AgentConfig())
-    assert server._turn_receipt_meta(other, ACPSession(session_id="s", cwd=str(tmp_path))) == {}
+    assert server._turn_end_meta(other, ACPSession(session_id="s", cwd=str(tmp_path)), {}) == {}

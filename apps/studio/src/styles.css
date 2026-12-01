@@ -2592,3 +2592,66 @@ button.verification-pill {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Run-ending error card with recovery actions. */
+.error-card {
+  border: 1px solid var(--danger);
+  border-left-width: 3px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  font-size: 12px;
+}
+
+.error-card-title {
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.error-card-cause {
+  margin: 4px 0 0;
+  color: var(--text-main);
+}
+
+.error-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.error-card-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--text-muted);
+}
+
+.error-card-details {
+  margin-top: 8px;
+  color: var(--text-muted);
+}
+
+.error-card-details pre {
+  margin: 4px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+
+.error-card-journal {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.error-card-run {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.error-card-run code {
+  font-size: 11px;
+}

@@ -814,7 +814,25 @@ def _map_thought_or_terminal_event(
             f"Subagent {data.get('subagent_id', 'sub')} {data.get('state', 'completed')} "
             f"({data.get('mode', 'research')}, {tokens:,} tokens{branch_note})",
         )
-    if etype in ("run.failed", "run.cancelled"):
+    if etype == "run.failed":
+        from agent_forge.acp.error_catalog import describe_error
+
+        info = describe_error(
+            str(data.get("error") or etype), error_type=str(data.get("error_type") or "")
+        )
+        text = info.as_text() + (f"\n\n{info.detail}" if info.detail else "")
+        return [
+            _update_payload(
+                session_id,
+                {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": text},
+                    # Clients that show the error card from the prompt response skip this text.
+                    "_meta": {"agentForge": {"runError": True}},
+                },
+            )
+        ]
+    if etype == "run.cancelled":
         detail = str(data.get("error") or data.get("reason") or etype)
         return [
             _update_payload(

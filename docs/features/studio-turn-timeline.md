@@ -1,6 +1,6 @@
 # Following the agent's turn
 
-How the Studio agent panel shows each step of a turn, streams a command's output while it runs, asks for approvals inline, meters the turn against its limits, ends it with a receipt, and opens a failed check's log to rerun or fix (`available`).
+How the Studio agent panel shows each step of a turn, streams a command's output while it runs, asks for approvals inline, meters the turn against its limits, ends it with a receipt, explains a failed turn with recovery actions, and opens a failed check's log to rerun or fix (`available`).
 
 ## What it does
 
@@ -97,12 +97,32 @@ Click the **Verify** pill in the status bar to open the verification panel for t
 - **Rerun** runs the command again in the agent's sandbox. The agent does not see the result. If the sandbox stopped after idling, ask the agent to run it.
 - **Ask agent to fix** puts the command and the end of its log in the prompt box, for you to send or edit.
 
+## When a turn fails
+
+A turn that ends in an error shows an error card instead of a raw message:
+
+- What happened and why, in words for Studio rather than for the command line.
+- Buttons to recover. **Choose another model** or **Choose another provider** opens a picker in place and applies to the next turn. **Try again** resends the same prompt. **Start a new conversation** opens a fresh session.
+- **Details** shows the provider's message, the run id and the journal entry that recorded the failure, with **Copy journal path**.
+
+| Error | Title | Actions |
+| --- | --- | --- |
+| Quota used up | The model's quota is used up | Choose another model or provider, try again |
+| Rate limited | The provider is rate limiting requests | Try again, choose another model |
+| Key not set | No API key is set for this provider | Choose another provider |
+| Key rejected | The provider rejected the API key | Choose another provider, try again |
+| Context full | The conversation no longer fits the model's context | New conversation, choose another model |
+| Sandbox did not start | The agent's sandbox could not start | Try again |
+| Network | The provider could not be reached | Try again |
+
+A key error names the variable to set, such as `ANTHROPIC_API_KEY`. Set it where Studio starts and restart Studio. Errors the agent does not describe keep the banner above the prompt box.
+
 ## How to test it
 
 ```bash
-pytest tests/unit/test_live_tool_output.py tests/unit/test_acp_conformance.py tests/unit/test_acp_inline_approvals.py tests/unit/test_run_meter.py tests/unit/test_turn_receipt.py tests/unit/test_verification_rerun.py -v
+pytest tests/unit/test_live_tool_output.py tests/unit/test_acp_conformance.py tests/unit/test_acp_inline_approvals.py tests/unit/test_run_meter.py tests/unit/test_turn_receipt.py tests/unit/test_verification_rerun.py tests/unit/test_error_catalog.py -v
 pytest tests/integration/test_tools_integration.py -k Streaming -v   # needs Docker
-(cd apps/studio && npx vitest run src/__tests__/TurnTimeline.test.tsx src/__tests__/ApprovalDialog.test.tsx src/__tests__/RunMeter.test.tsx src/__tests__/TurnReceipt.test.tsx src/__tests__/VerificationPanel.test.tsx)
+(cd apps/studio && npx vitest run src/__tests__/TurnTimeline.test.tsx src/__tests__/ApprovalDialog.test.tsx src/__tests__/RunMeter.test.tsx src/__tests__/TurnReceipt.test.tsx src/__tests__/VerificationPanel.test.tsx src/__tests__/ErrorCard.test.tsx)
 ```
 
 The ACP test holds a command open until Studio has received its first line, so it fails if output only arrives at the end.
