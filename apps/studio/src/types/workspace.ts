@@ -239,8 +239,12 @@ export interface SuperThread {
   finished_at: number | null;
   /** Messages waiting for the current attempt to end. */
   queued_notes: number;
-  /** A worker is attached to this thread right now. */
+  /** A worker is attached to this thread right now, or it is merging. */
   live: boolean;
+  /** Its change can be shown, also after it merged. */
+  has_diff?: boolean;
+  /** Why the last merge did not happen, or a note about the merge. */
+  integration?: ThreadIntegration | null;
 }
 
 export interface ThreadActivity {
@@ -272,6 +276,8 @@ export interface ThreadSettings {
   effective_verify_command: string;
   provider: string;
   model: string;
+  /** Threads merge into your branch as soon as they are ready. */
+  auto_integrate: boolean;
 }
 
 /** Why an integrate call did not merge, or a note about a merge that did. */
@@ -289,7 +295,7 @@ export interface ThreadsResponse {
   counts: Partial<Record<ThreadStatus, number>>;
   settings: ThreadSettings;
   /** The thread an action changed. */
-  thread?: SuperThread & { outcome?: string; integration?: ThreadIntegration };
+  thread?: SuperThread & { outcome?: string };
 }
 
 export interface FolderEntry {
@@ -424,7 +430,7 @@ export interface WorkspaceTransport {
   approveThread?(threadId: string): Promise<ThreadsResponse>;
   cancelThread?(threadId: string): Promise<ThreadsResponse>;
   integrateThread?(threadId: string, options?: { stashChanges?: boolean }): Promise<ThreadsResponse>;
-  updateThreadSettings?(settings: { verifyCommand: string | null }): Promise<ThreadsResponse>;
+  updateThreadSettings?(settings: { verifyCommand: string | null; autoIntegrate?: boolean }): Promise<ThreadsResponse>;
   /** Ports that servers in the agent's sandbox listen on. */
   listPreviewPorts?(): Promise<PreviewPort[]>;
   /** Forward a sandbox port to a loopback URL the browser can open. */

@@ -149,6 +149,8 @@ class ThreadSettingsBody(BaseModel):
     verify_command: str | None = Field(default=None, max_length=1000)
     provider: str | None = Field(default=None, max_length=64)
     model: str | None = Field(default=None, max_length=128)
+    #: Merge threads as soon as they are ready; None keeps the current choice.
+    auto_integrate: bool | None = None
 
 
 class SuperDispatchBody(BaseModel):
@@ -1131,7 +1133,11 @@ def _register_thread_routes(
     async def super_thread_settings(request: Request, body: ThreadSettingsBody) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         threads.update_settings(
-            _root(), verify_command=body.verify_command, provider=body.provider, model=body.model
+            _root(),
+            verify_command=body.verify_command,
+            provider=body.provider,
+            model=body.model,
+            auto_integrate=body.auto_integrate,
         )
         return await asyncio.to_thread(threads.snapshot, _root())
 

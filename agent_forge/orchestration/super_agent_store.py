@@ -208,8 +208,61 @@ def _read_git_blob(repo_root: Path, rev_spec: str) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
+_KEPT_CHANGE_REF = "refs/agent-forge/tickets"
+
+
+def keep_ticket_change(
+    repo_path: str | Path, ticket_id: str, branch: str, target: str | None = None
+) -> bool:
+    """Record a ticket's change under private refs before its branch is merged and deleted.
+
+    The refs keep the change's base and tip commits reachable, so the ticket's
+    diff stays viewable after integration.
+
+    Returns:
+        Whether both refs were written.
+    """
+    root = Path(repo_path).resolve()
+    clean_id = validate_ticket_id(ticket_id)
+    tip = _git_cmd(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}^{{commit}}")
+    base = _git_cmd(root, "merge-base", target or "HEAD", f"refs/heads/{branch}")
+    if tip.returncode != 0 or base.returncode != 0:
+        return False
+    ok = True
+    for name, proc in (("base", base), ("tip", tip)):
+        sha = proc.stdout.decode().strip()
+        ref = f"{_KEPT_CHANGE_REF}/{clean_id}/{name}"
+        ok = _git_cmd(root, "update-ref", ref, sha).returncode == 0 and ok
+    return ok
+
+
+def _diff_revisions(root: Path, ticket: Ticket) -> tuple[str, str, str] | None:
+    """Return (old revision, new revision, diff range) for the ticket's change."""
+    branch = ticket.branch.strip()
+    if (
+        branch
+        and _git_cmd(root, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}").returncode
+        == 0
+    ):
+        return "HEAD", branch, f"HEAD...{branch}"
+    try:
+        clean_id = validate_ticket_id(ticket.ticket_id)
+    except ValueError:
+        return None
+    base = f"{_KEPT_CHANGE_REF}/{clean_id}/base"
+    tip = f"{_KEPT_CHANGE_REF}/{clean_id}/tip"
+    for ref in (base, tip):
+        if _git_cmd(root, "show-ref", "--verify", "--quiet", ref).returncode != 0:
+            return None
+    return base, tip, f"{base}..{tip}"
+
+
 def load_ticket_diff_files(repo_path: str | Path, ticket: Ticket) -> dict[str, Any]:
-    """Return structured old/new file contents and unified patch for *ticket.branch*."""
+    """Return structured old/new file contents and unified patch for the ticket's change.
+
+    A merged ticket's branch is gone; its change is read from the refs that
+    :func:`keep_ticket_change` wrote before the merge.
+    """
     root = Path(repo_path).resolve()
     branch = ticket.branch.strip()
     empty_payload: dict[str, Any] = {
@@ -219,14 +272,12 @@ def load_ticket_diff_files(repo_path: str | Path, ticket: Ticket) -> dict[str, A
         "files": [],
         "patch": "",
     }
-    if not branch:
+    revisions = _diff_revisions(root, ticket)
+    if revisions is None:
         return empty_payload
+    old_rev, new_rev, diff_range = revisions
 
-    ref_check = _git_cmd(root, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}")
-    if ref_check.returncode != 0:
-        return empty_payload
-
-    names_proc = _git_cmd(root, "diff", "--name-only", f"HEAD...{branch}", "--")
+    names_proc = _git_cmd(root, "diff", "--name-only", diff_range, "--")
     if names_proc.returncode != 0:
         return empty_payload
 
@@ -241,12 +292,12 @@ def load_ticket_diff_files(repo_path: str | Path, ticket: Ticket) -> dict[str, A
         files.append(
             {
                 "path": rel_path,
-                "oldText": _read_git_blob(root, f"HEAD:{rel_path}"),
-                "newText": _read_git_blob(root, f"{branch}:{rel_path}"),
+                "oldText": _read_git_blob(root, f"{old_rev}:{rel_path}"),
+                "newText": _read_git_blob(root, f"{new_rev}:{rel_path}"),
             }
         )
 
-    patch_proc = _git_cmd(root, "diff", "--no-ext-diff", "--no-textconv", f"HEAD...{branch}", "--")
+    patch_proc = _git_cmd(root, "diff", "--no-ext-diff", "--no-textconv", diff_range, "--")
     patch_text = patch_proc.stdout.decode("utf-8", errors="replace")[:_MAX_PATCH_CHARS]
     return {
         "ticket_id": ticket.ticket_id,

@@ -267,7 +267,8 @@ export function ThreadCard({ thread, busy, integration, onOpen, onReviewDiff, on
   const look = statusLook(thread.status, thread.unchecked);
   const now = useNow(isActive(thread));
   const sub = isActive(thread) ? thread.current_step || "Starting" : thread.detail;
-  const ready = thread.status === "ready" || thread.status === "conflict";
+  const ready = (thread.status === "ready" || thread.status === "conflict") && !thread.live;
+  const hasDiff = thread.has_diff ?? Boolean(thread.branch);
   return (
     <div className={`thread-card tone-${look.tone}`} aria-label={`Thread card ${thread.title}`}>
       <div className="thread-card-main">
@@ -287,7 +288,7 @@ export function ThreadCard({ thread, busy, integration, onOpen, onReviewDiff, on
         <button type="button" className="super-btn super-btn-quiet" onClick={onOpen}>
           Open <ChevronRight size={ICON} />
         </button>
-        {ready && thread.branch && onReviewDiff ? (
+        {hasDiff && !isActive(thread) && onReviewDiff ? (
           <button type="button" className="super-btn" disabled={busy} onClick={onReviewDiff}>
             <FileDiff size={ICON} /> Review diff
           </button>
@@ -303,7 +304,12 @@ export function ThreadCard({ thread, busy, integration, onOpen, onReviewDiff, on
   );
 }
 
-/** "Threads finished. Waiting for you: 1 ready to review, 1 needs you." */
+/** A thread that merged while Studio ran; the update reports it once it lands. */
+function justMerged(thread: SuperThread): boolean {
+  return thread.status === "merged" && thread.finished_at !== null;
+}
+
+/** "Threads finished. 2 merged into your branch. Waiting for you: 1 needs you." */
 export function updateSentence(threads: SuperThread[]): string {
   const working = threads.filter(isActive).length;
   if (working > 0) return `${working} ${working === 1 ? "thread is" : "threads are"} working.`;
@@ -314,7 +320,10 @@ export function updateSentence(threads: SuperThread[]): string {
     count("conflict") ? `${count("conflict")} with a merge conflict` : "",
     count("failed") ? `${count("failed")} failed` : "",
   ].filter(Boolean);
-  return parts.length ? `Threads finished. Waiting for you: ${parts.join(", ")}.` : "Threads finished.";
+  const merged = count("merged");
+  const done = merged ? ` ${merged} merged into your branch.` : "";
+  const waiting = parts.length ? ` Waiting for you: ${parts.join(", ")}.` : "";
+  return `Threads finished.${done}${waiting}`;
 }
 
 interface ThreadUpdateProps {
@@ -332,7 +341,7 @@ interface ThreadUpdateProps {
  */
 export function ThreadUpdate({ threads, shownInline, busy, integrations, actions }: ThreadUpdateProps) {
   const working = threads.filter(isActive);
-  const waiting = threads.filter((t) => !isActive(t) && NEEDS_USER.has(t.status));
+  const waiting = threads.filter((t) => !isActive(t) && (NEEDS_USER.has(t.status) || justMerged(t)));
   const shown = working.length > 0 ? [...working, ...waiting] : waiting;
   if (shown.length === 0) return null;
   const cards = shown.filter((t) => !shownInline?.has(t.id));
@@ -431,7 +440,7 @@ export function ThreadView({
   }
   const look = statusLook(base.status, base.unchecked);
   const live = isActive(base);
-  const canIntegrate = base.status === "ready" || base.status === "conflict";
+  const canIntegrate = (base.status === "ready" || base.status === "conflict") && !base.live;
   const canCancel = !["merged", "failed", "cancelled"].includes(base.status);
 
   async function submit(ev: FormEvent) {
@@ -470,7 +479,7 @@ export function ThreadView({
             <Play size={ICON} /> Let it run
           </button>
         ) : null}
-        {base.branch && onReviewDiff ? (
+        {(base.has_diff ?? Boolean(base.branch)) && onReviewDiff ? (
           <button type="button" className="super-btn" disabled={busy} onClick={onReviewDiff}>
             <FileDiff size={ICON} /> Review diff
           </button>
@@ -592,20 +601,21 @@ export function ThreadView({
 interface SettingsProps {
   settings: ThreadSettings | null;
   modelLabel: string;
-  onSave: (verifyCommand: string | null) => Promise<void> | void;
+  onSave: (verifyCommand: string | null, autoIntegrate: boolean) => Promise<void> | void;
   onClose: () => void;
 }
 
 function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: SettingsProps) {
   const [value, setValue] = useState(settings?.verify_command ?? settings?.configured_verify_command ?? "");
   const configured = settings?.configured_verify_command ?? "";
+  const [autoIntegrate, setAutoIntegrate] = useState(settings?.auto_integrate ?? true);
   return (
     <form
       className="thread-settings"
       aria-label="Thread settings"
       onSubmit={(ev) => {
         ev.preventDefault();
-        void onSave(value.trim() === configured ? null : value.trim());
+        void onSave(value.trim() === configured ? null : value.trim(), autoIntegrate);
         onClose();
       }}
     >
@@ -627,6 +637,15 @@ function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: Settings
           ? "A thread is ready only when this passes. It runs in a fresh copy of the repo."
           : "No check: threads arrive unchecked and you review each diff yourself."}
         {configured ? ` Config default: ${configured}.` : ""}
+      </p>
+      <label className="thread-settings-toggle">
+        <input type="checkbox" checked={autoIntegrate} onChange={(ev) => setAutoIntegrate(ev.target.checked)} />
+        Merge finished threads into my branch automatically
+      </label>
+      <p className="super-muted">
+        {autoIntegrate
+          ? "A thread merges as soon as it is done. Its diff and conversation stay in the thread."
+          : "Finished threads wait for you to choose Integrate."}
       </p>
       <p className="super-muted">Threads use this chat's model{modelLabel ? ` (${modelLabel})` : ""}.</p>
     </form>
@@ -651,7 +670,7 @@ export interface SuperAgentPanelProps {
   onCancelThread?: (id: string) => void;
   onIntegrateThread?: (id: string, stashChanges?: boolean) => void;
   onReviewThreadDiff?: (thread: SuperThread) => void;
-  onSaveSettings?: (verifyCommand: string | null) => Promise<void> | void;
+  onSaveSettings?: (verifyCommand: string | null, autoIntegrate: boolean) => Promise<void> | void;
   onClose: () => void;
 }
 

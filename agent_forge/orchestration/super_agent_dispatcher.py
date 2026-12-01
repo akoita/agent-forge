@@ -33,6 +33,7 @@ from agent_forge.orchestration.super_agent import (
     TicketState,
     scopes_overlap,
 )
+from agent_forge.orchestration.super_agent_store import keep_ticket_change
 from agent_forge.orchestration.worktree import IntegrationResult, WorktreeManager
 from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
 from agent_forge.sandbox.factory import create_sandbox
@@ -1250,6 +1251,17 @@ class SuperAgentDispatcher:
                 run_id = self._ticket_run_ids.get(ticket.ticket_id) or str(
                     ticket.metadata.get("worktree_run_id", "")
                 )
+                repo_root = getattr(self.worktree_manager, "repo_root", None)
+                if ticket.branch and repo_root is not None:
+                    # Keep the change viewable after the merge deletes its branch.
+                    with contextlib.suppress(Exception):
+                        await asyncio.to_thread(
+                            keep_ticket_change,
+                            repo_root,
+                            ticket.ticket_id,
+                            ticket.branch,
+                            self._target_branch,
+                        )
                 if run_id and self.worktree_manager.get_lease(run_id) is not None:
                     int_result = await self.worktree_manager.integrate(
                         run_id,

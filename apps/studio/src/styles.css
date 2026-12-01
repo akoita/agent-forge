@@ -3945,6 +3945,14 @@ button.verification-pill {
   margin: 0;
 }
 
+.thread-settings label.thread-settings-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
 .super-toggle {
   display: inline-flex;
   align-items: center;

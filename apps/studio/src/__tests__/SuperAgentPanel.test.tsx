@@ -218,6 +218,7 @@ describe("SuperAgentPanel", () => {
         effective_verify_command: "",
         provider: "",
         model: "",
+        auto_integrate: true,
       },
     });
     expect(screen.queryByLabelText("Check each thread with")).not.toBeInTheDocument();
@@ -225,7 +226,31 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByText(/claude-haiku-5-5/)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Check each thread with"), "pytest -q");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(handlers.onSaveSettings).toHaveBeenCalledWith("pytest -q");
+    expect(handlers.onSaveSettings).toHaveBeenCalledWith("pytest -q", true);
+    await user.click(screen.getByRole("button", { name: "Thread settings" }));
+    await user.click(screen.getByLabelText("Merge finished threads into my branch automatically"));
+    expect(screen.getByText("Finished threads wait for you to choose Integrate.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(handlers.onSaveSettings).toHaveBeenLastCalledWith(null, false);
+  });
+
+  it("keeps a merged thread's diff one click away", async () => {
+    const user = userEvent.setup();
+    const merged = thread({
+      status: "merged",
+      state: "integrated",
+      live: false,
+      has_diff: true,
+      current_step: "",
+      started_at: 100,
+      finished_at: 160,
+    });
+    const handlers = renderPanel({ threads: [merged], counts: { merged: 1 } });
+    const update = screen.getByLabelText("Thread update");
+    expect(update).toHaveTextContent("Threads finished. 1 merged into your branch.");
+    expect(within(update).queryByRole("button", { name: /Integrate/ })).not.toBeInTheDocument();
+    await user.click(within(update).getByRole("button", { name: /Review diff/ }));
+    expect(handlers.onReviewThreadDiff).toHaveBeenCalled();
   });
 
   it("shows a started thread as a live card in the chat, and reports when threads finish", async () => {

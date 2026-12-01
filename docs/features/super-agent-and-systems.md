@@ -7,7 +7,7 @@ Project-level Router–Worker ticket orchestration (`agent-forge super`) and dec
 - **Super-Agent (`agent-forge super`):** Routes user requests via `IntakeRouter` and an admission matrix (`guarded`, `strict`, `auto`) into a persistent `TicketLedger`, dispatches parallel worktree workers, verifies candidates, and integrates passing branches (`--auto-integrate`).
 - **No-change tickets:** When a worker returns an empty patch, the Super-Agent runs the verify command on the unchanged base revision. If it passes, the ticket is marked `integrated` with `verification_reason: already_satisfied`, because earlier work already did the job. Otherwise the ticket retries, then goes to the inbox.
 - **No verify command:** When neither a verify command nor a verifier is set, a changed ticket goes straight to `ready_for_review` with `verification_reason: unverified`. It does not retry or wait in the inbox. Automatic and bulk integration skip it; you integrate it by name after you review the diff.
-- **Studio Super-Agent chat:** A conversational supervisor that starts worker threads, follows them, steers or stops them, and integrates them after you approve. See [Use it in Studio](#use-it-in-studio).
+- **Studio Super-Agent chat:** A conversational supervisor that starts worker threads, follows them, steers or stops them. A finished thread merges into your branch on its own; its diff and conversation stay in the thread. See [Use it in Studio](#use-it-in-studio).
 - **Declarative `system.yaml` (`agent_forge.systems`):** Validates `agent-forge.io/v1alpha1` multi-agent graphs (cycles, reachability, secrets, egress rules, budgets), computes topological execution stages, and runs local dry-run simulations.
 
 ## Where it runs
@@ -34,7 +34,7 @@ agent-forge system run examples/systems/single-agent.yaml --goal "Fix health end
 
 Open the Super-Agent from the activity bar on the left. It is a chat, like the Agent panel, and takes the Agent's place until you close it. Tell it what you want; it starts worker threads, follows them and reports back.
 
-A **thread** is one ticket that a worker runs in its own git worktree. When the worker finishes, the check command runs. You review the diff and decide whether to integrate it.
+A **thread** is one ticket that a worker runs in its own git worktree. When the worker finishes, the check command runs. A thread that is ready merges into your current branch on its own, because asking for work on the code base means asking for it there.
 
 ```mermaid
 flowchart LR
@@ -45,24 +45,27 @@ flowchart LR
   C -->|no check set| RU[Ready, unchecked]
   C -->|check fails| N[Needs you]
   N -->|Let it run or a message| W
-  R -->|Review diff, Integrate after you allow it| M[Merged]
-  RU -->|Review diff, Integrate after you allow it| M
+  R -->|merges on its own| M[Merged]
+  RU -->|merges on its own| M
+  M -->|Review diff any time| M
 ```
 
 1. Ask for a change, for example `Add subtract() to calc.py with a test, and a multiply() too`. The Super-Agent starts one thread per independent change.
-2. Follow each thread on its card in the chat. The card shows the title, a live status, the step the worker is on and the elapsed time. When threads finish, an update at the end of the chat says what waits for you. The Super-Agent slot on the activity bar pulses while threads work and shows how many need you.
+2. Follow each thread on its card in the chat. The card shows the title, a live status, the step the worker is on and the elapsed time. When threads finish, an update at the end of the chat says what merged and what waits for you. The Super-Agent slot on the activity bar pulses while threads work and shows how many need you.
 3. Open any thread at any time from its card, or from **All threads** above the chat. You see its live steps, the worker's report, the full conversation and its instructions.
 4. In a thread, use **Message this thread** to steer it. A message to a running thread is applied when its current attempt ends; a message to a finished thread runs it again from a fresh copy with your note.
-5. Use **Review diff**, then **Integrate**. You can also ask the Super-Agent to integrate; it always asks you first through an approval card.
+5. Use **Review diff** to see what a thread changed, before or after it merged. The diff survives the merge: Studio keeps the change under `refs/agent-forge/tickets/<id>/` before it deletes the thread's branch.
 6. Use **Stop** on a running thread, or **Let it run** on one that waits for your approval.
 
-You can integrate while you have uncommitted changes. Changes to files the thread did not touch stay as they are. When your changes overlap the thread's files, or some are staged, the merge waits and the card says why; the thread keeps its work. Choose **Stash my changes, integrate, restore them** to merge anyway. If restoring your changes conflicts, the card names the files, and your changes stay in `git stash list`.
+To review each change before it lands, open the gear button and clear **Merge finished threads into my branch automatically**. Finished threads then wait as **Ready** until you choose **Integrate**, or ask the Super-Agent to integrate them.
+
+Threads merge while you have uncommitted changes. Changes to files the thread did not touch stay as they are. When your changes overlap the thread's files, or some are staged, the merge waits and the card says why; the thread keeps its work. Choose **Stash my changes, integrate, restore them** to merge anyway. If restoring your changes conflicts, the card names the files, and your changes stay in `git stash list`.
 
 Workers can run read-only git commands such as `git status` and `git diff` in their sandbox. Studio commits their changes for them.
 
-The gear button holds the settings: the check command and the model workers use. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Ready, unchecked**.
+The gear button holds the settings: the check command, automatic merging, and the model workers use. They last until Studio restarts. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Ready, unchecked**.
 
-The Super-Agent never approves anything for you. It cannot let a waiting thread run, and integrating needs your approval.
+The Super-Agent cannot let a thread that waits for your approval run; only you can, with **Let it run**.
 
 ## How to test it
 

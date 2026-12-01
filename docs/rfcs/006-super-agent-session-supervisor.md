@@ -148,7 +148,7 @@ Option A uses ACP for a conversation, which is its purpose under ADR-031. The re
 
 ## Implementation status
 
-The first slice ships the supervisor as a Studio chat over **worker threads**, not over interactive sessions. The maintainer chose isolated threads: each thread is one ticket that a worker runs in its own git worktree, then the check runs and the user integrates.
+The first slice ships the supervisor as a Studio chat over **worker threads**, not over interactive sessions. The maintainer chose isolated threads: each thread is one ticket that a worker runs in its own git worktree, then the check runs and a ready thread merges into the user's branch. The maintainer later chose automatic merging, on by default: asking for work on the code base means asking for it there. A setting turns it off, and the thread keeps its diff after the merge.
 
 | RFC piece | Shipped as |
 | --- | --- |
@@ -156,7 +156,7 @@ The first slice ships the supervisor as a Studio chat over **worker threads**, n
 | `start_session`, `send_to_session` | `start_thread`, `message_thread`. Messages to a running thread queue until its attempt ends (open question 2). |
 | `list_sessions`, `read_session` | `list_threads`, `read_thread`, `wait_for_threads`. |
 | Session states | Thread status: `queued`, `running`, `checking`, `ready`, `needs_you`, `conflict`, `merged`, `cancelled`, `failed`. |
-| Never approves for the user | The supervisor cannot let a waiting thread run; `integrate_thread` needs the user's approval. |
+| Never approves for the user | The supervisor cannot let a thread that waits for approval run. Merging needs no approval: ready threads merge on their own unless the user turned that off. |
 | Proactivity, overlap trigger | Not built yet. |
 
 User guide: [Super-Agent in Studio](../features/super-agent-and-systems.md#use-it-in-studio). Code: `agent_forge/acp/supervisor.py` and `agent_forge/acp/super_threads.py`.

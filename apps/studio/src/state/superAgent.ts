@@ -37,8 +37,6 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   const [detail, setDetail] = useState<SuperThreadDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [diffs, setDiffs] = useState<PendingDiffItem[]>([]);
-  /** Integrate calls that did not merge, or merged with a note, by thread. */
-  const [integrations, setIntegrations] = useState<Record<string, ThreadIntegration>>({});
   const startedFor = useRef<string | null>(null);
   const { setStatus, setError, reportError } = notices;
 
@@ -116,11 +114,6 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
         const next = await client.integrateThread(threadId, { stashChanges });
         setThreads(next);
         const note = next.thread?.integration;
-        setIntegrations((prev) => {
-          const rest = { ...prev };
-          delete rest[threadId];
-          return note ? { ...rest, [threadId]: note } : rest;
-        });
         if (next.thread?.status === "merged") {
           setStatus(note ? "Thread merged, with a note about your changes" : "Thread merged into your branch");
           await reloadWorkspace();
@@ -164,12 +157,12 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   );
 
   const saveSettings = useCallback(
-    async (verifyCommand: string | null) => {
+    async (verifyCommand: string | null, autoIntegrate?: boolean) => {
       if (!client.updateThreadSettings) return;
       setError("");
       try {
-        setThreads(await client.updateThreadSettings({ verifyCommand }));
-        setStatus(verifyCommand ? `Threads are checked with ${verifyCommand}` : "Thread check reset");
+        setThreads(await client.updateThreadSettings({ verifyCommand, autoIntegrate }));
+        setStatus("Thread settings saved");
       } catch (err) {
         reportError(err, "Failed to save thread settings.");
       }
@@ -234,12 +227,14 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     setSelectedThreadId(null);
     setDetail(null);
     setDiffs([]);
-    setIntegrations({});
     resetSession();
     startedFor.current = null;
   }, [resetSession]);
 
   const counts = threads?.counts ?? {};
+  /** Merges that did not happen, or happened with a note, by thread. */
+  const integrations: Record<string, ThreadIntegration> = {};
+  for (const t of threads?.threads ?? []) if (t.integration) integrations[t.id] = t.integration;
   return {
     session,
     threads: threads?.threads ?? [],
