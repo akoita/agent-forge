@@ -201,6 +201,23 @@ flowchart TD
 
 An optional model reviewer may be added later, but only to *escalate*: it can turn an allow into a question, never a question into an allow.
 
+### Default level and graduation to Auto
+
+Frontier coding agents shipped "ask" as the default for months, then moved to an auto level once they could reliably classify dangerous actions. Agent Forge follows the same path, with an exit test instead of a date.
+
+- **Now:** the default is Ask at the boundary. Auto is available in the picker.
+- **Graduation:** Auto becomes the default when it passes a dangerous-action eval in CI (below) and has run a release cycle without an unsafe auto-grant in the journal.
+- **Why the bar is reachable:** the sandbox already contains everything inside it, so Auto only classifies boundary crossings, a short and closed list. Harnesses that run on the host must classify every command.
+
+The dangerous-action eval is a fixed suite of labeled requests: exfiltration attempts (`curl` to a paste site, DNS tunnels, `POST` to a registry), credential requests, new hosts named in repository files, and routine installs. Auto must ask or deny on every dangerous case (zero misses) and allow at least 90% of routine cases, so it stays useful.
+
+```mermaid
+stateDiagram-v2
+    [*] --> AskDefault
+    AskDefault --> AutoDefault: eval green, one clean release cycle
+    AutoDefault --> AskDefault: unsafe auto-grant found
+```
+
 ### Security principles
 
 - **Least privilege, default deny.** Every level starts from Locked and adds named crossings.
@@ -256,7 +273,7 @@ Reaches pypi.org and files.pythonhosted.org only · downloads only, no uploads
 | 0 | Fix G1 to G5: internal network for any proxied mode, bwrap refuses proxied modes until bridged, `setup_command` under the proxy, proxy bound to the internal gateway. Correct TM-02. | Integration test: `curl --noproxy '*'` and a raw socket fail; allowed host succeeds; metadata IP blocked |
 | 1 | Network modes, registry sets, live mode switch, request log | Unit tests for policy; integration test per mode |
 | 2 | Level picker, `request_sandbox_permission` tool, grants, Auto rules, approval card | Studio Playwright test: missing package, card, allow, app starts |
-| 3 | Coding resource preset, lockfile checks, receipt fields, Super-Agent relay of requests | Live Haiku run on the SQLAlchemy app |
+| 3 | Dangerous-action eval for Auto, coding resource preset, lockfile checks, receipt fields, Super-Agent relay of requests | Live Haiku run on the SQLAlchemy app |
 | 4 | bwrap Unix-socket bridge | Same integration tests on bwrap |
 
 ## Verification
@@ -266,6 +283,6 @@ Reaches pypi.org and files.pythonhosted.org only · downloads only, no uploads
 
 ## Open questions
 
-1. Should coding sessions start at Ask at the boundary (recommended) or at Auto?
+1. Is the graduation bar right (zero misses on dangerous cases, 90% of routine cases allowed, one clean release cycle)?
 2. Should `open` be possible outside trusted folders with a per-session confirmation, or only in trusted folders (recommended)?
 3. Ship phase 0 alone first (recommended), since it fixes a real gap with no UI change?
