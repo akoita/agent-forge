@@ -61,7 +61,9 @@ export function StudioApp({
         <ConnectBar
           connected={conn.connected}
           connecting={conn.connecting}
-          branch={tree.branch}
+          git={tree.git}
+          onOpenFile={(path) => void store.editor.openFile(path)}
+          onRefreshGit={() => void tree.refreshGit().catch(() => undefined)}
           workspaceRoot={conn.workspaceRoot}
           onOpenFolder={
             conn.canOpenFolder ? () => viewDispatch({ type: "set", patch: { folderPicker: true } }) : undefined

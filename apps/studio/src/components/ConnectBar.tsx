@@ -1,11 +1,16 @@
 import { FolderOpen, LogOut } from "lucide-react";
 import { formatChord } from "../utils/actions";
 import { useState, type FormEvent } from "react";
+import type { GitStatusResponse } from "../types/workspace";
+import { GitRepoChip } from "./GitRepoChip";
 
 interface ConnectBarProps {
   connected: boolean;
   connecting: boolean;
-  branch: string;
+  /** The open folder's git status, or null before it loads. */
+  git: GitStatusResponse | null;
+  onOpenFile?: (path: string) => void;
+  onRefreshGit?: () => void;
   /** Absolute path of the open workspace, or "" when none is open. */
   workspaceRoot?: string;
   /** Show the folder picker. Omitted when the bridge cannot switch folders. */
@@ -17,7 +22,9 @@ interface ConnectBarProps {
 export function ConnectBar({
   connected,
   connecting,
-  branch,
+  git,
+  onOpenFile,
+  onRefreshGit,
   workspaceRoot = "",
   onOpenFolder,
   onConnect,
@@ -43,7 +50,9 @@ export function ConnectBar({
             {folderName}
           </span>
         ) : null}
-        {branch ? <span className="studio-branch-pill">{branch}</span> : null}
+        {git && git.is_repo !== false && (git.branch || git.detached) ? (
+          <GitRepoChip status={git} onOpenFile={onOpenFile} onRefresh={onRefreshGit} />
+        ) : null}
       </div>
 
       <div className="studio-topbar-actions">

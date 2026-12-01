@@ -31,9 +31,46 @@ export interface GitStatusEntry {
   path: string;
 }
 
+/** Where a remote lives. `local` is a path on disk; `other` is an unknown host. */
+export type GitHostKind = "github" | "gitlab" | "bitbucket" | "local" | "other";
+
+export interface GitRemote {
+  name: string;
+  /** The remote's URL, never with credentials. */
+  url: string;
+  host: string;
+  kind: GitHostKind;
+  /** Repository path on the host, such as `owner/repo`. */
+  path: string;
+  web_url: string;
+  links: Partial<Record<"repo" | "branch" | "pulls" | "new_pull" | "commit", string>>;
+}
+
+export interface GitHeadCommit {
+  sha: string;
+  short_sha: string;
+  subject: string;
+  /** Commit time in seconds since the epoch. */
+  time: number | null;
+}
+
 export interface GitStatusResponse {
+  /** False when the open folder is not inside a git repository. Older bridges omit it. */
+  is_repo?: boolean;
   branch: string;
   entries: GitStatusEntry[];
+  /** Upstream ref such as `origin/main`, or "" when the branch is not pushed. */
+  upstream?: string;
+  /** Commits to push and to pull, as of the last fetch. */
+  ahead?: number;
+  behind?: number;
+  /** The upstream branch was deleted on the remote. */
+  upstream_gone?: boolean;
+  detached?: boolean;
+  /** The branch has no commits yet. */
+  unborn?: boolean;
+  head?: GitHeadCommit | null;
+  remote?: GitRemote | null;
   error?: string;
 }
 
