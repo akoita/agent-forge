@@ -1366,26 +1366,23 @@ button:disabled {
   gap: 8px;
 }
 
+/* Chips wrap to a second row rather than cutting the model name short. */
 .composer-chips {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   flex: 1;
   gap: 4px;
   min-width: 0;
-  overflow: hidden;
 }
 
 .composer-chip {
   display: inline-flex;
   flex-shrink: 0;
   min-width: 48px;
+  max-width: 100%;
   overflow: hidden;
   border-radius: 999px;
-}
-
-.composer-chip:first-child {
-  flex-shrink: 1;
 }
 
 .composer-chip select {
@@ -1409,6 +1406,10 @@ button:disabled {
   font-size: 11px;
   text-overflow: ellipsis;
   cursor: pointer;
+}
+
+.composer-chip-model select {
+  max-width: 220px;
 }
 
 .composer-chip-more {
@@ -1443,6 +1444,11 @@ button:disabled {
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
+  padding: 0;
+}
+
+.composer-icon-btn svg {
+  flex-shrink: 0;
 }
 
 .composer-icon-btn:hover:not(:disabled) {

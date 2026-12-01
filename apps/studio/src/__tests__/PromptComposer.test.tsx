@@ -206,6 +206,57 @@ describe("PromptComposer", () => {
   });
 });
 
+describe("PromptComposer settings chips", () => {
+  it("names the full model in a tooltip and says what the extra settings are", async () => {
+    const user = userEvent.setup();
+    const select = (id: string, name: string, value: string): SessionConfigOption => ({
+      id,
+      name,
+      type: "select",
+      currentValue: value,
+      options: [{ value, name: value }],
+    });
+    render(
+      <PromptComposer
+        sessionId="s1"
+        enabled
+        promptRunning={false}
+        availableCommands={[]}
+        configOptions={[
+          {
+            ...modelOption,
+            options: [
+              {
+                value: "claude-haiku-5-5",
+                name: "claude-haiku-5-5 · anthropic",
+                description: "Active session model",
+              },
+            ],
+          },
+          select("mode", "Mode", "code"),
+          select("provider", "Provider", "anthropic"),
+          select("approval_mode", "Approvals", "prompt"),
+        ]}
+        imageInputSupported={false}
+        files={[]}
+        history={[]}
+        onChangeConfig={() => {}}
+        onSend={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    expect(screen.getByLabelText("Model").closest("label")).toHaveAttribute(
+      "title",
+      "Model: claude-haiku-5-5 · anthropic (Active session model)",
+    );
+    const more = screen.getByRole("button", { name: "2 more" });
+    expect(more).toHaveAttribute("title", "Show more settings: Approvals, Provider");
+    await user.click(more);
+    expect(screen.getByLabelText("Provider")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fewer" })).toBeInTheDocument();
+  });
+});
+
 describe("AgentPanel starter prompts", () => {
   it("fills the box from a starter card in an empty conversation", async () => {
     const user = userEvent.setup();

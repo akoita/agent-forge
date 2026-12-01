@@ -46,6 +46,7 @@ from agent_forge.acp.protocol import (
     make_response,
     map_run_state_to_stop_reason,
     map_stream_event_to_acp_updates,
+    model_providers,
     translate_acp_mcp_servers,
 )
 from agent_forge.agent.approvals import (
@@ -975,6 +976,10 @@ class ACPServer:
             return f"Configuration value for '{config_id}' must not be empty"
         if config_id == "model":
             session.model = value
+            providers = model_providers(self._config).get(value, [])
+            current = session.provider or self._default_session_provider()
+            if providers and current not in providers:
+                session.provider = providers[0]
             return None
         handlers: dict[str, Callable[[ACPSession, str], str | None]] = {
             "mode": self._set_session_mode_value,
