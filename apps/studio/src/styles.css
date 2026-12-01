@@ -4192,6 +4192,8 @@ button.verification-pill {
 .rewind-item:hover,
 .rewind-item:focus-visible {
   background: var(--bg-hover);
+}
+
 /* Live dot on an activity bar slot while work runs behind it */
 .activity-live {
   position: absolute;
