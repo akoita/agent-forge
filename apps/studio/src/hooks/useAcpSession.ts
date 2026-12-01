@@ -27,6 +27,14 @@ import { contextBlocks } from "../utils/mentions";
 import { parseReceipt } from "../utils/receipt";
 import type { PendingDiffItem, VerificationSummary } from "../types/workspace";
 
+/** How a turn sent with `submitPrompt` ended; `null` when it could not run. */
+export interface TurnOutcome {
+  stopReason: string;
+  receipt: TurnReceipt | null;
+  /** The run failed with an error card. */
+  failed: boolean;
+}
+
 export type TimelineEntry =
   | { kind: "user"; id: string; text: string; images?: PromptImageInput[]; context?: PromptContext[] }
   | { kind: "assistant"; id: string; text: string }
@@ -442,11 +450,11 @@ export function useAcpSession({
       images: PromptImageInput[] = [],
       options: PromptOptions = {},
       context: PromptContext[] = [],
-    ) => {
+    ): Promise<TurnOutcome | null> => {
       const trimmed = text.trim();
       const sessionId = activeSessionRef.current;
       if ((!trimmed && images.length === 0 && context.length === 0) || !sessionId) {
-        return;
+        return null;
       }
       if (context.length > 0) {
         options = { ...options, context: contextBlocks(context, workspaceRootRef.current ?? "") };
@@ -501,6 +509,7 @@ export function useAcpSession({
           setSessions(ofRole(listResp.sessions));
         }
         await onTurnCompleted?.();
+        return { stopReason: res.stopReason, receipt, failed: Boolean(runError) };
       } catch (err) {
         const msg = err instanceof Error ? err.message : "ACP prompt failed.";
         setVerification({ status: "failed", detail: msg });
@@ -510,6 +519,7 @@ export function useAcpSession({
         } else {
           setAgentError(msg);
         }
+        return null;
       } finally {
         setPromptRunning(false);
         setPermissionQueue((prev) => prev.filter((item) => item.sessionId !== sessionId));

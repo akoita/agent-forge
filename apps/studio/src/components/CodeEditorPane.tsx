@@ -5,6 +5,8 @@ import { followMonacoTheme } from "../theme/monacoTheme";
 import type { AgentLineMark } from "../state/attribution";
 import type { DiagnosticSeverity, EditorDiagnostic } from "../types/workspace";
 import { agentLineClass, agentLineHover, SHOW_RECEIPT_COMMAND } from "../utils/agentLines";
+import type { AgentActionId, EditorTarget, InlineDiff } from "../utils/inlineEdit";
+import { installAgentActions, installReviewKeys, useInlineEditor, type InlineZone } from "./editorAgent";
 
 export interface EditorRendererProps {
   path: string;
@@ -35,6 +37,14 @@ interface CodeEditorPaneProps {
   onShowReceipt?: (turn: number) => void;
   /** The selected text and its 1-based lines, or `null` when nothing is selected. */
   onSelectionChange?: (selection: { line: number; endLine: number; text: string } | null) => void;
+  /** Runs an agent action from the context menu or its shortcut; absent hides the actions. */
+  onAgentAction?: (action: AgentActionId, target: EditorTarget) => void;
+  /** The inline edit box or review bar, drawn between lines. */
+  inlineZone?: InlineZone | null;
+  /** The inline edit's result, drawn in place. */
+  inlineDiff?: InlineDiff | null;
+  onInlineAccept?: () => void;
+  onInlineReject?: () => void;
 }
 
 const NO_MARKS: AgentLineMark[] = [];
@@ -62,6 +72,11 @@ export function CodeEditorPane({
   agentLines = NO_MARKS,
   onShowReceipt,
   onSelectionChange,
+  onAgentAction,
+  inlineZone = null,
+  inlineDiff = null,
+  onInlineAccept,
+  onInlineReject,
 }: CodeEditorPaneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -72,6 +87,14 @@ export function CodeEditorPane({
   const onShowReceiptRef = useRef(onShowReceipt);
   const onSelectionChangeRef = useRef(onSelectionChange);
   const marksRef = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
+  const onAgentActionRef = useRef(onAgentAction);
+  const inlineKeysRef = useRef({ accept: onInlineAccept, reject: onInlineReject });
+  const reviewKeyRef = useRef<monaco.editor.IContextKey<boolean> | null>(null);
+  const pathRef = useRef(path);
+  onAgentActionRef.current = onAgentAction;
+  inlineKeysRef.current = { accept: onInlineAccept, reject: onInlineReject };
+  pathRef.current = path;
+  const hasAgentActions = Boolean(onAgentAction);
 
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
@@ -126,6 +149,11 @@ export function CodeEditorPane({
         text: model.getValueInRange(selection),
       });
     });
+    reviewKeyRef.current = installReviewKeys(
+      editor,
+      () => inlineKeysRef.current.accept?.(),
+      () => inlineKeysRef.current.reject?.(),
+    );
     const scrollSub = editor.onDidScrollChange?.((event) => {
       const range = event.scrollHeight - editor.getLayoutInfo().height;
       onScrollRatioRef.current?.(range > 0 ? event.scrollTop / range : 0);
@@ -142,6 +170,19 @@ export function CodeEditorPane({
       editorRef.current = null;
     };
   }, [editorRenderer, path !== null]);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (editorRenderer || !editor || !hasAgentActions) return;
+    const actions = installAgentActions(
+      editor,
+      (action, target) => onAgentActionRef.current?.(action, target),
+      () => pathRef.current,
+    );
+    return () => actions.forEach((a) => a.dispose());
+  }, [editorRenderer, hasAgentActions, path !== null]);
+
+  const inlinePortal = useInlineEditor(editorRef, editorRenderer ? null : inlineZone, inlineDiff, reviewKeyRef);
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -232,5 +273,9 @@ export function CodeEditorPane({
     );
   }
 
-  return <div ref={containerRef} className="editor-host" data-testid="monaco-container" />;
+  return (
+    <div ref={containerRef} className="editor-host" data-testid="monaco-container">
+      {inlinePortal}
+    </div>
+  );
 }

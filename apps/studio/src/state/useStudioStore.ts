@@ -12,6 +12,8 @@ import { latestVerificationRun } from "../utils/verification";
 import { useAttribution } from "./attribution";
 import { useChanges } from "./changes";
 import { useMentions } from "./mentions";
+import { useInlineEdit } from "./inlineEdit";
+import { actionPrompt, targetContext, type AgentActionId, type EditorTarget } from "../utils/inlineEdit";
 import { useAutoConnect, useConnection } from "./connection";
 import { useEditorTabs } from "./editorTabs";
 import { useMemoryStore } from "./memory";
@@ -117,6 +119,37 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
       void changes.load();
     },
     [changes, viewDispatch],
+  );
+
+  const inlineEdit = useInlineEdit({
+    notices,
+    promptRunning: agent.promptRunning,
+    submitPrompt: agent.submitPrompt,
+    loadChanges: changes.load,
+    review: changes.review,
+    openChanges,
+  });
+
+  /** An agent action from the editor's context menu or its shortcut (#343). */
+  const runAgentAction = useCallback(
+    (action: AgentActionId, target: EditorTarget) => {
+      if (action === "inlineEdit") {
+        inlineEdit.open(target);
+        return;
+      }
+      viewDispatch({ type: "set", patch: { agent: true } });
+      if (action === "ask") {
+        requestAnimationFrame(() => composerRef.current?.attach(targetContext(target)));
+        return;
+      }
+      if (agent.promptRunning) {
+        notices.setStatus("The agent is busy; try again when the turn ends");
+        return;
+      }
+      const { text, context } = actionPrompt(action, target, diagnostics);
+      void agent.submitPrompt(text, [], {}, context);
+    },
+    [agent, diagnostics, inlineEdit, notices, viewDispatch],
   );
 
   const { submitPrompt, recheckModel } = agent;
@@ -385,6 +418,8 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     attribution,
     showReceipt,
     mentions: mentions.provider,
+    inlineEdit,
+    runAgentAction,
     setEditorSelection: mentions.setSelection,
     setTerminalReader: mentions.setTerminalReader,
     diagnostics,

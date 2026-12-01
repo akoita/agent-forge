@@ -1,6 +1,6 @@
 # Giving the agent context in Studio
 
-Attach files, symbols, the editor selection, terminal output, problems, unreviewed changes or a turn receipt to a prompt, without typing a path (`available`).
+Attach files, symbols, the editor selection, terminal output, problems, unreviewed changes or a turn receipt to a prompt, without typing a path. Run agent actions on a selection, and edit lines in place with a diff you accept or reject by keyboard (`available`).
 
 ## What it does
 
@@ -20,6 +20,40 @@ Type `@` to open the picker, keep typing to filter it, and press `Enter` or `Tab
 - Files, folders and symbols also leave `@name` in the text, so the sentence still reads naturally.
 - Text items are captured when you attach them and cut at 20,000 characters.
 - Studio sends files, folders and symbols as ACP `resource_link` blocks, and text items as embedded `resource` blocks. The bridge names each one by its path in the folder, which is also the agent's view.
+
+## Selection actions in the editor
+
+Right-click in the editor, or use a shortcut. The actions need a session; the ones marked "selection" need selected text.
+
+| Action | Shortcut | What happens |
+| --- | --- | --- |
+| Agent: Edit inline… | `Ctrl/Cmd+I` | Opens an instruction box above the selection, or the cursor's line |
+| Agent: Ask about the selection | `Ctrl/Cmd+L` | Attaches the selection as a chip in the prompt box (selection) |
+| Agent: Explain this | none | Sends the selection with a request to explain it (selection) |
+| Agent: Fix this | none | Sends the selection and the problems on its lines, asking for a fix (selection) |
+| Agent: Write a test for this | none | Sends the selection, asking for a test that runs (selection) |
+
+## Inline edit
+
+1. Select lines, press `Ctrl/Cmd+I`, type what to change, and press `Enter`. `Esc` cancels.
+2. The instruction runs as a normal agent turn on those lines, so the agent's verification runs too. The turn also shows in the agent panel.
+3. The result appears in place: added lines in green, removed lines in red above them. A bar under the change shows the instruction and whether verification passed.
+4. Press `Ctrl/Cmd+Enter` to accept or `Ctrl/Cmd+Backspace` to reject. Rejecting restores the lines.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Prompting: Ctrl/Cmd+I
+    Prompting --> [*]: Esc
+    Prompting --> Running: Enter
+    Running --> Reviewing: turn ends with changes in the file
+    Running --> [*]: turn fails or changes nothing
+    Reviewing --> [*]: Ctrl/Cmd+Enter accepts
+    Reviewing --> [*]: Ctrl/Cmd+Backspace rejects
+```
+
+- If the turn changed other files, the bar has a `+N other files` button that opens the Changes view.
+- In staged mode the result opens in the Changes view instead of in place.
+- Accept and reject apply to every unreviewed hunk in the file, as the Changes view would.
 
 ## Where it runs
 
@@ -43,10 +77,11 @@ sequenceDiagram
 ```bash
 pytest tests/unit/test_prompt_context.py -v
 (cd apps/studio && npx vitest run src/__tests__/mentions.test.ts src/__tests__/PromptComposer.test.tsx)
-(cd apps/studio && npm run build && npx playwright test e2e/mentions.spec.ts)
+(cd apps/studio && npx vitest run src/__tests__/inlineEdit.test.ts)
+(cd apps/studio && npm run build && npx playwright test e2e/mentions.spec.ts e2e/inline-edit.spec.ts)
 ```
 
-`test_prompt_context.py` checks how the bridge names each kind of context and the symbols route. The e2e test selects lines in the editor, attaches them and a symbol from the picker, and checks the blocks Studio sends.
+`test_prompt_context.py` checks how the bridge names each kind of context and the symbols route. `mentions.spec.ts` selects lines in the editor, attaches them and a symbol from the picker, and checks the blocks Studio sends. `inline-edit.spec.ts` runs an inline edit, then accepts it with `Ctrl+Enter` and rejects another with `Ctrl+Backspace`; it also checks `Ctrl+L` and the context menu.
 
 ## Limits
 
