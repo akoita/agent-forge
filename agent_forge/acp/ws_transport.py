@@ -144,6 +144,14 @@ class ThreadMessageBody(BaseModel):
     text: str = Field(min_length=1, max_length=16_000)
 
 
+class ThreadApplyBody(BaseModel):
+    """Files to apply; none applies the thread's whole change."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    paths: list[str] | None = Field(default=None, max_length=500)
+
+
 class ThreadRetryBody(BaseModel):
     """Options for retrying a failed thread."""
 
@@ -1264,6 +1272,48 @@ def _register_swarm_action_routes(
         return await _act(swarms.cancel(_root(), swarm_id), swarm_id)
 
 
+def _register_thread_landing_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    threads: ThreadService,
+) -> None:
+    """Routes that bring a thread's work into the user's folder: apply, and pull after a PR."""
+
+    def _root() -> Path:
+        return workspace.require().root
+
+    async def _act(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
+        try:
+            item = await call
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return {"thread": item, **await asyncio.to_thread(threads.snapshot, _root())}
+
+    @app.post("/workspace/super/threads/{thread_id}/apply")
+    async def super_thread_apply(
+        request: Request, thread_id: str, body: ThreadApplyBody | None = None
+    ) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        paths = body.paths if body else None
+        return await _act(threads.apply_thread(_root(), thread_id, paths=paths))
+
+    @app.post("/workspace/super/threads/refresh-pull-requests")
+    async def super_thread_refresh_prs(request: Request) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        await threads.refresh_pull_requests(_root())
+        return await asyncio.to_thread(threads.snapshot, _root())
+
+    @app.post("/workspace/super/threads/pull")
+    async def super_thread_pull(request: Request) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        try:
+            summary = await threads.pull(_root())
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return {"summary": summary, **await asyncio.to_thread(threads.snapshot, _root())}
+
+
 def _register_thread_action_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
@@ -1604,6 +1654,7 @@ def create_acp_ws_app(
     app.state.swarm_service = swarm_service
     _register_thread_routes(app, auth, workspace, thread_service)
     _register_thread_action_routes(app, auth, workspace, thread_service)
+    _register_thread_landing_routes(app, auth, workspace, thread_service)
     _register_swarm_routes(app, auth, workspace, swarm_service)
     _register_swarm_action_routes(app, auth, workspace, swarm_service)
     provider_keys = ProviderKeyService(

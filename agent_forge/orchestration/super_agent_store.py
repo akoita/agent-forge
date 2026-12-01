@@ -257,6 +257,22 @@ def _diff_revisions(root: Path, ticket: Ticket) -> tuple[str, str, str] | None:
     return base, tip, f"{base}..{tip}"
 
 
+def ticket_diff_revisions(repo_path: str | Path, ticket: Ticket) -> tuple[str, str] | None:
+    """Return the (base, tip) revisions of the ticket's change, or ``None`` when it is gone."""
+    revisions = _diff_revisions(Path(repo_path).resolve(), ticket)
+    if revisions is None:
+        return None
+    old_rev, new_rev, _range = revisions
+    if old_rev == "HEAD":
+        # Compare from where the branch left the current branch, as the diff view does.
+        branch = ticket.branch.strip()
+        base = _git_cmd(Path(repo_path).resolve(), "merge-base", "HEAD", f"refs/heads/{branch}")
+        if base.returncode != 0:
+            return None
+        old_rev = base.stdout.decode().strip()
+    return old_rev, new_rev
+
+
 def load_ticket_diff_files(repo_path: str | Path, ticket: Ticket) -> dict[str, Any]:
     """Return structured old/new file contents and unified patch for the ticket's change.
 

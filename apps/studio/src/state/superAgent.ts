@@ -17,6 +17,8 @@ import type { Notices } from "./notices";
 /** How often the threads list refreshes while a thread works, and while all are idle. */
 const THREADS_POLL_ACTIVE_MS = 1500;
 const THREADS_POLL_IDLE_MS = 8000;
+/** How often open pull requests are checked on GitHub. */
+const PR_POLL_MS = 60000;
 
 interface SuperAgentDeps {
   client: WorkspaceTransport;
@@ -284,6 +286,52 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     [client, load, loadDetail, setError, setStatus],
   );
 
+  /** Bring a thread's change into your files as uncommitted edits, merged with yours. */
+  const apply = useCallback(
+    async (threadId: string, paths?: string[]) => {
+      if (!client.applyThread) return;
+      setBusy(true);
+      setError("");
+      try {
+        const next = await client.applyThread(threadId, paths);
+        setThreads(next);
+        if (next.thread?.integration) {
+          setStatus("Not applied. The thread says why.");
+        } else {
+          setStatus(paths ? `Applied ${paths.join(", ")} to your files` : "Applied to your files, not committed");
+          if (paths) {
+            const ids = new Set(paths.map((p) => `super:${threadId}:${p}`));
+            setDiffs((prev) => prev.map((d) => (ids.has(d.id) ? { ...d, applied: true } : d)));
+          }
+          await reloadWorkspace();
+        }
+        await loadDetail(threadId);
+      } catch (err) {
+        reportError(err, "The thread's change could not be applied.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, loadDetail, reloadWorkspace, reportError, setError, setStatus],
+  );
+
+  /** Fast-forward your branch from origin, after a thread's pull request merged. */
+  const pull = useCallback(async () => {
+    if (!client.pullBranch) return;
+    setBusy(true);
+    setError("");
+    try {
+      const next = await client.pullBranch();
+      setThreads(next);
+      setStatus(next.summary || "Pulled");
+      await reloadWorkspace();
+    } catch (err) {
+      reportError(err, "Could not pull.");
+    } finally {
+      setBusy(false);
+    }
+  }, [client, reloadWorkspace, reportError, setError, setStatus]);
+
   const saveSettings = useCallback(
     async (verifyCommand: string | null, onReady?: OnReady) => {
       if (!client.updateThreadSettings) return;
@@ -343,6 +391,27 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     return () => window.clearInterval(timer);
   }, [active, client, load, workspaceRoot]);
 
+  // Open pull requests: check GitHub now and then, so a merge there offers Pull here.
+  const openPrs = (threads?.threads ?? []).some((t) => t.pr_url && t.pr_state !== "merged" && t.status !== "merged");
+  useEffect(() => {
+    if (!workspaceRoot || !openPrs || !client.refreshThreadPullRequests) return undefined;
+    const check = async () => {
+      try {
+        setThreads(await client.refreshThreadPullRequests!());
+      } catch {
+        // GitHub may be unreachable; the next check tries again.
+      }
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), PR_POLL_MS);
+    const onFocus = () => void check();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [client, openPrs, workspaceRoot]);
+
   // Coming back to Studio, for example after committing in a terminal: refresh at once,
   // so Merge reflects the folder as it is now.
   useEffect(() => {
@@ -397,6 +466,8 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     workingCount: (counts.running ?? 0) + (counts.checking ?? 0),
     waitingCount: counts.needs_you ?? 0,
     settings: threads?.settings ?? null,
+    /** Whether the folder is a git repo with a GitHub remote. */
+    folder: threads?.folder ?? null,
     selectedThreadId,
     selectThread,
     swarms: swarms?.swarms ?? [],
@@ -418,6 +489,8 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     cancel,
     integrate,
     openPullRequest,
+    apply,
+    pull,
     message,
     saveSettings,
     reviewThreadDiff,

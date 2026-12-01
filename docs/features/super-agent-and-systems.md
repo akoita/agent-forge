@@ -57,18 +57,31 @@ flowchart LR
 6. Use **Stop** on a running thread, or **Let it run** on one that waits for your approval.
 7. To copy, hover a message and use its copy icon, or use **Copy chat** in the header for the whole conversation as Markdown. In a thread, the worker's report has a copy icon and **Full worker conversation** has **Copy**.
 
-### Merge or open a pull request
+### Bring a thread's work into your checkout
 
-A committed thread offers two buttons:
+A committed thread lands in one of three ways. Studio picks the first button for your folder:
 
-| Button | What it does | Your checkout |
-| --- | --- | --- |
-| **Merge** | Merges the thread's branch into your current branch with `git merge`. | Files the thread changed are updated; your other edits stay as they are. |
-| **Open PR** | Pushes the branch to `origin` and opens a GitHub pull request into your current branch. Needs a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN`, or `agent-forge auth login github`). | Not touched. |
+| Button | What it does | Your checkout | First when |
+| --- | --- | --- | --- |
+| **Open PR** | Pushes the branch to `origin` and opens a GitHub pull request into your current branch. Needs a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN`, or `agent-forge auth login github`). | Not touched until you **Pull**. | `origin` is on GitHub |
+| **Apply to my files** | Adds the change to your files as uncommitted edits, merged line by line with your own edits. | Changed files are updated; nothing is staged or committed. | No GitHub remote |
+| **Merge** | Merges the branch into your current branch with `git merge`. | Files the thread changed are updated; your other edits stay. | Never first; always offered in a git folder |
 
-Studio never stashes or rewrites your uncommitted changes. When they would block a merge, because they overlap the thread's files or some are staged, **Merge** is disabled and the card says why under **Merge waits**. Commit your changes, or use **Open PR** instead. Once a pull request is open, the card links to it.
+```mermaid
+flowchart LR
+  C[Committed on its branch] -->|Open PR| P[Pull request on GitHub]
+  P -->|merged on GitHub| L[Card offers Pull]
+  L -->|Pull: fast-forward only| B[In your branch]
+  C -->|Apply to my files| A[Uncommitted edits in your files]
+  A -->|you review and commit| B
+  C -->|Merge| B
+```
 
-You can also ask the Super-Agent to do it, for example "commit my changes, then merge". It has three git tools for your own checkout:
+- **Pull request, the usual way.** Studio checks open pull requests on GitHub about once a minute. When one merges there, the card says so and offers **Pull**. Pull fast-forwards your branch from `origin`. It refuses, with the reason, when your branch has its own commits or your uncommitted edits touch the same files.
+- **Apply.** Apply writes nothing unless every file merges cleanly. When your edits change the same lines as the thread, the card names the files and nothing changes. Your staged changes stay staged. In **Review diff**, **Apply to my file** applies one file the same way.
+- **Merge.** Studio never stashes or rewrites your uncommitted changes. When they would block a merge, because they overlap the thread's files or some are staged, **Merge** is disabled and the card says why under **Merge waits**. Apply still works.
+
+You can also ask the Super-Agent to do it, for example "commit my changes, then merge". It can also apply a thread (`apply_thread`) or pull your branch (`pull_branch`) when you ask. It has three git tools for your own checkout:
 
 | Tool | What it does | Asks you first |
 | --- | --- | --- |

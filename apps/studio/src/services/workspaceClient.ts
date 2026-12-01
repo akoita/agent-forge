@@ -693,7 +693,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   private async threadAction(
     threadId: string,
-    action: "message" | "approve" | "cancel" | "integrate" | "retry" | "pull-request",
+    action: "message" | "approve" | "cancel" | "integrate" | "retry" | "pull-request" | "apply",
     body?: Record<string, unknown>,
   ): Promise<ThreadsResponse> {
     const resp = await this.send(
@@ -736,6 +736,30 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   openThreadPullRequest(threadId: string): Promise<ThreadsResponse> {
     return this.threadAction(threadId, "pull-request");
+  }
+
+  applyThread(threadId: string, paths?: string[]): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "apply", paths ? { paths } : undefined);
+  }
+
+  private async threadsPost(path: string): Promise<ThreadsResponse> {
+    const resp = await this.send(this.url(`/workspace/super/threads/${path}`), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ThreadsResponse;
+  }
+
+  refreshThreadPullRequests(): Promise<ThreadsResponse> {
+    return this.threadsPost("refresh-pull-requests");
+  }
+
+  pullBranch(): Promise<ThreadsResponse> {
+    return this.threadsPost("pull");
   }
 
   async listSwarms(): Promise<SwarmsResponse> {
