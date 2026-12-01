@@ -1,6 +1,6 @@
 # RFC 006 — Super-Agent as a Session Supervisor
 
-**Status:** Proposed · 2026-12-01
+**Status:** Accepted · 2026-12-01 (not yet implemented)
 **Related:** [RFC-005](005-super-agent-project-orchestration.md), [ADR-030](../adr/030-full-acp-conformance-and-remote-transport.md), [ADR-031](../adr/031-multi-agent-cloud-platform-and-super-agent.md), [ADR-032](../adr/032-evidence-gated-orchestration-and-core-package-boundary.md), Milestone 23 epic [#322](https://github.com/akoita/agent-forge/issues/322) (phase 6, many agents)
 
 **Reader:** the maintainer deciding how Studio users should run and follow several agent sessions at once.
