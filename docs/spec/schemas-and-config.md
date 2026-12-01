@@ -88,6 +88,14 @@ worktree_branch_prefix = "agent-forge/run"
 auto_remove_unchanged_worktrees = true
 merge_strategy = "merge"
 
+[super_agent]
+enabled = false
+swarms_enabled = false           # agent swarms (RFC-007); needs enabled = true
+swarm_default_members = 3
+swarm_max_members = 8
+swarm_default_max_cost_usd = 1.0
+swarm_default_max_minutes = 30.0
+
 [logging]
 level = "INFO"                   # DEBUG, INFO, WARNING, ERROR
 format = "text"                  # "text" or "json"

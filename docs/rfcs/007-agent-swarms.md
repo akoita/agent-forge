@@ -154,9 +154,11 @@ The supervisor cannot choose a winner for the user unless the user set `select: 
 | Time cap | 30 minutes | — |
 | Member models | Haiku 5.5, plus a second model family when a key and quota exist | Latest model families only |
 | Selection | `judge_then_user` | `auto` is opt-in |
-| Feature flag | off | `super_agent.swarms.enabled` |
+| Feature flag | off | `super_agent.swarms_enabled` |
 
-Exact configuration names are settled in the implementation issues and documented in [configuration](../configuration.md).
+The settings are `super_agent.swarms_enabled` and the `super_agent.swarm_*` keys in [configuration](../configuration.md).
+
+**Implementation status:** the swarm record, its state machine, caps and the group runtime ship with #391. Patterns, supervisor tools, the Studio card and judge selection follow in #392–#400.
 
 ## Alternatives
 

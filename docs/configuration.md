@@ -79,6 +79,11 @@ worktree_root = ""
 worktree_branch_prefix = "agent-forge/super"
 auto_integrate = true
 approval_mode = "prompt"        # "auto", "prompt", or "deny"
+swarms_enabled = false          # opt-in agent swarms (experimental, RFC-007)
+swarm_default_members = 3       # members in a new swarm plan (1..16)
+swarm_max_members = 8           # largest swarm a plan may ask for (1..16)
+swarm_default_max_cost_usd = 1.0   # cost cap per swarm; never above max_total_cost_usd
+swarm_default_max_minutes = 30.0   # time cap per swarm
 
 [logging]
 level = "INFO"
