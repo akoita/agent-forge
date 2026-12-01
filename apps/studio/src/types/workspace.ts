@@ -1,3 +1,4 @@
+import type { ThemePreference } from "../theme/theme";
 export interface TreeEntry {
   path: string;
   name: string;
@@ -366,6 +367,8 @@ export interface StudioLayout {
   explorerCollapsed: boolean;
   /** `agent`: the conversation is primary. `editor`: files get the room. */
   focus: "agent" | "editor";
+  /** Colour theme; "system" follows the OS. */
+  theme: ThemePreference;
 }
 
 export const DEFAULT_LAYOUT: StudioLayout = {
@@ -373,4 +376,5 @@ export const DEFAULT_LAYOUT: StudioLayout = {
   explorerWidth: 240,
   explorerCollapsed: false,
   focus: "agent",
+  theme: "system",
 };

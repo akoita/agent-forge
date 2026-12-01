@@ -57,6 +57,8 @@ export function useStudioCommands(store: StudioStore) {
     toggleExplorer: () => updateLayout({ explorerCollapsed: !layout.explorerCollapsed }),
     toggleFocus,
     focus: layout.focus ?? DEFAULT_LAYOUT.focus,
+    theme: layout.theme ?? DEFAULT_LAYOUT.theme,
+    setTheme: (theme) => updateLayout({ theme }),
     toggleMemory: () => {
       if (!views.memory) void memory.load();
       dispatch({ type: "toggle", view: "memory" });

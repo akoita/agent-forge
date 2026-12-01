@@ -4,6 +4,7 @@ import type { ComposerHandle } from "../components/PromptComposer";
 import type { ToolCallEntry } from "../components/ToolCallCard";
 import { useAcpSession } from "../hooks/useAcpSession";
 import { useStudioLayout } from "../hooks/useStudioLayout";
+import { useTheme } from "../theme/useTheme";
 import type { ACPTransport, DiffToolCallContent } from "../types/acp";
 import type { EditorDiagnostic, PendingDiffItem, WorkspaceTransport } from "../types/workspace";
 import { normalizeWorkspacePath } from "../utils/paths";
@@ -41,6 +42,7 @@ export function useStudioStore({ client, acpClient, diagnostics }: StudioStoreOp
   const conn = useConnection(client);
   const tree = useWorkspaceTree(client, editor.syncFromDisk, conn.connected && Boolean(conn.workspaceRoot));
   const [layout, updateLayout] = useStudioLayout(client, conn.workspaceRoot, conn.connected);
+  const theme = useTheme(layout.theme ?? "system");
 
   const agent = useAcpSession({ acp: acpClient, onTurnCompleted: tree.loadWorkspace, readFileBuffer: editor.readFileBuffer });
   const option = (id: string) => agent.configOptions.find((opt) => opt.id === id)?.currentValue ?? "";
@@ -279,6 +281,7 @@ export function useStudioStore({ client, acpClient, diagnostics }: StudioStoreOp
     tree,
     layout,
     updateLayout,
+    theme,
     agent,
     workerProvider,
     workerModel,

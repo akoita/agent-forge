@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { nextTheme, THEME_LABELS, THEME_PREFERENCES, type ThemePreference } from "../theme/theme";
 import type { StudioAction } from "../utils/actions";
 
 /** What the registry needs from the app: state flags and the handlers actions call. */
@@ -28,6 +29,9 @@ export interface StudioActionDeps {
   toggleFocus: () => void;
   /** Current focus mode, for the action's title. */
   focus: "agent" | "editor";
+  /** Current theme preference, for the action's title. */
+  theme: ThemePreference;
+  setTheme: (theme: ThemePreference) => void;
   toggleMemory: () => void;
   toggleSuperAgent: () => void;
   toggleTerminal: () => void;
@@ -78,6 +82,20 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "view.processes", category: "View", title: "Show running processes", enabled: d.connected && d.canListProcesses, run: d.toggleProcesses },
       { id: "view.memory", category: "View", title: "Show or hide memory", enabled: d.connected, run: d.toggleMemory },
       { id: "view.superAgent", category: "View", title: "Show or hide Super-Agent", enabled: d.connected, run: d.toggleSuperAgent },
+      {
+        id: "view.theme",
+        category: "View",
+        title: `Change theme (now ${THEME_LABELS[d.theme]})`,
+        enabled: true,
+        run: () => d.setTheme(nextTheme(d.theme)),
+      },
+      ...THEME_PREFERENCES.map((theme) => ({
+        id: `theme.${theme}`,
+        category: "Theme",
+        title: THEME_LABELS[theme],
+        enabled: d.theme !== theme,
+        run: () => d.setTheme(theme),
+      })),
       { id: "settings.apiKeys", category: "Settings", title: "API keys…", enabled: d.canManageKeys, run: d.openApiKeys },
       { id: "session.disconnect", category: "Session", title: "Disconnect", enabled: d.connected, run: d.disconnect },
     ],

@@ -1,3 +1,4 @@
+import { ExternalLink, RotateCw, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PreviewPort } from "../types/workspace";
 
@@ -95,7 +96,7 @@ export function PreviewPane({ target, ports, onSelectPort, onClose }: PreviewPan
           title="Reload"
           onClick={() => setReloadKey((k) => k + 1)}
         >
-          ↻
+          <RotateCw size={14} strokeWidth={2} aria-hidden="true" />
         </button>
         <form
           className="preview-url"
@@ -141,7 +142,7 @@ export function PreviewPane({ target, ports, onSelectPort, onClose }: PreviewPan
           aria-label="Open in a browser tab"
           title="Open in a browser tab"
         >
-          ↗
+          <ExternalLink size={14} strokeWidth={2} aria-hidden="true" />
         </a>
         <button
           type="button"
@@ -150,7 +151,7 @@ export function PreviewPane({ target, ports, onSelectPort, onClose }: PreviewPan
           title="Close preview"
           onClick={onClose}
         >
-          ×
+          <X size={14} strokeWidth={2} aria-hidden="true" />
         </button>
       </div>
       <div className="preview-stage">

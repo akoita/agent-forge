@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import * as monaco from "monaco-editor";
 import { ensureMonacoWorkers } from "../monacoWorkers";
+import { followMonacoTheme } from "../theme/monacoTheme";
 import type { DiagnosticSeverity, EditorDiagnostic } from "../types/workspace";
 
 export interface EditorRendererProps {
@@ -68,7 +69,7 @@ export function CodeEditorPane({
     const editor = monaco.editor.create(containerRef.current, {
       value,
       language,
-      theme: "vs-dark",
+      theme: followMonacoTheme(),
       automaticLayout: true,
       minimap: { enabled: false },
       fontSize: 13,

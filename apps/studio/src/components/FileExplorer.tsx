@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { GitStatusEntry, TreeEntry } from "../types/workspace";
 import { buildFileTree, formatGitBadge, type FileTreeNode } from "../utils/fuzzy";
@@ -47,7 +48,9 @@ function TreeBranch({
           onClick={() => onToggleDir(entry.path)}
           aria-expanded={!isCollapsed}
         >
-          <span className="tree-chevron">{isCollapsed ? "▸" : "▾"}</span>
+          <span className="tree-chevron" aria-hidden="true">
+            {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+          </span>
           <span className="tree-name">{entry.name}</span>
         </button>
         {!isCollapsed

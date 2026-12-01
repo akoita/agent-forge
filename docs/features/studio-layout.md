@@ -1,6 +1,6 @@
-# Studio layout and activity bar
+# Studio layout, themes and activity bar
 
-Arrange Studio's panes around the agent conversation, and get the same layout back the next time you open the folder (`available`).
+Arrange Studio's panes around the agent conversation, pick a light, dark or high-contrast theme, and get both back the next time you open the folder (`available`).
 
 ## What it does
 
@@ -9,7 +9,8 @@ Arrange Studio's panes around the agent conversation, and get the same layout ba
 - The agent conversation stays the main surface. Files and the editor sit beside it.
 - Drag the handle between panes, or focus it and press the arrow keys, to resize the files pane or the editor.
 - **Focus mode** (`Ctrl+Shift+E`) gives the editor most of the width. Press it again to give the room back to the agent.
-- Studio saves the layout for each folder on the bridge host, so a reload or a later visit restores it.
+- **Themes:** Dark, Light and High contrast. **System** (the default) follows the OS light and contrast settings. The editor and terminal follow the theme too.
+- Studio saves the layout for each folder on the bridge host, so a reload or a later visit restores it. The theme is saved once for every folder.
 
 ## Where it runs
 
@@ -36,6 +37,9 @@ sequenceDiagram
 | `Ctrl+Shift+E` | Focus the editor, or focus the agent again |
 | `←` `→` on a pane handle | Resize by 16 px (files) or 2% (editor) |
 | `Home` on a pane handle, or double-click it | Default size |
+| **Theme** button in the activity bar | Step through System, Dark, Light and High contrast |
+
+In the command palette, **Theme: Light** (and the others) picks one directly.
 
 Saved values and their ranges:
 
@@ -45,6 +49,7 @@ Saved values and their ranges:
 | `explorerWidth` | 160–480 px | 240 |
 | `explorerCollapsed` | true or false | false |
 | `focus` | `agent` or `editor` | `agent` |
+| `theme` | `system`, `dark`, `light` or `contrast` | `system` |
 
 The bridge refuses values outside these ranges with `422`. A damaged file falls back to the defaults.
 
@@ -52,13 +57,19 @@ The bridge refuses values outside these ranges with `422`. A damaged file falls 
 
 ```bash
 pytest tests/unit/test_studio_layout.py
-(cd apps/studio && npm run build && npx playwright test e2e/layout.spec.ts)   # keyboard only, at 1280 and 1920 px
+(cd apps/studio && npm run build && npx playwright test e2e/layout.spec.ts e2e/themes.spec.ts)
 ```
+
+`layout.spec.ts` runs keyboard only, at 1280 and 1920 px. `themes.spec.ts` compares each theme with its screenshot in `e2e/__screenshots__/`. After an intended visual change, refresh them with `npx playwright test e2e/themes.spec.ts --update-snapshots`.
+
+## For contributors
+
+Every colour is a token in `apps/studio/src/theme/tokens.css`; `styles.css` names none. Spacing (4 px grid), type sizes, radius and elevation are tokens too. The `--status-*` colours are reserved for run evidence: verified, failed, pending and needs approval.
 
 ## Limits
 
 - The layout follows the folder, not the browser. Two tabs on the same folder share one layout, and the last change wins.
-- The terminal, memory and Super-Agent panels open and close per visit. Only pane sizes and focus mode are saved.
+- The terminal, memory and Super-Agent panels open and close per visit. Only pane sizes, focus mode and the theme are saved. Before you connect, Studio follows the OS theme.
 
 ## Related
 
