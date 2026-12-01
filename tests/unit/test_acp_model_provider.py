@@ -52,3 +52,32 @@ def test_model_options_name_the_provider() -> None:
     assert names["claude-sonnet-5-5"] == "claude-sonnet-5-5 · anthropic"
     assert names["anthropic/claude-sonnet-5-5"] == "anthropic/claude-sonnet-5-5 · openrouter"
     assert option["options"][0]["value"] == "claude-sonnet-5-5"
+
+
+def test_picker_lists_every_supported_model_without_profiles() -> None:
+    config = ForgeConfig()
+    config.model_profiles = {}
+    option = _model_option(config, "gemini", "gemini-4-hydrogen")
+    values = [o["value"] for o in option["options"]]
+
+    for model in (
+        "gemini-4-carbon",
+        "gemini-4-neon",
+        "gpt-6.2-astra",
+        "gpt-6-luna",
+        "claude-haiku-5-5",
+        "claude-opus-5-5",
+        "claude-fable-5-2",
+    ):
+        assert model in values
+    assert model_providers(config)["claude-haiku-5-5"] == ["anthropic"]
+
+
+def test_provider_models_setting_replaces_builtin_list() -> None:
+    config = ForgeConfig()
+    config.model_profiles = {}
+    config.providers["anthropic"].models = ["claude-haiku-5-5"]
+    values = [o["value"] for o in _model_option(config, "gemini", "gemini-4-hydrogen")["options"]]
+
+    assert "claude-haiku-5-5" in values
+    assert "claude-opus-5-5" not in values

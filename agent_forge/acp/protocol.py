@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge import __version__
 from agent_forge.agent.models import RunState
-from agent_forge.config import ForgeConfig, MCPServerSettings
+from agent_forge.config import ForgeConfig, MCPServerSettings, provider_models
 from agent_forge.llm.base import ImageContent, Role
 
 if TYPE_CHECKING:
@@ -152,7 +152,8 @@ def model_providers(cfg: ForgeConfig) -> dict[str, list[str]]:
 
     _add(cfg.agent.default_model, cfg.agent.default_provider)
     for prov_name, prov in cfg.providers.items():
-        _add(prov.default_model, prov_name)
+        for model in provider_models(prov_name, prov):
+            _add(model, prov_name)
     for profile in cfg.model_profiles.values():
         _add(profile.model, profile.provider)
     return mapping

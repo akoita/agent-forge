@@ -167,6 +167,7 @@ class ProviderSettings(BaseModel):
     base_url: str = ""
     api_mode: Literal["auto", "responses", "chat_completions"] = "auto"
     api_key_required: bool | None = None
+    models: list[str] = Field(default_factory=list)
     capabilities: dict[str, Any] = Field(default_factory=dict)
     http_referer: str = ""
     app_title: str = ""
@@ -272,6 +273,31 @@ class MCPSettings(BaseModel):
 
     enabled: bool = True
     servers: dict[str, MCPServerSettings] = Field(default_factory=dict)
+
+
+# Models each built-in provider offers in model pickers (for example Studio) when
+# its settings list none. Keep to the supported families only.
+DEFAULT_PROVIDER_MODELS: dict[str, tuple[str, ...]] = {
+    "gemini": ("gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"),
+    "openai": ("gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"),
+    "anthropic": ("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-2"),
+}
+
+
+def provider_models(name: str, settings: ProviderSettings) -> list[str]:
+    """Return the models a provider offers, default model first.
+
+    Args:
+        name: Provider name, for example ``"anthropic"``.
+        settings: That provider's settings.
+
+    Returns:
+        Model ids without duplicates. ``settings.models`` replaces the built-in
+        list when it is set.
+    """
+    listed = settings.models or list(DEFAULT_PROVIDER_MODELS.get(name, ()))
+    ordered = [settings.default_model, *listed]
+    return list(dict.fromkeys(m.strip() for m in ordered if m and m.strip()))
 
 
 def _default_providers() -> dict[str, ProviderSettings]:

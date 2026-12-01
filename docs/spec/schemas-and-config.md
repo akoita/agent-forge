@@ -118,6 +118,10 @@ api_mode = "auto"
 [providers.anthropic]
 api_key_env = "ANTHROPIC_API_KEY"
 default_model = "claude-sonnet-5-5"
+# Models offered in pickers such as Studio's. Empty uses the built-in list:
+# gemini-4-{hydrogen,carbon,neon}, gpt-6.2-sol, gpt-6.2-astra, gpt-6-luna,
+# claude-{sonnet,haiku,opus}-5-5, claude-fable-5-2.
+models = []
 
 [providers.openai-compatible]
 base_url = ""
@@ -204,6 +208,7 @@ Format: `AGENT_FORGE_{SECTION}_{KEY}` (uppercase, underscored). See [Configurati
 | `AGENT_FORGE_PROVIDERS_OPENAI_COMPATIBLE_BASE_URL` | `providers["openai-compatible"].base_url` |
 | `AGENT_FORGE_PROVIDERS_OPENAI_COMPATIBLE_DEFAULT_MODEL` | `providers["openai-compatible"].default_model` |
 | `AGENT_FORGE_PROVIDERS_OPENAI_COMPATIBLE_API_KEY_REQUIRED` | `providers["openai-compatible"].api_key_required` |
+| `AGENT_FORGE_PROVIDERS_ANTHROPIC_MODELS` | `providers["anthropic"].models` (comma-separated; same for `GEMINI_`, `OPENAI_`, `OPENROUTER_`) |
 | `AGENT_FORGE_PROVIDERS_OPENROUTER_DEFAULT_MODEL` | `providers["openrouter"].default_model` |
 | `AGENT_FORGE_PROVIDERS_OPENROUTER_FALLBACK_MODELS` | `providers["openrouter"].fallback_models` (comma-separated) |
 | `AGENT_FORGE_PROVIDERS_OPENROUTER_ZDR` | `providers["openrouter"].zdr` |
