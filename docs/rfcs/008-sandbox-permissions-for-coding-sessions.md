@@ -65,7 +65,7 @@ The [threat model](../security/threat-model.md) (TM-02) lists the allowlist as t
 | Mode | Reaches | Methods | Default for |
 | --- | --- | --- | --- |
 | `off` | nothing | none | every session, every unattended run |
-| `registries` | the package registries of the ecosystems detected in the folder | `GET`, `HEAD` on 443 | granted on request in coding sessions |
+| `registries` | the package registries of the ecosystems detected in the folder | ports 80 and 443; `GET`, `HEAD` on plain HTTP | granted on request in coding sessions |
 | `allowlist` | registries plus hosts the user names | all, on 443 and 80 | user choice |
 | `open` | any public host | all, any port through `CONNECT` | trusted folders or explicit per-session confirmation |
 
@@ -78,10 +78,10 @@ Built-in registry sets, kept in one data file so they are easy to audit:
 | Python | `requirements*.txt`, `pyproject.toml`, `uv.lock`, `poetry.lock` | `pypi.org`, `files.pythonhosted.org` |
 | Node | `package.json`, lockfiles | `registry.npmjs.org`, `registry.yarnpkg.com` |
 | Go | `go.mod` | `proxy.golang.org`, `sum.golang.org` |
-| Rust | `Cargo.toml` | `index.crates.io`, `static.crates.io`, `crates.io` |
+| Rust | `Cargo.toml` | `index.crates.io`, `static.crates.io` |
 | JVM | `pom.xml`, `build.gradle*` | `repo.maven.apache.org`, `repo1.maven.org`, `plugins.gradle.org` |
 
-`registries` allows only `GET` and `HEAD`, so a compromised package cannot upload data or publish to the registry. Installers set `npm_config_audit=false` and similar so they do not need `POST`.
+Registry sets leave out upload hosts that are separate (`upload.pypi.org`, the `crates.io` API, Maven staging), so publishing there is impossible. HTTPS is tunnelled, so the proxy sees host and port but not the method: `GET`-only applies to plain HTTP. `registry.npmjs.org` serves downloads and `npm publish` on one host, so blocking publish there needs TLS inspection with a per-session CA. That is a later option, listed under residual risk.
 
 ### Enforcement
 
@@ -260,7 +260,7 @@ Reaches pypi.org and files.pythonhosted.org only · downloads only, no uploads
 
 | Threat | Mitigation | Residual |
 | --- | --- | --- |
-| Prompt injection exfiltrates secrets | No secrets in the sandbox; `off` by default; `registries` is `GET` only to registry hosts | Data encoded in request paths to a registry; registry logs are not readable by attackers |
+| Prompt injection exfiltrates secrets | No secrets in the sandbox; `off` by default; `registries` reaches registry hosts only, with upload hosts excluded | Data encoded in request paths; `npm publish` with a token planted by the attacker, since npm uses one host for both |
 | Malicious or typo-squatted package | Lockfile and hash display; registry-only egress; sandbox limits | Install scripts run in the sandbox, as the app itself would |
 | Sandbox reaches host or LAN services | Internal network, no gateway; proxy blocks private and metadata IPs; proxy bound to the internal gateway only | None known |
 | Repository grants itself access | Grants live only in user config | None |

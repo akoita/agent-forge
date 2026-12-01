@@ -23,6 +23,7 @@ from agent_forge.sandbox.devcontainer import (
     discover_devcontainer,
     resolve_dockerfile_spec,
 )
+from agent_forge.sandbox.network_policy import describe_egress
 from agent_forge.sandbox.toolchain import DEFAULT_SANDBOX_IMAGE, resolve_sandbox_image
 
 if TYPE_CHECKING:
@@ -166,6 +167,8 @@ def build_sandbox_config(
     extra_ro_binds = list(raw_binds) if isinstance(raw_binds, (list, tuple)) else []
     raw_egress = getattr(cfg.sandbox, "allowed_egress_domains", None)
     allowed_egress_domains = list(raw_egress) if isinstance(raw_egress, (list, tuple)) else []
+    raw_mode = getattr(cfg.sandbox, "network_mode", None)
+    network_mode = raw_mode if isinstance(raw_mode, str) else ""
     raw_dockerfile = getattr(cfg.sandbox, "dockerfile", None)
     dockerfile = raw_dockerfile.strip() if isinstance(raw_dockerfile, str) else ""
     raw_setup = getattr(cfg.sandbox, "setup_command", None)
@@ -211,6 +214,7 @@ def build_sandbox_config(
         mount_host_toolchains=mount_host_toolchains,
         extra_ro_binds=extra_ro_binds,
         allowed_egress_domains=allowed_egress_domains,
+        network_mode=network_mode,
         published_ports=published_ports,
         env_vars=env_vars,
     )
@@ -314,6 +318,7 @@ def render_task_system_prompt(
         scoped_instructions = active_context.task_scoped_instructions_rendered or None
 
     tool_definitions = tools.list_definitions()
+    network_egress = describe_egress(sandbox_config, repo_path)
     if report_schema is not None:
         return build_hosted_system_prompt(
             task,
@@ -322,6 +327,7 @@ def render_task_system_prompt(
             sandbox_backend=sandbox_config.backend,
             sandbox_image=sandbox_config.image,
             network_enabled=sandbox_config.network_enabled,
+            network_egress=network_egress,
             command_timeout_seconds=sandbox_config.timeout_seconds,
             published_ports=sandbox_config.published_ports or None,
             repo_instructions=repo_instructions,
@@ -337,6 +343,7 @@ def render_task_system_prompt(
         sandbox_backend=sandbox_config.backend,
         sandbox_image=sandbox_config.image,
         network_enabled=sandbox_config.network_enabled,
+        network_egress=network_egress,
         command_timeout_seconds=sandbox_config.timeout_seconds,
         published_ports=sandbox_config.published_ports or None,
         repo_instructions=repo_instructions,

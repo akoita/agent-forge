@@ -32,6 +32,7 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
+from agent_forge.sandbox.network_policy import effective_network_mode
 from agent_forge.sandbox.output_stream import OutputSink, current_sink
 from agent_forge.sandbox.ports import PortStream, TcpPortStream, host_listening_ports
 from agent_forge.sandbox.sessions import LocalPtySessionManager, SessionLimits, SessionSnapshot
@@ -157,18 +158,26 @@ class BwrapSandbox(Sandbox):
                 raise SandboxStartupError(str(exc)) from exc
 
     async def _start_egress_proxy(self, cfg: SandboxConfig) -> None:
-        """Refuse an egress allowlist: bwrap cannot enforce it.
+        """Refuse any proxied network mode: bwrap cannot enforce one.
 
         A proxied bwrap sandbox would need the host network namespace, which
         lets any process skip the proxy and reach the internet and host
         services. Failing closed is safer than an allowlist that does not hold.
         """
-        if not cfg.allowed_egress_domains:
+        try:
+            mode = effective_network_mode(
+                cfg.network_mode,
+                network_enabled=cfg.network_enabled,
+                allowed_egress_domains=cfg.allowed_egress_domains,
+            )
+        except ValueError as exc:
+            raise SandboxStartupError(str(exc)) from exc
+        if mode in {"off", "legacy-open"}:
             return
         msg = (
-            "The bwrap backend cannot enforce sandbox.allowed_egress_domains: it would have to "
-            "share the host network, which lets sandboxed processes bypass the allowlist. "
-            "Use the docker backend for an allowlist, or remove the allowlist."
+            f"The bwrap backend cannot enforce network mode {mode!r}: it would have to share "
+            "the host network, which lets sandboxed processes bypass the egress proxy. "
+            "Use the docker backend, or turn the network off."
         )
         raise SandboxStartupError(msg)
 

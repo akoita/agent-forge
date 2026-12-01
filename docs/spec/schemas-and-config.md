@@ -77,6 +77,7 @@ cpu_limit = 1.0
 memory_limit = "512m"
 timeout_seconds = 300
 network_enabled = false
+network_mode = ""  # off | registries | allowlist | open (RFC-008); "" derives from legacy fields
 
 [queue]
 backend = "memory"               # "memory" or "redis"

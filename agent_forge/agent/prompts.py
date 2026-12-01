@@ -51,8 +51,16 @@ def _format_tool_descriptions(tool_definitions: list[ToolDefinition]) -> str:
     return "\n".join(tool_lines)
 
 
-def _format_network_rule(network_enabled: bool) -> tuple[str, str]:
-    """Return (network_rule, network_status) based on network flag."""
+def _format_network_rule(network_enabled: bool, network_egress: str = "") -> tuple[str, str]:
+    """Return (network_rule, network_status) for the sandbox's network mode."""
+    if network_egress:
+        return (
+            "Network access goes through an enforced egress proxy, so only these hosts "
+            f"are reachable ({network_egress}). Other hosts get HTTP 403, and tools must "
+            "honour HTTP_PROXY/HTTPS_PROXY (pip, npm, cargo, go and curl do). Use the "
+            "network only when the task needs it, such as installing dependencies.",
+            f"proxied ({network_egress})",
+        )
     if network_enabled:
         return (
             "Network access is enabled in this sandbox. Use it only when required for "
@@ -156,6 +164,7 @@ def render_system_prompt(
     sandbox_backend: str = "docker",
     sandbox_image: str = "agent-forge-sandbox:latest",
     network_enabled: bool = False,
+    network_egress: str = "",
     command_timeout_seconds: int = 300,
     published_ports: Sequence[str] | None = None,
     repo_instructions: str | None = None,
@@ -169,7 +178,7 @@ def render_system_prompt(
     **template_vars: object,
 ) -> str:
     """Render a system prompt template with runtime context and extensions."""
-    network_rule, network_status = _format_network_rule(network_enabled)
+    network_rule, network_status = _format_network_rule(network_enabled, network_egress)
     format_vars: dict[str, object] = {
         "tool_descriptions": _format_tool_descriptions(tool_definitions),
         "sandbox_backend": sandbox_backend,
@@ -218,6 +227,7 @@ def build_system_prompt(
     sandbox_backend: str = "docker",
     sandbox_image: str = "agent-forge-sandbox:latest",
     network_enabled: bool = False,
+    network_egress: str = "",
     command_timeout_seconds: int = 300,
     published_ports: Sequence[str] | None = None,
     repo_instructions: str | None = None,
@@ -237,6 +247,7 @@ def build_system_prompt(
         sandbox_backend=sandbox_backend,
         sandbox_image=sandbox_image,
         network_enabled=network_enabled,
+        network_egress=network_egress,
         command_timeout_seconds=command_timeout_seconds,
         published_ports=published_ports,
         repo_instructions=repo_instructions,
@@ -298,6 +309,7 @@ def build_hosted_system_prompt(
     sandbox_backend: str = "docker",
     sandbox_image: str = "agent-forge-sandbox:latest",
     network_enabled: bool = False,
+    network_egress: str = "",
     command_timeout_seconds: int = 300,
     published_ports: Sequence[str] | None = None,
     repo_instructions: str | None = None,
@@ -315,6 +327,7 @@ def build_hosted_system_prompt(
         sandbox_backend=sandbox_backend,
         sandbox_image=sandbox_image,
         network_enabled=network_enabled,
+        network_egress=network_egress,
         command_timeout_seconds=command_timeout_seconds,
         published_ports=published_ports,
         repo_instructions=repo_instructions,

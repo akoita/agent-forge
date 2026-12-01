@@ -36,8 +36,8 @@ from agent_forge.sandbox.docker_sessions import DockerSessionManager
 from agent_forge.sandbox.egress_proxy import (
     EgressProxyServer,
     build_proxy_env_vars,
-    validate_egress_domain,
 )
+from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.output_stream import OutputSink, current_sink, threadsafe_sink
 from agent_forge.sandbox.ports import (
     RELAY_SCRIPT,
@@ -97,6 +97,7 @@ class DockerSandbox(Sandbox):
         self._setup_cache_dir: str | None = None
         self._egress_proxy: EgressProxyServer | None = None
         self._egress_network: Network | None = None
+        self._egress_policy: EgressPolicy | None = None
         self._shell: str = "bash"
         self._host_uid = os.getuid()
         self._host_gid = os.getgid()
@@ -202,7 +203,7 @@ class DockerSandbox(Sandbox):
         self._shell = "bash"
 
         published_ports = self._resolve_published_ports(cfg)
-        await self._start_egress_proxy(cfg)
+        await self._start_egress_proxy(cfg, repo_path)
         try:
             image = await self._prepare_image(cfg, repo_path)
             self._setup_cache_dir = (
@@ -278,7 +279,7 @@ class DockerSandbox(Sandbox):
         )
         raise SandboxStartupError(msg) from last_exc
 
-    async def _start_egress_proxy(self, cfg: SandboxConfig) -> None:
+    async def _start_egress_proxy(self, cfg: SandboxConfig, repo_path: str) -> None:
         """Start the allowlist proxy on a per-sandbox internal network.
 
         The container joins a Docker network created with ``internal=True``: it
@@ -287,17 +288,26 @@ class DockerSandbox(Sandbox):
         single exit and enforces the allowlist even for processes that ignore
         ``HTTP_PROXY``. Any failure here stops the start (fail closed).
         """
-        if not cfg.allowed_egress_domains:
+        try:
+            policy = resolve_egress_policy(
+                cfg.network_mode,
+                network_enabled=cfg.network_enabled,
+                allowed_egress_domains=cfg.allowed_egress_domains,
+                repo_path=repo_path,
+            )
+        except ValueError as exc:
+            msg = f"Failed to start sandbox egress proxy: {exc}"
+            raise SandboxStartupError(msg) from exc
+        if policy is None:
             return
         if cfg.published_ports:
             msg = (
-                "sandbox.published_ports cannot be combined with sandbox.allowed_egress_domains: "
-                "published ports need the open bridge network, which would bypass the allowlist. "
+                f"sandbox.published_ports cannot be combined with network mode {policy.mode!r}: "
+                "published ports need the open bridge network, which would bypass the proxy. "
                 "Use the Studio preview tunnel, which works without network access."
             )
             raise SandboxStartupError(msg)
         try:
-            validated = [validate_egress_domain(domain) for domain in cfg.allowed_egress_domains]
             network = await asyncio.to_thread(self._create_egress_network)
         except ValueError as exc:
             msg = f"Failed to start sandbox egress proxy: {exc}"
@@ -310,10 +320,13 @@ class DockerSandbox(Sandbox):
             gateway = _network_gateway(network)
             # Bound to the internal network's gateway only; a per-run token is also required.
             proxy = EgressProxyServer(
-                validated,
+                policy.domains,
                 bind_host=gateway,
                 advertise_host=gateway,
                 auth_token=secrets.token_urlsafe(24),
+                allow_any_public=policy.allow_any_public,
+                allowed_ports=policy.ports,
+                http_methods=policy.http_methods,
             )
             await proxy.start()
         except (ValueError, OSError) as exc:
@@ -325,6 +338,13 @@ class DockerSandbox(Sandbox):
             )
             raise SandboxStartupError(msg) from exc
         self._egress_proxy = proxy
+        self._egress_policy = policy
+        logger.info("sandbox_egress_policy", policy=policy.describe())
+
+    @property
+    def egress_policy(self) -> EgressPolicy | None:
+        """The enforced egress policy while a proxy runs, else ``None``."""
+        return self._egress_policy if self._egress_proxy is not None else None
 
     def _create_egress_network(self) -> Network:
         network = self._client.networks.create(
@@ -690,11 +710,16 @@ class DockerSandbox(Sandbox):
         setup_cache_dir: str | None,
     ) -> dict[str, Any]:
         proxy_active = self._egress_proxy is not None and self._egress_proxy.bound_port is not None
-        effective_network = network_enabled or proxy_active
-        use_cache = setup_cache_dir is not None or (network_enabled and cfg.writable_cache_mounts)
+        # An explicit network mode wins over network_enabled; only the legacy
+        # configuration (no mode, no allowlist) gets the unproxied bridge network.
+        legacy_open = network_enabled and not cfg.network_mode and not cfg.allowed_egress_domains
+        effective_network = legacy_open or proxy_active
+        # Package installs need a writable cache whenever any network is available.
+        online = network_enabled or effective_network
+        use_cache = setup_cache_dir is not None or (online and cfg.writable_cache_mounts)
         tmpfs = self._build_tmpfs(
             cfg,
-            network_enabled=network_enabled,
+            network_enabled=online,
             mount_cache_tmpfs=setup_cache_dir is None,
         )
         environment = self._build_environment(cfg, use_cache=use_cache)

@@ -288,6 +288,9 @@ class SandboxConfig:
     mount_host_toolchains: bool = True
     extra_ro_binds: list[str] = field(default_factory=list)
     allowed_egress_domains: list[str] = field(default_factory=list)
+    network_mode: str = ""
+    """``off``, ``registries``, ``allowlist`` or ``open`` (RFC-008); ``""`` derives it
+    from ``network_enabled`` and ``allowed_egress_domains``."""
     published_ports: list[str] = field(default_factory=list)
     env_vars: dict[str, str] = field(default_factory=dict)
     session_max_duration_seconds: int = 0

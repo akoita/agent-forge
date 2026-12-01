@@ -90,6 +90,9 @@ class SandboxSettings(BaseModel):
     mount_host_toolchains: bool = True
     extra_ro_binds: list[str] = Field(default_factory=list)
     allowed_egress_domains: list[str] = Field(default_factory=list)
+    network_mode: str = ""
+    """``off``, ``registries``, ``allowlist`` or ``open``; empty derives the mode from
+    ``network_enabled`` and ``allowed_egress_domains``."""
     published_ports: list[str] = Field(default_factory=list)
     session_idle_timeout_seconds: float = Field(default=1800.0, ge=0)
     """Idle seconds before an interactive session's warm sandbox stops (0 = never)."""
@@ -111,6 +114,13 @@ class SandboxSettings(BaseModel):
 
             return [validate_ro_bind_path(item) for item in value]
         return value
+
+    @field_validator("network_mode")
+    @classmethod
+    def _validate_network_mode(cls, value: str) -> str:
+        from agent_forge.sandbox.network_policy import validate_network_mode
+
+        return validate_network_mode(value)
 
     @field_validator("allowed_egress_domains")
     @classmethod
