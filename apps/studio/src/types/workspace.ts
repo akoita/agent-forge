@@ -329,6 +329,9 @@ export interface WorkspaceTransport {
   stopProcess?(sessionId: string, processId: string): Promise<void>;
   /** Stop whatever listens on a sandbox port. */
   stopPreviewPort?(port: number, sessionId?: string): Promise<void>;
+  /** Pane layout saved on the bridge for the open folder; `null` when none is saved. */
+  getLayout?(): Promise<StudioLayout | null>;
+  saveLayout?(layout: StudioLayout): Promise<void>;
   /** Which providers have an API key, masked. */
   listProviderKeys?(): Promise<ProviderKeysResponse>;
   /** Save a key on the bridge host; the bridge tests it first unless `verify` is false. */
@@ -343,3 +346,21 @@ export interface WorkspaceTransport {
 
 /** How a Markdown tab shows: source only, source beside a live preview, or preview only. */
 export type MarkdownViewMode = "edit" | "split" | "preview";
+
+/** Pane sizes and focus mode, saved per folder on the bridge host. */
+export interface StudioLayout {
+  /** File pane width beside the agent, percent of the row (20 to 70). */
+  editorWidth: number;
+  /** Explorer width in px (160 to 480). */
+  explorerWidth: number;
+  explorerCollapsed: boolean;
+  /** `agent`: the conversation is primary. `editor`: files get the room. */
+  focus: "agent" | "editor";
+}
+
+export const DEFAULT_LAYOUT: StudioLayout = {
+  editorWidth: 40,
+  explorerWidth: 240,
+  explorerCollapsed: false,
+  focus: "agent",
+};

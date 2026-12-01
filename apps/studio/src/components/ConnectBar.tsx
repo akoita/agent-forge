@@ -1,3 +1,5 @@
+import { FolderOpen, LogOut } from "lucide-react";
+import { formatChord } from "../utils/actions";
 import { useState, type FormEvent } from "react";
 
 interface ConnectBarProps {
@@ -10,19 +12,6 @@ interface ConnectBarProps {
   onOpenFolder?: () => void;
   onConnect: (token: string) => Promise<void>;
   onDisconnect: () => Promise<void>;
-  onRefresh: () => Promise<void>;
-  onOpenQuickSearch: () => void;
-  agentPanelOpen: boolean;
-  onToggleAgentPanel: () => void;
-  memoryPanelOpen?: boolean;
-  onToggleMemoryPanel?: () => void;
-  superPanelOpen?: boolean;
-  superInboxCount?: number;
-  onToggleSuperPanel?: () => void;
-  terminalOpen?: boolean;
-  onToggleTerminal?: () => void;
-  /** Open the API keys dialog. Omitted when the bridge cannot manage keys. */
-  onOpenApiKeys?: () => void;
 }
 
 export function ConnectBar({
@@ -33,18 +22,6 @@ export function ConnectBar({
   onOpenFolder,
   onConnect,
   onDisconnect,
-  onRefresh,
-  onOpenQuickSearch,
-  agentPanelOpen,
-  onToggleAgentPanel,
-  memoryPanelOpen = false,
-  onToggleMemoryPanel,
-  superPanelOpen = false,
-  superInboxCount = 0,
-  onToggleSuperPanel,
-  terminalOpen = false,
-  onToggleTerminal,
-  onOpenApiKeys,
 }: ConnectBarProps) {
   const [tokenInput, setTokenInput] = useState("");
   const folderName = workspaceRoot.split(/[\\/]/).filter(Boolean).pop() ?? "";
@@ -82,44 +59,21 @@ export function ConnectBar({
         ) : connected ? (
           <>
             {onOpenFolder ? (
-              <button type="button" className="btn-secondary" onClick={onOpenFolder}>
+              <button type="button" className="btn-secondary btn-icon-text" onClick={onOpenFolder}>
+                <FolderOpen size={16} aria-hidden="true" />
                 Open Folder
               </button>
             ) : null}
-            <button type="button" className="btn-secondary" onClick={onOpenQuickSearch}>
-              Quick Open (Ctrl+P)
-            </button>
-            <button type="button" className="btn-secondary" onClick={() => void onRefresh()}>
-              Refresh
-            </button>
-            <button type="button" className="btn-secondary" onClick={onToggleAgentPanel}>
-              {agentPanelOpen ? "Hide Agent" : "Show Agent"}
-            </button>
-            {onToggleMemoryPanel ? (
-              <button type="button" className="btn-secondary" onClick={onToggleMemoryPanel}>
-                {memoryPanelOpen ? "Hide Memory" : "Memory"}
-              </button>
-            ) : null}
-            {onToggleSuperPanel ? (
-              <button type="button" className="btn-secondary" onClick={onToggleSuperPanel}>
-                {superPanelOpen
-                  ? "Hide Super-Agent"
-                  : superInboxCount > 0
-                    ? `Super-Agent (${superInboxCount})`
-                    : "Super-Agent"}
-              </button>
-            ) : null}
-            {onToggleTerminal ? (
-              <button type="button" className="btn-secondary" onClick={onToggleTerminal}>
-                {terminalOpen ? "Hide Terminal" : "Terminal"}
-              </button>
-            ) : null}
-            {onOpenApiKeys ? (
-              <button type="button" className="btn-secondary" onClick={onOpenApiKeys}>
-                API Keys
-              </button>
-            ) : null}
-            <button type="button" className="btn-danger" onClick={() => void onDisconnect()}>
+            <span className="studio-topbar-hint">
+              <kbd>{formatChord({ mod: true, shift: true, key: "p" })}</kbd> all actions
+            </span>
+            <button
+              type="button"
+              className="btn-secondary btn-icon-text"
+              onClick={() => void onDisconnect()}
+              title="Disconnect from the bridge"
+            >
+              <LogOut size={16} aria-hidden="true" />
               Disconnect
             </button>
           </>

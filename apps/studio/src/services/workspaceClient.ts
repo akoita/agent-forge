@@ -17,6 +17,7 @@ import type {
   WorkspaceChange,
   WorkspaceFile,
   WorkspaceTransport,
+  StudioLayout,
 } from "../types/workspace";
 import type { WebSocketConstructor, WebSocketLike } from "./acpClient";
 
@@ -419,6 +420,26 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   async removeProviderKey(provider: string): Promise<ProviderKeyResult> {
     const data = await this.postProviderKey("/settings/provider-keys/remove", { provider });
     return { status: data.status, check: null };
+  }
+
+  async getLayout(): Promise<StudioLayout | null> {
+    const resp = await fetch(this.url("/settings/layout"), { method: "GET", credentials: "include" });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return ((await resp.json()) as { layout: StudioLayout | null }).layout;
+  }
+
+  async saveLayout(layout: StudioLayout): Promise<void> {
+    const resp = await fetch(this.url("/settings/layout"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify(layout),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
   }
 
   private async postProviderKey(path: string, body: object): Promise<ProviderKeyResult> {
