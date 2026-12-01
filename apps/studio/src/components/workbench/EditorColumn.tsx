@@ -116,6 +116,8 @@ export function EditorColumn({ visible }: { visible: boolean }) {
                 onSave={() => void store.saveActive()}
                 editorRenderer={renderers.editorRenderer}
                 onScrollRatio={viewMode === "split" ? editor.setScrollRatio : undefined}
+                agentLines={store.attribution.marks}
+                onShowReceipt={store.showReceipt}
               />
             ) : null}
             {activeTab && viewMode !== "edit" ? (

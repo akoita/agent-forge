@@ -153,6 +153,30 @@ export const DIFF_METHOD = "_agentforge/checkpoints/diff";
 export const ACCEPT_HUNKS_METHOD = "_agentforge/hunks/accept";
 export const REJECT_HUNKS_METHOD = "_agentforge/hunks/reject";
 export const STAGED_METHOD = "_agentforge/staged";
+export const ATTRIBUTION_METHOD = "_agentforge/attribution";
+export const CLEAR_ATTRIBUTION_METHOD = "_agentforge/attribution/clear";
+
+/** Lines `start`..`end` (1-based, inclusive) that a tool call of `turn` wrote. */
+export interface AttributionRange {
+  start: number;
+  end: number;
+  turn: number;
+  toolCallId: string;
+}
+
+export interface AttributionTurn {
+  turn: number;
+  prompt: string;
+  /** The turn's verification, when it ran one. */
+  verification: { command: string; passed: boolean; reason: string } | null;
+}
+
+/** `_agentforge/attribution`: the lines of one file the agent wrote this session. */
+export interface AttributionResult {
+  enabled: boolean;
+  ranges: AttributionRange[];
+  turns: AttributionTurn[];
+}
 
 /** One displayed line of a hunk: context, removed or added. */
 export interface HunkLine {
@@ -415,6 +439,8 @@ export interface ACPTransport {
   changes?(sessionId: string): Promise<ChangesResult>;
   reviewHunks?(sessionId: string, hunkIds: string[], accept: boolean): Promise<HunkReviewResult>;
   setStaged?(sessionId: string, enabled: boolean, discard?: boolean): Promise<{ staged: boolean; workDir: string }>;
+  attribution?(sessionId: string, path: string): Promise<AttributionResult>;
+  clearAttribution?(sessionId: string): Promise<{ cleared: boolean }>;
   cancelSession(sessionId: string): void;
   setConfigOption(
     sessionId: string,

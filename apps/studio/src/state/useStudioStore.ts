@@ -9,6 +9,7 @@ import type { ACPTransport, DiffToolCallContent, RewindScope } from "../types/ac
 import type { EditorDiagnostic, PendingDiffItem, WorkspaceTransport } from "../types/workspace";
 import { normalizeWorkspacePath } from "../utils/paths";
 import { latestVerificationRun } from "../utils/verification";
+import { useAttribution } from "./attribution";
 import { useChanges } from "./changes";
 import { useAutoConnect, useConnection } from "./connection";
 import { useEditorTabs } from "./editorTabs";
@@ -89,6 +90,14 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     idle: !agent.promptRunning,
     notices,
     reloadWorkspace: tree.loadWorkspace,
+  });
+  const attribution = useAttribution({
+    acp: acpClient,
+    sessionId: agent.activeSessionId,
+    path: editor.activePath,
+    // The review list reloads after a turn, a review or a rewind; marks follow it.
+    version: changes.files,
+    notices,
   });
   /** Show the hunks to review in the editor column, at `path` when given. */
   const openChanges = useCallback(
@@ -249,8 +258,27 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
   const saveActive = useCallback(async () => {
     if (await editor.saveActive()) {
       await tree.refreshGit().catch(() => undefined);
+      void attribution.load();
     }
-  }, [editor, tree]);
+  }, [attribution, editor, tree]);
+
+  /** Open the agent chat at turn `turn`'s receipt. */
+  const showReceipt = useCallback(
+    (turn: number) => {
+      viewDispatch({ type: "set", patch: { agent: true } });
+      requestAnimationFrame(() => {
+        const card = document.querySelector<HTMLElement>(`[data-receipt-turn="${turn}"]`);
+        if (!card) {
+          notices.setStatus(`Turn ${turn}'s receipt is not in this view; receipts are shown as turns end`);
+          return;
+        }
+        card.scrollIntoView?.({ block: "center" });
+        card.classList.add("is-flashing");
+        window.setTimeout(() => card.classList.remove("is-flashing"), 1600);
+      });
+    },
+    [notices, viewDispatch],
+  );
 
   const allDiffs = useMemo(() => [...agent.diffs, ...superAgent.diffs], [agent.diffs, superAgent.diffs]);
   const writeDiff = useCallback(
@@ -345,6 +373,8 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     keys,
     changes,
     openChanges,
+    attribution,
+    showReceipt,
     diagnostics,
     activeDiagnostics,
     verificationRun,

@@ -10,6 +10,7 @@ the same way.
 from __future__ import annotations
 
 import contextlib
+import difflib
 import hashlib
 import itertools
 import json
@@ -517,6 +518,35 @@ class CheckpointStore:
                 owner[path] = cp.turn
         return owner
 
+    # -- line attribution (#341) --------------------------------------------
+
+    def attribution(
+        self, session_id: str, path: str, *, current: bytes | None, since: float = 0.0
+    ) -> list[dict[str, Any]]:
+        """Line ranges of *path* the agent wrote, and the tool call that wrote each.
+
+        Walks the session's checkpoints taken after *since*, oldest first.
+        Lines an ``edit`` checkpoint introduced are the agent's; lines changed
+        at any other point (the user's edits between turns, or in *current*,
+        the file as it is now) are not. Ranges are 1-based and inclusive.
+        """
+        with self._lock:
+            if not (self.git_dir / "HEAD").is_file():
+                return []
+            self._ensure()
+            steps = [cp for cp in reversed(self._list(session_id)) if cp.created_at > since]
+            if not steps:
+                return []
+            content, _mode = self._blob(steps[0].tree, path)
+            owners: list[tuple[int, str] | None] = [None] * len(_lines(content))
+            for cp in steps[1:]:
+                new, _mode = self._blob(cp.tree, path)
+                owner = (cp.turn, cp.tool_call_id) if cp.kind == "edit" else None
+                owners = _carry(content, new, owners, owner)
+                content = new
+            owners = _carry(content, current, owners, None)
+        return _ranges(owners)
+
     # -- internals ----------------------------------------------------------
 
     def _stage(self, *, work_tree: Path | None = None, index: Path | None = None) -> list[str]:
@@ -635,6 +665,45 @@ class CheckpointStore:
         if stale:
             with contextlib.suppress(CheckpointError):
                 self._git("gc", "--prune=now", "--quiet")
+
+
+def _lines(content: bytes | None) -> list[bytes]:
+    if content is None or is_binary(content):
+        return []
+    return content.splitlines(keepends=True)
+
+
+def _carry(
+    old: bytes | None,
+    new: bytes | None,
+    owners: list[tuple[int, str] | None],
+    owner: tuple[int, str] | None,
+) -> list[tuple[int, str] | None]:
+    """Owners of *new*'s lines: kept where unchanged, *owner* where written."""
+    if old == new:
+        return owners
+    old_lines, new_lines = _lines(old), _lines(new)
+    matcher = difflib.SequenceMatcher(a=old_lines, b=new_lines, autojunk=False)
+    out: list[tuple[int, str] | None] = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            out.extend(owners[i1:i2])
+        else:
+            out.extend([owner] * (j2 - j1))
+    return out
+
+
+def _ranges(owners: list[tuple[int, str] | None]) -> list[dict[str, Any]]:
+    ranges: list[dict[str, Any]] = []
+    for line, owner in enumerate(owners, start=1):
+        if owner is None:
+            continue
+        last = ranges[-1] if ranges else None
+        if last and last["end"] == line - 1 and (last["turn"], last["toolCallId"]) == owner:
+            last["end"] = line
+        else:
+            ranges.append({"start": line, "end": line, "turn": owner[0], "toolCallId": owner[1]})
+    return ranges
 
 
 def _write_path(folder: Path, path: str, content: bytes | None, mode: str) -> None:

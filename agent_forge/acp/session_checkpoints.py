@@ -8,6 +8,10 @@ extension methods, so editors that do not know them see no extra traffic.
 from __future__ import annotations
 
 import asyncio
+import json
+import os
+import subprocess
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -39,6 +43,12 @@ DIFF_METHOD = "_agentforge/checkpoints/diff"
 ACCEPT_METHOD = "_agentforge/hunks/accept"
 REJECT_METHOD = "_agentforge/hunks/reject"
 STAGED_METHOD = "_agentforge/staged"
+ATTRIBUTION_METHOD = "_agentforge/attribution"
+CLEAR_ATTRIBUTION_METHOD = "_agentforge/attribution/clear"
+
+#: Files kept in the store's git directory for the line marks.
+ATTRIBUTION_FILE = "attribution.json"
+TURN_RESULTS_FILE = "turn-results.json"
 
 REWIND_SCOPES = ("code", "conversation", "both")
 
@@ -48,6 +58,75 @@ SendJson = Callable[[dict[str, Any]], Awaitable[None]]
 def _real_folder(session: ACPSession) -> Path | None:
     """The user's folder when the session is staged, else ``None`` (live review)."""
     return Path(session.cwd) if session.staged else None
+
+
+def _user_head(folder: str) -> str:
+    """The user's own git HEAD in *folder*, or ``""`` outside a repository."""
+    try:
+        proc = subprocess.run(  # noqa: S603 - fixed git argv, no shell
+            ["git", "-C", folder, "rev-parse", "--verify", "-q", "HEAD"],  # noqa: S607
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return proc.stdout.decode(errors="replace").strip() if proc.returncode == 0 else ""
+
+
+class _AttributionMarks:
+    """When each session's line marks were last cleared, kept beside the store."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def read(self) -> dict[str, Any]:
+        return _read_json(self.path)
+
+    def since(self, session_id: str, head: str) -> float:
+        """Start time of the marks; a new commit since the last look clears them."""
+        data = self.read()
+        entry = data.get(session_id)
+        if not isinstance(entry, dict):
+            self.write(session_id, 0.0, head)
+            return 0.0
+        if head and entry.get("head") and entry.get("head") != head:
+            now = time.time()
+            self.write(session_id, now, head)
+            return now
+        if head and not entry.get("head"):
+            self.write(session_id, float(entry.get("since", 0.0)), head)
+        return float(entry.get("since", 0.0))
+
+    def write(self, session_id: str, since: float, head: str) -> None:
+        data = self.read()
+        data[session_id] = {"since": since, "head": head}
+        _write_json(self.path, data)
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_json(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _record_turn_result(path: Path, session_id: str, turn: int, result: dict[str, Any]) -> None:
+    """Keep a turn's verification beside the store, so marks can show it after a reload."""
+    data = _read_json(path)
+    turns = data.get(session_id)
+    turns = turns if isinstance(turns, dict) else {}
+    turns[str(turn)] = result
+    data[session_id] = turns
+    _write_json(path, data)
 
 
 class SessionCheckpoints:
@@ -99,6 +178,37 @@ class SessionCheckpoints:
     async def before_turn(self, session: ACPSession, turn: int, prompt: str) -> None:
         """Checkpoint the folder before turn *turn* starts."""
         await self._take(session, turn=turn, kind="turn", label=prompt)
+
+    async def after_turn(
+        self, session: ACPSession, turn: int, run_id: str, receipt: dict[str, Any] | None
+    ) -> None:
+        """Remember the turn's verification result for the line marks."""
+        store = self.store_for(session.work_dir)
+        if store is None or receipt is None:
+            return
+        check = receipt.get("verification")
+        result = {
+            "runId": run_id,
+            "verification": (
+                {
+                    "command": check.get("command", ""),
+                    "passed": bool(check.get("passed")),
+                    "reason": check.get("reason", ""),
+                }
+                if isinstance(check, dict)
+                else None
+            ),
+        }
+        try:
+            await asyncio.to_thread(
+                _record_turn_result,
+                store.git_dir / TURN_RESULTS_FILE,
+                session.session_id,
+                turn,
+                result,
+            )
+        except OSError as exc:
+            logger.warning("turn_result_failed", session_id=session.session_id, error=str(exc))
 
     async def after_tool(
         self, session: ACPSession, turn: int, tool_name: str, call_id: str
@@ -261,6 +371,81 @@ class SessionCheckpoints:
         await self._send(
             make_response(req_id, {"staged": session.staged, "workDir": session.work_dir})
         )
+
+    async def handle_attribution(
+        self, req_id: int | str | None, params: dict[str, Any], session: ACPSession | None
+    ) -> None:
+        """Answer ``_agentforge/attribution``: the lines of a file the agent wrote."""
+        if session is None:
+            await self._send(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown sessionId"))
+            return
+        rel = str(params.get("path", "")).strip().lstrip("/")
+        root = Path(session.cwd).resolve()
+        target = (root / rel).resolve()
+        if not rel or root not in target.parents:
+            await self._send(
+                make_error(req_id, JSONRPC_INVALID_PARAMS, "Need a path in the folder")
+            )
+            return
+        store = self.store_for(session.work_dir)
+        if store is None:
+            await self._send(make_response(req_id, {"enabled": False, "ranges": [], "turns": []}))
+            return
+
+        def _compute() -> dict[str, Any]:
+            marks = _AttributionMarks(store.git_dir / ATTRIBUTION_FILE)
+            since = marks.since(session.session_id, _user_head(session.cwd))
+            try:
+                current: bytes | None = target.read_bytes()
+            except OSError:
+                current = None
+            ranges = store.attribution(
+                session.session_id,
+                target.relative_to(root).as_posix(),
+                current=current,
+                since=since,
+            )
+            turns = {
+                cp.turn: cp.label
+                for cp in store.list_checkpoints(session.session_id)
+                if cp.kind == "turn"
+            }
+            results = _read_json(store.git_dir / TURN_RESULTS_FILE).get(session.session_id)
+            results = results if isinstance(results, dict) else {}
+            used = sorted({r["turn"] for r in ranges})
+            return {
+                "enabled": True,
+                "ranges": ranges,
+                "turns": [
+                    {
+                        "turn": t,
+                        "prompt": turns.get(t, ""),
+                        "verification": (results.get(str(t)) or {}).get("verification"),
+                    }
+                    for t in used
+                ],
+            }
+
+        try:
+            result = await asyncio.to_thread(_compute)
+        except CheckpointError as exc:
+            await self._send(make_error(req_id, JSONRPC_INVALID_REQUEST, str(exc)))
+            return
+        await self._send(make_response(req_id, result))
+
+    async def handle_clear_attribution(
+        self, req_id: int | str | None, session: ACPSession | None
+    ) -> None:
+        """Answer ``_agentforge/attribution/clear``: forget the marks so far."""
+        if session is None:
+            await self._send(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown sessionId"))
+            return
+        store = self.store_for(session.work_dir)
+        if store is not None:
+            marks = _AttributionMarks(store.git_dir / ATTRIBUTION_FILE)
+            head = await asyncio.to_thread(_user_head, session.cwd)
+            await asyncio.to_thread(marks.write, session.session_id, time.time(), head)
+        await self._send(make_response(req_id, {"cleared": store is not None}))
 
     async def handle_rewind(
         self,
