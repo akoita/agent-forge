@@ -535,3 +535,29 @@ def test_sampling_params_only_sent_to_models_that_accept_them(
     )
     assert ("temperature" in body) is sends_sampling
     assert ("top_p" in body) is sends_sampling
+
+
+def test_thinking_only_assistant_turn_is_not_replayed() -> None:
+    """A turn with only thinking would end the assistant message on `thinking` (HTTP 400)."""
+    thinking = {"type": "thinking", "thinking": "Hmm.", "signature": "sig-1"}
+    messages = [
+        Message(role=Role.SYSTEM, content="sys"),
+        Message(role=Role.USER, content="Do the task"),
+        Message(role=Role.ASSISTANT, content="", reasoning_blocks=[thinking]),
+        Message(role=Role.USER, content="You stopped without a change. Continue."),
+        Message(
+            role=Role.ASSISTANT,
+            content="",
+            tool_calls=[ToolCall(id="t1", name="read_file", arguments={"path": "a.py"})],
+            reasoning_blocks=[thinking],
+        ),
+        Message(role=Role.TOOL, content="x = 1", tool_call_id="t1"),
+    ]
+    _system, api_messages = AnthropicProvider._messages_to_anthropic(messages)
+
+    assert [m["role"] for m in api_messages] == ["user", "user", "assistant", "user"]
+    for message in api_messages:
+        if message["role"] == "assistant":
+            assert message["content"][-1]["type"] != "thinking"
+    # Thinking still precedes a tool call, as the API requires.
+    assert [b["type"] for b in api_messages[2]["content"]] == ["thinking", "tool_use"]
