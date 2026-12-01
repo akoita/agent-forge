@@ -35,6 +35,9 @@ def check_shell_blocklist(command: str) -> str | None:
 class RunShellTool(Tool):
     """Execute a shell command inside the sandboxed workspace."""
 
+    #: The agent loop shows this tool's output live while the command runs.
+    streams_output = True
+
     @property
     def name(self) -> str:
         return "run_shell"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
 import os
 import platform
@@ -31,6 +32,7 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
+from agent_forge.sandbox.output_stream import OutputSink, current_sink
 from agent_forge.sandbox.ports import PortStream, TcpPortStream, host_listening_ports
 from agent_forge.sandbox.sessions import LocalPtySessionManager, SessionLimits, SessionSnapshot
 
@@ -239,9 +241,10 @@ class BwrapSandbox(Sandbox):
         )
         self._active_processes.add(process)
 
+        sink = current_sink()
         try:
             stdout_raw, stderr_raw = await asyncio.wait_for(
-                process.communicate(),
+                process.communicate() if sink is None else _read_streaming(process, sink),
                 timeout=timeout_seconds,
             )
         except TimeoutError:
@@ -544,3 +547,26 @@ class BwrapSandbox(Sandbox):
         if self._state != SandboxState.RUNNING or self._repo_path is None:
             msg = "Sandbox is not running. Call start() first."
             raise RuntimeError(msg)
+
+
+async def _read_streaming(
+    process: asyncio.subprocess.Process,
+    sink: OutputSink,
+) -> tuple[bytes, bytes]:
+    """Read both pipes of ``process`` to the end, passing chunks to ``sink``."""
+
+    async def _pump(stream: asyncio.StreamReader | None) -> bytes:
+        if stream is None:
+            return b""
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        parts: list[bytes] = []
+        while chunk := await stream.read(4096):
+            parts.append(chunk)
+            text = decoder.decode(chunk)
+            if text:
+                sink(text)
+        return b"".join(parts)
+
+    stdout_raw, stderr_raw = await asyncio.gather(_pump(process.stdout), _pump(process.stderr))
+    await process.wait()
+    return stdout_raw, stderr_raw

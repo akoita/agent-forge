@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import logging
 import time
@@ -43,9 +44,10 @@ from agent_forge.observability import (
     update_iteration,
 )
 from agent_forge.orchestration.events import Event, EventBus, EventType
+from agent_forge.sandbox import output_stream
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
     from agent_forge.agent.verification import VerificationResult
     from agent_forge.llm.base import LLMProvider
@@ -1020,6 +1022,7 @@ async def _execute_parallel_read_only_batch(
             run.id,
             {
                 "tool_name": tool_call.name,
+                "tool_call_id": tool_call.id,
                 "arguments": dict(tool_call.arguments),
                 "iteration": run.iterations,
             },
@@ -1453,6 +1456,7 @@ async def _record_tool_outcome(
     )
     completed_payload: dict[str, Any] = {
         "tool_name": tool_call.name,
+        "tool_call_id": tool_call.id,
         "duration_ms": duration_ms,
         "exit_code": result.exit_code,
         "output": result.output,
@@ -1619,6 +1623,7 @@ async def _execute_tool_call(
         run.id,
         {
             "tool_name": tool_call.name,
+            "tool_call_id": tool_call.id,
             "arguments": dict(tool_call.arguments),
             "iteration": run.iterations,
         },
@@ -1728,7 +1733,7 @@ async def _execute_with_retry(
     tool_call: object,
     sandbox: Sandbox,
     run: AgentRun,
-    event_bus: EventBus | None,  # noqa: ARG001 — will be used when #80 wires events
+    event_bus: EventBus | None,
 ) -> ToolResult:
     """Execute a tool with retry on transient sandbox failures.
 
@@ -1760,6 +1765,12 @@ async def _execute_with_retry(
             call_args = dict(tool_call.arguments)  # type: ignore[attr-defined]
             if getattr(tool, "name", "") == "execute_code":
                 call_args.setdefault("_tool_call_id", getattr(tool_call, "id", ""))
+            if event_bus is not None and getattr(tool, "streams_output", False):
+                async with _live_tool_output(event_bus, run.id, tool_call):
+                    return await tool.execute(  # type: ignore[attr-defined, no-any-return]
+                        call_args,
+                        sandbox,
+                    )
             return await tool.execute(  # type: ignore[attr-defined, no-any-return]
                 call_args,
                 sandbox,
@@ -1816,6 +1827,62 @@ def _maybe_wrap_code_mode_tools(
         approval_gate=approval_gate,
         event_bus=event_bus,
     )
+
+
+# Live output is for watching, the tool result keeps the full output.
+_LIVE_OUTPUT_FLUSH_S = 0.1
+_LIVE_OUTPUT_MAX_CHARS = 64_000
+
+
+@contextlib.asynccontextmanager
+async def _live_tool_output(
+    bus: EventBus,
+    run_id: str,
+    tool_call: object,
+) -> AsyncIterator[None]:
+    """Publish ``TOOL_OUTPUT`` deltas for the output a tool streams while it runs.
+
+    Chunks are batched every 100 ms, and streaming stops after 64,000
+    characters per call. The last batch is published before this context
+    exits, so every delta precedes the call's ``TOOL_COMPLETED``.
+    """
+    pending: list[str] = []
+    state = {"sent": 0, "capped": False}
+    base = {
+        "tool_name": getattr(tool_call, "name", ""),
+        "tool_call_id": getattr(tool_call, "id", ""),
+    }
+
+    def _sink(text: str) -> None:
+        if state["capped"]:
+            return
+        room = _LIVE_OUTPUT_MAX_CHARS - state["sent"]
+        if len(text) >= room:
+            text = text[:room] + "\n… live output capped; the result shows the full output\n"
+            state["capped"] = True
+        state["sent"] += len(text)
+        pending.append(text)
+
+    async def _flush() -> None:
+        if pending:
+            delta = "".join(pending)
+            pending.clear()
+            await _emit(bus, EventType.TOOL_OUTPUT, run_id, {**base, "delta": delta})
+
+    async def _pump() -> None:
+        while True:
+            await asyncio.sleep(_LIVE_OUTPUT_FLUSH_S)
+            await _flush()
+
+    pump = asyncio.create_task(_pump())
+    try:
+        with output_stream.streaming(_sink):
+            yield
+    finally:
+        pump.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await pump
+        await _flush()
 
 
 async def _emit(

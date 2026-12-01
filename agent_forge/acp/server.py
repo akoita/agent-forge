@@ -1037,7 +1037,7 @@ class ACPServer:
         event_bus: EventBus,
     ) -> tuple[list[str], dict[str, bool]]:
         seq_counter = 0
-        pending_call_ids: dict[str, list[str]] = {}
+        tool_call_ids = _ToolCallIds()
         sub_ids: list[str] = []
         stream_state = {"saw_assistant_delta": False}
 
@@ -1055,7 +1055,7 @@ class ACPServer:
             seq_counter += 1
             if event.type == EventType.ASSISTANT_DELTA and str(clean_data.get("delta", "") or ""):
                 stream_state["saw_assistant_delta"] = True
-            call_id = self._resolve_tool_call_id(event, seq_counter, pending_call_ids)
+            call_id = self._resolve_tool_call_id(event, seq_counter, tool_call_ids)
             for payload in map_stream_event_to_acp_updates(
                 stream_ev,
                 session.session_id,
@@ -1067,23 +1067,13 @@ class ACPServer:
             sub_ids.append(await event_bus.subscribe(etype, _forward))
         return sub_ids, stream_state
 
+    @staticmethod
     def _resolve_tool_call_id(
-        self,
         event: Event,
         seq: int,
-        pending_call_ids: dict[str, list[str]],
+        calls: _ToolCallIds,
     ) -> str | None:
-        tool_name = str(event.data.get("tool_name", "") or "")
-        if event.type == EventType.TOOL_CALLED and tool_name:
-            cid = f"call-{seq}"
-            pending_call_ids.setdefault(tool_name, []).append(cid)
-            return cid
-        if event.type == EventType.TOOL_COMPLETED and tool_name:
-            stack = pending_call_ids.get(tool_name)
-            if stack:
-                return stack.pop(0)
-            return f"call-{seq}"
-        return None
+        return calls.resolve(event, seq)
 
     async def _send_agent_text(self, session_id: str, text: str) -> None:
         await self._send_json(
@@ -1411,3 +1401,38 @@ class ACPServer:
                 await self.serve(reader, writer)
         finally:
             writer.close()
+
+
+class _ToolCallIds:
+    """Pairs tool events of one run with the ACP ``toolCallId`` of their call.
+
+    Events carry the agent's own call id when they can, which keeps parallel
+    calls to the same tool apart. Without it, calls of one tool complete in
+    the order they started.
+    """
+
+    def __init__(self) -> None:
+        self._open_by_tool: dict[str, list[str]] = {}
+        self._by_agent_id: dict[str, str] = {}
+
+    def resolve(self, event: Event, seq: int) -> str | None:
+        tool_name = str(event.data.get("tool_name", "") or "")
+        if not tool_name:
+            return None
+        agent_id = str(event.data.get("tool_call_id", "") or "")
+        open_calls = self._open_by_tool.setdefault(tool_name, [])
+        if event.type == EventType.TOOL_CALLED:
+            cid = f"call-{seq}"
+            open_calls.append(cid)
+            if agent_id:
+                self._by_agent_id[agent_id] = cid
+            return cid
+        if event.type not in (EventType.TOOL_OUTPUT, EventType.TOOL_COMPLETED):
+            return None
+        known = self._by_agent_id.get(agent_id) if agent_id else None
+        cid = known or (open_calls[0] if open_calls else f"call-{seq}")
+        if event.type == EventType.TOOL_COMPLETED:
+            if cid in open_calls:
+                open_calls.remove(cid)
+            self._by_agent_id.pop(agent_id, None)
+        return cid

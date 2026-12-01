@@ -130,9 +130,10 @@ export function useAcpSession({
             const existingIdx = prev.findIndex(
               (item) => item.kind === "tool" && item.toolCallId === update.toolCallId,
             );
+            const existing = existingIdx >= 0 ? prev[existingIdx] : null;
             const nextEntry: ToolCallEntry = {
               kind: "tool",
-              id: existingIdx >= 0 ? prev[existingIdx].id : nextId("tool"),
+              id: existing ? existing.id : nextId("tool"),
               toolCallId: update.toolCallId,
               title: update.title,
               toolKind: update.kind,
@@ -140,6 +141,7 @@ export function useAcpSession({
               rawInput: update.rawInput,
               content: [],
               locations: update.locations ?? [],
+              startedAt: (existing?.kind === "tool" ? existing.startedAt : undefined) ?? Date.now(),
             };
             if (existingIdx >= 0) {
               const copy = [...prev];
@@ -151,6 +153,19 @@ export function useAcpSession({
           break;
         }
         case "tool_call_update": {
+          if (update._meta?.agentForge?.outputDelta) {
+            const delta = (update.content ?? [])
+              .map((block) => (block.type === "content" ? block.content.text : ""))
+              .join("");
+            setTimeline((prev) =>
+              prev.map((item) =>
+                item.kind === "tool" && item.toolCallId === update.toolCallId
+                  ? { ...item, liveOutput: (item.liveOutput ?? "") + delta }
+                  : item,
+              ),
+            );
+            break;
+          }
           const meta = toolTitlesRef.current.get(update.toolCallId);
           if (meta?.kind === "execute" && update.status === "failed") {
             turnFailedExecuteRef.current = true;

@@ -159,6 +159,8 @@ export type SessionUpdate =
       content?: ToolCallContentBlock[];
       locations?: ToolCallLocation[];
       rawOutput?: unknown;
+      /** Agent Forge marks live output: append ``content`` instead of replacing it. */
+      _meta?: { agentForge?: { outputDelta?: boolean } };
     }
   | {
       sessionUpdate: "plan";

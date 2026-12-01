@@ -30,7 +30,14 @@ from agent_forge.llm.base import (
 )
 from agent_forge.orchestration.event_stream import StreamEvent
 from agent_forge.orchestration.events import EventBus, EventType
-from agent_forge.tools import EditFileTool, ReadFileTool, ToolRegistry, WriteFileTool
+from agent_forge.sandbox.output_stream import current_sink
+from agent_forge.tools import (
+    EditFileTool,
+    ReadFileTool,
+    RunShellTool,
+    ToolRegistry,
+    WriteFileTool,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -530,6 +537,113 @@ class TestACPFullConformance:
         session = server._sessions[session_id]
         escaped = await server.read_client_text_file(session, "../../etc/passwd")
         assert escaped is None
+
+        await reader.close()
+        await srv_task
+
+    @pytest.mark.asyncio
+    async def test_shell_output_streams_into_the_tool_card_while_it_runs(
+        self, tmp_path: Path
+    ) -> None:
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        release = asyncio.Event()
+
+        class _StreamingShellSandbox(_DictSandbox):
+            async def exec(self, command: str, *, timeout_seconds: int = 30) -> Any:
+                del timeout_seconds
+                sink = current_sink()
+                assert sink is not None, "run_shell should stream its output"
+                sink("collecting 3 tests\n")
+                # Hold the command open until Studio has seen the first line.
+                await asyncio.wait_for(release.wait(), timeout=5.0)
+                sink("3 passed\n")
+                return MagicMock(exit_code=0, stdout=f"{command}: 3 passed\n", stderr="")
+
+        sandbox = _StreamingShellSandbox()
+
+        def _script(turn: int) -> list[LLMResponse]:
+            if turn == 1:
+                return [
+                    LLMResponse(
+                        content="",
+                        tool_calls=[
+                            ToolCall(id="tc-sh", name="run_shell", arguments={"command": "pytest"})
+                        ],
+                        usage=TokenUsage(10, 5, 15),
+                        finish_reason="tool_calls",
+                    )
+                ]
+            return [LLMResponse(content="Tests pass.", finish_reason="stop")]
+
+        def _tools_factory() -> ToolRegistry:
+            reg = ToolRegistry()
+            reg.register(RunShellTool())
+            return reg
+
+        cfg = ForgeConfig()
+        cfg.agent.approval_mode = "auto"  # type: ignore[assignment]
+        server = ACPServer(
+            config=cfg,
+            approval_mode="auto",
+            session_store=SessionStore(base_dir=tmp_path / "sessions"),
+            sandbox_factory=lambda _c: sandbox,
+            provider_factory=lambda _p, _k: _StreamingScriptedLLM(_script),
+            tools_factory=_tools_factory,
+        )
+        reader = _QueueReader()
+        writer = _QueueWriter()
+        srv_task = asyncio.create_task(server.serve(reader, writer))
+        await reader.feed(
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1}}
+        )
+        await _drain_until_id(writer, 1, method="initialize")
+        await reader.feed(
+            {"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"cwd": str(repo)}}
+        )
+        _, sess_resp = await _drain_until_id(writer, 2, method="session/new", extra_notifications=1)
+        session_id = sess_resp["result"]["sessionId"]
+        await reader.feed(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "session/prompt",
+                "params": {
+                    "sessionId": session_id,
+                    "prompt": [{"type": "text", "text": "Run the tests"}],
+                },
+            }
+        )
+
+        updates: list[dict[str, Any]] = []
+        prompt_resp: dict[str, Any] | None = None
+        while prompt_resp is None:
+            msg = await asyncio.wait_for(writer.messages.get(), timeout=5.0)
+            validate_acp_frame(msg)
+            if msg.get("method") == "session/update":
+                update = msg["params"]["update"]
+                updates.append(update)
+                if update.get("_meta", {}).get("agentForge", {}).get("outputDelta"):
+                    release.set()
+            elif msg.get("id") == 3:
+                prompt_resp = msg
+
+        assert prompt_resp["result"]["stopReason"] == "end_turn"
+        call = next(u for u in updates if u["sessionUpdate"] == "tool_call")
+        mine = [
+            u
+            for u in updates
+            if u["sessionUpdate"] == "tool_call_update" and u["toolCallId"] == call["toolCallId"]
+        ]
+        deltas = [u for u in mine if u.get("_meta", {}).get("agentForge", {}).get("outputDelta")]
+        streamed = "".join(u["content"][0]["content"]["text"] for u in deltas)
+        assert streamed == "collecting 3 tests\n3 passed\n"
+        # Every delta precedes the completing update, which carries the full result.
+        final = mine[-1]
+        assert final not in deltas
+        assert final["status"] == "completed"
+        assert final["rawOutput"]["exit_code"] == 0
+        assert isinstance(final["rawOutput"]["duration_ms"], int)
 
         await reader.close()
         await srv_task

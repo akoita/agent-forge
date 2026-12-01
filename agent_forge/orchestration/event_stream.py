@@ -236,6 +236,9 @@ class JournalEventSink:
     async def attach(self, event_bus: EventBus) -> None:
         """Subscribe to all lifecycle event types on *event_bus*."""
         for event_type in EventType:
+            if event_type is EventType.TOOL_OUTPUT:
+                # Live output is a preview; tool.completed records the result.
+                continue
             sub_id = await event_bus.subscribe(event_type, self._handle_event)
             self._subscription_ids.append(sub_id)
 

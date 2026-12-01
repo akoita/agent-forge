@@ -34,6 +34,7 @@ class EventType(Enum):
     CHECKPOINT_SAVED = "checkpoint.saved"
     TOOL_CALLED = "tool.called"
     TOOL_COMPLETED = "tool.completed"
+    TOOL_OUTPUT = "tool.output"
     PATCH_APPLIED = "patch.applied"
     APPROVAL_REQUESTED = "approval.requested"
     APPROVAL_DECIDED = "approval.decided"

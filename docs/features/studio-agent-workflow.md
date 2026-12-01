@@ -5,6 +5,7 @@ How the Studio agent panel takes prompts, keeps the agent's servers alive, and o
 ## What it does
 
 - A prompt box built for keyboard use: `@` file mentions, `/` commands, history, queued follow-ups and per-conversation drafts.
+- A turn timeline that shows each step by what it did, with live command output. See [Following the agent's turn](studio-turn-timeline.md).
 - One warm sandbox per conversation, so servers the agent starts keep running between turns.
 - A preview pane that shows an app running in the sandbox beside the code, even with the sandbox network off.
 - A **Processes** tray that lists what the agent left running, with logs and a stop button.
@@ -124,6 +125,7 @@ pytest tests/integration/test_warm_sandbox_integration.py -v   # needs Docker or
 
 ## Related
 
+- [Following the agent's turn](studio-turn-timeline.md)
 - [ACP IDE interop and Studio](acp-and-studio.md)
 - [ADR-033: Execution targets for interactive sessions](../adr/033-execution-targets-for-interactive-sessions.md)
 - [Studio README](../../apps/studio/README.md)

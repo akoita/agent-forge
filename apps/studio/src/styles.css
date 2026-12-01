@@ -551,13 +551,121 @@ button:disabled {
   background: var(--bg-root);
 }
 
+/* Rows off screen skip layout and paint, so long turns scroll smoothly. */
+.timeline-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
+
 .timeline-thought {
-  background: var(--bg-elevated);
-  border: 1px dashed var(--border);
-  border-radius: 6px;
-  padding: 6px 8px;
   font-size: 12px;
   color: var(--text-muted);
+}
+
+.thought-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 12px;
+}
+
+.thought-chip {
+  flex: none;
+  font-size: 10px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.thought-preview {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0.8;
+  font-style: italic;
+}
+
+.thought-text {
+  padding: 4px 6px 4px 10px;
+  border-left: 2px solid var(--border);
+  margin: 2px 0 2px 6px;
+}
+
+.activity-group {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+}
+
+.activity-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 9px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font-size: 12px;
+}
+
+.activity-summary-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.activity-count {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.activity-failed {
+  flex: none;
+  font-size: 11px;
+  color: var(--danger);
+}
+
+.activity-spinner {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: tool-spin 0.8s linear infinite;
+}
+
+.activity-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 8px 8px;
+}
+
+@keyframes tool-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-spinner,
+  .tool-status-icon.status-in_progress,
+  .tool-terminal-cursor {
+    animation: none;
+  }
 }
 
 .timeline-role {
@@ -627,10 +735,127 @@ button:disabled {
   min-width: 0;
 }
 
+.tool-card-meta {
+  flex: none;
+}
+
+.activity-spinner.tool-status-icon {
+  width: 10px;
+  margin: 0 2px;
+}
+
 .tool-title {
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.tool-verb {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.tool-subject-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 500;
+  font-size: 12px;
+}
+
+.tool-status-icon {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.tool-status-icon.status-completed {
+  color: var(--success);
+}
+
+.tool-status-icon.status-failed {
+  color: var(--danger);
+}
+
+.tool-status-icon.status-in_progress {
+  color: var(--accent);
+  animation: tool-spin 1.2s linear infinite;
+}
+
+.tool-meta-text {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.tool-status-failed .tool-meta-text {
+  color: var(--danger);
+}
+
+.tool-change-counts {
+  flex: none;
+  font-size: 11px;
+}
+
+.diff-count-add {
+  color: var(--success);
+}
+
+.diff-count-remove {
+  color: var(--danger);
+}
+
+.tool-terminal {
+  max-height: 240px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.tool-terminal-prompt {
+  color: var(--text-muted);
+}
+
+.tool-terminal-cursor {
+  display: inline-block;
+  width: 6px;
+  height: 12px;
+  margin-left: 1px;
+  vertical-align: text-bottom;
+  background: var(--text-muted);
+  animation: tool-blink 1s steps(1) infinite;
+}
+
+@keyframes tool-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.tool-diff {
+  max-height: 240px;
+  white-space: pre;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.diff-line {
+  display: block;
+}
+
+.diff-add {
+  background: rgba(34, 197, 94, 0.14);
+}
+
+.diff-remove {
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.diff-context {
+  color: var(--text-muted);
+}
+
+.diff-gap {
+  color: var(--text-muted);
+  text-align: center;
 }
 
 .tool-feature-badge,
