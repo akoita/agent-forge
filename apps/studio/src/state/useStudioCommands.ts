@@ -38,7 +38,7 @@ export function useStudioCommands(store: StudioStore) {
     activeIsMarkdown: editor.activeIsMarkdown,
     hasSession: Boolean(agent.activeSessionId),
     promptRunning: agent.promptRunning,
-    hasDiffs: store.allDiffs.length > 0 || store.changes.hunkCount > 0,
+    hasDiffs: store.allDiffs.length > 0 || store.changes.enabled,
     canManageKeys: store.keys.canManage,
     canListProcesses: Boolean(client.listSandboxActivity),
     openPalette: () => set({ palette: true }),

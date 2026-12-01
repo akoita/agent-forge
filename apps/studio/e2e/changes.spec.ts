@@ -53,3 +53,47 @@ test("rejecting one hunk keeps the others", async ({ page }) => {
   expect(rejected).toEqual([{ sessionId: "s1", hunks: ["h1"] }]);
   await expect(page.getByText("Rejected 1 change")).toBeVisible();
 });
+
+test("staged mode keeps changes out of the folder until accepted", async ({ page }) => {
+  let staged = false;
+  let hunks = [hunk("h1", 2, "line 2", "line two")];
+  const calls: AcpRequest["params"][] = [];
+  await mockBridge(page, { layout: null }, (msg, reply) => {
+    if (msg.method === "_agentforge/checkpoints/diff") {
+      reply({
+        enabled: true,
+        staged,
+        workDir: staged ? "/home/me/.agent-forge/staging/abc" : "/tmp/e2e-repo",
+        baseId: null,
+        turns: [{ turn: 1, prompt: "spell out the numbers" }],
+        files: staged && hunks.length ? [{ path: "main.py", status: "modified", binary: false, turn: 1, hunks }] : [],
+      });
+    } else if (msg.method === "_agentforge/staged") {
+      calls.push(msg.params);
+      staged = Boolean(msg.params?.enabled);
+      if (!staged) hunks = [];
+      reply({ staged, workDir: staged ? "/home/me/.agent-forge/staging/abc" : "/tmp/e2e-repo" });
+    } else {
+      return false;
+    }
+    return true;
+  });
+  await connect(page);
+
+  await page.getByRole("button", { name: "Changes" }).click();
+  const pane = page.getByRole("region", { name: "Changes to review" });
+  await pane.getByRole("radio", { name: "Staged" }).click();
+  await expect(pane.getByRole("radio", { name: "Staged" })).toHaveAttribute("aria-checked", "true");
+  await expect(pane.getByText("/home/me/.agent-forge/staging/abc")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Staged · 1/ })).toBeVisible();
+
+  // Going back to live with a change still staged asks first.
+  await pane.getByRole("radio", { name: "Live" }).click();
+  await expect(pane.getByRole("alert")).toContainText("1 staged change is not in your folder yet");
+  await pane.getByRole("button", { name: "Discard and switch" }).click();
+  await expect(pane.getByRole("radio", { name: "Live" })).toHaveAttribute("aria-checked", "true");
+  expect(calls).toEqual([
+    { sessionId: "s1", enabled: true, discard: false },
+    { sessionId: "s1", enabled: false, discard: true },
+  ]);
+});

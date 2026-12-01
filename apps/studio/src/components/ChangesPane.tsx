@@ -12,6 +12,12 @@ interface ChangesPaneProps {
   onReview: (hunkIds: string[], accept: boolean) => void;
   onOpenFile: (path: string, line: number) => void;
   onClose: () => void;
+  /** The agent works in a scratch copy until hunks are accepted. */
+  staged?: boolean;
+  /** Where the copy is, shown while staged. */
+  workDir?: string;
+  /** Switch modes; absent when the bridge cannot stage. */
+  onSetStaged?: (enabled: boolean, discard?: boolean) => void;
 }
 
 interface TurnGroup {
@@ -73,7 +79,11 @@ export function ChangesPane({
   onReview,
   onOpenFile,
   onClose,
+  staged = false,
+  workDir = "",
+  onSetStaged,
 }: ChangesPaneProps) {
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const groups = useMemo(() => groupByTurn(files, turns), [files, turns]);
   const order = useMemo(
     () => groups.flatMap((g) => g.files.flatMap((f) => f.hunks.map((h) => ({ file: f, hunk: h })))),
@@ -158,6 +168,70 @@ export function ChangesPane({
           </button>
         </div>
       </header>
+      {onSetStaged ? (
+        <div className="changes-mode">
+          <div className="changes-mode-switch" role="radiogroup" aria-label="Where the agent writes">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!staged}
+              className={staged ? "" : "is-active"}
+              disabled={busy}
+              onClick={() => {
+                if (!staged) return;
+                if (order.length > 0) setConfirmDiscard(true);
+                else onSetStaged(false);
+              }}
+            >
+              Live
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={staged}
+              className={staged ? "is-active" : ""}
+              disabled={busy}
+              onClick={() => {
+                setConfirmDiscard(false);
+                if (!staged) onSetStaged(true);
+              }}
+            >
+              Staged
+            </button>
+          </div>
+          <p className="changes-mode-help">
+            {staged
+              ? "The agent works in a copy of the folder, and its servers run from the copy. Accept writes a change into your folder; Reject drops it from the copy."
+              : "The agent writes straight into your folder. Accept marks a change reviewed; Reject undoes it."}
+          </p>
+          {staged && workDir ? (
+            <p className="changes-mode-path" title={workDir}>
+              Copy: <code>{workDir}</code>
+            </p>
+          ) : null}
+          {confirmDiscard ? (
+            <div className="changes-mode-confirm" role="alert">
+              <span>
+                {order.length} staged change{order.length === 1 ? " is" : "s are"} not in your folder yet. Switching to
+                Live discards {order.length === 1 ? "it" : "them"}.
+              </span>
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={() => {
+                  setConfirmDiscard(false);
+                  onSetStaged(false, true);
+                }}
+              >
+                Discard and switch
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setConfirmDiscard(false)}>
+                Keep staging
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <p className="changes-keys" aria-hidden="true">
         <kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> accept · <kbd>r</kbd> reject
       </p>
@@ -171,7 +245,11 @@ export function ChangesPane({
         {order.length === 0 && !loading ? (
           <div className="changes-empty">
             <Check size={20} aria-hidden="true" />
-            <p>Every change the agent made has been reviewed.</p>
+            <p>
+              {staged
+                ? "Nothing staged. The agent's next changes wait here before they reach your folder."
+                : "Every change the agent made has been reviewed."}
+            </p>
           </div>
         ) : null}
         {groups.map((group) => (
