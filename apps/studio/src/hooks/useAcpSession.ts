@@ -5,9 +5,11 @@ import type {
   ACPReadFileHandler,
   ACPTransport,
   AvailableCommand,
+  ModelHealth,
   PermissionRequest,
   PlanEntry,
   PromptImageInput,
+  PromptOptions,
   SessionConfigOption,
   SessionInfo,
   SessionUpdate,
@@ -16,7 +18,7 @@ import type {
   UsageReport,
 } from "../types/acp";
 import { AcpRequestError } from "../services/acpClient";
-import { parseAgentError } from "../utils/agentError";
+import { genericAgentError, parseAgentError } from "../utils/agentError";
 import { parseReceipt } from "../utils/receipt";
 import type { PendingDiffItem, VerificationSummary } from "../types/workspace";
 
@@ -71,6 +73,8 @@ export function useAcpSession({
   const [promptRunning, setPromptRunning] = useState(false);
   const [agentError, setAgentError] = useState("");
   const [imageInputSupported, setImageInputSupported] = useState(false);
+  const [modelHealth, setModelHealth] = useState<ModelHealth>({ status: "unknown" });
+  const [healthNonce, setHealthNonce] = useState(0);
 
   const activeSessionRef = useRef<string | null>(null);
   const entryCounterRef = useRef(0);
@@ -282,6 +286,47 @@ export function useAcpSession({
     };
   }, [acp, applySessionUpdate]);
 
+  // Check the model whenever the session, model or provider changes, so a bad
+  // key shows up before the first prompt rather than after it.
+  const currentModel = configOptions.find((opt) => opt.id === "model")?.currentValue ?? "";
+  const currentProvider = configOptions.find((opt) => opt.id === "provider")?.currentValue ?? "";
+  const acpRef = useRef(acp);
+  acpRef.current = acp;
+  useEffect(() => {
+    const sessionId = activeSessionId;
+    const transport = acpRef.current;
+    if (!sessionId || !currentModel || !transport.checkModel) {
+      setModelHealth((prev) => (prev.status === "unknown" ? prev : { status: "unknown" }));
+      return;
+    }
+    let stale = false;
+    setModelHealth({ status: "checking", model: currentModel });
+    transport
+      .checkModel(sessionId)
+      .then((res) => {
+        if (stale) return;
+        if (res.status === "ok") {
+          setModelHealth({ status: "ok", model: res.model || currentModel });
+        } else {
+          const card = parseAgentError({ agentForge: { error: res.error } });
+          setModelHealth({
+            status: "error",
+            model: res.model || currentModel,
+            error: card ?? genericAgentError("The model did not answer."),
+          });
+        }
+      })
+      .catch(() => {
+        // An agent without the extension: say nothing rather than guess.
+        if (!stale) setModelHealth({ status: "unknown" });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [activeSessionId, currentModel, currentProvider, healthNonce]);
+
+  const recheckModel = useCallback(() => setHealthNonce((n) => n + 1), []);
+
   const startSessionFlow = useCallback(
     async (workspaceRoot: string) => {
       workspaceRootRef.current = workspaceRoot;
@@ -360,7 +405,7 @@ export function useAcpSession({
   }, [acp]);
 
   const submitPrompt = useCallback(
-    async (text: string, images: PromptImageInput[] = []) => {
+    async (text: string, images: PromptImageInput[] = [], options: PromptOptions = {}) => {
       const trimmed = text.trim();
       const sessionId = activeSessionRef.current;
       if ((!trimmed && images.length === 0) || !sessionId) {
@@ -381,9 +426,11 @@ export function useAcpSession({
       ]);
       setPromptRunning(true);
       try {
-        const res = sentImages.length
-          ? await acp.sendPrompt(sessionId, trimmed, sentImages)
-          : await acp.sendPrompt(sessionId, trimmed);
+        const res = options.dryRun
+          ? await acp.sendPrompt(sessionId, trimmed, sentImages, options)
+          : sentImages.length
+            ? await acp.sendPrompt(sessionId, trimmed, sentImages)
+            : await acp.sendPrompt(sessionId, trimmed);
         const receipt = parseReceipt(res._meta);
         const runError = parseAgentError(res._meta);
         if (activeSessionRef.current === sessionId && (receipt || runError)) {
@@ -492,6 +539,7 @@ export function useAcpSession({
     setPromptRunning(false);
     setAgentError("");
     setImageInputSupported(false);
+    setModelHealth({ status: "unknown" });
   }, [acp]);
 
   return {
@@ -510,6 +558,8 @@ export function useAcpSession({
     promptRunning,
     agentError,
     imageInputSupported,
+    modelHealth,
+    recheckModel,
     setAgentError,
     markDiffApplied,
     startSessionFlow,

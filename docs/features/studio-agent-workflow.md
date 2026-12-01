@@ -1,9 +1,10 @@
 # Working with the agent in Studio
 
-How the Studio agent panel takes prompts, keeps the agent's servers alive, and opens the apps they serve (`available`).
+How Studio gets a new user to a first turn, how the agent panel takes prompts, keeps the agent's servers alive, and opens the apps they serve (`available`).
 
 ## What it does
 
+- A welcome screen, a model check before the first prompt, and a dry run that needs no API key.
 - A prompt box built for keyboard use: `@` file mentions, `/` commands, history, queued follow-ups and per-conversation drafts.
 - A turn timeline that shows each step by what it did, with live command output. See [Following the agent's turn](studio-turn-timeline.md).
 - One warm sandbox per conversation, so servers the agent starts keep running between turns.
@@ -15,6 +16,23 @@ How the Studio agent panel takes prompts, keeps the agent's servers alive, and o
 Agent Forge Studio (`agent-forge studio`) on `127.0.0.1`, with the Docker or bwrap sandbox backend.
 
 ## How to use it
+
+### Getting started
+
+Until a file is open, the editor area shows a welcome screen with four steps: connect, open a folder, check the model, ask the agent. Each step says what to do next.
+
+```mermaid
+flowchart LR
+    A[Session starts] --> B{Key set?}
+    B -->|no| E[Error card: add a key, switch provider, check again or dry run]
+    B -->|yes| C[One request, 16 output tokens at most]
+    C -->|answers| D[Model chip dot turns green]
+    C -->|fails| E
+```
+
+- **Model check.** When a conversation starts, and whenever the model or provider changes, Studio asks the agent whether the model answers. A missing key is reported without a request. Otherwise one minimal completion proves the key, the model id and the quota. A model that answered is not called again for 30 minutes.
+- **Before the first prompt.** A dot on the model chip is amber while checking, green when ready and red when not. A failed check shows the error card in the empty conversation, with **Add an API key**, **Choose another provider** or **model**, and **Check again**. Saving a key in **API Keys** checks again.
+- **Dry run.** **Try a dry run** runs one turn on a scripted model: it lists the folder, reads a README or another text file, and runs `ls -la /workspace`. No model is called, no key is needed, and no file changes. It still needs the sandbox.
 
 ### Writing a prompt
 
@@ -111,7 +129,8 @@ Click **Processes** in the status bar (it shows how many commands run). The tray
 ```bash
 pytest tests/unit/test_warm_sandbox.py tests/unit/test_preview_ports.py -v
 pytest tests/integration/test_warm_sandbox_integration.py -v   # needs Docker or bwrap; covers stop freeing the port
-(cd apps/studio && npx vitest run src/__tests__/PromptComposer.test.tsx src/__tests__/PreviewPane.test.tsx src/__tests__/ProcessesTray.test.tsx)
+pytest tests/unit/test_model_check_and_dry_run.py -v
+(cd apps/studio && npx vitest run src/__tests__/Welcome.test.tsx src/__tests__/PromptComposer.test.tsx src/__tests__/PreviewPane.test.tsx src/__tests__/ProcessesTray.test.tsx)
 ```
 
 ## Limits

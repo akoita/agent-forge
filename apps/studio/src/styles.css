@@ -2858,3 +2858,176 @@ button.verification-pill {
 .composer-key-notice span {
   flex: 1;
 }
+
+/* Welcome screen and model health (#327) */
+.editor-split > .welcome-screen {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.welcome-screen {
+  overflow-y: auto;
+  padding: 40px 32px;
+  max-width: 640px;
+  margin: 0 auto;
+  color: var(--text-main);
+  font-size: 13px;
+}
+
+.welcome-screen h1 {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+
+.welcome-lead,
+.welcome-foot {
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin: 0 0 20px;
+}
+
+.welcome-foot {
+  margin-top: 20px;
+  font-size: 12px;
+}
+
+.welcome-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.welcome-step {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+}
+
+.welcome-step-current {
+  border-color: var(--accent);
+}
+
+.welcome-step-failed {
+  border-color: var(--danger);
+}
+
+.welcome-step-todo {
+  opacity: 0.6;
+}
+
+.welcome-step-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.welcome-step-done .welcome-step-mark {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.welcome-step-current .welcome-step-mark {
+  border-color: var(--accent);
+}
+
+.welcome-step-failed .welcome-step-mark {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.welcome-step-title {
+  font-weight: 600;
+}
+
+.welcome-step-detail {
+  margin-top: 4px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.welcome-path {
+  font-size: 12px;
+}
+
+.model-health {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.model-health-error {
+  margin-bottom: 12px;
+  text-align: left;
+}
+
+.model-health-dry {
+  margin: 10px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.health-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.model-health-ok .health-dot,
+.health-dot.health-ok {
+  background: var(--success);
+}
+
+.model-health-checking .health-dot,
+.health-dot.health-checking {
+  background: var(--warning);
+}
+
+.health-dot.health-error {
+  background: var(--danger);
+}
+
+.composer-chip-model .health-dot {
+  margin-right: 4px;
+}
+
+.composer-chip-model:has(.health-dot) {
+  align-items: center;
+  padding-left: 8px;
+}

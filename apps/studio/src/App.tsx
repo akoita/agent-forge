@@ -19,6 +19,7 @@ import { SuperAgentPanel } from "./components/SuperAgentPanel";
 import { TabBar } from "./components/TabBar";
 import { TerminalPanel } from "./components/TerminalPanel";
 import { WorkspacePicker } from "./components/WorkspacePicker";
+import { WelcomeScreen } from "./components/WelcomeScreen";
 import type { ToolCallEntry } from "./components/ToolCallCard";
 import { useAcpSession } from "./hooks/useAcpSession";
 import { WebSocketACPClient, type WebSocketConstructor } from "./services/acpClient";
@@ -61,6 +62,9 @@ export interface StudioAppProps {
   diffRenderer?: DiffRenderer;
   terminalWsFactory?: WebSocketConstructor;
 }
+
+/** The prompt shown for a dry run; the scripted model ignores its wording. */
+const DRY_RUN_PROMPT = "Show me around this folder (dry run, no model call)";
 
 function normalizeWorkspacePath(rawPath: string, workspaceRoot: string): string {
   const cleaned = rawPath.replaceAll("\\", "/").trim();
@@ -219,6 +223,11 @@ export function StudioApp({
     readFileBuffer,
   });
   const verificationRun = useMemo(() => latestVerificationRun(acpSession.timeline), [acpSession.timeline]);
+  const { submitPrompt } = acpSession;
+  const runDryRun = useCallback(() => {
+    setAgentPanelOpen(true);
+    void submitPrompt(DRY_RUN_PROMPT, [], { dryRun: true });
+  }, [submitPrompt]);
 
   const loadProviderKeys = useCallback(async () => {
     if (!client.listProviderKeys) {
@@ -1116,7 +1125,12 @@ export function StudioApp({
   const openApiKeys = useCallback((provider?: string) => {
     setApiKeysDialog({ open: true, provider });
   }, []);
-  const closeApiKeys = useCallback(() => setApiKeysDialog({ open: false }), []);
+  const { recheckModel } = acpSession;
+  const closeApiKeys = useCallback(() => {
+    setApiKeysDialog({ open: false });
+    // A key added or replaced in the dialog may fix the model; check it again.
+    recheckModel();
+  }, [recheckModel]);
 
   const allDiffs = useMemo(
     () => [...acpSession.diffs, ...superDiffs],
@@ -1212,6 +1226,9 @@ export function StudioApp({
             }
             imageInputSupported={acpSession.imageInputSupported}
             onSendPrompt={(text, images) => void acpSession.submitPrompt(text, images)}
+            modelHealth={acpSession.modelHealth}
+            onRecheckModel={acpSession.recheckModel}
+            onDryRun={acpSession.promptRunning ? undefined : runDryRun}
             onCancelTurn={acpSession.cancelTurn}
             onRespondPermission={acpSession.respondPermission}
             onOpenLocation={handleOpenAgentLocation}
@@ -1299,7 +1316,20 @@ export function StudioApp({
               </div>
             ) : null}
             <div className={`editor-split is-${viewMode}`}>
-              {viewMode !== "preview" ? (
+              {!activeTab ? (
+                <WelcomeScreen
+                  connected={connected}
+                  connecting={connecting}
+                  workspaceRoot={workspaceRoot}
+                  modelHealth={acpSession.modelHealth}
+                  onOpenFolder={client.openWorkspace ? () => setWorkspacePickerOpen(true) : undefined}
+                  onDryRun={acpSession.activeSessionId && !acpSession.promptRunning ? runDryRun : undefined}
+                  onFocusPrompt={() => {
+                    setAgentPanelOpen(true);
+                    requestAnimationFrame(() => composerRef.current?.focus());
+                  }}
+                />
+              ) : viewMode !== "preview" ? (
                 <CodeEditorPane
                   path={activeTab?.path ?? null}
                   value={activeTab?.content ?? ""}

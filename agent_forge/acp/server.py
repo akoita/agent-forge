@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Protocol
 
 from agent_forge.acp.error_catalog import describe_error
+from agent_forge.acp.model_check import CHECK_MODEL_METHOD, ModelCheckCache, check_model
 from agent_forge.acp.protocol import (
     ACP_MODE_IDS,
     ACP_PROTOCOL_VERSION,
@@ -152,6 +153,8 @@ class ACPSession:
     pending_permission_ids: set[int] = field(default_factory=set)
     turn_images: list[ImageContent] = field(default_factory=list)
     """Images attached to the prompt of the turn in flight; cleared when it ends."""
+    turn_dry_run: bool = False
+    """The turn in flight runs on the scripted tour model, with no key; cleared when it ends."""
 
     def __post_init__(self) -> None:
         if self.dev_session is None:
@@ -371,6 +374,8 @@ class ACPServer:
         self._enable_client_fs_read = enable_client_fs_read
         self._run_executor = run_executor or self._default_run_executor
         self._sessions: dict[str, ACPSession] = {}
+        self._model_checks = ModelCheckCache()
+        self._background_tasks: set[asyncio.Task[None]] = set()
         self._pending_client_requests: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._next_outbound_id = 0
         self._write_lock = asyncio.Lock()
@@ -470,7 +475,12 @@ class ACPServer:
         assert session.dev_session is not None  # noqa: S101
         provider_name = agent_cfg.provider
         api_key = ""
-        if self._provider_factory is None:
+        provider_factory = self._provider_factory
+        if session.turn_dry_run:
+            from agent_forge.llm.scripted import ScriptedTourProvider
+
+            provider_factory = lambda _name, _key: ScriptedTourProvider()  # noqa: E731
+        elif self._provider_factory is None:
             provider_cfg = cfg.providers.get(provider_name)
             env_name = provider_cfg.api_key_env if provider_cfg is not None else ""
             base_url = provider_cfg.base_url if provider_cfg is not None else ""
@@ -505,7 +515,7 @@ class ACPServer:
             context_engine=session.context_engine,
             dev_session=session.dev_session,
             sandbox_factory=self._sandbox_factory,
-            provider_factory=self._provider_factory,
+            provider_factory=provider_factory,
             tools_factory=tools_factory,
             task_images=list(session.turn_images) or None,
             stream_tokens=True,
@@ -1355,6 +1365,11 @@ class ACPServer:
         prompt_text: str,
     ) -> None:
         cfg, agent_cfg = self._build_session_config(session)
+        if session.turn_dry_run:
+            from agent_forge.llm.scripted import TOUR_MODEL
+
+            agent_cfg.model = TOUR_MODEL
+            agent_cfg.context_enabled = False
         event_bus = EventBus()
         sink = JournalEventSink()
         token = CancellationToken()
@@ -1428,6 +1443,7 @@ class ACPServer:
             session.active_run_task = None
             session.cancellation_token = None
             session.turn_images = []
+            session.turn_dry_run = False
 
     async def _handle_session_prompt(
         self,
@@ -1460,9 +1476,41 @@ class ACPServer:
             )
             return
         session.turn_images = images
+        meta = params.get("_meta")
+        agent_meta = meta.get("agentForge") if isinstance(meta, dict) else None
+        session.turn_dry_run = isinstance(agent_meta, dict) and agent_meta.get("dryRun") is True
         session.active_run_task = asyncio.create_task(
             self._execute_prompt_turn(req_id, session, prompt_text)
         )
+
+    async def _handle_check_model(
+        self,
+        req_id: int | str | None,
+        params: dict[str, Any],
+    ) -> None:
+        """Answer ``_agentforge/check_model`` without holding up other requests."""
+        session_id = str(params.get("sessionId", "")).strip()
+        session = self._sessions.get(session_id)
+        if session is None:
+            await self._send_json(
+                make_error(req_id, JSONRPC_INVALID_PARAMS, f"Unknown sessionId: {session_id!r}")
+            )
+            return
+        cfg, agent_cfg = self._build_session_config(session)
+
+        async def _run() -> None:
+            result = await check_model(
+                cfg,
+                agent_cfg.provider,
+                agent_cfg.model,
+                cache=self._model_checks,
+                provider_factory=self._provider_factory,
+            )
+            await self._send_json(make_response(req_id, result))
+
+        task = asyncio.create_task(_run())
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
 
     async def _dispatch_message(self, msg: dict[str, Any]) -> None:
         if "method" not in msg:
@@ -1482,6 +1530,7 @@ class ACPServer:
             "session/set_config_option": self._handle_session_set_config_option,
             "session/set_mode": self._handle_session_set_mode,
             "session/prompt": self._handle_session_prompt,
+            CHECK_MODEL_METHOD: self._handle_check_model,
         }
         if method == "session/cancel":
             await self._handle_session_cancel(params)
