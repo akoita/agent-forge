@@ -28,6 +28,10 @@ _DEFAULT_PATH = Path.home() / ".agent-forge" / "studio-layout.json"
 _MAX_WORKSPACES = 200
 
 
+#: Settings saved once for every folder rather than per folder.
+_SHARED_FIELDS = ("theme", "activityExpanded")
+
+
 class StudioLayout(BaseModel):
     """What Studio restores for a folder. Out-of-range values are refused."""
 
@@ -38,6 +42,8 @@ class StudioLayout(BaseModel):
     focus: str = Field(default="agent", pattern="^(agent|editor)$")
     #: Colour theme; "system" follows the OS light, dark and contrast settings.
     theme: str = Field(default="system", pattern="^(system|dark|light|contrast)$")
+    #: Activity bar shows labels beside its icons.
+    activity_expanded: bool = Field(default=False, alias="activityExpanded")
 
     model_config = {"populate_by_name": True}
 
@@ -63,29 +69,26 @@ class LayoutStore:
         """The file in use (resolved on each call so the env override applies)."""
         return self._path or default_layout_path()
 
-    def _read(self) -> tuple[dict[str, dict[str, Any]], str | None]:
-        """Return the per-folder layouts and the theme shared by every folder."""
+    def _read(self) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+        """Return the per-folder layouts and the settings shared by every folder."""
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {}, None
+            return {}, {}
         if not isinstance(raw, dict):
-            return {}, None
+            return {}, {}
         layouts = raw.get("layouts")
-        theme = raw.get("theme")
-        return (layouts if isinstance(layouts, dict) else {}), (
-            theme if isinstance(theme, str) else None
-        )
+        shared = {key: raw[key] for key in _SHARED_FIELDS if key in raw}
+        return (layouts if isinstance(layouts, dict) else {}), shared
 
     def get(self, workspace: str) -> StudioLayout | None:
-        """Return the saved layout for *workspace*, with the shared theme, or ``None``."""
-        layouts, theme = self._read()
+        """Return the saved layout for *workspace*, with the shared settings, or ``None``."""
+        layouts, shared = self._read()
         entry = layouts.get(workspace)
-        if not isinstance(entry, dict) and theme is None:
+        if not isinstance(entry, dict) and not shared:
             return None
         merged = dict(entry) if isinstance(entry, dict) else {}
-        if theme is not None:
-            merged["theme"] = theme
+        merged.update(shared)
         try:
             return StudioLayout.model_validate(merged)
         except ValidationError:
@@ -94,7 +97,7 @@ class LayoutStore:
     def set(self, workspace: str, layout: StudioLayout) -> None:
         """Save *layout* for *workspace*, keeping the most recent folders only.
 
-        The theme is saved once for every folder.
+        The theme and the activity bar width are saved once for every folder.
         """
         layouts, _ = self._read()
         layouts.pop(workspace, None)
@@ -106,9 +109,9 @@ class LayoutStore:
         fd, tmp_name = tempfile.mkstemp(prefix=".studio-layout-", dir=path.parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(
-                    {"version": 1, "theme": layout.theme, "layouts": layouts}, handle, indent=2
-                )
+                data = layout.to_json()
+                shared = {key: data[key] for key in _SHARED_FIELDS}
+                json.dump({"version": 1, **shared, "layouts": layouts}, handle, indent=2)
             os.replace(tmp_name, path)
         except BaseException:
             with contextlib.suppress(OSError):

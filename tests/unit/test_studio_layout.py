@@ -26,19 +26,22 @@ def test_layouts_are_kept_per_workspace(tmp_path: Path) -> None:
         "explorerCollapsed": False,
         "focus": "editor",
         "theme": "system",
+        "activityExpanded": False,
     }
     b = store.get("/b")
     assert b is not None and b.explorer_collapsed
 
 
-def test_the_theme_is_shared_by_every_folder(tmp_path: Path) -> None:
+def test_the_theme_and_activity_bar_are_shared_by_every_folder(tmp_path: Path) -> None:
     store = LayoutStore(tmp_path / "layout.json")
     store.set("/a", StudioLayout(editorWidth=55))
-    store.set("/b", StudioLayout(theme="light"))
+    store.set("/b", StudioLayout(theme="light", activityExpanded=True))
     a = store.get("/a")
     assert a is not None and a.theme == "light" and a.editor_width == 55
+    assert a.activity_expanded
     fresh = store.get("/new-folder")
     assert fresh is not None and fresh.theme == "light" and fresh.editor_width == 40
+    assert fresh.activity_expanded
 
 
 def test_out_of_range_values_are_refused() -> None:
@@ -85,6 +88,7 @@ def test_routes_save_and_restore_the_open_folder_layout(tmp_path: Path) -> None:
             "explorerCollapsed": True,
             "focus": "agent",
             "theme": "contrast",
+            "activityExpanded": True,
         }
         assert client.post("/settings/layout", json=body).status_code == 403
         saved = client.post("/settings/layout", json=body, headers={"X-CSRF-Token": csrf})

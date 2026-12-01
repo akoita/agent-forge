@@ -119,6 +119,37 @@ export type ModelHealth =
 /** Extension request that checks the session's model with a minimal call. */
 export const CHECK_MODEL_METHOD = "_agentforge/check_model";
 
+/** A saved state of the workspace (ADR-034). */
+export interface CheckpointInfo {
+  id: string;
+  sessionId: string;
+  /** 1-based turn the checkpoint belongs to. */
+  turn: number;
+  /** `turn`: before the prompt. `edit`: after a tool call. `rewind`: before a rewind. */
+  kind: "turn" | "edit" | "rewind";
+  createdAt: number;
+  toolCallId: string;
+  label: string;
+  skipped: string[];
+}
+
+/** What a rewind goes back: the files, the conversation, or both. */
+export type RewindScope = "code" | "conversation" | "both";
+
+export interface RewindResult {
+  scope: RewindScope;
+  checkpointId: string;
+  restored?: string[];
+  deleted?: string[];
+  undoCheckpointId?: string | null;
+  turnsKept?: number;
+  /** The prompt of the first removed turn, to edit and send again. */
+  prompt?: string;
+}
+
+export const LIST_CHECKPOINTS_METHOD = "_agentforge/checkpoints/list";
+export const REWIND_METHOD = "_agentforge/rewind";
+
 /** Options for one prompt. `dryRun` runs the keyless scripted tour model. */
 export interface PromptOptions {
   dryRun?: boolean;
@@ -331,6 +362,9 @@ export interface ACPTransport {
   ): Promise<SessionPromptResult>;
   /** Optional: transports without the extension never check the model. */
   checkModel?(sessionId: string): Promise<ModelCheckResult>;
+  /** Optional: transports without checkpoints cannot rewind. */
+  listCheckpoints?(sessionId: string): Promise<{ enabled: boolean; checkpoints: CheckpointInfo[] }>;
+  rewind?(sessionId: string, checkpointId: string, scope: RewindScope): Promise<RewindResult>;
   cancelSession(sessionId: string): void;
   setConfigOption(
     sessionId: string,

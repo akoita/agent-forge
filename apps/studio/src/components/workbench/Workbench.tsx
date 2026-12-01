@@ -49,6 +49,7 @@ export function Workbench() {
           "agent.reviewDiffs": views.reviewingDiff,
         }}
         live={{ "view.superAgent": superAgent.workingCount }}
+        expanded={layout.activityExpanded}
         badges={{
           "agent.reviewDiffs": store.allDiffs.filter((d) => !d.applied).length,
           "view.superAgent": superAgent.waitingCount,
@@ -162,6 +163,7 @@ export function Workbench() {
             composerRef={store.composerRef}
             missingKey={store.missingKey}
             onAddKey={store.openApiKeys}
+            onRewindTurn={agent.canRewind ? (turn, scope) => void store.rewindTurn(turn, scope) : undefined}
           />
         ) : null}
 

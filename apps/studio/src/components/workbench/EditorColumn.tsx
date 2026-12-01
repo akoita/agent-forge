@@ -12,14 +12,16 @@ export function EditorColumn({ visible }: { visible: boolean }) {
   const { store, renderers } = useStudio();
   const { editor, views, viewDispatch, layout, agent, conn, sandbox, client } = store;
   const { activeTab, viewMode } = editor;
+  // The Super-Agent chat takes the Agent chat's place, so it shares the same split.
+  const chatOpen = views.agent || views.superAgent;
   const showsDiffs = views.reviewingDiff && store.allDiffs.length > 0;
   const showsPreview = !showsDiffs && views.previewOpen && sandbox.preview;
 
   return (
     <main
-      className={`studio-editor-column${views.agent ? " is-secondary" : ""}`}
+      className={`studio-editor-column${chatOpen ? " is-secondary" : ""}`}
       hidden={!visible}
-      style={views.agent ? { flexBasis: `${layout.editorWidth}%` } : undefined}
+      style={chatOpen ? { flexBasis: `${layout.editorWidth}%` } : undefined}
     >
       <TabBar
         tabs={editor.tabs}

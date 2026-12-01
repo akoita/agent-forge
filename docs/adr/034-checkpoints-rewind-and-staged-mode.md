@@ -72,7 +72,7 @@ ACP extension methods on the bridge, in the style of `_agentforge/check_model`:
 | `_agentforge/hunks/reject` | Reverse chosen hunks in the folder (live) |
 | `_agentforge/hunks/accept` | Mark hunks reviewed (live) or apply them to the folder (staged) |
 
-Tool call updates carry `_meta.agentForge.checkpointId`.
+Edit checkpoints record the turn and the `toolCallId` of their tool call, so Studio matches them to timeline entries. Studio lists checkpoints when it needs them; there is no extra notification, so editors that do not know the methods see no extra traffic.
 
 ```mermaid
 sequenceDiagram
@@ -84,7 +84,7 @@ sequenceDiagram
     B->>S: turn checkpoint
     A->>A: edit files in /workspace
     B->>S: edit checkpoint per changing tool call
-    B-->>U: tool_call update + checkpointId
+    U->>B: _agentforge/checkpoints/list
     U->>B: _agentforge/rewind (scope: both)
     B->>S: rewind checkpoint, then restore tree
     B-->>U: files restored, history cut, prompt returned

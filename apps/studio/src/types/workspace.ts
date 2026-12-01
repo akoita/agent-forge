@@ -455,6 +455,8 @@ export interface StudioLayout {
   focus: "agent" | "editor";
   /** Colour theme; "system" follows the OS. */
   theme: ThemePreference;
+  /** Activity bar shows labels beside its icons. Shared by every folder, like the theme. */
+  activityExpanded: boolean;
 }
 
 export const DEFAULT_LAYOUT: StudioLayout = {
@@ -463,4 +465,5 @@ export const DEFAULT_LAYOUT: StudioLayout = {
   explorerCollapsed: false,
   focus: "agent",
   theme: "system",
+  activityExpanded: false,
 };

@@ -4118,6 +4118,82 @@ button.verification-pill {
   color: var(--text-muted);
 }
 
+/* Rewind a turn (#339) */
+.timeline-role {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rewind {
+  position: relative;
+  margin-left: auto;
+}
+
+.rewind-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.timeline-user:hover .rewind-trigger,
+.turn-receipt:hover .rewind-trigger,
+.rewind-trigger:focus-visible,
+.rewind-trigger[aria-expanded="true"] {
+  opacity: 1;
+  border-color: var(--border);
+}
+
+.rewind-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.rewind-menu {
+  position: fixed;
+  z-index: 40;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--elevation-2);
+}
+
+.rewind-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rewind-item span {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.rewind-item:hover,
+.rewind-item:focus-visible {
+  background: var(--bg-hover);
+}
+
 /* Live dot on an activity bar slot while work runs behind it */
 .activity-live {
   position: absolute;
@@ -4144,4 +4220,34 @@ button.verification-pill {
   .activity-live {
     animation: none;
   }
+}
+
+/* Activity bar with labels beside the icons */
+.activity-bar.is-expanded {
+  width: 168px;
+  padding: 6px;
+}
+
+.activity-bar.is-expanded .activity-group {
+  align-items: stretch;
+}
+
+.activity-bar.is-expanded .activity-btn {
+  width: 100%;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+}
+
+.activity-label {
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-bar.is-expanded .activity-badge {
+  top: 50%;
+  right: var(--space-2);
+  transform: translateY(-50%);
 }
