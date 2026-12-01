@@ -762,6 +762,18 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadsPost("pull");
   }
 
+  async makeGitRepository(): Promise<ThreadsResponse> {
+    const resp = await this.send(this.url("/workspace/super/folder/make-git"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ThreadsResponse;
+  }
+
   async listSwarms(): Promise<SwarmsResponse> {
     const resp = await this.send(this.url("/workspace/super/swarms"), { method: "GET", credentials: "include" });
     if (!resp.ok) {

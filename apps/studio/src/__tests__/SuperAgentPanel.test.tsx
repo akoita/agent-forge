@@ -427,6 +427,15 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByRole("button", { name: /Apply to my files/ })).toBeInTheDocument();
   });
 
+  it("explains a folder that is not a git repository and offers to make it one", async () => {
+    const user = userEvent.setup();
+    const onMakeGitRepository = vi.fn();
+    renderPanel({ folder: { git: false, remote: "", branch: "" }, onMakeGitRepository });
+    expect(screen.getByRole("note")).toHaveTextContent("This folder is not a git repository.");
+    await user.click(screen.getByRole("button", { name: "Make it a git repository" }));
+    expect(onMakeGitRepository).toHaveBeenCalled();
+  });
+
   it("offers Pull once a thread's pull request merged on GitHub", async () => {
     const user = userEvent.setup();
     const merged = thread({

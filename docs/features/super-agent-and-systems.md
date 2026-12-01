@@ -81,6 +81,14 @@ flowchart LR
 - **Apply.** Apply writes nothing unless every file merges cleanly. When your edits change the same lines as the thread, the card names the files and nothing changes. Your staged changes stay staged. In **Review diff**, **Apply to my file** applies one file the same way.
 - **Merge.** Studio never stashes or rewrites your uncommitted changes. When they would block a merge, because they overlap the thread's files or some are staged, **Merge** is disabled and the card says why under **Merge waits**. Apply still works.
 
+### Folders that are not git repositories
+
+Threads also run in a plain folder. Studio keeps a private git copy of the folder under `~/.agent-forge/folder-copies/`, never inside it, and refreshes the copy each time a thread starts. Heavy or generated directories such as `node_modules/`, `.venv/` and `__pycache__/` are not copied, and folders with more than 20,000 files are refused.
+
+- Bring a thread's work in with **Apply to my files**. **Merge** and **Open PR** are hidden, because there is no branch or remote.
+- The **Merge into my branch** policy applies finished threads to the folder instead. **Open a pull request** waits for you.
+- **Make it a git repository**, at the top of the Super-Agent, runs `git init` and commits the folder's files, with the heavy directories listed in `.git/info/exclude`. Afterwards Merge and pull requests work. Apply or finish the threads started on the private copy first; they stay with the copy.
+
 You can also ask the Super-Agent to do it, for example "commit my changes, then merge". It can also apply a thread (`apply_thread`) or pull your branch (`pull_branch`) when you ask. It has three git tools for your own checkout:
 
 | Tool | What it does | Asks you first |

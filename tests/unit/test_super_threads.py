@@ -982,3 +982,36 @@ def test_pull_without_a_remote_says_why(repo: Path) -> None:
             await service.pull(repo)
 
     asyncio.run(scenario())
+
+
+def test_threads_work_in_a_folder_that_is_not_a_git_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_forge.acp.shadow_repo import thread_root
+
+    monkeypatch.setattr(
+        "agent_forge.orchestration.super_agent_store.USER_CONFIG_DIR", tmp_path / "user-cfg"
+    )
+
+    folder = tmp_path / "plain"
+    folder.mkdir()
+    (folder / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+
+    async def scenario() -> None:
+        root = thread_root(folder, base=tmp_path / "copies")
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"extra.py": "X = 1\n"}))
+        item = await service.start_thread(root, title="Add module", instructions="Add extra.py.")
+        done = await _settle(service, root, item["id"])
+        assert done["status"] == "ready"
+        assert service.snapshot(root)["folder"]["git"] is False
+        assert service.list_threads(root)[0]["merge_blocked"] == ""
+        with pytest.raises(ThreadError, match="not a git repository"):
+            await service.integrate_thread(root, item["id"])
+        (folder / "app.py").write_text("VALUE = 5\n", encoding="utf-8")
+        applied = await service.apply_thread(root, item["id"])
+        assert applied["landed"] == "applied"
+        assert (folder / "extra.py").read_text(encoding="utf-8") == "X = 1\n"
+        assert (folder / "app.py").read_text(encoding="utf-8") == "VALUE = 5\n"
+        assert not (folder / ".git").exists()
+
+    asyncio.run(scenario())

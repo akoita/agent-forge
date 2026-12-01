@@ -25,6 +25,12 @@ from typing import TYPE_CHECKING, Any, Literal
 from agent_forge.acp.error_catalog import describe_error, strip_cli_advice
 from agent_forge.acp.preferences import remembered_model
 from agent_forge.acp.protocol import model_providers
+from agent_forge.acp.shadow_repo import (
+    FolderCopyError,
+    is_private_copy,
+    refresh_copy,
+    user_folder,
+)
 from agent_forge.acp.super_dispatch import DispatchFn, DispatchRequest, run_admitted_tickets
 from agent_forge.acp.thread_apply import ApplyError, apply_change
 from agent_forge.acp.thread_pr import (
@@ -112,6 +118,10 @@ _APPLIED_DETAIL = (
 _PR_MERGED_DETAIL = "Merged on GitHub. Pull to bring it into your branch."
 _PULLED_DETAIL = "Merged on GitHub and pulled into your branch."
 _FOLDER_TTL_SECONDS = 15.0
+_NOT_GIT_DETAIL = (
+    "This folder is not a git repository, so there is no branch to merge into or open a "
+    "pull request on. Use Apply to my files, or make the folder a git repository."
+)
 _RESUME_NOTE = (
     "An earlier run of this task stopped at agent-forge's per-run limit ({reason}). "
     "Its work so far is already in this checkout. Check what is done with git diff "
@@ -526,7 +536,8 @@ class ThreadService:
     def _with_merge_check(root: Path, item: dict[str, Any]) -> dict[str, Any]:
         """Add why Merge would wait now, so Studio can say so before anyone clicks."""
         waiting = item["status"] in ("ready", "conflict") and not item["live"]
-        item["merge_blocked"] = _merge_blocker(root, item["branch"]) if waiting else ""
+        mergeable = waiting and not is_private_copy(root)
+        item["merge_blocked"] = _merge_blocker(root, item["branch"]) if mergeable else ""
         return item
 
     def _recover_finished_work(self, root: Path, ledger: TicketLedger, ticket: Ticket) -> Ticket:
@@ -619,7 +630,7 @@ class ThreadService:
         now = time.monotonic()
         if cached is not None and not fresh and now - cached[0] < _FOLDER_TTL_SECONDS:
             return cached[1]
-        info = folder_info(root)
+        info = folder_info(user_folder(root))
         self._folder_cache[key] = (now, info)
         return info
 
@@ -727,6 +738,12 @@ class ThreadService:
                 )
             ]
 
+        if is_private_copy(root):
+            # A folder that is not a git repository: the thread starts from it as it is now.
+            try:
+                await asyncio.to_thread(refresh_copy, root)
+            except FolderCopyError as exc:
+                raise ThreadError(str(exc)) from exc
         async with self._lock:
             ledger = await asyncio.to_thread(self._load, root)
             router = build_super_router(root, ledger, config=self._config(), planner_fn=_planner)
@@ -856,15 +873,21 @@ class ThreadService:
         ):
             rt.add("state", f"Committed on branch {ticket.branch}")
             policy = self.on_ready(root)
+            if is_private_copy(root):
+                # No branch or remote to land on: "merge" applies to the folder instead.
+                policy = "apply" if policy == "merge" else "ask"
             if policy != "ask":
                 rt.merging = True
-                rt.current_step = (
-                    "Merging into your branch" if policy == "merge" else "Opening a pull request"
-                )
+                rt.current_step = {
+                    "merge": "Merging into your branch",
+                    "apply": "Applying to your files",
+                }.get(policy, "Opening a pull request")
                 self._changed.set()
                 try:
                     if policy == "merge":
                         await self.integrate_thread(root, ticket_id)
+                    elif policy == "apply":
+                        await self.apply_thread(root, ticket_id)
                     else:
                         await self.open_thread_pr(root, ticket_id)
                 except Exception as exc:  # noqa: BLE001 — shown on the thread, never raised
@@ -1211,6 +1234,8 @@ class ThreadService:
         Raises:
             ThreadError: The thread is not ready.
         """
+        if is_private_copy(root):
+            raise ThreadError(_NOT_GIT_DETAIL)
         async with self._integrate_lock:
             return await self._integrate_locked(root, ticket_id, strategy=strategy)
 
@@ -1265,6 +1290,8 @@ class ThreadService:
         Raises:
             ThreadError: The thread is not ready, or the pull request could not be opened.
         """
+        if is_private_copy(root):
+            raise ThreadError(_NOT_GIT_DETAIL)
         async with self._integrate_lock:
             ledger = await asyncio.to_thread(self._load, root)
             ticket = self._get(ledger, ticket_id)
@@ -1317,7 +1344,12 @@ class ThreadService:
                 raise ThreadError("This thread's change is no longer available to apply.")
             try:
                 result = await asyncio.to_thread(
-                    apply_change, root, revisions[0], revisions[1], paths=paths
+                    apply_change,
+                    user_folder(root),
+                    revisions[0],
+                    revisions[1],
+                    paths=paths,
+                    git_cwd=root,
                 )
             except ApplyError as exc:
                 raise ThreadError(str(exc)) from exc
@@ -1414,6 +1446,8 @@ class ThreadService:
         Raises:
             ThreadError: Git could not fast-forward; the message says why.
         """
+        if is_private_copy(root):
+            raise ThreadError(_NOT_GIT_DETAIL)
         async with self._integrate_lock:
             try:
                 summary = await asyncio.to_thread(pull_current_branch, root)

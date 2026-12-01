@@ -568,6 +568,8 @@ export interface WorkspaceTransport {
   refreshThreadPullRequests?(): Promise<ThreadsResponse>;
   /** Fast-forward your branch from origin. */
   pullBranch?(): Promise<ThreadsResponse>;
+  /** Turn a plain folder into a git repository with a first commit. */
+  makeGitRepository?(): Promise<ThreadsResponse>;
   updateThreadSettings?(settings: { verifyCommand: string | null; onReady?: OnReady }): Promise<ThreadsResponse>;
   /** Swarms of the open folder (RFC-007). */
   listSwarms?(): Promise<SwarmsResponse>;

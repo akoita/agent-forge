@@ -983,6 +983,8 @@ export interface SuperAgentPanelProps {
   onPull?: () => void;
   /** Whether the folder is a git repo with a GitHub remote. */
   folder?: ThreadFolder | null;
+  /** Turn a plain folder into a git repository with a first commit. */
+  onMakeGitRepository?: () => void;
   onReviewThreadDiff?: (thread: SuperThread) => void;
   onSaveSettings?: (verifyCommand: string | null, onReady: OnReady) => Promise<void> | void;
   onClose: () => void;
@@ -1022,6 +1024,7 @@ export function SuperAgentPanel({
   onApplyThread,
   onPull,
   folder,
+  onMakeGitRepository,
   onReviewThreadDiff,
   onSaveSettings,
   onClose,
@@ -1087,6 +1090,24 @@ export function SuperAgentPanel({
 
   const topSlot = (
     <>
+      {folder && !folder.git ? (
+        <div className="folder-not-git" role="note">
+          <p>
+            <strong>This folder is not a git repository.</strong> Threads work on a private copy kept
+            outside it. Bring their work in with <em>Apply to my files</em>.
+          </p>
+          {onMakeGitRepository ? (
+            <button
+              type="button"
+              className="super-btn"
+              title="Run git init and commit the folder's files, so Merge and pull requests work too."
+              onClick={onMakeGitRepository}
+            >
+              Make it a git repository
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {settingsOpen && onSaveSettings ? (
         <ThreadSettingsPanel
           settings={settings}

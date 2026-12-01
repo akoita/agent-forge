@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent_forge import __version__
 from agent_forge.acp.preview import PREVIEW_HOST, PortForwarder, PreviewError
 from agent_forge.acp.provider_keys import ProviderKeyService, register_provider_key_routes
+from agent_forge.acp.shadow_repo import FolderCopyError, make_git_repository, thread_root
 from agent_forge.acp.studio_layout import LayoutStore, register_layout_routes
 from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
 from agent_forge.acp.super_swarms import SwarmService
@@ -984,12 +985,13 @@ def _register_super_read_routes(
             clean_id = validate_ticket_id(ticket_id)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        ledger, _dir = await asyncio.to_thread(load_super_ledger, workspace.require().root)
+        root = await asyncio.to_thread(thread_root, workspace.require().root)
+        ledger, _dir = await asyncio.to_thread(load_super_ledger, root)
         try:
             ticket = ledger.get_ticket(clean_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=f"Ticket not found: {clean_id}") from exc
-        return await asyncio.to_thread(load_ticket_diff_files, workspace.require().root, ticket)
+        return await asyncio.to_thread(load_ticket_diff_files, root, ticket)
 
 
 _DISPATCH_BUSY_DETAIL = "Workers are running tickets. Wait for them to finish, then try again."
@@ -1174,7 +1176,8 @@ def _register_thread_routes(
     threads: ThreadService,
 ) -> None:
     def _root() -> Path:
-        return workspace.require().root
+        # A folder that is not a git repository uses its private git copy for threads.
+        return thread_root(workspace.require().root)
 
     @app.get("/workspace/super/threads")
     async def super_threads(request: Request) -> dict[str, Any]:
@@ -1218,7 +1221,8 @@ def _register_swarm_routes(
     swarms: SwarmService,
 ) -> None:
     def _root() -> Path:
-        return workspace.require().root
+        # A folder that is not a git repository uses its private git copy for threads.
+        return thread_root(workspace.require().root)
 
     @app.get("/workspace/super/swarms")
     async def super_swarms(request: Request) -> dict[str, Any]:
@@ -1242,7 +1246,8 @@ def _register_swarm_action_routes(
     swarms: SwarmService,
 ) -> None:
     def _root() -> Path:
-        return workspace.require().root
+        # A folder that is not a git repository uses its private git copy for threads.
+        return thread_root(workspace.require().root)
 
     async def _act(call: Awaitable[dict[str, Any]], swarm_id: str) -> dict[str, Any]:
         try:
@@ -1281,7 +1286,8 @@ def _register_thread_landing_routes(
     """Routes that bring a thread's work into the user's folder: apply, and pull after a PR."""
 
     def _root() -> Path:
-        return workspace.require().root
+        # A folder that is not a git repository uses its private git copy for threads.
+        return thread_root(workspace.require().root)
 
     async def _act(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
         try:
@@ -1304,6 +1310,17 @@ def _register_thread_landing_routes(
         await threads.refresh_pull_requests(_root())
         return await asyncio.to_thread(threads.snapshot, _root())
 
+    @app.post("/workspace/super/folder/make-git")
+    async def super_folder_make_git(request: Request) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        try:
+            summary = await asyncio.to_thread(make_git_repository, workspace.require().root)
+        except FolderCopyError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        root = _root()
+        threads.folder(root, fresh=True)
+        return {"summary": summary, **await asyncio.to_thread(threads.snapshot, root)}
+
     @app.post("/workspace/super/threads/pull")
     async def super_thread_pull(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
@@ -1321,7 +1338,8 @@ def _register_thread_action_routes(
     threads: ThreadService,
 ) -> None:
     def _root() -> Path:
-        return workspace.require().root
+        # A folder that is not a git repository uses its private git copy for threads.
+        return thread_root(workspace.require().root)
 
     async def _act(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
         try:

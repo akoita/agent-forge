@@ -332,6 +332,23 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     }
   }, [client, reloadWorkspace, reportError, setError, setStatus]);
 
+  /** Turn a plain folder into a git repository, so Merge and pull requests work too. */
+  const makeGitRepository = useCallback(async () => {
+    if (!client.makeGitRepository) return;
+    setBusy(true);
+    setError("");
+    try {
+      const next = await client.makeGitRepository();
+      setThreads(next);
+      setStatus(next.summary || "This folder is now a git repository");
+      await reloadWorkspace();
+    } catch (err) {
+      reportError(err, "Could not make this folder a git repository.");
+    } finally {
+      setBusy(false);
+    }
+  }, [client, reloadWorkspace, reportError, setError, setStatus]);
+
   const saveSettings = useCallback(
     async (verifyCommand: string | null, onReady?: OnReady) => {
       if (!client.updateThreadSettings) return;
@@ -491,6 +508,7 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     openPullRequest,
     apply,
     pull,
+    makeGitRepository,
     message,
     saveSettings,
     reviewThreadDiff,
