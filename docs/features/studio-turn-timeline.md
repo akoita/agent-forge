@@ -109,13 +109,13 @@ A turn that ends in an error shows an error card instead of a raw message:
 | --- | --- | --- |
 | Quota used up | The model's quota is used up | Choose another model or provider, try again |
 | Rate limited | The provider is rate limiting requests | Try again, choose another model |
-| Key not set | No API key is set for this provider | Choose another provider |
-| Key rejected | The provider rejected the API key | Choose another provider, try again |
+| Key not set | No API key is set for this provider | Add an API key, choose another provider |
+| Key rejected | The provider rejected the API key | Add an API key, choose another provider, try again |
 | Context full | The conversation no longer fits the model's context | New conversation, choose another model |
 | Sandbox did not start | The agent's sandbox could not start | Try again |
 | Network | The provider could not be reached | Try again |
 
-A key error names the variable to set, such as `ANTHROPIC_API_KEY`. Set it where Studio starts and restart Studio. Errors the agent does not describe keep the banner above the prompt box.
+A key error names the variable, such as `ANTHROPIC_API_KEY`. **Add an API key** opens the API keys dialog for the provider. Errors the agent does not describe keep the banner above the prompt box.
 
 ## How to test it
 

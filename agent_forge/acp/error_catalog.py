@@ -18,6 +18,7 @@ ACTION_LABELS: dict[str, str] = {
     "switch_model": "Choose another model",
     "switch_provider": "Choose another provider",
     "new_session": "Start a new conversation",
+    "add_key": "Add an API key",
 }
 
 _CLI_FLAG = re.compile(r"(?<![\w-])--[a-z][\w-]*")
@@ -124,14 +125,14 @@ def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str,
             "another model.",
             ["retry", "switch_model"],
         )
-    if _has(lower, "missing api key"):
+    if _has(lower, "missing api key", "no api key for provider"):
         env = _env_var_hint(message)
         return (
             "missing_key",
             "No API key is set for this provider",
-            f"Set {env} in the environment that starts Studio, then restart Studio. "
+            f"Add a key in Studio, or set {env} where Studio starts and restart it. "
             "Or choose a provider whose key is set.",
-            ["switch_provider"],
+            ["add_key", "switch_provider"],
         )
     if error_type == "LLMAuthError" or _has(
         lower, "authentication failed", "invalid api key", "invalid x-api-key", "http 401"
@@ -140,9 +141,9 @@ def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str,
         return (
             "invalid_key",
             "The provider rejected the API key",
-            f"Check {env}: it is missing, mistyped or revoked. Fix it and restart Studio, "
+            f"Check {env}: it is missing, mistyped or revoked. Replace the key in Studio, "
             "or choose another provider.",
-            ["switch_provider", "retry"],
+            ["add_key", "switch_provider", "retry"],
         )
     if error_type == "LLMContextOverflowError" or _has(
         lower, "context length", "context window", "prompt is too long", "maximum context"

@@ -42,13 +42,20 @@ def _quota_message() -> str:
             "Anthropic authentication failed (HTTP 401). Check your ANTHROPIC_API_KEY.",
             "LLMAuthError",
             "invalid_key",
-            ["switch_provider"],
+            ["add_key", "switch_provider"],
         ),
         (
             "Missing API key environment variable 'GEMINI_API_KEY' for 'gemini'",
             "RuntimeError",
             "missing_key",
-            ["switch_provider"],
+            ["add_key", "switch_provider"],
+        ),
+        (
+            "No API key for provider 'anthropic'. Add one in Studio (API keys) "
+            "or set the ANTHROPIC_API_KEY environment variable.",
+            "RuntimeError",
+            "missing_key",
+            ["add_key", "switch_provider"],
         ),
         ("All connection attempts failed", "LLMTimeoutError", "network", ["retry"]),
         ("[Errno 111] Connection refused", "ConnectError", "network", ["retry"]),
@@ -81,7 +88,7 @@ def test_known_errors_get_a_title_cause_and_actions(
 def test_keys_are_named_in_the_cause() -> None:
     info = describe_error("Anthropic authentication failed (HTTP 401). Check ANTHROPIC_API_KEY.")
     assert "ANTHROPIC_API_KEY" in info.cause
-    assert "restart Studio" in info.cause
+    assert "Replace the key in Studio" in info.cause
 
 
 def test_strip_cli_advice_keeps_the_provider_explanation() -> None:

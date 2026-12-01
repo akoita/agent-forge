@@ -135,3 +135,36 @@ describe("useAcpSession errors", () => {
     expect(result.current.agentError).toBe("socket closed");
   });
 });
+
+describe("missing key", () => {
+  it("opens the key dialog from the card", async () => {
+    const user = userEvent.setup();
+    const onAddKey = vi.fn();
+    const missing = {
+      agentForge: {
+        error: {
+          code: "missing_key",
+          title: "No API key is set for this provider",
+          cause: "Add a key in Studio, or set ANTHROPIC_API_KEY where Studio starts and restart it.",
+          actions: [{ id: "add_key", label: "Add an API key" }],
+          detail: "",
+        },
+      },
+    };
+    const { rerender } = render(
+      <ErrorCard
+        error={parseAgentError(missing)!}
+        configOptions={[]}
+        onNewSession={vi.fn()}
+        onChangeConfig={vi.fn()}
+        onAddKey={onAddKey}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Add an API key" }));
+    expect(onAddKey).toHaveBeenCalled();
+    rerender(
+      <ErrorCard error={parseAgentError(missing)!} configOptions={[]} onNewSession={vi.fn()} onChangeConfig={vi.fn()} />,
+    );
+    expect(screen.queryByRole("button", { name: "Add an API key" })).not.toBeInTheDocument();
+  });
+});

@@ -148,6 +148,7 @@ export function AgentPanel({
   const localComposerRef = useRef<ComposerHandle>(null);
   const composer = composerRef ?? localComposerRef;
   const composerEnabled = connected && Boolean(activeSessionId);
+  const currentProvider = configOptions.find((opt) => opt.id === "provider")?.currentValue ?? "";
   const history = useMemo(
     () =>
       timeline
@@ -317,6 +318,7 @@ export function AgentPanel({
                     }
                     onNewSession={onNewSession}
                     onChangeConfig={onChangeConfig}
+                    onAddKey={onAddKey ? () => onAddKey(currentProvider) : undefined}
                   />
                 </div>
               );

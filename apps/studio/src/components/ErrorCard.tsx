@@ -7,6 +7,8 @@ interface ErrorCardProps {
   onRetry?: () => void;
   onNewSession: () => void;
   onChangeConfig: (configId: string, value: string) => void;
+  /** Opens the API keys dialog for the session's provider; absent when Studio cannot store keys. */
+  onAddKey?: () => void;
 }
 
 const PICKERS: Record<string, string> = { switch_model: "model", switch_provider: "provider" };
@@ -15,7 +17,14 @@ const PICKERS: Record<string, string> = { switch_model: "model", switch_provider
  * A run-ending error: what happened, why, and what to do. Model and provider
  * actions open a picker in place; the run link points at its journal entry.
  */
-export function ErrorCard({ error, configOptions, onRetry, onNewSession, onChangeConfig }: ErrorCardProps) {
+export function ErrorCard({
+  error,
+  configOptions,
+  onRetry,
+  onNewSession,
+  onChangeConfig,
+  onAddKey,
+}: ErrorCardProps) {
   const [picker, setPicker] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const pickerOption = picker ? configOptions.find((opt) => opt.id === picker) : undefined;
@@ -27,6 +36,8 @@ export function ErrorCard({ error, configOptions, onRetry, onNewSession, onChang
       onRetry?.();
     } else if (id === "new_session") {
       onNewSession();
+    } else if (id === "add_key") {
+      onAddKey?.();
     }
   };
 
@@ -34,6 +45,7 @@ export function ErrorCard({ error, configOptions, onRetry, onNewSession, onChang
     (a) =>
       (a.id === "retry" && onRetry) ||
       a.id === "new_session" ||
+      (a.id === "add_key" && onAddKey) ||
       (PICKERS[a.id] && configOptions.some((opt) => opt.id === PICKERS[a.id])),
   );
 
