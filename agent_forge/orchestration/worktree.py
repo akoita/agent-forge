@@ -540,6 +540,27 @@ class WorktreeManager:
         """Force-remove a tracked worktree and optionally delete its branch."""
         await self._run_locked(self._remove_sync, run_id, delete_branch)
 
+    def _remove_branch_sync(self, branch: str) -> bool:
+        if not branch.startswith(self.branch_prefix + "/"):
+            return False
+        checkout = self._find_checkout_for_branch_sync(branch)
+        if checkout is not None:
+            self._remove_worktree_sync(checkout)
+        existed = self._branch_exists_sync(branch)
+        self._delete_branch_sync(branch)
+        return existed
+
+    async def remove_branch(self, branch: str) -> bool:
+        """Remove a branch this manager created, and any checkout of it.
+
+        Only branches under :attr:`branch_prefix` are touched, so a user's own
+        branch is never deleted.
+
+        Returns:
+            Whether the branch existed and was deleted.
+        """
+        return await self._run_locked(self._remove_branch_sync, branch)
+
     @contextlib.asynccontextmanager
     async def lease(
         self,

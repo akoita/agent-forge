@@ -239,6 +239,11 @@ class SuperAgentSettings(BaseModel):
     worktree_branch_prefix: str = "agent-forge/super"
     auto_integrate: bool = True
     approval_mode: Literal["auto", "prompt", "deny"] = "prompt"
+    swarms_enabled: bool = False
+    swarm_default_members: int = Field(default=3, ge=1, le=16)
+    swarm_max_members: int = Field(default=8, ge=1, le=16)
+    swarm_default_max_cost_usd: float = Field(default=1.0, gt=0.0)
+    swarm_default_max_minutes: float = Field(default=30.0, gt=0.0)
 
 
 class MCPServerSettings(BaseModel):

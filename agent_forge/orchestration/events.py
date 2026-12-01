@@ -57,6 +57,7 @@ class EventType(Enum):
     SUPER_TICKET_CONFLICT = "super.ticket.conflict"
     SUPER_TICKET_FAILED = "super.ticket.failed"
     SUPER_RUN_COMPLETED = "super.run.completed"
+    SUPER_SWARM_UPDATED = "super.swarm.updated"
 
 
 @dataclass

@@ -122,6 +122,15 @@ class _ThreadRuntime:
     error: str = ""
     provider: str | None = None
     model: str | None = None
+    usage_by_run: dict[str, tuple[int, float]] = field(default_factory=dict)
+
+    @property
+    def tokens(self) -> int:
+        return sum(tokens for tokens, _cost in self.usage_by_run.values())
+
+    @property
+    def cost_usd(self) -> float:
+        return sum(cost for _tokens, cost in self.usage_by_run.values())
 
     def add(self, kind: Literal["step", "state", "error"], text: str) -> None:
         self.activity.append(_ActivityItem(at=time.time(), kind=kind, text=text))
@@ -253,6 +262,9 @@ class ThreadService:
             "started_at": rt.started_at if rt is not None else None,
             "finished_at": rt.finished_at if rt is not None else None,
             "queued_notes": len(rt.pending_notes) if rt is not None else 0,
+            "tokens": rt.tokens if rt is not None else 0,
+            "cost_usd": round(rt.cost_usd, 6) if rt is not None else 0.0,
+            "swarm_id": str(ticket.metadata.get("swarm_id") or ""),
             "live": live,
         }
 
@@ -350,8 +362,12 @@ class ThreadService:
         provider: str | None = None,
         model: str | None = None,
         source: str = "supervisor",
+        metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Create a thread for *instructions* and start its worker.
+
+        ``metadata`` is stored on the thread's ticket, for example the swarm it
+        belongs to.
 
         Raises:
             ThreadError: The title or instructions are empty, or the kind is unknown.
@@ -378,7 +394,11 @@ class ThreadService:
                     scope_globs=globs,
                     risk_level=RiskLevel.LOW,
                     budget=TicketBudget(),
-                    metadata={_THREAD_SOURCE_TAG: True, "started_by": source},
+                    metadata={
+                        **(metadata or {}),
+                        _THREAD_SOURCE_TAG: True,
+                        "started_by": source,
+                    },
                 )
             ]
 
@@ -497,6 +517,35 @@ class ThreadService:
             rt.add("state", "Running checks")
         elif kind == "super.ticket.failed":
             rt.add("error", _short(data.get("error") or "Worker failed", 240))
+        elif kind == "token.usage":
+            meter = data.get("run") or {}
+            with contextlib.suppress(TypeError, ValueError):
+                rt.usage_by_run[event.run_id] = (
+                    int(meter.get("total_tokens") or 0),
+                    float(meter.get("cost_usd") or 0.0),
+                )
+        self._changed.set()
+
+    def ledger(self, root: Path) -> TicketLedger:
+        """Load the ticket ledger of *root*, as the thread views read it."""
+        return self._load(root)
+
+    def summary(self, ticket: Ticket) -> dict[str, Any]:
+        """Return the thread summary of *ticket*."""
+        return self._summary(ticket)
+
+    def usage(self, ticket_id: str) -> tuple[int, float]:
+        """Tokens and dollars a thread's workers used while this server ran."""
+        rt = self._runtime.get(ticket_id)
+        return (rt.tokens, rt.cost_usd) if rt is not None else (0, 0.0)
+
+    def is_live(self, ticket_id: str) -> bool:
+        """Whether a worker of this thread is running in this server now."""
+        rt = self._runtime.get(ticket_id)
+        return bool(rt is not None and rt.task is not None and not rt.task.done())
+
+    def notify_changed(self) -> None:
+        """Wake anyone waiting on thread changes, for example after a swarm update."""
         self._changed.set()
 
     # -- waiting ---------------------------------------------------------
