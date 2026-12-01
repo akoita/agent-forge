@@ -1,4 +1,4 @@
-import { useMemo, useRef, type Ref } from "react";
+import { memo, useMemo, useRef, type Ref } from "react";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import type {
   ACPConnectionState,
@@ -13,6 +13,7 @@ import type { TreeEntry } from "../types/workspace";
 import { ApprovalDialog } from "./ApprovalDialog";
 import { PromptComposer, type ComposerHandle } from "./PromptComposer";
 import { SafeMarkdown } from "./SafeMarkdown";
+import { ActivityGroup, ThoughtLine, type ActivityStep } from "./ActivityGroup";
 import { ToolCallCard, type ToolCallEntry } from "./ToolCallCard";
 import { imageDataUrl, type PromptImage } from "../utils/promptImages";
 
@@ -23,6 +24,55 @@ const STARTER_PROMPTS = [
   { label: "Start the dev server", text: "Start this project's dev server in the background and tell me its port." },
   { label: "Find a bug", text: "Look for a likely bug in this codebase, show me where, and propose a fix." },
 ];
+
+type TimelineRow =
+  | { kind: "entry"; entry: TimelineEntry }
+  | { kind: "group"; id: string; steps: ActivityStep[]; live: boolean };
+
+/**
+ * Folds each run of two or more steps (tool calls and reasoning notes)
+ * between messages into one group. The last run stays live while a turn runs.
+ */
+const ITERATION_MARKER = /^\s*Iteration \d+\/\d+\s*/;
+
+export function groupTimeline(timeline: TimelineEntry[], promptRunning: boolean): TimelineRow[] {
+  const rows: TimelineRow[] = [];
+  let run: ActivityStep[] = [];
+  const flush = (isLast: boolean): void => {
+    const tools = run.filter((step) => step.kind === "tool").length;
+    if (run.length >= 2 && tools >= 1) {
+      rows.push({ kind: "group", id: `grp-${run[0].id}`, steps: run, live: isLast && promptRunning });
+    } else {
+      rows.push(...run.map((entry): TimelineRow => ({ kind: "entry", entry })));
+    }
+    run = [];
+  };
+  for (const entry of timeline) {
+    if (entry.kind === "thought") {
+      // The loop's "Iteration 3/25" ticks say nothing a step does not.
+      const text = entry.text.replace(ITERATION_MARKER, "");
+      if (text.trim()) {
+        run.push(text === entry.text ? entry : { ...entry, text });
+      }
+    } else if (entry.kind === "tool") {
+      run.push(entry);
+    } else {
+      flush(false);
+      rows.push({ kind: "entry", entry });
+    }
+  }
+  flush(true);
+  return rows;
+}
+
+const AssistantMessage = memo(function AssistantMessage({ text }: { text: string }) {
+  return (
+    <div className="timeline-item timeline-msg timeline-assistant">
+      <div className="timeline-role">Agent</div>
+      <SafeMarkdown text={text} />
+    </div>
+  );
+});
 
 interface AgentPanelProps {
   connected: boolean;
@@ -91,6 +141,8 @@ export function AgentPanel({
         .filter((text) => text.trim().length > 0),
     [timeline],
   );
+
+  const rows = useMemo(() => groupTimeline(timeline, promptRunning), [timeline, promptRunning]);
 
   function seedPrompt(text: string): void {
     const handle = typeof composer === "object" && composer !== null ? composer.current : null;
@@ -187,10 +239,23 @@ export function AgentPanel({
             )}
           </div>
         ) : (
-          timeline.map((entry) => {
+          rows.map((row) => {
+            if (row.kind === "group") {
+              return (
+                <div key={row.id} className="timeline-item">
+                  <ActivityGroup
+                    steps={row.steps}
+                    live={row.live}
+                    onOpenLocation={onOpenLocation}
+                    onReviewDiff={onReviewDiff}
+                  />
+                </div>
+              );
+            }
+            const entry = row.entry;
             if (entry.kind === "user") {
               return (
-                <div key={entry.id} className="timeline-msg timeline-user">
+                <div key={entry.id} className="timeline-item timeline-msg timeline-user">
                   <div className="timeline-role">You</div>
                   {entry.images && entry.images.length > 0 ? (
                     <div className="timeline-images">
@@ -209,28 +274,19 @@ export function AgentPanel({
               );
             }
             if (entry.kind === "assistant") {
-              return (
-                <div key={entry.id} className="timeline-msg timeline-assistant">
-                  <div className="timeline-role">Agent</div>
-                  <SafeMarkdown text={entry.text} />
-                </div>
-              );
+              return <AssistantMessage key={entry.id} text={entry.text} />;
             }
             if (entry.kind === "thought") {
               return (
-                <details key={entry.id} className="timeline-thought">
-                  <summary>Agent reasoning note</summary>
-                  <div className="timeline-plain">{entry.text}</div>
-                </details>
+                <div key={entry.id} className="timeline-item">
+                  <ThoughtLine text={entry.text} />
+                </div>
               );
             }
             return (
-              <ToolCallCard
-                key={entry.id}
-                entry={entry}
-                onOpenLocation={onOpenLocation}
-                onReviewDiff={onReviewDiff}
-              />
+              <div key={entry.id} className="timeline-item">
+                <ToolCallCard entry={entry} onOpenLocation={onOpenLocation} onReviewDiff={onReviewDiff} />
+              </div>
             );
           })
         )}

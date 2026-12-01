@@ -116,3 +116,26 @@ class TestListDirectoryIntegration:
         result = await tool.execute({}, sandbox)
         assert result.exit_code == 0
         assert "hello.py" in result.output
+
+
+class TestRunShellStreamingIntegration:
+    @pytest.mark.asyncio
+    async def test_output_reaches_the_sink_before_the_command_ends(
+        self, sandbox: DockerSandbox
+    ) -> None:
+        import time
+
+        from agent_forge.sandbox.output_stream import streaming
+
+        arrivals: list[tuple[float, str]] = []
+        start = time.monotonic()
+        with streaming(lambda text: arrivals.append((time.monotonic() - start, text))):
+            result = await RunShellTool().execute(
+                {"command": "echo first; sleep 1; echo second >&2; exit 3"}, sandbox
+            )
+        assert result.exit_code == 3
+        assert "first" in result.output
+        assert "".join(text for _, text in arrivals) == "first\nsecond\n"
+        first_at = next(at for at, text in arrivals if "first" in text)
+        second_at = next(at for at, text in arrivals if "second" in text)
+        assert second_at - first_at >= 0.5

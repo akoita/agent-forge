@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { StudioApp } from "../App";
@@ -296,7 +296,8 @@ describe("StudioApp web code editor shell", () => {
     expect(await screen.findByText("Terminal (PTY)")).toBeInTheDocument();
 
     // Open src/main.py and edit
-    await user.click(screen.getByRole("button", { name: /main\.py/i }));
+    const explorer = screen.getByRole("complementary", { name: "Workspace Explorer" });
+    await user.click(within(explorer).getByRole("button", { name: /main\.py/i }));
     const editor = await screen.findByLabelText("Code Editor");
     expect(editor).toHaveValue("print('hello')\n");
 

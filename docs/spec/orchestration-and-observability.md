@@ -83,6 +83,7 @@ class EventType(Enum):
     CHECKPOINT_SAVED = "checkpoint.saved"
     TOOL_CALLED = "tool.called"
     TOOL_COMPLETED = "tool.completed"
+    TOOL_OUTPUT = "tool.output"  # live output deltas of a streaming tool
     PATCH_APPLIED = "patch.applied"
     APPROVAL_REQUESTED = "approval.requested"
     APPROVAL_DECIDED = "approval.decided"
@@ -108,7 +109,7 @@ class EventBus:
 
 ### Durable Typed Event Stream
 
-`JournalEventSink` subscribes to `EventBus` and appends each lifecycle event to `~/.agent-forge/runs/<run_id>/stream.jsonl` as a versioned `StreamEvent` (`schema_version="run-event-v1"`, monotonic 0-based `seq`, ISO-8601 `timestamp`, bounded JSON-safe `data`, and `truncated` flag when large tool payloads are trimmed).
+`JournalEventSink` subscribes to `EventBus` and appends each lifecycle event (except `tool.output`, whose deltas `tool.completed` repeats in full) to `~/.agent-forge/runs/<run_id>/stream.jsonl` as a versioned `StreamEvent` (`schema_version="run-event-v1"`, monotonic 0-based `seq`, ISO-8601 `timestamp`, bounded JSON-safe `data`, and `truncated` flag when large tool payloads are trimmed).
 
 `RunEventStream` provides a shared, resumable reader over `stream.jsonl`:
 

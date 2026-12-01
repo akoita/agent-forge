@@ -579,6 +579,11 @@ def _map_tool_completed(data: dict[str, Any], call_id: str) -> dict[str, Any]:
             "exit_code": exit_code,
             "output": data.get("output", ""),
             "error": data.get("error"),
+            **(
+                {"duration_ms": data["duration_ms"]}
+                if isinstance(data.get("duration_ms"), int)
+                else {}
+            ),
         },
     }
     if content:
@@ -613,6 +618,21 @@ def _map_patch_applied(data: dict[str, Any], call_id: str) -> dict[str, Any]:
         if locs:
             update["locations"] = locs
     return update
+
+
+def _map_tool_output(data: dict[str, Any], session_id: str, call_id: str) -> list[dict[str, Any]]:
+    delta = str(data.get("delta", "") or "")
+    if not delta:
+        return []
+    update = {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": call_id,
+        "content": [{"type": "content", "content": {"type": "text", "text": delta}}],
+        # Clients that know the flag append the delta; others replace the
+        # content. The completing update carries the full output either way.
+        "_meta": {"agentForge": {"outputDelta": True}},
+    }
+    return [_update_payload(session_id, update)]
 
 
 def map_stream_event_to_acp_updates(
@@ -666,6 +686,9 @@ def map_stream_event_to_acp_updates(
 
     if etype == "tool.completed":
         return [_update_payload(session_id, _map_tool_completed(data, call_id))]
+
+    if etype == "tool.output":
+        return _map_tool_output(data, session_id, call_id)
 
     if etype == "patch.applied":
         return [_update_payload(session_id, _map_patch_applied(data, call_id))]

@@ -7,6 +7,7 @@ Implements security constraints per spec § 4.3.
 from __future__ import annotations
 
 import asyncio
+import codecs
 import os
 import secrets
 import shlex
@@ -36,6 +37,7 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
+from agent_forge.sandbox.output_stream import OutputSink, current_sink, threadsafe_sink
 from agent_forge.sandbox.ports import (
     RELAY_SCRIPT,
     STOP_LISTENER_SCRIPT,
@@ -394,16 +396,26 @@ class DockerSandbox(Sandbox):
         command: str,
         timeout_seconds: int,
     ) -> tuple[ExecResult, bool]:
+        sink = current_sink()
+        user = f"{self._host_uid}:{self._host_gid}"
+        output: object
         try:
-            exit_code, output = await asyncio.wait_for(
-                asyncio.to_thread(
-                    container.exec_run,
-                    [shell, "-c", command],
-                    demux=True,
-                    user=f"{self._host_uid}:{self._host_gid}",
-                ),
-                timeout=timeout_seconds,
-            )
+            if sink is None:
+                exit_code, output = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        container.exec_run,
+                        [shell, "-c", command],
+                        demux=True,
+                        user=user,
+                    ),
+                    timeout=timeout_seconds,
+                )
+            else:
+                push = threadsafe_sink(sink, asyncio.get_running_loop())
+                exit_code, output = await asyncio.wait_for(
+                    asyncio.to_thread(_stream_exec, container, [shell, "-c", command], user, push),
+                    timeout=timeout_seconds,
+                )
         except TimeoutError:
             return (
                 ExecResult(
@@ -682,6 +694,40 @@ class DockerSandbox(Sandbox):
             f"rw,{exec_flag},nosuid,nodev,size={size},"
             f"uid={self._host_uid},gid={self._host_gid},mode=1777"
         )
+
+
+def _stream_exec(
+    container: Container,
+    argv: list[str],
+    user: str,
+    push: OutputSink,
+) -> tuple[int | None, tuple[bytes, bytes]]:
+    """Run ``argv`` in ``container`` and push output chunks as they arrive.
+
+    Returns the same shape as ``Container.exec_run(..., demux=True)``. Runs in
+    a worker thread.
+    """
+    client = container.client
+    if client is None:  # pragma: no cover - a model from a live client always has one
+        msg = "container has no Docker client"
+        raise APIError(msg)
+    api = client.api
+    exec_id = api.exec_create(container.id, argv, stdout=True, stderr=True, user=user)["Id"]
+    stdout: list[bytes] = []
+    stderr: list[bytes] = []
+    decoders = (
+        codecs.getincrementaldecoder("utf-8")(errors="replace"),
+        codecs.getincrementaldecoder("utf-8")(errors="replace"),
+    )
+    for chunks in api.exec_start(exec_id, stream=True, demux=True):
+        for chunk, sink_list, decoder in zip(chunks, (stdout, stderr), decoders, strict=True):
+            if chunk:
+                sink_list.append(chunk)
+                text = decoder.decode(chunk)
+                if text:
+                    push(text)
+    exit_code = api.exec_inspect(exec_id).get("ExitCode")
+    return exit_code, (b"".join(stdout), b"".join(stderr))
 
 
 def _is_missing_image_error(exc: BaseException) -> bool:
