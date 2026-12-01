@@ -104,6 +104,7 @@ pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py te
 | WebSocket & HTTP bridge | `WS /ws/acp`, `/ws/terminal`, `/ws/workspace/watch`, `/auth/session`, `/workspace/*` | Authenticated browser transport |
 | App preview | `GET /preview/ports`, `POST /preview/forward` | List servers in session sandboxes; forward one to a loopback URL. |
 | Processes | `GET /preview/processes/{session}/{process}/log`, `POST /preview/processes/{session}/{process}/stop`, `POST /preview/stop-port` | Read a background command's log tail; stop a command or whatever listens on a port. `GET /preview/ports` also lists the commands. |
+| Verification rerun | `POST /preview/rerun` `{sessionId, command}` | Run a command again in the session's sandbox for the verification panel. Returns exit code, output (last 200,000 characters) and duration. `409` when the sandbox stopped. |
 | Workspace images | `GET /workspace/image?path=` | Serve a workspace image to the Markdown preview. `400` for non-images or paths outside the workspace. |
 | Workspace selection | `GET /workspace/current`, `GET /workspace/browse`, `POST /workspace/open` | Show, browse, open or create the Studio folder. Other `/workspace/*` routes return `409` until a folder is open. |
 | Registry manifest | [`agent.json`](../../agent.json) | ACP Registry metadata |

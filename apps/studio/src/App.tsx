@@ -10,6 +10,8 @@ import { FileExplorer } from "./components/FileExplorer";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { PreviewPane, type PreviewTarget } from "./components/PreviewPane";
 import { ProcessesTray } from "./components/ProcessesTray";
+import { VerificationPanel } from "./components/VerificationPanel";
+import { latestVerificationRun } from "./utils/verification";
 import { QuickOpenModal } from "./components/QuickOpenModal";
 import { SuperAgentPanel } from "./components/SuperAgentPanel";
 import { TabBar } from "./components/TabBar";
@@ -121,6 +123,7 @@ export function StudioApp({
   const [superDiffs, setSuperDiffs] = useState<PendingDiffItem[]>([]);
   const [diagnostics] = useState<EditorDiagnostic[]>(initialDiagnostics);
   const composerRef = useRef<ComposerHandle>(null);
+  const [verificationOpen, setVerificationOpen] = useState(false);
   const draftStore = useRef(new Map<string, string>()).current;
   const [workspaceRoot, setWorkspaceRoot] = useState("");
   const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false);
@@ -197,6 +200,7 @@ export function StudioApp({
     onTurnCompleted: loadWorkspace,
     readFileBuffer,
   });
+  const verificationRun = useMemo(() => latestVerificationRun(acpSession.timeline), [acpSession.timeline]);
 
   const loadMemory = useCallback(async () => {
     if (!client.listMemory) {
@@ -1257,6 +1261,23 @@ export function StudioApp({
         ) : null}
       </div>
 
+      {verificationOpen ? (
+        <VerificationPanel
+          run={verificationRun}
+          onClose={() => setVerificationOpen(false)}
+          onOpenLocation={handleOpenAgentLocation}
+          onRerun={
+            client.rerunCommand && acpSession.activeSessionId
+              ? (command) => client.rerunCommand!(acpSession.activeSessionId!, command)
+              : undefined
+          }
+          onAskFix={(prompt) => {
+            setVerificationOpen(false);
+            composerRef.current?.setDraft(prompt);
+          }}
+        />
+      ) : null}
+
       {processesOpen ? (
         <ProcessesTray
           ports={previewPorts}
@@ -1279,6 +1300,11 @@ export function StudioApp({
         diagnostics={diagnostics}
         statusMessage={statusMessage}
         verification={acpSession.verification}
+        verificationOpen={verificationOpen}
+        onOpenVerification={() => {
+          setProcessesOpen(false);
+          setVerificationOpen((open) => !open);
+        }}
         terminalOpen={terminalOpen}
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
         previewPorts={previewPorts}

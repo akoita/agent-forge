@@ -2502,3 +2502,87 @@ code.processes-main {
 .turn-receipt-verify.failed {
   color: var(--danger);
 }
+
+/* Verification panel, opened from the Verify pill. */
+button.verification-pill {
+  font: inherit;
+  cursor: pointer;
+}
+
+.verification-panel {
+  width: min(760px, calc(100vw - 32px));
+}
+
+.verification-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 12px;
+}
+
+.verification-command {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-main);
+}
+
+.verification-status {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.verification-status.verification-passed {
+  color: var(--success);
+}
+
+.verification-status.verification-failed {
+  color: var(--danger);
+}
+
+.verification-status.verification-running,
+.verification-status.verification-idle {
+  color: var(--text-muted);
+}
+
+.verification-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+}
+
+.verification-error {
+  margin: 4px 12px;
+  color: var(--danger);
+}
+
+.verification-location {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.verification-location:hover,
+.verification-location:focus-visible {
+  text-decoration: underline;
+}
+
+.verification-log {
+  margin: 4px 12px 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg-root);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

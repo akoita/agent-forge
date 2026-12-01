@@ -240,6 +240,14 @@ export interface ProcessLog {
   exitCode: number | null;
 }
 
+/** A command run again from the verification panel. */
+export interface RerunResult {
+  command: string;
+  exitCode: number;
+  output: string;
+  durationMs: number;
+}
+
 export interface WorkspaceTransport {
   connectWithToken(bearerToken: string): Promise<void>;
   /** Reconnect with an existing session cookie; resolves false when there is none. */
@@ -292,6 +300,8 @@ export interface WorkspaceTransport {
   stopProcess?(sessionId: string, processId: string): Promise<void>;
   /** Stop whatever listens on a sandbox port. */
   stopPreviewPort?(port: number, sessionId?: string): Promise<void>;
+  /** Run a command again in the session's sandbox and return its output. */
+  rerunCommand?(sessionId: string, command: string): Promise<RerunResult>;
 }
 
 /** How a Markdown tab shows: source only, source beside a live preview, or preview only. */

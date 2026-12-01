@@ -1,6 +1,6 @@
 # Following the agent's turn
 
-How the Studio agent panel shows each step of a turn, streams a command's output while it runs, asks for approvals inline, meters the turn against its limits, and ends it with a receipt (`available`).
+How the Studio agent panel shows each step of a turn, streams a command's output while it runs, asks for approvals inline, meters the turn against its limits, ends it with a receipt, and opens a failed check's log to rerun or fix (`available`).
 
 ## What it does
 
@@ -88,12 +88,21 @@ Every turn that called a tool ends with a receipt:
 
 **Copy as Markdown** copies the receipt as a pull request description. The numbers come from the run journal (`~/.agent-forge/runs/<run-id>/journal.jsonl`). Other ACP clients get the receipt in `_meta.agentForge.receipt` of the `session/prompt` response.
 
+## Checking a failed command
+
+Click the **Verify** pill in the status bar to open the verification panel for the latest turn. It shows the turn's last failed command, or its last command when none failed:
+
+- The command, its status and duration, and the full log.
+- Failing tests (pytest, Jest, Vitest, Go) and file locations from the log. Click a location to open the file at that line. Paths in installed packages are left out.
+- **Rerun** runs the command again in the agent's sandbox. The agent does not see the result. If the sandbox stopped after idling, ask the agent to run it.
+- **Ask agent to fix** puts the command and the end of its log in the prompt box, for you to send or edit.
+
 ## How to test it
 
 ```bash
-pytest tests/unit/test_live_tool_output.py tests/unit/test_acp_conformance.py tests/unit/test_acp_inline_approvals.py tests/unit/test_run_meter.py tests/unit/test_turn_receipt.py -v
+pytest tests/unit/test_live_tool_output.py tests/unit/test_acp_conformance.py tests/unit/test_acp_inline_approvals.py tests/unit/test_run_meter.py tests/unit/test_turn_receipt.py tests/unit/test_verification_rerun.py -v
 pytest tests/integration/test_tools_integration.py -k Streaming -v   # needs Docker
-(cd apps/studio && npx vitest run src/__tests__/TurnTimeline.test.tsx src/__tests__/ApprovalDialog.test.tsx src/__tests__/RunMeter.test.tsx src/__tests__/TurnReceipt.test.tsx)
+(cd apps/studio && npx vitest run src/__tests__/TurnTimeline.test.tsx src/__tests__/ApprovalDialog.test.tsx src/__tests__/RunMeter.test.tsx src/__tests__/TurnReceipt.test.tsx src/__tests__/VerificationPanel.test.tsx)
 ```
 
 The ACP test holds a command open until Studio has received its first line, so it fails if output only arrives at the end.
