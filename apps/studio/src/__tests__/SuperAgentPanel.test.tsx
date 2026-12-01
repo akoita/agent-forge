@@ -62,6 +62,7 @@ function renderPanel(props: Partial<Parameters<typeof SuperAgentPanel>[0]> = {})
     onApproveThread: vi.fn(),
     onCancelThread: vi.fn(),
     onIntegrateThread: vi.fn(),
+    onOpenThreadPullRequest: vi.fn(),
     onReviewThreadDiff: vi.fn(),
     onSaveSettings: vi.fn(),
     onClose: vi.fn(),
@@ -134,7 +135,7 @@ describe("SuperAgentPanel", () => {
     await user.click(within(list).getByRole("button", { name: /All threads/ }));
     expect(within(list).getByText("shell pytest -q")).toBeInTheDocument();
     expect(within(list).getByText("Working")).toBeInTheDocument();
-    expect(within(list).getByText("Ready, unchecked")).toBeInTheDocument();
+    expect(within(list).getByText("Committed, unchecked")).toBeInTheDocument();
     expect(within(list).getAllByText(/needs you/i).length).toBeGreaterThan(0);
     expect(within(list).getByText("1 working")).toBeInTheDocument();
     await user.click(screen.getByLabelText("Open thread Write docs"));
@@ -182,8 +183,10 @@ describe("SuperAgentPanel", () => {
 
     await user.click(within(view).getByRole("button", { name: /Review diff/ }));
     expect(handlers.onReviewThreadDiff).toHaveBeenCalledWith(summary);
-    await user.click(within(view).getByRole("button", { name: /Integrate/ }));
-    expect(handlers.onIntegrateThread).toHaveBeenCalledWith(summary.id, undefined);
+    await user.click(within(view).getByRole("button", { name: /^Merge$/ }));
+    expect(handlers.onIntegrateThread).toHaveBeenCalledWith(summary.id);
+    await user.click(within(view).getByRole("button", { name: /Open PR/ }));
+    expect(handlers.onOpenThreadPullRequest).toHaveBeenCalledWith(summary.id);
     expect(within(view).getByText(/runs again from a fresh copy/)).toBeInTheDocument();
     await user.type(within(view).getByLabelText("Message this thread"), "Also add a test{Enter}");
     expect(handlers.onMessageThread).toHaveBeenCalledWith(summary.id, "Also add a test");
@@ -264,7 +267,8 @@ describe("SuperAgentPanel", () => {
         effective_verify_command: "",
         provider: "",
         model: "",
-        auto_integrate: true,
+        on_ready: "ask",
+        configured_on_ready: "ask",
       },
     });
     expect(screen.queryByLabelText("Check each thread with")).not.toBeInTheDocument();
@@ -272,12 +276,12 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByText(/claude-haiku-5-5/)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Check each thread with"), "pytest -q");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(handlers.onSaveSettings).toHaveBeenCalledWith("pytest -q", true);
+    expect(handlers.onSaveSettings).toHaveBeenCalledWith("pytest -q", "ask");
     await user.click(screen.getByRole("button", { name: "Thread settings" }));
-    await user.click(screen.getByLabelText("Merge finished threads into my branch automatically"));
-    expect(screen.getByText("Finished threads wait for you to choose Integrate.")).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Open a pull request"));
+    expect(screen.getByText(/Your checkout is not touched/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(handlers.onSaveSettings).toHaveBeenLastCalledWith(null, false);
+    expect(handlers.onSaveSettings).toHaveBeenLastCalledWith(null, "pull_request");
   });
 
   it("keeps a merged thread's diff one click away", async () => {
@@ -294,7 +298,7 @@ describe("SuperAgentPanel", () => {
     const handlers = renderPanel({ threads: [merged], counts: { merged: 1 } });
     const update = screen.getByLabelText("Thread update");
     expect(update).toHaveTextContent("Threads finished. 1 merged into your branch.");
-    expect(within(update).queryByRole("button", { name: /Integrate/ })).not.toBeInTheDocument();
+    expect(within(update).queryByRole("button", { name: /^Merge$/ })).not.toBeInTheDocument();
     await user.click(within(update).getByRole("button", { name: /Review diff/ }));
     expect(handlers.onReviewThreadDiff).toHaveBeenCalled();
   });
@@ -322,33 +326,44 @@ describe("SuperAgentPanel", () => {
 
     const ready = thread({ status: "ready", live: false, branch: "agent-forge/super/tkt-aaaaaaaaaa", detail: "Checks passed" });
     const handlers = rerender([started], [ready]);
-    expect(screen.getByLabelText("Thread update")).toHaveTextContent("Threads finished. Waiting for you: 1 ready to review.");
+    expect(screen.getByLabelText("Thread update")).toHaveTextContent("Threads finished. Waiting for you: 1 committed, to merge or open a PR.");
     // The card is not repeated in the update; its own buttons act.
     expect(screen.getAllByLabelText(/Thread card/)).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: /Integrate/ }));
-    expect(handlers.onIntegrateThread).toHaveBeenCalledWith(ready.id, undefined);
-    await user.click(screen.getByRole("button", { name: /Open/ }));
+    expect(screen.getByText("agent-forge/super/tkt-aaaaaaaaaa")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Merge$/ }));
+    expect(handlers.onIntegrateThread).toHaveBeenCalledWith(ready.id);
+    await user.click(screen.getByRole("button", { name: /^Open$/ }));
     expect(handlers.onSelectThread).toHaveBeenCalledWith(ready.id);
   });
 
-  it("explains a blocked merge and offers to stash and integrate", async () => {
+  it("disables Merge with the reason while your own changes block it, and keeps Open PR", async () => {
     const user = userEvent.setup();
-    const ready = thread({ status: "ready", live: false, branch: "b", detail: "Checks passed" });
-    const handlers = renderPanel({
-      threads: [ready],
-      integrations: {
-        [ready.id]: {
-          status: "dirty",
-          detail: "Your uncommitted changes to app.py overlap this change.",
-          files: ["app.py"],
-          can_stash: true,
-        },
-      },
+    const ready = thread({
+      status: "ready",
+      live: false,
+      branch: "agent-forge/super/tkt-aaaaaaaaaa",
+      detail: "Checks passed",
+      merge_blocked: "You have staged changes to README.md and app.py. Commit or unstage them first.",
     });
-    expect(screen.getByText(/Not merged yet/)).toBeInTheDocument();
-    expect(screen.getByText(/overlap this change/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Stash my changes/ }));
-    expect(handlers.onIntegrateThread).toHaveBeenCalledWith(ready.id, true);
+    const handlers = renderPanel({ threads: [ready] });
+    const merge = screen.getByRole("button", { name: /^Merge$/ });
+    expect(merge).toBeDisabled();
+    expect(screen.getByText(/Merge waits: You have staged changes/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Stash/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Open PR/ }));
+    expect(handlers.onOpenThreadPullRequest).toHaveBeenCalledWith(ready.id);
+  });
+
+  it("links an opened pull request instead of offering Merge", () => {
+    const ready = thread({
+      status: "ready",
+      live: false,
+      branch: "agent-forge/super/tkt-aaaaaaaaaa",
+      pr_url: "https://github.com/o/r/pull/7",
+    });
+    renderPanel({ threads: [ready] });
+    expect(screen.getByRole("link", { name: /View pull request/ })).toHaveAttribute("href", "https://github.com/o/r/pull/7");
+    expect(screen.queryByRole("button", { name: /^Merge$/ })).not.toBeInTheDocument();
   });
 
   it("finds the thread a tool call is about, and words the update", () => {
@@ -358,7 +373,7 @@ describe("SuperAgentPanel", () => {
     } as unknown as ToolCallEntry;
     expect(threadIdOf(entry)).toBe("tkt-0123456789");
     expect(updateSentence([thread({ status: "needs_you", live: false }), thread({ status: "ready", live: false })])).toBe(
-      "Threads finished. Waiting for you: 1 ready to review, 1 needs you.",
+      "Threads finished. Waiting for you: 1 committed, to merge or open a PR, 1 needs you.",
     );
   });
 

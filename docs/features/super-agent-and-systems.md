@@ -34,36 +34,44 @@ agent-forge system run examples/systems/single-agent.yaml --goal "Fix health end
 
 Open the Super-Agent from the activity bar on the left. It is a chat, like the Agent panel, and takes the Agent's place until you close it. Tell it what you want; it starts worker threads, follows them and reports back.
 
-A **thread** is one ticket that a worker runs in its own git worktree. When the worker finishes, the check command runs. A thread that is ready merges into your current branch on its own, because asking for work on the code base means asking for it there.
+A **thread** is one ticket that a worker runs in its own git worktree. When the worker finishes, the check command runs and Studio commits the work on the thread's own branch, without asking. Landing that branch is a separate step: by default the thread waits as **Committed** until you choose **Merge** or **Open PR**.
 
 ```mermaid
 flowchart LR
   U[You ask in the chat] --> S[Super-Agent]
   S -->|start_thread| W[Working]
   W --> C[Checking]
-  C -->|check passes| R[Ready]
-  C -->|no check set| RU[Ready, unchecked]
+  C -->|check passes or none set| R[Committed on its branch]
   C -->|check fails| N[Needs you]
   N -->|Let it run or a message| W
-  R -->|merges on its own| M[Merged]
-  RU -->|merges on its own| M
+  R -->|Merge, or policy merge| M[Merged]
+  R -->|Open PR, or policy pull_request| P[Pull request open]
   M -->|Review diff any time| M
 ```
 
 1. Ask for a change, for example `Add subtract() to calc.py with a test, and a multiply() too`. The Super-Agent starts one thread per independent change.
-2. Follow each thread on its card in the chat. The card shows the title, a live status, the step the worker is on and the elapsed time. When threads finish, an update at the end of the chat says what merged and what waits for you. The Super-Agent slot on the activity bar pulses while threads work and shows how many need you.
+2. Follow each thread on its card in the chat. The card shows the title, a live status, the step the worker is on and the elapsed time. When threads finish, an update at the end of the chat says what is committed, merged, or waits for you. The Super-Agent slot on the activity bar pulses while threads work and shows how many need you.
 3. Open any thread at any time from its card, or from **All threads** above the chat. You see its live steps, the worker's report, the full conversation and its instructions.
 4. In a thread, use **Message this thread** to steer it. A message to a running thread is applied when its current attempt ends; a message to a finished thread runs it again from a fresh copy with your note.
 5. Use **Review diff** to see what a thread changed, before or after it merged. The diff survives the merge: Studio keeps the change under `refs/agent-forge/tickets/<id>/` before it deletes the thread's branch.
 6. Use **Stop** on a running thread, or **Let it run** on one that waits for your approval.
 
-To review each change before it lands, open the gear button and clear **Merge finished threads into my branch automatically**. Finished threads then wait as **Ready** until you choose **Integrate**, or ask the Super-Agent to integrate them.
+### Merge or open a pull request
 
-Threads merge while you have uncommitted changes. Changes to files the thread did not touch stay as they are. When your changes overlap the thread's files, or some are staged, the merge waits and the card says why; the thread keeps its work. Choose **Stash my changes, integrate, restore them** to merge anyway. If restoring your changes conflicts, the card names the files, and your changes stay in `git stash list`.
+A committed thread offers two buttons:
+
+| Button | What it does | Your checkout |
+| --- | --- | --- |
+| **Merge** | Merges the thread's branch into your current branch with `git merge`. | Files the thread changed are updated; your other edits stay as they are. |
+| **Open PR** | Pushes the branch to `origin` and opens a GitHub pull request into your current branch. Needs a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN`, or `agent-forge auth login github`). | Not touched. |
+
+Studio never stashes or rewrites your uncommitted changes. When they would block a merge, because they overlap the thread's files or some are staged, **Merge** is disabled and the card says why under **Merge waits**. Commit your changes, or use **Open PR** instead. Once a pull request is open, the card links to it.
+
+To decide once what happens to finished threads, open the gear button and pick under **When a thread is done**: **Ask me** (the default), **Merge into my branch**, or **Open a pull request**. You can also tell the Super-Agent, for example "always open a PR"; it saves the same choice. The choice is kept for the folder across Studio restarts. Set a default for all folders with `super_agent.on_thread_ready` in `agent-forge.toml`.
 
 Workers can run read-only git commands such as `git status` and `git diff` in their sandbox. Studio commits their changes for them. Tool caches such as `__pycache__/`, `*.pyc`, `.pytest_cache/` and `node_modules/` are never committed, even without a `.gitignore`, so parallel threads do not conflict on them.
 
-The gear button holds the settings: the check command and automatic merging. It also names the model threads use. The settings last until Studio restarts. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Ready, unchecked**.
+The gear button holds the settings: the check command and what happens when a thread is done. It also names the model threads use. The settings are kept for the folder. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Committed, unchecked**.
 
 The Super-Agent cannot let a thread that waits for your approval run; only you can, with **Let it run**.
 
@@ -80,7 +88,7 @@ A failed thread shows what went wrong and what to do, for example **The model's 
 - **Session tokens:** when another tab renews the sign-in, an action that fails with a stale security token gets a new one and is sent once more.
 - **Connection:** after the connection drops, Studio reconnects with growing waits, up to 30 seconds apart.
 - **Updates:** when Studio is updated while a tab is open, a banner offers **Reload**.
-- **Older threads:** a thread that finished under an earlier Studio version, but lost its branch, comes back **Ready** with its diff, or **Merged** when the change is already in your branch.
+- **Older threads:** a thread that finished under an earlier Studio version, but lost its branch, comes back **Committed** with its diff, or **Merged** when the change is already in your branch.
 
 ### Swarms (experimental)
 
@@ -124,7 +132,7 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py 
 | Super-Agent CLI | `agent-forge super route \| status \| inbox \| resolve \| integrate` | Ticket ledger and worktree worker dispatch |
 | Systems CLI | `agent-forge system validate \| plan \| run` | Validate, plan, and dry-run `system.yaml` |
 | Studio supervisor session | ACP `session/new` with `_meta.agentForge.role: "supervisor"` | Super-Agent chat with thread tools, plus swarm tools when `super_agent.swarms_enabled` is on |
-| Threads HTTP API | `GET /workspace/super/threads`, `GET /workspace/super/threads/{id}`, `POST /workspace/super/threads/{id}/message \| approve \| cancel \| integrate`, `POST /workspace/super/threads/settings` | Studio thread list and thread view |
+| Threads HTTP API | `GET /workspace/super/threads`, `GET /workspace/super/threads/{id}`, `POST /workspace/super/threads/{id}/message \| approve \| cancel \| retry \| integrate \| pull-request`, `POST /workspace/super/threads/settings` | Studio thread list and thread view |
 | Ticket HTTP API | `GET /workspace/super/state`, `GET /workspace/super/ticket/{id}/diff`, `POST /workspace/super/route \| dispatch \| inbox/resolve \| integrate`, `POST /workspace/super/ticket/{id}/cancel` | Ticket ledger access and diff review |
 
 ## Limits

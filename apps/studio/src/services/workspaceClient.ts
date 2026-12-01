@@ -18,6 +18,7 @@ import type {
   SwarmDetailResponse,
   SwarmsResponse,
   ThreadsResponse,
+  OnReady,
   TreeEntry,
   WorkspaceChange,
   WorkspaceFile,
@@ -692,7 +693,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   private async threadAction(
     threadId: string,
-    action: "message" | "approve" | "cancel" | "integrate" | "retry",
+    action: "message" | "approve" | "cancel" | "integrate" | "retry" | "pull-request",
     body?: Record<string, unknown>,
   ): Promise<ThreadsResponse> {
     const resp = await this.send(
@@ -726,8 +727,12 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadAction(threadId, "retry", options.model ? { model: options.model } : undefined);
   }
 
-  integrateThread(threadId: string, options: { stashChanges?: boolean } = {}): Promise<ThreadsResponse> {
-    return this.threadAction(threadId, "integrate", { stash_changes: Boolean(options.stashChanges) });
+  integrateThread(threadId: string): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "integrate");
+  }
+
+  openThreadPullRequest(threadId: string): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "pull-request");
   }
 
   async listSwarms(): Promise<SwarmsResponse> {
@@ -778,12 +783,12 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.swarmAction(swarmId, "cancel");
   }
 
-  async updateThreadSettings(settings: { verifyCommand: string | null; autoIntegrate?: boolean }): Promise<ThreadsResponse> {
+  async updateThreadSettings(settings: { verifyCommand: string | null; onReady?: OnReady }): Promise<ThreadsResponse> {
     const resp = await this.send(this.url("/workspace/super/threads/settings"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
-      body: JSON.stringify({ verify_command: settings.verifyCommand, auto_integrate: settings.autoIntegrate }),
+      body: JSON.stringify({ verify_command: settings.verifyCommand, on_ready: settings.onReady }),
     });
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));

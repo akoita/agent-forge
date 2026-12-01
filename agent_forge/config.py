@@ -238,6 +238,8 @@ class SuperAgentSettings(BaseModel):
     worktree_root: str = ""
     worktree_branch_prefix: str = "agent-forge/super"
     auto_integrate: bool = True
+    #: What Studio does with a thread's committed branch: ask, merge it, or open a PR.
+    on_thread_ready: Literal["ask", "merge", "pull_request"] = "ask"
     approval_mode: Literal["auto", "prompt", "deny"] = "prompt"
     swarms_enabled: bool = False
     swarm_default_members: int = Field(default=3, ge=1, le=16)

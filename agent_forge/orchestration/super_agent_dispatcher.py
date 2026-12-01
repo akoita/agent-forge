@@ -37,11 +37,11 @@ from agent_forge.orchestration.super_agent_store import keep_ticket_change
 from agent_forge.orchestration.worktree import IntegrationResult, WorktreeManager
 from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
 from agent_forge.sandbox.factory import create_sandbox
+from agent_forge.tools.base import ToolRegistry
 
 if TYPE_CHECKING:
     from agent_forge.llm.base import LLMProvider
     from agent_forge.sandbox.base import Sandbox
-    from agent_forge.tools.base import ToolRegistry
 
 _READ_ONLY_KINDS = frozenset({TicketKind.RESEARCH, TicketKind.REVIEW})
 
@@ -93,9 +93,7 @@ class WorkerExecutionResult:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-NO_VERIFIER_SUMMARY = (
-    "Not checked: no verify command is set. Review the diff before you integrate it."
-)
+NO_VERIFIER_SUMMARY = "Not checked: no verify command is set. Review the diff before you merge it."
 """Summary for a ticket whose change ran with no verifier or verify command."""
 
 UNVERIFIED_REASON = "unverified"
@@ -182,6 +180,19 @@ def _isolated_sandbox_config(base: SandboxConfig | None) -> SandboxConfig:
     )
 
 
+#: The harness commits a ticket's work on its branch; the worker must not.
+_HARNESS_GIT_TOOLS = frozenset({"git_commit", "git_create_branch"})
+
+
+def _without_git_writes(tools: ToolRegistry) -> ToolRegistry:
+    """Drop the tools that commit or branch: the worktree's git data is read-only."""
+    kept = ToolRegistry()
+    for tool_def in tools.list_definitions():
+        if tool_def.name not in _HARNESS_GIT_TOOLS:
+            kept.register(tools.get(tool_def.name))
+    return kept
+
+
 def _format_ticket_prompt(ctx: TicketExecutionContext) -> str:
     lines = [
         f"Ticket: {ctx.ticket.title}",
@@ -262,7 +273,9 @@ class SubagentTicketWorker:
         child_tools = (
             build_read_only_registry(self._parent_tools)
             if is_read_only
-            else build_worker_registry(self._parent_tools, allow_nested_subagents=False)
+            else _without_git_writes(
+                build_worker_registry(self._parent_tools, allow_nested_subagents=False)
+            )
         )
         child_sb_cfg = _isolated_sandbox_config(self._sandbox_config)
         prompt = _format_ticket_prompt(ctx)
@@ -273,7 +286,10 @@ class SubagentTicketWorker:
             else (
                 "You are an isolated Super-Agent worker executing in your own Git worktree. "
                 "Complete only the assigned ticket goal within its scope; "
-                "never push branches or open PRs."
+                "never push branches or open PRs. Leave your changes uncommitted: the "
+                "harness commits them on this ticket's branch when you finish, so do not "
+                "run git add or git commit, and do not report a missing commit as a problem. "
+                "Read-only git commands such as git status and git diff work."
             )
         )
         system_prompt = build_system_prompt(

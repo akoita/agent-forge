@@ -155,7 +155,13 @@ def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str,
             ["new_session", "switch_model"],
         )
     if error_type in ("SandboxStartupError", "SandboxTimeoutError") or _has(
-        lower, "sandbox", "docker daemon", "bubblewrap", "bwrap"
+        lower,
+        "sandbox",
+        "docker daemon",
+        "bubblewrap",
+        "bwrap",
+        # docker-py when the daemon is down: "Error while fetching server API version"
+        "server api version",
     ):
         return (
             "sandbox_start",

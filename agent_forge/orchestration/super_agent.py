@@ -730,6 +730,23 @@ class TicketLedger:
         self._append_record("ticket", updated.model_dump(mode="json"), idempotency_key)
         return updated
 
+    def update_ticket_metadata(self, ticket_id: str, metadata_update: dict[str, Any]) -> Ticket:
+        """Merge *metadata_update* into a ticket's metadata without changing its state.
+
+        Raises:
+            KeyError: No ticket has *ticket_id*.
+        """
+        current = self.get_ticket(ticket_id)
+        updated = current.model_copy(
+            update={
+                "metadata": {**current.metadata, **metadata_update},
+                "updated_at": datetime.now(UTC).isoformat(),
+            }
+        )
+        self._tickets[ticket_id] = updated
+        self._append_record("ticket", updated.model_dump(mode="json"), None)
+        return updated
+
     def add_or_update_inbox_item(
         self,
         item: InboxItem,

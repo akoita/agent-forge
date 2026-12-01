@@ -78,6 +78,7 @@ merge_strategy = "merge"        # "merge" or "rebase"
 worktree_root = ""
 worktree_branch_prefix = "agent-forge/super"
 auto_integrate = true
+on_thread_ready = "ask"         # Studio threads: "ask", "merge", or "pull_request"
 approval_mode = "prompt"        # "auto", "prompt", or "deny"
 swarms_enabled = false          # opt-in agent swarms (experimental, RFC-007)
 swarm_default_members = 3       # members in a new swarm plan (1..16)
