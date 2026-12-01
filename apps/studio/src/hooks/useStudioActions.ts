@@ -32,6 +32,9 @@ export interface StudioActionDeps {
   /** Current theme preference, for the action's title. */
   theme: ThemePreference;
   setTheme: (theme: ThemePreference) => void;
+  /** Whether the activity bar shows labels, for the action's title. */
+  activityExpanded: boolean;
+  toggleActivityLabels: () => void;
   toggleMemory: () => void;
   toggleSuperAgent: () => void;
   toggleTerminal: () => void;
@@ -82,6 +85,13 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "view.processes", category: "View", title: "Show running processes", enabled: d.connected && d.canListProcesses, run: d.toggleProcesses },
       { id: "view.memory", category: "View", title: "Show or hide memory", enabled: d.connected, run: d.toggleMemory },
       { id: "view.superAgent", category: "View", title: "Show or hide Super-Agent", enabled: d.connected, run: d.toggleSuperAgent },
+      {
+        id: "view.activityLabels",
+        category: "View",
+        title: d.activityExpanded ? "Hide activity bar labels" : "Show activity bar labels",
+        enabled: true,
+        run: d.toggleActivityLabels,
+      },
       {
         id: "view.theme",
         category: "View",

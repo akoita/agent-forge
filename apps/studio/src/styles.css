@@ -4221,3 +4221,33 @@ button.verification-pill {
     animation: none;
   }
 }
+
+/* Activity bar with labels beside the icons */
+.activity-bar.is-expanded {
+  width: 168px;
+  padding: 6px;
+}
+
+.activity-bar.is-expanded .activity-group {
+  align-items: stretch;
+}
+
+.activity-bar.is-expanded .activity-btn {
+  width: 100%;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+}
+
+.activity-label {
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-bar.is-expanded .activity-badge {
+  top: 50%;
+  right: var(--space-2);
+  transform: translateY(-50%);
+}
