@@ -7,7 +7,9 @@ import contextlib
 import json
 import os
 import shlex
+import shutil
 import signal
+import subprocess
 import sys
 from contextlib import nullcontext, redirect_stdout
 from dataclasses import asdict
@@ -2492,12 +2494,82 @@ def _serve_acp_ws(
     uvicorn.run(app, host=host, port=port)
 
 
+_REPO_STUDIO_APP = Path(__file__).resolve().parent.parent / "apps" / "studio"
+
+
 def _resolve_studio_dist_dir(explicit: Path | None) -> Path | None:
     if explicit is not None:
         resolved = explicit.expanduser().resolve()
         return resolved if (resolved / "index.html").is_file() else None
-    repo_dist = Path(__file__).resolve().parent.parent / "apps" / "studio" / "dist"
+    repo_dist = _REPO_STUDIO_APP / "dist"
     return repo_dist if (repo_dist / "index.html").is_file() else None
+
+
+_STUDIO_SOURCE_INPUTS = ("src", "index.html", "package.json", "package-lock.json")
+
+
+def _studio_ui_is_stale(dist_dir: Path) -> bool:
+    """Return True when the Studio source changed after ``dist_dir`` was built.
+
+    Only a repo checkout has the source next to ``dist/``; a packaged UI is
+    never reported stale. ``git pull`` gives changed files a new mtime, so a
+    pull without ``npm run build`` shows up here.
+    """
+    app_root = dist_dir.parent
+    built_at = (dist_dir / "index.html").stat().st_mtime
+    for name in _STUDIO_SOURCE_INPUTS:
+        source = app_root / name
+        if not source.exists():
+            continue
+        paths = source.rglob("*") if source.is_dir() else (source,)
+        for path in paths:
+            if path.is_file() and path.stat().st_mtime > built_at:
+                return True
+    return False
+
+
+def _ensure_studio_ui_built(app_root: Path, out: Console) -> None:
+    """Rebuild the Studio UI of a repo checkout when it is missing or stale.
+
+    ``git pull`` alone then picks up Studio changes. Runs ``npm ci`` only when
+    the lockfile changed since the last install. Without npm, or when the build
+    fails, it prints the command to run and Studio serves the old build.
+    """
+    if not (app_root / "package.json").is_file():
+        return  # installed package: no source to build from
+    dist = app_root / "dist"
+    if (dist / "index.html").is_file() and not _studio_ui_is_stale(dist):
+        return
+    command = f"cd {app_root} && npm ci && npm run build"
+    npm = shutil.which("npm")
+    if npm is None:
+        out.print(
+            "[bold yellow]Studio UI is missing or older than its source[/bold yellow], "
+            f"and npm is not installed. Install Node 22, then run:\n  {command}"
+        )
+        return
+    installed = app_root / "node_modules" / ".package-lock.json"
+    lockfile = app_root / "package-lock.json"
+    steps: list[list[str]] = []
+    if not installed.is_file() or (
+        lockfile.is_file() and lockfile.stat().st_mtime > installed.stat().st_mtime
+    ):
+        steps.append([npm, "ci", "--no-audit", "--no-fund"])  # boundary-ok: npm flag
+    steps.append([npm, "run", "build"])
+    out.print("Studio UI is missing or older than its source; rebuilding it (npm run build)...")
+    for step in steps:
+        result = subprocess.run(  # noqa: S603 — fixed npm argv, no shell
+            step, cwd=app_root, capture_output=True, text=True, check=False
+        )
+        if result.returncode != 0:
+            tail = "\n".join((result.stdout + result.stderr).strip().splitlines()[-15:])
+            out.print(
+                f"[bold yellow]Rebuilding the Studio UI failed[/bold yellow] "
+                f"({' '.join(step[1:])}), so Studio serves the previous build.\n{tail}\n"
+                f"Fix the error, then run:\n  {command}"
+            )
+            return
+    out.print("[green]Studio UI rebuilt.[/green]")
 
 
 def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) -> tuple[str, ...]:
@@ -2556,6 +2628,12 @@ def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) 
     help="Optional built Studio dist/ directory (defaults to apps/studio/dist if present).",
 )
 @click.option(
+    "--rebuild-ui/--no-rebuild-ui",
+    default=True,
+    show_default=True,
+    help="Rebuild apps/studio/dist with npm when it is missing or older than its source.",
+)
+@click.option(
     "--open/--no-open",
     "open_browser",
     default=True,
@@ -2578,6 +2656,7 @@ def studio_launch(
     sessions_dir: Path | None,
     auth_token_env: str,
     studio_dist: Path | None,
+    rebuild_ui: bool,
     open_browser: bool,
     allowed_origins: tuple[str, ...],
 ) -> None:
@@ -2631,6 +2710,8 @@ def studio_launch(
     )
     env_token = os.environ.get(auth_token_env, "").strip()
     bearer_token = env_token or secrets.token_urlsafe(32)
+    if studio_dist is None and rebuild_ui:
+        _ensure_studio_ui_built(_REPO_STUDIO_APP, console)
     resolved_dist = _resolve_studio_dist_dir(studio_dist)
     origins = _build_studio_allowed_origins(host, port, allowed_origins)
     app = create_acp_ws_app(

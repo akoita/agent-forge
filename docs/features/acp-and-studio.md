@@ -20,11 +20,12 @@ Local editors (Zed, JetBrains, Neovim) over `stdio`, or local browser clients ov
 # Start stdio ACP server for editors
 agent-forge acp --approval-mode prompt
 
-# Build and launch Agent Forge Studio on loopback
-(cd apps/studio && npm install && npm run build)
+# Launch Agent Forge Studio on loopback (builds apps/studio/dist with npm when needed)
 agent-forge studio                      # pick or create a folder in the browser
 agent-forge studio --workspace ~/app    # or open an existing folder directly
 ```
+
+`agent-forge studio` serves the build in `apps/studio/dist/`. When that build is missing or older than the source, for example after a `git pull`, it rebuilds it with npm before starting (about 15 seconds; `npm ci` runs first only when `package-lock.json` changed). Without npm, or if the build fails, it prints the command to run and serves the previous build. `--no-rebuild-ui` turns this off.
 
 ### Choosing the workspace folder
 
