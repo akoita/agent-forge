@@ -90,17 +90,28 @@ The RFC-005 `AttentionBudget` limits how often the supervisor may interrupt. Tri
 
 ### Decision model
 
-The supervisor makes three kinds of decisions: where to route an instruction, when to interrupt the user, and how to split a goal. It makes them with the **LLM configured in the app**, through a separate `supervisor.model` setting that defaults to the session model.
+The supervisor's work splits into two kinds of thinking. Most of it is fast, one-shot judgment: pick one of a few options, score urgency, answer yes or no. The rest is open-ended: split a goal, summarize a session, write a message. A different model serves each kind best.
 
-Specialized decision models were reviewed in December 2026. None is ready for this job:
+**Decision models** ("System One" models) fit the first kind. They take text plus typed questions and return a typed answer with calibrated probabilities, in one round trip, and they generate no text. Examples on OpenRouter's [decision rankings](https://openrouter.ai/rankings/decisions) (week of 2026-11-23): TypeSafe Jev 1.13 and 1.14, Perplexity Decider, Liquid d1, GPT-6 Luna Decisions, Gemini Decision 1. They are called through `POST /api/alpha/decisions` with `choice`, `score`, and yes/no (`noul`) question types ([Jev guide](https://openrouter.ai/blog/insights/what-is-jev/)). Jev 1.14 costs about $0.04 per million input tokens and nothing for output.
 
-| Family | Example | Why not now |
+| Supervisor decision | Question type | Model |
 | --- | --- | --- |
-| Latent world models (JEPA) | [Value-guided JEPA planning](https://arxiv.org/abs/2601.00844) | Research prototypes on control tasks. No public API or weights for software work. |
-| Trained routers | [xRouter](https://arxiv.org/html/2510.08439v1), [Uno-Orchestra](https://arxiv.org/html/2605.05007) | 7B policies trained to route single queries to models. Not trained on agent sessions or on when to interrupt a person. |
-| Small orchestrators | [ParaManager](https://arxiv.org/html/2604.17009) | Plans parallel tool calls on math and QA benchmarks. No released weights found. |
+| Which session should get this instruction? | `choice` among session titles and summaries | decision model |
+| Does this event deserve an interruption now? | yes/no | decision model |
+| How urgent is this session for the user? | `score` on described levels | decision model |
+| Is this outgoing message safe to send without asking? | yes/no against the approval policy text | decision model |
+| Split a goal into sessions or tickets | multi-step plan | configured LLM |
+| Summarize a session, write a digest or a message | text generation | configured LLM |
+| Talk with the user | conversation and tools | configured LLM |
 
-So that a trained model can replace the LLM later, decisions go through one interface: `DecisionPolicy.decide(kind, context) -> Decision`. The first implementation calls the configured LLM. Every decision is logged with its context and the user's reaction (accepted, overridden, ignored). That log is the training and evaluation set for a future small router, and it lets us compare any candidate model against the LLM on our own data.
+Decisions go through one interface, `DecisionPolicy.decide(question, state) -> Decision`, where `Decision` holds the answer and its probabilities. Two implementations ship:
+
+1. **Decision-model policy.** Uses `supervisor.decision_model` (default `typesafe/jev-1.14`) through the existing `openrouter` provider and `OPENROUTER_API_KEY`.
+2. **LLM policy.** Asks the configured supervisor LLM the same typed question with structured output. It is the fallback when no decision model is configured, when the call fails, or when confidence is below `supervisor.decision_min_confidence`.
+
+Every decision is logged with its inputs, answer, probabilities, which policy answered, and the user's reaction (accepted, overridden, ignored). The log is our own benchmark: it compares decision models with the LLM on real supervisor work, and it picks the default from measured accuracy, cost, and latency.
+
+Latent world models (JEPA) and trained routers such as [xRouter](https://arxiv.org/html/2510.08439v1) were also reviewed. They are research prototypes or route single queries between LLMs, so they are not candidates today.
 
 ## Alternatives
 
