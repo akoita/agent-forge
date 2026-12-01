@@ -21,7 +21,11 @@ import {
 import { AgentPanel, type AgentPanelProps, type StarterPrompt } from "./AgentPanel";
 import type { ToolCallEntry } from "./ToolCallCard";
 import { SafeMarkdown } from "./SafeMarkdown";
+import { SwarmCard, SwarmList, SwarmView, swarmIdOf } from "./SwarmCard";
 import type {
+  SuperSwarm,
+  SwarmCandidate,
+  SwarmDetailResponse,
   SuperThread,
   SuperThreadDetail,
   ThreadIntegration,
@@ -672,6 +676,16 @@ export interface SuperAgentPanelProps {
   onReviewThreadDiff?: (thread: SuperThread) => void;
   onSaveSettings?: (verifyCommand: string | null, autoIntegrate: boolean) => Promise<void> | void;
   onClose: () => void;
+  /** Swarms of the folder (RFC-007), empty when swarms are off. */
+  swarms?: SuperSwarm[];
+  selectedSwarmId?: string | null;
+  swarmDetail?: SwarmDetailResponse | null;
+  onSelectSwarm?: (id: string | null) => void;
+  onChooseSwarmMember?: (swarmId: string, threadId: string) => void;
+  onIntegrateSwarm?: (swarmId: string) => void;
+  onCancelSwarm?: (swarmId: string) => void;
+  /** A member's unified patch, for the compare view. */
+  loadSwarmPatch?: (threadId: string) => Promise<string>;
 }
 
 /**
@@ -696,6 +710,14 @@ export function SuperAgentPanel({
   onReviewThreadDiff,
   onSaveSettings,
   onClose,
+  swarms = [],
+  selectedSwarmId = null,
+  swarmDetail = null,
+  onSelectSwarm,
+  onChooseSwarmMember,
+  onIntegrateSwarm,
+  onCancelSwarm,
+  loadSwarmPatch,
 }: SuperAgentPanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const selected = threads.find((t) => t.id === selectedThreadId) ?? null;
@@ -730,6 +752,13 @@ export function SuperAgentPanel({
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}
+      {swarms.length > 0 && onSelectSwarm ? (
+        <SwarmList
+          swarms={swarms}
+          selectedId={selectedSwarmId}
+          onSelect={(id) => onSelectSwarm(id === selectedSwarmId ? null : id)}
+        />
+      ) : null}
       {threads.length > 0 ? (
         <ThreadList
           threads={threads}
@@ -751,10 +780,24 @@ export function SuperAgentPanel({
     [onIntegrateThread, onReviewThreadDiff, onSelectThread],
   );
   const byId = useMemo(() => new Map(threads.map((t) => [t.id, t])), [threads]);
+  const swarmsById = useMemo(() => new Map(swarms.map((s) => [s.id, s])), [swarms]);
 
-  // A started thread shows as a live card where the Super-Agent started it.
+  // A started thread or swarm shows as a live card where the Super-Agent started it.
   const renderToolCall = useCallback(
     (entry: ToolCallEntry): ReactNode | null => {
+      if (entry.title === "start_swarm") {
+        const swarm = swarmsById.get(swarmIdOf(entry));
+        if (!swarm) return null;
+        return (
+          <SwarmCard
+            swarm={swarm}
+            busy={busy}
+            onOpen={() => onSelectSwarm?.(swarm.id)}
+            onOpenThread={(id) => onSelectThread(id)}
+            onCancel={onCancelSwarm ? () => onCancelSwarm(swarm.id) : undefined}
+          />
+        );
+      }
       if (entry.title !== "start_thread") return null;
       const thread = byId.get(threadIdOf(entry));
       if (!thread) return null;
@@ -767,7 +810,7 @@ export function SuperAgentPanel({
         />
       );
     },
-    [actions, busy, byId, integrations],
+    [actions, busy, byId, integrations, onCancelSwarm, onSelectSwarm, onSelectThread, swarmsById],
   );
 
   const shownInline = useMemo(
@@ -790,7 +833,27 @@ export function SuperAgentPanel({
     />
   );
 
-  const bodyOverride = selectedThreadId ? (
+  const selectedSwarm = selectedSwarmId ? (swarmsById.get(selectedSwarmId) ?? null) : null;
+  const swarmView = selectedSwarmId ? (
+    <SwarmView
+      detail={swarmDetail && swarmDetail.swarm.id === selectedSwarmId ? swarmDetail : null}
+      summary={selectedSwarm}
+      busy={busy}
+      onBack={() => onSelectSwarm?.(null)}
+      onChoose={onChooseSwarmMember ? (tid) => onChooseSwarmMember(selectedSwarmId, tid) : undefined}
+      onIntegrate={onIntegrateSwarm ? () => onIntegrateSwarm(selectedSwarmId) : undefined}
+      onCancel={onCancelSwarm ? () => onCancelSwarm(selectedSwarmId) : undefined}
+      onOpenThread={(id) => onSelectThread(id)}
+      onReviewDiff={
+        onReviewThreadDiff
+          ? (c: SwarmCandidate) => onReviewThreadDiff({ ...(byId.get(c.thread_id) as SuperThread), id: c.thread_id, title: c.title })
+          : undefined
+      }
+      loadPatch={loadSwarmPatch}
+    />
+  ) : undefined;
+
+  const bodyOverride = swarmView ?? (selectedThreadId ? (
     <ThreadView
       thread={detail}
       summary={selected}
@@ -805,7 +868,7 @@ export function SuperAgentPanel({
         onReviewThreadDiff && selected ? () => onReviewThreadDiff(selected) : undefined
       }
     />
-  ) : undefined;
+  ) : undefined);
 
   return (
     <AgentPanel

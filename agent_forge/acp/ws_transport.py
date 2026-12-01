@@ -128,6 +128,14 @@ class SuperRouteBody(BaseModel):
     allow_question: bool = False
 
 
+class SwarmSelectBody(BaseModel):
+    """Request body naming the swarm member the user chose."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    thread_id: str = Field(min_length=1, max_length=64)
+
+
 class ThreadMessageBody(BaseModel):
     """Request body for a follow-up instruction to a Super-Agent thread."""
 
@@ -1151,6 +1159,76 @@ def _register_thread_routes(
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
+async def _swarm_with_candidates(swarms: SwarmService, root: Path, swarm_id: str) -> dict[str, Any]:
+    """One swarm, plus the members a user can pick from once a best-of-N swarm finished."""
+    item = await asyncio.to_thread(swarms.detail, root, swarm_id)
+    candidates: list[dict[str, Any]] = []
+    if item["pattern"] == "best_of_n" and item["state"] in ("selecting", "ready"):
+        candidates = await swarms.candidates(root, swarm_id)
+    return {"swarm": item, "candidates": candidates}
+
+
+def _register_swarm_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    swarms: SwarmService,
+) -> None:
+    def _root() -> Path:
+        return workspace.require().root
+
+    @app.get("/workspace/super/swarms")
+    async def super_swarms(request: Request) -> dict[str, Any]:
+        auth.authenticate_http(request)
+        items = await asyncio.to_thread(swarms.list_swarms, _root())
+        return {"enabled": bool(swarms.defaults()["enabled"]), "swarms": items}
+
+    @app.get("/workspace/super/swarms/{swarm_id}")
+    async def super_swarm_detail(request: Request, swarm_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request)
+        try:
+            return await _swarm_with_candidates(swarms, _root(), swarm_id)
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+def _register_swarm_action_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    swarms: SwarmService,
+) -> None:
+    def _root() -> Path:
+        return workspace.require().root
+
+    async def _act(call: Awaitable[dict[str, Any]], swarm_id: str) -> dict[str, Any]:
+        try:
+            await call
+            return await _swarm_with_candidates(swarms, _root(), swarm_id)
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    @app.post("/workspace/super/swarms/{swarm_id}/select")
+    async def super_swarm_select(
+        request: Request, swarm_id: str, body: SwarmSelectBody
+    ) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        call = swarms.select(
+            _root(), swarm_id, body.thread_id, by="user", reason="chosen in Studio"
+        )
+        return await _act(call, swarm_id)
+
+    @app.post("/workspace/super/swarms/{swarm_id}/integrate")
+    async def super_swarm_integrate(request: Request, swarm_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        return await _act(swarms.integrate(_root(), swarm_id), swarm_id)
+
+    @app.post("/workspace/super/swarms/{swarm_id}/cancel")
+    async def super_swarm_cancel(request: Request, swarm_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        return await _act(swarms.cancel(_root(), swarm_id), swarm_id)
+
+
 def _register_thread_action_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
@@ -1430,7 +1508,7 @@ def create_acp_ws_app(
     )
     forwarder = PortForwarder(sandbox_pool)
     thread_service = ThreadService(dispatch_fn=super_dispatch_fn, session_store=SessionStore())
-    swarm_service = SwarmService(thread_service)
+    swarm_service = SwarmService(thread_service, config_loader=config_loader or load_config)
 
     @contextlib.asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -1470,6 +1548,8 @@ def create_acp_ws_app(
     app.state.swarm_service = swarm_service
     _register_thread_routes(app, auth, workspace, thread_service)
     _register_thread_action_routes(app, auth, workspace, thread_service)
+    _register_swarm_routes(app, auth, workspace, swarm_service)
+    _register_swarm_action_routes(app, auth, workspace, swarm_service)
     provider_keys = ProviderKeyService(
         config_loader=config_loader or load_config,
         store=credential_store or CredentialStore(),

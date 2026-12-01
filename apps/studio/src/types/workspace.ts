@@ -245,6 +245,10 @@ export interface SuperThread {
   has_diff?: boolean;
   /** Why the last merge did not happen, or a note about the merge. */
   integration?: ThreadIntegration | null;
+  /** The swarm this thread is a member of, if any. */
+  swarm_id?: string;
+  tokens?: number;
+  cost_usd?: number;
 }
 
 export interface ThreadActivity {
@@ -288,6 +292,78 @@ export interface ThreadIntegration {
   files: string[];
   /** Stashing your changes for the merge would unblock it. */
   can_stash?: boolean;
+}
+
+/** Where a swarm is in its lifecycle (RFC-007). */
+export type SwarmState =
+  | "awaiting_approval"
+  | "running"
+  | "selecting"
+  | "ready"
+  | "integrated"
+  | "cancelled"
+  | "failed";
+
+/** One member lane of a swarm. `status` is the member thread's status, or `planned`. */
+export interface SwarmMemberRow {
+  title: string;
+  role: string;
+  provider: string;
+  model: string;
+  thread_id: string;
+  status: ThreadStatus | "planned";
+  detail: string;
+  tokens: number;
+  cost_usd: number;
+}
+
+/** A group of threads on one goal, under one cost and time cap. */
+export interface SuperSwarm {
+  id: string;
+  title: string;
+  goal: string;
+  pattern: string;
+  state: SwarmState;
+  /** Why it is in this state; a failed swarm lists each member's outcome, one per line. */
+  detail: string;
+  caps: { members: number; max_cost_usd: number; max_minutes: number; max_tokens: number | null; stop_after_ready: number | null };
+  usage: { tokens: number; cost_usd: number; elapsed_seconds: number };
+  members: SwarmMemberRow[];
+  counts: Partial<Record<ThreadStatus | "planned", number>>;
+  /** The member chosen for merging, once there is one. */
+  selection: { thread_id?: string; title?: string; by?: string; reason?: string };
+  created_at: string;
+  started_at: string;
+  finished_at: string;
+  live: boolean;
+}
+
+/** A ready best-of-N member the user can choose, with what it changed. */
+export interface SwarmCandidate {
+  thread_id: string;
+  title: string;
+  provider: string;
+  model: string;
+  branch: string;
+  checked: boolean;
+  check_summary: string;
+  diff: { files: number; insertions: number; deletions: number } | null;
+  /** The worker's last message, shortened. */
+  note: string;
+  tokens: number;
+  cost_usd: number;
+  chosen: boolean;
+}
+
+export interface SwarmsResponse {
+  /** Whether `super_agent.swarms_enabled` is on. */
+  enabled: boolean;
+  swarms: SuperSwarm[];
+}
+
+export interface SwarmDetailResponse {
+  swarm: SuperSwarm;
+  candidates: SwarmCandidate[];
 }
 
 export interface ThreadsResponse {
@@ -431,6 +507,12 @@ export interface WorkspaceTransport {
   cancelThread?(threadId: string): Promise<ThreadsResponse>;
   integrateThread?(threadId: string, options?: { stashChanges?: boolean }): Promise<ThreadsResponse>;
   updateThreadSettings?(settings: { verifyCommand: string | null; autoIntegrate?: boolean }): Promise<ThreadsResponse>;
+  /** Swarms of the open folder (RFC-007). */
+  listSwarms?(): Promise<SwarmsResponse>;
+  getSwarm?(swarmId: string): Promise<SwarmDetailResponse>;
+  selectSwarmMember?(swarmId: string, threadId: string): Promise<SwarmDetailResponse>;
+  integrateSwarm?(swarmId: string): Promise<SwarmDetailResponse>;
+  cancelSwarm?(swarmId: string): Promise<SwarmDetailResponse>;
   /** Ports that servers in the agent's sandbox listen on. */
   listPreviewPorts?(): Promise<PreviewPort[]>;
   /** Forward a sandbox port to a loopback URL the browser can open. */

@@ -133,6 +133,16 @@ export function Workbench() {
             onReviewThreadDiff={client.getSuperTicketDiff ? (thread) => void superAgent.reviewThreadDiff(thread) : undefined}
             onSaveSettings={client.updateThreadSettings ? superAgent.saveSettings : undefined}
             onClose={() => viewDispatch({ type: "set", patch: { superAgent: false } })}
+            swarms={superAgent.swarms}
+            selectedSwarmId={superAgent.selectedSwarmId}
+            swarmDetail={superAgent.swarmDetail}
+            onSelectSwarm={superAgent.selectSwarm}
+            onChooseSwarmMember={client.selectSwarmMember ? superAgent.chooseSwarmMember : undefined}
+            onIntegrateSwarm={client.integrateSwarm ? superAgent.integrateSwarm : undefined}
+            onCancelSwarm={client.cancelSwarm ? superAgent.cancelSwarm : undefined}
+            loadSwarmPatch={
+              client.getSuperTicketDiff ? async (id) => (await client.getSuperTicketDiff!(id)).patch : undefined
+            }
           />
         ) : views.agent ? (
           <AgentPanel

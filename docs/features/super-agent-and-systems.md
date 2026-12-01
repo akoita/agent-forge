@@ -85,11 +85,21 @@ The estimate assumes each member uses up to `super_agent.default_ticket_max_toke
 
 The Super-Agent recommends a candidate but never picks one on its own. The member that gets merged is the one named on the approval card you accept.
 
+In Studio, a started swarm shows as one card in the Super-Agent chat. It lists every member with its model, status, tokens and cost, under a bar of the swarm's cost against its cap. **Compare** opens the ready members side by side: check result, change size, the worker's note and the patch. Choose one, then **Merge**; Studio discards the others. **Stop swarm** cancels it at any point. The command palette's **Show swarms** opens the newest swarm, and the **Swarms** row above the chat lists them all.
+
+| Swarm HTTP route | Purpose |
+| --- | --- |
+| `GET /workspace/super/swarms` | Every swarm of the folder, and whether swarms are on |
+| `GET /workspace/super/swarms/{id}` | One swarm, with its candidates once it is selecting or ready |
+| `POST /workspace/super/swarms/{id}/select` | Choose a member (`{"thread_id": "tkt-..."}`) |
+| `POST /workspace/super/swarms/{id}/integrate` | Merge the chosen member and discard the others |
+| `POST /workspace/super/swarms/{id}/cancel` | Stop the swarm |
+
 ## How to test it
 
 ```bash
 pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_super_swarms.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
-(cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx)
+(cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx src/__tests__/SwarmCard.test.tsx && npx playwright test e2e/swarms.spec.ts)
 ```
 
 ## Surfaces
@@ -113,5 +123,5 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py 
 - [ADR-031: Multi-Agent Cloud Platform & Super-Agent](../adr/031-multi-agent-cloud-platform-and-super-agent.md)
 - [RFC-005: Super-Agent Project Orchestration](../rfcs/005-super-agent-project-orchestration.md)
 - [RFC-006: Super-Agent as a Session Supervisor](../rfcs/006-super-agent-session-supervisor.md) (accepted, first slice implemented)
-- [RFC-007: Agent Swarms in the Super-Agent](../rfcs/007-agent-swarms.md) (accepted, [ADR-035](../adr/035-agent-swarms-pattern-runtime.md); runtime, best-of-N and supervisor tools, behind `super_agent.swarms_enabled`; no Studio swarm card yet)
+- [RFC-007: Agent Swarms in the Super-Agent](../rfcs/007-agent-swarms.md) (accepted, [ADR-035](../adr/035-agent-swarms-pattern-runtime.md); runtime, best-of-N, supervisor tools and the Studio swarm card, behind `super_agent.swarms_enabled`)
 - [Roadmap](../roadmap.md)
