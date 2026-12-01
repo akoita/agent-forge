@@ -236,6 +236,8 @@ export interface SuperThread {
   checked: boolean;
   /** Ready, but no check command ran. */
   unchecked: boolean;
+  /** The worker found nothing to change, so the thread ended without a merge. */
+  no_change?: boolean;
   /** Check result, failure reason, or why it waits. */
   detail: string;
   /** What the worker is doing now, while it runs. */

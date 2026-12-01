@@ -96,6 +96,7 @@ _STATUS_BY_STATE: dict[TicketState, ThreadStatus] = {
 
 _QUEUED_STATES = frozenset({TicketState.INTAKE, TicketState.TRIAGED, TicketState.ADMITTED})
 _NOT_STARTED_DETAIL = "Not running. Choose Let it run to start it."
+_NO_CHANGE_DETAIL = "Nothing to change: the work was already done."
 _RETRIED_DETAIL = "Retried as a new thread."
 _WORK_LOST_DETAIL = "Its earlier work is no longer in the repository. Choose Let it run to redo it."
 
@@ -350,12 +351,18 @@ class ThreadService:
         status = _STATUS_BY_STATE.get(ticket.state, "queued")
         reason = str(ticket.metadata.get("verification_reason") or "")
         detail = ticket.blocked_reason or ticket.verification_summary
+        no_change = (
+            ticket.state == TicketState.INTEGRATED
+            and ticket.metadata.get("integration_status") == "no_changes"
+        )
         if status in ("running", "checking") and not live:
             status = "failed"
             detail = _STALE_DETAIL
         if status == "failed" and ticket.ticket_id in self._retried:
             status = "cancelled"
             detail = _RETRIED_DETAIL
+        elif status == "merged" and no_change:
+            detail = ticket.verification_summary or _NO_CHANGE_DETAIL
         elif status == "merged":
             detail = "Merged into your branch."
         elif status == "queued" and not live:
@@ -371,6 +378,9 @@ class ThreadService:
             else:
                 detail = _NOT_STARTED_DETAIL
         detail = strip_cli_advice(detail) if detail else detail
+        if detail:
+            # Older threads stored wording from before "integrate" became "merge".
+            detail = detail.replace("before you integrate it", "before you merge it")
         return {
             "id": ticket.ticket_id,
             "title": ticket.title,
@@ -379,6 +389,8 @@ class ThreadService:
             "kind": ticket.kind.value,
             "checked": status == "ready" and reason not in ("", "unverified"),
             "unchecked": status == "ready" and reason == "unverified",
+            # The worker found nothing to change, so nothing was merged.
+            "no_change": no_change,
             "detail": _short(detail, 240) if detail else "",
             "current_step": (
                 rt.current_step if rt is not None and (status == "running" or rt.merging) else ""
@@ -1226,6 +1238,8 @@ def _outcome_text(ticket: Ticket) -> str:
     if status == "conflict":
         return "Conflicts with your branch"
     if status == "merged":
+        if ticket.metadata.get("integration_status") == "no_changes":
+            return "Nothing to change"
         return "Merged"
     return status.capitalize()
 

@@ -181,8 +181,9 @@ describe("SuperAgentPanel", () => {
     expect(within(view).getByText("Add GET /health to app.py.")).toBeInTheDocument();
     expect(within(view).getByText("Return JSON.")).toBeInTheDocument();
     expect(within(view).getByText("Worker's report")).toBeInTheDocument();
-    // The chat's prompt box gives way to the thread's own message box.
-    expect(screen.queryByRole("textbox", { name: /prompt/i })).not.toBeInTheDocument();
+    // The thread opens beside the chat, so the Super-Agent's prompt box stays.
+    expect(screen.getByRole("textbox", { name: /prompt/i })).toBeInTheDocument();
+    expect(within(view).getByText(/To this thread only/)).toBeInTheDocument();
 
     await user.click(within(view).getByRole("button", { name: /Review diff/ }));
     expect(handlers.onReviewThreadDiff).toHaveBeenCalledWith(summary);
@@ -191,9 +192,9 @@ describe("SuperAgentPanel", () => {
     await user.click(within(view).getByRole("button", { name: /Open PR/ }));
     expect(handlers.onOpenThreadPullRequest).toHaveBeenCalledWith(summary.id);
     expect(within(view).getByText(/runs again from a fresh copy/)).toBeInTheDocument();
-    await user.type(within(view).getByLabelText("Message this thread"), "Also add a test{Enter}");
+    await user.type(within(view).getByLabelText("Message thread Add health route"), "Also add a test{Enter}");
     expect(handlers.onMessageThread).toHaveBeenCalledWith(summary.id, "Also add a test");
-    await user.click(within(view).getByRole("button", { name: /Chat/ }));
+    await user.click(within(view).getByRole("button", { name: /Close/ }));
     expect(handlers.onSelectThread).toHaveBeenCalledWith(null);
   });
 
@@ -203,7 +204,7 @@ describe("SuperAgentPanel", () => {
     const handlers = renderPanel({ threads: [waiting], selectedThreadId: waiting.id });
     await user.click(screen.getByRole("button", { name: /Let it run/ }));
     expect(handlers.onApproveThread).toHaveBeenCalledWith(waiting.id);
-    expect(screen.getByText(/Sending approves it/)).toBeInTheDocument();
+    expect(screen.getByText(/Sending approves this thread/)).toBeInTheDocument();
   });
 
   it("explains a quota failure and retries it on another model", async () => {

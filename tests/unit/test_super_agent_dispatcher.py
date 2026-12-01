@@ -471,6 +471,47 @@ class TestSuperAgentDispatcher:
             assert "empty patch" in ticket.blocked_reason
 
     @pytest.mark.asyncio
+    async def test_empty_patch_without_a_verifier_ends_as_nothing_to_change(
+        self, tmp_path: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        ledger = TicketLedger(tmp_path / "ledger")
+
+        async def _planner(*_args: Any) -> list[TicketDraft]:
+            return [TicketDraft(title="Fix mul", goal="Fix mul()", scope_globs=["shared.py"])]
+
+        router = SuperAgentRouter(repo_path=repo, ledger=ledger, planner_fn=_planner)
+        route = await router.route_input("Fix mul")
+        ticket_id = route.admitted_ids[0]
+        base = _git(repo, "rev-parse", "HEAD")
+        calls = 0
+
+        async def _worker(ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            nonlocal calls
+            del ctx
+            calls += 1
+            return WorkerExecutionResult(success=True, summary="Already merged; nothing to do.")
+
+        dispatcher = SuperAgentDispatcher(
+            repo_path=repo,
+            ledger=ledger,
+            worker_fn=_worker,
+            worktree_root=tmp_path / "wts",
+        )
+        batch = await dispatcher.run_until_idle(parent_input_id=route.project_input.input_id)
+
+        ticket = ledger.get_ticket(ticket_id)
+        # One attempt, no retry and no human escalation for a no-op.
+        assert calls == 1
+        assert ticket.state == TicketState.INTEGRATED
+        assert tuple(batch.integrated_ids) == (ticket_id,)
+        assert ticket.metadata["verification_reason"] == "no_change"
+        assert ticket.metadata["integration_status"] == "no_changes"
+        assert ticket.verification_summary.startswith("Nothing to change")
+        assert _git(repo, "rev-parse", "HEAD") == base
+        assert _git(repo, "branch", "--list", "agent-forge/super/*") == ""
+
+    @pytest.mark.asyncio
     async def test_conflict_aborts_cleanly_without_mutating_target_and_escalates(
         self,
         tmp_path: Path,

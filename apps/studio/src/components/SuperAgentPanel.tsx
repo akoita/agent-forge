@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -65,7 +64,7 @@ interface StatusLook {
 const ICON = 14;
 
 /** Label, color and icon of a thread status, shared by rows, badges and counts. */
-export function statusLook(status: ThreadStatus, unchecked = false): StatusLook {
+export function statusLook(status: ThreadStatus, unchecked = false, noChange = false): StatusLook {
   switch (status) {
     case "queued":
       return { label: "Queued", tone: "neutral", icon: <Clock size={ICON} /> };
@@ -86,7 +85,9 @@ export function statusLook(status: ThreadStatus, unchecked = false): StatusLook 
     case "conflict":
       return { label: "Conflict", tone: "warn", icon: <GitMerge size={ICON} /> };
     case "merged":
-      return { label: "Merged", tone: "success", icon: <GitMerge size={ICON} /> };
+      return noChange
+        ? { label: "Nothing to change", tone: "muted", icon: <CheckCircle2 size={ICON} /> }
+        : { label: "Merged", tone: "success", icon: <GitMerge size={ICON} /> };
     case "failed":
       return { label: "Failed", tone: "danger", icon: <XCircle size={ICON} /> };
     case "cancelled":
@@ -175,7 +176,7 @@ export function ThreadList({ threads, counts, selectedId, onSelect, startCollaps
       ) : (
         <ul className="thread-rows">
           {threads.map((thread) => {
-            const look = statusLook(thread.status, thread.unchecked);
+            const look = statusLook(thread.status, thread.unchecked, thread.no_change);
             const secondary =
               thread.status === "running" && thread.current_step
                 ? thread.current_step
@@ -399,7 +400,7 @@ export function ThreadCard({
   onIntegrate,
   onOpenPullRequest,
 }: ThreadActionsProps) {
-  const look = statusLook(thread.status, thread.unchecked);
+  const look = statusLook(thread.status, thread.unchecked, thread.no_change);
   const now = useNow(isActive(thread));
   const sub = isActive(thread) ? thread.current_step || "Starting" : thread.error?.title || thread.detail;
   const hasDiff = thread.has_diff ?? Boolean(thread.branch);
@@ -527,7 +528,7 @@ function messageHint(status: ThreadStatus): string {
     case "queued":
       return "It starts with your message added.";
     case "needs_you":
-      return "Sending approves it and runs it with your message.";
+      return "Sending approves this thread and runs it again with your message.";
     case "ready":
     case "conflict":
       return "It runs again from a fresh copy with your message.";
@@ -572,14 +573,14 @@ export function ThreadView({
       <div className="thread-view">
         <div className="thread-view-head">
           <button type="button" className="super-btn super-btn-quiet" onClick={onBack}>
-            <ArrowLeft size={ICON} /> Chat
+            <X size={ICON} /> Close
           </button>
         </div>
         <p className="thread-empty">This thread is no longer listed.</p>
       </div>
     );
   }
-  const look = statusLook(base.status, base.unchecked);
+  const look = statusLook(base.status, base.unchecked, base.no_change);
   const live = isActive(base);
   const canCancel = !["merged", "failed", "cancelled"].includes(base.status);
 
@@ -595,7 +596,7 @@ export function ThreadView({
     <div className="thread-view" aria-label={`Thread ${base.title}`}>
       <div className="thread-view-head">
         <button type="button" className="super-btn super-btn-quiet" onClick={onBack}>
-          <ArrowLeft size={ICON} /> Chat
+          <X size={ICON} /> Close
         </button>
         <div className="thread-view-title">
           <h2>{base.title}</h2>
@@ -719,9 +720,13 @@ export function ThreadView({
       </div>
 
       <form className="thread-message" onSubmit={(ev) => void submit(ev)}>
+        <p className="thread-message-target">
+          To this thread only: <strong>{base.title}</strong>
+          <span className="super-muted"> · For the Super-Agent, use its own chat box.</span>
+        </p>
         <textarea
-          aria-label="Message this thread"
-          placeholder="Message this thread…"
+          aria-label={`Message thread ${base.title}`}
+          placeholder={`Tell “${base.title}” what to do next…`}
           value={draft}
           rows={2}
           onChange={(ev) => setDraft(ev.target.value)}
@@ -1020,7 +1025,7 @@ export function SuperAgentPanel({
     />
   ) : undefined;
 
-  const bodyOverride = swarmView ?? (selectedThreadId ? (
+  const threadPanel = swarmView ? undefined : (selectedThreadId ? (
     <ThreadView
       thread={detail}
       summary={selected}
@@ -1052,7 +1057,8 @@ export function SuperAgentPanel({
       emptyIntro="Tell the Super-Agent what you want. It answers, or splits the work into threads that run in parallel, then follows them for you."
       headerExtra={headerExtra}
       topSlot={topSlot}
-      bodyOverride={bodyOverride}
+      bodyOverride={swarmView}
+      sidePanel={threadPanel}
       minimalChrome
       renderToolCall={renderToolCall}
       timelineFooter={timelineFooter}

@@ -102,7 +102,11 @@ export function Workbench() {
               agentError: superSession.agentError,
               onDismissError: () => superSession.setAgentError(""),
               onSelectSession: (sessionId) => void superSession.selectSession(sessionId),
-              onNewSession: () => void superSession.createNewSession(),
+              onNewSession: () => {
+                // A new chat starts from the conversation, not from an open thread.
+                superAgent.selectThread(null);
+                void superSession.createNewSession();
+              },
               onChangeConfig: (configId, value) => void superSession.changeConfigOption(configId, value),
               onSendPrompt: (text) => void superSession.submitPrompt(text),
               modelHealth: superSession.modelHealth,
