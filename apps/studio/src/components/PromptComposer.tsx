@@ -175,7 +175,7 @@ export function PromptComposer({
       return;
     }
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, Math.max(320, window.innerHeight * 0.4))}px`;
     if (pendingCaretRef.current !== null && document.activeElement === el) {
       el.setSelectionRange(pendingCaretRef.current, pendingCaretRef.current);
       pendingCaretRef.current = null;

@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, type Ref } from "react";
+import { memo, useCallback, useMemo, useRef, type Ref } from "react";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import type {
   ACPConnectionState,
@@ -68,11 +68,17 @@ export function groupTimeline(timeline: TimelineEntry[], promptRunning: boolean)
   return rows;
 }
 
-const AssistantMessage = memo(function AssistantMessage({ text }: { text: string }) {
+const AssistantMessage = memo(function AssistantMessage({
+  text,
+  onOpenFile,
+}: {
+  text: string;
+  onOpenFile?: (path: string) => void;
+}) {
   return (
     <div className="timeline-item timeline-msg timeline-assistant">
       <div className="timeline-role">Agent</div>
-      <SafeMarkdown text={text} />
+      <SafeMarkdown text={text} onOpenFile={onOpenFile} />
     </div>
   );
 });
@@ -157,6 +163,7 @@ export function AgentPanel({
   );
 
   const rows = useMemo(() => groupTimeline(timeline, promptRunning), [timeline, promptRunning]);
+  const openFile = useCallback((path: string) => onOpenLocation(path, null), [onOpenLocation]);
 
   function seedPrompt(text: string): void {
     const handle = typeof composer === "object" && composer !== null ? composer.current : null;
@@ -166,7 +173,37 @@ export function AgentPanel({
   return (
     <aside className="studio-agent-slot" aria-label="ACP Agent Panel">
       <div className="agent-panel-header">
-        <span>Agent (ACP)</span>
+        <span className="agent-panel-title">Agent</span>
+        <div className="agent-session-bar">
+          <label htmlFor="acp-session-select" className="sr-only">
+            ACP Session
+          </label>
+          <select
+            id="acp-session-select"
+            className="agent-select"
+            value={activeSessionId ?? ""}
+            disabled={!connected || promptRunning}
+            onChange={(ev) => onSelectSession(ev.target.value)}
+          >
+            {!activeSessionId ? <option value="">No active session</option> : null}
+            {activeSessionId && !sessions.some((s) => s.sessionId === activeSessionId) ? (
+              <option value={activeSessionId}>{activeSessionId}</option>
+            ) : null}
+            {sessions.map((sess) => (
+              <option key={sess.sessionId} value={sess.sessionId}>
+                {sess.title || sess.sessionId}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={!connected || promptRunning}
+            onClick={onNewSession}
+          >
+            New
+          </button>
+        </div>
         <span className={`agent-conn-pill state-${connectionState}`}>
           {promptRunning ? "running" : connectionState}
         </span>
@@ -187,36 +224,6 @@ export function AgentPanel({
         </div>
       ) : null}
 
-      <div className="agent-session-bar">
-        <label htmlFor="acp-session-select" className="sr-only">
-          ACP Session
-        </label>
-        <select
-          id="acp-session-select"
-          className="agent-select"
-          value={activeSessionId ?? ""}
-          disabled={!connected || promptRunning}
-          onChange={(ev) => onSelectSession(ev.target.value)}
-        >
-          {!activeSessionId ? <option value="">No active session</option> : null}
-          {activeSessionId && !sessions.some((s) => s.sessionId === activeSessionId) ? (
-            <option value={activeSessionId}>{activeSessionId}</option>
-          ) : null}
-          {sessions.map((sess) => (
-            <option key={sess.sessionId} value={sess.sessionId}>
-              {sess.title || sess.sessionId}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={!connected || promptRunning}
-          onClick={onNewSession}
-        >
-          New
-        </button>
-      </div>
 
       {planEntries.length > 0 ? (
         <div className="agent-plan-box" aria-label="Execution Plan">
@@ -294,7 +301,7 @@ export function AgentPanel({
               );
             }
             if (entry.kind === "assistant") {
-              return <AssistantMessage key={entry.id} text={entry.text} />;
+              return <AssistantMessage key={entry.id} text={entry.text} onOpenFile={openFile} />;
             }
             if (entry.kind === "thought") {
               return (

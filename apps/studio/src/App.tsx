@@ -10,6 +10,7 @@ import { DiffReviewPane, type DiffRenderer } from "./components/DiffReviewPane";
 import { FileExplorer } from "./components/FileExplorer";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { PreviewPane, type PreviewTarget } from "./components/PreviewPane";
+import { ResizeHandle } from "./components/ResizeHandle";
 import { ProcessesTray } from "./components/ProcessesTray";
 import { VerificationPanel } from "./components/VerificationPanel";
 import { latestVerificationRun } from "./utils/verification";
@@ -43,6 +44,14 @@ import { detectLanguage } from "./utils/fuzzy";
 
 const SUPER_POLL_INTERVAL_MS = 3000;
 const PREVIEW_POLL_MS = 4000;
+
+/**
+ * Width of the file pane beside the agent, in percent of the main row. It is
+ * kept in memory only: Studio writes nothing to browser storage.
+ */
+const EDITOR_WIDTH_DEFAULT = 40;
+const EDITOR_WIDTH_MIN = 20;
+const EDITOR_WIDTH_MAX = 70;
 
 export interface StudioAppProps {
   transport?: WorkspaceTransport;
@@ -125,6 +134,8 @@ export function StudioApp({
   const [superDiffs, setSuperDiffs] = useState<PendingDiffItem[]>([]);
   const [diagnostics] = useState<EditorDiagnostic[]>(initialDiagnostics);
   const composerRef = useRef<ComposerHandle>(null);
+  const mainRowRef = useRef<HTMLDivElement>(null);
+  const [editorWidth, setEditorWidth] = useState(EDITOR_WIDTH_DEFAULT);
   const [verificationOpen, setVerificationOpen] = useState(false);
   const draftStore = useRef(new Map<string, string>()).current;
   const [workspaceRoot, setWorkspaceRoot] = useState("");
@@ -1112,6 +1123,10 @@ export function StudioApp({
     [acpSession.diffs, superDiffs],
   );
 
+  // With the agent open, the file pane shows only when it has something in it.
+  const editorVisible =
+    !agentPanelOpen || tabs.length > 0 || reviewingDiff || previewOpen || terminalOpen;
+
   return (
     <div className="studio-shell">
       <ConnectBar
@@ -1161,7 +1176,7 @@ export function StudioApp({
         </div>
       ) : null}
 
-      <div className="studio-main">
+      <div className="studio-main" ref={mainRowRef}>
         <FileExplorer
           entries={entries}
           activePath={activePath}
@@ -1174,7 +1189,58 @@ export function StudioApp({
           }}
         />
 
-        <main className="studio-editor-column">
+        {agentPanelOpen ? (
+          <AgentPanel
+            connected={connected}
+            connectionState={acpSession.connectionState}
+            sessions={acpSession.sessions}
+            activeSessionId={acpSession.activeSessionId}
+            configOptions={acpSession.configOptions}
+            availableCommands={acpSession.availableCommands}
+            planEntries={acpSession.planEntries}
+            timeline={acpSession.timeline}
+            pendingPermission={acpSession.pendingPermission}
+            pendingPermissionCount={acpSession.pendingPermissionCount}
+            usage={acpSession.usage}
+            promptRunning={acpSession.promptRunning}
+            agentError={acpSession.agentError}
+            onDismissError={() => acpSession.setAgentError("")}
+            onSelectSession={(sessionId) => void acpSession.selectSession(sessionId)}
+            onNewSession={() => void acpSession.createNewSession()}
+            onChangeConfig={(configId, value) =>
+              void acpSession.changeConfigOption(configId, value)
+            }
+            imageInputSupported={acpSession.imageInputSupported}
+            onSendPrompt={(text, images) => void acpSession.submitPrompt(text, images)}
+            onCancelTurn={acpSession.cancelTurn}
+            onRespondPermission={acpSession.respondPermission}
+            onOpenLocation={handleOpenAgentLocation}
+            onReviewDiff={handleReviewDiff}
+            files={entries}
+            draftStore={draftStore}
+            composerRef={composerRef}
+            missingKey={missingKey}
+            onAddKey={openApiKeys}
+          />
+        ) : null}
+
+        {agentPanelOpen && editorVisible ? (
+          <ResizeHandle
+            label="Resize file pane"
+            value={editorWidth}
+            min={EDITOR_WIDTH_MIN}
+            max={EDITOR_WIDTH_MAX}
+            defaultValue={EDITOR_WIDTH_DEFAULT}
+            containerRef={mainRowRef}
+            onChange={setEditorWidth}
+          />
+        ) : null}
+
+        <main
+          className={`studio-editor-column${agentPanelOpen ? " is-secondary" : ""}`}
+          hidden={!editorVisible}
+          style={agentPanelOpen ? { flexBasis: `${editorWidth}%` } : undefined}
+        >
           <TabBar
             tabs={tabs}
             activePath={activePath}
@@ -1303,40 +1369,6 @@ export function StudioApp({
           onClose={() => setSuperPanelOpen(false)}
         />
 
-        {agentPanelOpen ? (
-          <AgentPanel
-            connected={connected}
-            connectionState={acpSession.connectionState}
-            sessions={acpSession.sessions}
-            activeSessionId={acpSession.activeSessionId}
-            configOptions={acpSession.configOptions}
-            availableCommands={acpSession.availableCommands}
-            planEntries={acpSession.planEntries}
-            timeline={acpSession.timeline}
-            pendingPermission={acpSession.pendingPermission}
-            pendingPermissionCount={acpSession.pendingPermissionCount}
-            usage={acpSession.usage}
-            promptRunning={acpSession.promptRunning}
-            agentError={acpSession.agentError}
-            onDismissError={() => acpSession.setAgentError("")}
-            onSelectSession={(sessionId) => void acpSession.selectSession(sessionId)}
-            onNewSession={() => void acpSession.createNewSession()}
-            onChangeConfig={(configId, value) =>
-              void acpSession.changeConfigOption(configId, value)
-            }
-            imageInputSupported={acpSession.imageInputSupported}
-            onSendPrompt={(text, images) => void acpSession.submitPrompt(text, images)}
-            onCancelTurn={acpSession.cancelTurn}
-            onRespondPermission={acpSession.respondPermission}
-            onOpenLocation={handleOpenAgentLocation}
-            onReviewDiff={handleReviewDiff}
-            files={entries}
-            draftStore={draftStore}
-            composerRef={composerRef}
-            missingKey={missingKey}
-            onAddKey={openApiKeys}
-          />
-        ) : null}
       </div>
 
       {verificationOpen ? (

@@ -26,7 +26,7 @@ interface MarkdownPreviewProps {
 const ID_PREFIX = "user-content-";
 const REMARK_PLUGINS = [remarkGfm];
 
-function nodeText(node: ReactNode): string {
+export function nodeText(node: ReactNode): string {
   let text = "";
   Children.forEach(node, (child) => {
     if (typeof child === "string" || typeof child === "number") {
@@ -38,7 +38,8 @@ function nodeText(node: ReactNode): string {
   return text;
 }
 
-function CodeBlock({ children }: { children?: ReactNode }) {
+/** A fenced code block with a hover Copy button. */
+export function CodeBlock({ children }: { children?: ReactNode }) {
   const [copied, setCopied] = useState(false);
   const text = nodeText(children).replace(/\n$/, "");
   return (

@@ -1,191 +1,63 @@
-import type { ReactNode } from "react";
+import { memo } from "react";
+import Markdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { classifyMarkdownUrl } from "../utils/markdownLinks";
+import { CodeBlock } from "./MarkdownPreview";
 
 interface SafeMarkdownProps {
   text: string;
+  /** Open a workspace file that a relative link in the message points to. */
+  onOpenFile?: (workspacePath: string) => void;
 }
 
-type BlockNode =
-  | { kind: "code"; lang: string; content: string }
-  | { kind: "heading"; level: 1 | 2 | 3; text: string }
-  | { kind: "list"; ordered: boolean; items: string[] }
-  | { kind: "paragraph"; text: string };
-
-function isSafeHttpUrl(rawHref: string): boolean {
-  try {
-    const parsed = new URL(rawHref);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-function renderInline(text: string, keyPrefix: string): ReactNode[] {
-  const nodes: ReactNode[] = [];
-  const tokenPattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g;
-  let lastIndex = 0;
-  let partIdx = 0;
-
-  for (const match of text.matchAll(tokenPattern)) {
-    const index = match.index ?? 0;
-    if (index > lastIndex) {
-      nodes.push(text.slice(lastIndex, index));
-    }
-    const token = match[0];
-    const key = `${keyPrefix}-${partIdx++}`;
-    if (token.startsWith("`") && token.endsWith("`")) {
-      nodes.push(
-        <code key={key} className="md-inline-code">
-          {token.slice(1, -1)}
-        </code>,
-      );
-    } else if (token.startsWith("**") && token.endsWith("**")) {
-      nodes.push(<strong key={key}>{token.slice(2, -2)}</strong>);
-    } else if (token.startsWith("*") && token.endsWith("*")) {
-      nodes.push(<em key={key}>{token.slice(1, -1)}</em>);
-    } else if (token.startsWith("[")) {
-      const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
-      if (linkMatch && isSafeHttpUrl(linkMatch[2])) {
-        nodes.push(
-          <a
-            key={key}
-            href={linkMatch[2]}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="md-link"
-          >
-            {linkMatch[1]}
-          </a>,
-        );
-      } else {
-        nodes.push(<span key={key}>{linkMatch ? linkMatch[1] : token}</span>);
-      }
-    } else {
-      nodes.push(token);
-    }
-    lastIndex = index + token.length;
-  }
-
-  if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
-  }
-  return nodes;
-}
-
-function parseBlocks(source: string): BlockNode[] {
-  const lines = source.split(/\r?\n/);
-  const blocks: BlockNode[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-
-    if (line.trimStart().startsWith("```")) {
-      const lang = line.trimStart().slice(3).trim();
-      const codeLines: string[] = [];
-      i++;
-      while (i < lines.length && !lines[i].trimStart().startsWith("```")) {
-        codeLines.push(lines[i]);
-        i++;
-      }
-      if (i < lines.length && lines[i].trimStart().startsWith("```")) {
-        i++;
-      }
-      blocks.push({ kind: "code", lang, content: codeLines.join("\n") });
-      continue;
-    }
-
-    if (!line.trim()) {
-      i++;
-      continue;
-    }
-
-    const headingMatch = /^(#{1,3})\s+(.*)$/.exec(line);
-    if (headingMatch) {
-      const level = headingMatch[1].length as 1 | 2 | 3;
-      blocks.push({ kind: "heading", level, text: headingMatch[2] });
-      i++;
-      continue;
-    }
-
-    if (/^[-*]\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^[-*]\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^[-*]\s+/, ""));
-        i++;
-      }
-      blocks.push({ kind: "list", ordered: false, items });
-      continue;
-    }
-
-    if (/^\d+\.\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\d+\.\s+/, ""));
-        i++;
-      }
-      blocks.push({ kind: "list", ordered: true, items });
-      continue;
-    }
-
-    const paraLines: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() &&
-      !lines[i].trimStart().startsWith("```") &&
-      !/^(#{1,3})\s+/.test(lines[i]) &&
-      !/^[-*]\s+/.test(lines[i]) &&
-      !/^\d+\.\s+/.test(lines[i])
-    ) {
-      paraLines.push(lines[i]);
-      i++;
-    }
-    blocks.push({ kind: "paragraph", text: paraLines.join("\n") });
-  }
-
-  return blocks;
-}
+const REMARK_PLUGINS = [remarkGfm];
 
 /**
- * Pure React JSX streaming markdown renderer (never uses raw HTML injection).
+ * Render an agent message as GitHub Flavored Markdown: tables, nested lists,
+ * task lists, strikethrough and fenced code with a Copy button.
+ *
+ * Raw HTML is dropped, never injected. Only http(s) and mailto links leave
+ * Studio; workspace-relative links open the file; anything else renders as
+ * plain text. Images are never fetched, so a message cannot track the reader.
  */
-export function SafeMarkdown({ text }: SafeMarkdownProps) {
-  const blocks = parseBlocks(text);
+export const SafeMarkdown = memo(function SafeMarkdown({ text, onOpenFile }: SafeMarkdownProps) {
+  const components: Components = {
+    pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+    a: ({ href, children }) => {
+      const target = classifyMarkdownUrl("", href ?? "");
+      if (target.kind === "external") {
+        return (
+          <a href={href} target="_blank" rel="noopener noreferrer" className="md-link">
+            {children}
+          </a>
+        );
+      }
+      if (target.kind === "workspace" && onOpenFile) {
+        return (
+          <a
+            href={href}
+            className="md-link"
+            title={`Open ${target.path}`}
+            onClick={(event) => {
+              event.preventDefault();
+              // Keep a leading "/" so the app can strip an absolute workspace root.
+              onOpenFile(href?.startsWith("/") ? `/${target.path}` : target.path);
+            }}
+          >
+            {children}
+          </a>
+        );
+      }
+      return <span className="md-link-blocked">{children}</span>;
+    },
+    img: ({ alt }) => <span className="md-image-remote">[image: {alt || "image"}]</span>,
+  };
 
   return (
-    <div className="safe-markdown">
-      {blocks.map((block, idx) => {
-        const key = `block-${idx}`;
-        if (block.kind === "code") {
-          return (
-            <pre key={key} className="md-code-block" data-lang={block.lang || undefined}>
-              <code>{block.content}</code>
-            </pre>
-          );
-        }
-        if (block.kind === "heading") {
-          const Tag = block.level === 1 ? "h3" : block.level === 2 ? "h4" : "h5";
-          return (
-            <Tag key={key} className="md-heading">
-              {renderInline(block.text, key)}
-            </Tag>
-          );
-        }
-        if (block.kind === "list") {
-          const ListTag = block.ordered ? "ol" : "ul";
-          return (
-            <ListTag key={key} className="md-list">
-              {block.items.map((item, itemIdx) => (
-                <li key={`${key}-${itemIdx}`}>{renderInline(item, `${key}-${itemIdx}`)}</li>
-              ))}
-            </ListTag>
-          );
-        }
-        return (
-          <p key={key} className="md-paragraph">
-            {renderInline(block.text, key)}
-          </p>
-        );
-      })}
+    <div className="safe-markdown markdown-body">
+      <Markdown remarkPlugins={REMARK_PLUGINS} components={components} skipHtml>
+        {text}
+      </Markdown>
     </div>
   );
-}
+});

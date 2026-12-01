@@ -750,6 +750,39 @@ describe("StudioApp web code editor shell", () => {
     expect(screen.queryByRole("list", { name: "Servers" })).not.toBeInTheDocument();
   });
 
+  it("gives the agent the main area and opens a resizable file pane beside it", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <StudioApp
+        transport={createFakeTransport()}
+        acpTransport={createFakeAcpTransport()}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+    await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await screen.findByLabelText("Agent prompt");
+
+    const editorColumn = container.querySelector(".studio-editor-column") as HTMLElement;
+    expect(editorColumn).not.toBeVisible();
+    expect(screen.queryByRole("separator", { name: "Resize file pane" })).not.toBeInTheDocument();
+
+    await user.click(await screen.findByRole("button", { name: /main\.py/i }));
+    await screen.findByLabelText("Code Editor");
+    expect(editorColumn).toBeVisible();
+    expect(editorColumn.style.flexBasis).toBe("40%");
+
+    const handle = screen.getByRole("separator", { name: "Resize file pane" });
+    handle.focus();
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(editorColumn.style.flexBasis).toBe("44%");
+    expect(handle).toHaveAttribute("aria-valuenow", "44");
+    await user.keyboard("{Home}");
+    expect(editorColumn.style.flexBasis).toBe("40%");
+  });
+
   it("jumps to the prompt box with Ctrl+L from anywhere", async () => {
     const user = userEvent.setup();
     render(
