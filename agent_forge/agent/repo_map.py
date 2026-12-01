@@ -7,7 +7,7 @@ import fnmatch
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.instructions import _estimate_tokens
 
@@ -797,6 +797,42 @@ def _render_repo_map(
         return "", (), True
     rendered = header + "\n".join(blocks)
     return rendered, tuple(emitted), truncated
+
+
+def list_symbols(
+    repo_path: Path | str, *, max_files: int = 500
+) -> tuple[list[dict[str, Any]], bool]:
+    """Every definition in the source files under *repo_path*, for a symbol picker.
+
+    Returns:
+        ``(symbols, truncated)``; each symbol has ``name``, ``kind``, ``path``,
+        ``line``, ``parent`` and ``signature``. ``truncated`` is true when more
+        than *max_files* source files exist.
+    """
+    base = Path(repo_path)
+    if not base.is_dir() or max_files <= 0:
+        return [], False
+    repo_root = base.resolve()
+    paths, capped = _collect_source_files(repo_root, max_files=max_files)
+    symbols: list[dict[str, Any]] = []
+    for path in paths:
+        try:
+            source = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        rel = path.relative_to(repo_root).as_posix()
+        for sym in _extract_file_symbols(rel, path.suffix.lower(), source).definitions:
+            symbols.append(
+                {
+                    "name": sym.name,
+                    "kind": sym.kind,
+                    "path": rel,
+                    "line": sym.line,
+                    "parent": sym.parent,
+                    "signature": sym.signature,
+                }
+            )
+    return symbols, capped
 
 
 def build_repo_map(

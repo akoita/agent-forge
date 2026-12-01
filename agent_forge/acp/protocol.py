@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 
 from agent_forge import __version__
 from agent_forge.agent.models import RunState
@@ -392,17 +394,79 @@ def classify_tool_kind(tool_name: str) -> str:
     return "other"
 
 
-def _extract_resource_link(block: dict[str, Any]) -> str:
+#: Titles for the context Studio attaches under ``agentforge:`` URIs.
+_CONTEXT_TITLES = {
+    "terminal": "Terminal output",
+    "problems": "Problems in the editor",
+    "changes": "Changes not reviewed yet",
+    "receipt": "Receipt of turn",
+}
+
+
+def _workspace_path(uri: str, cwd: str | None) -> tuple[str, str] | None:
+    """``(relative path, fragment)`` for a ``file://`` URI inside *cwd*."""
+    if not cwd or not uri.startswith("file://"):
+        return None
+    path, _, fragment = unquote(uri[len("file://") :]).partition("#")
+    root = Path(cwd).resolve()
+    try:
+        rel = Path(path).resolve().relative_to(root).as_posix()
+    except (OSError, ValueError):
+        return None
+    if path.endswith("/") and rel != ".":
+        rel += "/"
+    return rel, fragment
+
+
+def _describe_lines(fragment: str) -> str:
+    """``"line 4"`` or ``"lines 4-9"`` from a ``L4`` or ``L4-L9`` fragment."""
+    match = re.fullmatch(r"L(\d+)(?:-L?(\d+))?", fragment)
+    if not match:
+        return ""
+    start, end = match.group(1), match.group(2)
+    return f"lines {start}-{end}" if end and end != start else f"line {start}"
+
+
+def _extract_resource_link(block: dict[str, Any], cwd: str | None = None) -> str:
     uri = str(block.get("uri", "")).strip()
     name = str(block.get("name", "")).strip()
     desc = str(block.get("description", "")).strip()
+    local = _workspace_path(uri, cwd)
+    if local is not None:
+        rel, fragment = local
+        where = _describe_lines(fragment)
+        kind = "folder" if rel.endswith("/") or rel == "." else "file"
+        header = f"[Attached {kind}: {rel}{f', {where}' if where else ''}]"
+        if name and name not in (rel, rel.rstrip("/")):
+            header = f"[Attached {name} in {rel}{f', {where}' if where else ''}]"
+        return f"{header}\n{desc}".strip() if desc else header
     header = f"[resource_link: {name or uri}]"
     if uri and name and uri != name:
         header = f"[resource_link: {name} ({uri})]"
     return f"{header}\n{desc}".strip() if desc else header
 
 
-def _extract_prompt_block(block: Any) -> str:
+def _extract_resource(res: dict[str, Any], cwd: str | None = None) -> str:
+    uri = str(res.get("uri", ""))
+    text = str(res.get("text", ""))
+    local = _workspace_path(uri, cwd)
+    title = ""
+    if local is not None:
+        rel, fragment = local
+        where = _describe_lines(fragment)
+        title = f"Selection from {rel}{f', {where}' if where else ''}"
+    elif uri.startswith("agentforge:"):
+        kind, _, rest = uri[len("agentforge:") :].lstrip("/").partition("/")
+        base = _CONTEXT_TITLES.get(kind, "")
+        if base:
+            title = f"{base} {unquote(rest)}".strip() if rest else base
+    if title and text:
+        fence = "````" if "```" in text else "```"
+        return f"[Attached {title}]\n{fence}\n{text.rstrip()}\n{fence}"
+    return f"[{uri}]\n{text}" if uri and text else text
+
+
+def _extract_prompt_block(block: Any, cwd: str | None = None) -> str:
     if isinstance(block, str):
         return block
     if not isinstance(block, dict):
@@ -413,21 +477,25 @@ def _extract_prompt_block(block: Any) -> str:
     if btype == "resource":
         res = block.get("resource")
         if isinstance(res, dict):
-            uri = str(res.get("uri", ""))
-            text = str(res.get("text", ""))
-            return f"[{uri}]\n{text}" if uri and text else text
+            return _extract_resource(res, cwd)
     if btype == "resource_link":
-        return _extract_resource_link(block)
+        return _extract_resource_link(block, cwd)
     return ""
 
 
-def extract_prompt_text(prompt_blocks: Any) -> str:
-    """Extract plain prompt text from an ACP ``prompt`` content block array."""
+def extract_prompt_text(prompt_blocks: Any, cwd: str | None = None) -> str:
+    """Extract plain prompt text from an ACP ``prompt`` content block array.
+
+    Args:
+        prompt_blocks: The ``prompt`` array of ``session/prompt``.
+        cwd: The session folder. Files and selections inside it are named by
+            their path relative to it, which is also the agent's view.
+    """
     if isinstance(prompt_blocks, str):
         return prompt_blocks.strip()
     if not isinstance(prompt_blocks, list):
         return ""
-    parts = [_extract_prompt_block(block) for block in prompt_blocks]
+    parts = [_extract_prompt_block(block, cwd) for block in prompt_blocks]
     return "\n\n".join(part for part in parts if part.strip()).strip()
 
 

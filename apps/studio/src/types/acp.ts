@@ -221,9 +221,32 @@ export interface HunkReviewResult {
   stale: string[];
 }
 
+/** What an @ mention attaches to a prompt. */
+export type ContextKind = "file" | "folder" | "symbol" | "selection" | "terminal" | "problems" | "changes" | "receipt";
+
+/**
+ * One piece of context attached to a prompt. Files, folders and symbols go as
+ * ACP resource links; the rest carry their text, captured when attached.
+ */
+export interface PromptContext {
+  kind: ContextKind;
+  /** Short name on the chip, for example `src/app.py` or `Selection, lines 4–9`. */
+  label: string;
+  /** Folder-relative path for files, folders, symbols and selections. */
+  path?: string;
+  line?: number;
+  endLine?: number;
+  /** Captured text for a selection, terminal output, problems, changes or receipt. */
+  text?: string;
+  /** Symbol signature, or a receipt's turn number as text. */
+  detail?: string;
+}
+
 /** Options for one prompt. `dryRun` runs the keyless scripted tour model. */
 export interface PromptOptions {
   dryRun?: boolean;
+  /** ACP content blocks sent after the text: the prompt's attached context. */
+  context?: Array<Record<string, unknown>>;
 }
 
 /** A run-ending error with a title, cause and recovery actions (Agent Forge `_meta`). */

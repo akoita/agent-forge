@@ -1,4 +1,14 @@
 import type { ThemePreference } from "../theme/theme";
+/** A definition from `/workspace/symbols`. */
+export interface WorkspaceSymbol {
+  name: string;
+  kind: string;
+  path: string;
+  line: number;
+  parent: string | null;
+  signature: string;
+}
+
 export interface TreeEntry {
   path: string;
   name: string;
@@ -481,6 +491,8 @@ export interface WorkspaceTransport {
   /** Open a host folder as the workspace, creating it first when `create` is true. */
   openWorkspace?(path: string, create?: boolean): Promise<string>;
   listTree(path?: string, maxDepth?: number): Promise<TreeEntry[]>;
+  /** Definitions in the folder's source files, for the @ picker. */
+  listSymbols?(): Promise<{ symbols: WorkspaceSymbol[]; truncated: boolean }>;
   readFile(path: string): Promise<WorkspaceFile>;
   /** URL that loads a workspace image (for the Markdown preview), authenticated by cookie. */
   imageUrl?(path: string): string;
