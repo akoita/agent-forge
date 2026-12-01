@@ -4290,9 +4290,20 @@ button.verification-pill {
   font-size: 13px;
 }
 
-.thread-integration svg {
+.thread-integration > svg {
   margin-top: 2px;
   color: var(--warning);
+}
+
+.thread-integration-body > p:last-child {
+  margin-bottom: 0;
+}
+
+.thread-integration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .thread-integration p {

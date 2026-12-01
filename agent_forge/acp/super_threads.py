@@ -32,7 +32,7 @@ from agent_forge.acp.shadow_repo import (
     user_folder,
 )
 from agent_forge.acp.super_dispatch import DispatchFn, DispatchRequest, run_admitted_tickets
-from agent_forge.acp.thread_apply import ApplyError, apply_change
+from agent_forge.acp.thread_apply import ApplyError, apply_change, prepare_resolution
 from agent_forge.acp.thread_pr import (
     PullRequestError,
     folder_info,
@@ -112,6 +112,23 @@ _STATUS_BY_STATE: dict[TicketState, ThreadStatus] = {
 _QUEUED_STATES = frozenset({TicketState.INTAKE, TicketState.TRIAGED, TicketState.ADMITTED})
 _NOT_STARTED_DETAIL = "Not running. Choose Let it run to start it."
 _NO_CHANGE_DETAIL = "Nothing to change: the work was already done."
+_RESOLVE_NOTE = (
+    "The user's files changed the same lines as your work, so your change could not be "
+    "applied. Your worktree now has the user's current version merged into {files}, with "
+    "conflict markers where the lines clash: the 'your files' side is the user's version and "
+    "the 'thread' side is yours. A file you added or removed that the user also changed holds "
+    "the user's version; your version is in the previous commit. Resolve every clash so both "
+    "changes are kept, remove all conflict markers, make sure the code still works, and commit."
+)
+
+
+def _files_phrase(files: list[str]) -> str:
+    """``a, b, c`` with at most four names, then ``and N more``."""
+    shown = ", ".join(files[:4])
+    more = len(files) - 4
+    return f"{shown} and {more} more" if more > 0 else shown
+
+
 _APPLIED_DETAIL = (
     "Applied to your files, not committed. Review the changes and commit them when ready."
 )
@@ -1027,8 +1044,10 @@ class ThreadService:
         if ticket.state in (TicketState.FAILED, TicketState.CANCELLED, TicketState.INTEGRATED):
             return await self._continue_ended(root, ticket, note)
 
-        update = {FOLLOW_UPS_KEY: notes}
+        update: dict[str, Any] = {FOLLOW_UPS_KEY: notes}
         if ticket.state in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
+            # A plain re-run starts over, so an earlier resolution's start no longer holds.
+            update.update({"resume_from": "", "apply_base": ""})
             ledger.transition_ticket(
                 ticket.ticket_id,
                 TicketState.BLOCKED_ON_HUMAN,
@@ -1320,13 +1339,20 @@ class ThreadService:
             return self._summary(ledger.get_ticket(ticket.ticket_id))
 
     async def apply_thread(
-        self, root: Path, ticket_id: str, *, paths: list[str] | None = None
+        self,
+        root: Path,
+        ticket_id: str,
+        *,
+        paths: list[str] | None = None,
+        markers: bool = False,
     ) -> dict[str, Any]:
         """Apply a thread's change to the user's files as uncommitted edits.
 
         Each file merges three ways with the user's own edits; nothing is
-        written unless every file merges cleanly. Applying the whole change
-        marks the thread as landed; applying some files leaves it ready.
+        written unless every file merges cleanly. With *markers*, clashing
+        lines are written with conflict markers for the user to fix instead.
+        Applying the whole change marks the thread as landed; applying some
+        files leaves it ready.
 
         Raises:
             ThreadError: The thread has no committed change to apply.
@@ -1339,9 +1365,7 @@ class ThreadService:
                 raise ThreadError(
                     f"Only a thread with committed work can be applied; this one is {status}."
                 )
-            revisions = await asyncio.to_thread(ticket_diff_revisions, root, ticket)
-            if revisions is None:
-                raise ThreadError("This thread's change is no longer available to apply.")
+            revisions = await asyncio.to_thread(self._apply_revisions, root, ticket)
             try:
                 result = await asyncio.to_thread(
                     apply_change,
@@ -1350,6 +1374,7 @@ class ThreadService:
                     revisions[1],
                     paths=paths,
                     git_cwd=root,
+                    markers=markers,
                 )
             except ApplyError as exc:
                 raise ThreadError(str(exc)) from exc
@@ -1362,8 +1387,8 @@ class ThreadService:
                     "status": "conflict",
                     "detail": (
                         f"Not applied: your edits to {files} change the same lines as this "
-                        "thread. Nothing was written. Commit or undo those edits, or review the "
-                        "diff and copy what you need."
+                        "thread. Nothing was written. Let the thread resolve it against your "
+                        "files, or apply it with conflict markers and fix them yourself."
                     ),
                     "files": list(result.conflicts),
                 }
@@ -1384,12 +1409,101 @@ class ThreadService:
                 metadata_update={
                     "integration_status": "applied",
                     "applied_files": touched,
+                    "marked_files": list(result.marked),
                 },
             )
             await asyncio.to_thread(close_settled_inbox_items, ledger)
-            rt.add("state", "Applied to your files, not committed")
+            if result.marked:
+                rt.add(
+                    "state",
+                    f"Applied with conflict markers in {_files_phrase(result.marked)}: "
+                    "fix the marked lines, then commit",
+                )
+            else:
+                rt.add("state", "Applied to your files, not committed")
             self._changed.set()
             return self._summary(final)
+
+    @staticmethod
+    def _apply_revisions(root: Path, ticket: Ticket) -> tuple[str, str]:
+        """The (base, tip) to apply: from the user's files after a resolution, else the branch."""
+        base = str(ticket.metadata.get("apply_base") or "")
+        branch = ticket.branch.strip()
+        if (
+            base
+            and branch
+            and _git_out(root, "cat-file", "-e", f"{base}^{{commit}}").returncode == 0
+            and _git_out(
+                root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"
+            ).returncode
+            == 0
+        ):
+            return base, f"refs/heads/{branch}"
+        revisions = ticket_diff_revisions(root, ticket)
+        if revisions is None:
+            raise ThreadError("This thread's change is no longer available to apply.")
+        return revisions
+
+    async def resolve_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
+        """Have the thread resolve its clash with the user's current files.
+
+        The thread runs again from its own work, with the user's version of each
+        clashing file merged in and conflict markers where lines clash. It
+        resolves them in its worktree and commits. Applying it afterwards merges
+        cleanly as long as those files do not change again. The user's files
+        and index are not touched.
+
+        Raises:
+            ThreadError: The thread has no committed change, or nothing clashes.
+        """
+        async with self._integrate_lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            ticket = self._get(ledger, ticket_id)
+            if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
+                status = _STATUS_BY_STATE.get(ticket.state, ticket.state.value)
+                raise ThreadError(
+                    f"Only a thread with committed work can be resolved; this one is {status}."
+                )
+            revisions = await asyncio.to_thread(self._apply_revisions, root, ticket)
+            try:
+                resolution = await asyncio.to_thread(
+                    prepare_resolution, user_folder(root), *revisions, git_cwd=root
+                )
+            except ApplyError as exc:
+                raise ThreadError(str(exc)) from exc
+            if resolution is None:
+                raise ThreadError(
+                    "Nothing clashes with your files any more. Apply to my files works now.",
+                    status_code=409,
+                )
+            # Keep the user's snapshot reachable while the thread works.
+            _git_out(
+                root,
+                "update-ref",
+                f"refs/agent-forge/tickets/{ticket.ticket_id}/yours",
+                resolution.yours,
+            )
+            files = _files_phrase(resolution.files)
+            note = _RESOLVE_NOTE.format(files=", ".join(resolution.files))
+            notes = [*list(ticket.metadata.get(FOLLOW_UPS_KEY) or []), note]
+            ledger.transition_ticket(
+                ticket.ticket_id,
+                TicketState.BLOCKED_ON_HUMAN,
+                blocked_reason="Resolving against your files.",
+                metadata_update={
+                    FOLLOW_UPS_KEY: notes,
+                    "resume_from": resolution.marked,
+                    "apply_base": resolution.yours,
+                },
+            )
+            ticket = ledger.transition_ticket(
+                ticket.ticket_id, TicketState.ADMITTED, blocked_reason="", verification_summary=""
+            )
+            rt = self._rt(ticket.ticket_id)
+            rt.add("state", f"Resolving the clash with your files in {files}")
+            self._launch(root, ticket.ticket_id, ticket.parent_input_id, None, None)
+            self._changed.set()
+            return {**self._summary(ledger.get_ticket(ticket.ticket_id)), "outcome": "resolving"}
 
     async def refresh_pull_requests(self, root: Path) -> list[dict[str, Any]]:
         """Check open pull requests on GitHub; mark the merged ones as landed.
@@ -1481,6 +1595,12 @@ def _landed_detail(ticket: Ticket, landed: str, *, pulled: bool) -> str:
     if landed == "no_changes":
         return ticket.verification_summary or _NO_CHANGE_DETAIL
     if landed == "applied":
+        marked = [str(f) for f in ticket.metadata.get("marked_files") or []]
+        if marked:
+            return (
+                f"Applied to your files with conflict markers in {_files_phrase(marked)}. "
+                "Fix the marked lines, then commit."
+            )
         return _APPLIED_DETAIL
     if landed == "pr_merged":
         return _PULLED_DETAIL if pulled else _PR_MERGED_DETAIL

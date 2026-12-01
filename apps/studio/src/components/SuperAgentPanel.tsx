@@ -10,6 +10,7 @@ import {
   Clock,
   FileDiff,
   GitMerge,
+  Wand2,
   Loader2,
   Play,
   RotateCcw,
@@ -254,6 +255,10 @@ interface ThreadActionsProps {
   onPull?: () => void;
   /** Whether the folder is a git repo with a GitHub remote. */
   folder?: ThreadFolder | null;
+  /** After Apply clashed: the thread merges your files in and resolves the clash. */
+  onResolve?: () => void;
+  /** After Apply clashed: write the change with conflict markers for you to fix. */
+  onApplyMarked?: () => void;
 }
 
 /** A thread whose work is committed on its branch and not merged yet. */
@@ -365,21 +370,60 @@ function CommittedNote({ thread }: { thread: SuperThread }) {
   );
 }
 
-/** Why the last Merge or Open PR did not go through. */
-function IntegrationNote({ integration }: { integration: ThreadIntegration }) {
+/** Why the last Merge, Open PR or Apply did not go through, and a way past a clash. */
+function IntegrationNote({
+  integration,
+  busy = false,
+  onResolve,
+  onApplyMarked,
+}: {
+  integration: ThreadIntegration;
+  busy?: boolean;
+  onResolve?: () => void;
+  onApplyMarked?: () => void;
+}) {
+  const clash = integration.status === "conflict";
   return (
     <div className="thread-integration is-blocked" role="status">
       <AlertTriangle size={ICON} aria-hidden="true" />
-      <p>
-        <strong>
-          {integration.status === "dirty"
-            ? "Not merged. "
-            : integration.status === "conflict"
-              ? "Not applied. "
-              : "Did not go through. "}
-        </strong>
-        {integration.detail}
-      </p>
+      <div className="thread-integration-body">
+        <p>
+          <strong>
+            {integration.status === "dirty"
+              ? "Not merged. "
+              : clash
+                ? "Not applied. "
+                : "Did not go through. "}
+          </strong>
+          {integration.detail}
+        </p>
+        {clash && (onResolve || onApplyMarked) ? (
+          <div className="thread-integration-actions">
+            {onResolve ? (
+              <button
+                type="button"
+                className="super-btn super-btn-primary"
+                disabled={busy}
+                title="The thread merges your current files into its work and resolves the clash. Your files are not touched until you apply."
+                onClick={onResolve}
+              >
+                <Wand2 size={ICON} /> Resolve with the thread
+              </button>
+            ) : null}
+            {onApplyMarked ? (
+              <button
+                type="button"
+                className="super-btn"
+                disabled={busy}
+                title="Write the change into your files with conflict markers where lines clash, for you to fix."
+                onClick={onApplyMarked}
+              >
+                Apply with conflict markers
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -479,6 +523,8 @@ export function ThreadCard({
   onApply,
   onPull,
   folder,
+  onResolve,
+  onApplyMarked,
 }: ThreadActionsProps) {
   const look = statusLook(thread.status, thread.unchecked, thread.no_change, thread.landed, thread.needs_pull);
   const now = useNow(isActive(thread));
@@ -519,7 +565,14 @@ export function ThreadCard({
         />
       </div>
       <CommittedNote thread={thread} />
-      {integration ? <IntegrationNote integration={integration} /> : null}
+      {integration ? (
+        <IntegrationNote
+          integration={integration}
+          busy={busy}
+          onResolve={onResolve}
+          onApplyMarked={onApplyMarked}
+        />
+      ) : null}
     </div>
   );
 }
@@ -610,6 +663,8 @@ interface ThreadViewProps {
   onApply?: () => void;
   onPull?: () => void;
   folder?: ThreadFolder | null;
+  onResolve?: () => void;
+  onApplyMarked?: () => void;
   onReviewDiff?: () => void;
   /** Run a failed or stopped thread again, optionally on another model or from scratch. */
   onRetry?: (model?: string, fresh?: boolean) => void;
@@ -661,6 +716,8 @@ export function ThreadView({
   onApply,
   onPull,
   folder,
+  onResolve,
+  onApplyMarked,
   onReviewDiff,
   onRetry,
   models,
@@ -754,7 +811,14 @@ export function ThreadView({
 
       <div className="thread-view-body">
         <CommittedNote thread={base} />
-        {integration ? <IntegrationNote integration={integration} /> : null}
+        {integration ? (
+          <IntegrationNote
+            integration={integration}
+            busy={busy}
+            onResolve={onResolve}
+            onApplyMarked={onApplyMarked}
+          />
+        ) : null}
         {base.status === "failed" && base.error ? (
           <ThreadErrorCard
             error={base.error}
@@ -979,6 +1043,10 @@ export interface SuperAgentPanelProps {
   onOpenThreadPullRequest?: (id: string) => void;
   /** Apply a thread's change to your files as uncommitted edits. */
   onApplyThread?: (id: string) => void;
+  /** After a clash: the thread merges your files in and resolves it. */
+  onResolveThread?: (id: string) => void;
+  /** After a clash: apply with conflict markers for you to fix. */
+  onApplyThreadWithMarkers?: (id: string) => void;
   /** Fast-forward your branch after a thread's pull request merged. */
   onPull?: () => void;
   /** Whether the folder is a git repo with a GitHub remote. */
@@ -1022,6 +1090,8 @@ export function SuperAgentPanel({
   onIntegrateThread,
   onOpenThreadPullRequest,
   onApplyThread,
+  onResolveThread,
+  onApplyThreadWithMarkers,
   onPull,
   folder,
   onMakeGitRepository,
@@ -1144,8 +1214,20 @@ export function SuperAgentPanel({
       onApply: onApplyThread ? () => onApplyThread(thread.id) : undefined,
       onPull,
       folder,
+      onResolve: onResolveThread ? () => onResolveThread(thread.id) : undefined,
+      onApplyMarked: onApplyThreadWithMarkers ? () => onApplyThreadWithMarkers(thread.id) : undefined,
     }),
-    [folder, onApplyThread, onIntegrateThread, onOpenThreadPullRequest, onPull, onReviewThreadDiff, onSelectThread],
+    [
+      folder,
+      onApplyThread,
+      onApplyThreadWithMarkers,
+      onIntegrateThread,
+      onOpenThreadPullRequest,
+      onPull,
+      onResolveThread,
+      onReviewThreadDiff,
+      onSelectThread,
+    ],
   );
   const byId = useMemo(() => new Map(threads.map((t) => [t.id, t])), [threads]);
   const swarmsById = useMemo(() => new Map(swarms.map((s) => [s.id, s])), [swarms]);
@@ -1238,6 +1320,10 @@ export function SuperAgentPanel({
       onApply={onApplyThread ? () => onApplyThread(selectedThreadId) : undefined}
       onPull={onPull}
       folder={folder}
+      onResolve={onResolveThread ? () => onResolveThread(selectedThreadId) : undefined}
+      onApplyMarked={
+        onApplyThreadWithMarkers ? () => onApplyThreadWithMarkers(selectedThreadId) : undefined
+      }
       onReviewDiff={
         onReviewThreadDiff && selected ? () => onReviewThreadDiff(selected) : undefined
       }

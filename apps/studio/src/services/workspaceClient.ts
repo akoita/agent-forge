@@ -693,7 +693,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   private async threadAction(
     threadId: string,
-    action: "message" | "approve" | "cancel" | "integrate" | "retry" | "pull-request" | "apply",
+    action: "message" | "approve" | "cancel" | "integrate" | "retry" | "pull-request" | "apply" | "resolve",
     body?: Record<string, unknown>,
   ): Promise<ThreadsResponse> {
     const resp = await this.send(
@@ -738,8 +738,13 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadAction(threadId, "pull-request");
   }
 
-  applyThread(threadId: string, paths?: string[]): Promise<ThreadsResponse> {
-    return this.threadAction(threadId, "apply", paths ? { paths } : undefined);
+  applyThread(threadId: string, paths?: string[], markers?: boolean): Promise<ThreadsResponse> {
+    const body = { ...(paths ? { paths } : {}), ...(markers ? { markers: true } : {}) };
+    return this.threadAction(threadId, "apply", paths || markers ? body : undefined);
+  }
+
+  resolveThread(threadId: string): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "resolve");
   }
 
   private async threadsPost(path: string): Promise<ThreadsResponse> {

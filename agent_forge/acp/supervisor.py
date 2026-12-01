@@ -76,6 +76,11 @@ after it merges on GitHub, pull_branch updates their branch), integrate_thread \
 their files; it works without a remote, with their own uncommitted changes, and \
 in folders that are not git repositories). Otherwise tell them the work is \
 committed on its branch and how they can land it.
+- When apply_thread says lines clash with the user's files, offer two ways: \
+resolve_thread (the thread merges their current files into its work and \
+resolves the clash itself, then apply_thread works), or apply_thread with \
+markers (conflict markers go into their files for them to fix). Use either only \
+when the user asks.
 - When the user says how finished threads should land from now on (for example \
 "always open a PR" or "merge without asking"), save it with set_when_done so \
 later threads follow it.
@@ -384,11 +389,20 @@ class _Actions:
         return f"Pull request: {item.get('pr_url', '')}\n{_thread_line(item)}"
 
     async def apply(self, args: dict[str, Any]) -> str:
-        item = await self.service.apply_thread(self.workspace, _str_arg(args, "thread_id"))
+        item = await self.service.apply_thread(
+            self.workspace, _str_arg(args, "thread_id"), markers=bool(args.get("markers"))
+        )
         blocked = item.get("integration")
         if blocked:
             return f"{blocked.get('detail', '')}\n{_thread_line(item)}"
-        return f"Applied to the user's files, not committed.\n{_thread_line(item)}"
+        return f"{item.get('detail') or 'Applied to the user files.'}\n{_thread_line(item)}"
+
+    async def resolve(self, args: dict[str, Any]) -> str:
+        item = await self.service.resolve_thread(self.workspace, _str_arg(args, "thread_id"))
+        return (
+            "The thread is resolving the clash with the user's files; apply it when it is "
+            f"ready again.\n{_thread_line(item)}"
+        )
 
     async def pull(self, _args: dict[str, Any]) -> str:
         return await self.service.pull(self.workspace)
@@ -830,9 +844,32 @@ def create_supervisor_registry(
             "merged line by line with their own edits. Works when a merge is blocked by "
             "their uncommitted changes, without a remote, and in folders that are not git "
             "repositories. Use it only when the user asks to apply or see the changes in "
-            "their files.",
-            {"type": "object", "properties": {"thread_id": _ID_PARAM}, "required": ["thread_id"]},
+            "their files. markers=true writes clashing lines with conflict markers for "
+            "the user to fix; use it only when they ask for that.",
+            {
+                "type": "object",
+                "properties": {
+                    "thread_id": _ID_PARAM,
+                    "markers": {
+                        "type": "boolean",
+                        "description": "Write conflict markers where lines clash.",
+                    },
+                },
+                "required": ["thread_id"],
+            },
             acts.apply,
+            side_effecting=True,
+        )
+    )
+    registry.register(
+        _ThreadTool(
+            "resolve_thread",
+            "When a thread's change clashes with the user's files, have the thread merge "
+            "their current files into its work and resolve the clash in its own worktree. "
+            "The user's files are not touched; apply_thread works once it is ready again. "
+            "Use it only when the user asks.",
+            {"type": "object", "properties": {"thread_id": _ID_PARAM}, "required": ["thread_id"]},
+            acts.resolve,
             side_effecting=True,
         )
     )

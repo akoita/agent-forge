@@ -151,6 +151,8 @@ class ThreadApplyBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     paths: list[str] | None = Field(default=None, max_length=500)
+    markers: bool = False
+    """Write clashing lines with conflict markers instead of refusing."""
 
 
 class ThreadRetryBody(BaseModel):
@@ -1302,13 +1304,40 @@ def _register_thread_landing_routes(
     ) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         paths = body.paths if body else None
-        return await _act(threads.apply_thread(_root(), thread_id, paths=paths))
+        markers = body.markers if body else False
+        return await _act(threads.apply_thread(_root(), thread_id, paths=paths, markers=markers))
+
+    @app.post("/workspace/super/threads/{thread_id}/resolve")
+    async def super_thread_resolve(request: Request, thread_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        return await _act(threads.resolve_thread(_root(), thread_id))
 
     @app.post("/workspace/super/threads/refresh-pull-requests")
     async def super_thread_refresh_prs(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         await threads.refresh_pull_requests(_root())
         return await asyncio.to_thread(threads.snapshot, _root())
+
+    @app.post("/workspace/super/threads/pull")
+    async def super_thread_pull(request: Request) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        try:
+            summary = await threads.pull(_root())
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return {"summary": summary, **await asyncio.to_thread(threads.snapshot, _root())}
+
+
+def _register_folder_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    threads: ThreadService,
+) -> None:
+    """Routes about the folder itself, such as making it a git repository."""
+
+    def _root() -> Path:
+        return thread_root(workspace.require().root)
 
     @app.post("/workspace/super/folder/make-git")
     async def super_folder_make_git(request: Request) -> dict[str, Any]:
@@ -1320,15 +1349,6 @@ def _register_thread_landing_routes(
         root = _root()
         threads.folder(root, fresh=True)
         return {"summary": summary, **await asyncio.to_thread(threads.snapshot, root)}
-
-    @app.post("/workspace/super/threads/pull")
-    async def super_thread_pull(request: Request) -> dict[str, Any]:
-        auth.authenticate_http(request, require_csrf=True)
-        try:
-            summary = await threads.pull(_root())
-        except ThreadError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-        return {"summary": summary, **await asyncio.to_thread(threads.snapshot, _root())}
 
 
 def _register_thread_action_routes(
@@ -1673,6 +1693,7 @@ def create_acp_ws_app(
     _register_thread_routes(app, auth, workspace, thread_service)
     _register_thread_action_routes(app, auth, workspace, thread_service)
     _register_thread_landing_routes(app, auth, workspace, thread_service)
+    _register_folder_routes(app, auth, workspace, thread_service)
     _register_swarm_routes(app, auth, workspace, swarm_service)
     _register_swarm_action_routes(app, auth, workspace, swarm_service)
     provider_keys = ProviderKeyService(

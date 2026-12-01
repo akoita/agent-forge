@@ -64,6 +64,8 @@ function renderPanel(props: Partial<Parameters<typeof SuperAgentPanel>[0]> = {})
     onIntegrateThread: vi.fn(),
     onOpenThreadPullRequest: vi.fn(),
     onApplyThread: vi.fn(),
+    onResolveThread: vi.fn(),
+    onApplyThreadWithMarkers: vi.fn(),
     onPull: vi.fn(),
     onReviewThreadDiff: vi.fn(),
     onSaveSettings: vi.fn(),
@@ -387,6 +389,26 @@ describe("SuperAgentPanel", () => {
     expect(screen.queryByRole("button", { name: /Stash/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Open PR/ }));
     expect(handlers.onOpenThreadPullRequest).toHaveBeenCalledWith(ready.id);
+  });
+
+  it("offers a way past a clash: resolve with the thread, or apply with markers", async () => {
+    const user = userEvent.setup();
+    const ready = thread({ status: "ready", live: false, branch: "agent-forge/super/tkt-aaaaaaaaaa" });
+    const handlers = renderPanel({
+      threads: [ready],
+      integrations: {
+        [ready.id]: {
+          status: "conflict",
+          detail: "Not applied: your edits to app.py change the same lines as this thread.",
+          files: ["app.py"],
+        },
+      },
+    });
+    const card = within(screen.getByLabelText(`Thread card ${ready.title}`));
+    await user.click(card.getByRole("button", { name: /Resolve with the thread/ }));
+    expect(handlers.onResolveThread).toHaveBeenCalledWith(ready.id);
+    await user.click(card.getByRole("button", { name: /Apply with conflict markers/ }));
+    expect(handlers.onApplyThreadWithMarkers).toHaveBeenCalledWith(ready.id);
   });
 
   it("links an opened pull request instead of offering Merge", () => {
