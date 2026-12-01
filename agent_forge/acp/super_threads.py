@@ -21,6 +21,9 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.acp.error_catalog import describe_error, strip_cli_advice
+from agent_forge.acp.preferences import remembered_model
+from agent_forge.acp.protocol import model_providers
 from agent_forge.acp.super_dispatch import DispatchFn, DispatchRequest, run_admitted_tickets
 from agent_forge.config import load_config
 from agent_forge.orchestration.super_agent import (
@@ -86,6 +89,8 @@ _STATUS_BY_STATE: dict[TicketState, ThreadStatus] = {
 
 _QUEUED_STATES = frozenset({TicketState.INTAKE, TicketState.TRIAGED, TicketState.ADMITTED})
 _NOT_STARTED_DETAIL = "Not running. Choose Let it run to start it."
+_RETRIED_DETAIL = "Retried as a new thread."
+_WORK_LOST_DETAIL = "Its earlier work is no longer in the repository. Choose Let it run to redo it."
 
 _ACTIVE_STATUSES = frozenset({"queued", "running", "checking"})
 _MAX_ACTIVITY = 200
@@ -194,6 +199,10 @@ class ThreadService:
         # One merge at a time: two threads finishing together must not race in the folder.
         self._integrate_lock = asyncio.Lock()
         self._slots: asyncio.Semaphore | None = None
+        # Threads already checked for finished work an earlier Studio run lost track of.
+        self._recovery_checked: set[str] = set()
+        #: Failed threads that were retried as a new thread; they no longer wait for you.
+        self._retried: set[str] = set()
 
     # -- configuration -------------------------------------------------
 
@@ -263,17 +272,24 @@ class ThreadService:
         if status in ("running", "checking") and not live:
             status = "failed"
             detail = _STALE_DETAIL
+        if status == "failed" and ticket.ticket_id in self._retried:
+            status = "cancelled"
+            detail = _RETRIED_DETAIL
         elif status == "merged":
             detail = "Merged into your branch."
         elif status == "queued" and not live:
             # Nothing will pick it up on its own, for example after a restart.
             status = "needs_you"
-            detail = (
-                f"{_short(ticket.blocked_reason, 160)}. Choose Let it run to redo it on your "
-                "current branch."
-                if ticket.blocked_reason
-                else _NOT_STARTED_DETAIL
-            )
+            if ticket.metadata.get("commit_sha"):
+                detail = _WORK_LOST_DETAIL
+            elif ticket.blocked_reason:
+                detail = (
+                    f"{_short(ticket.blocked_reason, 160)}. Choose Let it run to redo it on "
+                    "your current branch."
+                )
+            else:
+                detail = _NOT_STARTED_DETAIL
+        detail = strip_cli_advice(detail) if detail else detail
         return {
             "id": ticket.ticket_id,
             "title": ticket.title,
@@ -303,6 +319,12 @@ class ThreadService:
             or (
                 ticket.state == TicketState.INTEGRATED
                 and ticket.metadata.get("integration_status") == "merged"
+            ),
+            # Why a failed thread failed, with the actions that fix it.
+            "error": (
+                describe_error(ticket.blocked_reason or (rt.error if rt else "")).to_meta()
+                if status == "failed" and (ticket.blocked_reason or (rt and rt.error))
+                else None
             ),
             "integration": (
                 rt.integration
@@ -336,8 +358,78 @@ class ThreadService:
         """
         ledger = self._load(root)
         tickets = [t for t in ledger.list_tickets() if include_tickets or self._is_thread(t)]
+        tickets = [self._recover_finished_work(root, ledger, t) for t in tickets]
+        self._retried.update(
+            str(t.metadata["retry_of"]) for t in tickets if t.metadata.get("retry_of")
+        )
         tickets.sort(key=lambda t: t.created_at, reverse=True)
         return [self._summary(t) for t in tickets]
+
+    def _recover_finished_work(self, root: Path, ledger: TicketLedger, ticket: Ticket) -> Ticket:
+        """Give back a thread whose finished work an earlier Studio version dropped.
+
+        Before blocked merges kept their branch, a merge that failed on local
+        edits deleted the thread's branch and sent the thread back to the
+        queue, so it showed "Let it run" although its worker had finished. The
+        worker's commit is still in the repository, under ``commit_sha``. This
+        restores a branch at that commit and makes the thread ready again, or
+        merged when the commit is already in the current branch.
+        """
+        if (
+            ticket.ticket_id in self._recovery_checked
+            or ticket.state != TicketState.ADMITTED
+            or not self._is_thread(ticket)
+            or ticket.metadata.get(FOLLOW_UPS_KEY)
+        ):
+            return ticket
+        self._recovery_checked.add(ticket.ticket_id)
+        rt = self._runtime.get(ticket.ticket_id)
+        if rt is not None and rt.task is not None and not rt.task.done():
+            return ticket
+        sha = str(ticket.metadata.get("commit_sha") or "")
+        if not sha or _git_out(root, "cat-file", "-e", f"{sha}^{{commit}}").returncode != 0:
+            return ticket
+        merged = _git_out(root, "merge-base", "--is-ancestor", sha, "HEAD").returncode == 0
+        branch = ticket.branch or f"agent-forge/super/{ticket.ticket_id}-recovered"
+        if not merged:
+            exists = _git_out(root, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}")
+            if exists.returncode != 0 and _git_out(root, "branch", branch, sha).returncode != 0:
+                return ticket
+        try:
+            # The only path back to review runs through the states the work went through.
+            ledger.transition_ticket(ticket.ticket_id, TicketState.DISPATCHED)
+            ledger.transition_ticket(ticket.ticket_id, TicketState.VERIFYING)
+            ready = ledger.transition_ticket(
+                ticket.ticket_id,
+                TicketState.READY_FOR_REVIEW,
+                branch="" if merged else branch,
+                blocked_reason="",
+                metadata_update={"recovered": True},
+            )
+            if merged:
+                # Keep its change viewable, as a merge in this version would.
+                for name, rev in (("base", f"{sha}^"), ("tip", sha)):
+                    _git_out(
+                        root,
+                        "update-ref",
+                        f"refs/agent-forge/tickets/{ticket.ticket_id}/{name}",
+                        rev,
+                    )
+                ready = ledger.transition_ticket(
+                    ticket.ticket_id,
+                    TicketState.INTEGRATED,
+                    metadata_update={"merged_revision": sha, "integration_status": "merged"},
+                )
+        except (KeyError, InvalidTicketTransitionError) as exc:
+            _logger.warning("Could not recover thread %s: %s", ticket.ticket_id, exc)
+            return ledger.get_ticket(ticket.ticket_id)
+        self._rt(ticket.ticket_id).add(
+            "state",
+            "Merged earlier; found in your branch."
+            if merged
+            else "Recovered the finished work from an earlier Studio run.",
+        )
+        return ready
 
     def counts(self, threads: list[dict[str, Any]]) -> dict[str, int]:
         """Count threads by status for the live indicators."""
@@ -354,7 +446,7 @@ class ThreadService:
     def detail(self, root: Path, ticket_id: str) -> dict[str, Any]:
         """Return one thread with its goal, steps, and worker conversation."""
         ledger = self._load(root)
-        ticket = self._get(ledger, ticket_id)
+        ticket = self._recover_finished_work(root, ledger, self._get(ledger, ticket_id))
         rt = self._runtime.get(ticket.ticket_id)
         return {
             **self._summary(ticket),
@@ -474,12 +566,12 @@ class ThreadService:
         if rt.task is not None and not rt.task.done():
             return
         settings = self._settings.get(str(root), ThreadSettings())
-        rt.provider = provider or rt.provider
-        rt.model = model or rt.model
+        run_provider, run_model = self._model_for_run(settings, provider, model, rt)
+        rt.provider, rt.model = run_provider, run_model
         request = DispatchRequest(
             root=root,
-            provider=settings.provider or rt.provider,
-            model=settings.model or rt.model,
+            provider=run_provider,
+            model=run_model,
             verify_command=settings.verify_command,
             parent_input_id=input_id,
             event_sink=lambda event: self._on_event(ticket_id, event),
@@ -488,6 +580,30 @@ class ThreadService:
         rt.finished_at = None
         rt.integration = None
         rt.task = asyncio.create_task(self._run(root, ticket_id, request))
+
+    def _model_for_run(
+        self,
+        settings: ThreadSettings,
+        provider: str | None,
+        model: str | None,
+        rt: _ThreadRuntime,
+    ) -> tuple[str | None, str | None]:
+        """Pick the model a run uses.
+
+        In order: the model the Super-Agent chat passed for this run, the thread
+        setting, the model last picked in Studio, then the one the thread used
+        before. A rerun from Studio (Let it run, a message) passes none, so it
+        follows the user's current pick rather than an old run's model.
+        """
+        if provider:
+            return provider, model
+        if settings.provider:
+            return settings.provider, settings.model
+        cfg = self._config()
+        picked = remembered_model(cfg.providers) if cfg is not None else None
+        if picked is not None:
+            return picked
+        return rt.provider, rt.model
 
     async def _run(self, root: Path, ticket_id: str, request: DispatchRequest) -> None:
         rt = self._rt(ticket_id)
@@ -585,7 +701,9 @@ class ThreadService:
             rt.current_step = "Running checks"
             rt.add("state", "Running checks")
         elif kind == "super.ticket.failed":
-            rt.add("error", _short(data.get("error") or "Worker failed", 240))
+            rt.add(
+                "error", _short(strip_cli_advice(str(data.get("error") or "Worker failed")), 240)
+            )
         elif kind == "token.usage":
             meter = data.get("run") or {}
             with contextlib.suppress(TypeError, ValueError):
@@ -717,9 +835,50 @@ class ThreadService:
             ticket = self._annotate(ledger, ticket, update)
         rt.add("state", f"Follow-up: {_short(note)}")
         if ticket.state == TicketState.ADMITTED:
-            self._launch(root, ticket.ticket_id, ticket.parent_input_id, rt.provider, rt.model)
+            self._launch(root, ticket.ticket_id, ticket.parent_input_id, None, None)
         self._changed.set()
         return {**self._summary(ledger.get_ticket(ticket.ticket_id)), "outcome": "rerun"}
+
+    async def retry_thread(
+        self, root: Path, ticket_id: str, *, model: str | None = None
+    ) -> dict[str, Any]:
+        """Run a failed or cancelled thread again, as a new thread with the same instructions.
+
+        Args:
+            root: The workspace folder.
+            ticket_id: The failed or cancelled thread.
+            model: A model to run on, such as one picked from the recovery card.
+                Without it, the run uses the model picked in Studio now.
+
+        Raises:
+            ThreadError: The thread did not fail or get cancelled, or the model
+                is not configured.
+        """
+        ledger = await asyncio.to_thread(self._load, root)
+        ticket = self._get(ledger, ticket_id)
+        if ticket.state not in (TicketState.FAILED, TicketState.CANCELLED):
+            raise ThreadError("Only a failed or cancelled thread can be retried.")
+        provider: str | None = None
+        if model:
+            cfg = self._config()
+            providers = model_providers(cfg).get(model, []) if cfg is not None else []
+            if not providers:
+                raise ThreadError(f"The model {model} is not set up in this Studio.")
+            provider = providers[0]
+        again = await self.start_thread(
+            root,
+            title=ticket.title,
+            instructions=ticket.goal,
+            kind=ticket.kind.value,
+            scope=list(ticket.scope_globs),
+            provider=provider,
+            model=model if provider else None,
+            source="retry",
+            metadata={"retry_of": ticket.ticket_id},
+        )
+        self._retried.add(ticket.ticket_id)
+        self._rt(ticket.ticket_id).add("state", "Retried as a new thread")
+        return {**again, "outcome": "new_thread", "continues": ticket.ticket_id}
 
     async def _continue_ended(self, root: Path, ticket: Ticket, note: str) -> dict[str, Any]:
         """Start a follow-up thread for an ended *ticket*, carrying its goal as context."""
@@ -778,7 +937,7 @@ class ThreadService:
             )
         self._close_ticket_inbox(ledger, ticket.ticket_id, "approved")
         rt.add("state", "Approved to run")
-        self._launch(root, ticket.ticket_id, ticket.parent_input_id, rt.provider, rt.model)
+        self._launch(root, ticket.ticket_id, ticket.parent_input_id, None, None)
         self._changed.set()
         return self._summary(ledger.get_ticket(ticket.ticket_id))
 
@@ -946,7 +1105,7 @@ def _outcome_text(ticket: Ticket) -> str:
     if status == "needs_you":
         return f"Needs you: {ticket.blocked_reason or 'approval required'}"
     if status == "failed":
-        return f"Failed: {ticket.blocked_reason or 'see steps'}"
+        return f"Failed: {strip_cli_advice(ticket.blocked_reason) or 'see steps'}"
     if status == "cancelled":
         return "Cancelled"
     if status == "conflict":

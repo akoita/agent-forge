@@ -620,3 +620,106 @@ def test_queued_thread_without_a_worker_asks_to_be_started(repo: Path) -> None:
         assert done["status"] == "ready"
 
     asyncio.run(scenario())
+
+
+def _lose_work_like_before_387(repo: Path, tid: str, sha: str = "") -> str:
+    """Do what older Studio did on a failed merge: drop the branch and requeue."""
+    ledger, _ = load_super_ledger(repo)
+    ticket = ledger.get_ticket(tid)
+    sha = sha or _git(repo, "rev-parse", ticket.branch).strip()
+    _git(repo, "branch", "-D", ticket.branch)
+    ledger.transition_ticket(
+        tid,
+        TicketState.BLOCKED_ON_HUMAN,
+        blocked_reason="Primary repository has uncommitted changes",
+        metadata_update={"commit_sha": sha},
+    )
+    ledger.transition_ticket(tid, TicketState.ADMITTED)
+    return sha
+
+
+def test_finished_work_lost_by_an_older_studio_comes_back_ready(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
+        service.update_settings(repo, verify_command=None, auto_integrate=False)
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        _lose_work_like_before_387(repo, item["id"])
+
+        fresh = ThreadService(dispatch_fn=_FakeWorkers())
+        row = fresh.list_threads(repo)[0]
+        assert row["status"] == "ready"
+        assert row["has_diff"] is True
+        diff = load_ticket_diff_files(repo, _ticket(repo, item["id"]))
+        assert [f["path"] for f in diff["files"]] == ["app.py"]
+        merged = await fresh.integrate_thread(repo, item["id"])
+        assert merged["status"] == "merged"
+        assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 2\n"
+
+    asyncio.run(scenario())
+
+
+def test_lost_work_already_in_the_branch_reads_as_merged(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
+        service.update_settings(repo, verify_command=None, auto_integrate=False)
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        branch = _ticket(repo, item["id"]).branch
+        _git(repo, "merge", "-q", "--no-edit", branch)
+        _lose_work_like_before_387(repo, item["id"])
+
+        row = ThreadService(dispatch_fn=_FakeWorkers()).list_threads(repo)[0]
+        assert row["status"] == "merged"
+        assert row["has_diff"] is True
+
+    asyncio.run(scenario())
+
+
+def test_work_that_is_gone_asks_to_run_again(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
+        service.update_settings(repo, verify_command=None, auto_integrate=False)
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        _lose_work_like_before_387(repo, item["id"], sha="0" * 40)
+
+        row = ThreadService(dispatch_fn=_FakeWorkers()).list_threads(repo)[0]
+        assert row["status"] == "needs_you"
+        assert "no longer in the repository" in row["detail"]
+
+    asyncio.run(scenario())
+
+
+def test_retry_runs_a_failed_thread_again_on_the_picked_model(repo: Path) -> None:
+    from agent_forge.acp.protocol import model_providers
+    from agent_forge.acp.super_threads import ThreadError
+    from agent_forge.config import load_config
+
+    cfg = load_config()
+    mapping = model_providers(cfg)
+    model, providers = next(iter(mapping.items()))
+
+    async def scenario() -> None:
+        workers = _FakeWorkers(outcome="failed")
+        service = ThreadService(dispatch_fn=workers, config_loader=lambda: cfg)
+        item = await service.start_thread(repo, title="Fix bug", instructions="Fix it.")
+        done = await _settle(service, repo, item["id"])
+        assert done["status"] == "failed"
+        assert done["error"]["actions"], "a failed thread explains how to recover"
+        workers.outcome = "ready"
+        again = await service.retry_thread(repo, item["id"], model=model)
+        assert again["outcome"] == "new_thread"
+        assert again["continues"] == item["id"]
+        old = next(t for t in service.list_threads(repo) if t["id"] == item["id"])
+        assert old["status"] == "cancelled", "a retried thread no longer waits for you"
+        assert old["error"] is None
+        await _settle(service, repo, again["id"])
+        assert workers.calls[-1].provider == providers[0]
+        assert workers.calls[-1].model == model
+        with pytest.raises(ThreadError):
+            await service.retry_thread(repo, item["id"], model="no-such-model")
+        with pytest.raises(ThreadError):
+            await service.retry_thread(repo, again["id"])
+
+    asyncio.run(scenario())

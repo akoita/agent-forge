@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, Protocol
 
 from agent_forge.acp.error_catalog import describe_error
 from agent_forge.acp.model_check import CHECK_MODEL_METHOD, ModelCheckCache, check_model
+from agent_forge.acp.preferences import preferences_path, remembered_model
 from agent_forge.acp.protocol import (
     ACP_MODE_IDS,
     ACP_PROTOCOL_VERSION,
@@ -81,7 +82,7 @@ from agent_forge.agent.approvals import (
 from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.session import DevSession, SessionStore, SessionSummary, validate_session_id
-from agent_forge.config import USER_CONFIG_DIR, ForgeConfig, MCPServerSettings, load_config
+from agent_forge.config import ForgeConfig, MCPServerSettings, load_config
 from agent_forge.observability import get_logger
 from agent_forge.orchestration.event_stream import (
     JournalEventSink,
@@ -100,9 +101,6 @@ if TYPE_CHECKING:
 logger = get_logger("acp")
 
 _LIST_PAGE_SIZE = 50
-# Last provider and model picked in any session; new sessions start with them.
-_PREFERENCES_FILE = "acp-preferences.json"
-_PREFERENCES_FILE_ENV = "AGENT_FORGE_ACP_PREFERENCES_FILE"
 _VALID_APPROVAL_MODES = frozenset({"prompt", "auto", "deny"})
 _VALID_EXECUTION_MODES = frozenset({"tool_calling", "code_mode"})
 
@@ -664,22 +662,11 @@ class ACPServer:
 
     @property
     def _preferences_path(self) -> Path:
-        override = os.environ.get(_PREFERENCES_FILE_ENV, "").strip()
-        return Path(override).expanduser() if override else USER_CONFIG_DIR / _PREFERENCES_FILE
+        return preferences_path()
 
     def _remembered_model(self) -> tuple[str, str] | None:
         """Return the provider and model the user last picked, if still valid."""
-        try:
-            data = json.loads(self._preferences_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        if not isinstance(data, dict):
-            return None
-        provider = str(data.get("provider") or "").strip()
-        model = str(data.get("model") or "").strip()
-        if not provider or not model or provider not in self._config.providers:
-            return None
-        return provider, model
+        return remembered_model(self._config.providers)
 
     def _remember_model(self, session: ACPSession) -> None:
         """Save the session's provider and model as the default for new sessions."""

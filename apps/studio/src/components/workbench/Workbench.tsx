@@ -128,6 +128,15 @@ export function Workbench() {
             onSelectThread={superAgent.selectThread}
             onMessageThread={superAgent.message}
             onApproveThread={client.approveThread ? superAgent.approve : undefined}
+            onRetryThread={
+              client.retryThread
+                ? (id, model) => {
+                    // Keep the chat's model chip, and later runs, on the model picked here.
+                    if (model) void superSession.changeConfigOption("model", model);
+                    void superAgent.retry(id, model);
+                  }
+                : undefined
+            }
             onCancelThread={client.cancelThread ? superAgent.cancel : undefined}
             onIntegrateThread={client.integrateThread ? (id, stash) => void superAgent.integrate(id, stash) : undefined}
             onReviewThreadDiff={client.getSuperTicketDiff ? (thread) => void superAgent.reviewThreadDiff(thread) : undefined}
