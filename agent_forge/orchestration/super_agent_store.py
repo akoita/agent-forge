@@ -178,6 +178,12 @@ def serialize_super_state(ledger: TicketLedger, ledger_dir: Path) -> dict[str, A
             "dispatched": by_state.get(TicketState.DISPATCHED.value, 0),
             "verifying": by_state.get(TicketState.VERIFYING.value, 0),
             "ready_for_review": by_state.get(TicketState.READY_FOR_REVIEW.value, 0),
+            "unverified": sum(
+                1
+                for item in tickets
+                if item.state == TicketState.READY_FOR_REVIEW
+                and item.metadata.get("verification_reason") == "unverified"
+            ),
             "integrated": by_state.get(TicketState.INTEGRATED.value, 0),
             "blocked": by_state.get(TicketState.BLOCKED_ON_HUMAN.value, 0),
             "conflict": by_state.get(TicketState.CONFLICT.value, 0),

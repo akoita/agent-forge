@@ -7,7 +7,7 @@ import contextlib
 import os
 import subprocess
 import tempfile
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -82,6 +82,15 @@ class WorkerExecutionResult:
     files_modified: tuple[str, ...] = ()
     session_id: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
+
+
+NO_VERIFIER_SUMMARY = (
+    "Not checked: no verify command is set. Review the diff before you integrate it."
+)
+"""Summary for a ticket whose change ran with no verifier or verify command."""
+
+UNVERIFIED_REASON = "unverified"
+"""``verification_reason`` metadata for a ticket that is ready but was never checked."""
 
 
 @dataclass(frozen=True)
@@ -405,8 +414,8 @@ async def verify_patch_independently(
         if not cleaned_cmd:
             return TicketVerificationResult(
                 passed=False,
-                summary="No independent verification command or verifier configured.",
-                reason="verification_error",
+                summary=NO_VERIFIER_SUMMARY,
+                reason="no_verifier",
             )
 
         ver_sb_cfg = _isolated_sandbox_config(sandbox_config)
@@ -439,6 +448,32 @@ async def verify_patch_independently(
             if sandbox is not None and active_sandboxes is not None:
                 active_sandboxes.discard(sandbox)
             tmp_dir.cleanup()
+
+
+def is_unverified(ticket: Ticket) -> bool:
+    """Return True when *ticket* is ready for review but no verifier checked it."""
+    return ticket.metadata.get("verification_reason") == UNVERIFIED_REASON
+
+
+_FAILURE_OUTPUT_TAIL = 1500
+
+
+def _failure_detail(verification: TicketVerificationResult) -> str:
+    """Summary plus the end of the check output, which usually names what failed."""
+    output = "\n".join(part.strip() for part in (verification.stdout, verification.stderr) if part)
+    if not output.strip():
+        return verification.summary
+    tail = output.strip()[-_FAILURE_OUTPUT_TAIL:]
+    return f"{verification.summary}\n\n{tail}"
+
+
+def _review_bundle_summary(ready_tickets: Sequence[Ticket]) -> str:
+    unchecked = sum(1 for t in ready_tickets if is_unverified(t))
+    total = len(ready_tickets)
+    text = f"{total} ticket{'s' if total != 1 else ''} ready for review"
+    if unchecked:
+        text += f" ({unchecked} not checked)"
+    return text
 
 
 class SuperAgentDispatcher:
@@ -561,6 +596,7 @@ class SuperAgentDispatcher:
         detail: str,
         verification_summary: str | None = None,
         metadata_update: dict[str, Any] | None = None,
+        options: list[str] | None = None,
     ) -> Ticket:
         updated = self.ledger.transition_ticket(
             ticket.ticket_id,
@@ -576,6 +612,7 @@ class SuperAgentDispatcher:
             ticket_ids=[updated.ticket_id],
             summary=summary,
             detail=detail,
+            options=options,
         )
         await self._emit_ticket_state(
             EventType.SUPER_TICKET_UPDATED, updated, {"reason": blocked_reason}
@@ -804,6 +841,12 @@ class SuperAgentDispatcher:
                 verification = await self._verify_candidate(verifying, finalized, run_id)
 
             last_verification = verification
+            if verification.reason == "no_verifier":
+                # Nothing can check the change, so retrying or blocking on the
+                # human is pointless. Hand it over for review, marked unchecked.
+                return await self._hand_over_unverified(
+                    verifying, finalized, run_id, worker_result, verification
+                )
             if verification.passed:
                 self._ticket_run_ids[ticket.ticket_id] = run_id
                 self._ticket_patches[ticket.ticket_id] = finalized.patch
@@ -845,9 +888,10 @@ class SuperAgentDispatcher:
             blocked = await self._escalate_to_human(
                 verifying,
                 kind="approval",
+                options=["retry", "cancel"],
                 blocked_reason=reason_msg,
                 summary=f"{verifying.title}: verification failed",
-                detail=verification.stderr or verification.summary,
+                detail=_failure_detail(verification),
                 verification_summary=verification.summary,
                 metadata_update={"verification_reason": verification.reason},
             )
@@ -862,6 +906,39 @@ class SuperAgentDispatcher:
             ticket=self.ledger.get_ticket(ticket.ticket_id),
             worker_result=last_worker_result,
             verification=last_verification,
+        )
+
+    async def _hand_over_unverified(
+        self,
+        verifying: Ticket,
+        finalized: Any,
+        run_id: str,
+        worker_result: WorkerExecutionResult,
+        verification: TicketVerificationResult,
+    ) -> TicketDispatchOutcome:
+        """Move a changed ticket to review, marked unchecked, when no verifier exists."""
+        self._ticket_run_ids[verifying.ticket_id] = run_id
+        self._ticket_patches[verifying.ticket_id] = finalized.patch
+        ready = self.ledger.transition_ticket(
+            verifying.ticket_id,
+            TicketState.READY_FOR_REVIEW,
+            branch=finalized.branch,
+            verification_summary=verification.summary,
+            metadata_update={
+                "commit_sha": finalized.commit_sha,
+                "verification_reason": UNVERIFIED_REASON,
+                "verification_exit_code": None,
+                "worker_session_id": worker_result.session_id,
+                "worktree_run_id": run_id,
+            },
+        )
+        await self._emit_ticket_state(
+            EventType.SUPER_TICKET_UPDATED,
+            ready,
+            {"verification_reason": UNVERIFIED_REASON},
+        )
+        return TicketDispatchOutcome(
+            ticket=ready, worker_result=worker_result, verification=verification
         )
 
     async def _verify_candidate(
@@ -1100,23 +1177,43 @@ class SuperAgentDispatcher:
 
         return conflict_ticket, last_result, last_verification, attempts_made
 
+    def _should_integrate(
+        self, ticket: Ticket, parent_input_id: str | None, chosen: set[str] | None
+    ) -> bool:
+        """Whether *ticket* is a ready, mergeable candidate for this integration pass."""
+        if parent_input_id is not None and ticket.parent_input_id != parent_input_id:
+            return False
+        if ticket.state != TicketState.READY_FOR_REVIEW or ticket.kind in _READ_ONLY_KINDS:
+            return False
+        if chosen is not None and ticket.ticket_id not in chosen:
+            return False
+        if chosen is None and is_unverified(ticket):
+            return False
+        return all(self.ledger._dependency_satisfied(dep) for dep in ticket.depends_on)
+
     async def integrate_ready_tickets(
         self,
         *,
         parent_input_id: str | None = None,
+        ticket_ids: Sequence[str] | None = None,
     ) -> list[TicketDispatchOutcome]:
-        """Integrate verified ``READY_FOR_REVIEW`` tickets in topological dependency order."""
+        """Integrate ``READY_FOR_REVIEW`` tickets in topological dependency order.
+
+        Args:
+            parent_input_id: Only integrate tickets planned from this input.
+            ticket_ids: Only integrate these tickets. Naming a ticket is how a
+                reviewer accepts one that no verifier checked; without this
+                argument, unchecked tickets are skipped.
+
+        Returns:
+            One outcome per ticket that integration was attempted for.
+        """
+        chosen = set(ticket_ids) if ticket_ids is not None else None
         async with self._integration_lock:
             ordered = self.ledger.topological_order()
             outcomes: list[TicketDispatchOutcome] = []
             for ticket in ordered:
-                if parent_input_id is not None and ticket.parent_input_id != parent_input_id:
-                    continue
-                if ticket.state != TicketState.READY_FOR_REVIEW:
-                    continue
-                if ticket.kind in _READ_ONLY_KINDS:
-                    continue
-                if not all(self.ledger._dependency_satisfied(dep) for dep in ticket.depends_on):
+                if not self._should_integrate(ticket, parent_input_id, chosen):
                     continue
 
                 run_id = self._ticket_run_ids.get(ticket.ticket_id) or str(
@@ -1368,14 +1465,14 @@ class SuperAgentDispatcher:
             ]
             if ready_tickets:
                 summary_lines = [
-                    f"- {t.ticket_id} ({t.title}): {t.verification_summary or 'verified'}"
+                    f"- {t.ticket_id} ({t.title}): {t.verification_summary or 'checked'}"
                     for t in ready_tickets
                 ]
                 bundle_item = self.attention_budget.enqueue_escalation(
                     self.ledger,
                     kind="review_bundle",
                     ticket_ids=[t.ticket_id for t in ready_tickets],
-                    summary=f"{len(ready_tickets)} verified ticket(s) ready for integration review",
+                    summary=_review_bundle_summary(ready_tickets),
                     detail="\n".join(summary_lines),
                 )
                 await self._publish(
@@ -1431,6 +1528,8 @@ class SuperAgentDispatcher:
 
 
 __all__ = [
+    "NO_VERIFIER_SUMMARY",
+    "UNVERIFIED_REASON",
     "ConflictContext",
     "ConflictRemediatorFn",
     "DispatchBatchResult",
@@ -1442,5 +1541,6 @@ __all__ = [
     "TicketVerifierFn",
     "TicketWorkerFn",
     "WorkerExecutionResult",
+    "is_unverified",
     "verify_patch_independently",
 ]

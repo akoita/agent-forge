@@ -1,5 +1,28 @@
-import { useState, type FormEvent } from "react";
-import type { SuperAdmissionMode, SuperStateResponse, SuperTicket } from "../types/workspace";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight,
+  CircleDashed,
+  CircleSlash,
+  Clock,
+  FileDiff,
+  GitMerge,
+  Loader2,
+  Play,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Workflow,
+  X,
+  XCircle,
+} from "lucide-react";
+import type {
+  SuperAdmissionMode,
+  SuperInboxItem,
+  SuperStateResponse,
+  SuperTicket,
+} from "../types/workspace";
 
 interface SuperAgentPanelProps {
   open: boolean;
@@ -18,30 +41,110 @@ interface SuperAgentPanelProps {
   onCancelTicket?: (ticket: SuperTicket) => Promise<void> | void;
   onAskAgent?: (text: string) => void;
   onResolveInbox: (itemId: string, decision: "approve" | "reject") => Promise<void> | void;
-  onIntegrateReady: () => Promise<void> | void;
+  /** Integrate every checked ready ticket, or exactly `ticketIds` after the user reviewed them. */
+  onIntegrateReady: (ticketIds?: string[]) => Promise<void> | void;
   onReviewTicketDiff: (ticket: SuperTicket) => Promise<void> | void;
   onClose: () => void;
 }
 
+const SUGGESTED_VERIFY_COMMAND = "pytest -q";
+
 const ADMISSION_HINTS: Record<SuperAdmissionMode, string> = {
-  guarded: "Guarded: high-risk tickets wait for your approval in the Inbox.",
-  strict: "Strict: every ticket that changes code waits for your approval.",
-  auto: "Auto: tickets run without approval unless a safety check stops them.",
+  guarded: "High-risk tickets wait for your OK before a worker runs them.",
+  strict: "Every ticket that changes code waits for your OK.",
+  auto: "Tickets run without asking unless a safety check stops them.",
 };
 
-const STATE_HINTS: Record<string, string> = {
-  intake: "Being planned.",
-  triaged: "Waiting for an admission decision.",
-  admitted: "Admitted, not running yet. Choose Run tickets to start a worker.",
-  dispatched: "A worker is making the change in an isolated worktree.",
-  verifying: "Checking the worker's change.",
-  ready_for_review: "Verified. Review the diff, then integrate it.",
-  integrated: "Merged into your branch.",
-  blocked_on_human: "Waiting for your decision in the Attention Inbox.",
-  conflict: "Clashed with another change. Review it or cancel it.",
-  failed: "Stopped. The reason is below.",
-  cancelled: "Cancelled.",
-};
+type Tone = "neutral" | "info" | "warn" | "danger" | "success" | "muted";
+
+interface StateLook {
+  label: string;
+  tone: Tone;
+  icon: ReactNode;
+}
+
+const ICON_SIZE = 14;
+
+function stateLook(ticket: SuperTicket, running: boolean, runnable: boolean): StateLook {
+  switch (ticket.state) {
+    case "intake":
+    case "triaged":
+      return {
+        label: "Planning",
+        tone: "neutral",
+        icon: <CircleDashed size={ICON_SIZE} />,
+      };
+    case "admitted":
+      if (!runnable) {
+        return { label: "Waiting", tone: "neutral", icon: <Clock size={ICON_SIZE} /> };
+      }
+      return {
+        label: running ? "Queued" : "Ready to run",
+        tone: "neutral",
+        icon: <Clock size={ICON_SIZE} />,
+      };
+    case "dispatched":
+      return {
+        label: "Working",
+        tone: "info",
+        icon: <Loader2 size={ICON_SIZE} className="super-spin" />,
+      };
+    case "verifying":
+      return {
+        label: "Checking",
+        tone: "info",
+        icon: <Loader2 size={ICON_SIZE} className="super-spin" />,
+      };
+    case "ready_for_review":
+      return isUnchecked(ticket)
+        ? {
+            label: "Unchecked",
+            tone: "warn",
+            icon: <ShieldAlert size={ICON_SIZE} />,
+          }
+        : {
+            label: "Checked",
+            tone: "success",
+            icon: <ShieldCheck size={ICON_SIZE} />,
+          };
+    case "integrated":
+      return {
+        label: "Merged",
+        tone: "success",
+        icon: <GitMerge size={ICON_SIZE} />,
+      };
+    case "blocked_on_human":
+      return {
+        label: "Needs you",
+        tone: "warn",
+        icon: <AlertTriangle size={ICON_SIZE} />,
+      };
+    case "conflict":
+      return {
+        label: "Conflict",
+        tone: "danger",
+        icon: <AlertTriangle size={ICON_SIZE} />,
+      };
+    case "failed":
+      return {
+        label: "Failed",
+        tone: "danger",
+        icon: <XCircle size={ICON_SIZE} />,
+      };
+    case "cancelled":
+      return {
+        label: "Cancelled",
+        tone: "muted",
+        icon: <CircleSlash size={ICON_SIZE} />,
+      };
+    default:
+      return {
+        label: ticket.state.replace(/_/g, " "),
+        tone: "neutral",
+        icon: <CircleDashed size={ICON_SIZE} />,
+      };
+  }
+}
 
 const CANCELLABLE_STATES = new Set([
   "intake",
@@ -52,6 +155,41 @@ const CANCELLABLE_STATES = new Set([
   "conflict",
 ]);
 
+type LaneId = "attention" | "active" | "queued" | "review" | "done" | "stopped";
+
+const LANES: { id: LaneId; title: string; collapsed?: boolean }[] = [
+  { id: "attention", title: "Needs you" },
+  { id: "active", title: "In progress" },
+  { id: "review", title: "Ready for review" },
+  { id: "queued", title: "Queued" },
+  { id: "done", title: "Merged", collapsed: true },
+  { id: "stopped", title: "Stopped", collapsed: true },
+];
+
+function laneOf(ticket: SuperTicket): LaneId {
+  switch (ticket.state) {
+    case "blocked_on_human":
+    case "conflict":
+      return "attention";
+    case "dispatched":
+    case "verifying":
+      return "active";
+    case "ready_for_review":
+      return "review";
+    case "integrated":
+      return "done";
+    case "failed":
+    case "cancelled":
+      return "stopped";
+    default:
+      return "queued";
+  }
+}
+
+function isUnchecked(ticket: SuperTicket): boolean {
+  return ticket.metadata?.verification_reason === "unverified";
+}
+
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
@@ -59,90 +197,154 @@ function plural(count: number, noun: string): string {
 function formatScope(globs: string[]): string {
   const cleaned = globs.filter((glob) => glob.trim());
   if (cleaned.length === 0 || (cleaned.length === 1 && cleaned[0] === "**")) {
-    return "whole repository";
+    return "Whole repository";
   }
   return cleaned.join(", ");
 }
 
-interface NextStep {
-  tone: "info" | "warn" | "error";
+/** One line under a ticket title that says what is happening and what comes next. */
+function ticketHint(
+  ticket: SuperTicket,
+  runnable: boolean,
+  running: boolean,
+  titles: Map<string, string>,
+): string {
+  switch (ticket.state) {
+    case "intake":
+      return "Being planned.";
+    case "triaged":
+      return "Waiting for an admission decision.";
+    case "admitted":
+      if (!runnable) {
+        const deps = ticket.depends_on.map((dep) => titles.get(dep) ?? dep).join(", ");
+        return `Waits for ${deps} to be integrated.`;
+      }
+      return running
+        ? "Starts when a worker is free. Tickets that touch the same files run one at a time."
+        : "Choose Run to start a worker.";
+    case "dispatched":
+      return "A worker is making the change in its own worktree.";
+    case "verifying":
+      return "Running the check on a clean copy of the change.";
+    case "ready_for_review":
+      return isUnchecked(ticket)
+        ? "No check ran. Review the diff, then integrate it yourself."
+        : "The check passed. Review the diff, then integrate.";
+    case "integrated":
+      return "Merged into your branch.";
+    case "blocked_on_human":
+      return "Waiting for your answer above.";
+    case "conflict":
+      return "Clashed with another change. Review it or cancel it.";
+    case "failed":
+      return ticket.blocked_reason || "The worker stopped.";
+    case "cancelled":
+      return "Cancelled.";
+    default:
+      return "";
+  }
+}
+
+interface InboxCopy {
+  title: string;
+  body: string;
+  approve: string;
+  reject: string;
+}
+
+function isCheckFailure(item: SuperInboxItem): boolean {
+  return item.options.includes("retry") || /verification failed$/i.test(item.summary);
+}
+
+function inboxCopy(item: SuperInboxItem, ticketTitle: string): InboxCopy {
+  const name = ticketTitle || item.summary;
+  if (isCheckFailure(item)) {
+    return {
+      title: `The check failed on “${name}”`,
+      body: "Run again gives the worker another try with the check output. Cancel drops the ticket.",
+      approve: "Run again",
+      reject: "Cancel ticket",
+    };
+  }
+  if (item.kind === "conflict") {
+    return {
+      title: `“${name}” clashed with another change`,
+      body: "Run again redoes the ticket on top of the latest code. Cancel drops it.",
+      approve: "Run again",
+      reject: "Cancel ticket",
+    };
+  }
+  if (item.kind === "approval") {
+    return {
+      title: `“${name}” needs your OK to run`,
+      body: "Allow lets a worker run it. Cancel drops the ticket.",
+      approve: "Allow",
+      reject: "Cancel ticket",
+    };
+  }
+  return {
+    title: item.summary,
+    body: "Continue lets the ticket go on. Cancel drops it.",
+    approve: "Continue",
+    reject: "Cancel ticket",
+  };
+}
+
+interface Banner {
+  tone: Tone;
   text: string;
 }
 
-function describeNextSteps(
+/** The single most useful thing to tell the user right now. */
+function describeBanner(
   state: SuperStateResponse | null,
   workerModelLabel: string,
-  verifyCommand: string,
-): NextStep[] {
+  hasCheck: boolean,
+  runnable: number,
+  decisions: number,
+): Banner | null {
   if (!state) {
-    return [];
+    return null;
   }
-  const { summary } = state;
   const dispatch = state.dispatch;
-  const steps: NextStep[] = [];
-  const running = (summary.dispatched ?? 0) + (summary.verifying ?? 0);
-
+  const running = (state.summary.dispatched ?? 0) + (state.summary.verifying ?? 0);
   if (dispatch?.running) {
     const model = [dispatch.provider, dispatch.model].filter(Boolean).join(" / ");
-    steps.push({
+    return {
       tone: "info",
       text: `Workers are running${model ? ` with ${model}` : ""}${
         running > 0 ? ` on ${plural(running, "ticket")}` : ""
       }. The board refreshes on its own.`,
-    });
-  } else if (dispatch?.error) {
-    steps.push({
-      tone: "error",
+    };
+  }
+  if (dispatch?.error) {
+    return {
+      tone: "danger",
       text: `The last run stopped: ${dispatch.error}`,
-    });
+    };
   }
-
-  const runnable = state.runnable_ids?.length ?? summary.admitted;
-  const waiting = summary.admitted - runnable;
-  if (!dispatch?.running && runnable > 0) {
-    steps.push({
+  if (decisions > 0) {
+    return {
       tone: "warn",
-      text: `${plural(runnable, "ticket")} ready to run. Choose Run tickets to start workers${
+      text: `${plural(decisions, "ticket")} ${decisions === 1 ? "needs" : "need"} your answer.`,
+    };
+  }
+  const ready = state.summary.ready_for_review;
+  if (ready > 0) {
+    return {
+      tone: "success",
+      text: `${plural(ready, "ticket")} ready for review. Open each diff, then integrate.`,
+    };
+  }
+  if (runnable > 0) {
+    return {
+      tone: hasCheck ? "info" : "warn",
+      text: `${plural(runnable, "ticket")} ready to run${
         workerModelLabel ? ` with ${workerModelLabel}` : ""
-      }.`,
-    });
-    if (!verifyCommand.trim()) {
-      steps.push({
-        tone: "warn",
-        text: "Set a verify command, such as pytest -q, so finished tickets can be checked. Without one, every ticket stops in the Inbox.",
-      });
-    }
+      }.${hasCheck ? "" : " No check is set, so changes will arrive unchecked."}`,
+    };
   }
-  if (waiting > 0) {
-    steps.push({
-      tone: "info",
-      text: `${plural(waiting, "ticket")} ${waiting === 1 ? "waits" : "wait"} for the tickets ${
-        waiting === 1 ? "it depends" : "they depend"
-      } on to be integrated.`,
-    });
-  }
-  const decisions = state.inbox.filter((item) => !item.resolved && item.kind !== "review_bundle");
-  if (decisions.length > 0) {
-    steps.push({
-      tone: "warn",
-      text: `${plural(decisions.length, "Inbox item")} ${
-        decisions.length === 1 ? "needs" : "need"
-      } your decision. Approve lets the ticket run; Reject cancels it.`,
-    });
-  }
-  if (summary.ready_for_review > 0) {
-    steps.push({
-      tone: "info",
-      text: `${plural(summary.ready_for_review, "ticket")} passed verification. Review each diff, then choose Integrate Verified.`,
-    });
-  }
-  if (summary.failed > 0 && !dispatch?.running) {
-    steps.push({
-      tone: "error",
-      text: `${plural(summary.failed, "ticket")} failed. Each card shows why.`,
-    });
-  }
-  return steps;
+  return null;
 }
 
 export function SuperAgentPanel({
@@ -168,6 +370,15 @@ export function SuperAgentPanel({
     message: string;
   } | null>(null);
   const [verifyCommand, setVerifyCommand] = useState("");
+  const [verifyTouched, setVerifyTouched] = useState(false);
+  const lastRunVerify = state?.dispatch?.verify_command?.trim() ?? "";
+
+  // Start from the command the last run used, so a reload keeps the check.
+  useEffect(() => {
+    if (!verifyTouched && lastRunVerify) {
+      setVerifyCommand(lastRunVerify);
+    }
+  }, [verifyTouched, lastRunVerify]);
 
   if (!open) {
     return null;
@@ -175,15 +386,29 @@ export function SuperAgentPanel({
 
   const tickets = state?.tickets ?? [];
   const unresolvedInbox = (state?.inbox ?? []).filter((item) => !item.resolved);
-  const readyCount = state?.summary.ready_for_review ?? 0;
+  const decisions = unresolvedInbox.filter((item) => item.kind !== "review_bundle");
+  const readyTickets = tickets.filter((t) => t.state === "ready_for_review");
+  const checkedReady = readyTickets.filter((t) => !isUnchecked(t)).length;
   const runnableIds = new Set(
-    state?.runnable_ids ??
-      (state?.tickets ?? []).filter((t) => t.state === "admitted").map((t) => t.ticket_id),
+    state?.runnable_ids ?? tickets.filter((t) => t.state === "admitted").map((t) => t.ticket_id),
   );
-  const ticketTitles = new Map((state?.tickets ?? []).map((t) => [t.ticket_id, t.title]));
+  const ticketTitles = new Map(tickets.map((t) => [t.ticket_id, t.title]));
   const dispatchRunning = Boolean(state?.dispatch?.running);
   const busy = loading || dispatchRunning;
-  const nextSteps = describeNextSteps(state, workerModelLabel, verifyCommand);
+  const configuredVerify = state?.configured_verify_command?.trim() ?? "";
+  const effectiveVerify = verifyCommand.trim() || configuredVerify;
+  const banner = describeBanner(
+    state,
+    workerModelLabel,
+    Boolean(effectiveVerify),
+    runnableIds.size,
+    decisions.length,
+  );
+
+  const lanes = LANES.map((lane) => ({
+    ...lane,
+    tickets: tickets.filter((t) => laneOf(t) === lane.id),
+  })).filter((lane) => lane.tickets.length > 0);
 
   async function submit(text: string, allowQuestion: boolean): Promise<void> {
     setHeldInput(null);
@@ -208,282 +433,411 @@ export function SuperAgentPanel({
     await submit(cleaned, false);
   }
 
-  return (
-    <aside className="studio-super-slot" aria-label="Super-Agent Ticket Board and Inbox">
-      <div className="agent-panel-header">
-        <span>Super-Agent Orchestrator</span>
-        <span className="tool-feature-badge">Inbox: {unresolvedInbox.length}</span>
-        <button type="button" className="btn-secondary" onClick={onClose}>
-          Close
-        </button>
-      </div>
+  function renderTicket(ticket: SuperTicket) {
+    const look = stateLook(ticket, dispatchRunning, runnableIds.has(ticket.ticket_id));
+    const ready = ticket.state === "ready_for_review";
+    const canReview = Boolean(ticket.branch) || ready;
+    const canCancel = Boolean(onCancelTicket) && CANCELLABLE_STATES.has(ticket.state);
+    const canIntegrateOne = ready && isUnchecked(ticket);
+    const details = [
+      ticket.verification_summary && ticket.state !== "admitted" ? ticket.verification_summary : "",
+      ticket.blocked_reason && !["cancelled", "failed"].includes(ticket.state)
+        ? ticket.blocked_reason
+        : "",
+    ].filter(Boolean);
+    return (
+      <li key={ticket.ticket_id} className={`super-ticket tone-${look.tone}`}>
+        <div className="super-ticket-head">
+          <span className={`super-status tone-${look.tone}`}>
+            {look.icon}
+            {look.label}
+          </span>
+          <span className="super-tag">{ticket.kind}</span>
+          {ticket.risk_level === "high" ? (
+            <span className="super-tag tone-danger">high risk</span>
+          ) : null}
+        </div>
+        <div className="super-ticket-title">{ticket.title}</div>
+        <div className="super-ticket-hint">
+          {ticketHint(ticket, runnableIds.has(ticket.ticket_id), dispatchRunning, ticketTitles)}
+        </div>
+        <div className="super-ticket-meta">
+          <span>{formatScope(ticket.scope_globs)}</span>
+          <span>Risk {ticket.risk_level}</span>
+          {ticket.attempts > 0 ? <span>{plural(ticket.attempts, "attempt")}</span> : null}
+          <span className="super-ticket-id">{ticket.ticket_id}</span>
+        </div>
+        {details.length > 0 ? (
+          <details className="super-ticket-details">
+            <summary>
+              <ChevronRight size={12} className="super-chevron" />
+              Details
+            </summary>
+            {details.map((line) => (
+              <div key={line} className="super-ticket-detail-line">
+                {line}
+              </div>
+            ))}
+          </details>
+        ) : null}
+        {canReview || canCancel ? (
+          <div className="super-ticket-actions">
+            {canReview ? (
+              <button
+                type="button"
+                className="super-btn"
+                disabled={!connected || loading}
+                aria-label={`Review ticket diff ${ticket.ticket_id}`}
+                onClick={() => void onReviewTicketDiff(ticket)}
+              >
+                <FileDiff size={ICON_SIZE} />
+                Review diff
+              </button>
+            ) : null}
+            {canIntegrateOne ? (
+              <button
+                type="button"
+                className="super-btn"
+                disabled={!connected || busy}
+                aria-label={`Integrate ticket ${ticket.ticket_id}`}
+                title="Merge this change after you reviewed it. No check ran on it."
+                onClick={() => void onIntegrateReady([ticket.ticket_id])}
+              >
+                <GitMerge size={ICON_SIZE} />
+                Integrate
+              </button>
+            ) : null}
+            {canCancel && onCancelTicket ? (
+              <button
+                type="button"
+                className="super-btn super-btn-quiet"
+                disabled={!connected || busy}
+                aria-label={`Cancel ticket ${ticket.ticket_id}`}
+                onClick={() => void onCancelTicket(ticket)}
+              >
+                Cancel
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </li>
+    );
+  }
 
-      <div className="memory-toolbar">
+  return (
+    <aside
+      className="studio-super-slot super-panel"
+      aria-label="Super-Agent Ticket Board and Inbox"
+    >
+      <header className="super-header">
+        <Workflow size={16} className="super-header-icon" />
+        <span className="super-header-title">Super-Agent</span>
+        {decisions.length > 0 ? (
+          <span className="super-count tone-warn" title="Tickets waiting for your answer">
+            {decisions.length} need you
+          </span>
+        ) : null}
+        <span className="super-header-spacer" />
         <button
           type="button"
-          className="btn-secondary"
+          className="super-icon-btn"
+          aria-label="Refresh board"
+          title="Refresh board"
           disabled={!connected || loading}
           onClick={() => void onRefresh()}
         >
-          Refresh Board
+          <RefreshCw size={ICON_SIZE} />
         </button>
-        {onDispatch ? (
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={!connected || busy || runnableIds.size === 0}
-            onClick={() => void onDispatch(verifyCommand)}
-          >
-            {dispatchRunning ? "Running…" : `Run tickets (${runnableIds.size})`}
-          </button>
-        ) : null}
         <button
           type="button"
-          className="btn-primary"
-          disabled={!connected || busy || readyCount === 0}
-          onClick={() => void onIntegrateReady()}
+          className="super-icon-btn"
+          aria-label="Close Super-Agent"
+          title="Close"
+          onClick={onClose}
         >
-          Integrate Verified ({readyCount})
+          <X size={ICON_SIZE} />
         </button>
-      </div>
+      </header>
 
-      <form className="memory-add-form" onSubmit={(ev) => void handleSubmit(ev)}>
-        <p className="super-intro">
-          Give a goal with several parts. Super-Agent splits it into tickets, runs each in an
-          isolated worker, verifies the change, and waits for you to integrate it. For a question,
-          use the Agent panel.
-        </p>
-        <label htmlFor="super-admission-select" className="sr-only">
-          Super-Agent admission mode
-        </label>
-        <select
-          id="super-admission-select"
-          className="agent-select"
-          value={admissionMode}
-          disabled={!connected || busy}
-          aria-describedby="super-admission-hint"
-          onChange={(ev) => setAdmissionMode(ev.target.value as SuperAdmissionMode)}
-        >
-          <option value="guarded">Admission: guarded</option>
-          <option value="strict">Admission: strict</option>
-          <option value="auto">Admission: auto</option>
-        </select>
-        <div id="super-admission-hint" className="super-detail">
-          {ADMISSION_HINTS[admissionMode]}
-        </div>
+      <div className="super-scroll">
+        <form className="super-section super-composer" onSubmit={(ev) => void handleSubmit(ev)}>
+          <label htmlFor="super-goal-input" className="super-section-title">
+            New goal
+          </label>
+          {tickets.length === 0 ? (
+            <p className="super-muted">
+              Give a goal with several parts. Each part becomes a ticket that a worker builds in its
+              own worktree. For a question, use the Agent panel.
+            </p>
+          ) : null}
+          <textarea
+            id="super-goal-input"
+            aria-label="Super-Agent project input"
+            rows={tickets.length === 0 ? 3 : 2}
+            className="super-input super-textarea"
+            placeholder={"1. Add a /health endpoint in app.py\n2. Add tests for it"}
+            value={promptInput}
+            disabled={!connected || busy}
+            onChange={(ev) => setPromptInput(ev.target.value)}
+          />
+          <div className="super-composer-row">
+            <label htmlFor="super-admission-select" className="sr-only">
+              Super-Agent admission mode
+            </label>
+            <select
+              id="super-admission-select"
+              className="super-input super-select"
+              value={admissionMode}
+              disabled={!connected || busy}
+              aria-describedby="super-admission-hint"
+              onChange={(ev) => setAdmissionMode(ev.target.value as SuperAdmissionMode)}
+            >
+              <option value="guarded">Guarded</option>
+              <option value="strict">Strict</option>
+              <option value="auto">Auto</option>
+            </select>
+            <button
+              type="submit"
+              className="super-btn super-btn-primary"
+              disabled={!connected || busy || !promptInput.trim()}
+            >
+              Plan tickets
+            </button>
+          </div>
+          <div id="super-admission-hint" className="super-muted">
+            {ADMISSION_HINTS[admissionMode]}
+          </div>
+        </form>
 
-        <label htmlFor="super-goal-input" className="sr-only">
-          Super-Agent project input
-        </label>
-        <textarea
-          id="super-goal-input"
-          rows={3}
-          className="agent-composer-input"
-          placeholder={"1. Add a /health endpoint in app.py\n2. Add tests for it"}
-          value={promptInput}
-          disabled={!connected || busy}
-          onChange={(ev) => setPromptInput(ev.target.value)}
-        />
-        <button
-          type="submit"
-          className="btn-primary"
-          disabled={!connected || busy || !promptInput.trim()}
-        >
-          Plan Tickets
-        </button>
+        {heldInput ? (
+          <div className="super-banner tone-warn" role="status">
+            <div>{heldInput.message}</div>
+            <div className="super-ticket-actions">
+              {onAskAgent ? (
+                <button
+                  type="button"
+                  className="super-btn super-btn-primary"
+                  onClick={() => {
+                    onAskAgent(heldInput.text);
+                    setHeldInput(null);
+                  }}
+                >
+                  Ask the Agent
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="super-btn"
+                disabled={!connected || busy}
+                onClick={() => void submit(heldInput.text, true)}
+              >
+                Create ticket anyway
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         {onDispatch ? (
-          <>
-            <label htmlFor="super-verify-input" className="super-field-label">
-              Verify command
+          <section className="super-section" aria-labelledby="super-verify-label">
+            <label
+              id="super-verify-label"
+              htmlFor="super-verify-input"
+              className="super-section-title"
+            >
+              Check each change
             </label>
             <input
               id="super-verify-input"
-              className="agent-select"
-              placeholder="pytest -q"
+              aria-label="Verify command"
+              className="super-input super-mono"
+              placeholder={configuredVerify || "Command, for example pytest -q"}
               value={verifyCommand}
               disabled={!connected || busy}
+              spellCheck={false}
               onChange={(ev) => {
+                setVerifyTouched(true);
                 setVerifyCommand(ev.target.value);
               }}
             />
-            <div className="super-detail">
-              Runs in a sandbox after each worker. A ticket is ready for review only when it passes.
-            </div>
-          </>
+            {verifyCommand.trim() ? (
+              <div className="super-verify-status tone-success">
+                <ShieldCheck size={ICON_SIZE} />
+                <span>
+                  Each change runs <code>{verifyCommand.trim()}</code> in a sandbox. Only passing
+                  changes count as checked.
+                </span>
+              </div>
+            ) : configuredVerify ? (
+              <div className="super-verify-status tone-success">
+                <ShieldCheck size={ICON_SIZE} />
+                <span>
+                  Using <code>{configuredVerify}</code> from agent-forge.toml.
+                </span>
+              </div>
+            ) : (
+              <div className="super-verify-status tone-warn" role="note">
+                <ShieldAlert size={ICON_SIZE} />
+                <span>
+                  Not set. Changes arrive unchecked and you review each one yourself.
+                  <button
+                    type="button"
+                    className="super-link-btn"
+                    disabled={!connected || busy}
+                    onClick={() => {
+                      setVerifyTouched(true);
+                      setVerifyCommand(SUGGESTED_VERIFY_COMMAND);
+                    }}
+                  >
+                    Use {SUGGESTED_VERIFY_COMMAND}
+                  </button>
+                </span>
+              </div>
+            )}
+          </section>
         ) : null}
-      </form>
 
-      {heldInput ? (
-        <div className="super-callout tone-warn" role="status">
-          <div>{heldInput.message}</div>
-          <div className="super-inbox-actions">
-            {onAskAgent ? (
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => {
-                  onAskAgent(heldInput.text);
-                  setHeldInput(null);
-                }}
-              >
-                Ask the Agent
-              </button>
-            ) : null}
+        <div className="super-actionbar">
+          {onDispatch ? (
             <button
               type="button"
-              className="btn-secondary"
-              disabled={!connected || busy}
-              onClick={() => void submit(heldInput.text, true)}
+              className="super-btn super-btn-primary"
+              disabled={!connected || busy || runnableIds.size === 0}
+              onClick={() => void onDispatch(verifyCommand.trim())}
             >
-              Create ticket anyway
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {nextSteps.length > 0 ? (
-        <div className="super-next-steps" aria-label="Next steps">
-          <div className="tool-section-label">Next step</div>
-          {nextSteps.map((step) => (
-            <div key={step.text} className={`super-callout tone-${step.tone}`}>
-              {step.text}
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      <div className="memory-list">
-        <div className="tool-section-label">Attention Inbox</div>
-        {unresolvedInbox.length === 0 ? (
-          <div className="empty-hint">Nothing needs your decision.</div>
-        ) : (
-          unresolvedInbox.map((item) => (
-            <div key={item.item_id} className="super-card super-inbox-card">
-              <div className="memory-card-top">
-                <span className="tool-feature-badge">{item.kind}</span>
-                <span className="memory-card-id">{item.item_id}</span>
-              </div>
-              <div className="memory-card-text">{item.summary}</div>
-              {item.detail ? <div className="super-detail">{item.detail}</div> : null}
-              {item.kind === "review_bundle" ? (
+              {dispatchRunning ? (
                 <>
-                  <div className="super-detail">
-                    Review each diff below, then choose Integrate Verified. This note closes when
-                    the tickets are integrated.
-                  </div>
-                  <div className="super-inbox-actions">
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={!connected || busy}
-                      aria-label={`Dismiss ${item.item_id}`}
-                      onClick={() => void onResolveInbox(item.item_id, "approve")}
-                    >
-                      Dismiss
-                    </button>
-                  </div>
+                  <Loader2 size={ICON_SIZE} className="super-spin" />
+                  Running…
                 </>
               ) : (
-                <div className="super-inbox-actions">
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    disabled={!connected || busy}
-                    aria-label={`Approve ${item.item_id}`}
-                    onClick={() => void onResolveInbox(item.item_id, "approve")}
-                  >
-                    Approve
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-danger"
-                    disabled={!connected || busy}
-                    aria-label={`Reject ${item.item_id}`}
-                    onClick={() => void onResolveInbox(item.item_id, "reject")}
-                  >
-                    Reject
-                  </button>
-                </div>
+                <>
+                  <Play size={ICON_SIZE} />
+                  Run tickets ({runnableIds.size})
+                </>
               )}
-            </div>
-          ))
-        )}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="super-btn"
+            disabled={!connected || busy || checkedReady === 0}
+            title="Merge every ticket whose check passed"
+            onClick={() => void onIntegrateReady()}
+          >
+            <GitMerge size={ICON_SIZE} />
+            Integrate checked ({checkedReady})
+          </button>
+        </div>
 
-        <div className="tool-section-label">Ticket Board ({tickets.length})</div>
-        {state ? (
-          <div className="super-summary-row">
-            <span>Admitted: {state.summary.admitted}</span>
-            <span>Running: {(state.summary.dispatched ?? 0) + (state.summary.verifying ?? 0)}</span>
-            <span>Ready: {state.summary.ready_for_review}</span>
-            <span>Integrated: {state.summary.integrated}</span>
-            <span>Blocked: {state.summary.blocked}</span>
-            {state.summary.failed > 0 ? <span>Failed: {state.summary.failed}</span> : null}
+        {banner ? (
+          <div className={`super-banner tone-${banner.tone}`} role="status" aria-label="Next step">
+            {banner.text}
           </div>
         ) : null}
-        {tickets.length === 0 ? (
-          <div className="empty-hint">No tickets yet. Plan a goal above to create some.</div>
-        ) : (
-          tickets.map((ticket) => {
-            const canReview = Boolean(ticket.branch) || ticket.state === "ready_for_review";
-            const canCancel = Boolean(onCancelTicket) && CANCELLABLE_STATES.has(ticket.state);
-            return (
-              <div key={ticket.ticket_id} className="super-card">
-                <div className="memory-card-top">
-                  <span className={`super-state-pill state-${ticket.state}`}>
-                    {ticket.state.replace(/_/g, " ")}
-                  </span>
-                  <span className="tool-kind-pill">{ticket.kind}</span>
-                  <span className="memory-card-id">{ticket.ticket_id}</span>
-                </div>
-                <div className="super-ticket-title">{ticket.title}</div>
-                <div className="super-state-hint">
-                  {ticket.state === "admitted" && !runnableIds.has(ticket.ticket_id)
-                    ? `Waits for ${ticket.depends_on
-                        .map((dep) => ticketTitles.get(dep) ?? dep)
-                        .join(", ")} to be integrated.`
-                    : (STATE_HINTS[ticket.state] ?? "")}
-                </div>
-                <div className="super-ticket-meta">
-                  Scope: {formatScope(ticket.scope_globs)} | Risk: {ticket.risk_level}
-                  {ticket.depends_on.length > 0 ? ` | Deps: ${ticket.depends_on.length}` : ""}
-                </div>
-                {ticket.verification_summary ? (
-                  <div className="super-detail">{ticket.verification_summary}</div>
-                ) : null}
-                {ticket.blocked_reason && ticket.state !== "cancelled" ? (
-                  <div className="super-blocked">{ticket.blocked_reason}</div>
-                ) : null}
-                {canReview || canCancel ? (
-                  <div className="super-inbox-actions">
-                    {canReview ? (
+
+        {state && tickets.length > 0 ? <ProgressStrip tickets={tickets} /> : null}
+
+        {decisions.length > 0 ? (
+          <section className="super-section super-attention" aria-label="Attention Inbox">
+            <div className="super-section-title">Waiting for your answer</div>
+            <ul className="super-list">
+              {decisions.map((item) => {
+                const title = item.ticket_ids.map((id) => ticketTitles.get(id) ?? "").join(", ");
+                const copy = inboxCopy(item, title);
+                return (
+                  <li key={item.item_id} className="super-ask">
+                    <div className="super-ask-title">
+                      <AlertTriangle size={ICON_SIZE} />
+                      {copy.title}
+                    </div>
+                    {item.detail ? <div className="super-ask-detail">{item.detail}</div> : null}
+                    <div className="super-muted">{copy.body}</div>
+                    <div className="super-ticket-actions">
                       <button
                         type="button"
-                        className="btn-secondary"
-                        disabled={!connected || loading}
-                        aria-label={`Review ticket diff ${ticket.ticket_id}`}
-                        onClick={() => void onReviewTicketDiff(ticket)}
-                      >
-                        Review Ticket Diff
-                      </button>
-                    ) : null}
-                    {canCancel && onCancelTicket ? (
-                      <button
-                        type="button"
-                        className="btn-secondary"
+                        className="super-btn super-btn-primary"
                         disabled={!connected || busy}
-                        aria-label={`Cancel ticket ${ticket.ticket_id}`}
-                        onClick={() => void onCancelTicket(ticket)}
+                        aria-label={`${copy.approve} ${item.item_id}`}
+                        onClick={() => void onResolveInbox(item.item_id, "approve")}
                       >
-                        Cancel
+                        {copy.approve}
                       </button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })
-        )}
+                      <button
+                        type="button"
+                        className="super-btn super-btn-danger"
+                        disabled={!connected || busy}
+                        aria-label={`${copy.reject} ${item.item_id}`}
+                        onClick={() => void onResolveInbox(item.item_id, "reject")}
+                      >
+                        {copy.reject}
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null}
+
+        <section className="super-section super-board" aria-label="Ticket Board">
+          <div className="super-section-title">Tickets ({tickets.length})</div>
+          {tickets.length === 0 ? (
+            <div className="super-empty">
+              <CheckCircle2 size={18} />
+              <span>No tickets yet. Plan a goal above to create some.</span>
+            </div>
+          ) : (
+            lanes.map((lane) => (
+              <details key={lane.id} className="super-lane" open={!lane.collapsed}>
+                <summary className="super-lane-title">
+                  <ChevronRight size={12} className="super-chevron" />
+                  {lane.title}
+                  <span className="super-lane-count">{lane.tickets.length}</span>
+                </summary>
+                <ul className="super-list">{lane.tickets.map(renderTicket)}</ul>
+              </details>
+            ))
+          )}
+        </section>
       </div>
     </aside>
+  );
+}
+
+const STRIP_SEGMENTS: { id: LaneId; label: string; tone: Tone }[] = [
+  { id: "done", label: "Merged", tone: "success" },
+  { id: "review", label: "Ready", tone: "success" },
+  { id: "active", label: "Running", tone: "info" },
+  { id: "attention", label: "Needs you", tone: "warn" },
+  { id: "queued", label: "Queued", tone: "neutral" },
+  { id: "stopped", label: "Stopped", tone: "muted" },
+];
+
+/** A stacked bar of where every ticket is, readable at a glance. */
+function ProgressStrip({ tickets }: { tickets: SuperTicket[] }) {
+  const counts = STRIP_SEGMENTS.map((seg) => ({
+    ...seg,
+    count: tickets.filter((t) => laneOf(t) === seg.id).length,
+  })).filter((seg) => seg.count > 0);
+  return (
+    <div className="super-strip" aria-label="Ticket summary">
+      <div className="super-strip-bar" aria-hidden="true">
+        {counts.map((seg) => (
+          <span
+            key={seg.id}
+            className={`super-strip-seg tone-${seg.tone}`}
+            style={{ flexGrow: seg.count }}
+          />
+        ))}
+      </div>
+      <div className="super-strip-legend">
+        {counts.map((seg) => (
+          <span key={seg.id} className="super-strip-item">
+            <span className={`super-dot tone-${seg.tone}`} />
+            {seg.label} {seg.count}
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }

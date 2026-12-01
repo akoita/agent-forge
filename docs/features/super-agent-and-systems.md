@@ -6,6 +6,7 @@ Project-level Router–Worker ticket orchestration (`agent-forge super`) and dec
 
 - **Super-Agent (`agent-forge super`):** Routes user requests via `IntakeRouter` and an admission matrix (`guarded`, `strict`, `auto`) into a persistent `TicketLedger`, dispatches parallel worktree workers, verifies candidates, and integrates passing branches (`--auto-integrate`).
 - **No-change tickets:** When a worker returns an empty patch, the Super-Agent runs the verify command on the unchanged base revision. If it passes, the ticket is marked `integrated` with `verification_reason: already_satisfied`, because earlier work already did the job. Otherwise the ticket retries, then goes to the inbox.
+- **No verify command:** When neither a verify command nor a verifier is set, a changed ticket goes straight to `ready_for_review` with `verification_reason: unverified`. It does not retry or wait in the inbox. Automatic and bulk integration skip it; you integrate it by name after you review the diff.
 - **Studio Ticket Board & Inbox:** Plans goals into tickets, runs them with workers, shows live state and a "Next step" hint, and lets you review diffs, decide Inbox items, cancel tickets, and integrate. See [Use it in Studio](#use-it-in-studio).
 - **Declarative `system.yaml` (`agent_forge.systems`):** Validates `agent-forge.io/v1alpha1` multi-agent graphs (cycles, reachability, secrets, egress rules, budgets), computes topological execution stages, and runs local dry-run simulations.
 
@@ -21,6 +22,7 @@ Project-level Router–Worker ticket orchestration (`agent-forge super`) and dec
 agent-forge super run --repo . --verify-command "python -m pytest -q" "Add input validation and tests"
 agent-forge super status --repo .
 agent-forge super integrate --repo .
+agent-forge super integrate --repo . --ticket tkt-1234abcd   # also merges an unchecked ticket
 
 # Declarative system.yaml validation, planning, and dry-run
 agent-forge system validate examples/systems/multi-agent-coding.yaml
@@ -34,24 +36,31 @@ Open the Super-Agent panel from the Studio top bar. Planning a goal only creates
 
 ```mermaid
 flowchart LR
-  A[Plan Tickets] -->|question?| Q[Ask the Agent instead]
-  A --> B[admitted]
-  B -->|Run tickets| C[dispatched → verifying]
-  C -->|verify command passes| D[ready for review]
-  C -->|fails| I[Attention Inbox]
-  D -->|Review diff, Integrate Verified| E[integrated]
+  A[Plan tickets] -->|question?| Q[Ask the Agent instead]
+  A --> B[Queued]
+  B -->|Run tickets| C[Working → Checking]
+  C -->|check passes| D[Ready: Checked]
+  C -->|no check set| U[Ready: Unchecked]
+  C -->|check fails twice| I[Needs you: Run again or Cancel]
+  I -->|Run again| B
+  D -->|Review diff, Integrate checked| E[Merged]
+  U -->|Review diff, Integrate on the card| E
   E -->|unblocks dependent tickets| B
 ```
 
-1. Enter a goal with several parts, for example `1. Add subtract() to calc.py` and `2. Add a test for it`. Choose **Plan Tickets**.
-2. Set **Verify command**, for example `python -m pytest -q`. Without one, every finished ticket stops in the Inbox.
+1. Under **New goal**, enter a goal with several parts, for example `1. Add subtract() to calc.py` and `2. Add a test for it`. Choose **Plan tickets**.
+2. Under **Check each change**, enter a command, for example `python -m pytest -q`, or choose **Use pytest -q**. The field shows whether a check is set. An empty field falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Unchecked**.
 3. Choose **Run tickets**. Workers use the provider and model selected in the Agent panel, run in Docker sandboxes, and the board refreshes until they finish.
-4. For each ticket that is ready for review, choose **Review Ticket Diff**, then **Integrate Verified**. Studio never integrates on its own.
+4. For each ticket under **Ready for review**, choose **Review diff**. Merge checked tickets with **Integrate checked**, and an unchecked ticket with **Integrate** on its card. Studio never integrates on its own.
 5. Run again for tickets that waited on a dependency. A dependent ticket runs only after the ticket it depends on is integrated.
+
+The board groups tickets by what they need: **Needs you**, **In progress**, **Ready for review**, **Queued**, then collapsed **Merged** and **Stopped** lanes. A bar above it shows the same counts at a glance.
+
+When a check fails twice, the ticket waits under **Waiting for your answer**. **Run again** gives the worker another try; **Cancel ticket** drops it. A ticket that needs approval to run offers **Allow** instead.
 
 Studio holds back an input that reads as a single question, such as `what insight?`, and offers **Ask the Agent** or **Create ticket anyway**. Use **Cancel** on a ticket to drop it; its Inbox items close with it.
 
-If a run fails, the "Next step" area shows the reason, such as a missing API key or no running Docker daemon.
+If a run fails, the banner above the board shows the reason, such as a missing API key or no running Docker daemon.
 
 ## How to test it
 

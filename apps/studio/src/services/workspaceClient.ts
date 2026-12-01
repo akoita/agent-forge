@@ -573,12 +573,15 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return (await resp.json()) as SuperStateResponse;
   }
 
-  async integrateSuperReady(strategy: "merge" | "rebase" = "merge"): Promise<SuperStateResponse> {
+  async integrateSuperReady(
+    strategy: "merge" | "rebase" = "merge",
+    ticketIds?: string[],
+  ): Promise<SuperStateResponse> {
     const resp = await fetch(this.url("/workspace/super/integrate"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
-      body: JSON.stringify({ strategy }),
+      body: JSON.stringify(ticketIds ? { strategy, ticket_ids: ticketIds } : { strategy }),
     });
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));

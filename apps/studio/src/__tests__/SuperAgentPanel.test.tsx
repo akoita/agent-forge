@@ -92,17 +92,18 @@ describe("SuperAgentPanel", () => {
       />,
     );
 
-    expect(screen.getByText("Inbox: 1")).toBeInTheDocument();
+    expect(screen.getByText("1 need you")).toBeInTheDocument();
+    expect(screen.getByText("“Deploy release” needs your OK to run")).toBeInTheDocument();
     expect(screen.getByText("Add health endpoint")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Super-Agent project input"), "Build module B");
-    await user.click(screen.getByRole("button", { name: "Plan Tickets" }));
+    await user.click(screen.getByRole("button", { name: "Plan tickets" }));
     expect(onRouteInput).toHaveBeenCalledWith("Build module B", "guarded", false);
 
-    await user.click(screen.getByLabelText("Approve ibx-1"));
+    await user.click(screen.getByLabelText("Allow ibx-1"));
     expect(onResolveInbox).toHaveBeenCalledWith("ibx-1", "approve");
 
-    await user.click(screen.getByRole("button", { name: "Integrate Verified (1)" }));
+    await user.click(screen.getByRole("button", { name: "Integrate checked (1)" }));
     expect(onIntegrateReady).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByLabelText("Review ticket diff tkt-ready"));
@@ -155,14 +156,16 @@ describe("SuperAgentPanel", () => {
 
     expect(
       screen.getByText(
-        /1 ticket ready to run\. Choose Run tickets to start workers with anthropic \/ claude-haiku-5-5/,
+        "1 ticket ready to run with anthropic / claude-haiku-5-5. No check is set, so changes will arrive unchecked.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Set a verify command/)).toBeInTheDocument();
-    expect(screen.getByText("Scope: whole repository | Risk: medium")).toBeInTheDocument();
+    expect(screen.getByText(/Not set\. Changes arrive unchecked/)).toBeInTheDocument();
+    expect(screen.getByText("Whole repository")).toBeInTheDocument();
+    expect(screen.getByText("Risk medium")).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText("Verify command"), "pytest -q");
-    expect(screen.queryByText(/Set a verify command/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Use pytest -q" }));
+    expect(screen.getByLabelText("Verify command")).toHaveValue("pytest -q");
+    expect(screen.queryByText(/Not set\. Changes arrive unchecked/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Run tickets (1)" }));
     expect(onDispatch).toHaveBeenCalledWith("pytest -q");
 
@@ -213,9 +216,6 @@ describe("SuperAgentPanel", () => {
     );
     expect(screen.getByRole("button", { name: "Run tickets (1)" })).toBeEnabled();
     expect(screen.getByText("Waits for Add subtract to be integrated.")).toBeInTheDocument();
-    expect(
-      screen.getByText("1 ticket waits for the tickets it depends on to be integrated."),
-    ).toBeInTheDocument();
   });
 
   it("shows running workers and disables new input while they run", () => {
@@ -280,7 +280,7 @@ describe("SuperAgentPanel", () => {
     );
 
     await user.type(screen.getByLabelText("Super-Agent project input"), "what insight?");
-    await user.click(screen.getByRole("button", { name: "Plan Tickets" }));
+    await user.click(screen.getByRole("button", { name: "Plan tickets" }));
     expect(
       await screen.findByText("This reads like a question, not a goal to split into tickets."),
     ).toBeInTheDocument();
@@ -294,8 +294,135 @@ describe("SuperAgentPanel", () => {
       routed: false,
       suggestion: "agent",
     });
-    await user.click(screen.getByRole("button", { name: "Plan Tickets" }));
+    await user.click(screen.getByRole("button", { name: "Plan tickets" }));
     await user.click(await screen.findByRole("button", { name: "Ask the Agent" }));
     expect(onAskAgent).toHaveBeenCalledWith("what insight?");
+  });
+
+  it("hands over an unchecked ticket for review and integrates it on request", async () => {
+    const user = userEvent.setup();
+    const onIntegrateReady = vi.fn();
+    const unchecked = {
+      ...SAMPLE_STATE.tickets[0],
+      ticket_id: "tkt-unchecked",
+      title: "add ORM to persist",
+      verification_summary: "Not checked: no verify command is set.",
+      metadata: { verification_reason: "unverified" },
+    };
+    const state: SuperStateResponse = {
+      ...SAMPLE_STATE,
+      tickets: [unchecked],
+      inbox: [],
+      summary: {
+        ...SAMPLE_STATE.summary,
+        blocked: 0,
+        unresolved_inbox: 0,
+        unverified: 1,
+      },
+    };
+    render(
+      <SuperAgentPanel
+        open
+        connected
+        state={state}
+        loading={false}
+        onRefresh={vi.fn()}
+        onRouteInput={vi.fn()}
+        onDispatch={vi.fn()}
+        onResolveInbox={vi.fn()}
+        onIntegrateReady={onIntegrateReady}
+        onReviewTicketDiff={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Unchecked")).toBeInTheDocument();
+    expect(
+      screen.getByText("No check ran. Review the diff, then integrate it yourself."),
+    ).toBeInTheDocument();
+    // The bulk button only merges checked changes.
+    expect(screen.getByRole("button", { name: "Integrate checked (0)" })).toBeDisabled();
+    await user.click(screen.getByLabelText("Integrate ticket tkt-unchecked"));
+    expect(onIntegrateReady).toHaveBeenCalledWith(["tkt-unchecked"]);
+  });
+
+  it("words a failed check as run again or cancel", async () => {
+    const user = userEvent.setup();
+    const onResolveInbox = vi.fn();
+    const state: SuperStateResponse = {
+      ...SAMPLE_STATE,
+      inbox: [
+        {
+          ...SAMPLE_STATE.inbox[0],
+          item_id: "ibx-check",
+          summary: "Deploy release: verification failed",
+          detail: "1 failed, 3 passed",
+          options: ["retry", "cancel"],
+        },
+      ],
+    };
+    render(
+      <SuperAgentPanel
+        open
+        connected
+        state={state}
+        loading={false}
+        onRefresh={vi.fn()}
+        onRouteInput={vi.fn()}
+        onResolveInbox={onResolveInbox}
+        onIntegrateReady={vi.fn()}
+        onReviewTicketDiff={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("The check failed on “Deploy release”")).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Run again ibx-check"));
+    expect(onResolveInbox).toHaveBeenCalledWith("ibx-check", "approve");
+    await user.click(screen.getByLabelText("Cancel ticket ibx-check"));
+    expect(onResolveInbox).toHaveBeenLastCalledWith("ibx-check", "reject");
+  });
+
+  it("shows the configured verify command when the field is empty", () => {
+    render(
+      <SuperAgentPanel
+        open
+        connected
+        state={{
+          ...SAMPLE_STATE,
+          configured_verify_command: "make test",
+        }}
+        loading={false}
+        onRefresh={vi.fn()}
+        onRouteInput={vi.fn()}
+        onDispatch={vi.fn()}
+        onResolveInbox={vi.fn()}
+        onIntegrateReady={vi.fn()}
+        onReviewTicketDiff={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/from agent-forge\.toml/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Verify command")).toHaveAttribute("placeholder", "make test");
+  });
+
+  it("starts the verify field from the command the last run used", () => {
+    render(
+      <SuperAgentPanel
+        open
+        connected
+        state={{
+          ...SAMPLE_STATE,
+          dispatch: { running: false, verify_command: "pytest -q" },
+        }}
+        loading={false}
+        onRefresh={vi.fn()}
+        onRouteInput={vi.fn()}
+        onDispatch={vi.fn()}
+        onResolveInbox={vi.fn()}
+        onIntegrateReady={vi.fn()}
+        onReviewTicketDiff={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Verify command")).toHaveValue("pytest -q");
   });
 });
