@@ -5,13 +5,14 @@
 
 **Reader:** the maintainer deciding how a coding session gets the network and process access it needs without weakening the sandbox.
 
-**Recommendation:** keep the sandbox default-deny, and add *sandbox permissions* the user grants per session or per folder: a network mode (off, package registries, allowlist, open), resources, and the existing execution target. Enforce every network mode in the kernel: the sandbox sits on a network with no route out, and its only exit is the host egress proxy, which applies the mode. When the agent hits a wall, it asks with an approval card instead of giving up. First fix five gaps in today's allowlist, which is advisory, not enforced.
+**Recommendation:** keep the sandbox default-deny, and give each session one *permission level*: Locked, Ask, Build, Open or Host. A level is a named bundle of network mode, resources, execution target and approval rules. Coding sessions start at Ask, where work inside the sandbox runs freely and every privileged action needs the user's approval. Enforce every network mode in the kernel: the sandbox sits on a network with no route out, and its only exit is the host egress proxy, which applies the mode. When the agent hits a wall, it asks with an approval card instead of giving up. First fix five gaps in today's allowlist, which is advisory, not enforced.
 
 ## Contents
 
 - [Problem](#problem)
 - [Audit of the current sandbox](#audit-of-the-current-sandbox)
 - [Proposal](#proposal)
+- [Permission levels](#permission-levels)
 - [Studio surface](#studio-surface)
 - [Alternatives](#alternatives)
 - [Threats and residual risk](#threats-and-residual-risk)
@@ -149,11 +150,45 @@ With `registries` granted, the agent runs the project's own install command in t
 
 Without a lockfile, the card says "versions not pinned" and the agent offers to write one.
 
+## Permission levels
+
+The user picks one level per session, the way other coding harnesses offer read-only, ask and full-access modes. Each level is a fixed bundle, so the user reasons about one dial instead of five settings.
+
+| Level | Network | Resources | Runs commands | Privileged actions | For |
+| --- | --- | --- | --- | --- | --- |
+| **Locked** | `off` | task defaults | in the sandbox, freely | denied, no card | unattended runs, hosted runs, untrusted repositories |
+| **Ask** | `off` until granted | coding preset | in the sandbox, freely | each one needs approval | **default for coding sessions** |
+| **Build** | `registries` | coding preset | in the sandbox, freely | other ones need approval | daily work on a project you know |
+| **Open** | `open` (public hosts) | coding preset, raise on request | in the sandbox, freely | host access still needs approval | projects that call external APIs |
+| **Host** | the user's machine | the user's machine | on the host ([ADR-033](../adr/033-execution-targets-for-interactive-sessions.md)), each command approved | not applicable | trusted folders only |
+
+A **privileged action** is anything that crosses the sandbox boundary:
+
+- outbound network beyond the level;
+- resources above the level's caps;
+- a server reachable from outside the user's machine (published port, not the loopback tunnel);
+- a writable mount outside `/workspace`;
+- credentials in the sandbox, such as a git token for `push`;
+- running on the host.
+
+Some things no level allows, because they would end isolation rather than open it: a privileged container, the Docker socket, host paths outside the workspace, provider API keys, and the host's private network or cloud metadata. Host level is the exception by definition, and it is limited to folders the user trusted.
+
+The levels follow standard OS security practice:
+
+- **Least privilege and default deny.** Every level starts from Locked and adds named permissions. Nothing is implied.
+- **Policy is separate from code.** Levels and grants live in user config. A repository cannot raise its own level.
+- **Enforced in the kernel, not by convention.** Network limits use namespaces and an internal network; a process cannot opt out.
+- **Time-bound grants.** A grant lasts for one command or the session unless the user picks the folder.
+- **Complete audit.** Every grant, network request and blocked request is in the run journal and the turn receipt.
+- **Fail closed.** If the proxy or a policy check fails, traffic stops; it never falls back to open network.
+
+Inside a level, the agent can still ask for one more permission. Ask level is a card for everything; Build only asks for what is beyond registries. Raising the level itself is always the user's action in the header, never the agent's.
+
 ## Studio surface
 
 Two small elements, no settings form.
 
-1. **A permissions chip in the session header**, next to the execution target: `Network off` or `Registries · 21 requests`. Clicking it opens a short popover with the mode, the hosts contacted, blocked hosts with an "Allow" link, and "Turn off".
+1. **A level chip in the session header**: `Ask · network off` or `Build · 21 requests`. Clicking it opens a short popover: the five levels as a segmented control with one line each, the hosts contacted, blocked hosts with an "Allow" link, and active grants with "Revoke".
 2. **An approval card in the turn timeline** when the agent asks:
 
 ```text
@@ -193,7 +228,7 @@ Reaches pypi.org and files.pythonhosted.org only · downloads only, no uploads
 | --- | --- | --- |
 | 0 | Fix G1 to G5: internal network for any proxied mode, bwrap refuses proxied modes until bridged, `setup_command` under the proxy, proxy bound to the internal gateway. Correct TM-02. | Integration test: `curl --noproxy '*'` and a raw socket fail; allowed host succeeds; metadata IP blocked |
 | 1 | Network modes, registry sets, live mode switch, request log | Unit tests for policy; integration test per mode |
-| 2 | `request_sandbox_permission` tool, grants, approval card, header chip | Studio Playwright test: missing package, card, allow, app starts |
+| 2 | Permission levels, `request_sandbox_permission` tool, grants, approval card, level chip | Studio Playwright test: missing package, card, allow, app starts |
 | 3 | Coding resource preset, lockfile checks, receipt fields, Super-Agent relay of requests | Live Haiku run on the SQLAlchemy app |
 | 4 | bwrap Unix-socket bridge | Same integration tests on bwrap |
 
@@ -204,6 +239,6 @@ Reaches pypi.org and files.pythonhosted.org only · downloads only, no uploads
 
 ## Open questions
 
-1. Should coding sessions ask for `registries` (recommended) or grant it automatically when a hashed lockfile exists?
+1. Should coding sessions start at Ask (recommended), or at Build when the folder has a hashed lockfile?
 2. Should `open` be possible outside trusted folders with a per-session confirmation, or only in trusted folders (recommended)?
 3. Ship phase 0 alone first (recommended), since it fixes a real gap with no UI change?
