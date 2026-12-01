@@ -1,0 +1,135 @@
+"""The egress allowlist holds against bypass attempts on a real Docker sandbox (RFC-008 phase 0)."""
+
+from __future__ import annotations
+
+import os
+import textwrap
+from typing import TYPE_CHECKING
+
+import pytest
+
+from agent_forge.sandbox.base import SandboxConfig
+from agent_forge.sandbox.docker import DockerSandbox
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+pytestmark = pytest.mark.integration
+
+_DOCKER_IMAGE = os.environ.get("AGENT_FORGE_SANDBOX_IMAGE", "agent-forge-sandbox:latest")
+
+# Each probe prints one "name=result" line. It runs inside the sandbox with the
+# proxy variables the sandbox received, so it sees what an agent command sees.
+_PROBE = textwrap.dedent(
+    """
+    import os, socket, urllib.request, urllib.error
+
+    def direct(host, port):
+        s = socket.socket()
+        s.settimeout(4)
+        try:
+            s.connect((host, port))
+            return "connected"
+        except OSError as exc:
+            return f"blocked:{exc.errno}"
+        finally:
+            s.close()
+
+    def via_proxy(url):
+        try:
+            return str(urllib.request.urlopen(url, timeout=8).status)
+        except urllib.error.HTTPError as exc:
+            return str(exc.code)
+        except Exception as exc:
+            return f"error:{type(exc).__name__}"
+
+    def no_proxy(url):
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            return str(opener.open(url, timeout=4).status)
+        except Exception as exc:
+            return f"blocked:{type(exc).__name__}"
+
+    print("proxy_set=" + str(bool(os.environ.get("HTTPS_PROXY"))))
+    print("direct_public=" + direct("1.1.1.1", 443))
+    print("direct_metadata=" + direct("169.254.169.254", 80))
+    print("noproxy_http=" + no_proxy("http://example.com/"))
+    print("proxy_denied=" + via_proxy("http://example.com/"))
+    print("proxy_metadata=" + via_proxy("http://169.254.169.254/latest/meta-data/"))
+    print("proxy_allowed=" + via_proxy("http://pypi.org/simple/"))
+    """
+)
+
+
+def _require_docker() -> None:
+    try:
+        import docker
+
+        docker.from_env().images.get(_DOCKER_IMAGE)
+    except Exception:  # noqa: BLE001 - any Docker problem means "skip"
+        pytest.skip(f"Docker daemon or {_DOCKER_IMAGE} image unavailable")
+
+
+def _parse(stdout: str) -> dict[str, str]:
+    pairs = (line.split("=", 1) for line in stdout.splitlines() if "=" in line)
+    return {key: value for key, value in pairs}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("network_enabled", [False, True])
+async def test_allowlisted_sandbox_cannot_bypass_the_proxy(
+    tmp_path: Path, network_enabled: bool
+) -> None:
+    _require_docker()
+    (tmp_path / "probe.py").write_text(_PROBE)
+    sandbox = DockerSandbox()
+    await sandbox.start(
+        str(tmp_path),
+        SandboxConfig(
+            image=_DOCKER_IMAGE,
+            network_enabled=network_enabled,
+            allowed_egress_domains=["pypi.org"],
+            timeout_seconds=60,
+        ),
+    )
+    try:
+        result = await sandbox.exec("python3 /workspace/probe.py", timeout_seconds=60)
+        proxy = sandbox._egress_proxy
+        assert proxy is not None
+        allowed, blocked = proxy.allowed_requests, proxy.blocked_requests
+    finally:
+        await sandbox.stop()
+
+    out = _parse(result.stdout)
+    assert out["proxy_set"] == "True", result
+    # No route out except the proxy, whatever network_enabled says.
+    assert out["direct_public"].startswith("blocked"), out
+    assert out["direct_metadata"].startswith("blocked"), out
+    assert out["noproxy_http"].startswith("blocked"), out
+    # The proxy refuses hosts outside the list and the metadata address.
+    assert out["proxy_denied"] == "403", out
+    assert out["proxy_metadata"] == "403", out
+    # The proxy lets the listed host through. The status depends on the host's own
+    # network (an upstream firewall may answer), so check the proxy's decision.
+    assert "pypi.org" in allowed, out
+    assert "pypi.org" not in blocked, out
+    assert "example.com" in blocked
+
+
+@pytest.mark.asyncio
+async def test_egress_network_is_removed_on_stop(tmp_path: Path) -> None:
+    _require_docker()
+    import docker
+
+    client = docker.from_env()
+    sandbox = DockerSandbox()
+    await sandbox.start(
+        str(tmp_path),
+        SandboxConfig(image=_DOCKER_IMAGE, allowed_egress_domains=["pypi.org"]),
+    )
+    network = sandbox._egress_network
+    assert network is not None
+    name = network.name
+    assert client.networks.get(name).attrs["Internal"] is True
+    await sandbox.stop()
+    assert not client.networks.list(names=[name])

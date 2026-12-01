@@ -7,7 +7,6 @@ import codecs
 import contextlib
 import os
 import platform
-import secrets
 import shlex
 import shutil
 from pathlib import Path
@@ -158,20 +157,20 @@ class BwrapSandbox(Sandbox):
                 raise SandboxStartupError(str(exc)) from exc
 
     async def _start_egress_proxy(self, cfg: SandboxConfig) -> None:
+        """Refuse an egress allowlist: bwrap cannot enforce it.
+
+        A proxied bwrap sandbox would need the host network namespace, which
+        lets any process skip the proxy and reach the internet and host
+        services. Failing closed is safer than an allowlist that does not hold.
+        """
         if not cfg.allowed_egress_domains:
             return
-        try:
-            proxy = EgressProxyServer(
-                cfg.allowed_egress_domains,
-                bind_host="127.0.0.1",
-                advertise_host="127.0.0.1",
-                auth_token=secrets.token_urlsafe(24),
-            )
-            await proxy.start()
-        except (ValueError, OSError) as exc:
-            msg = f"Failed to start sandbox egress proxy: {exc}"
-            raise SandboxStartupError(msg) from exc
-        self._egress_proxy = proxy
+        msg = (
+            "The bwrap backend cannot enforce sandbox.allowed_egress_domains: it would have to "
+            "share the host network, which lets sandboxed processes bypass the allowlist. "
+            "Use the docker backend for an allowlist, or remove the allowlist."
+        )
+        raise SandboxStartupError(msg)
 
     async def _stop_egress_proxy(self) -> None:
         if self._egress_proxy is not None:

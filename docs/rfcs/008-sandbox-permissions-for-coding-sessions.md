@@ -270,7 +270,7 @@ Reaches pypi.org and files.pythonhosted.org only · downloads only, no uploads
 
 | Phase | Scope | Gate |
 | --- | --- | --- |
-| 0 | Fix G1 to G5: internal network for any proxied mode, bwrap refuses proxied modes until bridged, `setup_command` under the proxy, proxy bound to the internal gateway. Correct TM-02. | Integration test: `curl --noproxy '*'` and a raw socket fail; allowed host succeeds; metadata IP blocked |
+| 0 (done) | Fix G1 to G5: internal network for any proxied mode, bwrap refuses proxied modes until bridged, `setup_command` under the proxy, proxy bound to the internal gateway. Correct TM-02. | Integration test: `curl --noproxy '*'` and a raw socket fail; allowed host succeeds; metadata IP blocked |
 | 1 | Network modes, registry sets, live mode switch, request log | Unit tests for policy; integration test per mode |
 | 2 | Level picker, `request_sandbox_permission` tool, grants, Auto rules, approval card | Studio Playwright test: missing package, card, allow, app starts |
 | 3 | Dangerous-action eval for Auto, coding resource preset, lockfile checks, receipt fields, Super-Agent relay of requests | Live Haiku run on the SQLAlchemy app |
