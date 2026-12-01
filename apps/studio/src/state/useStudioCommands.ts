@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useStudioActions } from "../hooks/useStudioActions";
+import { DEFAULT_LAYOUT } from "../types/workspace";
+import { actionForEvent, collectHistory, type HistoryItem } from "../utils/actions";
+import type { StudioStore } from "./useStudioStore";
+import type { ViewState } from "./views";
+
+/** Editor width in focus mode, and the most the agent-first layout returns to. */
+export const EDITOR_WIDTH_MAX = 70;
+const AGENT_FOCUS_EDITOR_MAX = 50;
+
+/**
+ * The action registry for this store, the palette's history, and the one
+ * global shortcut handler.
+ */
+export function useStudioCommands(store: StudioStore) {
+  const { agent, conn, editor, layout, updateLayout, views, viewDispatch: dispatch, client } = store;
+  const set = useCallback((patch: Partial<ViewState>) => dispatch({ type: "set", patch }), [dispatch]);
+
+  const agentWidthRef = useRef(layout.editorWidth);
+  const toggleFocus = useCallback(() => {
+    if (layout.focus === "agent") {
+      // Remember the agent-first width so switching back restores it.
+      agentWidthRef.current = layout.editorWidth;
+      set({ agent: true });
+      updateLayout({ focus: "editor", editorWidth: EDITOR_WIDTH_MAX });
+    } else {
+      updateLayout({ focus: "agent", editorWidth: Math.min(agentWidthRef.current, AGENT_FOCUS_EDITOR_MAX) });
+    }
+  }, [layout.editorWidth, layout.focus, set, updateLayout]);
+
+  const { memory, superAgent } = store;
+  const actions = useStudioActions({
+    connected: conn.connected,
+    hasFolder: Boolean(conn.workspaceRoot),
+    canOpenFolder: conn.canOpenFolder,
+    hasActiveTab: Boolean(editor.activePath),
+    activeIsMarkdown: editor.activeIsMarkdown,
+    hasSession: Boolean(agent.activeSessionId),
+    promptRunning: agent.promptRunning,
+    hasDiffs: store.allDiffs.length > 0,
+    canManageKeys: store.keys.canManage,
+    canListProcesses: Boolean(client.listSandboxActivity),
+    openPalette: () => set({ palette: true }),
+    openShortcuts: () => set({ shortcuts: true }),
+    openQuickOpen: () => set({ quickOpen: true }),
+    openFolder: () => set({ folderPicker: true }),
+    saveActive: () => void store.saveActive(),
+    closeActiveTab: () => {
+      if (editor.activePath) editor.dispatch({ type: "close", path: editor.activePath });
+    },
+    toggleMarkdownView: () => editor.setMarkdownView((prev) => (prev === "preview" ? "edit" : "preview")),
+    refresh: () => void store.refresh(),
+    disconnect: () => void store.disconnect(),
+    focusPrompt: store.focusPrompt,
+    toggleAgent: () => dispatch({ type: "toggle", view: "agent" }),
+    toggleExplorer: () => updateLayout({ explorerCollapsed: !layout.explorerCollapsed }),
+    toggleFocus,
+    focus: layout.focus ?? DEFAULT_LAYOUT.focus,
+    toggleMemory: () => {
+      if (!views.memory) void memory.load();
+      dispatch({ type: "toggle", view: "memory" });
+    },
+    toggleSuperAgent: () => {
+      if (!views.superAgent) void superAgent.load();
+      dispatch({ type: "toggle", view: "superAgent" });
+    },
+    toggleTerminal: () => dispatch({ type: "toggle", view: "terminal" }),
+    toggleVerification: () => dispatch({ type: "toggleTray", tray: "verification" }),
+    toggleProcesses: () => dispatch({ type: "toggleTray", tray: "processes" }),
+    reviewDiffs: () => set({ previewOpen: false, reviewingDiff: true }),
+    openApiKeys: () => store.openApiKeys(),
+    newConversation: () => void agent.createNewSession(),
+    stopTurn: agent.cancelTurn,
+    dryRun: store.runDryRun,
+    recheckModel: agent.recheckModel,
+  });
+
+  const history = useMemo(
+    () => collectHistory(agent.timeline, agent.sessions, agent.activeSessionId),
+    [agent.timeline, agent.sessions, agent.activeSessionId],
+  );
+  const pickHistory = useCallback(
+    (item: HistoryItem) => {
+      if (item.kind === "file") {
+        store.showFile(item.value);
+      } else if (item.kind === "session") {
+        set({ agent: true });
+        void agent.selectSession(item.value);
+      } else {
+        // A past prompt or command goes back in the prompt box to edit and send.
+        store.setDraft(item.kind === "command" ? `Run \`${item.value}\`` : item.value);
+      }
+    },
+    [agent, set, store],
+  );
+
+  // One handler for every shortcut in the registry.
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      const action = actionForEvent(actionsRef.current, event);
+      if (action) {
+        event.preventDefault();
+        action.run();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  return { actions, history, pickHistory };
+}
