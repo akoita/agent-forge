@@ -98,6 +98,9 @@ from agent_forge.tools.sandbox_permission import (
     is_session_grantable,
 )
 
+#: Report a session's sandbox network, or turn it off (RFC-008).
+NETWORK_METHOD = "_agentforge/network"
+
 if TYPE_CHECKING:
     from agent_forge.agent.context import ContextEngine
     from agent_forge.llm.base import ImageContent
@@ -757,6 +760,9 @@ class ACPServer:
         receipt = self._turn_receipt(entries, session)
         if receipt is not None:
             meta["receipt"] = receipt
+        network = self._network_status(session)
+        if network is not None and network.get("mode") not in (None, "off"):
+            meta["network"] = network
         if run.state == RunState.FAILED:
             failed_seq = next(
                 (
@@ -1710,6 +1716,49 @@ class ACPServer:
     def _session_from(self, params: dict[str, Any]) -> ACPSession | None:
         return self._sessions.get(str(params.get("sessionId", "")).strip())
 
+    def _session_sandbox(self, session: ACPSession) -> Any:
+        warm = self._sandbox_pool.get(session.session_id)
+        return warm.sandbox if warm is not None else None
+
+    def _network_status(self, session: ACPSession) -> dict[str, Any] | None:
+        sandbox = self._session_sandbox(session)
+        status_fn = getattr(sandbox, "network_status", None)
+        if not callable(status_fn):
+            return None
+        status = status_fn()
+        return dict(status) if isinstance(status, dict) else None
+
+    async def _handle_network(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        """Answer ``_agentforge/network``: report the session's network, or turn it off.
+
+        Clients may only close the network here. Opening it goes through the
+        agent's request and the user's approval, so the decision is recorded.
+        """
+        session = self._session_from(params)
+        if session is None:
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown sessionId"))
+            return
+        mode = str(params.get("mode", "")).strip().lower()
+        if mode and mode != "off":
+            await self._send_json(
+                make_error(req_id, JSONRPC_INVALID_PARAMS, "Clients can only set mode 'off'")
+            )
+            return
+        sandbox = self._session_sandbox(session)
+        if mode == "off" and getattr(sandbox, "network_mode", "off") != "off":
+            try:
+                await sandbox.set_network_mode("off")
+            except (ValueError, NotImplementedError, RuntimeError) as exc:
+                await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, str(exc)))
+                return
+        status = self._network_status(session) or {
+            "mode": "off",
+            "hosts": [],
+            "requests": 0,
+            "blocked": [],
+        }
+        await self._send_json(make_response(req_id, status))
+
     async def _handle_list_checkpoints(
         self, req_id: int | str | None, params: dict[str, Any]
     ) -> None:
@@ -1773,6 +1822,7 @@ class ACPServer:
             STAGED_METHOD: self._handle_staged,
             ATTRIBUTION_METHOD: self._handle_attribution,
             CLEAR_ATTRIBUTION_METHOD: self._handle_clear_attribution,
+            NETWORK_METHOD: self._handle_network,
         }
         if method == "session/cancel":
             await self._handle_session_cancel(params)

@@ -457,6 +457,7 @@ HTTPS is tunnelled, so the proxy checks the host and port but cannot see the met
 
 - **A person always answers**, even when the session's approval mode is `auto`. Unattended runs have no approver, so requests are refused.
 - **Only `registries` can be allowed for the whole session.** Each `allowlist` or `open` request needs its own answer.
+- **Studio shows a dedicated card** ("Allow package downloads?") with the agent's reason, and the JSON under Details. While the network is open, a status line above the composer shows the mode, the hosts, request and block counts, and a **Turn off** button. Clients can only close the network through `_agentforge/network`; opening it always takes an approved request.
 - **Packages go to `/cache`,** an executable tmpfs mounted whenever `writable_cache_mounts` is on, so installs work after a live switch.
 
 Legacy settings still work. Without `network_mode`, `allowed_egress_domains` alone means an enforced allowlist of exactly those hosts, and `network_enabled = true` alone means the unproxied bridge network. In that legacy open setup, `setup_command` also runs with open network.

@@ -179,6 +179,8 @@ export function Workbench() {
             pendingPermission={agent.pendingPermission}
             pendingPermissionCount={agent.pendingPermissionCount}
             usage={agent.usage}
+            network={agent.network}
+            onNetworkOff={() => void agent.turnNetworkOff()}
             promptRunning={agent.promptRunning}
             agentError={agent.agentError}
             onDismissError={() => agent.setAgentError("")}

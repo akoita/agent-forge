@@ -52,6 +52,46 @@ function ActionPreview({ request }: { request: PermissionRequest }) {
   return preview ? <pre className="approval-input">{preview}</pre> : null;
 }
 
+const NETWORK_TOOL = "request_sandbox_permission";
+
+const NETWORK_TITLES: Record<string, string> = {
+  registries: "Allow package downloads?",
+  allowlist: "Allow access to these hosts?",
+  open: "Allow access to any public host?",
+  off: "Turn the network off?",
+};
+
+/** Plain-language summary of a network request, instead of raw JSON. */
+function NetworkRequestBody({ request }: { request: PermissionRequest }) {
+  const { rawInput } = request.toolCall;
+  const mode = String(field(rawInput, "mode") ?? "");
+  const reason = String(field(rawInput, "reason") ?? "").trim();
+  const rawHosts = field(rawInput, "hosts");
+  const hosts = Array.isArray(rawHosts) ? rawHosts.map(String) : [];
+  const facts: Record<string, string> = {
+    registries: "Package registries only, such as pypi.org or registry.npmjs.org. Other hosts stay blocked.",
+    allowlist: `${hosts.join(", ")}, plus package registries. Other hosts stay blocked.`,
+    open: "Any public host. Your local network and cloud metadata stay blocked.",
+    off: "The sandbox goes back to no network.",
+  };
+  return (
+    <div className="approval-network">
+      <div className="approval-network-title">{NETWORK_TITLES[mode] ?? `Change the network to ${mode}?`}</div>
+      {reason ? <p className="approval-network-reason">{reason}</p> : null}
+      <p className={`approval-network-facts${mode === "open" ? " is-wide" : ""}`}>
+        {facts[mode] ?? ""} You can turn it off at any time.
+      </p>
+    </div>
+  );
+}
+
+const NETWORK_LABELS: Record<string, string> = {
+  allow_once: "Allow once",
+  allow_always: "Allow for this session",
+  reject_once: "Not now",
+  reject_always: "Not now",
+};
+
 const KEY_HINTS: Record<string, string> = {
   allow_once: "Y",
   allow_always: "A",
@@ -74,6 +114,9 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
   const cardRef = useRef<HTMLDivElement>(null);
   const patternRef = useRef<HTMLInputElement>(null);
   const policy = request.policy;
+  const isNetwork = request.toolCall.title === NETWORK_TOOL;
+  const labelFor = (option: PermissionOption): string =>
+    (isNetwork ? NETWORK_LABELS[option.optionId] ?? NETWORK_LABELS[option.kind] : undefined) ?? option.name;
   const [editing, setEditing] = useState(false);
   const [pattern, setPattern] = useState(policy?.suggestedPattern ?? "");
 
@@ -145,14 +188,14 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
       ref={cardRef}
       className="approval-dialog"
       role="dialog"
-      aria-label="Tool permission request"
+      aria-label={isNetwork ? "Network permission request" : "Tool permission request"}
       aria-describedby={`approval-why-${request.requestId}`}
       tabIndex={-1}
       onKeyDown={onKeyDown}
     >
       <div className="approval-header">
-        <span className="approval-badge">Approval needed</span>
-        <span className="approval-tool">{request.toolCall.title}</span>
+        <span className="approval-badge">{isNetwork ? "Network access" : "Approval needed"}</span>
+        {isNetwork ? null : <span className="approval-tool">{request.toolCall.title}</span>}
         {queueLength > 1 ? (
           <span className="approval-queue" aria-label={`1 of ${queueLength} approvals`}>
             1 of {queueLength}
@@ -160,10 +203,23 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
         ) : null}
       </div>
 
-      <ActionPreview request={request} />
+      {isNetwork ? <NetworkRequestBody request={request} /> : <ActionPreview request={request} />}
 
-      <div className="approval-why" id={`approval-why-${request.requestId}`}>
-        {policy ? (
+      <div
+        className={isNetwork ? "approval-why approval-why-quiet" : "approval-why"}
+        id={`approval-why-${request.requestId}`}
+      >
+        {isNetwork ? (
+          <details className="approval-details">
+            <summary>Details</summary>
+            <pre className="approval-input">{formatInputPreview(request.toolCall.rawInput)}</pre>
+            {policy ? (
+              <div className="approval-rule">
+                <span className="approval-rule-label">Rule</span> <code>{policy.rule || policy.category}</code>
+              </div>
+            ) : null}
+          </details>
+        ) : policy ? (
           <>
             <div>{policy.reason}</div>
             <div className="approval-rule">
@@ -224,11 +280,11 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
                 key={opt.optionId}
                 type="button"
                 className={btnClass}
-                aria-label={opt.name}
+                aria-label={labelFor(opt)}
                 aria-keyshortcuts={key || undefined}
                 onClick={() => choose(opt)}
               >
-                {opt.name}
+                {labelFor(opt)}
                 {key ? <kbd className="approval-key">{key}</kbd> : null}
               </button>
             );

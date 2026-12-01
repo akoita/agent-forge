@@ -6,6 +6,7 @@ import type {
   PromptContext,
   DiffToolCallContent,
   ModelHealth,
+  NetworkStatus,
   PermissionRequest,
   PlanEntry,
   RewindScope,
@@ -15,6 +16,7 @@ import type {
 } from "../types/acp";
 import type { TreeEntry } from "../types/workspace";
 import { ApprovalDialog } from "./ApprovalDialog";
+import { NetworkStatusLine } from "./NetworkStatusLine";
 import { RunMeter } from "./RunMeter";
 import { TurnReceiptCard } from "./TurnReceiptCard";
 import { RewindMenu } from "./RewindMenu";
@@ -120,6 +122,9 @@ export interface AgentPanelProps {
   pendingPermissionCount?: number;
   /** Latest usage of the turn, when the agent reports it. */
   usage?: UsageReport | null;
+  /** The sandbox network while it is open; null when off. */
+  network?: NetworkStatus | null;
+  onNetworkOff?: () => void;
   promptRunning: boolean;
   agentError: string;
   /** True when the agent advertised ACP `promptCapabilities.image`. */
@@ -199,6 +204,8 @@ export function AgentPanel({
   pendingPermission,
   pendingPermissionCount = 1,
   usage = null,
+  network = null,
+  onNetworkOff,
   promptRunning,
   agentError,
   imageInputSupported = false,
@@ -568,6 +575,8 @@ export function AgentPanel({
           </button>
         </div>
       ) : null}
+
+      {network ? <NetworkStatusLine network={network} onTurnOff={onNetworkOff} /> : null}
 
       <PromptComposer
         ref={composer}
