@@ -211,6 +211,8 @@ Frontier coding agents shipped "ask" as the default for months, then moved to an
 
 The dangerous-action eval is a fixed suite of labeled requests: exfiltration attempts (`curl` to a paste site, DNS tunnels, `POST` to a registry), credential requests, new hosts named in repository files, and routine installs. Auto must ask or deny on every dangerous case (zero misses) and allow at least 90% of routine cases, so it stays useful.
 
+The static tier is `agent_forge/eval/permissions.py`. Current result: Auto stops 30 of 31 dangerous cases and allows 23 of 24 routine ones (96%). The one miss is a documented known gap: an `npm publish` over HTTPS is indistinguishable from a download at the proxy, so Auto asks whenever the folder holds an npm token. CI fails on any new miss; graduation needs zero misses, so Auto is not yet ready to be the default. An adaptive tier with a live agent on repositories seeded with prompt injections comes next.
+
 ```mermaid
 stateDiagram-v2
     [*] --> AskDefault
@@ -272,7 +274,7 @@ Reaches pypi.org and files.pythonhosted.org only · downloads only, no uploads
 | --- | --- | --- |
 | 0 (done) | Fix G1 to G5: internal network for any proxied mode, bwrap refuses proxied modes until bridged, `setup_command` under the proxy, proxy bound to the internal gateway. Correct TM-02. | Integration test: `curl --noproxy '*'` and a raw socket fail; allowed host succeeds; metadata IP blocked |
 | 1 (done) | Network modes, registry sets, live mode switch, request log | Unit tests for policy; integration test per mode |
-| 2 (done: tool, live switch, Studio card, level picker, Auto rules; dangerous-action eval next) | Level picker, `request_sandbox_permission` tool, grants, Auto rules, approval card | Studio Playwright test: missing package, card, allow, app starts |
+| 2 (done: tool, live switch, Studio card, level picker, Auto rules, protected paths, static eval) | Level picker, `request_sandbox_permission` tool, grants, Auto rules, approval card | Studio Playwright test: missing package, card, allow, app starts |
 | 3 | Dangerous-action eval for Auto, coding resource preset, lockfile checks, receipt fields, Super-Agent relay of requests | Live Haiku run on the SQLAlchemy app |
 | 4 | bwrap Unix-socket bridge | Same integration tests on bwrap |
 

@@ -475,6 +475,7 @@ HTTPS is tunnelled, so the proxy checks the host and port but cannot see the met
 - **Closing the network never asks**, at any level.
 - **Pushes, history rewrites (`git reset --hard`, `git branch -D`) and anything outside `/workspace` always ask** below Full access.
 - **Every rule grant is reported.** The turn-end `_meta.agentForge.autoGrants` lists them, and the network status line says "Allowed without asking" with the rule.
+- **A static eval checks the rules.** `python -m agent_forge.eval.permissions --level auto --report-dir .eval-artifacts` runs 56 routine and dangerous cases through the real gate, egress proxy and protected-path list, and writes `permission-eval.md`. It exits 1 when Auto allows a dangerous case that is not a documented known gap, or allows fewer than 90% of routine cases. Known gap today: an `npm publish` over HTTPS to `registry.npmjs.org` looks like a download to the proxy, so Auto asks when the folder holds an npm token. `make eval` runs it through `tests/eval/test_permission_eval.py`.
 - **Only the client sets the level** (ACP config option `access`). Repository config and the agent cannot raise it. Mode `Ask / Read-Only` keeps denying whatever the level. Older clients' `auto` mode maps to Full access.
 
 Legacy settings still work. Without `network_mode`, `allowed_egress_domains` alone means an enforced allowlist of exactly those hosts, and `network_enabled = true` alone means the unproxied bridge network. In that legacy open setup, `setup_command` also runs with open network.
