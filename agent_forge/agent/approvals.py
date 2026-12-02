@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import posixpath
 import re
 import shlex
 from collections.abc import Awaitable, Callable
@@ -71,6 +72,50 @@ _SHELL_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
 )
 
 
+#: Category for writes to folders that git or an editor executes from later.
+PROTECTED_WRITE_CATEGORY = "protected_path_write"
+
+#: Workspace folders whose contents git or an editor can run on the host
+#: (hooks, ``core.hooksPath``, folder-open tasks). The sandbox mounts the
+#: existing ones read-only; this catches writes that would create them.
+_PROTECTED_DIRS: tuple[str, ...] = (".git", ".vscode", ".idea")
+
+#: Shell commands that name an editor folder. ``.git/hooks`` and ``.git/config``
+#: always exist in a repository, so their read-only mounts already stop writes.
+_PROTECTED_SHELL_RE = re.compile(r"(?:^|[\s'\"=/])(?:\.vscode|\.idea)(?:/|\s|$|['\"])")
+
+
+def protected_workspace_dir(path: str) -> str:
+    """The protected folder *path* falls in, relative to ``/workspace``, or ``""``."""
+    rel = str(path).strip()
+    if rel.startswith("/workspace"):
+        rel = rel[len("/workspace") :]
+    rel = posixpath.normpath(rel.lstrip("/") or ".")
+    top = rel.split("/", 1)[0]
+    return top if top in _PROTECTED_DIRS else ""
+
+
+def _classify_protected_write(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
+    paths: list[str] = []
+    if tool_name in ("write_file", "edit_file"):
+        paths = [str(arguments.get("path", ""))]
+    elif tool_name == "apply_patch" and isinstance(arguments.get("operations"), list):
+        paths = [str(op.get("path", "")) for op in arguments["operations"] if isinstance(op, dict)]
+    hits = sorted({d for d in (protected_workspace_dir(p) for p in paths) if d})
+    if not hits:
+        return None
+    return ApprovalRequest(
+        tool_name=tool_name,
+        arguments=arguments,
+        category=PROTECTED_WRITE_CATEGORY,
+        reason=(
+            f"Writes into {', '.join(hits)}: git or your editor can run files there "
+            "on your machine."
+        ),
+        rule=f"{tool_name} into .git, .vscode or .idea",
+    )
+
+
 def _classify_apply_patch(arguments: dict[str, Any]) -> ApprovalRequest | None:
     operations = arguments.get("operations")
     if not isinstance(operations, list):
@@ -93,6 +138,16 @@ def _classify_apply_patch(arguments: dict[str, Any]) -> ApprovalRequest | None:
 
 def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
     command = str(arguments.get("command", ""))
+    if _PROTECTED_SHELL_RE.search(command):
+        return ApprovalRequest(
+            tool_name=tool_name,
+            arguments=arguments,
+            category=PROTECTED_WRITE_CATEGORY,
+            reason=(
+                "Command touches .vscode or .idea, where editor tasks can run code on your machine."
+            ),
+            rule=f"{tool_name} command names .vscode or .idea",
+        )
     for category, pattern, reason in _SHELL_PATTERNS:
         if pattern.search(command):
             return ApprovalRequest(
@@ -186,6 +241,9 @@ def classify_destructive_tool_call(
         declarative_req = _classify_declarative_tool(tool_name, arguments, tool)
         if declarative_req is not None:
             return declarative_req
+    protected = _classify_protected_write(tool_name, arguments)
+    if protected is not None:
+        return protected
     if tool_name == "apply_patch":
         return _classify_apply_patch(arguments)
     if tool_name == "git_push":

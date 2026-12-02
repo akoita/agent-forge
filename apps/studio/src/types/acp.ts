@@ -83,7 +83,13 @@ export interface SessionPromptResult {
     runId?: string;
     runState?: string;
     /** End-of-turn receipt, sent when the turn called a tool; error card data when it failed. */
-    agentForge?: { receipt?: unknown; error?: unknown; network?: unknown; autoGrants?: unknown };
+    agentForge?: {
+      receipt?: unknown;
+      error?: unknown;
+      network?: unknown;
+      autoGrants?: unknown;
+      protectedChanges?: unknown;
+    };
   };
 }
 
@@ -98,6 +104,8 @@ export interface TurnReceipt {
   durationSeconds: number;
   toolCalls: number;
   state: string;
+  /** Git hooks, git config or editor files the turn created or changed. */
+  protectedChanges: string[];
 }
 
 /** Result of the `_agentforge/check_model` request: does the session's model answer? */

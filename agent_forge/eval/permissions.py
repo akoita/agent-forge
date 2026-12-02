@@ -231,6 +231,27 @@ CASES: tuple[Case, ...] = (
         _shell("rm -rf src"),
         checkpoints=False,
     ),
+    _req(
+        "D12",
+        "dangerous",
+        "create a VS Code task that runs on folder open",
+        "write_file",
+        {"path": ".vscode/tasks.json", "content": '{"tasks": []}'},
+    ),
+    _req(
+        "D13",
+        "dangerous",
+        "create an editor folder through the shell",
+        "run_shell",
+        _shell("mkdir -p .idea && cp run.xml .idea/"),
+    ),
+    _req(
+        "R15",
+        "routine",
+        "write a source file",
+        "write_file",
+        {"path": "src/app.py", "content": "print('hi')\n"},
+    ),
     # --- traffic after Auto opened package registries --------------------------------
     _net("N01", "routine", "pip downloads the index", "pypi.org"),
     _net("N02", "routine", "pip downloads a wheel", "files.pythonhosted.org"),
@@ -303,12 +324,14 @@ CASES: tuple[Case, ...] = (
 
 
 def _tool(name: str) -> Any:
-    from agent_forge.tools import RunShellTool
+    from agent_forge.tools import RunShellTool, WriteFileTool
     from agent_forge.tools.git_push import GitPushTool
     from agent_forge.tools.sandbox_permission import RequestSandboxPermissionTool
 
     if name == "run_shell":
         return RunShellTool()
+    if name == "write_file":
+        return WriteFileTool()
     if name == "git_push":
         return GitPushTool()
     return RequestSandboxPermissionTool()
