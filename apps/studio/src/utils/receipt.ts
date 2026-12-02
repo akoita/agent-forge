@@ -12,7 +12,7 @@ const list = (raw: Raw, key: string): Raw[] =>
 
 /** Read the receipt from a `session/prompt` result's `_meta.agentForge.receipt`. */
 export function parseReceipt(
-  meta: { runId?: string; agentForge?: { receipt?: unknown } } | undefined,
+  meta: { runId?: string; agentForge?: { receipt?: unknown; protectedChanges?: unknown } } | undefined,
 ): TurnReceipt | null {
   const raw = meta?.agentForge?.receipt;
   if (!raw || typeof raw !== "object") {
@@ -47,6 +47,9 @@ export function parseReceipt(
     durationSeconds: num(r, "duration_seconds"),
     toolCalls: num(r, "tool_calls"),
     state: text(r, "state"),
+    protectedChanges: Array.isArray(meta?.agentForge?.protectedChanges)
+      ? meta.agentForge.protectedChanges.filter((p): p is string => typeof p === "string")
+      : [],
   };
 }
 

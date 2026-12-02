@@ -101,6 +101,7 @@ from agent_forge.orchestration.event_stream import (
     sanitize_event_data,
 )
 from agent_forge.orchestration.events import Event, EventBus, EventType
+from agent_forge.sandbox.base import changed_protected_paths, snapshot_protected_paths
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
 from agent_forge.tools.base import WORKSPACE_ROOT, Tool, ToolRegistry, ToolResult, validate_path
 from agent_forge.tools.sandbox_permission import (
@@ -190,6 +191,8 @@ class ACPSession:
     permission_level: str = DEFAULT_PERMISSION_LEVEL
     #: Requests the access level allowed without asking, for the turn receipt.
     auto_grants: list[dict[str, str]] = field(default_factory=list)
+    #: Protected workspace files at turn start, to report what the turn changed there.
+    protected_snapshot: dict[str, tuple[int, int]] = field(default_factory=dict)
     dev_session: DevSession | None = None
     context_engine: ContextEngine | None = None
     active_run_task: asyncio.Task[None] | None = None
@@ -797,6 +800,12 @@ class ACPServer:
             # What the access level allowed without asking during this turn.
             meta["autoGrants"] = list(session.auto_grants)
             session.auto_grants.clear()
+        protected = changed_protected_paths(
+            session.protected_snapshot, snapshot_protected_paths(session.work_dir)
+        )
+        if protected:
+            # Git hooks, git config or editor tasks changed: they can run on the host.
+            meta["protectedChanges"] = protected
         if run.state == RunState.FAILED:
             failed_seq = next(
                 (
@@ -1638,6 +1647,7 @@ class ACPServer:
         token = CancellationToken()
         session.cancellation_token = token
         session.auto_grants.clear()
+        session.protected_snapshot = snapshot_protected_paths(session.work_dir)
         gate = self._make_permission_gate(session)
         await sink.attach(event_bus)
         sub_ids, stream_state = await self._attach_acp_event_forwarder(session, event_bus)

@@ -39,6 +39,21 @@ export function TurnReceiptCard({ receipt, onOpenLocation, rewind }: TurnReceipt
         {rewind}
       </div>
 
+      {receipt.protectedChanges.length ? (
+        <div className="turn-receipt-protected" role="alert">
+          <strong>Check before you commit or open this folder in an editor.</strong> This turn changed files
+          that git or your editor can run on your machine:
+          <ul>
+            {receipt.protectedChanges.map((path) => (
+              <li key={path}>
+                <code>{path}</code>
+              </li>
+            ))}
+          </ul>
+          {rewind ? "Rewind this turn to undo them." : null}
+        </div>
+      ) : null}
+
       {receipt.files.length ? (
         <ul className="turn-receipt-files" aria-label="Files changed">
           {receipt.files.map((file) => (

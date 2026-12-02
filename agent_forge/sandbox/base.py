@@ -85,6 +85,45 @@ def protected_workspace_paths(repo_path: str) -> list[tuple[str, str]]:
     return found
 
 
+_SNAPSHOT_FILE_CAP = 2000
+
+
+def snapshot_protected_paths(repo_path: str | None) -> dict[str, tuple[int, int]]:
+    """Size and mtime of every file under the protected paths, keyed by relative path.
+
+    Compare two snapshots with :func:`changed_protected_paths` to find what a
+    turn created, changed or removed there, including folders that did not
+    exist and so were not mounted read-only.
+    """
+    if not repo_path:
+        return {}
+    root = Path(repo_path)
+    out: dict[str, tuple[int, int]] = {}
+    for rel in PROTECTED_WORKSPACE_PATHS:
+        base = root / rel
+        if base.is_symlink():
+            out[rel] = (-1, 0)
+            continue
+        try:
+            paths = [base] if base.is_file() else base.rglob("*")
+            for path in paths:
+                if len(out) >= _SNAPSHOT_FILE_CAP:
+                    return out
+                if path.is_file() and not path.is_symlink():
+                    st = path.stat()
+                    out[str(path.relative_to(root))] = (st.st_size, st.st_mtime_ns)
+        except OSError:
+            continue
+    return out
+
+
+def changed_protected_paths(
+    before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]]
+) -> list[str]:
+    """Protected files created, changed or removed between two snapshots."""
+    return sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+
+
 def linked_worktree_git_dir(repo_path: str) -> str | None:
     """Return the shared ``.git`` directory of a linked git worktree, or ``None``.
 

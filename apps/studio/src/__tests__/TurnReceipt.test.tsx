@@ -73,6 +73,22 @@ describe("turn receipt", () => {
     expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
   });
 
+  it("warns when the turn changed git hooks or editor tasks", () => {
+    const withChanges = { ...meta, agentForge: { ...meta.agentForge, protectedChanges: [".vscode/tasks.json", 7] } };
+    const receipt = parseReceipt(withChanges)!;
+    expect(receipt.protectedChanges).toEqual([".vscode/tasks.json"]);
+    render(<TurnReceiptCard receipt={receipt} onOpenLocation={vi.fn()} rewind={<button type="button">Rewind</button>} />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("git or your editor can run on your machine");
+    expect(alert).toHaveTextContent(".vscode/tasks.json");
+    expect(alert).toHaveTextContent("Rewind this turn to undo them.");
+  });
+
+  it("shows no warning for an ordinary turn", () => {
+    render(<TurnReceiptCard receipt={parseReceipt(meta)!} onOpenLocation={vi.fn()} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("says when nothing was verified or changed", () => {
     const md = receiptMarkdown({ ...parseReceipt(meta)!, files: [], commands: [], verification: null });
     expect(md).toContain("No file changes.");

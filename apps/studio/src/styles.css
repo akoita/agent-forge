@@ -3166,6 +3166,20 @@ code.processes-main {
   font-weight: 600;
 }
 
+.turn-receipt-protected {
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--warning);
+  border-radius: 6px;
+  font-size: var(--font-size-md, 13px);
+  line-height: 1.45;
+}
+
+.turn-receipt-protected ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
 .turn-receipt-header button {
   flex-shrink: 0;
   white-space: nowrap;
