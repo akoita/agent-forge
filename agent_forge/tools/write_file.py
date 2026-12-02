@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -57,7 +58,7 @@ class WriteFileTool(Tool):
         # Create parent directories
         parent = "/".join(resolved.rsplit("/", 1)[:-1])
         if parent:
-            mkdir_result = await sandbox.exec(f"mkdir -p {parent}")
+            mkdir_result = await sandbox.exec(f"mkdir -p -- {shlex.quote(parent)}")
             if mkdir_result.exit_code != 0:
                 elapsed_ms = int((time.monotonic() - start) * 1000)
                 return ToolResult(
@@ -76,8 +77,17 @@ class WriteFileTool(Tool):
         except (FileNotFoundError, OSError, RuntimeError):
             old_text = None
 
-        # Write the file
-        await sandbox.write_file(resolved, content)
+        # Write the file. A refused write (a read-only protected path, a full
+        # disk) is the model's to handle, not a reason to end the turn.
+        try:
+            await sandbox.write_file(resolved, content)
+        except OSError as exc:
+            return ToolResult(
+                output="",
+                error=str(exc),
+                exit_code=1,
+                execution_time_ms=int((time.monotonic() - start) * 1000),
+            )
         elapsed_ms = int((time.monotonic() - start) * 1000)
 
         return ToolResult(

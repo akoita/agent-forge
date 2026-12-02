@@ -146,7 +146,7 @@ class TestReadFile:
 
         assert result.exit_code == 0
         assert result.output == "hello world"
-        sandbox.exec.assert_called_once_with("cat /workspace/main.py")
+        sandbox.exec.assert_called_once_with("cat -- /workspace/main.py")
 
     @pytest.mark.asyncio
     async def test_read_missing_path(self) -> None:
@@ -206,7 +206,7 @@ class TestWriteFile:
 
         assert result.exit_code == 0
         assert "Successfully wrote" in result.output
-        sandbox.exec.assert_called_once_with("mkdir -p /workspace/src")
+        sandbox.exec.assert_called_once_with("mkdir -p -- /workspace/src")
         sandbox.write_file.assert_called_once_with("/workspace/src/new.py", "print('hi')")
 
     @pytest.mark.asyncio
