@@ -206,6 +206,21 @@ def classify_destructive_tool_call(
     return None
 
 
+def _review_step_request(
+    tool_name: str, arguments: dict[str, Any], tool: Any
+) -> ApprovalRequest | None:
+    """Ask about any side-effecting call when the user reviews each step."""
+    if tool is None or getattr(tool, "side_effecting", True) is not True:
+        return None
+    return ApprovalRequest(
+        tool_name=tool_name,
+        arguments=arguments,
+        category="review_step",
+        reason=f"Review each step: approve '{tool_name}' before it runs.",
+        rule="access level 'Review each step' asks before every side-effecting call",
+    )
+
+
 def _resolve_effective_mode(global_mode: str, tool: Any) -> str:
     if tool is None:
         return global_mode
@@ -227,6 +242,8 @@ class ApprovalGate:
         self,
         mode: str = "auto",
         callback: ApprovalCallback | None = None,
+        *,
+        review_every_step: bool = False,
     ) -> None:
         normalized = mode.strip().lower()
         if normalized not in VALID_APPROVAL_MODES:
@@ -235,6 +252,7 @@ class ApprovalGate:
             raise ValueError(msg)
         self._mode = normalized
         self._callback = callback
+        self._review_every_step = review_every_step
 
     @property
     def mode(self) -> str:
@@ -250,6 +268,8 @@ class ApprovalGate:
     ) -> tuple[ApprovalRequest | None, ApprovalDecision | None]:
         """Evaluate whether *tool_name* with *arguments* may execute."""
         request = classify_destructive_tool_call(tool_name, arguments, tool=tool)
+        if request is None and self._review_every_step:
+            request = _review_step_request(tool_name, arguments, tool)
         if request is None:
             return None, None
 

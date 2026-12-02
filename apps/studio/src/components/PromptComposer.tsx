@@ -5,6 +5,8 @@ import {
   Folder,
   GitCompare,
   ReceiptText,
+  Shield,
+  ShieldAlert,
   SquareTerminal,
   TextSelect,
   X,
@@ -118,7 +120,7 @@ export interface PromptComposerProps {
 
 const MAX_MENU_ITEMS = 8;
 /** Config chips appear in this order; anything else follows. */
-const CHIP_ORDER = ["model", "mode", "approval", "provider", "execution"];
+const CHIP_ORDER = ["model", "access", "mode", "approval", "provider", "execution"];
 /** Chips shown by default; the rest sit behind "More". */
 const PRIMARY_CHIPS = 2;
 
@@ -645,10 +647,21 @@ export function PromptComposer({
             {chips.map((opt) => (
               <label
                 key={opt.id}
-                className={`composer-chip composer-chip-${chipKind(opt)}`}
+                className={`composer-chip composer-chip-${chipKind(opt)}${opt.id === "access" ? " composer-chip-access" : ""}${
+                  opt.id === "access" && opt.currentValue === "full" ? " is-warning" : ""
+                }`}
                 title={chipTitle(opt)}
               >
                 <span className="sr-only">{opt.name}</span>
+                {opt.id === "access" ? (
+                  <span className="composer-chip-icon" aria-hidden="true">
+                    {opt.currentValue === "full" ? (
+                      <ShieldAlert size={12} strokeWidth={1.8} />
+                    ) : (
+                      <Shield size={12} strokeWidth={1.8} />
+                    )}
+                  </span>
+                ) : null}
                 {opt.id === "model" && modelHealth && modelHealth.status !== "unknown" ? (
                   <span
                     className={`health-dot health-${modelHealth.status}`}

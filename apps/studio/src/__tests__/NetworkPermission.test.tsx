@@ -69,4 +69,18 @@ describe("network status line", () => {
     await user.click(screen.getByRole("button", { name: "Turn off" }));
     expect(onTurnOff).toHaveBeenCalled();
   });
+
+  it("says when an access-level rule opened the network without asking", () => {
+    const status = parseNetwork({
+      agentForge: {
+        network: { mode: "registries", hosts: ["pypi.org"], requests: 2, blocked: [] },
+        autoGrants: [
+          { category: "sandbox_network_registries", rule: "Auto allows package registries", note: "versions pinned by uv.lock" },
+        ],
+      },
+    });
+    render(<NetworkStatusLine network={status!} />);
+    const note = screen.getByText("Allowed without asking");
+    expect(note).toHaveAttribute("title", "Auto allows package registries (versions pinned by uv.lock)");
+  });
 });

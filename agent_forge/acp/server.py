@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import json
 import os
 import posixpath
@@ -28,6 +29,7 @@ from agent_forge.acp.protocol import (
     JSONRPC_INVALID_REQUEST,
     JSONRPC_METHOD_NOT_FOUND,
     JSONRPC_PARSE_ERROR,
+    LEGACY_MODE_IDS,
     USAGE_NOTIFICATION,
     PromptImageError,
     build_agent_capabilities,
@@ -82,6 +84,14 @@ from agent_forge.agent.approvals import (
 )
 from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
+from agent_forge.agent.permission_levels import (
+    DEFAULT_PERMISSION_LEVEL,
+    LEVEL_APPROVAL_MODE,
+    REVIEW_STEP_CATEGORY,
+    decide_by_level,
+    level_for_approval_mode,
+    normalize_level,
+)
 from agent_forge.agent.session import DevSession, SessionStore, SessionSummary, validate_session_id
 from agent_forge.config import ForgeConfig, MCPServerSettings, load_config
 from agent_forge.observability import get_logger
@@ -176,6 +186,10 @@ class ACPSession:
     approval_mode: str = "prompt"
     execution_mode: str = "tool_calling"
     mode_id: str = "code"
+    #: Access level from the composer picker (RFC-008); set only by the client.
+    permission_level: str = DEFAULT_PERMISSION_LEVEL
+    #: Requests the access level allowed without asking, for the turn receipt.
+    auto_grants: list[dict[str, str]] = field(default_factory=list)
     dev_session: DevSession | None = None
     context_engine: ContextEngine | None = None
     active_run_task: asyncio.Task[None] | None = None
@@ -326,28 +340,44 @@ def _clamp_protocol_version(raw_version: Any) -> int:
 def _derive_mode_id(approval_mode: str, execution_mode: str) -> str:
     if execution_mode == "code_mode":
         return "code_mode"
-    if approval_mode == "auto":
-        return "auto"
     if approval_mode == "deny":
         return "ask"
     return "code"
 
 
+def _saved_level(acp_meta: Any, approval_mode: str) -> str:
+    raw = acp_meta.get("permission_level") if isinstance(acp_meta, dict) else None
+    try:
+        return normalize_level(raw)
+    except ValueError:
+        return level_for_approval_mode(approval_mode)
+
+
+def _apply_access_level(session: ACPSession, level: str) -> None:
+    """Set the session's access level and the approval mode behind it."""
+    session.permission_level = level
+    if session.mode_id == "ask":
+        return  # read-only denies every gated call, whatever the level
+    if session.role == SUPERVISOR_ROLE:
+        session.approval_mode = "prompt"  # merging a thread always asks
+        return
+    session.approval_mode = LEVEL_APPROVAL_MODE[level]
+
+
 def _apply_mode_selection(session: ACPSession, mode_id: str) -> None:
-    session.mode_id = mode_id
-    if mode_id == "code_mode":
-        session.execution_mode = "code_mode"
-        if session.approval_mode == "deny":
-            session.approval_mode = "prompt"
-    elif mode_id == "auto":
+    if mode_id in LEGACY_MODE_IDS:
+        # Old clients' "Autonomous" mode is the Full access level now.
+        session.mode_id = "code"
         session.execution_mode = "tool_calling"
-        session.approval_mode = "auto"
-    elif mode_id == "ask":
+        _apply_access_level(session, "full")
+        return
+    session.mode_id = mode_id
+    if mode_id == "ask":
         session.execution_mode = "tool_calling"
         session.approval_mode = "deny"
-    else:
-        session.execution_mode = "tool_calling"
-        session.approval_mode = "prompt"
+        return
+    session.execution_mode = "code_mode" if mode_id == "code_mode" else "tool_calling"
+    _apply_access_level(session, session.permission_level)
 
 
 def _requested_role(params: dict[str, Any]) -> str:
@@ -738,9 +768,9 @@ class ACPServer:
                 mode_id=mode_id,
                 provider=provider,
                 model=model,
-                approval_mode=approval_mode,
                 execution_mode=execution_mode,
                 config=self._config,
+                permission_level=session.permission_level,
             ),
         }
 
@@ -763,6 +793,10 @@ class ACPServer:
         network = self._network_status(session)
         if network is not None and network.get("mode") not in (None, "off"):
             meta["network"] = network
+        if session.auto_grants:
+            # What the access level allowed without asking during this turn.
+            meta["autoGrants"] = list(session.auto_grants)
+            session.auto_grants.clear()
         if run.state == RunState.FAILED:
             failed_seq = next(
                 (
@@ -895,6 +929,7 @@ class ACPServer:
             "allowed_command_patterns": list(session.allowed_command_patterns),
             "execution_mode": session.execution_mode,
             "mode_id": session.mode_id,
+            "permission_level": session.permission_level,
             "mcp_servers": {
                 name: srv.model_dump(mode="json") for name, srv in session.mcp_servers.items()
             },
@@ -931,6 +966,7 @@ class ACPServer:
             approval_mode=self._approval_mode,
             execution_mode=execution_mode,
             mode_id=mode_id,
+            permission_level=level_for_approval_mode(self._approval_mode),
             dev_session=dev_session,
             role=role,
         )
@@ -976,6 +1012,9 @@ class ACPServer:
             approval_mode=dev_session.approval_mode or self._approval_mode,
             execution_mode=execution_mode,
             mode_id=mode_id,
+            permission_level=_saved_level(
+                acp_meta, dev_session.approval_mode or self._approval_mode
+            ),
             dev_session=dev_session,
             role=SUPERVISOR_ROLE
             if dev_session.metadata.get("role") == SUPERVISOR_ROLE
@@ -1174,8 +1213,16 @@ class ACPServer:
             session.model = prov_default
         return None
 
+    def _set_session_access(self, session: ACPSession, value: str) -> str | None:
+        try:
+            level = normalize_level(value)
+        except ValueError as exc:
+            return str(exc)
+        _apply_access_level(session, level)
+        return None
+
     def _set_session_mode_value(self, session: ACPSession, value: str) -> str | None:
-        if value not in ACP_MODE_IDS:
+        if value not in ACP_MODE_IDS and value not in LEGACY_MODE_IDS:
             return f"Unsupported mode: {value!r}"
         _apply_mode_selection(session, value)
         return None
@@ -1183,6 +1230,10 @@ class ACPServer:
     def _set_session_approval(self, session: ACPSession, value: str) -> str | None:
         if value not in _VALID_APPROVAL_MODES:
             return f"Unsupported approval_mode: {value!r}"
+        if value == "auto":
+            _apply_access_level(session, "full")
+        elif value == "prompt" and session.permission_level == "full":
+            _apply_access_level(session, DEFAULT_PERMISSION_LEVEL)
         session.approval_mode = value
         session.mode_id = _derive_mode_id(session.approval_mode, session.execution_mode)
         return None
@@ -1206,6 +1257,7 @@ class ACPServer:
             return None
         handlers: dict[str, Callable[[ACPSession, str], str | None]] = {
             "mode": self._set_session_mode_value,
+            "access": self._set_session_access,
             "provider": self._set_session_provider,
             "approval_mode": self._set_session_approval,
             "execution_mode": self._set_session_execution,
@@ -1266,7 +1318,7 @@ class ACPServer:
             )
             return
         mode_id = str(params.get("modeId", "")).strip()
-        if mode_id not in ACP_MODE_IDS:
+        if mode_id not in ACP_MODE_IDS and mode_id not in LEGACY_MODE_IDS:
             await self._send_json(
                 make_error(req_id, JSONRPC_INVALID_PARAMS, f"Unsupported modeId: {mode_id!r}")
             )
@@ -1277,7 +1329,9 @@ class ACPServer:
         config_options = self._session_modes_and_config(session)["configOptions"]
         await self._send_json(make_response(req_id, {}))
         await self._send_json(
-            make_notification("session/update", build_current_mode_update(session_id, mode_id))
+            make_notification(
+                "session/update", build_current_mode_update(session_id, session.mode_id)
+            )
         )
         await self._send_json(
             make_notification(
@@ -1301,6 +1355,10 @@ class ACPServer:
         mode = session.approval_mode or self._approval_mode
 
         async def _confirm(request: ApprovalRequest) -> bool:
+            grant = decide_by_level(session.permission_level, request.category, session.work_dir)
+            if grant is not None:
+                session.auto_grants.append({"tool": request.tool_name, **grant.as_dict()})
+                return True
             if request.category in session.allowed_categories:
                 return True
             command = _shell_command(request)
@@ -1340,7 +1398,11 @@ class ACPServer:
             except (TimeoutError, asyncio.CancelledError):
                 return False
             approved, remember = _parse_permission_option(resp)
-            remember = remember and is_session_grantable(request.category)
+            remember = (
+                remember
+                and is_session_grantable(request.category)
+                and request.category != REVIEW_STEP_CATEGORY
+            )
             if approved and remember:
                 session.allowed_categories.add(request.category)
             pattern = _approved_pattern(resp) if approved else ""
@@ -1350,7 +1412,11 @@ class ACPServer:
                 self._persist_acp_session(session)
             return approved
 
-        return ApprovalGate(mode=mode, callback=_confirm)
+        return ApprovalGate(
+            mode=mode,
+            callback=_confirm,
+            review_every_step=session.permission_level == "review",
+        )
 
     async def _attach_acp_event_forwarder(
         self,
@@ -1566,6 +1632,7 @@ class ACPServer:
         sink = JournalEventSink()
         token = CancellationToken()
         session.cancellation_token = token
+        session.auto_grants.clear()
         gate = self._make_permission_gate(session)
         await sink.attach(event_bus)
         sub_ids, stream_state = await self._attach_acp_event_forwarder(session, event_bus)
@@ -1726,6 +1793,9 @@ class ACPServer:
         if not callable(status_fn):
             return None
         status = status_fn()
+        if inspect.iscoroutine(status):  # a test double; real sandboxes answer synchronously
+            status.close()
+            return None
         return dict(status) if isinstance(status, dict) else None
 
     async def _handle_network(self, req_id: int | str | None, params: dict[str, Any]) -> None:

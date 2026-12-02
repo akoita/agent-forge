@@ -32,6 +32,11 @@ export function NetworkStatusLine({ network, onTurnOff }: NetworkStatusLineProps
           </span>
         ) : null}
       </span>
+      {network.grantedBy ? (
+        <span className="network-granted" title={network.grantedBy}>
+          Allowed without asking
+        </span>
+      ) : null}
       {onTurnOff && network.mode !== "legacy-open" ? (
         <button type="button" className="btn-secondary network-off" onClick={onTurnOff}>
           Turn off

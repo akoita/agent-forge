@@ -12,7 +12,6 @@ def _model_option(config: ForgeConfig, provider: str, model: str) -> dict:
         mode_id="code",
         provider=provider,
         model=model,
-        approval_mode="prompt",
         execution_mode="tool_calling",
         config=config,
     )

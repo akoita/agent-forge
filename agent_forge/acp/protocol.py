@@ -11,6 +11,7 @@ from urllib.parse import unquote
 
 from agent_forge import __version__
 from agent_forge.agent.models import RunState
+from agent_forge.agent.permission_levels import DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_INFO
 from agent_forge.config import ForgeConfig, MCPServerSettings, provider_models
 from agent_forge.llm.base import ImageContent, Role
 
@@ -36,8 +37,8 @@ JSONRPC_INTERNAL_ERROR = -32603
 ACP_MODES: tuple[dict[str, str], ...] = (
     {
         "id": "code",
-        "name": "Code (Prompted)",
-        "description": "Standard tool-calling loop with interactive client permission checks.",
+        "name": "Code",
+        "description": "Standard tool-calling loop; the Access level decides what asks.",
     },
     {
         "id": "code_mode",
@@ -45,16 +46,14 @@ ACP_MODES: tuple[dict[str, str], ...] = (
         "description": "Programmatic sandbox orchestration via search_tools and execute_code.",
     },
     {
-        "id": "auto",
-        "name": "Autonomous",
-        "description": "Run workspace actions automatically without interactive prompts.",
-    },
-    {
         "id": "ask",
         "name": "Ask / Read-Only",
         "description": "Deny mutating tool calls so edits require an explicit mode change.",
     },
 )
+
+#: Mode ids older clients may still send; "auto" maps to the Full access level.
+LEGACY_MODE_IDS: frozenset[str] = frozenset({"auto"})
 
 ACP_MODE_IDS: frozenset[str] = frozenset(item["id"] for item in ACP_MODES)
 
@@ -195,9 +194,9 @@ def build_session_config_options(
     mode_id: str,
     provider: str,
     model: str,
-    approval_mode: str,
     execution_mode: str,
     config: ForgeConfig,
+    permission_level: str = DEFAULT_PERMISSION_LEVEL,
 ) -> list[dict[str, Any]]:
     """Build ACP ``SessionConfigOption`` descriptors reflecting current session settings."""
     provider_options = [{"value": name, "name": name} for name in config.providers]
@@ -207,7 +206,7 @@ def build_session_config_options(
         {
             "id": "mode",
             "name": "Mode",
-            "description": "Execution and approval preset for this session.",
+            "description": "How the agent works: code, Code Mode or read-only.",
             "category": "mode",
             "type": "select",
             "currentValue": mode_id if mode_id in ACP_MODE_IDS else "code",
@@ -218,6 +217,18 @@ def build_session_config_options(
                     "description": item["description"],
                 }
                 for item in ACP_MODES
+            ],
+        },
+        {
+            "id": "access",
+            "name": "Access",
+            "description": "What the agent may do without asking. Every level stays sandboxed.",
+            "category": "other",
+            "type": "select",
+            "currentValue": permission_level,
+            "options": [
+                {"value": level, "name": name, "description": description}
+                for level, (name, description) in PERMISSION_LEVEL_INFO.items()
             ],
         },
         {
@@ -237,23 +248,6 @@ def build_session_config_options(
             "type": "select",
             "currentValue": provider,
             "options": provider_options,
-        },
-        {
-            "id": "approval_mode",
-            "name": "Approvals",
-            "description": "Policy for gated or side-effecting tool calls.",
-            "category": "other",
-            "type": "select",
-            "currentValue": approval_mode,
-            "options": [
-                {
-                    "value": "prompt",
-                    "name": "Prompt",
-                    "description": "Ask client before gated tools.",
-                },
-                {"value": "auto", "name": "Auto", "description": "Approve automatically."},
-                {"value": "deny", "name": "Deny", "description": "Deny gated tools."},
-            ],
         },
         {
             "id": "execution_mode",
