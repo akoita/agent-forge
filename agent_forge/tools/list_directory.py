@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -62,10 +63,11 @@ class ListDirectoryTool(Tool):
 
         start = time.monotonic()
 
-        if recursive:
-            cmd = f"find {resolved} -maxdepth {max_depth} -type f -o -type d | sort"
-        else:
-            cmd = f"find {resolved} -maxdepth 1 -type f -o -type d | sort"
+        try:
+            depth = max(1, int(max_depth)) if recursive else 1
+        except (TypeError, ValueError):
+            return ToolResult(output="", error="max_depth must be an integer", exit_code=1)
+        cmd = f"find {shlex.quote(resolved)} -maxdepth {depth} -type f -o -type d | sort"
 
         result = await sandbox.exec(cmd)
         elapsed_ms = int((time.monotonic() - start) * 1000)

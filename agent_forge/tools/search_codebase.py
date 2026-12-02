@@ -172,16 +172,19 @@ class SearchCodebaseTool(Tool):
         """Search for a pattern using ``rg --json``, host search, or POSIX ``grep``."""
         pattern = arguments.get("pattern", "")
         file_glob = arguments.get("file_glob", "")
-        max_results = arguments.get("max_results", 20)
+        try:
+            max_results = max(1, int(arguments.get("max_results", 20)))
+        except (TypeError, ValueError):
+            return ToolResult(output="", error="max_results must be an integer", exit_code=1)
 
         if not pattern:
             return ToolResult(output="", error="Missing required argument: pattern", exit_code=1)
 
         start = time.monotonic()
 
-        cmd = f"rg --json --max-count {max_results} {pattern!r}"
+        cmd = f"rg --json --max-count {max_results} -e {shlex.quote(pattern)}"
         if file_glob:
-            cmd += f" --glob {file_glob!r}"
+            cmd += f" --glob {shlex.quote(file_glob)}"
         cmd += " /workspace"
 
         result = await sandbox.exec(cmd, timeout_seconds=30)

@@ -88,7 +88,15 @@ class EditFileTool(Tool):
         # Replace first occurrence
         start_line = content[: content.index(old_text)].count("\n") + 1
         new_content = content.replace(old_text, new_text, 1)
-        await sandbox.write_file(resolved, new_content)
+        try:
+            await sandbox.write_file(resolved, new_content)
+        except OSError as exc:
+            return ToolResult(
+                output="",
+                error=str(exc),
+                exit_code=1,
+                execution_time_ms=int((time.monotonic() - start) * 1000),
+            )
 
         elapsed_ms = int((time.monotonic() - start) * 1000)
         return ToolResult(

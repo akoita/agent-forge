@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -54,7 +55,7 @@ class ReadFileTool(Tool):
 
         start = time.monotonic()
 
-        result = await sandbox.exec(f"cat {resolved}")
+        result = await sandbox.exec(f"cat -- {shlex.quote(resolved)}")
         elapsed_ms = int((time.monotonic() - start) * 1000)
 
         if result.exit_code != 0:
