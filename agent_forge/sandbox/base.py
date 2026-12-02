@@ -468,6 +468,10 @@ class Sandbox(ABC):
         """The network mode in force; backends without live modes report ``off``."""
         return "off"
 
+    def network_status(self) -> dict[str, object]:
+        """Network mode, reachable hosts and request counts, for clients to show."""
+        return {"mode": self.network_mode, "hosts": [], "requests": 0, "blocked": []}
+
     @property
     def supports_network_modes(self) -> bool:
         """Whether :meth:`set_network_mode` can change the network while running."""

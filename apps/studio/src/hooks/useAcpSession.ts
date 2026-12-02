@@ -6,6 +6,7 @@ import type {
   ACPTransport,
   AvailableCommand,
   ModelHealth,
+  NetworkStatus,
   PermissionRequest,
   PlanEntry,
   PromptContext,
@@ -24,6 +25,7 @@ import type {
 import { AcpRequestError } from "../services/acpClient";
 import { genericAgentError, parseAgentError } from "../utils/agentError";
 import { contextBlocks } from "../utils/mentions";
+import { parseNetwork } from "../utils/network";
 import { parseReceipt } from "../utils/receipt";
 import type { PendingDiffItem, VerificationSummary } from "../types/workspace";
 
@@ -105,6 +107,7 @@ export function useAcpSession({
   });
   const [permissionQueue, setPermissionQueue] = useState<PermissionRequest[]>([]);
   const [usage, setUsage] = useState<UsageReport | null>(null);
+  const [network, setNetwork] = useState<NetworkStatus | null>(null);
   const [promptRunning, setPromptRunning] = useState(false);
   const [agentError, setAgentError] = useState("");
   const [imageInputSupported, setImageInputSupported] = useState(false);
@@ -367,6 +370,22 @@ export function useAcpSession({
 
   const recheckModel = useCallback(() => setHealthNonce((n) => n + 1), []);
 
+  /** Close the sandbox network for the active session. */
+  const turnNetworkOff = useCallback(async () => {
+    const sessionId = activeSessionRef.current;
+    if (!sessionId || !acp.network) {
+      return;
+    }
+    try {
+      const status = await acp.network(sessionId, "off");
+      if (activeSessionRef.current === sessionId) {
+        setNetwork(status.mode === "off" ? null : status);
+      }
+    } catch (err) {
+      setAgentError(err instanceof Error ? err.message : "Could not turn the network off.");
+    }
+  }, [acp]);
+
   const startSessionFlow = useCallback(
     async (workspaceRoot: string) => {
       workspaceRootRef.current = workspaceRoot;
@@ -412,6 +431,7 @@ export function useAcpSession({
       setPlanEntries([]);
       setPermissionQueue([]);
       setUsage(null);
+      setNetwork(null);
       toolTitlesRef.current.clear();
       setVerification({ status: "idle", detail: "Session loaded" });
       activeSessionRef.current = sessionId;
@@ -438,6 +458,7 @@ export function useAcpSession({
     setPlanEntries([]);
     setPermissionQueue([]);
     setUsage(null);
+    setNetwork(null);
     toolTitlesRef.current.clear();
     setVerification({ status: "idle", detail: "New session ready" });
     try {
@@ -491,6 +512,9 @@ export function useAcpSession({
             : await acp.sendPrompt(sessionId, trimmed);
         const receipt = parseReceipt(res._meta);
         const runError = parseAgentError(res._meta);
+        if (activeSessionRef.current === sessionId) {
+          setNetwork(parseNetwork(res._meta));
+        }
         if (activeSessionRef.current === sessionId && (receipt || runError)) {
           setTimeline((prev) => [
             ...prev,
@@ -662,6 +686,7 @@ export function useAcpSession({
     setVerification({ status: "idle", detail: "No verification run yet" });
     setPermissionQueue([]);
     setUsage(null);
+    setNetwork(null);
     setPromptRunning(false);
     setAgentError("");
     setImageInputSupported(false);
@@ -681,6 +706,8 @@ export function useAcpSession({
     pendingPermission: permissionQueue[0] ?? null,
     pendingPermissionCount: permissionQueue.length,
     usage,
+    network,
+    turnNetworkOff,
     promptRunning,
     agentError,
     imageInputSupported,

@@ -365,6 +365,19 @@ class DockerSandbox(Sandbox):
             return policy.mode
         return "legacy-open" if self._legacy_open() else "off"
 
+    def network_status(self) -> dict[str, object]:
+        """Mode, reachable hosts and proxy request counts of this sandbox."""
+        policy = self.egress_policy
+        proxy = self._egress_proxy
+        if policy is None or proxy is None:
+            return {"mode": self.network_mode, "hosts": [], "requests": 0, "blocked": []}
+        return {
+            "mode": policy.mode,
+            "hosts": ["any public host"] if policy.allow_any_public else list(policy.domains),
+            "requests": len(proxy.allowed_requests),
+            "blocked": sorted(set(proxy.blocked_requests)),
+        }
+
     @property
     def supports_network_modes(self) -> bool:
         """Docker sandboxes switch network modes live through the egress proxy."""

@@ -5795,3 +5795,98 @@ a.super-btn {
   flex: 1;
   color: var(--text-main);
 }
+
+/* Network permission card and status line (RFC-008). */
+.approval-network {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.approval-network-title {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.approval-network-reason {
+  margin: 0;
+  font-size: var(--font-size-md);
+  line-height: 1.45;
+  color: var(--text-main);
+}
+
+.approval-network-facts {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+.approval-network-facts.is-wide {
+  color: var(--warning-text);
+}
+
+.approval-why-quiet {
+  color: var(--text-muted);
+}
+
+.approval-details summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.network-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+  min-width: 0;
+}
+
+.network-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success);
+}
+
+.network-open .network-dot,
+.network-legacy-open .network-dot {
+  background: var(--warning);
+}
+
+.network-mode {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.network-hosts {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+
+.network-count {
+  flex: none;
+}
+
+.network-blocked {
+  color: var(--warning-text);
+}
+
+.network-off {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 8px;
+}

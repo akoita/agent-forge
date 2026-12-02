@@ -9,6 +9,7 @@ import type {
   InitializeResult,
   CheckpointInfo,
   ModelCheckResult,
+  NetworkStatus,
   RewindResult,
   ChangesResult,
   HunkReviewResult,
@@ -32,6 +33,7 @@ import {
   ACCEPT_HUNKS_METHOD,
   ATTRIBUTION_METHOD,
   CHECK_MODEL_METHOD,
+  NETWORK_METHOD,
   CLEAR_ATTRIBUTION_METHOD,
   DIFF_METHOD,
   LIST_CHECKPOINTS_METHOD,
@@ -432,6 +434,10 @@ export class WebSocketACPClient implements ACPTransport {
 
   async clearAttribution(sessionId: string): Promise<{ cleared: boolean }> {
     return this.call(CLEAR_ATTRIBUTION_METHOD, { sessionId });
+  }
+
+  async network(sessionId: string, mode?: "off"): Promise<NetworkStatus> {
+    return this.call<NetworkStatus>(NETWORK_METHOD, mode ? { sessionId, mode } : { sessionId });
   }
 
   cancelSession(sessionId: string): void {

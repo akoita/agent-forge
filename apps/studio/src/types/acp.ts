@@ -83,7 +83,7 @@ export interface SessionPromptResult {
     runId?: string;
     runState?: string;
     /** End-of-turn receipt, sent when the turn called a tool; error card data when it failed. */
-    agentForge?: { receipt?: unknown; error?: unknown };
+    agentForge?: { receipt?: unknown; error?: unknown; network?: unknown };
   };
 }
 
@@ -118,6 +118,19 @@ export type ModelHealth =
 
 /** Extension request that checks the session's model with a minimal call. */
 export const CHECK_MODEL_METHOD = "_agentforge/check_model";
+/** Report the session's sandbox network, or turn it off (RFC-008). */
+export const NETWORK_METHOD = "_agentforge/network";
+
+/** What the session's sandbox can reach right now. */
+export interface NetworkStatus {
+  /** "off", "registries", "allowlist", "open" or "legacy-open". */
+  mode: string;
+  hosts: string[];
+  /** Requests the proxy let through. */
+  requests: number;
+  /** Hosts the proxy refused. */
+  blocked: string[];
+}
 
 /** A saved state of the workspace (ADR-034). */
 export interface CheckpointInfo {
@@ -464,6 +477,8 @@ export interface ACPTransport {
   setStaged?(sessionId: string, enabled: boolean, discard?: boolean): Promise<{ staged: boolean; workDir: string }>;
   attribution?(sessionId: string, path: string): Promise<AttributionResult>;
   clearAttribution?(sessionId: string): Promise<{ cleared: boolean }>;
+  /** Optional: report the sandbox network; `mode: "off"` closes it. */
+  network?(sessionId: string, mode?: "off"): Promise<NetworkStatus>;
   cancelSession(sessionId: string): void;
   setConfigOption(
     sessionId: string,
