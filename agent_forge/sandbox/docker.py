@@ -31,6 +31,7 @@ from agent_forge.sandbox.base import (
     create_setup_cache_dir,
     linked_worktree_git_dir,
     parse_published_ports,
+    protected_workspace_paths,
     sanitize_sandbox_env,
 )
 from agent_forge.sandbox.devcontainer import DevcontainerSpec, ensure_dockerfile_image
@@ -863,6 +864,8 @@ class DockerSandbox(Sandbox):
         git_dir = linked_worktree_git_dir(repo_path)
         if git_dir is not None:
             volumes[git_dir] = {"bind": git_dir, "mode": "ro"}
+        for host_path, rel in protected_workspace_paths(repo_path):
+            volumes[host_path] = {"bind": f"{cfg.workspace_path}/{rel}", "mode": "ro"}
 
         run_kwargs: dict[str, Any] = {
             "image": image,

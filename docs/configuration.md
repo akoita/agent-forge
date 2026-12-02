@@ -451,7 +451,9 @@ Rules that hold in every proxied mode:
 - **`setup_command` runs in the same mode.**
 - **The agent prompt names the mode and the reachable hosts.**
 
-HTTPS is tunnelled, so the proxy checks the host and port but cannot see the method. `registry.npmjs.org` also accepts `npm publish`; so a prompt-injected command with a token planted by an attacker could publish data there. Keep Node projects in `off` mode when that matters.
+HTTPS is tunnelled, so the proxy checks the host and port but cannot see the method. `registry.npmjs.org` also accepts `npm publish`; so a prompt-injected command with a token planted by an attacker could publish data there. Keep Node projects in `off` mode when that matters. Auto never opens `registries` by itself when the folder has an `.npmrc` or `.yarnrc` with an auth token; it asks instead. Cursor's default registry list and Codex's domain rules share this limit.
+
+**Protected paths.** Docker and bwrap sandboxes mount `.git/hooks`, `.git/config`, `.vscode` and `.idea` read-only when they exist. Git and editors on your machine run what these hold, so a hook planted by the agent would run at your next commit. Source files, git objects and refs stay writable, so the agent can still edit and commit. A missing path is not mounted, so nothing is created in your folder.
 
 **Asking to open the network.** In Studio and `agent-forge chat`, the agent has a `request_sandbox_permission` tool. When a command fails because the network is off, it asks to switch modes, for example to `registries` for `pip install`. Docker sandboxes switch at once without restarting.
 
@@ -466,11 +468,12 @@ HTTPS is tunnelled, so the proxy checks the host and port but cannot see the met
 | --- | --- | --- |
 | Review each step | every side-effecting call asks | ask |
 | Ask at the boundary (default) | run freely; destructive commands such as `rm` ask | ask |
-| Auto | as above | `registries` allowed by rule; `allowlist` and `open` ask |
+| Auto | as above, but deleting or discarding files inside `/workspace` runs when checkpoints can undo it | `registries` allowed by rule unless the folder holds a publish token; `allowlist` and `open` ask |
 | Full access (warning color) | run freely | allowed, still through the proxy |
 
 - **Auto uses fixed rules, not a model.** It notes whether a hashed lockfile (`uv.lock`, `package-lock.json`, `requirements.txt` with `--hash=` and others) pins versions.
 - **Closing the network never asks**, at any level.
+- **Pushes, history rewrites (`git reset --hard`, `git branch -D`) and anything outside `/workspace` always ask** below Full access.
 - **Every rule grant is reported.** The turn-end `_meta.agentForge.autoGrants` lists them, and the network status line says "Allowed without asking" with the rule.
 - **Only the client sets the level** (ACP config option `access`). Repository config and the agent cannot raise it. Mode `Ask / Read-Only` keeps denying whatever the level. Older clients' `auto` mode maps to Full access.
 

@@ -47,6 +47,11 @@ REVIEW_STEP_CATEGORY = "review_step"
 
 _NETWORK_PREFIX = "sandbox_network_"
 
+#: Commands that only change files inside the workspace; checkpoints undo them.
+_WORKSPACE_REVERSIBLE: frozenset[str] = frozenset(
+    {"file_deletion", "git_discard_changes", "git_clean"}
+)
+
 #: Lockfiles that pin dependency versions with hashes or checksums.
 _HASHED_LOCKFILES: tuple[str, ...] = (
     "uv.lock",
@@ -111,12 +116,41 @@ def find_hashed_lockfile(work_dir: str | Path | None) -> str:
     return ""
 
 
-def decide_by_level(level: str, category: str, work_dir: str | Path | None) -> AutoGrant | None:
+def has_registry_token(work_dir: str | Path | None) -> bool:
+    """Whether the folder holds an npm or yarn auth token a command could publish with."""
+    if not work_dir:
+        return False
+    root = Path(work_dir)
+    for name in (".npmrc", ".yarnrc", ".yarnrc.yml"):
+        try:
+            text = (root / name).read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if "_authToken" in text or "npmAuthToken" in text or "_auth" in text:
+            return True
+    return False
+
+
+def decide_by_level(
+    level: str,
+    category: str,
+    work_dir: str | Path | None,
+    *,
+    reversible: bool = False,
+) -> AutoGrant | None:
     """Return a grant when *level* allows a request in *category* without asking.
 
-    ``None`` means the user decides. Rules only ever allow sandbox network
-    requests; credentials, host access and destructive commands always ask.
+    ``None`` means the user decides. Rules allow sandbox network requests and,
+    when checkpoints can undo them (*reversible*), commands that only delete or
+    discard files inside the workspace. Pushes, history rewrites and other
+    access always ask.
     """
+    if level in ("auto", "full") and reversible and category in _WORKSPACE_REVERSIBLE:
+        return AutoGrant(
+            category,
+            "Auto allows changes inside the workspace",
+            note="a checkpoint can undo it",
+        )
     if not category.startswith(_NETWORK_PREFIX):
         return None
     mode = category[len(_NETWORK_PREFIX) :]
@@ -125,6 +159,10 @@ def decide_by_level(level: str, category: str, work_dir: str | Path | None) -> A
     if level == "full":
         return AutoGrant(category, "Full access allows network requests")
     if level == "auto" and mode == "registries":
+        if has_registry_token(work_dir):
+            # A token in the folder would let a command publish through the
+            # registry host, which the proxy cannot tell apart from a download.
+            return None
         lockfile = find_hashed_lockfile(work_dir)
         if lockfile:
             return AutoGrant(

@@ -24,6 +24,7 @@ from agent_forge.sandbox.base import (
     linked_worktree_git_dir,
     parse_published_port,
     parse_published_ports,
+    protected_workspace_paths,
     sanitize_sandbox_env,
     validate_ro_bind_path,
 )
@@ -527,6 +528,12 @@ class BwrapSandbox(Sandbox):
                 "--bind",
                 self._repo_path,
                 self._config.workspace_path,
+            ]
+        )
+        for host_path, rel in protected_workspace_paths(self._repo_path):
+            argv.extend(["--ro-bind", host_path, f"{self._config.workspace_path}/{rel}"])
+        argv.extend(
+            [
                 "--remount-ro",
                 "/",
                 "--chdir",

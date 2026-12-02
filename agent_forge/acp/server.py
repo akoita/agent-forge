@@ -1355,7 +1355,12 @@ class ACPServer:
         mode = session.approval_mode or self._approval_mode
 
         async def _confirm(request: ApprovalRequest) -> bool:
-            grant = decide_by_level(session.permission_level, request.category, session.work_dir)
+            grant = decide_by_level(
+                session.permission_level,
+                request.category,
+                session.work_dir,
+                reversible=self._checkpoints.store_for(session.work_dir) is not None,
+            )
             if grant is not None:
                 session.auto_grants.append({"tool": request.tool_name, **grant.as_dict()})
                 return True
