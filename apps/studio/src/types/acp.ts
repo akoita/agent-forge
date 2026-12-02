@@ -83,7 +83,7 @@ export interface SessionPromptResult {
     runId?: string;
     runState?: string;
     /** End-of-turn receipt, sent when the turn called a tool; error card data when it failed. */
-    agentForge?: { receipt?: unknown; error?: unknown; network?: unknown };
+    agentForge?: { receipt?: unknown; error?: unknown; network?: unknown; autoGrants?: unknown };
   };
 }
 
@@ -130,6 +130,8 @@ export interface NetworkStatus {
   requests: number;
   /** Hosts the proxy refused. */
   blocked: string[];
+  /** The access-level rule that opened the network without asking, if any. */
+  grantedBy?: string;
 }
 
 /** A saved state of the workspace (ADR-034). */

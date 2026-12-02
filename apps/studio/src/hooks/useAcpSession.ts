@@ -513,7 +513,14 @@ export function useAcpSession({
         const receipt = parseReceipt(res._meta);
         const runError = parseAgentError(res._meta);
         if (activeSessionRef.current === sessionId) {
-          setNetwork(parseNetwork(res._meta));
+          setNetwork((prev) => {
+            const next = parseNetwork(res._meta);
+            // Keep the note on how the network opened while it stays open in the same mode.
+            if (next && !next.grantedBy && prev?.grantedBy && prev.mode === next.mode) {
+              next.grantedBy = prev.grantedBy;
+            }
+            return next;
+          });
         }
         if (activeSessionRef.current === sessionId && (receipt || runError)) {
           setTimeline((prev) => [

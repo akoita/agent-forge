@@ -455,10 +455,24 @@ HTTPS is tunnelled, so the proxy checks the host and port but cannot see the met
 
 **Asking to open the network.** In Studio and `agent-forge chat`, the agent has a `request_sandbox_permission` tool. When a command fails because the network is off, it asks to switch modes, for example to `registries` for `pip install`. Docker sandboxes switch at once without restarting.
 
-- **A person always answers**, even when the session's approval mode is `auto`. Unattended runs have no approver, so requests are refused.
+- **A person answers unless the access level allows it** (below). The approval mode alone never opens the network. Unattended runs have no approver, so requests are refused.
 - **Only `registries` can be allowed for the whole session.** Each `allowlist` or `open` request needs its own answer.
 - **Studio shows a dedicated card** ("Allow package downloads?") with the agent's reason, and the JSON under Details. While the network is open, a status line above the composer shows the mode, the hosts, request and block counts, and a **Turn off** button. Clients can only close the network through `_agentforge/network`; opening it always takes an approved request.
 - **Packages go to `/cache`,** an executable tmpfs mounted whenever `writable_cache_mounts` is on, so installs work after a live switch.
+
+**Access levels.** The Access chip in the Studio composer, next to the model, sets what the agent may do without asking. Every level stays inside the sandbox; none runs commands on your machine.
+
+| Level | Commands in the sandbox | Network requests |
+| --- | --- | --- |
+| Review each step | every side-effecting call asks | ask |
+| Ask at the boundary (default) | run freely; destructive commands such as `rm` ask | ask |
+| Auto | as above | `registries` allowed by rule; `allowlist` and `open` ask |
+| Full access (warning color) | run freely | allowed, still through the proxy |
+
+- **Auto uses fixed rules, not a model.** It notes whether a hashed lockfile (`uv.lock`, `package-lock.json`, `requirements.txt` with `--hash=` and others) pins versions.
+- **Closing the network never asks**, at any level.
+- **Every rule grant is reported.** The turn-end `_meta.agentForge.autoGrants` lists them, and the network status line says "Allowed without asking" with the rule.
+- **Only the client sets the level** (ACP config option `access`). Repository config and the agent cannot raise it. Mode `Ask / Read-Only` keeps denying whatever the level. Older clients' `auto` mode maps to Full access.
 
 Legacy settings still work. Without `network_mode`, `allowed_egress_domains` alone means an enforced allowlist of exactly those hosts, and `network_enabled = true` alone means the unproxied bridge network. In that legacy open setup, `setup_command` also runs with open network.
 

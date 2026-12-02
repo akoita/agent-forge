@@ -5890,3 +5890,43 @@ a.super-btn {
   margin-left: auto;
   padding: 2px 8px;
 }
+
+/* Full access is drawn in the warning color so it is never picked by accident. */
+.composer-chip.is-warning select {
+  border-color: var(--warning-border);
+  background: var(--warning-soft-bg);
+  color: var(--warning-text);
+}
+
+.network-granted {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+/* The Access chip carries a shield so "Auto" reads as an access level, not a model setting. */
+.composer-chip-access {
+  position: relative;
+}
+
+.composer-chip-access .composer-chip-icon {
+  position: absolute;
+  top: 50%;
+  left: 7px;
+  display: inline-flex;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.composer-chip-access.is-warning .composer-chip-icon {
+  color: var(--warning-text);
+}
+
+.composer-chip-access select {
+  max-width: 160px;
+  padding-left: 22px;
+}
