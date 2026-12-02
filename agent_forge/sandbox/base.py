@@ -64,6 +64,27 @@ def validate_ro_bind_path(raw_path: str) -> str:
     return str(resolved)
 
 
+#: Workspace paths the sandbox mounts read-only, because tools on the host run
+#: what they hold: git runs hooks and config commands at the user's next commit,
+#: and editors run task files when the folder opens. Objects and refs stay
+#: writable, so the agent can still commit.
+PROTECTED_WORKSPACE_PATHS: tuple[str, ...] = (".git/hooks", ".git/config", ".vscode", ".idea")
+
+
+def protected_workspace_paths(repo_path: str) -> list[tuple[str, str]]:
+    """Return ``(host path, relative path)`` for each protected path that exists.
+
+    A missing path is skipped: mounting it would create it in the user's folder.
+    """
+    root = Path(repo_path)
+    found: list[tuple[str, str]] = []
+    for rel in PROTECTED_WORKSPACE_PATHS:
+        host = root / rel
+        if host.exists() and not host.is_symlink():
+            found.append((str(host), rel))
+    return found
+
+
 def linked_worktree_git_dir(repo_path: str) -> str | None:
     """Return the shared ``.git`` directory of a linked git worktree, or ``None``.
 

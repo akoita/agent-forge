@@ -188,3 +188,26 @@ async def test_boundary_still_asks_for_registries(tmp_path: Path) -> None:
     assert decision is not None
     assert not decision.approved
     assert session.auto_grants == []
+
+
+# --- workspace changes and registry tokens ------------------------------------
+
+
+@pytest.mark.parametrize("category", ["file_deletion", "git_discard_changes", "git_clean"])
+def test_auto_allows_workspace_changes_only_when_checkpoints_undo_them(category: str) -> None:
+    grant = decide_by_level("auto", category, None, reversible=True)
+    assert grant is not None
+    assert grant.note == "a checkpoint can undo it"
+    assert decide_by_level("auto", category, None, reversible=False) is None
+    assert decide_by_level("boundary", category, None, reversible=True) is None
+
+
+@pytest.mark.parametrize("category", ["git_push", "git_force_push", "git_reset_hard"])
+def test_auto_still_asks_about_history_and_pushes(category: str) -> None:
+    assert decide_by_level("auto", category, None, reversible=True) is None
+
+
+def test_auto_asks_for_registries_when_a_publish_token_is_present(tmp_path: Path) -> None:
+    (tmp_path / ".npmrc").write_text("//registry.npmjs.org/:_authToken=abc\n")
+    assert decide_by_level("auto", _REGISTRIES, tmp_path) is None
+    assert decide_by_level("full", _REGISTRIES, tmp_path) is not None

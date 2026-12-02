@@ -125,6 +125,37 @@ class TestBwrapSandboxExec:
         assert "--unshare-net" in argv
 
     @pytest.mark.asyncio
+    async def test_git_hooks_and_config_are_read_only(self, tmp_path: Path) -> None:
+        (tmp_path / ".git" / "hooks").mkdir(parents=True)
+        (tmp_path / ".git" / "config").write_text("[core]\n")
+        process = AsyncMock()
+        process.communicate.return_value = (b"", b"")
+        process.kill = MagicMock()
+        process.returncode = 0
+
+        with (
+            patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
+            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch(
+                "agent_forge.sandbox.bwrap.asyncio.create_subprocess_exec",
+                new_callable=AsyncMock,
+                return_value=process,
+            ) as mock_exec,
+        ):
+            sandbox = BwrapSandbox()
+            await sandbox.start(str(tmp_path), SandboxConfig(backend="bwrap"))
+            await sandbox.exec("true")
+
+        argv = list(mock_exec.await_args.args)
+        workspace = argv.index(str(tmp_path))
+        hooks = argv.index(f"{tmp_path}/.git/hooks")
+        # Read-only binds come after the workspace bind, so they win.
+        assert argv[hooks - 1] == "--ro-bind"
+        assert hooks > workspace
+        assert "/workspace/.git/config" in argv
+        assert "/workspace/.vscode" not in argv
+
+    @pytest.mark.asyncio
     async def test_exec_timeout_kills_process(self, tmp_path: Path) -> None:
         process = AsyncMock()
         process.kill = MagicMock()

@@ -7,12 +7,16 @@ exec, read_file, write_file, and error handling.
 from __future__ import annotations
 
 import os
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from agent_forge.sandbox.base import SandboxConfig, SandboxState
 from agent_forge.sandbox.docker import DockerSandbox
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.fixture
@@ -271,3 +275,26 @@ class TestSandboxMounts:
             assert "/home/user/project" in volumes
             assert volumes["/home/user/project"]["bind"] == "/workspace"
             assert volumes["/home/user/project"]["mode"] == "rw"
+
+    @pytest.mark.asyncio
+    async def test_git_hooks_config_and_editor_tasks_are_read_only(
+        self, mock_docker_client: MagicMock, tmp_path: Path
+    ) -> None:
+        (tmp_path / ".git" / "hooks").mkdir(parents=True)
+        (tmp_path / ".git" / "config").write_text("[core]\n")
+        (tmp_path / ".vscode").mkdir()
+        with patch("agent_forge.sandbox.docker.docker") as mock_docker:
+            mock_docker.from_env.return_value = mock_docker_client
+            sandbox = DockerSandbox()
+            await sandbox.start(str(tmp_path))
+
+            volumes = mock_docker_client.containers.run.call_args[1]["volumes"]
+            assert volumes[str(tmp_path)]["mode"] == "rw"
+            assert volumes[f"{tmp_path}/.git/hooks"] == {
+                "bind": "/workspace/.git/hooks",
+                "mode": "ro",
+            }
+            assert volumes[f"{tmp_path}/.git/config"]["mode"] == "ro"
+            assert volumes[f"{tmp_path}/.vscode"]["mode"] == "ro"
+            # A missing path is not mounted, so nothing is created in the folder.
+            assert f"{tmp_path}/.idea" not in volumes
