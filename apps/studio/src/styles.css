@@ -1357,15 +1357,11 @@ body.is-resizing .studio-editor-column {
 }
 
 .timeline-role {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--font-size-xs);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
   color: var(--text-muted);
+  margin-bottom: 4px;
 }
 
 .timeline-plain {
@@ -6229,6 +6225,17 @@ a.super-btn {
 /* Who wrote a message is clear from its shape; the name stays for screen readers. */
 .timeline-msg {
   position: relative;
+}
+
+.timeline-msg > .timeline-role {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 1;
+  margin: 0;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: var(--font-size-xs);
 }
 
 .timeline-role-name {
