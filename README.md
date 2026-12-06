@@ -351,6 +351,10 @@ make check   # lint, boundary, release and docs checks, unit tests
 
 The [engineering guides](docs/engineering/README.md) cover adding a tool, a model provider, or an extension. Report vulnerabilities through the [security policy](SECURITY.md).
 
+## Acknowledgements
+
+Studio's UI, UX and branding were designed with help from [Stitch](https://stitch.google.com), a Google Labs project, among other tools.
+
 ## License
 
 [MIT](LICENSE)

@@ -55,7 +55,7 @@ describe("turn receipt", () => {
     const card = screen.getByRole("region", { name: "Turn receipt" });
     expect(card).toHaveTextContent("calc.py+4−1");
     expect(card).toHaveTextContent("$ pytest -qexit 1 · 1.5s");
-    expect(card).toHaveTextContent("Verify pytest -q: passed");
+    expect(card).toHaveTextContent("Verificationpytest -qPassed");
     await user.click(screen.getByRole("button", { name: "calc.py" }));
     expect(onOpen).toHaveBeenCalledWith("calc.py", null);
   });

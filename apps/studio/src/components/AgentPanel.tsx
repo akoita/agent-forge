@@ -100,7 +100,7 @@ const AssistantMessage = memo(function AssistantMessage({
   return (
     <div className="timeline-item timeline-msg timeline-assistant">
       <div className="timeline-role">
-        {label}
+        <span className="timeline-role-name">{label}</span>
         <CopyButton text={text} label="Copy message" className="timeline-copy" />
       </div>
       <SafeMarkdown text={text} onOpenFile={onOpenFile} />
@@ -454,7 +454,7 @@ export function AgentPanel({
               return (
                 <div key={entry.id} className="timeline-item timeline-msg timeline-user">
                   <div className="timeline-role">
-                    You
+                    <span className="timeline-role-name">You</span>
                     {entry.text ? (
                       <CopyButton text={entry.text} label="Copy message" className="timeline-copy" />
                     ) : null}

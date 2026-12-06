@@ -1,4 +1,4 @@
-import { FolderOpen, LogOut } from "lucide-react";
+import { FolderOpen, LogOut, SquareTerminal } from "lucide-react";
 import { formatChord } from "../utils/actions";
 import { useState, type FormEvent } from "react";
 import type { GitStatusResponse } from "../types/workspace";
@@ -44,11 +44,19 @@ export function ConnectBar({
   return (
     <header className="studio-topbar">
       <div className="studio-brand">
-        <span className="studio-brand-title">Agent Forge Studio</span>
+        <span className="studio-brand-mark">
+          <SquareTerminal className="studio-brand-icon" size={18} aria-hidden="true" />
+          <span className="studio-brand-title">Agent Forge Studio</span>
+        </span>
         {folderName ? (
-          <span className="studio-workspace-name" title={workspaceRoot}>
-            {folderName}
-          </span>
+          <>
+            <span className="studio-brand-sep" aria-hidden="true">
+              /
+            </span>
+            <span className="studio-workspace-name" title={workspaceRoot}>
+              {folderName}
+            </span>
+          </>
         ) : null}
         {git && git.is_repo !== false && (git.branch || git.detached) ? (
           <GitRepoChip status={git} onOpenFile={onOpenFile} onRefresh={onRefreshGit} />
@@ -78,7 +86,7 @@ export function ConnectBar({
             </span>
             <button
               type="button"
-              className="btn-secondary btn-icon-text"
+              className="btn-quiet is-danger btn-icon-text"
               onClick={() => void onDisconnect()}
               title="Disconnect from the bridge"
             >

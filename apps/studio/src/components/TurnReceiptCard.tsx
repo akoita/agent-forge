@@ -1,3 +1,4 @@
+import { CircleCheck, CircleX, Receipt } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { TurnReceipt } from "../types/acp";
 import { receiptMarkdown, receiptSummary } from "../utils/receipt";
@@ -31,18 +32,23 @@ export function TurnReceiptCard({ receipt, onOpenLocation, rewind }: TurnReceipt
   return (
     <section className="turn-receipt" aria-label="Turn receipt">
       <div className="turn-receipt-header">
+        {verification ? (
+          verification.passed ? (
+            <CircleCheck className="turn-receipt-icon is-passed" size={16} aria-hidden="true" />
+          ) : (
+            <CircleX className="turn-receipt-icon is-failed" size={16} aria-hidden="true" />
+          )
+        ) : (
+          <Receipt className="turn-receipt-icon" size={16} aria-hidden="true" />
+        )}
         <span className="turn-receipt-title">Turn receipt</span>
         <span className="turn-receipt-summary">{receiptSummary(receipt)}</span>
-        <button type="button" className="btn-secondary" onClick={() => void copy()}>
-          {copied ? "Copied" : "Copy as Markdown"}
-        </button>
-        {rewind}
       </div>
 
       {receipt.protectedChanges.length ? (
         <div className="turn-receipt-protected" role="alert">
-          <strong>Check before you commit or open this folder in an editor.</strong> This turn changed files
-          that git or your editor can run on your machine:
+          <strong>Check before you commit or open this folder in an editor.</strong> This turn changed files that git or
+          your editor can run on your machine:
           <ul>
             {receipt.protectedChanges.map((path) => (
               <li key={path}>
@@ -54,39 +60,58 @@ export function TurnReceiptCard({ receipt, onOpenLocation, rewind }: TurnReceipt
         </div>
       ) : null}
 
-      {receipt.files.length ? (
-        <ul className="turn-receipt-files" aria-label="Files changed">
-          {receipt.files.map((file) => (
-            <li key={file.path}>
-              <button type="button" className="receipt-file" onClick={() => onOpenLocation(file.path, null)}>
-                {file.path}
-              </button>
-              <span className="receipt-added">+{file.added}</span>
-              <span className="receipt-removed">−{file.removed}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <div className="turn-receipt-body">
+        {receipt.files.length ? (
+          <div className="turn-receipt-col">
+            <div className="turn-receipt-label">Files changed</div>
+            <ul className="turn-receipt-files" aria-label="Files changed">
+              {receipt.files.map((file) => (
+                <li key={file.path}>
+                  <button type="button" className="receipt-file" onClick={() => onOpenLocation(file.path, null)}>
+                    {file.path}
+                  </button>
+                  <span className="receipt-added">+{file.added}</span>
+                  <span className="receipt-removed">−{file.removed}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
-      {receipt.commands.length ? (
-        <ul className="turn-receipt-commands" aria-label="Commands run">
-          {receipt.commands.map((cmd, idx) => (
-            <li key={`${idx}-${cmd.command}`} className={cmd.exitCode === 0 ? "" : "receipt-failed"}>
-              <code>$ {cmd.command}</code>
-              <span>
-                {cmd.exitCode === 0 ? "ok" : `exit ${cmd.exitCode}`} · {formatDuration(cmd.durationMs)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+        {receipt.commands.length || verification ? (
+          <div className="turn-receipt-col">
+            <div className="turn-receipt-label">{verification ? "Verification" : "Commands run"}</div>
+            {verification ? (
+              <div className={`turn-receipt-verify ${verification.passed ? "passed" : "failed"}`}>
+                <code>{verification.command || "verify"}</code>
+                <span className="turn-receipt-verify-result">{verification.passed ? "Passed" : "Failed"}</span>
+                {verification.reason && !verification.passed ? (
+                  <span className="turn-receipt-verify-reason">{verification.reason}</span>
+                ) : null}
+              </div>
+            ) : null}
+            {receipt.commands.length ? (
+              <ul className="turn-receipt-commands" aria-label="Commands run">
+                {receipt.commands.map((cmd, idx) => (
+                  <li key={`${idx}-${cmd.command}`} className={cmd.exitCode === 0 ? "" : "receipt-failed"}>
+                    <code>$ {cmd.command}</code>
+                    <span>
+                      {cmd.exitCode === 0 ? "ok" : `exit ${cmd.exitCode}`} · {formatDuration(cmd.durationMs)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
 
-      {verification ? (
-        <div className={`turn-receipt-verify ${verification.passed ? "passed" : "failed"}`}>
-          Verify <code>{verification.command || "verify"}</code>: {verification.passed ? "passed" : "failed"}
-          {verification.reason && !verification.passed ? ` (${verification.reason})` : ""}
-        </div>
-      ) : null}
+      <div className="turn-receipt-actions">
+        <button type="button" className="btn-secondary" onClick={() => void copy()}>
+          {copied ? "Copied" : "Copy as Markdown"}
+        </button>
+        {rewind}
+      </div>
     </section>
   );
 }

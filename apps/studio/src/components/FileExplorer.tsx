@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, File, FileText, Folder, FolderOpen, Settings2, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { GitStatusEntry, TreeEntry } from "../types/workspace";
 import { buildFileTree, formatGitBadge, type FileTreeNode } from "../utils/fuzzy";
@@ -24,6 +24,16 @@ interface TreeBranchProps {
   onSelectFile: (path: string) => void;
 }
 
+const CONFIG_FILE = /\.(toml|json|ya?ml|ini|cfg|lock|env)$|^\.|^(Makefile|Dockerfile)$/i;
+const TEXT_FILE = /\.(md|mdx|txt|rst)$/i;
+
+/** A file's icon by kind: prose, configuration, or anything else. */
+function fileIcon(name: string): LucideIcon {
+  if (TEXT_FILE.test(name)) return FileText;
+  if (CONFIG_FILE.test(name)) return Settings2;
+  return File;
+}
+
 function TreeBranch({
   node,
   depth,
@@ -35,7 +45,7 @@ function TreeBranch({
   onSelectFile,
 }: TreeBranchProps) {
   const { entry, children } = node;
-  const paddingLeft = 10 + depth * 14;
+  const paddingLeft = 8 + depth * 14;
 
   if (entry.kind === "directory") {
     const isCollapsed = collapsedDirs.has(entry.path);
@@ -51,6 +61,11 @@ function TreeBranch({
           <span className="tree-chevron" aria-hidden="true">
             {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
           </span>
+          {isCollapsed ? (
+            <Folder className="tree-icon" size={14} aria-hidden="true" />
+          ) : (
+            <FolderOpen className="tree-icon" size={14} aria-hidden="true" />
+          )}
           <span className="tree-name">{entry.name}</span>
         </button>
         {!isCollapsed
@@ -75,6 +90,7 @@ function TreeBranch({
   const badge = formatGitBadge(gitStatusMap.get(entry.path));
   const isActive = activePath === entry.path;
   const isDirty = dirtyPaths.has(entry.path);
+  const Icon = fileIcon(entry.name);
 
   return (
     <button
@@ -84,7 +100,10 @@ function TreeBranch({
       onClick={() => onSelectFile(entry.path)}
       title={entry.path}
     >
-      <span className="tree-name">{entry.name}</span>
+      <span className="tree-label">
+        <Icon className="tree-icon" size={14} aria-hidden="true" />
+        <span className="tree-name">{entry.name}</span>
+      </span>
       <span className="tree-badges">
         {isDirty ? (
           <span className="dirty-dot" aria-label="Unsaved changes">

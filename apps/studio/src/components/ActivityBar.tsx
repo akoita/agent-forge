@@ -86,8 +86,8 @@ export function ActivityBar({ actions, pressed, badges = {}, live = {}, expanded
   const Chevrons = expanded ? ChevronsLeft : ChevronsRight;
   return (
     <nav className={`activity-bar${expanded ? " is-expanded" : ""}`} aria-label="Views">
-      <div className="activity-group">{TOP.map(slot)}</div>
-      <div className="activity-group">
+      <div className="activity-bar-group">{TOP.map(slot)}</div>
+      <div className="activity-bar-group">
         {BOTTOM.map(slot)}
         {labels ? (
           <button

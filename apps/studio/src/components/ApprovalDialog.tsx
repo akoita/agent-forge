@@ -1,3 +1,4 @@
+import { TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ALLOW_PATTERN_OPTION, type PermissionOption, type PermissionRequest } from "../types/acp";
 
@@ -194,7 +195,10 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
       onKeyDown={onKeyDown}
     >
       <div className="approval-header">
-        <span className="approval-badge">{isNetwork ? "Network access" : "Approval needed"}</span>
+        <span className="approval-badge">
+          <TriangleAlert className="approval-badge-icon" size={16} aria-hidden="true" />
+          {isNetwork ? "Network access" : "Approval needed"}
+        </span>
         {isNetwork ? null : <span className="approval-tool">{request.toolCall.title}</span>}
         {queueLength > 1 ? (
           <span className="approval-queue" aria-label={`1 of ${queueLength} approvals`}>
