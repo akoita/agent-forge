@@ -79,7 +79,7 @@ A meter under the panel header shows the running turn against its limits:
 
 ## Reading the turn receipt
 
-Every turn that called a tool ends with a receipt:
+Every turn that called a tool ends with a receipt. Its header shows a check or a cross for the verify result and a one-line summary. Files sit on the left and verification and commands on the right:
 
 - Files changed, with added and removed lines. Click a file to open it.
 - Commands run, with exit code and duration.
