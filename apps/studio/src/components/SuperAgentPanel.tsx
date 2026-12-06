@@ -539,7 +539,7 @@ export function ThreadCard({
           {sub ? <span className="thread-card-sub">{sub}</span> : null}
         </div>
         <span className="thread-card-status">
-          {look.label}
+          <span className="thread-card-badge">{look.label}</span>
           {thread.started_at ? (
             <span className="thread-row-time">{formatElapsed(thread.started_at, thread.finished_at, now)}</span>
           ) : null}
