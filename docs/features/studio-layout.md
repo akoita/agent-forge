@@ -67,7 +67,7 @@ pytest tests/unit/test_studio_layout.py
 
 ## For contributors
 
-Every colour is a token in `apps/studio/src/theme/tokens.css`; `styles.css` names none. Spacing (4 px grid), type sizes, radius and elevation are tokens too. The `--status-*` colours are reserved for run evidence: verified, failed, pending and needs approval.
+Every colour is a token in `apps/studio/src/theme/tokens.css`; `styles.css` names none. Spacing (4 px grid), type sizes, radius and elevation are tokens too. The `--status-*` colours are reserved for run evidence: verified, failed, pending and needs approval. `--accent-soft-*` marks a selected view, and `--motion-*` sets transition timing. The visual design follows the Stitch redesign (December 2026): one blue accent, tonal surfaces with 1 px borders, and monospace for paths, commands and numbers.
 
 ## Limits
 
