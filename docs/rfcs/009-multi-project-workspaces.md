@@ -1,6 +1,6 @@
 # RFC 009 — Multi-project workspaces in Studio
 
-**Status:** Proposed · 2026-12-06
+**Status:** Accepted · 2026-12-06 (approved by the maintainer; an ADR follows with step 1)
 **Related:** [RFC-004](004-studio-web-and-electron-editor.md), [RFC-006](006-super-agent-session-supervisor.md), [RFC-007](007-agent-swarms.md), [ADR-033](../adr/033-execution-targets-for-interactive-sessions.md), issue [#434](https://github.com/akoita/agent-forge/issues/434)
 
 **Reader:** the maintainer deciding whether and how one Studio should hold several folders at once.
