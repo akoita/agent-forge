@@ -6919,3 +6919,348 @@ a.super-btn {
 .compare-check.is-failed {
   color: var(--danger-text);
 }
+
+/* Plan document (#346) */
+.plan-doc {
+  margin: var(--space-2) var(--space-4) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-sm);
+}
+
+.plan-doc-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-muted);
+}
+
+.plan-doc-title {
+  color: var(--text-main);
+  font-weight: var(--weight-title);
+}
+
+.plan-doc-count {
+  color: var(--text-faint);
+}
+
+.plan-doc-pill {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft-bg);
+  color: var(--accent-soft-text);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.plan-doc-spacer {
+  flex: 1;
+}
+
+.plan-doc-body {
+  max-height: min(40vh, 420px);
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+
+.plan-doc-empty {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-3);
+  color: var(--text-muted);
+}
+
+.plan-doc-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.plan-doc-actions .btn-primary,
+.plan-doc-actions .btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.plan-doc-hint {
+  color: var(--text-faint);
+}
+
+.plan-steps {
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+}
+
+.plan-step {
+  padding: var(--space-2) var(--space-3);
+}
+
+.plan-step + .plan-step {
+  border-top: 1px solid var(--border);
+}
+
+.plan-step-main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.plan-step-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-faint);
+}
+
+.plan-step-icon.is-done {
+  color: var(--success-text);
+}
+
+.plan-step-icon.is-running {
+  color: var(--accent-text);
+  animation: plan-spin 1.2s linear infinite;
+}
+
+@keyframes plan-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-step-icon.is-running {
+    animation: none;
+  }
+}
+
+.plan-step-number {
+  flex: none;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-step-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.plan-step.is-completed .plan-step-title {
+  color: var(--text-muted);
+}
+
+.plan-icon-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.plan-icon-btn:hover:not(:disabled),
+.plan-icon-btn:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
+.plan-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.plan-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0 calc(14px + var(--space-2) * 2 + 1ch);
+  color: var(--text-faint);
+  font-size: var(--font-size-xs);
+  min-width: 0;
+}
+
+.plan-check code {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-check-result {
+  flex: none;
+}
+
+.plan-check.is-met {
+  color: var(--success-text);
+}
+
+.plan-check.is-failed {
+  color: var(--danger-text);
+}
+
+.plan-step-warning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0 calc(14px + var(--space-2) * 2 + 1ch);
+  color: var(--warning);
+  font-size: var(--font-size-xs);
+}
+
+.plan-comments {
+  margin: var(--space-2) 0 0 calc(14px + var(--space-2) * 2 + 1ch);
+  padding: 0;
+  list-style: none;
+}
+
+.plan-comment {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-left: 2px solid var(--accent);
+  background: var(--bg-panel);
+}
+
+.plan-comment + .plan-comment {
+  margin-top: var(--space-1);
+}
+
+.plan-comment.is-read {
+  border-left-color: var(--border-strong);
+}
+
+.plan-comment-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.plan-comment-state {
+  flex: none;
+  color: var(--text-faint);
+  font-size: var(--font-size-xs);
+}
+
+.plan-comment-form {
+  margin: var(--space-2) 0 0 calc(14px + var(--space-2) * 2 + 1ch);
+}
+
+.plan-comment-input,
+.plan-edit-input {
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  color: var(--text-main);
+  font: inherit;
+}
+
+.plan-comment-input {
+  resize: vertical;
+}
+
+.plan-comment-input:focus-visible,
+.plan-edit-input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.plan-edit-input.is-mono {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.plan-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.plan-edit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.plan-edit-row + .plan-edit-row {
+  border-top: 1px solid var(--border);
+}
+
+.plan-edit-fields {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.plan-edit-tools {
+  display: flex;
+  gap: 2px;
+}
+
+.turn-receipt-plan {
+  margin-top: var(--space-3);
+}
+
+.turn-receipt-plan ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.receipt-plan-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text-faint);
+  font-size: var(--font-size-xs);
+}
+
+.receipt-plan-row.is-met {
+  color: var(--success-text);
+}
+
+.receipt-plan-row.is-failed {
+  color: var(--danger-text);
+}
+
+.receipt-plan-title {
+  color: var(--text-main);
+}
+
+.receipt-plan-row code {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.receipt-plan-unproven {
+  color: var(--warning);
+}

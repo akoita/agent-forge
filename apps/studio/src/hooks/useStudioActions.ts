@@ -53,6 +53,12 @@ export interface StudioActionDeps {
   newConversation: () => void;
   stopTurn: () => void;
   dryRun: () => void;
+  /** The session is in Plan mode, for the action's title. */
+  planMode: boolean;
+  togglePlanMode: () => void;
+  /** The plan has steps left to do. */
+  hasOpenPlan: boolean;
+  runPlan: () => void;
   recheckModel: () => void;
 }
 
@@ -75,6 +81,14 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "agent.focus", category: "Agent", title: "Focus prompt box", keys: { mod: true, key: "l" }, enabled: d.connected, run: d.focusPrompt },
       { id: "agent.new", category: "Agent", title: "New conversation", enabled: d.connected && d.hasFolder && !d.promptRunning, run: d.newConversation },
       { id: "agent.stop", category: "Agent", title: "Stop the running turn", enabled: d.promptRunning, run: d.stopTurn },
+      {
+        id: "agent.planMode",
+        category: "Agent",
+        title: d.planMode ? "Leave Plan mode" : "Plan first (Plan mode)",
+        enabled: d.hasSession && !d.promptRunning,
+        run: d.togglePlanMode,
+      },
+      { id: "agent.runPlan", category: "Agent", title: "Carry out the plan", enabled: d.hasOpenPlan && !d.promptRunning, run: d.runPlan },
       { id: "agent.dryRun", category: "Agent", title: "Try a dry run (no key, no cost)", enabled: d.hasSession && !d.promptRunning, run: d.dryRun },
       { id: "agent.checkModel", category: "Agent", title: "Check the model again", enabled: d.hasSession, run: d.recheckModel },
       { id: "agent.reviewDiffs", category: "Agent", title: "Review the agent's changes", enabled: d.hasDiffs, run: d.reviewDiffs },

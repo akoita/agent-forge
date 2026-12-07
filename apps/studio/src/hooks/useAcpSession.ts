@@ -8,7 +8,9 @@ import type {
   ModelHealth,
   NetworkStatus,
   PermissionRequest,
+  PlanDocument,
   PlanEntry,
+  PlanStepEdit,
   PromptContext,
   PromptImageInput,
   PromptOptions,
@@ -105,6 +107,8 @@ export function useAcpSession({
   const [configOptions, setConfigOptions] = useState<SessionConfigOption[]>([]);
   const [availableCommands, setAvailableCommands] = useState<AvailableCommand[]>([]);
   const [planEntries, setPlanEntries] = useState<PlanEntry[]>([]);
+  /** Each session's editable plan document, by session id (#346). */
+  const [plans, setPlans] = useState<Record<string, PlanDocument>>({});
   /** Each open session's timeline, so a session keeps streaming while another is shown. */
   const [timelines, setTimelines] = useState<Record<string, TimelineEntry[]>>({});
   /** Sessions with a turn in flight. */
@@ -316,6 +320,8 @@ export function useAcpSession({
           break;
         }
         case "plan": {
+          const doc = update._meta?.agentForge?.plan;
+          if (doc && Array.isArray(doc.steps)) setPlans((all) => ({ ...all, [sessionId]: doc }));
           if (!isActive) break;
           setPlanEntries(update.entries);
           break;
@@ -490,6 +496,13 @@ export function useAcpSession({
         const result = await acp.loadSession(sessionId, workspaceRootRef.current || undefined);
         remember(sessionId, result);
         if (activeSessionRef.current === sessionId) setConfigOptions(result.configOptions);
+        if (acp.getPlan) {
+          // Not awaited: an older bridge has no plans, and the session opens either way.
+          void acp
+            .getPlan(sessionId)
+            .then((stored) => setPlans((all) => ({ ...all, [sessionId]: stored.plan })))
+            .catch(() => undefined);
+        }
       } catch (err) {
         setAgentError(err instanceof Error ? err.message : "Failed to load ACP session.");
       }
@@ -714,6 +727,43 @@ export function useAcpSession({
   }, [acp, ofRole]);
 
   /** Rename a session; the list reloads so every view shows the new title. */
+  /** Run a plan change on the open session and keep the document it returns. */
+  const changePlan = useCallback(
+    async (
+      change: (sessionId: string) => Promise<{ sessionId: string; plan: PlanDocument }> | undefined,
+    ): Promise<boolean> => {
+      const sessionId = activeSessionRef.current;
+      if (!sessionId) return false;
+      try {
+        const res = await change(sessionId);
+        if (!res) return false;
+        setPlans((all) => ({ ...all, [res.sessionId]: res.plan }));
+        return true;
+      } catch (err) {
+        setAgentError(err instanceof Error ? err.message : "Could not change the plan.");
+        return false;
+      }
+    },
+    [],
+  );
+
+  const editPlan = useCallback(
+    (steps: PlanStepEdit[]) => changePlan((sessionId) => acp.editPlan?.(sessionId, steps)),
+    [acp, changePlan],
+  );
+
+  const commentOnPlan = useCallback(
+    (stepId: string, text: string) =>
+      changePlan((sessionId) => acp.commentOnPlan?.(sessionId, stepId, { text })),
+    [acp, changePlan],
+  );
+
+  const removePlanComment = useCallback(
+    (stepId: string, commentId: string) =>
+      changePlan((sessionId) => acp.commentOnPlan?.(sessionId, stepId, { removeCommentId: commentId })),
+    [acp, changePlan],
+  );
+
   const renameSession = useCallback(
     async (sessionId: string, title: string): Promise<boolean> => {
       if (!acp.renameSession) return false;
@@ -809,6 +859,7 @@ export function useAcpSession({
     setConfigOptions([]);
     setAvailableCommands([]);
     setPlanEntries([]);
+    setPlans({});
     setTimelines({});
     loadedRef.current.clear();
     setWorktrees({});
@@ -834,6 +885,12 @@ export function useAcpSession({
     configOptions,
     availableCommands,
     planEntries,
+    /** The open session's plan document; null before the agent writes one. */
+    plan: (activeSessionId && plans[activeSessionId]) || null,
+    editPlan,
+    commentOnPlan,
+    removePlanComment,
+    canEditPlan: Boolean(acp.editPlan && acp.commentOnPlan),
     timeline,
     diffs,
     verification,

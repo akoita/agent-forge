@@ -181,6 +181,8 @@ export interface AgentPanelProps {
   renderToolCall?: (entry: ToolCallEntry) => ReactNode | null;
   /** Shown after the conversation, above the prompt box. */
   timelineFooter?: ReactNode;
+  /** The editable plan document; replaces the read-only plan list when given (#346). */
+  planSlot?: ReactNode;
 }
 
 /** The conversation, with an optional panel beside it. */
@@ -245,6 +247,7 @@ export function AgentPanel({
   minimalChrome = false,
   renderToolCall,
   timelineFooter,
+  planSlot,
 }: AgentPanelProps) {
   const localComposerRef = useRef<ComposerHandle>(null);
   const composer = composerRef ?? localComposerRef;
@@ -374,7 +377,9 @@ export function AgentPanel({
       ) : null}
 
 
-      {planEntries.length > 0 ? (
+      {planSlot !== undefined ? (
+        planSlot
+      ) : planEntries.length > 0 ? (
         <div className="agent-plan-box" aria-label="Execution Plan">
           <div className="tool-section-label">Plan</div>
           <ul className="agent-plan-list">

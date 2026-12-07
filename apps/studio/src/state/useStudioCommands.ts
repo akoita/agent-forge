@@ -90,6 +90,10 @@ export function useStudioCommands(store: StudioStore) {
     newConversation: () => void agent.createNewSession(),
     stopTurn: agent.cancelTurn,
     dryRun: store.runDryRun,
+    planMode: store.planMode,
+    togglePlanMode: store.togglePlanMode,
+    hasOpenPlan: Boolean(agent.plan?.steps.some((step) => step.status !== "completed")),
+    runPlan: () => void store.runPlan(),
     recheckModel: agent.recheckModel,
   });
 

@@ -50,6 +50,11 @@ ACP_MODES: tuple[dict[str, str], ...] = (
         "name": "Ask / Read-Only",
         "description": "Deny mutating tool calls so edits require an explicit mode change.",
     },
+    {
+        "id": "plan",
+        "name": "Plan",
+        "description": "Read-only: the agent writes a plan you can edit and comment on first.",
+    },
 )
 
 #: Mode ids older clients may still send; "auto" maps to the Full access level.

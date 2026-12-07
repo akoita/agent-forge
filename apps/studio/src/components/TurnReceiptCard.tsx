@@ -1,6 +1,8 @@
-import { CircleCheck, CircleX, Receipt } from "lucide-react";
+import { CircleCheck, CircleDashed, CircleX, Receipt } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { TurnReceipt } from "../types/acp";
+import type { PlanCheckResult, TurnReceipt } from "../types/acp";
+
+const PLAN_CHECK_LABEL: Record<PlanCheckResult, string> = { met: "Met", failed: "Not met", not_run: "Not run" };
 import { receiptMarkdown, receiptSummary } from "../utils/receipt";
 import { formatDuration } from "../utils/toolSummary";
 
@@ -105,6 +107,29 @@ export function TurnReceiptCard({ receipt, onOpenLocation, rewind }: TurnReceipt
           </div>
         ) : null}
       </div>
+
+      {receipt.planChecks?.length ? (
+        <div className="turn-receipt-plan">
+          <div className="turn-receipt-label">Plan checks</div>
+          <ul aria-label="Plan checks">
+            {receipt.planChecks.map((row) => (
+              <li key={row.id} className={`receipt-plan-row is-${row.result}`}>
+                {row.result === "met" ? (
+                  <CircleCheck size={12} aria-hidden="true" />
+                ) : row.result === "failed" ? (
+                  <CircleX size={12} aria-hidden="true" />
+                ) : (
+                  <CircleDashed size={12} aria-hidden="true" />
+                )}
+                <span className="receipt-plan-title">{row.title}</span>
+                <code>{row.check}</code>
+                <span className="receipt-plan-result">{PLAN_CHECK_LABEL[row.result]}</span>
+                {row.unproven ? <span className="receipt-plan-unproven">Marked done without proof</span> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="turn-receipt-actions">
         <button type="button" className="btn-secondary" onClick={() => void copy()}>

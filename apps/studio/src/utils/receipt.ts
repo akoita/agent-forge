@@ -1,7 +1,10 @@
-import type { TurnReceipt } from "../types/acp";
+import type { PlanCheckResult, PlanCheckRow, TurnReceipt } from "../types/acp";
 import { formatDuration } from "./toolSummary";
 
 type Raw = Record<string, unknown>;
+
+const PLAN_STATUSES = ["pending", "in_progress", "completed"];
+const CHECK_RESULTS = ["met", "failed", "not_run"];
 
 const num = (raw: Raw, key: string): number => (typeof raw[key] === "number" ? (raw[key] as number) : 0);
 const text = (raw: Raw, key: string): string => (typeof raw[key] === "string" ? (raw[key] as string) : "");
@@ -50,6 +53,14 @@ export function parseReceipt(
     protectedChanges: Array.isArray(meta?.agentForge?.protectedChanges)
       ? meta.agentForge.protectedChanges.filter((p): p is string => typeof p === "string")
       : [],
+    planChecks: list(r, "plan").map((row) => ({
+      id: text(row, "id"),
+      title: text(row, "title"),
+      check: text(row, "check"),
+      status: PLAN_STATUSES.includes(text(row, "status")) ? (text(row, "status") as PlanCheckRow["status"]) : "pending",
+      result: CHECK_RESULTS.includes(text(row, "result")) ? (text(row, "result") as PlanCheckResult) : "not_run",
+      unproven: row.unproven === true,
+    })),
   };
 }
 
@@ -109,6 +120,15 @@ export function receiptMarkdown(receipt: TurnReceipt): string {
     lines.push(`- ${code(v.command || "verify")}: ${v.passed ? "passed" : "failed"}${reason}`);
   } else {
     lines.push("Not run in this turn.");
+  }
+  // Receipts built before plan checks existed have none.
+  const planChecks = receipt.planChecks ?? [];
+  if (planChecks.length) {
+    lines.push("", "## Plan checks", "");
+    for (const row of planChecks) {
+      const label = row.result === "met" ? "met" : row.result === "failed" ? "not met" : "not run";
+      lines.push(`- ${row.title}: ${code(row.check)} ${label}${row.unproven ? " (marked done without proof)" : ""}`);
+    }
   }
   const tokens = receipt.tokens.total.toLocaleString("en-US");
   lines.push(

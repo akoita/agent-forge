@@ -1,5 +1,7 @@
 import type {
   ACPConnectionListener,
+  PlanDocument,
+  PlanStepEdit,
   ACPConnectionState,
   ACPPermissionListener,
   ACPReadFileHandler,
@@ -39,6 +41,9 @@ import {
   MERGE_SESSION_METHOD,
   RENAME_SESSION_METHOD,
   SESSION_RECEIPTS_METHOD,
+  PLAN_COMMENT_METHOD,
+  PLAN_EDIT_METHOD,
+  PLAN_GET_METHOD,
   CHECK_MODEL_METHOD,
   NETWORK_METHOD,
   CLEAR_ATTRIBUTION_METHOD,
@@ -432,6 +437,22 @@ export class WebSocketACPClient implements ACPTransport {
 
   async sessionReceipts(sessionId: string): Promise<{ sessionId: string; turns: SessionTurnReceipt[] }> {
     return this.call(SESSION_RECEIPTS_METHOD, { sessionId });
+  }
+
+  async getPlan(sessionId: string): Promise<{ sessionId: string; plan: PlanDocument }> {
+    return this.call(PLAN_GET_METHOD, { sessionId });
+  }
+
+  async editPlan(sessionId: string, steps: PlanStepEdit[]): Promise<{ sessionId: string; plan: PlanDocument }> {
+    return this.call(PLAN_EDIT_METHOD, { sessionId, steps });
+  }
+
+  async commentOnPlan(
+    sessionId: string,
+    stepId: string,
+    change: { text: string } | { removeCommentId: string },
+  ): Promise<{ sessionId: string; plan: PlanDocument }> {
+    return this.call(PLAN_COMMENT_METHOD, { sessionId, stepId, ...change });
   }
 
   async listCheckpoints(sessionId: string): Promise<{ enabled: boolean; checkpoints: CheckpointInfo[] }> {

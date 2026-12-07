@@ -17,6 +17,7 @@ function receipt(overrides: Partial<TurnReceipt> = {}): TurnReceipt {
     toolCalls: 4,
     state: "completed",
     protectedChanges: [],
+    planChecks: [],
     ...overrides,
   };
 }

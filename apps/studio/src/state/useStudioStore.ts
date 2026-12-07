@@ -27,6 +27,11 @@ import { useWorkspaceTree } from "./workspaceTree";
 
 /** The prompt shown for a dry run; the scripted model ignores its wording. */
 export const DRY_RUN_PROMPT = "Show me around this folder (dry run, no model call)";
+/** What "Carry out the plan" sends after leaving Plan mode (#346). */
+export const RUN_PLAN_PROMPT = "Carry out the plan, one step at a time.";
+/** Mode ids of the bridge's session modes. */
+export const PLAN_MODE = "plan";
+const CODE_MODE = "code";
 
 export interface StudioStoreOptions {
   client: WorkspaceTransport;
@@ -153,7 +158,22 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     [agent, diagnostics, inlineEdit, notices, viewDispatch],
   );
 
-  const { submitPrompt, recheckModel } = agent;
+  const { submitPrompt, recheckModel, changeConfigOption, configOptions } = agent;
+  const planMode = configOptions.find((option) => option.id === "mode")?.currentValue === PLAN_MODE;
+
+  /** Switch between Plan mode and Code mode (#346). */
+  const togglePlanMode = useCallback(() => {
+    viewDispatch({ type: "set", patch: { agent: true } });
+    void changeConfigOption("mode", planMode ? CODE_MODE : PLAN_MODE);
+  }, [changeConfigOption, planMode, viewDispatch]);
+
+  /** Leave Plan mode and ask the agent to follow the plan. */
+  const runPlan = useCallback(async () => {
+    viewDispatch({ type: "set", patch: { agent: true } });
+    if (planMode) await changeConfigOption("mode", CODE_MODE);
+    void submitPrompt(RUN_PLAN_PROMPT, []);
+  }, [changeConfigOption, planMode, submitPrompt, viewDispatch]);
+
   const runDryRun = useCallback(() => {
     viewDispatch({ type: "set", patch: { agent: true } });
     void submitPrompt(DRY_RUN_PROMPT, [], { dryRun: true });
@@ -492,6 +512,9 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     allDiffs,
     missingKey,
     runDryRun,
+    planMode,
+    togglePlanMode,
+    runPlan,
     connectWithToken,
     openWorkspace,
     disconnect,

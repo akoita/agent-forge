@@ -3,6 +3,7 @@ import { useStudio } from "../../state/StudioContext";
 import { EDITOR_WIDTH_MAX } from "../../state/useStudioCommands";
 import { DEFAULT_LAYOUT } from "../../types/workspace";
 import { ActivityBar } from "../ActivityBar";
+import { PlanPanel } from "../PlanPanel";
 import { AgentPanel } from "../AgentPanel";
 import { FileExplorer } from "../FileExplorer";
 import { MemoryPanel } from "../MemoryPanel";
@@ -204,6 +205,19 @@ export function Workbench() {
             configOptions={agent.configOptions}
             availableCommands={agent.availableCommands}
             planEntries={agent.planEntries}
+            planSlot={
+              agent.canEditPlan && (agent.plan || store.planMode) ? (
+                <PlanPanel
+                  plan={agent.plan}
+                  planMode={store.planMode}
+                  running={agent.promptRunning}
+                  onEdit={agent.editPlan}
+                  onComment={agent.commentOnPlan}
+                  onRemoveComment={agent.removePlanComment}
+                  onRun={() => void store.runPlan()}
+                />
+              ) : undefined
+            }
             timeline={agent.timeline}
             pendingPermission={agent.pendingPermission}
             pendingPermissionCount={agent.pendingPermissionCount}

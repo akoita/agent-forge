@@ -76,6 +76,22 @@ from agent_forge.acp.session_checkpoints import (
     STAGED_METHOD,
     SessionCheckpoints,
 )
+from agent_forge.acp.session_plan import (
+    PLAN_COMMENT_METHOD,
+    PLAN_EDIT_METHOD,
+    PLAN_GET_METHOD,
+    PLAN_MODE_ID,
+    PlanError,
+    add_comment,
+    apply_agent_update,
+    apply_user_edit,
+    load_plan,
+    plan_update,
+    record_checks,
+    remove_comment,
+    save_plan,
+    turn_task,
+)
 from agent_forge.acp.session_worktrees import (
     MERGE_METHOD,
     WORKTREE_KEY,
@@ -127,6 +143,7 @@ from agent_forge.tools.sandbox_permission import (
     RequestSandboxPermissionTool,
     is_session_grantable,
 )
+from agent_forge.tools.update_plan import UpdatePlanTool
 
 #: Report a session's sandbox network, or turn it off (RFC-008).
 NETWORK_METHOD = "_agentforge/network"
@@ -263,6 +280,25 @@ RunExecutor = Callable[
 ]
 
 
+class _SessionPlanBoard:
+    """The ``update_plan`` tool's view of one session's plan document (#346)."""
+
+    def __init__(self, server: ACPServer, session: ACPSession) -> None:
+        self._server = server
+        self._session = session
+
+    async def update_from_agent(self, steps: list[dict[str, Any]]) -> str:
+        dev = self._session.dev_session
+        if dev is None:
+            return "No session to keep a plan in."
+        plan = load_plan(dev)
+        text = apply_agent_update(plan, steps)
+        save_plan(dev, plan)
+        self._server.persist_session(self._session)
+        await self._server.send_plan(self._session, plan)
+        return text
+
+
 class _ClientBufferReadFileTool(Tool):
     """Wrap sandbox ``read_file`` to consult the ACP client's unsaved editor buffers first."""
 
@@ -372,6 +408,10 @@ def _clamp_protocol_version(raw_version: Any) -> int:
     return ACP_PROTOCOL_VERSION
 
 
+#: Modes that deny every mutating tool call; plan mode only writes the plan (#346).
+_READ_ONLY_MODES = frozenset({"ask", PLAN_MODE_ID})
+
+
 def _derive_mode_id(approval_mode: str, execution_mode: str) -> str:
     if execution_mode == "code_mode":
         return "code_mode"
@@ -391,7 +431,7 @@ def _saved_level(acp_meta: Any, approval_mode: str) -> str:
 def _apply_access_level(session: ACPSession, level: str) -> None:
     """Set the session's access level and the approval mode behind it."""
     session.permission_level = level
-    if session.mode_id == "ask":
+    if session.mode_id in _READ_ONLY_MODES:
         return  # read-only denies every gated call, whatever the level
     if session.role == SUPERVISOR_ROLE:
         session.approval_mode = "prompt"  # merging a thread always asks
@@ -407,7 +447,7 @@ def _apply_mode_selection(session: ACPSession, mode_id: str) -> None:
         _apply_access_level(session, "full")
         return
     session.mode_id = mode_id
-    if mode_id == "ask":
+    if mode_id in _READ_ONLY_MODES:
         session.execution_mode = "tool_calling"
         session.approval_mode = "deny"
         return
@@ -518,6 +558,8 @@ class ACPServer:
             lambda payload: self._send_json(payload), enabled=checkpoints_enabled
         )
         self._background_tasks: set[asyncio.Task[None]] = set()
+        #: Sessions whose plan check results changed and must be re-sent.
+        self._plan_dirty: set[str] = set()
         self._pending_client_requests: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._next_outbound_id = 0
         self._write_lock = asyncio.Lock()
@@ -658,10 +700,11 @@ class ACPServer:
             )
 
         # A staged or worktree agent reads its own folder, not the editor's buffers.
-        tools_factory = (
+        tools_factory = self._with_plan_tool(
+            session,
             self._wrapped_tools_factory(session)
             if self.client_supports_fs_read() and session.work_dir == session.cwd
-            else self._tools_factory
+            else self._tools_factory,
         )
         return await run_agent_task(
             prompt_text,
@@ -681,6 +724,29 @@ class ACPServer:
             task_images=list(session.turn_images) or None,
             stream_tokens=True,
             warm_sandbox=self._sandbox_pool.lease(session.session_id),
+        )
+
+    def _with_plan_tool(
+        self, session: ACPSession, base_factory: Callable[[], ToolRegistry] | None
+    ) -> Callable[[], ToolRegistry]:
+        """Add ``update_plan``, bound to this session's plan document (#346)."""
+
+        def _factory() -> ToolRegistry:
+            if base_factory is not None:
+                registry = base_factory()
+            else:
+                from agent_forge.tools import create_default_registry
+
+                registry = create_default_registry()
+            registry.register(UpdatePlanTool(_SessionPlanBoard(self, session)), replace=True)
+            return registry
+
+        return _factory
+
+    async def send_plan(self, session: ACPSession, plan: dict[str, Any]) -> None:
+        """Send the plan document to the client."""
+        await self._send_json(
+            make_notification("session/update", plan_update(session.session_id, plan))
         )
 
     async def _run_supervisor_turn(
@@ -841,6 +907,9 @@ class ACPServer:
         meta: dict[str, Any] = {}
         receipt = self._turn_receipt(entries, session)
         if receipt is not None:
+            checks = self._plan_checks(entries, session)
+            if checks:
+                receipt["plan"] = checks
             meta["receipt"] = receipt
         network = self._network_status(session)
         if network is not None and network.get("mode") not in (None, "off"):
@@ -876,6 +945,19 @@ class ACPServer:
                 journal=link,
             ).to_meta()
         return {"agentForge": meta} if meta else {}
+
+    def _plan_checks(self, entries: list[Any], session: ACPSession) -> list[dict[str, Any]]:
+        """Mark each plan step's check met, failed or not run in this turn (#346)."""
+        dev = session.dev_session
+        if dev is None or session.role == SUPERVISOR_ROLE:
+            return []
+        plan = load_plan(dev)
+        if not plan["steps"]:
+            return []
+        rows = record_checks(plan, entries, session.turn_number)
+        save_plan(dev, plan)
+        self._plan_dirty.add(session.session_id)
+        return rows
 
     def _turn_receipt(self, entries: list[Any], session: ACPSession) -> dict[str, Any] | None:
         """Return the receipt of a turn that called a tool, else ``None``."""
@@ -973,6 +1055,15 @@ class ACPServer:
             return
         self._authenticated_method = method_id
         await self._send_json(make_response(req_id, {}))
+
+    def persist_session(self, session: ACPSession) -> None:
+        """Save the session to the store; a failure is logged, not raised."""
+        try:
+            self._persist_acp_session(session)
+        except Exception as exc:  # noqa: BLE001 — the turn goes on; the next save retries
+            logger.warning(
+                "acp_session_persist_failed", session_id=session.session_id, error=str(exc)
+            )
 
     def _persist_acp_session(self, session: ACPSession) -> None:
         if session.dev_session is None:
@@ -1693,6 +1784,19 @@ class ACPServer:
         await self._send_json(make_response(req_id, {"stopReason": "end_turn"}))
         return True
 
+    async def _plan_turn_task(self, session: ACPSession, prompt_text: str) -> str:
+        """The turn's task: the prompt plus plan-mode rules and plan changes (#346)."""
+        dev = session.dev_session
+        if dev is None or session.role == SUPERVISOR_ROLE:
+            return prompt_text
+        plan = load_plan(dev)
+        before = (plan["revision"], plan["agentRevision"])
+        task = turn_task(prompt_text, plan, plan_mode=session.mode_id == PLAN_MODE_ID)
+        if (plan["revision"], plan["agentRevision"]) != before or task != prompt_text:
+            save_plan(dev, plan)
+            await self.send_plan(session, plan)
+        return task
+
     async def _execute_prompt_turn(
         self,
         req_id: int | str | None,
@@ -1721,9 +1825,10 @@ class ACPServer:
             await self._checkpoints.before_turn(session, session.turn_number, prompt_text)
             if await self._maybe_handle_super_command(req_id, session, prompt_text, event_bus):
                 return
+            task = await self._plan_turn_task(session, prompt_text)
             run = await self._run_executor(
                 session,
-                prompt_text,
+                task,
                 cfg,
                 agent_cfg,
                 event_bus,
@@ -1736,7 +1841,13 @@ class ACPServer:
                     run=run,
                     context_engine=session.context_engine,
                 )
+            # The transcript shows what the user typed, not the plan notes added to it.
+            session.dev_session.turns[-1].prompt = prompt_text
             end_meta = self._turn_end_meta(run, session, stream_state)
+            if session.session_id in self._plan_dirty:
+                self._plan_dirty.discard(session.session_id)
+                assert session.dev_session is not None  # noqa: S101
+                await self.send_plan(session, load_plan(session.dev_session))
             receipt = end_meta.get("agentForge", {}).get("receipt")
             state = str(getattr(run.state, "value", run.state))
             session.dev_session.metadata["last_outcome"] = turn_outcome(state, receipt)
@@ -1878,6 +1989,60 @@ class ACPServer:
         if self._session_store.exists(session_id):
             return self._session_store.load(session_id)
         return None
+
+    async def _handle_plan_get(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        """Answer ``_agentforge/plan/get`` with the session's plan document."""
+        session = self._session_from(params)
+        if session is None or session.dev_session is None:
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown sessionId"))
+            return
+        plan = load_plan(session.dev_session)
+        await self._send_json(
+            make_response(req_id, {"sessionId": session.session_id, "plan": plan})
+        )
+
+    async def _change_plan(
+        self,
+        req_id: int | str | None,
+        params: dict[str, Any],
+        change: Callable[[dict[str, Any]], Any],
+    ) -> None:
+        """Apply a user change to the plan, save it, and send it back (#346)."""
+        session = self._session_from(params)
+        if session is None or session.dev_session is None:
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown sessionId"))
+            return
+        plan = load_plan(session.dev_session)
+        try:
+            change(plan)
+        except PlanError as exc:
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, str(exc)))
+            return
+        save_plan(session.dev_session, plan)
+        self.persist_session(session)
+        await self.send_plan(session, plan)
+        await self._send_json(
+            make_response(req_id, {"sessionId": session.session_id, "plan": plan})
+        )
+
+    async def _handle_plan_edit(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        """Answer ``_agentforge/plan/edit``: the user's steps, in order."""
+        await self._change_plan(
+            req_id, params, lambda plan: apply_user_edit(plan, params.get("steps"))
+        )
+
+    async def _handle_plan_comment(self, req_id: int | str | None, params: dict[str, Any]) -> None:
+        """Answer ``_agentforge/plan/comment``: add a comment, or remove an unread one."""
+        step_id = str(params.get("stepId") or "")
+        remove_id = params.get("removeCommentId")
+
+        def _change(plan: dict[str, Any]) -> None:
+            if remove_id:
+                remove_comment(plan, step_id, str(remove_id))
+            else:
+                add_comment(plan, step_id, str(params.get("text") or ""))
+
+        await self._change_plan(req_id, params, _change)
 
     async def _handle_session_rename(
         self,
@@ -2110,6 +2275,9 @@ class ACPServer:
             FORK_METHOD: self._handle_session_fork,
             MERGE_METHOD: self._handle_session_merge,
             RECEIPTS_METHOD: self._handle_session_receipts,
+            PLAN_GET_METHOD: self._handle_plan_get,
+            PLAN_EDIT_METHOD: self._handle_plan_edit,
+            PLAN_COMMENT_METHOD: self._handle_plan_comment,
         }
         if method == "session/cancel":
             await self._handle_session_cancel(params)

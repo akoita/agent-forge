@@ -17,8 +17,11 @@ export interface AcpRequest {
   params?: Record<string, unknown>;
 }
 
+/** Sends a notification from the bridge, such as a `session/update`. */
+export type AcpNotify = (method: string, params: unknown) => void;
+
 /** Answers an ACP request a test cares about; returns false to fall through. */
-export type AcpHandler = (msg: AcpRequest, reply: (result: unknown) => void) => boolean;
+export type AcpHandler = (msg: AcpRequest, reply: (result: unknown) => void, notify: AcpNotify) => boolean;
 
 /** A bridge that remembers the layout it is sent, like the real one. */
 export async function mockBridge(page: Page, saved: { layout: unknown }, acp?: AcpHandler): Promise<void> {
@@ -63,7 +66,8 @@ export async function mockBridge(page: Page, saved: { layout: unknown }, acp?: A
     ws.onMessage((raw) => {
       const msg = JSON.parse(String(raw)) as AcpRequest;
       const reply = (result: unknown) => ws.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
-      if (acp?.(msg, reply)) return;
+      const notify: AcpNotify = (method, params) => ws.send(JSON.stringify({ jsonrpc: "2.0", method, params }));
+      if (acp?.(msg, reply, notify)) return;
       if (msg.method === "initialize") reply({ protocolVersion: 1, agentCapabilities: {} });
       else if (msg.method === "session/list") reply({ sessions: [] });
       else if (msg.method === "session/new") reply({ sessionId: "s1", configOptions: [] });
