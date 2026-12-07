@@ -119,6 +119,13 @@ pytest tests/unit/test_super_swarms.py tests/unit/test_swarm_judge.py tests/unit
 (cd apps/studio && npx vitest run src/__tests__/SwarmCard.test.tsx && npx playwright test e2e/swarms.spec.ts)
 ```
 
+To compare the patterns with a single session at matched cost, run the swarm eval. It needs Docker for the hidden-test checks. `--dry-run` uses scripted workers and spends nothing; without it, every run stops at `--max-usd`.
+
+```bash
+python -m agent_forge.eval.swarm_eval --dry-run --max-usd 1 --output-dir /tmp/swarm-eval
+python -m agent_forge.eval.swarm_eval --max-usd 2 --model claude-haiku-5-5 --output-dir docs/eval/swarms
+```
+
 ## Limits
 
 - Experimental and off by default (`super_agent.swarms_enabled`).
