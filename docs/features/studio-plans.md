@@ -33,7 +33,7 @@ stateDiagram-v2
 ```
 
 - The plan is stored in the session file, so it survives a reload and is copied by a fork.
-- A check counts as **met** only when that exact command ran in the turn and exited 0. The bridge never runs checks itself. See [ADR-037](../adr/037-plan-documents.md).
+- A check counts as **met** only when that exact command ran in the turn and exited 0, alone or joined with `&&`. A rewritten command, such as one with extra arguments, counts as not run. The bridge never runs checks itself. See [ADR-037](../adr/037-plan-documents.md).
 - In other modes the agent may still write a plan with `update_plan`; the panel then shows it the same way.
 
 ## Protocol

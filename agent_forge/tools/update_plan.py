@@ -42,8 +42,9 @@ class UpdatePlanTool(Tool):
             "Give each step a 'check': one shell command whose success proves the step "
             "is done (for example a test command). Mark a step in_progress before you "
             "start it: the result returns the user's comments on that step, and they "
-            "come before your own idea of the step. Run the step's check before you "
-            "mark it completed."
+            "come before your own idea of the step. Before you mark a step completed, "
+            "run its check exactly as written, as a command of its own: only that run "
+            "counts as proof."
         )
 
     @property

@@ -132,6 +132,7 @@ class TestPlanDocument:
                 {"id": "s1", "title": "Add greeting", "check": "pytest -q tests/test_greet.py"},
                 {"id": "s2", "title": "Update docs", "check": "make docs"},
                 {"title": "Lint", "check": "ruff check ."},
+                {"title": "Format", "check": "ruff format --check ."},
             ],
         )
         apply_agent_update(
@@ -140,17 +141,21 @@ class TestPlanDocument:
                 {"id": "s1", "title": "Add greeting", "status": "completed"},
                 {"id": "s2", "title": "Update docs", "status": "completed"},
                 {"id": "s3", "title": "Lint"},
+                {"id": "s4", "title": "Format"},
             ],
         )
         entries = [
             _entry(1, "run_shell", "cd /workspace && pytest -q tests/test_greet.py", 1),
             _entry(2, "run_shell", "pytest -q  tests/test_greet.py", 0),
             _entry(3, "run_shell", "make docs", 2),
+            _entry(4, "run_shell", "ruff check . && echo clean", 0),
         ]
         rows = {row["id"]: row for row in record_checks(plan, entries, turn=4)}
         assert rows["s1"]["result"] == CHECK_MET and not rows["s1"]["unproven"]
         assert rows["s2"]["result"] == CHECK_FAILED and rows["s2"]["unproven"]
-        assert rows["s3"]["result"] == CHECK_NOT_RUN and not rows["s3"]["unproven"]
+        assert rows["s3"]["result"] == CHECK_MET  # first in an && chain counts
+        assert not rows["s3"]["unproven"]
+        assert rows["s4"]["result"] == CHECK_NOT_RUN
         assert plan["steps"][0]["lastCheck"] == {"result": CHECK_MET, "turn": 4, "exitCode": 0}
 
 

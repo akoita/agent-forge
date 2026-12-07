@@ -16,7 +16,7 @@ ACP `plan` updates are a status list the client can only show. The user cannot f
 2. **The agent writes it with a core tool.** `update_plan` (`agent_forge/tools/update_plan.py`) takes the whole step list. It is read-only, so Plan mode and Ask mode allow it. The ACP bridge binds it to the session and sends the document to the client in the `plan` update's `_meta.agentForge.plan`; plain ACP clients still read `entries`.
 3. **Plan mode is a session mode.** Mode `plan` denies every mutating tool call, like Ask, and adds plan-mode rules to the turn's task.
 4. **Comments reach the agent before the step runs.** A comment is delivered once: in the `update_plan` result that marks its step `in_progress`, or at the start of the next turn. User edits made after the agent last saw the plan go with the next turn. The transcript keeps the prompt the user typed.
-5. **A check is proven by the journal only.** At the end of a turn the bridge marks each step's check `met` when the same command (alone, or last in a `&&` or `;` chain) ran and exited 0 during the turn, `failed` when it ran and failed, and `not_run` otherwise. A completed step whose check has not passed is flagged `unproven`. The bridge never runs a check by itself, so checks add no execution and no new approval path.
+5. **A check is proven by the journal only.** At the end of a turn the bridge marks each step's check `met` when the same command ran and exited 0: alone, last in a `&&` or `;` chain, or first in an `&&` chain during the turn, `failed` when it ran and failed, and `not_run` otherwise. A completed step whose check has not passed is flagged `unproven`. The bridge never runs a check by itself, so checks add no execution and no new approval path.
 
 ```mermaid
 sequenceDiagram

@@ -56,8 +56,9 @@ PLAN_MODE_INSTRUCTIONS = (
 
 FOLLOW_PLAN_INSTRUCTIONS = (
     "[Plan] Follow the plan below. Before each step, call update_plan with that step "
-    "in_progress and read the user's comments in the result. Run a step's check "
-    "before you mark it completed."
+    "in_progress and read the user's comments in the result. Before you mark a step "
+    "completed, run its check exactly as written, as a command of its own: only that "
+    "run counts as proof."
 )
 
 
@@ -245,12 +246,20 @@ def turn_task(prompt: str, plan: dict[str, Any], *, plan_mode: bool) -> str:
 
 
 def _same_command(ran: str, check: str) -> bool:
-    """Whether the command *ran* is the check, alone or as the last part of a chain."""
+    """Whether the command *ran* is the check.
+
+    It may stand alone, end a chain (``cd x && check``), or start an ``&&``
+    chain (``check && echo ok``), where the chain only succeeds if the check did.
+    """
     ran_n = " ".join(ran.split())
     check_n = " ".join(check.split())
     if not check_n:
         return False
-    return ran_n == check_n or ran_n.endswith(("&& " + check_n, "; " + check_n))
+    return (
+        ran_n == check_n
+        or ran_n.endswith(("&& " + check_n, "; " + check_n))
+        or ran_n.startswith(check_n + " && ")
+    )
 
 
 def record_checks(
