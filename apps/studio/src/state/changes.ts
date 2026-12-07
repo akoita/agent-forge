@@ -112,6 +112,7 @@ export function useChanges({ acp, sessionId, idle, notices, reloadWorkspace }: C
     turns: result.turns,
     staged: Boolean(result.staged),
     workDir: result.workDir ?? "",
+    worktreeBranch: result.worktree?.branch ?? "",
     canStage: Boolean(acp.setStaged),
     setStaged,
     hunkCount,

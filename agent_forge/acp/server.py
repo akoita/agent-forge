@@ -56,10 +56,13 @@ from agent_forge.acp.protocol import (
 )
 from agent_forge.acp.session_admin import (
     FORK_METHOD,
+    RECEIPTS_METHOD,
     RENAME_METHOD,
     SessionAdminError,
     clean_title,
     fork_session,
+    keep_receipt,
+    session_receipts,
     turn_outcome,
 )
 from agent_forge.acp.session_checkpoints import (
@@ -72,6 +75,14 @@ from agent_forge.acp.session_checkpoints import (
     REWIND_METHOD,
     STAGED_METHOD,
     SessionCheckpoints,
+)
+from agent_forge.acp.session_worktrees import (
+    MERGE_METHOD,
+    WORKTREE_KEY,
+    SessionWorktree,
+    SessionWorktreeError,
+    create_session_worktree,
+    merge_session_worktree,
 )
 from agent_forge.acp.shadow_repo import thread_root
 from agent_forge.acp.staging import STAGED_DIR_KEY
@@ -220,9 +231,22 @@ class ACPSession:
             self.dev_session = DevSession(repo_path=self.cwd, id=self.session_id)
 
     @property
+    def worktree(self) -> SessionWorktree | None:
+        """The session's own git worktree (#345), while it exists."""
+        raw = self.dev_session.metadata.get(WORKTREE_KEY) if self.dev_session else None
+        tree = SessionWorktree.from_meta(raw)
+        return tree if tree is not None and Path(tree.path).is_dir() else None
+
+    @property
+    def home_dir(self) -> str:
+        """The session's own folder: its worktree, else the user's folder."""
+        tree = self.worktree
+        return tree.path if tree is not None else self.cwd
+
+    @property
     def staged(self) -> bool:
         """Whether the agent works in a scratch copy (staged mode, ADR-034)."""
-        return self.work_dir != self.cwd
+        return self.work_dir != self.home_dir
 
     @property
     def work_dir(self) -> str:
@@ -230,7 +254,7 @@ class ACPSession:
         staged = self.dev_session.metadata.get(STAGED_DIR_KEY) if self.dev_session else None
         if isinstance(staged, str) and staged and Path(staged).is_dir():
             return staged
-        return self.cwd
+        return self.home_dir
 
 
 RunExecutor = Callable[
@@ -391,12 +415,25 @@ def _apply_mode_selection(session: ACPSession, mode_id: str) -> None:
     _apply_access_level(session, session.permission_level)
 
 
+def _requested_worktree(params: dict[str, Any]) -> bool:
+    """Whether the client asks for a session in its own worktree (#345)."""
+    meta = params.get("_meta")
+    forge = meta.get("agentForge") if isinstance(meta, dict) else None
+    return isinstance(forge, dict) and forge.get("worktree") is True
+
+
 def _requested_role(params: dict[str, Any]) -> str:
     """Read the session role a client asks for in ``_meta.agentForge.role``."""
     meta = params.get("_meta")
     forge = meta.get("agentForge") if isinstance(meta, dict) else None
     role = forge.get("role") if isinstance(forge, dict) else None
     return SUPERVISOR_ROLE if role == SUPERVISOR_ROLE else AGENT_ROLE
+
+
+def _worktree_meta(session: ACPSession) -> dict[str, str] | None:
+    """The session's worktree branch and path for Studio, or ``None``."""
+    tree = session.worktree
+    return {"branch": tree.branch, "path": tree.path} if tree is not None else None
 
 
 def _map_session_summary(summary: SessionSummary) -> dict[str, Any]:
@@ -412,6 +449,7 @@ def _map_session_summary(summary: SessionSummary) -> dict[str, Any]:
             "role": summary.role or AGENT_ROLE,
             "outcome": summary.last_outcome,
             "forkedFrom": summary.forked_from or None,
+            "worktreeBranch": summary.worktree_branch or None,
         },
     }
 
@@ -619,10 +657,10 @@ class ACPServer:
                 dev_session=session.dev_session,
             )
 
-        # A staged agent reads its copy, not the editor's buffers of the real folder.
+        # A staged or worktree agent reads its own folder, not the editor's buffers.
         tools_factory = (
             self._wrapped_tools_factory(session)
-            if self.client_supports_fs_read() and not session.staged
+            if self.client_supports_fs_read() and session.work_dir == session.cwd
             else self._tools_factory
         )
         return await run_agent_task(
@@ -785,6 +823,7 @@ class ACPServer:
                 config=self._config,
                 permission_level=session.permission_level,
             ),
+            "_meta": {"agentForge": {"worktree": _worktree_meta(session)}},
         }
 
     def _turn_end_meta(
@@ -1096,13 +1135,25 @@ class ACPServer:
         resolved_cwd = str(Path(raw_cwd).resolve())
         session_id = f"sess_{uuid.uuid4().hex[:16]}"
         mcp_servers = translate_acp_mcp_servers(params.get("mcpServers"))
+        worktree: SessionWorktree | None = None
+        if _requested_worktree(params):
+            try:
+                worktree = await create_session_worktree(resolved_cwd, session_id)
+            except SessionWorktreeError as exc:
+                await self._send_json(make_error(req_id, JSONRPC_INVALID_REQUEST, str(exc)))
+                return
         session = self._create_acp_session(
             session_id=session_id,
             cwd=resolved_cwd,
             mcp_servers=mcp_servers,
             role=_requested_role(params),
         )
-        await self._sandbox_pool.close_other_workspaces(resolved_cwd)
+        if worktree is not None and session.dev_session is not None:
+            session.dev_session.metadata[WORKTREE_KEY] = worktree.to_meta()
+            self._persist_acp_session(session)
+        await self._sandbox_pool.close_other_workspaces(
+            resolved_cwd, keep=self._session_folders(resolved_cwd)
+        )
         await self._send_json(
             make_response(
                 req_id,
@@ -1188,7 +1239,9 @@ class ACPServer:
         session = await self._resolve_session_for_load(req_id, session_id, raw_cwd, incoming_mcp)
         if session is None:
             return
-        await self._sandbox_pool.close_other_workspaces(session.work_dir)
+        await self._sandbox_pool.close_other_workspaces(
+            session.work_dir, keep=self._session_folders(session.cwd)
+        )
 
         assert session.dev_session is not None  # noqa: S101
         for payload in build_replay_updates(session.dev_session):
@@ -1684,10 +1737,10 @@ class ACPServer:
                     context_engine=session.context_engine,
                 )
             end_meta = self._turn_end_meta(run, session, stream_state)
-            session.dev_session.metadata["last_outcome"] = turn_outcome(
-                str(getattr(run.state, "value", run.state)),
-                end_meta.get("agentForge", {}).get("receipt"),
-            )
+            receipt = end_meta.get("agentForge", {}).get("receipt")
+            state = str(getattr(run.state, "value", run.state))
+            session.dev_session.metadata["last_outcome"] = turn_outcome(state, receipt)
+            keep_receipt(session.dev_session, receipt)
             self._persist_acp_session(session)
             final_text = session.dev_session.turns[-1].response
             if not stream_state["saw_assistant_delta"] and final_text and final_text.strip():
@@ -1875,12 +1928,70 @@ class ACPServer:
                 work_dir=session.work_dir,
                 staged=session.staged,
                 checkpoints=self._checkpoints,
+                in_worktree=session.worktree is not None,
             )
         except SessionAdminError as exc:
             await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, str(exc)))
             return
         self._session_store.save(result.session)
         await self._send_json(make_response(req_id, result.to_json()))
+
+    def _session_folders(self, cwd: str) -> set[str]:
+        """Folders that loaded sessions of *cwd* work in, so their sandboxes stay warm."""
+        return {s.work_dir for s in self._sessions.values() if s.cwd == cwd}
+
+    async def _handle_session_merge(
+        self,
+        req_id: int | str | None,
+        params: dict[str, Any],
+    ) -> None:
+        """Answer ``_agentforge/session/merge``: bring a worktree session's work home."""
+        session = self._session_from(params)
+        if session is None or session.dev_session is None:
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown sessionId"))
+            return
+        if session.active_run_task is not None and not session.active_run_task.done():
+            await self._send_json(
+                make_error(req_id, JSONRPC_INVALID_REQUEST, "Stop the turn before merging")
+            )
+            return
+        tree = SessionWorktree.from_meta(session.dev_session.metadata.get(WORKTREE_KEY))
+        if tree is None:
+            await self._send_json(
+                make_error(req_id, JSONRPC_INVALID_REQUEST, "This session has no worktree")
+            )
+            return
+        if session.staged:
+            await self._send_json(
+                make_error(
+                    req_id,
+                    JSONRPC_INVALID_REQUEST,
+                    "Accept or discard the staged changes before merging",
+                )
+            )
+            return
+        result = await merge_session_worktree(session.cwd, tree, session.dev_session.title)
+        if result["status"] in ("merged", "no_changes"):
+            # The worktree is gone: the session carries on in the user's folder.
+            session.dev_session.metadata.pop(WORKTREE_KEY, None)
+            session.dev_session.metadata["merged_into"] = result["targetBranch"]
+            self._persist_acp_session(session)
+            await self._sandbox_pool.close_session(session.session_id, reason="worktree merged")
+            session.context_engine = None
+        await self._send_json(make_response(req_id, {**result, "branch": tree.branch}))
+
+    async def _handle_session_receipts(
+        self,
+        req_id: int | str | None,
+        params: dict[str, Any],
+    ) -> None:
+        """Answer ``_agentforge/session/receipts``: each kept turn's prompt and receipt."""
+        dev = self._stored_session(params.get("sessionId"))
+        if dev is None:
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown sessionId"))
+            return
+        result = {"sessionId": dev.id, "turns": session_receipts(dev)}
+        await self._send_json(make_response(req_id, result))
 
     def _session_from(self, params: dict[str, Any]) -> ACPSession | None:
         return self._sessions.get(str(params.get("sessionId", "")).strip())
@@ -1997,6 +2108,8 @@ class ACPServer:
             NETWORK_METHOD: self._handle_network,
             RENAME_METHOD: self._handle_session_rename,
             FORK_METHOD: self._handle_session_fork,
+            MERGE_METHOD: self._handle_session_merge,
+            RECEIPTS_METHOD: self._handle_session_receipts,
         }
         if method == "session/cancel":
             await self._handle_session_cancel(params)

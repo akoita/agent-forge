@@ -29,7 +29,7 @@ function renderSidebar(overrides: Partial<Parameters<typeof SessionSidebar>[0]> 
   const props = {
     sessions,
     activeSessionId: "s1",
-    workingSessionId: null,
+    workingSessionIds: [] as string[],
     waitingSessionIds: [],
     connected: true,
     onSelect: vi.fn(),
@@ -60,7 +60,7 @@ describe("SessionSidebar", () => {
   });
 
   it("shows live state before the last outcome", () => {
-    renderSidebar({ workingSessionId: "s1", waitingSessionIds: ["s2"] });
+    renderSidebar({ workingSessionIds: ["s1"], waitingSessionIds: ["s2"] });
     expect(screen.getByText("Working")).toBeInTheDocument();
     expect(screen.getByText("Needs you")).toBeInTheDocument();
   });
@@ -108,7 +108,7 @@ describe("SessionSidebar", () => {
       <SessionSidebar
         sessions={[]}
         activeSessionId={null}
-        workingSessionId={null}
+        workingSessionIds={[]}
         waitingSessionIds={[]}
         connected
         onSelect={vi.fn()}

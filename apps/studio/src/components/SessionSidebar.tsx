@@ -5,6 +5,9 @@ import {
   CircleCheck,
   CircleDot,
   CircleSlash,
+  GitBranch,
+  GitBranchPlus,
+  GitCompareArrows,
   GitFork,
   Loader2,
   Pencil,
@@ -64,8 +67,8 @@ export interface SessionNotifications {
 interface SessionSidebarProps {
   sessions: SessionInfo[];
   activeSessionId: string | null;
-  /** The session with a turn running, if any. */
-  workingSessionId: string | null;
+  /** Sessions with a turn running. */
+  workingSessionIds: string[];
   /** Sessions with an approval waiting. */
   waitingSessionIds: string[];
   connected: boolean;
@@ -73,6 +76,10 @@ interface SessionSidebarProps {
   switchDisabled?: boolean;
   onSelect: (sessionId: string) => void;
   onNew: () => void;
+  /** Start a session on its own branch and worktree; absent outside a git repository. */
+  onNewWorktree?: () => void;
+  /** Compare a session's receipts with the open one. */
+  onCompare?: (sessionId: string) => void;
   /** Absent when the bridge cannot rename. */
   onRename?: (sessionId: string, title: string) => Promise<boolean> | boolean;
   notifications?: SessionNotifications;
@@ -86,12 +93,14 @@ interface SessionSidebarProps {
 export function SessionSidebar({
   sessions,
   activeSessionId,
-  workingSessionId,
+  workingSessionIds,
   waitingSessionIds,
   connected,
   switchDisabled = false,
   onSelect,
   onNew,
+  onNewWorktree,
+  onCompare,
   onRename,
   notifications,
   onClose,
@@ -109,6 +118,7 @@ export function SessionSidebar({
     ? sessions.filter((s) => (s.title || "Untitled session").toLowerCase().includes(needle))
     : sessions;
   const waiting = new Set(waitingSessionIds);
+  const working = new Set(workingSessionIds);
 
   const startRename = (info: SessionInfo) => {
     if (!onRename) return;
@@ -161,6 +171,18 @@ export function SessionSidebar({
           >
             <Plus size={14} aria-hidden="true" />
           </button>
+          {onNewWorktree ? (
+            <button
+              type="button"
+              className="btn-ghost session-icon-btn"
+              aria-label="New session in its own worktree"
+              title="New session on its own branch, in a separate worktree, so it can run beside the others"
+              disabled={!connected || switchDisabled}
+              onClick={onNewWorktree}
+            >
+              <GitBranchPlus size={14} aria-hidden="true" />
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn-ghost session-icon-btn"
@@ -216,7 +238,8 @@ export function SessionSidebar({
         >
           {shown.map((info) => {
             const active = info.sessionId === activeSessionId;
-            const status = sessionStatus(info, info.sessionId === workingSessionId, waiting.has(info.sessionId));
+            const status = sessionStatus(info, working.has(info.sessionId), waiting.has(info.sessionId));
+            const branch = info._meta?.worktreeBranch;
             const { label, icon: Icon } = STATUS[status];
             const title = titles.get(info.sessionId) ?? "Untitled session";
             const parent = info._meta?.forkedFrom;
@@ -286,7 +309,24 @@ export function SessionSidebar({
                       {when}
                     </span>
                   </span>
+                  {branch ? (
+                    <span className="session-item-branch" title={`Works on ${branch}, in its own worktree`}>
+                      <GitBranch size={11} aria-hidden="true" />
+                      <span>{branch.replace(/^agent-forge\/session\//, "")}</span>
+                    </span>
+                  ) : null}
                 </button>
+                {onCompare && !active ? (
+                  <button
+                    type="button"
+                    className="btn-ghost session-icon-btn session-rename-btn"
+                    aria-label={`Compare ${title} with the open session`}
+                    title="Compare with the open session"
+                    onClick={() => onCompare(info.sessionId)}
+                  >
+                    <GitCompareArrows size={12} aria-hidden="true" />
+                  </button>
+                ) : null}
                 {onRename ? (
                   <button
                     type="button"

@@ -1,6 +1,6 @@
 # Sessions in Studio
 
-Find, rename and fork your agent sessions, and hear when one finishes or needs you (`available`).
+Find, rename and fork your agent sessions, run several at once on their own git worktrees, compare their results, and hear when one finishes or needs you (`available`).
 
 ## What it does
 
@@ -8,6 +8,8 @@ Find, rename and fork your agent sessions, and hear when one finishes or needs y
 - Each row shows the title, a status, the number of turns and the last activity, such as `Verified · 3 turns · 5 min ago`.
 - **Search** filters by title. **Rename** (double-click, `F2` or the pencil) saves the new title on the bridge.
 - **Fork** on a turn starts a new session that keeps that turn and the ones before it. A forked row shows a fork icon; hover it to see where it came from.
+- **Parallel sessions:** switch sessions while a turn runs; it keeps streaming and its row shows **Working**. **New session in its own worktree** (the branch-plus button) gives a session its own branch, so it can edit the repository beside the others. See [Sessions on their own worktree](#sessions-on-their-own-worktree).
+- **Compare** (the arrows on a row) puts that session's turn receipts beside the open session's, for the same prompt: check result, files and lines changed, commands, cost, time and tokens.
 - **Notifications** (the bell in the sidebar) tell you when a turn finishes, fails or needs an approval while Studio is in the background. The browser tab also shows a count, such as `(2) Agent Forge Studio`, until you come back.
 
 | Status | Meaning |
@@ -48,6 +50,25 @@ sequenceDiagram
 
 A fork with files saves the folder first in a rewind checkpoint, as a rewind does; the result's `undoCheckpointId` names it. The original session keeps all its turns. Commit or stash work you want to keep before forking with files.
 
+## Sessions on their own worktree
+
+Use a worktree session to try two approaches at once, or to keep a long task off your folder while you work. It needs a git repository with at least one commit. The design is in [ADR-036](../adr/036-worktree-sessions.md).
+
+1. In **Sessions**, select **New session in its own worktree**. The agent header shows the branch, such as `⎇ sess_ab12…`.
+2. Prompt it as usual. Its edits, commands and servers use the worktree at `~/.agent-forge/worktrees/<repo>/`, on branch `agent-forge/session/<id>`. Your folder and editor do not change.
+3. Select the branch pill, or **Changes**, to review its hunks. **Reject** undoes a hunk on the branch.
+4. Select **Merge into your branch**. Studio commits the session's changes, merges the branch into the branch you have checked out, and removes the worktree. The session then works in your folder.
+
+```mermaid
+flowchart LR
+    A[Your folder on main] -->|New session in its own worktree| W1[Worktree, branch agent-forge/session/a]
+    A --> W2[Worktree, branch agent-forge/session/b]
+    W1 -->|Merge into your branch| A
+    W2 -->|Merge into your branch| A
+```
+
+A merge waits, and changes nothing, when you have staged changes or uncommitted changes to the same files. Commit them, then merge again. A merge that conflicts is undone and reported; the work stays on the branch.
+
 ## When it fails
 
 | Message | What to do |
@@ -56,6 +77,9 @@ A fork with files saves the folder first in a rewind checkpoint, as a rewind doe
 | `This session works in a staged copy…` | Accept or discard the staged changes in **Changes**, or fork the conversation only. |
 | `Stop the turn before forking` | Wait for the turn to end, or press `Esc`. |
 | The bell is greyed out | The browser blocks notifications for Studio. Allow them in the site settings. |
+| `A session in its own worktree needs a git repository with at least one commit.` | Run `git init` and commit once, or start a normal session. |
+| `Your uncommitted changes to app.py overlap this change. Commit them first.` | Commit or undo your edits to those files, then select **Merge** again. |
+| `This session works in its own worktree. Fork the conversation only…` | Fork the conversation only, or merge the session first. |
 
 ## Protocol
 
@@ -63,8 +87,11 @@ A fork with files saves the folder first in a rewind checkpoint, as a rewind doe
 | --- | --- | --- |
 | `_agentforge/session/rename` | `{sessionId, title}` (1 to 120 characters) | `{sessionId, title}` |
 | `_agentforge/session/fork` | `{sessionId, turn, code: true \| false}` | `{sessionId, title, turnsKept, code: "restored" \| "unchanged" \| "kept", restored, deleted, undoCheckpointId}` |
+| `session/new` with `_meta.agentForge.worktree: true` | `{cwd, …}` | `_meta.agentForge.worktree: {branch, path}` |
+| `_agentforge/session/merge` | `{sessionId}` | `{status: "merged" \| "no_changes" \| "dirty" \| "conflict" \| "error", branch, targetBranch, detail, files, revision}` |
+| `_agentforge/session/receipts` | `{sessionId}` | `{sessionId, turns: [{turn, prompt, receipt}]}` (the newest 30 receipts are kept) |
 
-`session/list` entries carry `_meta.outcome` (`verified`, `failed`, `done`, `stopped` or empty) and `_meta.forkedFrom`.
+`session/list` entries carry `_meta.outcome` (`verified`, `failed`, `done`, `stopped` or empty), `_meta.forkedFrom` and `_meta.worktreeBranch`.
 
 ## Related
 

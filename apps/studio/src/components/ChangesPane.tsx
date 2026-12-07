@@ -1,4 +1,4 @@
-import { Check, FileCode, Undo2, X } from "lucide-react";
+import { Check, FileCode, GitBranch, GitMerge, Undo2, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangedFile, ChangeHunk } from "../types/acp";
 
@@ -18,6 +18,18 @@ interface ChangesPaneProps {
   workDir?: string;
   /** Switch modes; absent when the bridge cannot stage. */
   onSetStaged?: (enabled: boolean, discard?: boolean) => void;
+  /** The session works on its own branch in a worktree (#345). */
+  worktree?: WorktreeMerge | null;
+}
+
+/** A worktree session's branch and how to merge it into the user's branch. */
+export interface WorktreeMerge {
+  branch: string;
+  merging: boolean;
+  /** Absent when the bridge cannot merge. */
+  onMerge?: () => void;
+  /** Why the last merge waited, with the files involved. */
+  blocked?: { detail: string; files: string[] } | null;
 }
 
 interface TurnGroup {
@@ -82,6 +94,7 @@ export function ChangesPane({
   staged = false,
   workDir = "",
   onSetStaged,
+  worktree = null,
 }: ChangesPaneProps) {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const groups = useMemo(() => groupByTurn(files, turns), [files, turns]);
@@ -168,7 +181,31 @@ export function ChangesPane({
           </button>
         </div>
       </header>
-      {onSetStaged ? (
+      {worktree ? (
+        <div className="changes-mode changes-worktree">
+          <p className="changes-mode-help">
+            <GitBranch size={14} aria-hidden="true" /> This session works on its own branch{" "}
+            <code>{worktree.branch}</code>, in a separate worktree. Your folder does not change until you merge.
+            Reject undoes a change on the branch.
+          </p>
+          {worktree.onMerge ? (
+            <button
+              type="button"
+              className="btn-primary changes-merge"
+              disabled={busy || worktree.merging}
+              onClick={worktree.onMerge}
+            >
+              <GitMerge size={14} aria-hidden="true" />
+              {worktree.merging ? "Merging…" : "Merge into your branch"}
+            </button>
+          ) : null}
+          {worktree.blocked ? (
+            <div className="changes-mode-confirm" role="alert">
+              <span>{worktree.blocked.detail}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : onSetStaged ? (
         <div className="changes-mode">
           <div className="changes-mode-switch" role="radiogroup" aria-label="Where the agent writes">
             <button

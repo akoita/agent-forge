@@ -195,7 +195,7 @@ describe("lineDiff", () => {
 });
 
 describe("useAcpSession live output", () => {
-  it("appends output deltas to the running call and keeps the final result", () => {
+  it("appends output deltas to the running call and keeps the final result", async () => {
     let emit: (sessionId: string, update: SessionUpdate) => void = () => {};
     const acp = {
       setReadFileHandler: vi.fn(),
@@ -206,8 +206,10 @@ describe("useAcpSession live output", () => {
       },
       onPermissionRequest: () => () => {},
       onConnectionChange: () => () => {},
+      loadSession: async () => ({ configOptions: [] }),
     } as unknown as ACPTransport;
     const { result } = renderHook(() => useAcpSession({ acp }));
+    await act(() => result.current.selectSession("s"));
     const delta = (text: string): SessionUpdate => ({
       sessionUpdate: "tool_call_update",
       toolCallId: "call-1",
@@ -243,6 +245,33 @@ describe("useAcpSession live output", () => {
     const done = result.current.timeline[0] as ToolCallEntry;
     expect(done.status).toBe("completed");
     expect(done.content).toHaveLength(1);
+  });
+
+  it("keeps streaming a session that is not on screen", async () => {
+    let emit: (sessionId: string, update: SessionUpdate) => void = () => {};
+    const acp = {
+      setReadFileHandler: vi.fn(),
+      getConnectionState: () => "disconnected",
+      onSessionUpdate: (cb: typeof emit) => {
+        emit = cb;
+        return () => {};
+      },
+      onPermissionRequest: () => () => {},
+      onConnectionChange: () => () => {},
+      loadSession: vi.fn(async () => ({ configOptions: [] })),
+    } as unknown as ACPTransport;
+    const { result } = renderHook(() => useAcpSession({ acp }));
+    await act(() => result.current.selectSession("a"));
+    await act(() => result.current.selectSession("b"));
+    act(() => {
+      emit("a", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "from a" } });
+      emit("b", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "from b" } });
+    });
+    expect(result.current.timeline).toEqual([expect.objectContaining({ kind: "assistant", text: "from b" })]);
+    // Switching back shows what streamed meanwhile, without replaying the session.
+    await act(() => result.current.selectSession("a"));
+    expect(result.current.timeline).toEqual([expect.objectContaining({ kind: "assistant", text: "from a" })]);
+    expect(acp.loadSession).toHaveBeenCalledTimes(2);
   });
 });
 

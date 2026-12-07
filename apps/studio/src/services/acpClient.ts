@@ -29,12 +29,16 @@ import type {
   UsageReport,
   AttributionResult,
   ForkResult,
+  SessionMergeResult,
+  SessionTurnReceipt,
 } from "../types/acp";
 import {
   ACCEPT_HUNKS_METHOD,
   ATTRIBUTION_METHOD,
   FORK_SESSION_METHOD,
+  MERGE_SESSION_METHOD,
   RENAME_SESSION_METHOD,
+  SESSION_RECEIPTS_METHOD,
   CHECK_MODEL_METHOD,
   NETWORK_METHOD,
   CLEAR_ATTRIBUTION_METHOD,
@@ -366,10 +370,16 @@ export class WebSocketACPClient implements ACPTransport {
     return this.call<SessionListResult>("session/list", params);
   }
 
-  async newSession(cwd: string, options: { role?: SessionRole } = {}): Promise<SessionNewResult> {
+  async newSession(
+    cwd: string,
+    options: { role?: SessionRole; worktree?: boolean } = {},
+  ): Promise<SessionNewResult> {
     const params: Record<string, unknown> = { cwd, mcpServers: [] };
-    if (options.role && options.role !== "agent") {
-      params._meta = { agentForge: { role: options.role } };
+    const forge: Record<string, unknown> = {};
+    if (options.role && options.role !== "agent") forge.role = options.role;
+    if (options.worktree) forge.worktree = true;
+    if (Object.keys(forge).length > 0) {
+      params._meta = { agentForge: forge };
     }
     return this.call<SessionNewResult>("session/new", params);
   }
@@ -414,6 +424,14 @@ export class WebSocketACPClient implements ACPTransport {
 
   async forkSession(sessionId: string, turn: number, code = true): Promise<ForkResult> {
     return this.call<ForkResult>(FORK_SESSION_METHOD, { sessionId, turn, code });
+  }
+
+  async mergeSession(sessionId: string): Promise<SessionMergeResult> {
+    return this.call<SessionMergeResult>(MERGE_SESSION_METHOD, { sessionId });
+  }
+
+  async sessionReceipts(sessionId: string): Promise<{ sessionId: string; turns: SessionTurnReceipt[] }> {
+    return this.call(SESSION_RECEIPTS_METHOD, { sessionId });
   }
 
   async listCheckpoints(sessionId: string): Promise<{ enabled: boolean; checkpoints: CheckpointInfo[] }> {

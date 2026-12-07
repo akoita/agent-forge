@@ -9,14 +9,14 @@ export interface SessionAlert {
 }
 
 interface AlertInputs {
-  /** A turn is running in the open session. */
-  running: boolean;
+  /** Sessions with a turn running. */
+  runningIds: string[];
   /** Approvals waiting across sessions. */
   waiting: number;
-  /** The open session's title. */
+  /** The open session's title, for approvals. */
   sessionTitle: string;
-  /** Whether the latest turn failed, read when `running` turns false. */
-  lastTurnFailed: boolean;
+  /** A session's title and whether its latest turn failed, read when its turn ends. */
+  describe: (sessionId: string) => { title: string; failed: boolean };
   /** The user turned notifications on (saved with the layout on the bridge). */
   wanted: boolean;
   setWanted: (on: boolean) => void;
@@ -54,17 +54,19 @@ function pageHidden(): boolean {
  * once they turn notifications on. Nothing fires while they are looking.
  */
 export function useSessionAlerts({
-  running,
+  runningIds,
   waiting,
   sessionTitle,
-  lastTurnFailed,
+  describe,
   wanted,
   setWanted,
 }: AlertInputs): SessionNotifications {
   const api = notificationApi();
   const [permission, setPermission] = useState<NotificationPermission>(() => api?.permission ?? "denied");
   const unseenRef = useRef(0);
-  const prevRunning = useRef(running);
+  const prevRunning = useRef<string[]>(runningIds);
+  const describeRef = useRef(describe);
+  describeRef.current = describe;
   const prevWaiting = useRef(waiting);
   const enabled = wanted && permission === "granted";
 
@@ -88,12 +90,17 @@ export function useSessionAlerts({
     [api, enabled],
   );
 
+  const runningKey = [...runningIds].sort().join(" ");
   useEffect(() => {
-    if (prevRunning.current && !running) {
-      fire({ kind: lastTurnFailed ? "failed" : "done", title: sessionTitle });
+    const now = new Set(runningIds);
+    for (const id of prevRunning.current) {
+      if (now.has(id)) continue;
+      const { title, failed } = describeRef.current(id);
+      fire({ kind: failed ? "failed" : "done", title });
     }
-    prevRunning.current = running;
-  }, [fire, lastTurnFailed, running, sessionTitle]);
+    prevRunning.current = runningIds;
+    // runningKey stands for runningIds.
+  }, [fire, runningKey]);
 
   useEffect(() => {
     if (waiting > prevWaiting.current) fire({ kind: "waiting", title: sessionTitle });

@@ -267,6 +267,7 @@ class SessionCheckpoints:
                     "enabled": True,
                     "staged": session.staged,
                     "workDir": session.work_dir,
+                    "worktree": ({"branch": session.worktree.branch} if session.worktree else None),
                     **changes,
                 },
             )
@@ -337,6 +338,15 @@ class SessionCheckpoints:
             )
             return
         enable = bool(params.get("enabled"))
+        if enable and session.worktree is not None:
+            await self._send(
+                make_error(
+                    req_id,
+                    JSONRPC_INVALID_REQUEST,
+                    "This session already works in its own worktree; merge it to bring changes in.",
+                )
+            )
+            return
         metadata = session.dev_session.metadata
         if enable and not session.staged:
             try:
@@ -387,7 +397,8 @@ class SessionCheckpoints:
                 make_error(req_id, JSONRPC_INVALID_PARAMS, "Need a path in the folder")
             )
             return
-        store = self.store_for(session.work_dir)
+        # A worktree session's lines are not in this folder until it is merged.
+        store = None if session.worktree is not None else self.store_for(session.work_dir)
         if store is None:
             await self._send(make_response(req_id, {"enabled": False, "ranges": [], "turns": []}))
             return

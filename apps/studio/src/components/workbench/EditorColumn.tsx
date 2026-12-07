@@ -7,6 +7,7 @@ import { InlineEditBox, InlineReviewBar } from "../InlineEdit";
 import { inlineDiff } from "../../utils/inlineEdit";
 import { MarkdownPreview } from "../MarkdownPreview";
 import { PreviewPane } from "../PreviewPane";
+import { SessionCompare } from "../SessionCompare";
 import { TabBar } from "../TabBar";
 import { TerminalPanel } from "../TerminalPanel";
 import { WelcomeScreen } from "../WelcomeScreen";
@@ -18,7 +19,11 @@ export function EditorColumn({ visible }: { visible: boolean }) {
   const { activeTab, viewMode } = editor;
   // The Super-Agent chat takes the Agent chat's place, so it shares the same split.
   const chatOpen = views.agent || views.superAgent;
-  const showsChanges = views.changes && store.changes.enabled;
+  const compareWith = views.compareWith && agent.activeSessionId && views.compareWith !== agent.activeSessionId
+    ? views.compareWith
+    : null;
+  const titleOf = (id: string) => agent.sessions.find((s) => s.sessionId === id);
+  const showsChanges = !compareWith && views.changes && store.changes.enabled;
   const showsDiffs = !showsChanges && views.reviewingDiff && store.allDiffs.length > 0;
   const showsPreview = !showsChanges && !showsDiffs && views.previewOpen && sandbox.preview;
   const inline = store.inlineEdit;
@@ -79,7 +84,26 @@ export function EditorColumn({ visible }: { visible: boolean }) {
         markdownView={editor.activeIsMarkdown ? editor.markdownView : undefined}
         onMarkdownViewChange={editor.setMarkdownView}
       />
-      {showsChanges ? (
+      {compareWith && agent.activeSessionId ? (
+        <SessionCompare
+          left={{
+            sessionId: agent.activeSessionId,
+            title: titleOf(agent.activeSessionId)?.title || "Open session",
+            branch: titleOf(agent.activeSessionId)?._meta?.worktreeBranch,
+          }}
+          right={{
+            sessionId: compareWith,
+            title: titleOf(compareWith)?.title || "Other session",
+            branch: titleOf(compareWith)?._meta?.worktreeBranch,
+          }}
+          load={store.loadReceipts}
+          onOpen={(id) => {
+            viewDispatch({ type: "set", patch: { compareWith: null } });
+            void agent.selectSession(id);
+          }}
+          onClose={() => viewDispatch({ type: "set", patch: { compareWith: null } })}
+        />
+      ) : showsChanges ? (
         <ChangesPane
           files={store.changes.files}
           turns={store.changes.turns}
@@ -92,6 +116,16 @@ export function EditorColumn({ visible }: { visible: boolean }) {
           staged={store.changes.staged}
           workDir={store.changes.workDir}
           onSetStaged={store.changes.canStage ? (on, discard) => void store.changes.setStaged(on, discard) : undefined}
+          worktree={
+            store.changes.worktreeBranch
+              ? {
+                  branch: store.changes.worktreeBranch,
+                  merging: store.merging,
+                  onMerge: agent.canMerge ? () => void store.mergeSession() : undefined,
+                  blocked: store.mergeBlocked,
+                }
+              : null
+          }
         />
       ) : showsDiffs ? (
         <DiffReviewPane

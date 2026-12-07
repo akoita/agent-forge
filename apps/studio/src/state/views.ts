@@ -23,6 +23,8 @@ export interface ViewState {
   changesFocus: string | null;
   /** The editor column shows the app preview instead of files. */
   previewOpen: boolean;
+  /** The editor column compares the open session with this one (#345). */
+  compareWith: string | null;
   apiKeys: { open: boolean; provider?: string };
 }
 
@@ -56,6 +58,7 @@ export const INITIAL_VIEWS: ViewState = {
   changes: false,
   changesFocus: null,
   previewOpen: false,
+  compareWith: null,
   apiKeys: { open: false },
 };
 
@@ -82,7 +85,7 @@ export function viewsReducer(state: ViewState, action: ViewAction): ViewState {
       return { ...state, [other]: false, [action.tray]: !state[action.tray] };
     }
     case "showFiles":
-      return { ...state, reviewingDiff: false, previewOpen: false, changes: false };
+      return { ...state, reviewingDiff: false, previewOpen: false, changes: false, compareWith: null };
     case "reset":
       return INITIAL_VIEWS;
   }
