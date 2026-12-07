@@ -658,6 +658,8 @@ export interface StudioLayout {
   theme: ThemePreference;
   /** Activity bar shows labels beside its icons. Shared by every folder, like the theme. */
   activityExpanded: boolean;
+  /** Browser notifications when a turn ends or needs the user. Shared by every folder. */
+  notifications?: boolean;
 }
 
 export const DEFAULT_LAYOUT: StudioLayout = {

@@ -286,17 +286,18 @@ class CheckpointStore:
             target = self._tree_of(checkpoint_id)
             return [path for _status, path in self._diff(target, now)]
 
-    def restore(self, checkpoint_id: str, *, turn: int = 0) -> RestoreResult:
+    def restore(self, checkpoint_id: str, *, turn: int = 0, session_id: str = "") -> RestoreResult:
         """Put every captured path back as it was at *checkpoint_id*.
 
         Paths created since are deleted. Ignored and skipped files are left
-        alone. A ``rewind`` checkpoint is taken first so this can be undone.
+        alone. A ``rewind`` checkpoint is taken first so this can be undone;
+        it belongs to *session_id* when given, else to the checkpoint's session.
         """
         target_cp = self.get(checkpoint_id)
         if target_cp is None:
             raise CheckpointError(f"Unknown checkpoint: {checkpoint_id}")
         undo = self.snapshot(
-            target_cp.session_id,
+            session_id or target_cp.session_id,
             turn=turn or target_cp.turn,
             kind="rewind",
             label=f"Before rewinding to {checkpoint_id[:12]}",

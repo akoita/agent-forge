@@ -25,6 +25,7 @@ export interface StudioActionDeps {
   disconnect: () => void;
   focusPrompt: () => void;
   toggleAgent: () => void;
+  toggleSessions: () => void;
   toggleExplorer: () => void;
   toggleFocus: () => void;
   /** Current focus mode, for the action's title. */
@@ -80,6 +81,7 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "agent.clearLineMarks", category: "Agent", title: "Clear the agent's line marks", enabled: d.canClearAgentLines, run: d.clearAgentLines },
       { id: "agent.verify", category: "Agent", title: "Show verification", enabled: d.connected, run: d.toggleVerification },
       { id: "view.agent", category: "View", title: "Show or hide the agent", enabled: d.connected, run: d.toggleAgent },
+      { id: "view.sessions", category: "View", title: "Show or hide sessions", keys: { mod: true, shift: true, key: "s" }, enabled: d.connected, run: d.toggleSessions },
       { id: "view.explorer", category: "View", title: "Show or hide files", keys: { mod: true, key: "b" }, enabled: true, run: d.toggleExplorer },
       {
         id: "view.focus",

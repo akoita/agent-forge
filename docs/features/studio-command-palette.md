@@ -34,6 +34,7 @@ flowchart LR
 | `` Ctrl+` `` | Show or hide the terminal |
 | `Ctrl+Shift+V` | Toggle Markdown preview |
 | `Ctrl+B` | Show or hide files |
+| `Ctrl+Shift+S` | Show or hide sessions |
 | `Ctrl+Shift+E` | Focus the editor, or focus the agent again |
 
 - In the palette, `↑` and `↓` move, `Enter` runs, and `Esc` closes.

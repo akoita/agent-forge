@@ -29,7 +29,25 @@ export interface SessionInfo {
     turnCount?: number;
     /** "supervisor" for a Super-Agent chat, "agent" (or absent) for a coding chat. */
     role?: SessionRole;
+    /** How the latest turn ended; empty before the first turn. */
+    outcome?: SessionOutcome | "";
+    /** The session this one was forked from. */
+    forkedFrom?: string | null;
   };
+}
+
+/** How a session's latest turn ended, as the bridge records it. */
+export type SessionOutcome = "verified" | "failed" | "done" | "stopped";
+
+export interface ForkResult {
+  sessionId: string;
+  title: string;
+  turnsKept: number;
+  /** `restored`: the folder went back to that turn. `unchanged`: it already matched. `kept`: not touched. */
+  code: "restored" | "unchanged" | "kept";
+  restored: string[];
+  deleted: string[];
+  undoCheckpointId: string | null;
 }
 
 export type SessionRole = "agent" | "supervisor";
@@ -170,6 +188,8 @@ export interface RewindResult {
   prompt?: string;
 }
 
+export const RENAME_SESSION_METHOD = "_agentforge/session/rename";
+export const FORK_SESSION_METHOD = "_agentforge/session/fork";
 export const LIST_CHECKPOINTS_METHOD = "_agentforge/checkpoints/list";
 export const REWIND_METHOD = "_agentforge/rewind";
 export const DIFF_METHOD = "_agentforge/checkpoints/diff";
@@ -479,6 +499,10 @@ export interface ACPTransport {
   ): Promise<SessionPromptResult>;
   /** Optional: transports without the extension never check the model. */
   checkModel?(sessionId: string): Promise<ModelCheckResult>;
+  /** Optional: rename a session (Agent Forge extension). */
+  renameSession?(sessionId: string, title: string): Promise<{ sessionId: string; title: string }>;
+  /** Optional: copy a session up to `turn`, with that turn's files unless `code` is false. */
+  forkSession?(sessionId: string, turn: number, code?: boolean): Promise<ForkResult>;
   /** Optional: transports without checkpoints cannot rewind. */
   listCheckpoints?(sessionId: string): Promise<{ enabled: boolean; checkpoints: CheckpointInfo[] }>;
   rewind?(sessionId: string, checkpointId: string, scope: RewindScope): Promise<RewindResult>;

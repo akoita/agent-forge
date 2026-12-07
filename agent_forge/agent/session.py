@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import shutil
@@ -121,6 +122,10 @@ class SessionSummary:
     updated_at: datetime
     role: str = "agent"
     """``agent`` for a coding chat, ``supervisor`` for the Super-Agent chat."""
+    last_outcome: str = ""
+    """How the latest turn ended: ``verified``, ``failed``, ``done``, ``stopped`` or ``""``."""
+    forked_from: str = ""
+    """The session this one was forked from, or ``""``."""
 
 
 @dataclass
@@ -286,6 +291,50 @@ class DevSession:
         self.updated_at = datetime.now(UTC)
         return cut
 
+    def fork(self, new_id: str, keep_turns: int) -> DevSession:
+        """Return a copy of this session that keeps its first *keep_turns* turns.
+
+        The copy gets *new_id*, fresh timestamps and a ``forked_from`` note in
+        its metadata. This session is not changed.
+
+        Args:
+            new_id: Id for the new session.
+            keep_turns: How many turns, from the first, the copy keeps.
+
+        Returns:
+            The new, unsaved session.
+        """
+        keep = max(0, min(keep_turns, len(self.turns)))
+        metadata = copy.deepcopy(self.metadata)
+        metadata["forked_from"] = {"session_id": self.id, "turn": keep}
+        metadata.pop("last_outcome", None)
+        child = DevSession(
+            repo_path=self.repo_path,
+            id=validate_session_id(new_id),
+            title=self.title,
+            provider=self.provider,
+            model=self.model,
+            profile_id=self.profile_id,
+            approval_mode=self.approval_mode,
+            sandbox_backend=self.sandbox_backend,
+            sandbox_image=self.sandbox_image,
+            system_prompt=self.system_prompt,
+            messages=list(self.messages),
+            tool_invocations=list(self.tool_invocations),
+            turns=list(self.turns),
+            context_state=copy.deepcopy(self.context_state),
+            total_tokens=self.total_tokens,
+            metadata=metadata,
+        )
+        archived = metadata.get("archived_turns")
+        child.rewind_to(keep)
+        # The turns the fork leaves out stay with the original, not in the fork's archive.
+        if archived:
+            child.metadata["archived_turns"] = archived
+        else:
+            child.metadata.pop("archived_turns", None)
+        return child
+
     def to_summary(self) -> SessionSummary:
         """Return compact metadata summary for listings."""
         return SessionSummary(
@@ -299,7 +348,15 @@ class DevSession:
             total_tokens=self.total_tokens,
             created_at=self.created_at,
             updated_at=self.updated_at,
+            role=str(self.metadata.get("role") or "agent"),
+            last_outcome=str(self.metadata.get("last_outcome") or ""),
+            forked_from=_forked_from(self.metadata),
         )
+
+
+def _forked_from(metadata: dict[str, Any]) -> str:
+    origin = metadata.get("forked_from")
+    return str(origin.get("session_id") or "") if isinstance(origin, dict) else ""
 
 
 def _default_sessions_dir() -> Path:
@@ -445,6 +502,8 @@ class SessionStore:
             if resolved_filter is not None and entry_repo != resolved_filter:
                 continue
             turns = meta.get("turns") or []
+            extra = meta.get("metadata") or {}
+            extra = extra if isinstance(extra, dict) else {}
             summaries.append(
                 SessionSummary(
                     id=str(meta["id"]),
@@ -457,7 +516,9 @@ class SessionStore:
                     total_tokens=deserialize_token_usage(meta.get("total_tokens")),
                     created_at=datetime.fromisoformat(str(meta["created_at"])),
                     updated_at=datetime.fromisoformat(str(meta["updated_at"])),
-                    role=str((meta.get("metadata") or {}).get("role") or "agent"),
+                    role=str(extra.get("role") or "agent"),
+                    last_outcome=str(extra.get("last_outcome") or ""),
+                    forked_from=_forked_from(extra),
                 )
             )
 

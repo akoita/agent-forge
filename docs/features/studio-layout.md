@@ -53,6 +53,7 @@ Saved values and their ranges:
 | `focus` | `agent` or `editor` | `agent` |
 | `theme` | `system`, `dark`, `light` or `contrast` | `system` |
 | `activityExpanded` | true or false | false |
+| `notifications` | true or false (shared by every folder) | false |
 
 The bridge refuses values outside these ranges with `422`. A damaged file falls back to the defaults.
 

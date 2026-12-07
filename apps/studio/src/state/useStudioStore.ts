@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef } from "react";
 import { providerLabel } from "../components/ApiKeysDialog";
 import type { ComposerHandle } from "../components/PromptComposer";
 import type { ToolCallEntry } from "../components/ToolCallCard";
+import { useSessionAlerts } from "../hooks/useSessionAlerts";
 import { useAcpSession } from "../hooks/useAcpSession";
 import { useStudioLayout } from "../hooks/useStudioLayout";
 import { useTheme } from "../theme/useTheme";
@@ -387,6 +388,35 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     [agent, changes, notices, setDraft, tree],
   );
 
+  const forkTurn = useCallback(
+    async (turn: number, code: boolean) => {
+      const result = await agent.forkSession(turn, code);
+      if (!result) return;
+      const files = result.restored.length + result.deleted.length;
+      const filesNote =
+        result.code === "restored"
+          ? `, ${files} file${files === 1 ? "" : "s"} put back to that turn`
+          : result.code === "kept"
+            ? ", files left as they are"
+            : "";
+      notices.setStatus(`Forked turn ${turn} into “${result.title}”${filesNote}`);
+      void tree.loadWorkspace();
+      void changes.load();
+    },
+    [agent, changes, notices, tree],
+  );
+
+  const activeSessionTitle =
+    agent.sessions.find((s) => s.sessionId === agent.activeSessionId)?.title || "Agent session";
+  const alerts = useSessionAlerts({
+    running: agent.promptRunning,
+    waiting: agent.pendingPermissionCount,
+    sessionTitle: activeSessionTitle,
+    lastTurnFailed: agent.verification.status === "failed",
+    wanted: Boolean(layout.notifications),
+    setWanted: (on) => updateLayout({ notifications: on }),
+  });
+
   const verificationRun = useMemo(() => latestVerificationRun(agent.timeline), [agent.timeline]);
   const activeDiagnostics = useMemo(
     () => (editor.activePath ? diagnostics.filter((d) => d.path === editor.activePath) : []),
@@ -442,6 +472,8 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     focusPrompt,
     setDraft,
     rewindTurn,
+    forkTurn,
+    alerts,
   };
 }
 

@@ -54,6 +54,14 @@ from agent_forge.acp.protocol import (
     model_providers,
     translate_acp_mcp_servers,
 )
+from agent_forge.acp.session_admin import (
+    FORK_METHOD,
+    RENAME_METHOD,
+    SessionAdminError,
+    clean_title,
+    fork_session,
+    turn_outcome,
+)
 from agent_forge.acp.session_checkpoints import (
     ACCEPT_METHOD,
     ATTRIBUTION_METHOD,
@@ -402,6 +410,8 @@ def _map_session_summary(summary: SessionSummary) -> dict[str, Any]:
             "model": summary.model,
             "turnCount": summary.turn_count,
             "role": summary.role or AGENT_ROLE,
+            "outcome": summary.last_outcome,
+            "forkedFrom": summary.forked_from or None,
         },
     }
 
@@ -1673,6 +1683,11 @@ class ACPServer:
                     run=run,
                     context_engine=session.context_engine,
                 )
+            end_meta = self._turn_end_meta(run, session, stream_state)
+            session.dev_session.metadata["last_outcome"] = turn_outcome(
+                str(getattr(run.state, "value", run.state)),
+                end_meta.get("agentForge", {}).get("receipt"),
+            )
             self._persist_acp_session(session)
             final_text = session.dev_session.turns[-1].response
             if not stream_state["saw_assistant_delta"] and final_text and final_text.strip():
@@ -1688,7 +1703,6 @@ class ACPServer:
                         },
                     )
                 )
-            end_meta = self._turn_end_meta(run, session, stream_state)
             await self._checkpoints.after_turn(
                 session,
                 session.turn_number,
@@ -1710,6 +1724,10 @@ class ACPServer:
             )
         except Exception as exc:
             logger.exception("acp_prompt_failed", session_id=session.session_id, exc_info=exc)
+            session.dev_session.metadata["last_outcome"] = "failed"
+            # The session list shows the failure; saving must not hide the error reply.
+            with contextlib.suppress(Exception):
+                self._persist_acp_session(session)
             info = describe_error(str(exc), error_type=type(exc).__name__)
             await self._send_json(
                 make_error(
@@ -1794,6 +1812,75 @@ class ACPServer:
         task = asyncio.create_task(_run())
         self._background_tasks.add(task)
         task.add_done_callback(self._background_tasks.discard)
+
+    def _stored_session(self, raw_id: Any) -> Any:
+        """The loaded or stored ``DevSession`` for *raw_id*, or ``None``."""
+        try:
+            session_id = validate_session_id(str(raw_id or ""))
+        except ValueError:
+            return None
+        live = self._sessions.get(session_id)
+        if live is not None:
+            return live.dev_session
+        if self._session_store.exists(session_id):
+            return self._session_store.load(session_id)
+        return None
+
+    async def _handle_session_rename(
+        self,
+        req_id: int | str | None,
+        params: dict[str, Any],
+    ) -> None:
+        """Answer ``_agentforge/session/rename``."""
+        dev = self._stored_session(params.get("sessionId"))
+        if dev is None:
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown sessionId"))
+            return
+        try:
+            dev.title = clean_title(params.get("title"))
+        except SessionAdminError as exc:
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, str(exc)))
+            return
+        live = self._sessions.get(dev.id)
+        if live is not None:
+            self._persist_acp_session(live)
+        else:
+            self._session_store.save(dev)
+        await self._send_json(make_response(req_id, {"sessionId": dev.id, "title": dev.title}))
+
+    async def _handle_session_fork(
+        self,
+        req_id: int | str | None,
+        params: dict[str, Any],
+    ) -> None:
+        """Answer ``_agentforge/session/fork``: a new session from one turn of another."""
+        session = self._session_from(params)
+        if session is None or session.dev_session is None:
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown sessionId"))
+            return
+        if session.active_run_task is not None and not session.active_run_task.done():
+            await self._send_json(
+                make_error(req_id, JSONRPC_INVALID_REQUEST, "Stop the turn before forking")
+            )
+            return
+        try:
+            turn = int(params.get("turn", 0))
+        except (TypeError, ValueError):
+            turn = 0
+        try:
+            result = await fork_session(
+                session.dev_session,
+                turn=turn,
+                with_code=params.get("code", True) is not False,
+                work_dir=session.work_dir,
+                staged=session.staged,
+                checkpoints=self._checkpoints,
+            )
+        except SessionAdminError as exc:
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, str(exc)))
+            return
+        self._session_store.save(result.session)
+        await self._send_json(make_response(req_id, result.to_json()))
 
     def _session_from(self, params: dict[str, Any]) -> ACPSession | None:
         return self._sessions.get(str(params.get("sessionId", "")).strip())
@@ -1908,6 +1995,8 @@ class ACPServer:
             ATTRIBUTION_METHOD: self._handle_attribution,
             CLEAR_ATTRIBUTION_METHOD: self._handle_clear_attribution,
             NETWORK_METHOD: self._handle_network,
+            RENAME_METHOD: self._handle_session_rename,
+            FORK_METHOD: self._handle_session_fork,
         }
         if method == "session/cancel":
             await self._handle_session_cancel(params)

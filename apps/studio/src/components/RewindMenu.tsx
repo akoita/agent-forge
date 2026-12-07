@@ -1,4 +1,4 @@
-import { History } from "lucide-react";
+import { GitFork, History, type LucideIcon } from "lucide-react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RewindScope } from "../types/acp";
@@ -24,6 +24,19 @@ const CHOICES: { scope: RewindScope; title: string; detail: string }[] = [
 /** Roughly the open menu's height, to choose whether it opens up or down. */
 const MENU_HEIGHT = 200;
 
+const FORK_CHOICES: { code: boolean; title: string; detail: string }[] = [
+  {
+    code: true,
+    title: "Fork with files",
+    detail: "New session with the messages up to here; files go back to the end of this turn.",
+  },
+  {
+    code: false,
+    title: "Fork conversation only",
+    detail: "New session with the messages up to here; files stay as they are.",
+  },
+];
+
 interface RewindMenuProps {
   /** 1-based turn this menu rewinds to before. */
   turn: number;
@@ -36,6 +49,54 @@ interface RewindMenuProps {
  * rewind is saved first, so it can itself be undone.
  */
 export function RewindMenu({ turn, disabled = false, onRewind }: RewindMenuProps) {
+  return (
+    <TurnMenu
+      label="Rewind"
+      icon={History}
+      menuLabel={`Rewind turn ${turn}`}
+      title={disabled ? "Wait for the turn to finish" : "Rewind to before this turn"}
+      disabled={disabled}
+      choices={CHOICES.map((choice) => ({ ...choice, key: choice.scope, run: () => onRewind(turn, choice.scope) }))}
+    />
+  );
+}
+
+interface ForkMenuProps {
+  /** 1-based turn the fork keeps up to. */
+  turn: number;
+  disabled?: boolean;
+  onFork: (turn: number, code: boolean) => void;
+}
+
+/** "Fork" on a turn: a new session that keeps this turn and the ones before it. */
+export function ForkMenu({ turn, disabled = false, onFork }: ForkMenuProps) {
+  return (
+    <TurnMenu
+      label="Fork"
+      icon={GitFork}
+      menuLabel={`Fork from turn ${turn}`}
+      title={disabled ? "Wait for the turn to finish" : "Start a new session from this turn"}
+      disabled={disabled}
+      choices={FORK_CHOICES.map((choice) => ({
+        ...choice,
+        key: choice.code ? "code" : "talk",
+        run: () => onFork(turn, choice.code),
+      }))}
+    />
+  );
+}
+
+interface TurnMenuProps {
+  label: string;
+  icon: LucideIcon;
+  menuLabel: string;
+  title: string;
+  disabled: boolean;
+  choices: { key: string; title: string; detail: string; run: () => void }[];
+}
+
+/** A small button on a turn that opens a menu of choices, portalled to <body>. */
+function TurnMenu({ label, icon: Icon, menuLabel, title, disabled, choices }: TurnMenuProps) {
   // Where the open menu sits. Timeline items contain their paint, so the menu
   // is portalled to <body> and fixed to the window; it opens upwards when
   // there is no room below.
@@ -90,11 +151,11 @@ export function RewindMenu({ turn, disabled = false, onRewind }: RewindMenuProps
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
-        title={disabled ? "Wait for the turn to finish" : "Rewind to before this turn"}
+        title={title}
         onClick={toggle}
       >
-        <History size={14} aria-hidden="true" />
-        <span>Rewind</span>
+        <Icon size={14} aria-hidden="true" />
+        <span>{label}</span>
       </button>
       {position
         ? createPortal(
@@ -103,7 +164,7 @@ export function RewindMenu({ turn, disabled = false, onRewind }: RewindMenuProps
               className="rewind-menu"
               style={position}
               role="menu"
-              aria-label={`Rewind turn ${turn}`}
+              aria-label={menuLabel}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
                   setPosition(null);
@@ -111,16 +172,16 @@ export function RewindMenu({ turn, disabled = false, onRewind }: RewindMenuProps
                 }
               }}
             >
-              {CHOICES.map((choice, idx) => (
+              {choices.map((choice, idx) => (
                 <button
-                  key={choice.scope}
+                  key={choice.key}
                   type="button"
                   role="menuitem"
                   className="rewind-item"
                   autoFocus={idx === 0}
                   onClick={() => {
                     setPosition(null);
-                    onRewind(turn, choice.scope);
+                    choice.run();
                   }}
                 >
                   <strong>{choice.title}</strong>
