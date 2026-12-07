@@ -110,6 +110,18 @@ def build_read_only_registry(parent_tools: ToolRegistry) -> ToolRegistry:
     return child
 
 
+def build_investigate_registry(parent_tools: ToolRegistry) -> ToolRegistry:
+    """Return the read-only tools plus ``run_shell``, for investigators.
+
+    An investigator runs commands such as tests in its sandbox, inside a
+    throwaway worktree, but gets no file-editing or git-writing tool.
+    """
+    child = build_read_only_registry(parent_tools)
+    if "run_shell" in {d.name for d in parent_tools.list_definitions()}:
+        child.register(parent_tools.get("run_shell"))
+    return child
+
+
 def build_worker_registry(
     parent_tools: ToolRegistry,
     *,

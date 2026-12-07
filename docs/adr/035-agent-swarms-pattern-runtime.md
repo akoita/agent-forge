@@ -28,7 +28,7 @@ The supervisor writes a typed swarm plan. The runtime validates it, shows the us
 | `best_of_n` | Check filters; judge recommends; user confirms; only the winner is integrated |
 | `split` | Ordered merge onto a swarm branch, whole-goal check, one integration |
 | `review` | Read-only reviewers, one refuter per finding, one report |
-| `hypothesis` | Read-only investigators, then one fix thread |
+| `hypothesis` | Investigators with read tools and test runs in throwaway worktrees, then one fix thread |
 
 ### 4. Selection picks one candidate; it never blends
 

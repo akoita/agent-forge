@@ -87,6 +87,8 @@ class SwarmMember(BaseModel):
     role: str = "attempt"
     lens: str = ""
     """``review`` only: what this reviewer looks for, such as correctness or tests."""
+    hypothesis: str = ""
+    """``hypothesis`` only: the explanation this investigator tests."""
     provider: str | None = None
     model: str | None = None
     scope_globs: list[str] = Field(default_factory=list)

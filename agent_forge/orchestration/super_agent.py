@@ -85,6 +85,8 @@ class TicketKind(StrEnum):
     REVIEW = "review"
     FIX = "fix"
     REMEDIATE = "remediate"
+    INVESTIGATE = "investigate"
+    """Runs commands in a throwaway worktree to gather evidence; its changes are discarded."""
 
 
 class RiskLevel(StrEnum):
@@ -96,6 +98,8 @@ class RiskLevel(StrEnum):
 
 
 _READ_ONLY_KINDS = frozenset({TicketKind.RESEARCH, TicketKind.REVIEW})
+_ANSWER_KINDS = _READ_ONLY_KINDS | {TicketKind.INVESTIGATE}
+"""Kinds whose result is an answer, never a change to the user's branch."""
 
 
 VALID_TICKET_TRANSITIONS: dict[TicketState, frozenset[TicketState]] = {
@@ -362,11 +366,11 @@ def serialize_overlapping_scopes(tickets: list[Ticket]) -> list[Ticket]:
     deps_map: dict[str, set[str]] = {t.ticket_id: set(t.depends_on) for t in tickets}
     for idx_b in range(len(tickets)):
         later = tickets[idx_b]
-        if later.kind in _READ_ONLY_KINDS:
+        if later.kind in _ANSWER_KINDS:
             continue
         for idx_a in range(idx_b):
             earlier = tickets[idx_a]
-            if earlier.kind in _READ_ONLY_KINDS:
+            if earlier.kind in _ANSWER_KINDS:
                 continue
             if earlier.ticket_id in deps_map[later.ticket_id]:
                 continue
@@ -875,7 +879,7 @@ class TicketLedger:
             return False
         if dep.state == TicketState.INTEGRATED:
             return True
-        return dep.kind in _READ_ONLY_KINDS and dep.state == TicketState.READY_FOR_REVIEW
+        return dep.kind in _ANSWER_KINDS and dep.state == TicketState.READY_FOR_REVIEW
 
     def ready_to_dispatch(self) -> list[Ticket]:
         """Return ``ADMITTED`` tickets whose dependencies are satisfied."""

@@ -119,6 +119,12 @@ claim goes to a read-only checker that tries to refute it; only claims that \
 hold are reported. Give instructions naming what to review (for example "the \
 uncommitted changes" or a file list) and lenses. integrate_swarm on a finished \
 review starts one fix thread from the claims that hold.
+- hypothesis: for an unclear failure (a flaky or failing test, a wrong result \
+with no obvious cause). Give 2 to 4 distinct hypotheses about the cause. Each \
+investigator runs in a throwaway copy with read-only tools plus commands such \
+as tests in its sandbox, and reports supported, rejected or inconclusive with \
+evidence. integrate_swarm on a finished hypothesis swarm starts one fix thread \
+from the supported hypotheses; when none held up, propose new hypotheses instead.
 - split: one member per disjoint part of the goal (for example an endpoint and \
 its README section). Give each member scope_globs naming the only files it may \
 change. Members whose scopes overlap must be ordered with depends_on (titles of \
@@ -517,6 +523,19 @@ def _report_lines(report: dict[str, Any]) -> list[str]:
     return out
 
 
+def _hypothesis_lines(report: dict[str, Any]) -> list[str]:
+    """A hypothesis swarm's verdicts, supported ones first, with their evidence."""
+    rows = sorted(report.get("hypotheses") or [], key=lambda r: r.get("verdict") != "supported")
+    out = ["Hypotheses:"]
+    for r in rows:
+        out.append(f"- [{r.get('verdict')}] {r.get('hypothesis') or r.get('title')}")
+        if r.get("evidence"):
+            out.append(f"  Evidence: {r['evidence']}")
+        if r.get("verdict") == "supported" and r.get("fix"):
+            out.append(f"  Suggested fix: {r['fix']}")
+    return out
+
+
 def _judgment_lines(item: dict[str, Any], found: list[dict[str, Any]]) -> list[str]:
     """The judge's recommendation, or why there is none yet."""
     if item.get("judging"):
@@ -564,6 +583,18 @@ def _plan_members(
                 "lens": lens,
             }
             for lens in lenses or ["correctness"]
+        ]
+    elif _str_arg(args, "pattern") == "hypothesis":
+        raw = args.get("hypotheses")
+        ideas = [str(x).strip() for x in raw if str(x).strip()] if isinstance(raw, list) else []
+        instructions = _str_arg(args, "instructions") or "-"
+        members = [
+            {
+                "title": f"Hypothesis {i}",
+                "instructions": instructions,
+                "hypothesis": idea,
+            }
+            for i, idea in enumerate(ideas, start=1)
         ]
     else:
         count = args.get("count")
@@ -659,6 +690,8 @@ class _SwarmActions:
             lines += _member_lines(item)
         if item["pattern"] == "review" and item.get("report"):
             lines += ["", *_report_lines(item["report"])]
+        if item["pattern"] == "hypothesis" and item.get("report"):
+            lines += ["", *_hypothesis_lines(item["report"])]
         if item["pattern"] == "split" and item.get("check"):
             check = item["check"]
             lines += ["", f"Whole-goal check: {check.get('status')}. {check.get('summary', '')}"]
@@ -677,7 +710,7 @@ class _SwarmActions:
     async def integrate(self, args: dict[str, Any]) -> str:
         swarm_id = _str_arg(args, "swarm_id")
         thread_id = _str_arg(args, "thread_id")
-        if self.swarms.detail(self.workspace, swarm_id)["pattern"] == "review":
+        if self.swarms.detail(self.workspace, swarm_id)["pattern"] in ("review", "hypothesis"):
             item = await self.swarms.start_fix_thread(self.workspace, swarm_id)
             fix = item["selection"]
             return f"Started fix thread `{fix['thread_id']}` {fix['title']}: {_swarm_line(item)}"
@@ -705,7 +738,15 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
                 "properties": {
                     "title": {"type": "string", "description": "Short title, under 60 characters."},
                     "goal": {"type": "string", "description": "What the swarm must achieve."},
-                    "pattern": {"type": "string", "enum": ["best_of_n", "split", "review"]},
+                    "pattern": {
+                        "type": "string",
+                        "enum": ["best_of_n", "split", "review", "hypothesis"],
+                    },
+                    "hypotheses": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "hypothesis: one investigator per possible cause.",
+                    },
                     "lenses": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -829,7 +870,8 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
             "Merge a finished swarm into the user's current branch. best_of_n: pass the "
             "chosen member's thread_id; the others are discarded. split: no thread_id; the "
             "swarm branch with every part is merged. review: starts one fix thread from the "
-            "claims that hold. The user approves each call.",
+            "claims that hold. hypothesis: starts one fix thread from the supported "
+            "hypotheses. The user approves each call.",
             {
                 "type": "object",
                 "properties": {"swarm_id": _SWARM_ID_PARAM, "thread_id": _ID_PARAM},
@@ -843,7 +885,7 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
                 "your current branch, and discard the others."
                 if args.get("thread_id")
                 else f"Merge or act on the result of swarm {args.get('swarm_id', '?')}: a split "
-                "swarm merges every part; a review starts one fix thread."
+                "swarm merges every part; a review or hypothesis swarm starts one fix thread."
             ),
             category="swarm_integration",
             always_ask=True,
