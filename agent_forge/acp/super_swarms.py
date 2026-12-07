@@ -1070,8 +1070,10 @@ class SwarmService:
                 if policy is not None:
                     await policy.aclose()
         record["policy"] = getattr(policy, "name", "none")
-        ledger = await asyncio.to_thread(self._load, root)
-        swarm = ledger.update_swarm(swarm_id, judgment=record)
+        async with self._lock:
+            # Reload under the lock: a choice made while the judge ran must not be overwritten.
+            ledger = await asyncio.to_thread(self._load, root)
+            swarm = ledger.update_swarm(swarm_id, judgment=record)
         self._changed(swarm)
         await self._maybe_auto_select(root, swarm, cfg.super_agent.swarm_auto_min_confidence)
         return self.detail(root, swarm_id)
@@ -1089,14 +1091,16 @@ class SwarmService:
                 why += f" {record['reason']}"
             await self.select(root, swarm.swarm_id, winner, by="judge", reason=why)
             return
-        ledger = await asyncio.to_thread(self._load, root)
         note = (
             f"The judge is {confidence:.0%} confident, under the {threshold:.0%} needed to "
             "choose alone; choose a member."
             if winner
             else "The judge could not recommend a member; choose one."
         )
-        swarm = ledger.update_swarm(swarm.swarm_id, detail=f"{swarm.detail}\n{note}".strip())
+        async with self._lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            swarm = ledger.get_swarm(swarm.swarm_id)
+            swarm = ledger.update_swarm(swarm.swarm_id, detail=f"{swarm.detail}\n{note}".strip())
         self._changed(swarm)
 
     def selection_log(self, root: Path) -> list[dict[str, Any]]:
