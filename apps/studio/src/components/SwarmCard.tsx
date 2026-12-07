@@ -12,6 +12,8 @@ import {
   GitMerge,
   Loader2,
   Scale,
+  ShieldCheck,
+  Wrench,
   Users,
   XCircle,
 } from "lucide-react";
@@ -20,6 +22,7 @@ import { statusLook } from "./SuperAgentPanel";
 import type {
   SuperSwarm,
   SwarmCandidate,
+  SwarmClaim,
   SwarmDetailResponse,
   SwarmJudgment,
   SwarmMemberRow,
@@ -445,6 +448,59 @@ function CandidateColumn({
   );
 }
 
+const VERDICT_LOOK: Record<SwarmClaim["verdict"], { label: string; tone: Tone }> = {
+  holds: { label: "Holds", tone: "danger" },
+  unclear: { label: "Unclear", tone: "warn" },
+  unchecked: { label: "Not checked", tone: "warn" },
+  pending: { label: "Checking", tone: "info" },
+  refuted: { label: "Refuted", tone: "muted" },
+};
+
+function ClaimRow({ claim }: { claim: SwarmClaim }) {
+  const look = VERDICT_LOOK[claim.verdict] ?? VERDICT_LOOK.unclear;
+  const where = claim.file ? `${claim.file}${claim.line ? `:${claim.line}` : ""}` : "";
+  return (
+    <li className={`swarm-claim tone-${look.tone}`}>
+      <div className="swarm-claim-head">
+        <span className={`thread-badge tone-${look.tone}`}>{look.label}</span>
+        <strong>{claim.title}</strong>
+        {where ? <code>{where}</code> : null}
+      </div>
+      {claim.detail ? <p>{claim.detail}</p> : null}
+      {claim.reason ? <p className="swarm-compare-muted">Checker: {claim.reason}</p> : null}
+    </li>
+  );
+}
+
+/** A review swarm's claims: the ones that hold first, refuted ones folded away. */
+function ReviewReport({ claims }: { claims: SwarmClaim[] }) {
+  const kept = claims.filter((c) => c.verdict !== "refuted");
+  const refuted = claims.filter((c) => c.verdict === "refuted");
+  return (
+    <section className="thread-section" aria-label="Review report">
+      <h3>
+        <ShieldCheck size={ICON} /> {kept.length} of {claims.length} claims hold
+      </h3>
+      {claims.length === 0 ? <p className="swarm-compare-muted">The reviewers found nothing to report.</p> : null}
+      <ul className="swarm-claims">
+        {kept.map((c) => (
+          <ClaimRow key={c.id} claim={c} />
+        ))}
+      </ul>
+      {refuted.length > 0 ? (
+        <details className="swarm-refuted">
+          <summary>{refuted.length} refuted and dropped</summary>
+          <ul className="swarm-claims">
+            {refuted.map((c) => (
+              <ClaimRow key={c.id} claim={c} />
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </section>
+  );
+}
+
 /** A split swarm's whole-goal check on its swarm branch. */
 function GoalCheck({ swarm }: { swarm: SuperSwarm }) {
   const check = swarm.check ?? {};
@@ -570,6 +626,11 @@ export function SwarmView({
             <GitMerge size={ICON} /> {chosen ? `Merge ${chosen.title}` : "Merge all parts"}
           </button>
         ) : null}
+        {swarm.state === "ready" && swarm.pattern === "review" && (swarm.report?.kept ?? 0) > 0 && onIntegrate ? (
+          <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={onIntegrate}>
+            <Wrench size={ICON} /> Start a fix thread
+          </button>
+        ) : null}
         {isSwarmOpen(swarm) && onCancel ? (
           <button type="button" className="super-btn super-btn-danger" disabled={busy} onClick={onCancel}>
             <CircleSlash size={ICON} /> Stop swarm
@@ -595,6 +656,7 @@ export function SwarmView({
           </section>
         ) : null}
         {swarm.pattern === "split" && swarm.check?.status ? <GoalCheck swarm={swarm} /> : null}
+        {swarm.pattern === "review" && swarm.report?.claims ? <ReviewReport claims={swarm.report.claims} /> : null}
         <section className="thread-section" aria-label="Members">
           <h3>Members</h3>
           <SwarmLanes swarm={swarm} onOpenThread={onOpenThread} />

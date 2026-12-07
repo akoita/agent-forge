@@ -420,12 +420,34 @@ export interface SuperSwarm {
   judging?: boolean;
   /** Split swarms: the branch that collects every part. */
   branch?: string;
+  /** Review swarms: the reviewers' claims and each checker's verdict. */
+  report?: SwarmReport;
   /** Split swarms: the whole-goal check on the swarm branch. */
   check?: { status?: "passed" | "failed" | "unchecked"; summary?: string; command?: string };
   created_at: string;
   started_at: string;
   finished_at: string;
   live: boolean;
+}
+
+/** One claim a review swarm's reviewer made, with its checker's verdict. */
+export interface SwarmClaim {
+  id: number;
+  title: string;
+  file: string;
+  line: number | null;
+  detail: string;
+  lenses?: string[];
+  verdict: "holds" | "refuted" | "unclear" | "unchecked" | "pending";
+  reason?: string;
+}
+
+/** A review swarm's result. */
+export interface SwarmReport {
+  claims?: SwarmClaim[];
+  reviewers?: { title: string; lens: string; status: string; claims: number }[];
+  kept?: number;
+  refuted?: number;
 }
 
 /** The judge's recommendation among ready best-of-N members. */

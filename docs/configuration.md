@@ -90,6 +90,7 @@ swarm_default_max_cost_usd = 1.0   # cost cap per swarm; never above max_total_c
 swarm_default_max_minutes = 30.0   # time cap per swarm
 swarm_judge_votes = 3           # judge votes per pair of best-of-N members (1..7)
 swarm_auto_min_confidence = 0.8 # select = "auto" chooses alone only at or above this
+swarm_review_max_claims = 6     # review swarms: claims sent to a refuter (1..16)
 decision_model = "typesafe/jev-1.14"  # needs OPENROUTER_API_KEY; "" = configured LLM only
 decision_min_confidence = 0.6   # below this, the configured LLM answers instead
 

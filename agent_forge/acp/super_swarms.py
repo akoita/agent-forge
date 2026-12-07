@@ -24,6 +24,14 @@ from pydantic import ValidationError
 
 from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.acp.swarm_judge import JudgeCandidate, build_judge_policy, run_tournament
+from agent_forge.acp.swarm_review import (
+    dedupe_claims,
+    fix_instructions,
+    parse_claims,
+    parse_verdict,
+    refuter_instructions,
+    reviewer_instructions,
+)
 from agent_forge.config import load_config
 from agent_forge.observability.cost import lookup_model_pricing
 from agent_forge.orchestration.events import Event, EventType
@@ -69,7 +77,7 @@ _ENDED_TICKET_STATES = frozenset(
         TicketState.BLOCKED_ON_HUMAN,
     }
 )
-_READ_ONLY_ROLES = frozenset({"review", "investigate"})
+_READ_ONLY_ROLES = frozenset({"review", "refute", "investigate"})
 _PICK_ONE_PATTERNS = frozenset({"best_of_n"})
 """Patterns whose fan-in picks one ready member and integrates only that one."""
 _NOTE_CHARS = 600
@@ -233,6 +241,7 @@ class SwarmService:
                     "tokens": thread["tokens"] if thread else 0,
                     "cost_usd": thread["cost_usd"] if thread else 0.0,
                     "depends_on": list(member.depends_on),
+                    "lens": member.lens,
                     "merged": bool(member.merged_revision),
                     "restarts": member.restarts,
                 }
@@ -253,6 +262,8 @@ class SwarmService:
             "select": swarm.select,
             "branch": swarm.branch,
             "check": dict(swarm.check),
+            "refute": swarm.refute,
+            "report": dict(swarm.report),
             "judgment": dict(swarm.judgment),
             "judging": self._is_judging(swarm.swarm_id),
             "created_at": swarm.created_at,
@@ -301,6 +312,7 @@ class SwarmService:
         caps: dict[str, Any] | None = None,
         select: str = "judge_then_user",
         min_confidence: float | None = None,
+        refute: bool = True,
     ) -> dict[str, Any]:
         """Validate a swarm plan and store it, waiting for the user's approval.
 
@@ -360,6 +372,11 @@ class SwarmService:
                 f"limit ${sa.max_total_cost_usd:.2f}.",
                 status_code=400,
             )
+        if pattern == "review":
+            planned = [
+                m.model_copy(update={"role": "review", "lens": m.lens.strip() or "correctness"})
+                for m in planned
+            ]
         _check_pattern_plan(pattern, planned, swarm_caps)
         swarm = Swarm(
             title=clean_title,
@@ -369,6 +386,7 @@ class SwarmService:
             members=planned,
             select=select,  # type: ignore[arg-type]  # checked against SWARM_SELECT_MODES
             min_confidence=min_confidence,
+            refute=refute,
         )
         ledger = self._load(root)
         swarm = ledger.add_swarm(swarm)
@@ -446,6 +464,8 @@ class SwarmService:
         if start_from:
             metadata["resume_from"] = start_from
         instructions = member.instructions
+        if member.role == "review":
+            instructions = reviewer_instructions(swarm.goal, member.lens, member.instructions)
         if member.scope_globs and swarm.pattern == "split":
             instructions += (
                 "\n\nThis is one part of a larger goal; other parts run in parallel. "
@@ -496,22 +516,28 @@ class SwarmService:
             if rt is not None and rt.task is asyncio.current_task():
                 rt.task = None
 
-    async def _step(self, root: Path, ledger: TicketLedger, swarm: Swarm) -> bool:
-        """Check caps and member states once. Returns True when the swarm left ``running``."""
+    def _over_cap(self, swarm: Swarm) -> str:
+        """Say which cap the swarm reached, or return ``""``."""
         usage = self._live_usage(swarm)
         caps = swarm.caps
-        over = ""
         if usage.cost_usd >= caps.max_cost_usd:
-            over = f"Reached the cost cap of ${caps.max_cost_usd:.2f}."
-        elif caps.max_tokens is not None and usage.tokens >= caps.max_tokens:
-            over = f"Reached the token cap of {caps.max_tokens:,}."
-        elif usage.elapsed_seconds >= caps.max_minutes * 60:
-            over = f"Reached the time cap of {caps.max_minutes:g} minutes."
+            return f"Reached the cost cap of ${caps.max_cost_usd:.2f}."
+        if caps.max_tokens is not None and usage.tokens >= caps.max_tokens:
+            return f"Reached the token cap of {caps.max_tokens:,}."
+        if usage.elapsed_seconds >= caps.max_minutes * 60:
+            return f"Reached the time cap of {caps.max_minutes:g} minutes."
+        return ""
+
+    async def _step(self, root: Path, ledger: TicketLedger, swarm: Swarm) -> bool:
+        """Check caps and member states once. Returns True when the swarm left ``running``."""
+        over = self._over_cap(swarm)
         if over:
             await self._stop(root, swarm.swarm_id, SwarmState.FAILED, over)
             return True
         if swarm.pattern == "split":
             return await self._step_split(root, ledger, swarm)
+        if swarm.pattern == "review":
+            return await self._step_review(root, ledger, swarm)
 
         tickets = self._member_tickets(ledger, swarm)
         ready = [t for t in tickets if t.state == TicketState.READY_FOR_REVIEW]
@@ -520,7 +546,7 @@ class SwarmService:
             for t in tickets
             if t.state not in _ENDED_TICKET_STATES or self._threads.is_live(t.ticket_id)
         ]
-        stop_at = caps.stop_after_ready
+        stop_at = swarm.caps.stop_after_ready
         if stop_at is not None and len(ready) >= stop_at and active:
             for ticket in active:
                 with contextlib.suppress(ThreadError):
@@ -543,6 +569,179 @@ class SwarmService:
                 )
             return True
         return False
+
+    # -- review: reviewers, then one refuter per claim -----------------------
+
+    def _worker_text(self, root: Path, ticket_id: str) -> str:
+        """The worker's final answer: kept on the ticket, else its last stored message."""
+        with contextlib.suppress(KeyError):
+            answer = self._load(root).get_ticket(ticket_id).metadata.get("worker_answer")
+            if isinstance(answer, str) and answer.strip():
+                return answer
+        try:
+            rows = self._threads.detail(root, ticket_id).get("conversation") or []
+        except ThreadError:
+            return ""
+        for row in reversed(rows):
+            if row.get("role") == "assistant" and row.get("text"):
+                return str(row["text"])
+        return ""
+
+    async def _step_review(self, root: Path, ledger: TicketLedger, swarm: Swarm) -> bool:
+        """Wait for a phase to end, then start refuters or write the report.
+
+        Returns True when the swarm left ``running``.
+        """
+        tickets = {t.ticket_id: t for t in self._member_tickets(ledger, swarm)}
+        for member in swarm.members:
+            ticket = tickets.get(member.ticket_id)
+            if ticket is None or self._threads.is_live(ticket.ticket_id):
+                return False
+            if ticket.state not in _ENDED_TICKET_STATES:
+                return False
+        if not any(m.role == "refute" for m in swarm.members):
+            return await self._after_reviewers(root, ledger, swarm, tickets)
+        await self._finish_review(root, ledger, swarm, tickets)
+        return True
+
+    async def _after_reviewers(
+        self, root: Path, ledger: TicketLedger, swarm: Swarm, tickets: dict[str, Ticket]
+    ) -> bool:
+        """Collect the reviewers' claims, then start refuters or finish the report."""
+        claims: list[dict[str, Any]] = []
+        reviewers: list[dict[str, Any]] = []
+        for member in swarm.members:
+            ticket = tickets[member.ticket_id]
+            row = {"title": member.title, "lens": member.lens, "thread_id": member.ticket_id}
+            if ticket.state != TicketState.READY_FOR_REVIEW:
+                reviewers.append({**row, "status": "failed", "claims": 0})
+                continue
+            found = parse_claims(
+                self._worker_text(root, member.ticket_id), lens=member.lens, reviewer=member.title
+            )
+            status = "ok" if found is not None else "unreadable"
+            reviewers.append({**row, "status": status, "claims": len(found or [])})
+            claims.extend(found or [])
+        if not any(r["status"] == "ok" for r in reviewers):
+            await self._stop(
+                root,
+                swarm.swarm_id,
+                SwarmState.FAILED,
+                "No reviewer finished with a readable list of claims.",
+            )
+            return True
+        claims = dedupe_claims(claims)
+        limit = self._config().super_agent.swarm_review_max_claims
+        for i, claim in enumerate(claims):
+            claim["id"] = i + 1
+            claim["verdict"] = "pending" if swarm.refute and i < limit else "unchecked"
+        report: dict[str, Any] = {"reviewers": reviewers, "claims": claims}
+        to_check = [c for c in claims if c["verdict"] == "pending"]
+        if not to_check:
+            swarm = ledger.update_swarm(swarm.swarm_id, report=report)
+            await self._finish_review(root, ledger, swarm, {})
+            return True
+        members = list(swarm.members)
+        for claim in to_check:
+            members.append(
+                SwarmMember(
+                    title=f"Check {claim['id']}: {claim['title']}"[:120],
+                    instructions=refuter_instructions(swarm.goal, claim),
+                    role="refute",
+                    provider=swarm.members[0].provider,
+                    model=swarm.members[0].model,
+                )
+            )
+        swarm = ledger.update_swarm(
+            swarm.swarm_id,
+            members=members,
+            report=report,
+            detail=f"{len(claims)} claims; checking {len(to_check)} of them.",
+        )
+        first_new = len(members) - len(to_check)
+        for index in range(first_new, len(members)):
+            try:
+                swarm = await self._start_member(root, ledger, swarm, index)
+            except ThreadError as exc:
+                await self._stop(
+                    root, swarm.swarm_id, SwarmState.FAILED, f"A checker could not start: {exc}"
+                )
+                return True
+        self._changed(swarm)
+        return False
+
+    async def _finish_review(
+        self, root: Path, ledger: TicketLedger, swarm: Swarm, tickets: dict[str, Ticket]
+    ) -> None:
+        """Apply the refuters' verdicts and end ``ready`` with the report."""
+        report = dict(swarm.report)
+        claims = [dict(c) for c in report.get("claims", [])]
+        by_title = {m.title: m for m in swarm.members if m.role == "refute"}
+        for claim in claims:
+            if claim["verdict"] != "pending":
+                continue
+            member = by_title.get(f"Check {claim['id']}: {claim['title']}"[:120])
+            ticket = tickets.get(member.ticket_id) if member else None
+            if ticket is None or ticket.state != TicketState.READY_FOR_REVIEW:
+                claim["verdict"], claim["reason"] = "unclear", "The checker did not finish."
+                continue
+            claim["verdict"], claim["reason"] = parse_verdict(
+                self._worker_text(root, ticket.ticket_id)
+            )
+        kept = [c for c in claims if c["verdict"] != "refuted"]
+        dropped = len(claims) - len(kept)
+        report["claims"] = claims
+        report["kept"] = len(kept)
+        report["refuted"] = dropped
+        detail = (
+            f"{len(kept)} of {len(claims)} claims hold"
+            + (f"; {dropped} refuted." if dropped else ".")
+            if claims
+            else "The reviewers found nothing to report."
+        )
+        usage = self._live_usage(swarm)
+        swarm = ledger.update_swarm(
+            swarm.swarm_id, state=SwarmState.READY, report=report, detail=detail, usage=usage
+        )
+        self._runtime.pop(swarm.swarm_id, None)
+        self._changed(swarm)
+
+    async def start_fix_thread(self, root: Path, swarm_id: str) -> dict[str, Any]:
+        """Turn a finished read-only swarm's report into one fix thread.
+
+        Raises:
+            SwarmError: The swarm is not a finished review, or nothing needs fixing.
+        """
+        async with self._lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            swarm = self._get(ledger, swarm_id)
+            if swarm.pattern != "review":
+                raise SwarmError(f"A {swarm.pattern} swarm has no report to fix.", status_code=400)
+            if swarm.state != SwarmState.READY:
+                raise SwarmError(f"This swarm is {swarm.state.value}; its report is not ready.")
+            kept = [c for c in swarm.report.get("claims", []) if c.get("verdict") != "refuted"]
+            if not kept:
+                raise SwarmError("The review has no claims left to fix.", status_code=400)
+            first = swarm.members[0]
+            thread = await self._threads.start_thread(
+                root,
+                title=f"Fix: {swarm.title}"[:120],
+                instructions=fix_instructions(swarm.goal, kept),
+                provider=first.provider,
+                model=first.model,
+                source="swarm",
+                metadata={"swarm_fix_of": swarm.swarm_id},
+            )
+            ledger = await asyncio.to_thread(self._load, root)
+            swarm = ledger.update_swarm(
+                swarm.swarm_id,
+                state=SwarmState.INTEGRATED,
+                selection={"thread_id": thread["id"], "title": thread["title"], "by": "user"},
+                detail=f"Started a fix thread for {len(kept)} claims.",
+                finished_at=_now(),
+            )
+            self._changed(swarm)
+            return self._summary(ledger, swarm)
 
     # -- split: merge parts onto the swarm branch ---------------------------
 
@@ -959,12 +1158,16 @@ class SwarmService:
 
         A pick-one swarm merges the chosen member's change, then cancels and
         removes the others. A split swarm merges its swarm branch, which holds
-        every part. A merge that does not complete leaves the swarm ``ready`` so
-        the user can resolve it or, for a pick-one swarm, choose another member.
+        every part. A review swarm has nothing to merge: it starts one fix
+        thread from its report (:meth:`start_fix_thread`). A merge that does
+        not complete leaves the swarm ``ready`` so the user can resolve it or,
+        for a pick-one swarm, choose another member.
 
         Raises:
             SwarmError: No member is chosen, or the merge did not complete.
         """
+        if self._get(self._load(root), swarm_id).pattern == "review":
+            return await self.start_fix_thread(root, swarm_id)
         async with self._lock:
             ledger = await asyncio.to_thread(self._load, root)
             swarm = self._get(ledger, swarm_id)

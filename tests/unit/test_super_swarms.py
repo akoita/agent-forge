@@ -317,7 +317,7 @@ def test_approved_swarm_runs_every_member_and_waits_for_selection(repo: Path) ->
 def test_approve_twice_is_refused(repo: Path) -> None:
     async def scenario() -> None:
         _threads, swarms = _services(_Members(repo))
-        sid = swarms.create(repo, title="T", goal="G", pattern="review", members=_members("A"))[
+        sid = swarms.create(repo, title="T", goal="G", pattern="best_of_n", members=_members("A"))[
             "id"
         ]
         await swarms.approve(repo, sid)

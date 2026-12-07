@@ -85,6 +85,8 @@ class SwarmMember(BaseModel):
     title: str = Field(min_length=1)
     instructions: str = Field(min_length=1)
     role: str = "attempt"
+    lens: str = ""
+    """``review`` only: what this reviewer looks for, such as correctness or tests."""
     provider: str | None = None
     model: str | None = None
     scope_globs: list[str] = Field(default_factory=list)
@@ -128,6 +130,10 @@ class Swarm(BaseModel):
     """The swarm branch that collects every member's change (``split`` only)."""
     check: dict[str, Any] = Field(default_factory=dict)
     """The whole-goal check on the swarm branch (``split`` only)."""
+    refute: bool = True
+    """``review`` only: send each claim to a refuter and report only those that hold."""
+    report: dict[str, Any] = Field(default_factory=dict)
+    """The result of a read-only swarm (``review``, ``hypothesis``): claims and verdicts."""
     judgment: dict[str, Any] = Field(default_factory=dict)
     """The judge's selection record: comparisons, votes, recommendation, confidence."""
     selection: dict[str, Any] = Field(default_factory=dict)
