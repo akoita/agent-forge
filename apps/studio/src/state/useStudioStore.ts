@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { providerLabel } from "../components/ApiKeysDialog";
 import type { ComposerHandle } from "../components/PromptComposer";
 import type { ToolCallEntry } from "../components/ToolCallCard";
@@ -406,13 +406,47 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     [agent, changes, notices, tree],
   );
 
+  const [merging, setMerging] = useState(false);
+  const [mergeBlocked, setMergeBlocked] = useState<{ detail: string; files: string[] } | null>(null);
+  useEffect(() => setMergeBlocked(null), [agent.activeSessionId]);
+  /** Merge the open worktree session into the user's branch (#345). */
+  const mergeSession = useCallback(async () => {
+    setMerging(true);
+    setMergeBlocked(null);
+    try {
+      const result = await agent.mergeSession();
+      if (!result) return;
+      if (result.status === "merged" || result.status === "no_changes") {
+        notices.setStatus(
+          result.status === "merged"
+            ? `Merged ${result.branch} into ${result.targetBranch}. This session now works in your folder.`
+            : `Nothing to merge from ${result.branch}. This session now works in your folder.`,
+        );
+        void tree.loadWorkspace();
+      } else {
+        setMergeBlocked({ detail: result.detail || `The merge did not complete (${result.status}).`, files: result.files });
+      }
+      void changes.load();
+    } finally {
+      setMerging(false);
+    }
+  }, [agent, changes, notices, tree]);
+  const loadReceipts = useCallback(
+    async (sessionId: string) =>
+      acpClient.sessionReceipts ? (await acpClient.sessionReceipts(sessionId)).turns : [],
+    [acpClient],
+  );
+
   const activeSessionTitle =
     agent.sessions.find((s) => s.sessionId === agent.activeSessionId)?.title || "Agent session";
   const alerts = useSessionAlerts({
-    running: agent.promptRunning,
-    waiting: agent.pendingPermissionCount,
+    runningIds: agent.runningSessionIds,
+    waiting: agent.totalPendingPermissions,
     sessionTitle: activeSessionTitle,
-    lastTurnFailed: agent.verification.status === "failed",
+    describe: (id) => {
+      const info = agent.sessions.find((s) => s.sessionId === id);
+      return { title: info?.title || "Agent session", failed: info?._meta?.outcome === "failed" };
+    },
     wanted: Boolean(layout.notifications),
     setWanted: (on) => updateLayout({ notifications: on }),
   });
@@ -474,6 +508,10 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     rewindTurn,
     forkTurn,
     alerts,
+    mergeSession,
+    merging,
+    mergeBlocked,
+    loadReceipts,
   };
 }
 

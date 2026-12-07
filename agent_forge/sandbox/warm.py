@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from agent_forge.observability import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Collection
 
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
 
@@ -212,10 +212,12 @@ class WarmSandboxPool:
         if lease is not None:
             await lease.close(reason=reason)
 
-    async def close_other_workspaces(self, repo_path: str) -> None:
-        """Stop idle sandboxes that mount a workspace other than *repo_path*."""
+    async def close_other_workspaces(self, repo_path: str, *, keep: Collection[str] = ()) -> None:
+        """Stop idle sandboxes that mount a workspace other than *repo_path* or *keep*."""
         for session_id, lease in list(self._leases.items()):
-            if lease.in_use or lease.repo_path in (None, repo_path):
+            if lease.in_use or lease.repo_path is None or lease.repo_path == repo_path:
+                continue
+            if lease.repo_path in keep:
                 continue
             await self.close_session(session_id, reason="workspace changed")
 

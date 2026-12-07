@@ -20,7 +20,12 @@ if TYPE_CHECKING:
     from agent_forge.agent.session import DevSession
 
 RENAME_METHOD = "_agentforge/session/rename"
+RECEIPTS_METHOD = "_agentforge/session/receipts"
 FORK_METHOD = "_agentforge/session/fork"
+
+#: Turn receipts kept per session, newest last, for comparing sessions (#345).
+MAX_KEPT_RECEIPTS = 30
+_RECEIPTS_KEY = "turn_receipts"
 
 #: Longest title a session may carry.
 MAX_TITLE_LENGTH = 120
@@ -67,6 +72,27 @@ def turn_outcome(run_state: str, receipt: dict[str, Any] | None) -> str:
     return OUTCOME_DONE
 
 
+def keep_receipt(dev: DevSession, receipt: dict[str, Any] | None) -> None:
+    """Remember the latest turn's receipt in *dev*'s metadata, keeping the newest few."""
+    if not isinstance(receipt, dict) or not dev.turns:
+        return
+    kept = dev.metadata.get(_RECEIPTS_KEY)
+    kept = kept if isinstance(kept, dict) else {}
+    kept[str(len(dev.turns))] = receipt
+    newest = sorted(kept, key=int)[-MAX_KEPT_RECEIPTS:]
+    dev.metadata[_RECEIPTS_KEY] = {key: kept[key] for key in newest}
+
+
+def session_receipts(dev: DevSession) -> list[dict[str, Any]]:
+    """Each kept turn's number, prompt and receipt (``None`` when not kept)."""
+    kept = dev.metadata.get(_RECEIPTS_KEY)
+    kept = kept if isinstance(kept, dict) else {}
+    return [
+        {"turn": n, "prompt": turn.prompt, "receipt": kept.get(str(n))}
+        for n, turn in enumerate(dev.turns, start=1)
+    ]
+
+
 @dataclass(frozen=True)
 class ForkResult:
     """The new session and what the fork did to the folder."""
@@ -107,6 +133,7 @@ async def fork_session(
     work_dir: str,
     staged: bool,
     checkpoints: SessionCheckpoints,
+    in_worktree: bool = False,
 ) -> ForkResult:
     """Copy *source* up to turn *turn* (1-based) into a new session.
 
@@ -116,6 +143,7 @@ async def fork_session(
         with_code: Put the folder back as it was at the end of *turn*.
         work_dir: The folder the source session edits.
         staged: Whether the source works in a staged copy.
+        in_worktree: Whether the source works in its own git worktree.
         checkpoints: The checkpoint service, to find and restore the turn's files.
 
     Returns:
@@ -130,8 +158,15 @@ async def fork_session(
     child.title = fork_title(source.title)
     # The fork works in the user's folder; a staged copy stays with its session.
     child.metadata.pop(STAGED_DIR_KEY, None)
+    # A worktree belongs to one session; the fork works in the folder the source started from.
+    child.metadata.pop("worktree", None)
     if not with_code:
         return ForkResult(child, "kept", [], [], None)
+    if in_worktree:
+        raise SessionAdminError(
+            "This session works in its own worktree. Fork the conversation only, "
+            "or merge the session first."
+        )
     if staged:
         raise SessionAdminError(
             "This session works in a staged copy. Accept or discard its changes, "

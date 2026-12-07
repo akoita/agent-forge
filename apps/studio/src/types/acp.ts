@@ -33,6 +33,8 @@ export interface SessionInfo {
     outcome?: SessionOutcome | "";
     /** The session this one was forked from. */
     forkedFrom?: string | null;
+    /** The branch of the session's own worktree, while it has one. */
+    worktreeBranch?: string | null;
   };
 }
 
@@ -84,15 +86,40 @@ export interface SessionConfigOption {
   options: SessionConfigSelectOption[];
 }
 
+/** A session's own git worktree (#345). */
+export interface SessionWorktreeInfo {
+  branch: string;
+  path: string;
+}
+
 export interface SessionNewResult {
   sessionId: string;
   modes?: SessionModeState | null;
   configOptions: SessionConfigOption[];
+  _meta?: { agentForge?: { worktree?: SessionWorktreeInfo | null } };
 }
 
 export interface SessionLoadResult {
   modes?: SessionModeState | null;
   configOptions: SessionConfigOption[];
+  _meta?: { agentForge?: { worktree?: SessionWorktreeInfo | null } };
+}
+
+/** What merging a worktree session into the checked-out branch did. */
+export interface SessionMergeResult {
+  status: "merged" | "no_changes" | "dirty" | "conflict" | "error";
+  branch: string;
+  targetBranch: string;
+  detail: string;
+  files: string[];
+  revision?: string | null;
+}
+
+/** One turn of a session with its receipt, when the bridge kept it. */
+export interface SessionTurnReceipt {
+  turn: number;
+  prompt: string;
+  receipt: TurnReceipt | null;
 }
 
 export interface SessionPromptResult {
@@ -190,6 +217,8 @@ export interface RewindResult {
 
 export const RENAME_SESSION_METHOD = "_agentforge/session/rename";
 export const FORK_SESSION_METHOD = "_agentforge/session/fork";
+export const MERGE_SESSION_METHOD = "_agentforge/session/merge";
+export const SESSION_RECEIPTS_METHOD = "_agentforge/session/receipts";
 export const LIST_CHECKPOINTS_METHOD = "_agentforge/checkpoints/list";
 export const REWIND_METHOD = "_agentforge/rewind";
 export const DIFF_METHOD = "_agentforge/checkpoints/diff";
@@ -253,6 +282,8 @@ export interface ChangesResult {
   staged?: boolean;
   /** The folder the agent edits: the copy when staged. */
   workDir?: string;
+  /** The session's own branch, when it works in a worktree (#345). */
+  worktree?: { branch: string } | null;
   baseId: string | null;
   files: ChangedFile[];
   turns: { turn: number; prompt: string }[];
@@ -489,7 +520,7 @@ export interface ACPTransport {
   getConnectionState(): ACPConnectionState;
   initialize(): Promise<InitializeResult>;
   listSessions(cwd?: string, cursor?: string): Promise<SessionListResult>;
-  newSession(cwd: string, options?: { role?: SessionRole }): Promise<SessionNewResult>;
+  newSession(cwd: string, options?: { role?: SessionRole; worktree?: boolean }): Promise<SessionNewResult>;
   loadSession(sessionId: string, cwd?: string): Promise<SessionLoadResult>;
   sendPrompt(
     sessionId: string,
@@ -503,6 +534,10 @@ export interface ACPTransport {
   renameSession?(sessionId: string, title: string): Promise<{ sessionId: string; title: string }>;
   /** Optional: copy a session up to `turn`, with that turn's files unless `code` is false. */
   forkSession?(sessionId: string, turn: number, code?: boolean): Promise<ForkResult>;
+  /** Optional: merge a worktree session into the checked-out branch. */
+  mergeSession?(sessionId: string): Promise<SessionMergeResult>;
+  /** Optional: each turn's prompt and kept receipt, to compare sessions. */
+  sessionReceipts?(sessionId: string): Promise<{ sessionId: string; turns: SessionTurnReceipt[] }>;
   /** Optional: transports without checkpoints cannot rewind. */
   listCheckpoints?(sessionId: string): Promise<{ enabled: boolean; checkpoints: CheckpointInfo[] }>;
   rewind?(sessionId: string, checkpointId: string, scope: RewindScope): Promise<RewindResult>;

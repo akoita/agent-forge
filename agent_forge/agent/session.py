@@ -126,6 +126,8 @@ class SessionSummary:
     """How the latest turn ended: ``verified``, ``failed``, ``done``, ``stopped`` or ``""``."""
     forked_from: str = ""
     """The session this one was forked from, or ``""``."""
+    worktree_branch: str = ""
+    """The branch of the session's own worktree, or ``""``."""
 
 
 @dataclass
@@ -351,12 +353,18 @@ class DevSession:
             role=str(self.metadata.get("role") or "agent"),
             last_outcome=str(self.metadata.get("last_outcome") or ""),
             forked_from=_forked_from(self.metadata),
+            worktree_branch=_worktree_branch(self.metadata),
         )
 
 
 def _forked_from(metadata: dict[str, Any]) -> str:
     origin = metadata.get("forked_from")
     return str(origin.get("session_id") or "") if isinstance(origin, dict) else ""
+
+
+def _worktree_branch(metadata: dict[str, Any]) -> str:
+    tree = metadata.get("worktree")
+    return str(tree.get("branch") or "") if isinstance(tree, dict) else ""
 
 
 def _default_sessions_dir() -> Path:
@@ -519,6 +527,7 @@ class SessionStore:
                     role=str(extra.get("role") or "agent"),
                     last_outcome=str(extra.get("last_outcome") or ""),
                     forked_from=_forked_from(extra),
+                    worktree_branch=_worktree_branch(extra),
                 )
             )
 

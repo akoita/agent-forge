@@ -33,6 +33,7 @@ export function Workbench() {
     views.reviewingDiff ||
     views.changes ||
     views.previewOpen ||
+    Boolean(views.compareWith) ||
     views.terminal;
 
   return (
@@ -175,12 +176,19 @@ export function Workbench() {
           <SessionSidebar
             sessions={agent.sessions}
             activeSessionId={agent.activeSessionId}
-            workingSessionId={agent.promptRunning ? agent.activeSessionId : null}
+            workingSessionIds={agent.runningSessionIds}
             waitingSessionIds={agent.waitingSessionIds}
             connected={conn.connected}
-            switchDisabled={agent.promptRunning}
             onSelect={(sessionId) => void agent.selectSession(sessionId)}
             onNew={() => void agent.createNewSession()}
+            onNewWorktree={
+              tree.branch && agent.canMerge ? () => void agent.createNewSession({ worktree: true }) : undefined
+            }
+            onCompare={
+              agent.activeSessionId && agent.canCompare
+                ? (sessionId) => viewDispatch({ type: "set", patch: { compareWith: sessionId } })
+                : undefined
+            }
             onRename={agent.canRename ? agent.renameSession : undefined}
             notifications={store.alerts}
             onClose={() => viewDispatch({ type: "set", patch: { sessions: false } })}
@@ -226,7 +234,17 @@ export function Workbench() {
             onRewindTurn={agent.canRewind ? (turn, scope) => void store.rewindTurn(turn, scope) : undefined}
             onForkTurn={agent.canFork ? (turn, code) => void store.forkTurn(turn, code) : undefined}
             headerExtra={
-              store.changes.staged ? (
+              agent.activeWorktree ? (
+                <button
+                  type="button"
+                  className="staged-pill"
+                  title={`This session works on ${agent.activeWorktree.branch}, in its own worktree. Open Changes to review and merge it.`}
+                  onClick={() => store.openChanges()}
+                >
+                  {agent.activeWorktree.branch.replace(/^agent-forge\/session\//, "⎇ ")}
+                  {store.changes.hunkCount ? ` · ${store.changes.hunkCount}` : ""}
+                </button>
+              ) : store.changes.staged ? (
                 <button
                   type="button"
                   className="staged-pill"
