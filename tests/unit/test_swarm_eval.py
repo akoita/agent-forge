@@ -46,6 +46,11 @@ async def _local_check(repo: Path, task: BenchmarkTask, revision: str) -> bool:
             _git(repo, "worktree", "remove", "--force", str(work))
 
 
+async def _passing_goal_check(_root: Path, _base: str, _patch: str) -> dict[str, Any]:
+    """No sandbox in unit tests: the split swarm's own check passes; hidden tests still run."""
+    return {"status": "passed", "summary": "ok", "command": "-"}
+
+
 @pytest.fixture(autouse=True)
 def _ledger_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
@@ -60,7 +65,11 @@ def _runner(tmp_path: Path, tasks: list[BenchmarkTask], max_usd: float = 1.0) ->
     def services() -> tuple[ThreadService, SwarmService]:
         threads = ThreadService(dispatch_fn=workers, config_loader=lambda: config)
         swarms = SwarmService(
-            threads, config_loader=lambda: config, poll_seconds=0.01, judge_policy=lambda _c: None
+            threads,
+            config_loader=lambda: config,
+            poll_seconds=0.01,
+            judge_policy=lambda _c: None,
+            goal_check=_passing_goal_check,
         )
         return threads, swarms
 
