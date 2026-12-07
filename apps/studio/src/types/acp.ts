@@ -151,6 +151,54 @@ export interface TurnReceipt {
   state: string;
   /** Git hooks, git config or editor files the turn created or changed. */
   protectedChanges: string[];
+  /** Each plan step's check in this turn (#346). */
+  planChecks: PlanCheckRow[];
+}
+
+/** Whether a plan step's check passed in a turn: it must have run to count. */
+export type PlanCheckResult = "met" | "failed" | "not_run";
+
+export interface PlanCheckRow {
+  id: string;
+  title: string;
+  check: string;
+  status: PlanEntry["status"];
+  result: PlanCheckResult;
+  /** Marked completed although its check has not passed. */
+  unproven: boolean;
+}
+
+export interface PlanComment {
+  id: string;
+  text: string;
+  at: string;
+  /** The agent has read it; it can no longer be removed. */
+  delivered: boolean;
+}
+
+export interface PlanStep {
+  id: string;
+  title: string;
+  /** Shell command whose success proves the step is done; may be empty. */
+  check: string;
+  status: PlanEntry["status"];
+  comments: PlanComment[];
+  lastCheck?: { result: PlanCheckResult; turn: number; exitCode: number };
+}
+
+/** The session's plan document, from `_agentforge/plan/*` and plan updates (#346). */
+export interface PlanDocument {
+  steps: PlanStep[];
+  revision: number;
+  /** The revision the agent last saw; a higher `revision` means unsent edits. */
+  agentRevision: number;
+}
+
+/** A step as the user edits it: no id means a new step. */
+export interface PlanStepEdit {
+  id?: string;
+  title: string;
+  check: string;
 }
 
 /** Result of the `_agentforge/check_model` request: does the session's model answer? */
@@ -219,6 +267,9 @@ export const RENAME_SESSION_METHOD = "_agentforge/session/rename";
 export const FORK_SESSION_METHOD = "_agentforge/session/fork";
 export const MERGE_SESSION_METHOD = "_agentforge/session/merge";
 export const SESSION_RECEIPTS_METHOD = "_agentforge/session/receipts";
+export const PLAN_GET_METHOD = "_agentforge/plan/get";
+export const PLAN_EDIT_METHOD = "_agentforge/plan/edit";
+export const PLAN_COMMENT_METHOD = "_agentforge/plan/comment";
 export const LIST_CHECKPOINTS_METHOD = "_agentforge/checkpoints/list";
 export const REWIND_METHOD = "_agentforge/rewind";
 export const DIFF_METHOD = "_agentforge/checkpoints/diff";
@@ -418,6 +469,8 @@ export type SessionUpdate =
   | {
       sessionUpdate: "plan";
       entries: PlanEntry[];
+      /** Agent Forge sends the editable document with ids, checks and comments. */
+      _meta?: { agentForge?: { plan?: PlanDocument } };
     }
   | {
       sessionUpdate: "available_commands_update";
@@ -538,6 +591,14 @@ export interface ACPTransport {
   mergeSession?(sessionId: string): Promise<SessionMergeResult>;
   /** Optional: each turn's prompt and kept receipt, to compare sessions. */
   sessionReceipts?(sessionId: string): Promise<{ sessionId: string; turns: SessionTurnReceipt[] }>;
+  /** Optional: the plan document of a session (#346). */
+  getPlan?(sessionId: string): Promise<{ sessionId: string; plan: PlanDocument }>;
+  editPlan?(sessionId: string, steps: PlanStepEdit[]): Promise<{ sessionId: string; plan: PlanDocument }>;
+  commentOnPlan?(
+    sessionId: string,
+    stepId: string,
+    change: { text: string } | { removeCommentId: string },
+  ): Promise<{ sessionId: string; plan: PlanDocument }>;
   /** Optional: transports without checkpoints cannot rewind. */
   listCheckpoints?(sessionId: string): Promise<{ enabled: boolean; checkpoints: CheckpointInfo[] }>;
   rewind?(sessionId: string, checkpointId: string, scope: RewindScope): Promise<RewindResult>;

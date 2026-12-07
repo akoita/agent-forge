@@ -15,6 +15,7 @@ const receipt = (passed: boolean, cost: number, added: number) => ({
   toolCalls: 5,
   state: "completed",
   protectedChanges: [],
+  planChecks: [],
 });
 
 test("a worktree session runs beside another and merges from Changes", async ({ page }) => {
