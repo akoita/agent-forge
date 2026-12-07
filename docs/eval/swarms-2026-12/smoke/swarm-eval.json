@@ -1,0 +1,434 @@
+{
+  "meta": {
+    "date": "2026-12-07",
+    "model": "claude-haiku-5-5",
+    "tasks": 5,
+    "max_usd": 2.0,
+    "spent_usd": 0.05864,
+    "wall_seconds": 364
+  },
+  "summary": [
+    {
+      "config": "single",
+      "runs": 5,
+      "verified": 5,
+      "rate": 1.0,
+      "ci95": [
+        0.566,
+        1.0
+      ],
+      "mean_cost_usd": 0.001,
+      "mean_seconds": 7.2,
+      "mean_decisions": 1.0,
+      "judge_right_when_members_differ": ""
+    },
+    {
+      "config": "single_matched",
+      "runs": 5,
+      "verified": 5,
+      "rate": 1.0,
+      "ci95": [
+        0.566,
+        1.0
+      ],
+      "mean_cost_usd": 0.00082,
+      "mean_seconds": 6.8,
+      "mean_decisions": 1.0,
+      "judge_right_when_members_differ": ""
+    },
+    {
+      "config": "best_of_n_2",
+      "runs": 5,
+      "verified": 5,
+      "rate": 1.0,
+      "ci95": [
+        0.566,
+        1.0
+      ],
+      "mean_cost_usd": 0.00245,
+      "mean_seconds": 13.3,
+      "mean_decisions": 2.0,
+      "judge_right_when_members_differ": ""
+    },
+    {
+      "config": "best_of_n_3",
+      "runs": 5,
+      "verified": 5,
+      "rate": 1.0,
+      "ci95": [
+        0.566,
+        1.0
+      ],
+      "mean_cost_usd": 0.00341,
+      "mean_seconds": 16.2,
+      "mean_decisions": 2.0,
+      "judge_right_when_members_differ": ""
+    },
+    {
+      "config": "split",
+      "runs": 1,
+      "verified": 0,
+      "rate": 0.0,
+      "ci95": [
+        0.0,
+        0.793
+      ],
+      "mean_cost_usd": 0.00375,
+      "mean_seconds": 18.2,
+      "mean_decisions": 1.0,
+      "judge_right_when_members_differ": ""
+    },
+    {
+      "config": "critic",
+      "runs": 5,
+      "verified": 5,
+      "rate": 1.0,
+      "ci95": [
+        0.566,
+        1.0
+      ],
+      "mean_cost_usd": 0.0033,
+      "mean_seconds": 25.3,
+      "mean_decisions": 1.8,
+      "judge_right_when_members_differ": ""
+    }
+  ],
+  "runs": [
+    {
+      "task": "fix-health-status",
+      "config": "single",
+      "verified": true,
+      "cost_usd": 0.000911,
+      "seconds": 7.5,
+      "decisions": 1,
+      "detail": "ready",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-health-status",
+      "config": "best_of_n_2",
+      "verified": true,
+      "cost_usd": 0.0016150000000000001,
+      "seconds": 9.3,
+      "decisions": 2,
+      "detail": "2 of 2 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 2,
+        "ready": 2
+      }
+    },
+    {
+      "task": "fix-health-status",
+      "config": "best_of_n_3",
+      "verified": true,
+      "cost_usd": 0.002345,
+      "seconds": 13.9,
+      "decisions": 2,
+      "detail": "3 of 3 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 3,
+        "ready": 3
+      }
+    },
+    {
+      "task": "fix-health-status",
+      "config": "critic",
+      "verified": true,
+      "cost_usd": 0.0010530000000000001,
+      "seconds": 10.7,
+      "decisions": 1,
+      "detail": "review: The reviewers found nothing to report.",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-health-status",
+      "config": "single_matched",
+      "verified": true,
+      "cost_usd": 0.00056,
+      "seconds": 5.6,
+      "decisions": 1,
+      "detail": "1 attempts, target $0.0023",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "single",
+      "verified": true,
+      "cost_usd": 0.000837,
+      "seconds": 5.5,
+      "decisions": 1,
+      "detail": "ready",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "best_of_n_2",
+      "verified": true,
+      "cost_usd": 0.002373,
+      "seconds": 13.3,
+      "decisions": 2,
+      "detail": "2 of 2 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 2,
+        "ready": 2
+      }
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "best_of_n_3",
+      "verified": true,
+      "cost_usd": 0.003296,
+      "seconds": 15.9,
+      "decisions": 2,
+      "detail": "3 of 3 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 3,
+        "ready": 3
+      }
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "critic",
+      "verified": true,
+      "cost_usd": 0.001311,
+      "seconds": 11.5,
+      "decisions": 1,
+      "detail": "review: The reviewers found nothing to report.",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "single_matched",
+      "verified": true,
+      "cost_usd": 0.000673,
+      "seconds": 6.2,
+      "decisions": 1,
+      "detail": "1 attempts, target $0.0033",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "single",
+      "verified": true,
+      "cost_usd": 0.000995,
+      "seconds": 6.8,
+      "decisions": 1,
+      "detail": "ready",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "best_of_n_2",
+      "verified": true,
+      "cost_usd": 0.002701,
+      "seconds": 16.4,
+      "decisions": 2,
+      "detail": "2 of 2 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 2,
+        "ready": 2
+      }
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "best_of_n_3",
+      "verified": true,
+      "cost_usd": 0.0033949999999999996,
+      "seconds": 15.1,
+      "decisions": 2,
+      "detail": "3 of 3 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 3,
+        "ready": 3
+      }
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "critic",
+      "verified": true,
+      "cost_usd": 0.001637,
+      "seconds": 15.2,
+      "decisions": 1,
+      "detail": "review: The reviewers found nothing to report.",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "single_matched",
+      "verified": true,
+      "cost_usd": 0.000803,
+      "seconds": 6.7,
+      "decisions": 1,
+      "detail": "1 attempts, target $0.0034",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "single",
+      "verified": true,
+      "cost_usd": 0.00083,
+      "seconds": 6.0,
+      "decisions": 1,
+      "detail": "ready",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "best_of_n_2",
+      "verified": true,
+      "cost_usd": 0.002149,
+      "seconds": 11.3,
+      "decisions": 2,
+      "detail": "2 of 2 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 2,
+        "ready": 2
+      }
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "best_of_n_3",
+      "verified": true,
+      "cost_usd": 0.003216,
+      "seconds": 14.9,
+      "decisions": 2,
+      "detail": "3 of 3 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 3,
+        "ready": 3
+      }
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "critic",
+      "verified": true,
+      "cost_usd": 0.004933,
+      "seconds": 41.1,
+      "decisions": 3,
+      "detail": "review: 1 of 1 claims hold.",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "single_matched",
+      "verified": true,
+      "cost_usd": 0.000749,
+      "seconds": 6.1,
+      "decisions": 1,
+      "detail": "1 attempts, target $0.0049",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "single",
+      "verified": true,
+      "cost_usd": 0.001418,
+      "seconds": 10.2,
+      "decisions": 1,
+      "detail": "ready",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "best_of_n_2",
+      "verified": true,
+      "cost_usd": 0.003398,
+      "seconds": 16.4,
+      "decisions": 2,
+      "detail": "2 of 2 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 2,
+        "ready": 2
+      }
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "best_of_n_3",
+      "verified": true,
+      "cost_usd": 0.004806,
+      "seconds": 21.0,
+      "decisions": 2,
+      "detail": "3 of 3 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 3,
+        "ready": 3
+      }
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "split",
+      "verified": false,
+      "cost_usd": 0.003753,
+      "seconds": 18.2,
+      "decisions": 1,
+      "detail": "Fix cents ended blocked_on_human: Verification failed after 2 attempt(s): Independent check failed (exit 1): `python3 -m unittest discover -s tests -v`",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "critic",
+      "verified": true,
+      "cost_usd": 0.00758,
+      "seconds": 48.0,
+      "decisions": 3,
+      "detail": "review: 1 of 1 claims hold.",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "single_matched",
+      "verified": true,
+      "cost_usd": 0.001299,
+      "seconds": 9.5,
+      "decisions": 1,
+      "detail": "1 attempts, target $0.0076",
+      "skipped": false,
+      "judge": {}
+    }
+  ]
+}
