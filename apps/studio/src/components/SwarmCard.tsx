@@ -11,6 +11,7 @@ import {
   FileDiff,
   GitMerge,
   Loader2,
+  Scale,
   Users,
   XCircle,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import type {
   SuperSwarm,
   SwarmCandidate,
   SwarmDetailResponse,
+  SwarmJudgment,
   SwarmMemberRow,
   SwarmState,
 } from "../types/workspace";
@@ -330,9 +332,16 @@ function PatchBlock({ patch }: { patch: string | null | undefined }) {
   );
 }
 
+/** "Judge's pick · 82%": the judge's recommendation with its confidence. */
+export function judgeBadgeText(judgment: SwarmJudgment | undefined): string {
+  const pct = judgment?.confidence;
+  return typeof pct === "number" ? `Judge's pick · ${Math.round(pct * 100)}%` : "Judge's pick";
+}
+
 function CandidateColumn({
   candidate,
   patch,
+  judgment,
   judgeReason,
   canChoose,
   busy,
@@ -342,6 +351,7 @@ function CandidateColumn({
 }: {
   candidate: SwarmCandidate;
   patch: string | null | undefined;
+  judgment?: SwarmJudgment;
   judgeReason: string;
   canChoose: boolean;
   busy: boolean;
@@ -358,6 +368,11 @@ function CandidateColumn({
       <header className="swarm-candidate-head">
         <h3>{candidate.title}</h3>
         {candidate.model ? <span className="swarm-candidate-model">{candidate.model}</span> : null}
+        {candidate.recommended ? (
+          <span className="thread-badge tone-info" title={judgment?.policies?.length ? `Answered by: ${judgment.policies.join(", ")}` : undefined}>
+            <Scale size={ICON} /> {judgeBadgeText(judgment)}
+          </span>
+        ) : null}
         {candidate.chosen ? (
           <span className="thread-badge tone-success">
             <CheckCircle2 size={ICON} /> Chosen
@@ -490,7 +505,14 @@ export function SwarmView({
   const canChoose = swarm.state === "selecting" || swarm.state === "ready";
   const chosen = candidates.find((c) => c.chosen);
   const detailLines = swarm.detail.split("\n").filter(Boolean);
-  const judgeReason = swarm.selection.by === "judge" ? (swarm.selection.reason ?? "") : "";
+  const judgment = swarm.judgment;
+  const judgeReason =
+    swarm.selection.by === "judge" ? (swarm.selection.reason ?? "") : (judgment?.reason ?? "");
+  const judgeNote = swarm.judging
+    ? "The judge is comparing the ready members…"
+    : judgment && !judgment.recommended && judgment.error
+      ? `No judge's pick: ${judgment.error}`
+      : "";
 
   return (
     <div className="thread-view swarm-view" aria-label={`Swarm ${swarm.title}`}>
@@ -545,6 +567,11 @@ export function SwarmView({
         {swarm.pattern === "best_of_n" && canChoose ? (
           <section className="thread-section" aria-label="Compare">
             <h3>Compare the ready members</h3>
+            {judgeNote ? (
+              <p className="swarm-compare-muted">
+                {swarm.judging ? <Loader2 size={ICON} className="super-spin" /> : <Scale size={ICON} />} {judgeNote}
+              </p>
+            ) : null}
             {candidates.length === 0 ? (
               <p className="swarm-compare-muted">No member has a ready change to compare.</p>
             ) : (
@@ -554,7 +581,10 @@ export function SwarmView({
                     key={c.thread_id}
                     candidate={c}
                     patch={loadPatch ? patches[c.thread_id] : ""}
-                    judgeReason={judgeReason && c.chosen ? judgeReason : ""}
+                    judgment={judgment}
+                    judgeReason={
+                      judgeReason && (swarm.selection.by === "judge" ? c.chosen : c.recommended) ? judgeReason : ""
+                    }
                     canChoose={canChoose}
                     busy={busy}
                     onChoose={onChoose ? () => onChoose(c.thread_id) : undefined}

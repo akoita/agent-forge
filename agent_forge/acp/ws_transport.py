@@ -1232,6 +1232,13 @@ def _register_swarm_routes(
         items = await asyncio.to_thread(swarms.list_swarms, _root())
         return {"enabled": bool(swarms.defaults()["enabled"]), "swarms": items}
 
+    @app.get("/workspace/super/swarms/selection-log")
+    async def super_swarm_selection_log(request: Request) -> dict[str, Any]:
+        """The judge's pick next to the final pick, one row per judged swarm."""
+        auth.authenticate_http(request)
+        rows = await asyncio.to_thread(swarms.selection_log, _root())
+        return {"rows": rows}
+
     @app.get("/workspace/super/swarms/{swarm_id}")
     async def super_swarm_detail(request: Request, swarm_id: str) -> dict[str, Any]:
         auth.authenticate_http(request)
@@ -1267,6 +1274,11 @@ def _register_swarm_action_routes(
             _root(), swarm_id, body.thread_id, by="user", reason="chosen in Studio"
         )
         return await _act(call, swarm_id)
+
+    @app.post("/workspace/super/swarms/{swarm_id}/judge")
+    async def super_swarm_judge(request: Request, swarm_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        return await _act(swarms.judge(_root(), swarm_id), swarm_id)
 
     @app.post("/workspace/super/swarms/{swarm_id}/integrate")
     async def super_swarm_integrate(request: Request, swarm_id: str) -> dict[str, Any]:

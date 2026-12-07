@@ -406,10 +406,29 @@ export interface SuperSwarm {
   counts: Partial<Record<ThreadStatus | "planned", number>>;
   /** The member chosen for merging, once there is one. */
   selection: { thread_id?: string; title?: string; by?: string; reason?: string };
+  /** How a best-of-N swarm chooses: judge recommends and user picks, user alone, or judge alone. */
+  select?: "judge_then_user" | "user" | "auto";
+  /** The judge's selection record, once it compared the ready members (RFC-007). */
+  judgment?: SwarmJudgment;
+  /** Whether the judge is comparing the ready members now. */
+  judging?: boolean;
   created_at: string;
   started_at: string;
   finished_at: string;
   live: boolean;
+}
+
+/** The judge's recommendation among ready best-of-N members. */
+export interface SwarmJudgment {
+  /** Thread id of the recommended member; empty when the judge could not recommend one. */
+  recommended: string;
+  title?: string;
+  /** The winner's weakest pairwise score, 0 to 1. */
+  confidence?: number;
+  /** Which policies answered, for example "decision_model" or "llm". */
+  policies?: string[];
+  reason?: string;
+  error?: string;
 }
 
 /** A ready best-of-N member the user can choose, with what it changed. */
@@ -427,6 +446,8 @@ export interface SwarmCandidate {
   tokens: number;
   cost_usd: number;
   chosen: boolean;
+  /** Whether the judge recommends this member. */
+  recommended?: boolean;
 }
 
 export interface SwarmsResponse {

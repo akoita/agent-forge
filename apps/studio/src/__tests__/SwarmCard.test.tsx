@@ -192,6 +192,36 @@ describe("SwarmView", () => {
     expect(loadPatch).toHaveBeenCalledTimes(2);
   });
 
+  it("marks the judge's pick with its confidence and reason, and says when it is still judging", () => {
+    const judged = swarm({
+      state: "selecting",
+      judgment: {
+        recommended: "tkt-2222222222",
+        title: "Attempt 2",
+        confidence: 0.82,
+        policies: ["llm"],
+        reason: "Smaller change with a passing check.",
+      },
+    });
+    const candidates = [candidate(), candidate({ thread_id: "tkt-2222222222", title: "Attempt 2", recommended: true })];
+    const { rerender } = render(
+      <SwarmView detail={{ swarm: judged, candidates }} summary={judged} busy={false} onBack={vi.fn()} onChoose={vi.fn()} />,
+    );
+    const second = screen.getByRole("article", { name: "Candidate Attempt 2" });
+    expect(within(second).getByText("Judge's pick · 82%")).toBeInTheDocument();
+    expect(second).toHaveTextContent("Judge: Smaller change with a passing check.");
+    const first = screen.getByRole("article", { name: "Candidate Attempt 1" });
+    expect(within(first).queryByText(/Judge's pick/)).not.toBeInTheDocument();
+    // The user can still choose any member.
+    expect(within(first).getByRole("button", { name: "Choose Attempt 1" })).toBeInTheDocument();
+
+    const judging = swarm({ state: "selecting", judging: true });
+    rerender(
+      <SwarmView detail={{ swarm: judging, candidates: [candidate()] }} summary={judging} busy={false} onBack={vi.fn()} />,
+    );
+    expect(screen.getByText(/The judge is comparing the ready members/)).toBeInTheDocument();
+  });
+
   it("lists each member's outcome when no member is ready", () => {
     const failed = swarm({
       state: "failed",

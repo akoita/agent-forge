@@ -99,6 +99,10 @@ swarm_default_members = 3
 swarm_max_members = 8
 swarm_default_max_cost_usd = 1.0
 swarm_default_max_minutes = 30.0
+swarm_judge_votes = 3            # judge votes per pair of best-of-N members
+swarm_auto_min_confidence = 0.8  # least judge confidence for select = "auto"
+decision_model = "typesafe/jev-1.14"  # RFC-006 decision model via openrouter; "" = LLM only
+decision_min_confidence = 0.6    # below this, the configured LLM answers instead
 
 [logging]
 level = "INFO"                   # DEBUG, INFO, WARNING, ERROR

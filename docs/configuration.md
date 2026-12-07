@@ -88,6 +88,10 @@ swarm_default_members = 3       # members in a new swarm plan (1..16)
 swarm_max_members = 8           # largest swarm a plan may ask for (1..16)
 swarm_default_max_cost_usd = 1.0   # cost cap per swarm; never above max_total_cost_usd
 swarm_default_max_minutes = 30.0   # time cap per swarm
+swarm_judge_votes = 3           # judge votes per pair of best-of-N members (1..7)
+swarm_auto_min_confidence = 0.8 # select = "auto" chooses alone only at or above this
+decision_model = "typesafe/jev-1.14"  # needs OPENROUTER_API_KEY; "" = configured LLM only
+decision_min_confidence = 0.6   # below this, the configured LLM answers instead
 
 [logging]
 level = "INFO"

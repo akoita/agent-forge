@@ -258,6 +258,15 @@ class SuperAgentSettings(BaseModel):
     swarm_max_members: int = Field(default=8, ge=1, le=16)
     swarm_default_max_cost_usd: float = Field(default=1.0, gt=0.0)
     swarm_default_max_minutes: float = Field(default=30.0, gt=0.0)
+    #: Votes per pair when the judge compares two best-of-N members.
+    swarm_judge_votes: int = Field(default=3, ge=1, le=7)
+    #: Least judge confidence for ``select = "auto"`` to choose a member alone.
+    swarm_auto_min_confidence: float = Field(default=0.8, ge=0.5, le=1.0)
+    #: Decision model for typed choices (RFC-006), through the openrouter provider.
+    #: Used only when that provider has a key; "" always uses the configured LLM.
+    decision_model: str = "typesafe/jev-1.14"
+    #: Below this confidence a decision model's answer is checked with the LLM.
+    decision_min_confidence: float = Field(default=0.6, ge=0.0, le=1.0)
 
 
 class MCPServerSettings(BaseModel):

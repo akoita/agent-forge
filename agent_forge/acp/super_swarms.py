@@ -23,12 +23,14 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import ValidationError
 
 from agent_forge.acp.super_threads import ThreadError, ThreadService
+from agent_forge.acp.swarm_judge import JudgeCandidate, build_judge_policy, run_tournament
 from agent_forge.config import load_config
 from agent_forge.observability.cost import lookup_model_pricing
 from agent_forge.orchestration.events import Event, EventType
 from agent_forge.orchestration.super_agent import TicketKind, TicketState
 from agent_forge.orchestration.super_swarm import (
     SWARM_PATTERNS,
+    SWARM_SELECT_MODES,
     TERMINAL_SWARM_STATES,
     InvalidSwarmTransitionError,
     Swarm,
@@ -44,6 +46,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from agent_forge.config import ForgeConfig
+    from agent_forge.orchestration.decisions import DecisionPolicy
     from agent_forge.orchestration.events import EventBus
     from agent_forge.orchestration.super_agent import Ticket, TicketLedger
 
@@ -97,6 +100,8 @@ class SwarmService:
         event_bus: Receives a ``super.swarm.updated`` event on every state change.
         poll_seconds: How often a running swarm checks its members and caps.
         clock: Monotonic clock, replaceable in tests.
+        judge_policy: Builds the judge's decision policy from the configuration.
+            Returns ``None`` when no model can judge; the user then chooses alone.
     """
 
     def __init__(
@@ -107,6 +112,7 @@ class SwarmService:
         event_bus: EventBus | None = None,
         poll_seconds: float = 1.0,
         clock: Callable[[], float] = time.monotonic,
+        judge_policy: Callable[[ForgeConfig], DecisionPolicy | None] | None = None,
     ) -> None:
         self._threads = threads
         self._config_loader = config_loader or load_config
@@ -116,6 +122,8 @@ class SwarmService:
         self._runtime: dict[str, _SwarmRuntime] = {}
         self._lock = asyncio.Lock()
         self._publishing: set[asyncio.Task[None]] = set()
+        self._judge_policy = judge_policy or build_judge_policy
+        self._judging: dict[str, asyncio.Task[None]] = {}
 
     # -- configuration -------------------------------------------------
 
@@ -132,6 +140,8 @@ class SwarmService:
             "max_cost_usd": sa.swarm_default_max_cost_usd,
             "max_minutes": sa.swarm_default_max_minutes,
             "patterns": list(SWARM_PATTERNS),
+            "select_modes": list(SWARM_SELECT_MODES),
+            "auto_min_confidence": sa.swarm_auto_min_confidence,
         }
 
     def estimate(
@@ -227,6 +237,9 @@ class SwarmService:
             "members": members,
             "counts": _count(members),
             "selection": dict(swarm.selection),
+            "select": swarm.select,
+            "judgment": dict(swarm.judgment),
+            "judging": self._is_judging(swarm.swarm_id),
             "created_at": swarm.created_at,
             "started_at": swarm.started_at,
             "finished_at": swarm.finished_at,
@@ -271,10 +284,15 @@ class SwarmService:
         pattern: str,
         members: list[dict[str, Any]],
         caps: dict[str, Any] | None = None,
+        select: str = "judge_then_user",
+        min_confidence: float | None = None,
     ) -> dict[str, Any]:
         """Validate a swarm plan and store it, waiting for the user's approval.
 
         Limits are checked, never trimmed: a plan over a limit is refused.
+        ``select = "auto"`` lets the judge choose a best-of-N member alone when
+        its confidence reaches *min_confidence* (default
+        ``super_agent.swarm_auto_min_confidence``); merging still needs the user.
 
         Raises:
             SwarmError: Swarms are off, or the plan is invalid or over a limit.
@@ -295,6 +313,7 @@ class SwarmService:
                 f"Unknown pattern {pattern!r}. Use one of: {', '.join(SWARM_PATTERNS)}.",
                 status_code=400,
             )
+        _check_select(select, pattern, min_confidence)
         if not members:
             raise SwarmError("A swarm needs at least one member.", status_code=400)
         if len(members) > sa.swarm_max_members:
@@ -336,6 +355,8 @@ class SwarmService:
             pattern=pattern,
             caps=swarm_caps,
             members=planned,
+            select=select,  # type: ignore[arg-type]  # checked against SWARM_SELECT_MODES
+            min_confidence=min_confidence,
         )
         ledger = self._load(root)
         swarm = ledger.add_swarm(swarm)
@@ -471,6 +492,10 @@ class SwarmService:
             swarm_id, state=SwarmState.SELECTING, detail=detail, usage=usage
         )
         self._runtime.pop(swarm_id, None)
+        if swarm.pattern in _PICK_ONE_PATTERNS and swarm.select != "user":
+            task = asyncio.create_task(self._judge_in_background(root, swarm_id))
+            self._judging[swarm_id] = task
+            task.add_done_callback(lambda _t: self._judging.pop(swarm_id, None))
         self._changed(swarm)
 
     async def _stop(self, root: Path, swarm_id: str, state: SwarmState, detail: str) -> None:
@@ -528,7 +553,8 @@ class SwarmService:
         deadline = loop.time() + max(0.0, timeout_seconds)
         while True:
             item = self.detail(root, swarm_id)
-            if item["state"] != SwarmState.RUNNING.value or loop.time() >= deadline:
+            settled = item["state"] != SwarmState.RUNNING.value and not item["judging"]
+            if settled or loop.time() >= deadline:
                 return item
             await asyncio.sleep(min(self._poll, max(0.0, deadline - loop.time())))
 
@@ -577,6 +603,7 @@ class SwarmService:
                     "tokens": thread["tokens"],
                     "cost_usd": thread["cost_usd"],
                     "chosen": swarm.selection.get("thread_id") == ticket.ticket_id,
+                    "recommended": swarm.judgment.get("recommended") == ticket.ticket_id,
                 }
             )
         return out
@@ -689,6 +716,148 @@ class SwarmService:
             self._changed(swarm)
             return self._summary(ledger, swarm)
 
+    # -- fan-in: the judge -----------------------------------------------
+
+    def _is_judging(self, swarm_id: str) -> bool:
+        task = self._judging.get(swarm_id)
+        return task is not None and not task.done()
+
+    async def _judge_in_background(self, root: Path, swarm_id: str) -> None:
+        try:
+            await self.judge(root, swarm_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — the user can still choose without the judge
+            _logger.warning("Swarm %s judge failed: %s", swarm_id, exc)
+
+    async def judge(self, root: Path, swarm_id: str) -> dict[str, Any]:
+        """Ask the judge to recommend one ready member, and store its selection record.
+
+        The judge compares the ready members in pairs through the configured
+        decision policy (RFC-006). With ``select = "auto"`` and enough
+        confidence, it also chooses that member; otherwise the user chooses.
+
+        Returns:
+            The swarm as :meth:`detail` returns it.
+
+        Raises:
+            SwarmError: The swarm does not pick one member, or is not selecting.
+        """
+        found = await self.candidates(root, swarm_id)
+        ledger = await asyncio.to_thread(self._load, root)
+        swarm = self._get(ledger, swarm_id)
+        try:
+            manager: WorktreeManager | None = self._worktrees(root)
+        except WorktreeError:
+            manager = None
+        pool: list[JudgeCandidate] = []
+        for c in found:
+            diff = ""
+            if manager is not None and c["branch"]:
+                with contextlib.suppress(WorktreeError):
+                    diff = await manager.branch_diff(c["branch"], max_chars=50_000)
+            pool.append(
+                JudgeCandidate(
+                    thread_id=c["thread_id"],
+                    title=c["title"],
+                    model=c["model"],
+                    checked=bool(c["checked"]),
+                    check_summary=c["check_summary"] or "",
+                    diff_stat=c["diff"],
+                    note=c["note"],
+                    diff=diff,
+                )
+            )
+        cfg = self._config()
+        policy = self._judge_policy(cfg) if len(pool) > 1 else None
+        if len(pool) > 1 and policy is None:
+            record: dict[str, Any] = {
+                "recommended": "",
+                "error": "No model can judge: set an API key for the default provider.",
+                "at": _now(),
+            }
+        else:
+            try:
+                record = await run_tournament(
+                    policy,  # type: ignore[arg-type]  # unused with fewer than two members
+                    swarm.goal,
+                    pool,
+                    votes=cfg.super_agent.swarm_judge_votes,
+                )
+            finally:
+                if policy is not None:
+                    await policy.aclose()
+        record["policy"] = getattr(policy, "name", "none")
+        ledger = await asyncio.to_thread(self._load, root)
+        swarm = ledger.update_swarm(swarm_id, judgment=record)
+        self._changed(swarm)
+        await self._maybe_auto_select(root, swarm, cfg.super_agent.swarm_auto_min_confidence)
+        return self.detail(root, swarm_id)
+
+    async def _maybe_auto_select(self, root: Path, swarm: Swarm, default_min: float) -> None:
+        if swarm.select != "auto" or swarm.selection or swarm.state != SwarmState.SELECTING:
+            return
+        record = swarm.judgment
+        winner = str(record.get("recommended") or "")
+        confidence = float(record.get("confidence") or 0.0)
+        threshold = swarm.min_confidence if swarm.min_confidence is not None else default_min
+        if winner and confidence >= threshold:
+            why = f"Judge's pick, {confidence:.0%} confident."
+            if record.get("reason"):
+                why += f" {record['reason']}"
+            await self.select(root, swarm.swarm_id, winner, by="judge", reason=why)
+            return
+        ledger = await asyncio.to_thread(self._load, root)
+        note = (
+            f"The judge is {confidence:.0%} confident, under the {threshold:.0%} needed to "
+            "choose alone; choose a member."
+            if winner
+            else "The judge could not recommend a member; choose one."
+        )
+        swarm = ledger.update_swarm(swarm.swarm_id, detail=f"{swarm.detail}\n{note}".strip())
+        self._changed(swarm)
+
+    def selection_log(self, root: Path) -> list[dict[str, Any]]:
+        """Every judged swarm of *root*: the judge's pick next to the final pick.
+
+        One row per swarm with a judgment, oldest first. ``agreed`` is ``None``
+        until someone chose a member. Export it to measure how often the judge
+        picks what the user picks before trusting ``select = "auto"``.
+        """
+        ledger = self._load(root)
+        rows: list[dict[str, Any]] = []
+        for swarm in ledger.list_swarms():
+            record = swarm.judgment
+            if not record:
+                continue
+            pick = str(swarm.selection.get("thread_id") or "")
+            judge_pick = str(record.get("recommended") or "")
+            rows.append(
+                {
+                    "swarm_id": swarm.swarm_id,
+                    "title": swarm.title,
+                    "pattern": swarm.pattern,
+                    "select": swarm.select,
+                    "state": swarm.state.value,
+                    "members": len(swarm.members),
+                    "considered": list(record.get("considered") or []),
+                    "judge_pick": judge_pick,
+                    "judge_confidence": record.get("confidence"),
+                    "policy": record.get("policy", ""),
+                    "policies": list(record.get("policies") or []),
+                    "comparisons": len(record.get("comparisons") or []),
+                    "unanswered_votes": record.get("unanswered", 0),
+                    "judge_cost_usd": record.get("cost_usd", 0.0),
+                    "judge_error": record.get("error", ""),
+                    "final_pick": pick,
+                    "picked_by": swarm.selection.get("by", ""),
+                    "agreed": (pick == judge_pick) if pick and judge_pick else None,
+                    "judged_at": record.get("at", ""),
+                    "picked_at": swarm.selection.get("at", ""),
+                }
+            )
+        return rows
+
     # -- stopping --------------------------------------------------------
 
     async def cancel(self, root: Path, swarm_id: str) -> dict[str, Any]:
@@ -713,6 +882,7 @@ class SwarmService:
     async def aclose(self) -> None:
         """Stop following running swarms, for server shutdown."""
         tasks = [rt.task for rt in self._runtime.values() if rt.task and not rt.task.done()]
+        tasks += [t for t in self._judging.values() if not t.done()]
         for task in tasks:
             task.cancel()
         for task in tasks:
@@ -734,6 +904,22 @@ class SwarmService:
             task = asyncio.get_running_loop().create_task(self._event_bus.publish(event))
             self._publishing.add(task)
             task.add_done_callback(self._publishing.discard)
+
+
+def _check_select(select: str, pattern: str, min_confidence: float | None) -> None:
+    """Refuse a select mode the pattern cannot use, or a confidence out of range."""
+    if select not in SWARM_SELECT_MODES:
+        raise SwarmError(
+            f"Unknown select mode {select!r}. Use one of: {', '.join(SWARM_SELECT_MODES)}.",
+            status_code=400,
+        )
+    if select != "judge_then_user" and pattern not in _PICK_ONE_PATTERNS:
+        raise SwarmError(
+            f"select = {select} only applies to patterns that pick one member, not {pattern}.",
+            status_code=400,
+        )
+    if min_confidence is not None and not 0.5 <= min_confidence <= 1.0:
+        raise SwarmError("min_confidence must be between 0.5 and 1.", status_code=400)
 
 
 def _no_ready_detail(swarm: Swarm, tickets: list[Ticket]) -> str:
