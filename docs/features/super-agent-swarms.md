@@ -130,7 +130,8 @@ python -m agent_forge.eval.swarm_eval --max-usd 2 --model claude-haiku-5-5 --out
 
 - Experimental and off by default (`super_agent.swarms_enabled`).
 - A review or investigation is only as good as its model: refuters cut false claims but do not find missed ones.
-- No cost-matched evidence yet that swarms beat one thread ([#400](https://github.com/akoita/agent-forge/issues/400)).
+- In the [December 2026 pilot eval](../eval/swarms-2026-12.md), no pattern beat a single session retried at the same cost by a margin the sample could show, so every pattern stays experimental and opt-in.
+- Split parts are each checked with the whole test suite, so a part fails while another part's tests still fail ([#448](https://github.com/akoita/agent-forge/issues/448)).
 
 ## Related
 

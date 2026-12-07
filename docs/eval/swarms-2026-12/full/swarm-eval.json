@@ -1,0 +1,604 @@
+{
+  "meta": {
+    "date": "2026-12-07",
+    "model": "claude-haiku-5-5",
+    "tasks": 8,
+    "max_usd": 1.9,
+    "spent_usd": 0.16671,
+    "wall_seconds": 814
+  },
+  "summary": [
+    {
+      "config": "single",
+      "runs": 8,
+      "verified": 6,
+      "rate": 0.75,
+      "ci95": [
+        0.409,
+        0.929
+      ],
+      "mean_cost_usd": 0.00182,
+      "mean_seconds": 11.5,
+      "mean_decisions": 1.0,
+      "judge_right_when_members_differ": ""
+    },
+    {
+      "config": "single_matched",
+      "runs": 8,
+      "verified": 7,
+      "rate": 0.875,
+      "ci95": [
+        0.529,
+        0.978
+      ],
+      "mean_cost_usd": 0.00226,
+      "mean_seconds": 16.6,
+      "mean_decisions": 1.0,
+      "judge_right_when_members_differ": ""
+    },
+    {
+      "config": "best_of_n_2",
+      "runs": 8,
+      "verified": 7,
+      "rate": 0.875,
+      "ci95": [
+        0.529,
+        0.978
+      ],
+      "mean_cost_usd": 0.00488,
+      "mean_seconds": 18.8,
+      "mean_decisions": 2.0,
+      "judge_right_when_members_differ": ""
+    },
+    {
+      "config": "best_of_n_3",
+      "runs": 8,
+      "verified": 7,
+      "rate": 0.875,
+      "ci95": [
+        0.529,
+        0.978
+      ],
+      "mean_cost_usd": 0.00763,
+      "mean_seconds": 25.4,
+      "mean_decisions": 2.0,
+      "judge_right_when_members_differ": ""
+    },
+    {
+      "config": "critic",
+      "runs": 8,
+      "verified": 8,
+      "rate": 1.0,
+      "ci95": [
+        0.676,
+        1.0
+      ],
+      "mean_cost_usd": 0.00424,
+      "mean_seconds": 29.2,
+      "mean_decisions": 1.75,
+      "judge_right_when_members_differ": ""
+    }
+  ],
+  "runs": [
+    {
+      "task": "fix-rate-limiter-window",
+      "config": "single",
+      "verified": true,
+      "cost_usd": 0.001529,
+      "seconds": 8.9,
+      "decisions": 1,
+      "detail": "ready",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-rate-limiter-window",
+      "config": "best_of_n_2",
+      "verified": true,
+      "cost_usd": 0.003902,
+      "seconds": 18.3,
+      "decisions": 2,
+      "detail": "2 of 2 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 2,
+        "ready": 2
+      }
+    },
+    {
+      "task": "fix-rate-limiter-window",
+      "config": "best_of_n_3",
+      "verified": true,
+      "cost_usd": 0.005594,
+      "seconds": 21.9,
+      "decisions": 2,
+      "detail": "3 of 3 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 3,
+        "ready": 3
+      }
+    },
+    {
+      "task": "fix-rate-limiter-window",
+      "config": "critic",
+      "verified": true,
+      "cost_usd": 0.0020340000000000002,
+      "seconds": 15.3,
+      "decisions": 1,
+      "detail": "review: The reviewers found nothing to report.",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-rate-limiter-window",
+      "config": "single_matched",
+      "verified": true,
+      "cost_usd": 0.001138,
+      "seconds": 9.0,
+      "decisions": 1,
+      "detail": "1 attempts, target $0.0056",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-csv-quoted-parser",
+      "config": "single",
+      "verified": true,
+      "cost_usd": 0.002042,
+      "seconds": 13.6,
+      "decisions": 1,
+      "detail": "ready",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-csv-quoted-parser",
+      "config": "best_of_n_2",
+      "verified": true,
+      "cost_usd": 0.005211,
+      "seconds": 19.6,
+      "decisions": 2,
+      "detail": "2 of 2 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 2,
+        "ready": 2
+      }
+    },
+    {
+      "task": "fix-csv-quoted-parser",
+      "config": "best_of_n_3",
+      "verified": true,
+      "cost_usd": 0.010415,
+      "seconds": 33.0,
+      "decisions": 2,
+      "detail": "3 of 3 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 3,
+        "ready": 3
+      }
+    },
+    {
+      "task": "fix-csv-quoted-parser",
+      "config": "critic",
+      "verified": true,
+      "cost_usd": 0.0032329999999999998,
+      "seconds": 26.3,
+      "decisions": 1,
+      "detail": "review: The reviewers found nothing to report.",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-csv-quoted-parser",
+      "config": "single_matched",
+      "verified": true,
+      "cost_usd": 0.002435,
+      "seconds": 14.0,
+      "decisions": 1,
+      "detail": "1 attempts, target $0.0104",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-config-deep-merge",
+      "config": "single",
+      "verified": true,
+      "cost_usd": 0.002126,
+      "seconds": 12.2,
+      "decisions": 1,
+      "detail": "ready",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-config-deep-merge",
+      "config": "best_of_n_2",
+      "verified": true,
+      "cost_usd": 0.005771999999999999,
+      "seconds": 19.3,
+      "decisions": 2,
+      "detail": "2 of 2 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 2,
+        "ready": 2
+      }
+    },
+    {
+      "task": "fix-config-deep-merge",
+      "config": "best_of_n_3",
+      "verified": true,
+      "cost_usd": 0.008362999999999999,
+      "seconds": 24.8,
+      "decisions": 2,
+      "detail": "3 of 3 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 3,
+        "ready": 3
+      }
+    },
+    {
+      "task": "fix-config-deep-merge",
+      "config": "critic",
+      "verified": true,
+      "cost_usd": 0.002819,
+      "seconds": 19.4,
+      "decisions": 1,
+      "detail": "review: The reviewers found nothing to report.",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-config-deep-merge",
+      "config": "single_matched",
+      "verified": true,
+      "cost_usd": 0.001841,
+      "seconds": 11.1,
+      "decisions": 1,
+      "detail": "1 attempts, target $0.0084",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-semver-comparator",
+      "config": "single",
+      "verified": true,
+      "cost_usd": 0.001768,
+      "seconds": 11.2,
+      "decisions": 1,
+      "detail": "ready",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-semver-comparator",
+      "config": "best_of_n_2",
+      "verified": true,
+      "cost_usd": 0.005185,
+      "seconds": 18.3,
+      "decisions": 2,
+      "detail": "2 of 2 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 2,
+        "ready": 2
+      }
+    },
+    {
+      "task": "fix-semver-comparator",
+      "config": "best_of_n_3",
+      "verified": true,
+      "cost_usd": 0.008401,
+      "seconds": 25.8,
+      "decisions": 2,
+      "detail": "3 of 3 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 3,
+        "ready": 3
+      }
+    },
+    {
+      "task": "fix-semver-comparator",
+      "config": "critic",
+      "verified": true,
+      "cost_usd": 0.009021999999999999,
+      "seconds": 51.3,
+      "decisions": 3,
+      "detail": "review: 2 of 2 claims hold.",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-semver-comparator",
+      "config": "single_matched",
+      "verified": true,
+      "cost_usd": 0.001553,
+      "seconds": 11.8,
+      "decisions": 1,
+      "detail": "1 attempts, target $0.0090",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-lru-cache-eviction",
+      "config": "single",
+      "verified": false,
+      "cost_usd": 0.001187,
+      "seconds": 8.5,
+      "decisions": 1,
+      "detail": "ready",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-lru-cache-eviction",
+      "config": "best_of_n_2",
+      "verified": false,
+      "cost_usd": 0.003184,
+      "seconds": 14.1,
+      "decisions": 2,
+      "detail": "2 of 2 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": false,
+        "passing": 0,
+        "ready": 2
+      }
+    },
+    {
+      "task": "fix-lru-cache-eviction",
+      "config": "best_of_n_3",
+      "verified": false,
+      "cost_usd": 0.0048389999999999996,
+      "seconds": 17.9,
+      "decisions": 2,
+      "detail": "3 of 3 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": false,
+        "passing": 0,
+        "ready": 3
+      }
+    },
+    {
+      "task": "fix-lru-cache-eviction",
+      "config": "critic",
+      "verified": true,
+      "cost_usd": 0.004294,
+      "seconds": 30.5,
+      "decisions": 3,
+      "detail": "review: 1 of 1 claims hold.",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-lru-cache-eviction",
+      "config": "single_matched",
+      "verified": false,
+      "cost_usd": 0.00434,
+      "seconds": 38.6,
+      "decisions": 1,
+      "detail": "4 attempts, target $0.0048",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-dag-toposort",
+      "config": "single",
+      "verified": true,
+      "cost_usd": 0.001674,
+      "seconds": 10.8,
+      "decisions": 1,
+      "detail": "ready",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-dag-toposort",
+      "config": "best_of_n_2",
+      "verified": true,
+      "cost_usd": 0.005309,
+      "seconds": 20.2,
+      "decisions": 2,
+      "detail": "2 of 2 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 2,
+        "ready": 2
+      }
+    },
+    {
+      "task": "fix-dag-toposort",
+      "config": "best_of_n_3",
+      "verified": true,
+      "cost_usd": 0.007162999999999999,
+      "seconds": 25.0,
+      "decisions": 2,
+      "detail": "3 of 3 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 3,
+        "ready": 3
+      }
+    },
+    {
+      "task": "fix-dag-toposort",
+      "config": "critic",
+      "verified": true,
+      "cost_usd": 0.0022890000000000002,
+      "seconds": 18.9,
+      "decisions": 1,
+      "detail": "review: The reviewers found nothing to report.",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-dag-toposort",
+      "config": "single_matched",
+      "verified": true,
+      "cost_usd": 0.00138,
+      "seconds": 10.7,
+      "decisions": 1,
+      "detail": "1 attempts, target $0.0072",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-markdown-link-extractor",
+      "config": "single",
+      "verified": true,
+      "cost_usd": 0.001953,
+      "seconds": 11.8,
+      "decisions": 1,
+      "detail": "ready",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-markdown-link-extractor",
+      "config": "best_of_n_2",
+      "verified": true,
+      "cost_usd": 0.005004,
+      "seconds": 19.3,
+      "decisions": 2,
+      "detail": "2 of 2 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 2,
+        "ready": 2
+      }
+    },
+    {
+      "task": "fix-markdown-link-extractor",
+      "config": "best_of_n_3",
+      "verified": true,
+      "cost_usd": 0.006781000000000001,
+      "seconds": 25.0,
+      "decisions": 2,
+      "detail": "3 of 3 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 3,
+        "ready": 3
+      }
+    },
+    {
+      "task": "fix-markdown-link-extractor",
+      "config": "critic",
+      "verified": true,
+      "cost_usd": 0.007747,
+      "seconds": 51.0,
+      "decisions": 3,
+      "detail": "review: 1 of 2 claims hold; 1 refuted.",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-markdown-link-extractor",
+      "config": "single_matched",
+      "verified": true,
+      "cost_usd": 0.001407,
+      "seconds": 10.4,
+      "decisions": 1,
+      "detail": "1 attempts, target $0.0077",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-env-template-expander",
+      "config": "single",
+      "verified": false,
+      "cost_usd": 0.002258,
+      "seconds": 14.7,
+      "decisions": 1,
+      "detail": "ready",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-env-template-expander",
+      "config": "best_of_n_2",
+      "verified": true,
+      "cost_usd": 0.005509999999999999,
+      "seconds": 21.2,
+      "decisions": 2,
+      "detail": "2 of 2 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 2,
+        "ready": 2
+      }
+    },
+    {
+      "task": "fix-env-template-expander",
+      "config": "best_of_n_3",
+      "verified": true,
+      "cost_usd": 0.00952,
+      "seconds": 30.0,
+      "decisions": 2,
+      "detail": "3 of 3 members ready.",
+      "skipped": false,
+      "judge": {
+        "judged": true,
+        "pick_passes": true,
+        "passing": 3,
+        "ready": 3
+      }
+    },
+    {
+      "task": "fix-env-template-expander",
+      "config": "critic",
+      "verified": true,
+      "cost_usd": 0.002511,
+      "seconds": 21.3,
+      "decisions": 1,
+      "detail": "review: The reviewers found nothing to report.",
+      "skipped": false,
+      "judge": {}
+    },
+    {
+      "task": "fix-env-template-expander",
+      "config": "single_matched",
+      "verified": true,
+      "cost_usd": 0.003976,
+      "seconds": 27.0,
+      "decisions": 1,
+      "detail": "2 attempts, target $0.0095",
+      "skipped": false,
+      "judge": {}
+    }
+  ]
+}
