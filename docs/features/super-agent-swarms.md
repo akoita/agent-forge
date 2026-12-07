@@ -6,7 +6,7 @@ Run several Super-Agent threads on one goal under one cost and time cap, and int
 
 A swarm runs several threads on one goal and ends in one integration ([RFC-007](../rfcs/007-agent-swarms.md)). Swarms are off by default; turn them on with `super_agent.swarms_enabled = true` in `agent-forge.toml`.
 
-With swarms on, the Super-Agent gets five more tools. Four patterns can be started today: `best_of_n` (several attempts, keep one), `split` (disjoint parts, merge all), `review` (read-only critics, one checked report) and `hypothesis` (investigators test possible causes of a failure).
+With swarms on, the Super-Agent gets six more tools and follows the bundled `swarm` skill ([`agent_forge/skills/swarm/SKILL.md`](../../agent_forge/skills/swarm/SKILL.md)) on when to swarm and which pattern fits. Four patterns can be started today: `best_of_n` (several attempts, keep one), `split` (disjoint parts, merge all), `review` (read-only critics, one checked report) and `hypothesis` (investigators test possible causes of a failure).
 
 ## How to use it
 
@@ -19,8 +19,20 @@ Ask the Super-Agent chat in Studio for several attempts, or for a goal with inde
 | `read_swarm` | Reads one swarm with its candidates, or lists all swarms | No |
 | `cancel_swarm` | Stops the members and removes their branches | No |
 | `integrate_swarm` | `best_of_n`: merges the member you chose and discards the others. `split`: merges the swarm branch with every part. `review` and `hypothesis`: start one fix thread from the claims that hold or the supported hypotheses | Yes, always, even with `approval_mode = "auto"` |
+| `list_swarm_plans` | Lists the saved plans in `.agent-forge/swarms/` | No |
 
 The estimate assumes each member uses up to `super_agent.default_ticket_max_tokens`, with a tenth of them as output, priced at the member's model rate. If a model has no known price, the card says the cost is unknown. The cost cap (`swarm_default_max_cost_usd`, $1 by default) stops the swarm whatever the estimate says.
+
+### Saved plans
+
+Keep a reusable plan in `.agent-forge/swarms/<name>.yaml`, with the fields `start_swarm` takes. Ask the Super-Agent to run it by name; fields it passes, such as a new goal, replace the saved ones, and the approval card still shows the estimate.
+
+```yaml
+title: Debug a failing test
+pattern: hypothesis
+goal: tests/test_api.py fails on CI only
+hypotheses: [The test depends on the time zone, A fixture leaks state between tests]
+```
 
 ## Split swarms
 
@@ -79,34 +91,7 @@ A `hypothesis` swarm looks into an unclear failure, one possible cause per membe
 
 ## The judge
 
-When a best-of-N swarm finishes, a judge recommends one ready member ([#395](https://github.com/akoita/agent-forge/issues/395)). It compares members two at a time and the winner of each pair goes on. Each pair gets `swarm_judge_votes` votes (3 by default), with the two members swapped on alternate votes so the order cannot decide.
-
-```mermaid
-flowchart LR
-  ready["Ready members"] --> passed{"Any passed<br/>their check?"}
-  passed -- yes --> field["Only those compete"]
-  passed -- no --> all["All ready members compete"]
-  field --> pairs["Pairs: N votes each,<br/>order swapped"]
-  all --> pairs
-  pairs --> pick["Judge's pick +<br/>confidence"]
-  pick --> mode{"select"}
-  mode -- "judge_then_user" --> user["You choose"]
-  mode -- "auto, confident" --> chosen["Judge chooses"]
-  mode -- "auto, unsure" --> user
-  user --> merge["Merge needs your approval"]
-  chosen --> merge
-```
-
-- **What the judge reads:** per member, the check result, change size, the worker's note and the diff (cut at 12,000 characters). Never the transcript.
-- **Who answers:** each vote goes through the RFC-006 `DecisionPolicy`. A decision model (`super_agent.decision_model`, `typesafe/jev-1.14` by default) answers when `OPENROUTER_API_KEY` is set. The configured LLM answers otherwise, when the decision model fails, or when its confidence is under `decision_min_confidence`. The configured LLM is the model last picked in Studio, else `agent.default_model`.
-- **Confidence:** the winner's weakest pairwise score. A tie, or a pair with no answered vote, goes to the member that passed its check, then the smaller change, then the earlier member.
-- **No judge:** without any key, the record says why and you choose as before.
-
-`select` is part of the swarm plan. `judge_then_user` (default) shows the judge's pick and you choose. `user` skips the judge. `auto` lets the judge choose alone when its confidence reaches `min_confidence` (`swarm_auto_min_confidence`, 0.8 by default); below that, you choose. Merging always asks you.
-
-Every judgment is kept with the swarm next to your final pick. `GET /workspace/super/swarms/selection-log` exports one row per judged swarm with `judge_pick`, `final_pick` and `agreed`, so you can measure the judge before trusting `auto`.
-
-The Super-Agent reports the judge's pick but never chooses a member on its own unless the plan says `select: auto`. The member that gets merged is the one named on the approval card you accept.
+When a best-of-N swarm finishes, a judge recommends one ready member, comparing members two at a time through the RFC-006 `DecisionPolicy`. You still choose, unless the plan says `select: auto` and the judge is confident enough. See [the swarm judge](super-agent-swarm-judge.md) for how it votes, what it reads and how to measure it.
 
 ## In Studio
 
@@ -130,7 +115,7 @@ A started swarm shows as one card in the Super-Agent chat, with every member's m
 ## How to test it
 
 ```bash
-pytest tests/unit/test_super_swarms.py tests/unit/test_swarm_judge.py tests/unit/test_swarm_split.py tests/unit/test_swarm_review.py tests/unit/test_swarm_hypothesis.py tests/unit/test_decisions.py -v
+pytest tests/unit/test_super_swarms.py tests/unit/test_swarm_judge.py tests/unit/test_swarm_split.py tests/unit/test_swarm_review.py tests/unit/test_swarm_hypothesis.py tests/unit/test_swarm_plans.py tests/unit/test_decisions.py -v
 (cd apps/studio && npx vitest run src/__tests__/SwarmCard.test.tsx && npx playwright test e2e/swarms.spec.ts)
 ```
 

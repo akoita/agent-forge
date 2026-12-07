@@ -602,7 +602,14 @@ def test_only_pick_one_patterns_choose_a_member(repo: Path) -> None:
 
 # -- supervisor tools -------------------------------------------------------
 
-_SWARM_TOOLS = {"start_swarm", "read_swarm", "wait_for_swarm", "cancel_swarm", "integrate_swarm"}
+_SWARM_TOOLS = {
+    "start_swarm",
+    "read_swarm",
+    "wait_for_swarm",
+    "cancel_swarm",
+    "integrate_swarm",
+    "list_swarm_plans",
+}
 
 
 def test_supervisor_has_swarm_tools_only_when_swarms_are_on(repo: Path) -> None:

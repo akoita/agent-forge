@@ -20,7 +20,15 @@ from agent_forge.acp.checkout_git import (
     unstage_checkout,
 )
 from agent_forge.acp.super_threads import ThreadError, ThreadService
+from agent_forge.acp.swarm_plans import (
+    PLAN_DIR,
+    SwarmPlanError,
+    list_plans,
+    load_plan,
+    merge_plan,
+)
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
+from agent_forge.skills import bundled_skill_body
 from agent_forge.tools.base import Tool, ToolRegistry, ToolResult
 
 if TYPE_CHECKING:
@@ -101,46 +109,10 @@ Repository: {root}
 Top-level entries: {entries}
 """
 
-_SWARM_PROMPT = """\
-## Swarms
-A swarm runs several threads on one goal and keeps one result. It costs about \
-as many times more as it has members, so propose one only when the gain is worth it:
-- The task is hard or ambiguous, and one attempt often fails or goes the wrong way.
-- The user asks for options, several attempts, or "the best" solution.
-- A check (tests, type check) can tell a good attempt from a bad one.
-Use a single thread for small, clear changes, and for work without a check.
 
-Patterns you can start now:
-- best_of_n: 2 or 3 members get the same instructions, ideally on different \
-models; the user picks one ready member and only that one is merged.
-- review: read-only reviewers look at a change, one lens each (correctness by \
-default; add tests, security or performance only when the user asks). Each \
-claim goes to a read-only checker that tries to refute it; only claims that \
-hold are reported. Give instructions naming what to review (for example "the \
-uncommitted changes" or a file list) and lenses. integrate_swarm on a finished \
-review starts one fix thread from the claims that hold.
-- hypothesis: for an unclear failure (a flaky or failing test, a wrong result \
-with no obvious cause). Give 2 to 4 distinct hypotheses about the cause. Each \
-investigator runs in a throwaway copy with read-only tools plus commands such \
-as tests in its sandbox, and reports supported, rejected or inconclusive with \
-evidence. integrate_swarm on a finished hypothesis swarm starts one fix thread \
-from the supported hypotheses; when none held up, propose new hypotheses instead.
-- split: one member per disjoint part of the goal (for example an endpoint and \
-its README section). Give each member scope_globs naming the only files it may \
-change. Members whose scopes overlap must be ordered with depends_on (titles of \
-earlier members); a member that depends on others starts from their merged \
-result. Parts merge onto one swarm branch, the check runs on the whole result, \
-and the user merges once. If each part needs the previous one, use one thread.
-
-Call start_swarm with the plan; the user sees the cost estimate and approves it. \
-Then call wait_for_swarm, which returns one digest when the members finish and, \
-for best_of_n, the judge has compared them. Report the candidates in a few lines (check result, \
-size of change, the worker's note) and the judge's pick with its confidence, but \
-let the user choose. Use select "auto" only when the user asks the judge to choose \
-alone. Merge with integrate_swarm and the chosen member (no member for split); \
-the user approves the merge.
-
-"""
+def _swarm_prompt() -> str:
+    """The swarm section of the supervisor prompt: the bundled ``swarm`` skill (#399)."""
+    return bundled_skill_body("swarm") + "\n\n"
 
 
 def build_supervisor_prompt(
@@ -168,7 +140,7 @@ def build_supervisor_prompt(
     return _SUPERVISOR_PROMPT.format(
         root=path.name or str(path),
         entries=shown,
-        swarms=_SWARM_PROMPT if swarms else "",
+        swarms=_swarm_prompt() if swarms else "",
         on_ready=on_ready,
     )
 
@@ -617,7 +589,21 @@ class _SwarmActions:
     provider: str | None
     model: str | None
 
+    def _resolve(self, args: dict[str, Any]) -> dict[str, Any]:
+        """The tool's arguments, on top of the saved plan they name, if any."""
+        name = _str_arg(args, "plan")
+        if not name:
+            return args
+        try:
+            return {**merge_plan(load_plan(self.workspace, name), args), "plan": name}
+        except SwarmPlanError as exc:
+            raise ThreadError(str(exc)) from exc
+
     def summary(self, args: dict[str, Any]) -> str:
+        try:
+            args = self._resolve(args)
+        except ThreadError as exc:
+            return f"Start a swarm from a saved plan. It cannot start: {exc}"
         members = _plan_members(args, self.provider, self.model)
         defaults = self.swarms.defaults()
         raw_caps = args.get("caps")
@@ -627,7 +613,8 @@ class _SwarmActions:
         est = self.swarms.estimate(members, default_model=self.model)
         cost = f"up to ${est['cost_usd']:.2f}" if est["cost_usd"] is not None else "unknown"
         lines = [
-            f"Start a {_str_arg(args, 'pattern') or '?'} swarm: {_str_arg(args, 'title')}",
+            f"Start a {_str_arg(args, 'pattern') or '?'} swarm: {_str_arg(args, 'title')}"
+            + (f" (saved plan {_str_arg(args, 'plan')})" if _str_arg(args, "plan") else ""),
             f"{len(members)} members, up to {est['per_member_tokens']:,} tokens each.",
             f"Estimated cost {cost}. Hard cap ${cap:.2f} and {minutes:g} minutes.",
         ]
@@ -645,7 +632,23 @@ class _SwarmActions:
             )
         return "\n".join(lines)
 
+    async def plans(self, _args: dict[str, Any]) -> str:
+        found = list_plans(self.workspace)
+        if not found:
+            return f"No saved swarm plans in {PLAN_DIR}."
+        lines = [f"{len(found)} saved swarm plans:"]
+        for p in found:
+            if p.get("error"):
+                lines.append(f"- {p['name']}: broken. {p['error']}")
+                continue
+            line = f"- {p['name']}: {p['title']} ({p['pattern']})"
+            if p.get("description"):
+                line += f". {p['description']}"
+            lines.append(line)
+        return "\n".join(lines)
+
     async def start(self, args: dict[str, Any]) -> str:
+        args = self._resolve(args)
         caps = args.get("caps")
         least = args.get("min_confidence")
         item = self.swarms.create(
@@ -732,10 +735,16 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
             "start_swarm",
             "Start a swarm: several threads on one goal under one cost and time cap. The "
             "user approves the plan and its cost estimate first. For best_of_n, give "
-            "instructions and count (or a members list to set a model per member).",
+            "instructions and count (or a members list to set a model per member). title, "
+            "goal and pattern are required unless a saved plan gives them.",
             {
                 "type": "object",
                 "properties": {
+                    "plan": {
+                        "type": "string",
+                        "description": "Name of a saved plan (list_swarm_plans). Fields you "
+                        "also pass replace the plan's.",
+                    },
                     "title": {"type": "string", "description": "Short title, under 60 characters."},
                     "goal": {"type": "string", "description": "What the swarm must achieve."},
                     "pattern": {
@@ -812,7 +821,6 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
                         },
                     },
                 },
-                "required": ["title", "goal", "pattern"],
             },
             acts.start,
             side_effecting=True,
@@ -820,6 +828,15 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
             summary=acts.summary,
             category="swarm_start",
             always_ask=True,
+        )
+    )
+    registry.register(
+        _ThreadTool(
+            "list_swarm_plans",
+            f"List the folder's saved swarm plans ({PLAN_DIR}/<name>.yaml). Start one with "
+            "start_swarm and plan.",
+            {"type": "object", "properties": {}},
+            acts.plans,
         )
     )
     registry.register(
