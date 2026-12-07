@@ -42,7 +42,9 @@ class SwarmState(StrEnum):
 
 VALID_SWARM_TRANSITIONS: dict[SwarmState, frozenset[SwarmState]] = {
     SwarmState.AWAITING_APPROVAL: frozenset({SwarmState.RUNNING, SwarmState.CANCELLED}),
-    SwarmState.RUNNING: frozenset({SwarmState.SELECTING, SwarmState.CANCELLED, SwarmState.FAILED}),
+    SwarmState.RUNNING: frozenset(
+        {SwarmState.SELECTING, SwarmState.READY, SwarmState.CANCELLED, SwarmState.FAILED}
+    ),
     SwarmState.SELECTING: frozenset({SwarmState.READY, SwarmState.CANCELLED, SwarmState.FAILED}),
     SwarmState.READY: frozenset({SwarmState.INTEGRATED, SwarmState.CANCELLED}),
     SwarmState.INTEGRATED: frozenset(),
@@ -86,7 +88,13 @@ class SwarmMember(BaseModel):
     provider: str | None = None
     model: str | None = None
     scope_globs: list[str] = Field(default_factory=list)
+    depends_on: list[str] = Field(default_factory=list)
+    """Titles of members whose change this one builds on (``split`` only)."""
     ticket_id: str = ""
+    restarts: int = 0
+    """Times this member was restarted on the swarm branch after a merge conflict."""
+    merged_revision: str = ""
+    """Swarm-branch commit that merged this member (``split`` only)."""
 
 
 class SwarmUsage(BaseModel):
@@ -116,6 +124,10 @@ class Swarm(BaseModel):
     select: Literal["judge_then_user", "user", "auto"] = "judge_then_user"
     min_confidence: float | None = Field(default=None, ge=0.5, le=1.0)
     """Least judge confidence for ``select = "auto"``; ``None`` uses the configured one."""
+    branch: str = ""
+    """The swarm branch that collects every member's change (``split`` only)."""
+    check: dict[str, Any] = Field(default_factory=dict)
+    """The whole-goal check on the swarm branch (``split`` only)."""
     judgment: dict[str, Any] = Field(default_factory=dict)
     """The judge's selection record: comparisons, votes, recommendation, confidence."""
     selection: dict[str, Any] = Field(default_factory=dict)
@@ -129,6 +141,97 @@ class Swarm(BaseModel):
     def member_ticket_ids(self) -> list[str]:
         """Ticket ids of the members that were started, in member order."""
         return [m.ticket_id for m in self.members if m.ticket_id]
+
+
+class SplitPlanError(ValueError):
+    """A ``split`` plan whose parts are not disjoint, or that is really sequential."""
+
+
+def _split_deps(members: list[SwarmMember]) -> list[set[int]]:
+    """Each member's dependencies as member indices, checking names and scopes."""
+    titles = [m.title for m in members]
+    if len(set(titles)) != len(titles):
+        raise SplitPlanError("Each split member needs a different title.")
+    index = {t: i for i, t in enumerate(titles)}
+    deps: list[set[int]] = []
+    for i, member in enumerate(members):
+        if not member.scope_globs:
+            raise SplitPlanError(f"{member.title} has no scope; list the files it may change.")
+        unknown = [d for d in member.depends_on if d not in index]
+        if unknown:
+            raise SplitPlanError(f"{member.title} depends on an unknown member {unknown[0]!r}.")
+        found = {index[d] for d in member.depends_on}
+        if i in found:
+            raise SplitPlanError(f"{member.title} depends on itself.")
+        deps.append(found)
+    return deps
+
+
+def _topological(titles: list[str], deps: list[set[int]]) -> tuple[list[int], bool]:
+    """Dependency order, and whether it is a single chain (one member free at a time)."""
+    order: list[int] = []
+    waiting = {i: set(d) for i, d in enumerate(deps)}
+    single_chain = len(titles) > 1
+    while waiting:
+        free = sorted(i for i, d in waiting.items() if not d)
+        if not free:
+            names = ", ".join(titles[i] for i in sorted(waiting))
+            raise SplitPlanError(f"These members depend on each other in a cycle: {names}.")
+        single_chain = single_chain and len(free) == 1
+        for i in free:
+            order.append(i)
+            del waiting[i]
+        for d in waiting.values():
+            d.difference_update(free)
+    return order, single_chain
+
+
+def _reaches(deps: list[set[int]], a: int, b: int) -> bool:
+    seen: set[int] = set()
+    stack = [a]
+    while stack:
+        node = stack.pop()
+        if node == b:
+            return True
+        if node not in seen:
+            seen.add(node)
+            stack.extend(deps[node])
+    return False
+
+
+def split_order(members: list[SwarmMember]) -> list[int]:
+    """Check a ``split`` plan and return its member indices in dependency order.
+
+    Every member needs scope globs. Two members whose scopes can touch the
+    same files must be ordered by a dependency, directly or through others.
+    A plan whose dependency order is a single chain (each part builds on the
+    previous one) is sequential: it should run as one thread.
+
+    Raises:
+        SplitPlanError: The plan breaks one of these rules.
+    """
+    # Imported here: super_agent imports this module.
+    from agent_forge.orchestration.super_agent import scopes_overlap
+
+    titles = [m.title for m in members]
+    deps = _split_deps(members)
+    order, single_chain = _topological(titles, deps)
+    if single_chain:
+        raise SplitPlanError(
+            "Every part depends on the previous one, so nothing runs in parallel. "
+            "Run this goal as one thread instead."
+        )
+    for a in range(len(members)):
+        for b in range(a + 1, len(members)):
+            if not scopes_overlap(members[a].scope_globs, members[b].scope_globs):
+                continue
+            if _reaches(deps, a, b) or _reaches(deps, b, a):
+                continue
+            raise SplitPlanError(
+                f"{titles[a]} and {titles[b]} can change the same files. Give them "
+                "disjoint scopes, or make one depend on the other."
+            )
+    return order
 
 
 def check_swarm_transition(current: SwarmState, next_state: SwarmState, swarm_id: str) -> None:
@@ -146,10 +249,12 @@ __all__ = [
     "TERMINAL_SWARM_STATES",
     "VALID_SWARM_TRANSITIONS",
     "InvalidSwarmTransitionError",
+    "SplitPlanError",
     "Swarm",
     "SwarmCaps",
     "SwarmMember",
     "SwarmState",
     "SwarmUsage",
     "check_swarm_transition",
+    "split_order",
 ]

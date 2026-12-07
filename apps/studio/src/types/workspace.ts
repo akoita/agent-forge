@@ -389,6 +389,12 @@ export interface SwarmMemberRow {
   detail: string;
   tokens: number;
   cost_usd: number;
+  /** Split swarms: titles of the parts this one builds on. */
+  depends_on?: string[];
+  /** Split swarms: whether this part is merged onto the swarm branch. */
+  merged?: boolean;
+  /** Split swarms: restarts on the swarm branch after a merge conflict. */
+  restarts?: number;
 }
 
 /** A group of threads on one goal, under one cost and time cap. */
@@ -412,6 +418,10 @@ export interface SuperSwarm {
   judgment?: SwarmJudgment;
   /** Whether the judge is comparing the ready members now. */
   judging?: boolean;
+  /** Split swarms: the branch that collects every part. */
+  branch?: string;
+  /** Split swarms: the whole-goal check on the swarm branch. */
+  check?: { status?: "passed" | "failed" | "unchecked"; summary?: string; command?: string };
   created_at: string;
   started_at: string;
   finished_at: string;

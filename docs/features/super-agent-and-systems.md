@@ -134,68 +134,13 @@ Studio's local server also limits how many requests one client sends. A signed-i
 
 ### Swarms (experimental)
 
-A swarm runs several threads on one goal and keeps one result ([RFC-007](../rfcs/007-agent-swarms.md)). Swarms are off by default; turn them on with `super_agent.swarms_enabled = true` in `agent-forge.toml`.
-
-With swarms on, the Super-Agent gets five more tools. Only the `best_of_n` pattern can be started today.
-
-| Tool | What it does | Asks you first |
-| --- | --- | --- |
-| `start_swarm` | Starts a swarm from a plan: title, goal, pattern, and `count` with shared `instructions` or a `members` list | Yes. The card shows the members, models, estimated cost and the hard caps |
-| `wait_for_swarm` | Waits until the members finish or a cap stops the swarm, then returns one digest | No |
-| `read_swarm` | Reads one swarm with its candidates, or lists all swarms | No |
-| `cancel_swarm` | Stops the members and removes their branches | No |
-| `integrate_swarm` | Merges the member you chose and discards the others | Yes, always, even with `approval_mode = "auto"` |
-
-The estimate assumes each member uses up to `super_agent.default_ticket_max_tokens`, with a tenth of them as output, priced at the member's model rate. If a model has no known price, the card says the cost is unknown. The cost cap (`swarm_default_max_cost_usd`, $1 by default) stops the swarm whatever the estimate says.
-
-#### The judge
-
-When a best-of-N swarm finishes, a judge recommends one ready member ([#395](https://github.com/akoita/agent-forge/issues/395)). It compares members two at a time and the winner of each pair goes on. Each pair gets `swarm_judge_votes` votes (3 by default), with the two members swapped on alternate votes so the order cannot decide.
-
-```mermaid
-flowchart LR
-  ready["Ready members"] --> passed{"Any passed<br/>their check?"}
-  passed -- yes --> field["Only those compete"]
-  passed -- no --> all["All ready members compete"]
-  field --> pairs["Pairs: N votes each,<br/>order swapped"]
-  all --> pairs
-  pairs --> pick["Judge's pick +<br/>confidence"]
-  pick --> mode{"select"}
-  mode -- "judge_then_user" --> user["You choose"]
-  mode -- "auto, confident" --> chosen["Judge chooses"]
-  mode -- "auto, unsure" --> user
-  user --> merge["Merge needs your approval"]
-  chosen --> merge
-```
-
-- **What the judge reads:** per member, the check result, change size, the worker's note and the diff (cut at 12,000 characters). Never the transcript.
-- **Who answers:** each vote goes through the RFC-006 `DecisionPolicy`. A decision model (`super_agent.decision_model`, `typesafe/jev-1.14` by default) answers when `OPENROUTER_API_KEY` is set. The configured LLM answers otherwise, when the decision model fails, or when its confidence is under `decision_min_confidence`. The configured LLM is the model last picked in Studio, else `agent.default_model`.
-- **Confidence:** the winner's weakest pairwise score. A tie, or a pair with no answered vote, goes to the member that passed its check, then the smaller change, then the earlier member.
-- **No judge:** without any key, the record says why and you choose as before.
-
-`select` is part of the swarm plan. `judge_then_user` (default) shows the judge's pick and you choose. `user` skips the judge. `auto` lets the judge choose alone when its confidence reaches `min_confidence` (`swarm_auto_min_confidence`, 0.8 by default); below that, you choose. Merging always asks you.
-
-Every judgment is kept with the swarm next to your final pick. `GET /workspace/super/swarms/selection-log` exports one row per judged swarm with `judge_pick`, `final_pick` and `agreed`, so you can measure the judge before trusting `auto`.
-
-The Super-Agent reports the judge's pick but never chooses a member on its own unless the plan says `select: auto`. The member that gets merged is the one named on the approval card you accept.
-
-In Studio, a started swarm shows as one card in the Super-Agent chat. It lists every member with its model, status, tokens and cost, under a bar of the swarm's cost against its cap. **Compare** opens the ready members side by side: check result, change size, the worker's note, the patch, and a **Judge's pick** badge with its confidence and reason. Choose one, then **Merge**; Studio discards the others. **Stop swarm** cancels it at any point. The command palette's **Show swarms** opens the newest swarm, and the **Swarms** row above the chat lists them all.
-
-| Swarm HTTP route | Purpose |
-| --- | --- |
-| `GET /workspace/super/swarms` | Every swarm of the folder, and whether swarms are on |
-| `GET /workspace/super/swarms/{id}` | One swarm, with its candidates once it is selecting or ready |
-| `POST /workspace/super/swarms/{id}/select` | Choose a member (`{"thread_id": "tkt-..."}`) |
-| `POST /workspace/super/swarms/{id}/judge` | Ask the judge again |
-| `GET /workspace/super/swarms/selection-log` | The judge's pick next to the final pick, one row per judged swarm |
-| `POST /workspace/super/swarms/{id}/integrate` | Merge the chosen member and discard the others |
-| `POST /workspace/super/swarms/{id}/cancel` | Stop the swarm |
+A swarm runs several threads on one goal under one cost and time cap: best-of-N attempts with a judge, or disjoint parts merged once. See [Super-Agent swarms](super-agent-swarms.md).
 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_super_swarms.py tests/unit/test_swarm_judge.py tests/unit/test_decisions.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
-(cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx src/__tests__/SwarmCard.test.tsx && npx playwright test e2e/swarms.spec.ts)
+pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
+(cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx)
 ```
 
 ## Surfaces
@@ -219,5 +164,5 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py 
 - [ADR-031: Multi-Agent Cloud Platform & Super-Agent](../adr/031-multi-agent-cloud-platform-and-super-agent.md)
 - [RFC-005: Super-Agent Project Orchestration](../rfcs/005-super-agent-project-orchestration.md)
 - [RFC-006: Super-Agent as a Session Supervisor](../rfcs/006-super-agent-session-supervisor.md) (accepted, first slice implemented)
-- [RFC-007: Agent Swarms in the Super-Agent](../rfcs/007-agent-swarms.md) (accepted, [ADR-035](../adr/035-agent-swarms-pattern-runtime.md); runtime, best-of-N, the judge, supervisor tools and the Studio swarm card, behind `super_agent.swarms_enabled`)
+- [RFC-007: Agent Swarms in the Super-Agent](../rfcs/007-agent-swarms.md) (accepted, [ADR-035](../adr/035-agent-swarms-pattern-runtime.md); runtime, best-of-N, the judge, split, supervisor tools and the Studio swarm card, behind `super_agent.swarms_enabled`)
 - [Roadmap](../roadmap.md)

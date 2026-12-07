@@ -951,6 +951,11 @@ class ThreadService:
                 )
         self._changed.set()
 
+    @property
+    def integration_lock(self) -> asyncio.Lock:
+        """Held while a branch merges into the user's checkout, one merge at a time."""
+        return self._integrate_lock
+
     def ledger(self, root: Path) -> TicketLedger:
         """Load the ticket ledger of *root*, as the thread views read it."""
         return self._load(root)

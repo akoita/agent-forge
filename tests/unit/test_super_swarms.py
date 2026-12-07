@@ -317,7 +317,9 @@ def test_approved_swarm_runs_every_member_and_waits_for_selection(repo: Path) ->
 def test_approve_twice_is_refused(repo: Path) -> None:
     async def scenario() -> None:
         _threads, swarms = _services(_Members(repo))
-        sid = swarms.create(repo, title="T", goal="G", pattern="split", members=_members("A"))["id"]
+        sid = swarms.create(repo, title="T", goal="G", pattern="review", members=_members("A"))[
+            "id"
+        ]
         await swarms.approve(repo, sid)
         with pytest.raises(SwarmError, match="not waiting for approval"):
             await swarms.approve(repo, sid)
@@ -588,7 +590,7 @@ def test_merge_conflict_keeps_the_swarm_ready(repo: Path) -> None:
 def test_only_pick_one_patterns_choose_a_member(repo: Path) -> None:
     async def scenario() -> None:
         workers = _Members(repo, edits={"A": "VALUE = 2\n"})
-        _threads, swarms, sid = await _selecting(repo, workers, "A", pattern="split")
+        _threads, swarms, sid = await _selecting(repo, workers, "A", pattern="review")
         item = swarms.detail(repo, sid)
         with pytest.raises(SwarmError, match="does not pick one member"):
             await swarms.select(repo, sid, _thread_id(item, "A"))
@@ -775,7 +777,8 @@ def test_swarm_routes_list_compare_choose_and_merge(
             return sid
 
         sid = client.portal.call(_start)
-        for _ in range(300):
+        # Generous: a loaded CI runner can take seconds to settle the members.
+        for _ in range(1500):
             if client.get(f"/workspace/super/swarms/{sid}").json()["swarm"]["state"] == "selecting":
                 break
             time.sleep(0.01)

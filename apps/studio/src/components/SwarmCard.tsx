@@ -123,6 +123,15 @@ function UsageMeter({ swarm }: { swarm: SuperSwarm }) {
   );
 }
 
+/** Split parts: what a part builds on, and whether it is on the swarm branch. */
+function laneNote(member: SwarmMemberRow): string {
+  const notes: string[] = [];
+  if (member.depends_on?.length) notes.push(`After ${member.depends_on.join(", ")}`);
+  if (member.merged) notes.push("On the swarm branch");
+  if (member.restarts) notes.push("Restarted after a conflict");
+  return notes.join(" · ");
+}
+
 function MemberLane({ member, onOpen }: { member: SwarmMemberRow; onOpen?: (threadId: string) => void }) {
   const look =
     member.status === "planned"
@@ -145,6 +154,7 @@ function MemberLane({ member, onOpen }: { member: SwarmMemberRow; onOpen?: (thre
         ) : (
           <span className="swarm-lane-title">{label}</span>
         )}
+        {laneNote(member) ? <span className="swarm-lane-sub">{laneNote(member)}</span> : null}
         {member.detail && member.status !== "running" ? (
           <span className="swarm-lane-sub" title={member.detail}>
             {member.detail}
@@ -203,7 +213,7 @@ interface SwarmCardProps {
 /** One swarm as a card in the chat: goal, cost against the cap, and one lane per member. */
 export function SwarmCard({ swarm, busy, onOpen, onOpenThread, onCancel }: SwarmCardProps) {
   const look = swarmStateLook(swarm.state);
-  const canCompare = ["selecting", "ready", "integrated"].includes(swarm.state);
+  const canCompare = swarm.pattern === "best_of_n" && ["selecting", "ready", "integrated"].includes(swarm.state);
   const firstLine = swarm.detail.split("\n")[0];
   return (
     <section className={`swarm-card tone-${look.tone}`} aria-label={`Swarm ${swarm.title}`}>
@@ -435,6 +445,30 @@ function CandidateColumn({
   );
 }
 
+/** A split swarm's whole-goal check on its swarm branch. */
+function GoalCheck({ swarm }: { swarm: SuperSwarm }) {
+  const check = swarm.check ?? {};
+  const look =
+    check.status === "passed"
+      ? { tone: "success", icon: <CheckCircle2 size={ICON} />, label: "Whole-goal check passed" }
+      : check.status === "failed"
+        ? { tone: "danger", icon: <XCircle size={ICON} />, label: "Whole-goal check failed" }
+        : { tone: "warn", icon: <AlertTriangle size={ICON} />, label: "Not checked: no check command is set" };
+  return (
+    <section className={`thread-section swarm-goal-check tone-${look.tone}`} aria-label="Whole-goal check">
+      <h3>
+        {look.icon} {look.label}
+      </h3>
+      {check.status !== "unchecked" && check.summary ? <p>{check.summary}</p> : null}
+      {swarm.branch ? (
+        <p className="swarm-compare-muted">
+          Swarm branch <code>{swarm.branch}</code>
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export interface SwarmViewProps {
   detail: SwarmDetailResponse | null;
   /** The list row, shown while the full detail loads. */
@@ -531,9 +565,9 @@ export function SwarmView({
         </div>
       </div>
       <div className="thread-actions">
-        {swarm.state === "ready" && chosen && onIntegrate ? (
+        {swarm.state === "ready" && (chosen || swarm.pattern === "split") && onIntegrate ? (
           <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={onIntegrate}>
-            <GitMerge size={ICON} /> Merge {chosen.title}
+            <GitMerge size={ICON} /> {chosen ? `Merge ${chosen.title}` : "Merge all parts"}
           </button>
         ) : null}
         {isSwarmOpen(swarm) && onCancel ? (
@@ -560,6 +594,7 @@ export function SwarmView({
             ) : null}
           </section>
         ) : null}
+        {swarm.pattern === "split" && swarm.check?.status ? <GoalCheck swarm={swarm} /> : null}
         <section className="thread-section" aria-label="Members">
           <h3>Members</h3>
           <SwarmLanes swarm={swarm} onOpenThread={onOpenThread} />

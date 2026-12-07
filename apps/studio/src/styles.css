@@ -5099,6 +5099,18 @@ button.swarm-lane-title:focus-visible {
   white-space: nowrap;
 }
 
+.swarm-goal-check h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--tone);
+}
+
+.swarm-goal-check p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .swarm-goal {
   margin: 0;
   white-space: pre-wrap;

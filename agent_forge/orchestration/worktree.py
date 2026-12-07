@@ -691,6 +691,101 @@ class WorktreeManager:
         """
         return await self._run_locked(self._branch_diff_stat_sync, branch)
 
+    def _create_branch_sync(self, branch: str, start: str) -> str:
+        if not branch.startswith(self.branch_prefix + "/"):
+            raise WorktreeError(f"Branch {branch} is outside {self.branch_prefix}/.")
+        _git(self.repo_root, "branch", "--", branch, start)
+        return _git(self.repo_root, "rev-parse", branch).decode(errors="replace").strip()
+
+    async def create_branch(self, branch: str, start: str = "HEAD") -> str:
+        """Create *branch* at *start* without checking it out.
+
+        Only branches under :attr:`branch_prefix` can be created.
+
+        Returns:
+            The commit the new branch points at.
+
+        Raises:
+            WorktreeError: The name is outside the prefix, or Git refused it.
+        """
+        return await self._run_locked(self._create_branch_sync, branch, start)
+
+    def _merge_into_sync(self, source: str, target: str, message: str) -> IntegrationResult:
+        if not target.startswith(self.branch_prefix + "/"):
+            raise WorktreeError(f"Branch {target} is outside {self.branch_prefix}/.")
+        self.worktrees_root.mkdir(parents=True, exist_ok=True)
+        merge_dir = self.worktrees_root / f".merge-{uuid.uuid4().hex[:8]}"
+        _git(self.repo_root, "worktree", "add", str(merge_dir), target)
+        try:
+            proc = _git_raw(
+                merge_dir,
+                "-c",
+                "user.name=Agent Forge",
+                "-c",
+                "user.email=agent-forge@local",
+                "merge",
+                "--no-ff",
+                "-m",
+                message,
+                source,
+            )
+            if proc.returncode != 0:
+                conflicts = self._conflicted_files_sync(merge_dir)
+                detail = (
+                    proc.stderr.decode(errors="replace").strip()
+                    or proc.stdout.decode(errors="replace").strip()
+                )
+                _git_raw(merge_dir, "merge", "--abort")
+                return IntegrationResult(
+                    run_id=source,
+                    branch=source,
+                    target_branch=target,
+                    strategy="merge",
+                    status="conflict",
+                    conflicted_files=conflicts,
+                    detail=detail,
+                )
+            rev = _git(merge_dir, "rev-parse", "HEAD").decode(errors="replace").strip()
+            return IntegrationResult(
+                run_id=source,
+                branch=source,
+                target_branch=target,
+                strategy="merge",
+                status="merged",
+                merged_revision=rev,
+            )
+        finally:
+            self._remove_worktree_sync(merge_dir)
+
+    async def merge_into(self, source: str, target: str, *, message: str) -> IntegrationResult:
+        """Merge *source* into the manager's own branch *target*, in a temporary checkout.
+
+        The user's checkout is never touched. A conflict is aborted and reported
+        with the conflicted files; *target* is left as it was.
+
+        Raises:
+            WorktreeError: *target* is outside :attr:`branch_prefix`, or Git failed.
+        """
+        return await self._run_locked(self._merge_into_sync, source, target, message)
+
+    def _revision_sync(self, ref: str) -> str:
+        return _git(self.repo_root, "rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
+
+    async def revision(self, ref: str) -> str:
+        """Return the commit *ref* points at.
+
+        Raises:
+            WorktreeError: *ref* does not name a commit.
+        """
+        return await self._run_locked(self._revision_sync, ref)
+
+    def _merge_base_sync(self, branch: str) -> str:
+        return _git(self.repo_root, "merge-base", "HEAD", branch).decode(errors="replace").strip()
+
+    async def merge_base(self, branch: str) -> str:
+        """Return the commit where *branch* left the current branch."""
+        return await self._run_locked(self._merge_base_sync, branch)
+
     def _branch_diff_sync(self, branch: str, max_chars: int) -> str:
         out = _git(self.repo_root, "diff", "--no-color", f"HEAD...{branch}", "--")
         text = out[: max_chars + 1].decode(errors="replace")

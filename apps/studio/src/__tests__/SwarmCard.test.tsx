@@ -222,6 +222,30 @@ describe("SwarmView", () => {
     expect(screen.getByText(/The judge is comparing the ready members/)).toBeInTheDocument();
   });
 
+  it("shows a split swarm's parts, its whole-goal check, and one merge for all parts", async () => {
+    const user = userEvent.setup();
+    const onIntegrate = vi.fn();
+    const split = swarm({
+      pattern: "split",
+      state: "ready",
+      detail: "All 2 parts merged and the whole-goal check passed.",
+      branch: "agent-forge/super/swm-aaaaaaaaaa",
+      check: { status: "passed", summary: "Independent check passed: `pytest -q`" },
+      members: [
+        member({ title: "Endpoint", status: "ready", merged: true }),
+        member({ title: "Readme", thread_id: "tkt-2222222222", status: "ready", merged: true, depends_on: ["Endpoint"], restarts: 1 }),
+      ],
+    });
+    render(<SwarmView detail={{ swarm: split, candidates: [] }} summary={split} busy={false} onBack={vi.fn()} onIntegrate={onIntegrate} />);
+    const check = screen.getByRole("region", { name: "Whole-goal check" });
+    expect(check).toHaveTextContent("Whole-goal check passed");
+    expect(check).toHaveTextContent("agent-forge/super/swm-aaaaaaaaaa");
+    expect(screen.getByText("After Endpoint · On the swarm branch · Restarted after a conflict")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Compare" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Merge all parts" }));
+    expect(onIntegrate).toHaveBeenCalled();
+  });
+
   it("lists each member's outcome when no member is ready", () => {
     const failed = swarm({
       state: "failed",
