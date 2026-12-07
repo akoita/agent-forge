@@ -20,6 +20,7 @@ from agent_forge.agent.session import DevSession, SessionStore
 from agent_forge.agent.subagent import (
     _collect_modified_files,
     _extract_last_assistant_text,
+    build_investigate_registry,
     build_read_only_registry,
     build_worker_registry,
 )
@@ -44,6 +45,15 @@ if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
 
 _READ_ONLY_KINDS = frozenset({TicketKind.RESEARCH, TicketKind.REVIEW})
+_ANSWER_KINDS = _READ_ONLY_KINDS | {TicketKind.INVESTIGATE}
+"""Kinds whose result is an answer, never a change to merge."""
+
+_INVESTIGATE_SCOPE = (
+    "You are a Super-Agent investigator in a throwaway copy of the repository. Gather "
+    "evidence for the question you were given: read code, and run commands such as tests "
+    "in your sandbox (no network). Do not fix the code: anything you change is discarded "
+    "when you finish. Return a concise answer backed by what you ran and read."
+)
 
 FOLLOW_UPS_KEY = "follow_ups"
 """Ticket metadata key holding instructions added after the ticket was created."""
@@ -274,19 +284,23 @@ class SubagentTicketWorker:
     async def __call__(self, ctx: TicketExecutionContext) -> WorkerExecutionResult:
         """Run one ticket turn inside its isolated worktree and sandbox."""
         is_read_only = ctx.ticket.kind in _READ_ONLY_KINDS
-        child_tools = (
-            build_read_only_registry(self._parent_tools)
-            if is_read_only
-            else _without_git_writes(
+        is_investigation = ctx.ticket.kind == TicketKind.INVESTIGATE
+        if is_read_only:
+            child_tools = build_read_only_registry(self._parent_tools)
+        elif is_investigation:
+            child_tools = build_investigate_registry(self._parent_tools)
+        else:
+            child_tools = _without_git_writes(
                 build_worker_registry(self._parent_tools, allow_nested_subagents=False)
             )
-        )
         child_sb_cfg = _isolated_sandbox_config(self._sandbox_config)
         prompt = _format_ticket_prompt(ctx)
         scope_text = (
             "You are a read-only Super-Agent research worker. Gather factual evidence and return "
             "a concise summary without modifying workspace files."
             if is_read_only
+            else _INVESTIGATE_SCOPE
+            if is_investigation
             else (
                 "You are an isolated Super-Agent worker executing in your own Git worktree. "
                 "Complete only the assigned ticket goal within its scope; "
@@ -720,6 +734,69 @@ class SuperAgentDispatcher:
             )
             return TicketDispatchOutcome(ticket=failed)
 
+        return await self._finish_answer_ticket(
+            ticket, worker_res, "Read-only research/review task completed cleanly."
+        )
+
+    async def _execute_investigate_ticket(self, ticket: Ticket) -> TicketDispatchOutcome:
+        """Run an investigator in a throwaway worktree, keep its answer, discard its changes.
+
+        The worker runs in its own worktree and sandbox like any thread, so commands
+        never touch the user's checkout. The worktree is removed whatever happens.
+        """
+        attempt = ticket.attempts + 1
+        run_id = f"{ticket.ticket_id}-a{attempt}"
+        dispatched = self.ledger.transition_ticket(
+            ticket.ticket_id, TicketState.DISPATCHED, attempts=attempt
+        )
+        await self._emit_ticket_state(
+            EventType.SUPER_TICKET_DISPATCHED, dispatched, {"attempt": attempt}
+        )
+        self._active_worktree_runs.add(run_id)
+        try:
+            resume_from = str(ticket.metadata.get("resume_from") or "") or None
+            lease = await self.worktree_manager.create(
+                run_id, base_ref=self._target_branch, start_from=resume_from
+            )
+            ctx = TicketExecutionContext(
+                ticket=dispatched,
+                worktree_path=lease.worktree_path,
+                branch=lease.branch,
+                base_revision=lease.base_revision,
+                attempt=attempt,
+                approval_gate=self.approval_gate,
+            )
+            worker_res = await self._worker_fn(ctx)
+        except asyncio.CancelledError:
+            self.worktree_manager._abort_sync(run_id)
+            self._active_worktree_runs.discard(run_id)
+            self._mark_cancelled_sync(ticket.ticket_id)
+            raise
+        except Exception as exc:  # noqa: BLE001
+            self.worktree_manager._abort_sync(run_id)
+            self._active_worktree_runs.discard(run_id)
+            failed = self.ledger.transition_ticket(
+                ticket.ticket_id, TicketState.FAILED, blocked_reason=str(exc)
+            )
+            await self._emit_ticket_state(
+                EventType.SUPER_TICKET_FAILED, failed, {"error": str(exc)}
+            )
+            return TicketDispatchOutcome(ticket=failed)
+        try:
+            await self.worktree_manager.finalize(run_id, abort=True)
+        except BaseException:
+            self.worktree_manager._abort_sync(run_id)
+            raise
+        finally:
+            self._active_worktree_runs.discard(run_id)
+        return await self._finish_answer_ticket(
+            ticket, worker_res, "Investigation finished; its changes were discarded."
+        )
+
+    async def _finish_answer_ticket(
+        self, ticket: Ticket, worker_res: WorkerExecutionResult, summary: str
+    ) -> TicketDispatchOutcome:
+        """End a ticket whose result is an answer: ready with the answer, or failed."""
         if not worker_res.success:
             failed = self.ledger.transition_ticket(
                 ticket.ticket_id,
@@ -734,7 +811,7 @@ class SuperAgentDispatcher:
         verifying = self.ledger.transition_ticket(ticket.ticket_id, TicketState.VERIFYING)
         verification = TicketVerificationResult(
             passed=True,
-            summary="Read-only research/review task completed cleanly.",
+            summary=summary,
             reason="read_only_ok",
         )
         ready = self.ledger.transition_ticket(
@@ -1149,6 +1226,8 @@ class SuperAgentDispatcher:
     async def _execute_ticket(self, ticket: Ticket) -> TicketDispatchOutcome:
         if ticket.kind in _READ_ONLY_KINDS:
             return await self._execute_read_only_ticket(ticket)
+        if ticket.kind == TicketKind.INVESTIGATE:
+            return await self._execute_investigate_ticket(ticket)
         return await self._execute_mutating_ticket(ticket)
 
     async def _attempt_conflict_remediation(
@@ -1283,7 +1362,7 @@ class SuperAgentDispatcher:
         """Whether *ticket* is a ready, mergeable candidate for this integration pass."""
         if parent_input_id is not None and ticket.parent_input_id != parent_input_id:
             return False
-        if ticket.state != TicketState.READY_FOR_REVIEW or ticket.kind in _READ_ONLY_KINDS:
+        if ticket.state != TicketState.READY_FOR_REVIEW or ticket.kind in _ANSWER_KINDS:
             return False
         if chosen is not None and ticket.ticket_id not in chosen:
             return False
@@ -1456,7 +1535,7 @@ class SuperAgentDispatcher:
     ) -> list[Ticket]:
         active_ids = {t.ticket_id for t in active_tasks.values()}
         active_mutating_scopes = [
-            t.scope_globs for t in active_tasks.values() if t.kind not in _READ_ONLY_KINDS
+            t.scope_globs for t in active_tasks.values() if t.kind not in _ANSWER_KINDS
         ]
         slots = max(0, self._max_concurrent_workers - len(active_tasks))
         if slots <= 0:
@@ -1468,13 +1547,13 @@ class SuperAgentDispatcher:
                 continue
             if candidate.ticket_id in active_ids:
                 continue
-            if candidate.kind not in _READ_ONLY_KINDS and any(
+            if candidate.kind not in _ANSWER_KINDS and any(
                 scopes_overlap(candidate.scope_globs, active_globs)
                 for active_globs in active_mutating_scopes
             ):
                 continue
             selected.append(candidate)
-            if candidate.kind not in _READ_ONLY_KINDS:
+            if candidate.kind not in _ANSWER_KINDS:
                 active_mutating_scopes.append(candidate.scope_globs)
             if len(selected) >= slots:
                 break

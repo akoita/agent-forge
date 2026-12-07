@@ -23,6 +23,12 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import ValidationError
 
 from agent_forge.acp.super_threads import ThreadError, ThreadService
+from agent_forge.acp.swarm_hypothesis import (
+    hypothesis_detail,
+    hypothesis_fix_instructions,
+    investigator_instructions,
+    parse_hypothesis_verdict,
+)
 from agent_forge.acp.swarm_judge import JudgeCandidate, build_judge_policy, run_tournament
 from agent_forge.acp.swarm_review import (
     dedupe_claims,
@@ -77,8 +83,10 @@ _ENDED_TICKET_STATES = frozenset(
         TicketState.BLOCKED_ON_HUMAN,
     }
 )
-_READ_ONLY_ROLES = frozenset({"review", "refute", "investigate"})
+_READ_ONLY_ROLES = frozenset({"review", "refute"})
 _PICK_ONE_PATTERNS = frozenset({"best_of_n"})
+_REPORT_PATTERNS = frozenset({"review", "hypothesis"})
+"""Patterns that end with a report, which can become one fix thread."""
 """Patterns whose fan-in picks one ready member and integrates only that one."""
 _NOTE_CHARS = 600
 _SPLIT_RESTARTS = 1
@@ -242,6 +250,7 @@ class SwarmService:
                     "cost_usd": thread["cost_usd"] if thread else 0.0,
                     "depends_on": list(member.depends_on),
                     "lens": member.lens,
+                    "hypothesis": member.hypothesis,
                     "merged": bool(member.merged_revision),
                     "restarts": member.restarts,
                 }
@@ -372,11 +381,7 @@ class SwarmService:
                 f"limit ${sa.max_total_cost_usd:.2f}.",
                 status_code=400,
             )
-        if pattern == "review":
-            planned = [
-                m.model_copy(update={"role": "review", "lens": m.lens.strip() or "correctness"})
-                for m in planned
-            ]
+        planned = [_with_role(pattern, m) for m in planned]
         _check_pattern_plan(pattern, planned, swarm_caps)
         swarm = Swarm(
             title=clean_title,
@@ -466,6 +471,10 @@ class SwarmService:
         instructions = member.instructions
         if member.role == "review":
             instructions = reviewer_instructions(swarm.goal, member.lens, member.instructions)
+        elif member.role == "investigate":
+            instructions = investigator_instructions(
+                swarm.goal, member.hypothesis, member.instructions
+            )
         if member.scope_globs and swarm.pattern == "split":
             instructions += (
                 "\n\nThis is one part of a larger goal; other parts run in parallel. "
@@ -477,11 +486,7 @@ class SwarmService:
             root,
             title=member.title,
             instructions=instructions,
-            kind=(
-                TicketKind.REVIEW.value
-                if member.role in _READ_ONLY_ROLES
-                else TicketKind.IMPLEMENT.value
-            ),
+            kind=_member_kind(member.role),
             scope=list(member.scope_globs),
             provider=member.provider,
             model=member.model,
@@ -538,6 +543,8 @@ class SwarmService:
             return await self._step_split(root, ledger, swarm)
         if swarm.pattern == "review":
             return await self._step_review(root, ledger, swarm)
+        if swarm.pattern == "hypothesis":
+            return await self._step_hypothesis(root, ledger, swarm)
 
         tickets = self._member_tickets(ledger, swarm)
         ready = [t for t in tickets if t.state == TicketState.READY_FOR_REVIEW]
@@ -715,18 +722,31 @@ class SwarmService:
         async with self._lock:
             ledger = await asyncio.to_thread(self._load, root)
             swarm = self._get(ledger, swarm_id)
-            if swarm.pattern != "review":
+            if swarm.pattern not in _REPORT_PATTERNS:
                 raise SwarmError(f"A {swarm.pattern} swarm has no report to fix.", status_code=400)
             if swarm.state != SwarmState.READY:
                 raise SwarmError(f"This swarm is {swarm.state.value}; its report is not ready.")
-            kept = [c for c in swarm.report.get("claims", []) if c.get("verdict") != "refuted"]
-            if not kept:
-                raise SwarmError("The review has no claims left to fix.", status_code=400)
+            if swarm.pattern == "review":
+                kept = [c for c in swarm.report.get("claims", []) if c.get("verdict") != "refuted"]
+                if not kept:
+                    raise SwarmError("The review has no claims left to fix.", status_code=400)
+                instructions = fix_instructions(swarm.goal, kept)
+                what = f"{len(kept)} claims"
+            else:
+                kept = [
+                    h for h in swarm.report.get("hypotheses", []) if h.get("verdict") == "supported"
+                ]
+                if not kept:
+                    raise SwarmError(
+                        "No hypothesis held up, so there is no cause to fix.", status_code=400
+                    )
+                instructions = hypothesis_fix_instructions(swarm.goal, kept)
+                what = "the cause found" if len(kept) == 1 else f"{len(kept)} causes found"
             first = swarm.members[0]
             thread = await self._threads.start_thread(
                 root,
                 title=f"Fix: {swarm.title}"[:120],
-                instructions=fix_instructions(swarm.goal, kept),
+                instructions=instructions,
                 provider=first.provider,
                 model=first.model,
                 source="swarm",
@@ -737,11 +757,66 @@ class SwarmService:
                 swarm.swarm_id,
                 state=SwarmState.INTEGRATED,
                 selection={"thread_id": thread["id"], "title": thread["title"], "by": "user"},
-                detail=f"Started a fix thread for {len(kept)} claims.",
+                detail=f"Started a fix thread for {what}.",
                 finished_at=_now(),
             )
             self._changed(swarm)
             return self._summary(ledger, swarm)
+
+    # -- hypothesis: investigators, then one fix thread ------------------------
+
+    async def _step_hypothesis(self, root: Path, ledger: TicketLedger, swarm: Swarm) -> bool:
+        """Wait for every investigator, then write the report.
+
+        Returns True when the swarm left ``running``.
+        """
+        tickets = {t.ticket_id: t for t in self._member_tickets(ledger, swarm)}
+        for member in swarm.members:
+            ticket = tickets.get(member.ticket_id)
+            if ticket is None or self._threads.is_live(ticket.ticket_id):
+                return False
+            if ticket.state not in _ENDED_TICKET_STATES:
+                return False
+        rows: list[dict[str, Any]] = []
+        for member in swarm.members:
+            ticket = tickets[member.ticket_id]
+            row: dict[str, Any] = {
+                "title": member.title,
+                "hypothesis": member.hypothesis,
+                "thread_id": member.ticket_id,
+            }
+            parsed = (
+                parse_hypothesis_verdict(self._worker_text(root, member.ticket_id))
+                if ticket.state == TicketState.READY_FOR_REVIEW
+                else None
+            )
+            if parsed is None:
+                status = "failed" if ticket.state != TicketState.READY_FOR_REVIEW else "unreadable"
+                row.update(status=status, verdict="inconclusive", evidence="", fix="")
+            else:
+                row.update(status="ok", **parsed)
+            rows.append(row)
+        if not any(r["status"] == "ok" for r in rows):
+            await self._stop(
+                root,
+                swarm.swarm_id,
+                SwarmState.FAILED,
+                "No investigator finished with a readable verdict.",
+            )
+            return True
+        supported = sum(1 for r in rows if r["verdict"] == "supported")
+        report = {"hypotheses": rows, "supported": supported}
+        usage = self._live_usage(swarm)
+        swarm = ledger.update_swarm(
+            swarm.swarm_id,
+            state=SwarmState.READY,
+            report=report,
+            detail=hypothesis_detail(rows),
+            usage=usage,
+        )
+        self._runtime.pop(swarm.swarm_id, None)
+        self._changed(swarm)
+        return True
 
     # -- split: merge parts onto the swarm branch ---------------------------
 
@@ -1166,7 +1241,7 @@ class SwarmService:
         Raises:
             SwarmError: No member is chosen, or the merge did not complete.
         """
-        if self._get(self._load(root), swarm_id).pattern == "review":
+        if self._get(self._load(root), swarm_id).pattern in _REPORT_PATTERNS:
             return await self.start_fix_thread(root, swarm_id)
         async with self._lock:
             ledger = await asyncio.to_thread(self._load, root)
@@ -1427,6 +1502,26 @@ class SwarmService:
             task = asyncio.get_running_loop().create_task(self._event_bus.publish(event))
             self._publishing.add(task)
             task.add_done_callback(self._publishing.discard)
+
+
+def _with_role(pattern: str, member: SwarmMember) -> SwarmMember:
+    """Set the role a read-only pattern's members play, with its defaults."""
+    if pattern == "review":
+        lens = member.lens.strip() or "correctness"
+        return member.model_copy(update={"role": "review", "lens": lens})
+    if pattern == "hypothesis":
+        hypothesis = member.hypothesis.strip() or member.title
+        return member.model_copy(update={"role": "investigate", "hypothesis": hypothesis})
+    return member
+
+
+def _member_kind(role: str) -> str:
+    """The ticket kind a member runs as: read-only, investigator, or a normal thread."""
+    if role in _READ_ONLY_ROLES:
+        return TicketKind.REVIEW.value
+    if role == "investigate":
+        return TicketKind.INVESTIGATE.value
+    return TicketKind.IMPLEMENT.value
 
 
 def _check_pattern_plan(pattern: str, planned: list[SwarmMember], caps: SwarmCaps) -> None:

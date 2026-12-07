@@ -420,7 +420,7 @@ export interface SuperSwarm {
   judging?: boolean;
   /** Split swarms: the branch that collects every part. */
   branch?: string;
-  /** Review swarms: the reviewers' claims and each checker's verdict. */
+  /** Review swarms: the reviewers' claims and each checker's verdict. Hypothesis swarms: each verdict. */
   report?: SwarmReport;
   /** Split swarms: the whole-goal check on the swarm branch. */
   check?: { status?: "passed" | "failed" | "unchecked"; summary?: string; command?: string };
@@ -442,9 +442,23 @@ export interface SwarmClaim {
   reason?: string;
 }
 
-/** A review swarm's result. */
+/** One hypothesis an investigator tested, with its verdict and evidence. */
+export interface SwarmHypothesis {
+  title: string;
+  hypothesis: string;
+  thread_id: string;
+  /** "ok", or "failed" / "unreadable" when the investigator gave no verdict. */
+  status: string;
+  verdict: "supported" | "rejected" | "inconclusive";
+  evidence: string;
+  fix: string;
+}
+
+/** A review or hypothesis swarm's result. */
 export interface SwarmReport {
   claims?: SwarmClaim[];
+  hypotheses?: SwarmHypothesis[];
+  supported?: number;
   reviewers?: { title: string; lens: string; status: string; claims: number }[];
   kept?: number;
   refuted?: number;

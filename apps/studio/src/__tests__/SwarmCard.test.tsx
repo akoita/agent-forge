@@ -275,6 +275,29 @@ describe("SwarmView", () => {
     expect(onIntegrate).toHaveBeenCalled();
   });
 
+  it("shows hypothesis verdicts, supported first, and offers a fix only when one held up", async () => {
+    const user = userEvent.setup();
+    const onIntegrate = vi.fn();
+    const rows = [
+      { title: "Hypothesis 1", hypothesis: "The cache is stale", thread_id: "tkt-1", status: "ok", verdict: "rejected" as const, evidence: "Cleared it; still fails.", fix: "" },
+      { title: "Hypothesis 2", hypothesis: "ratio() divides by zero", thread_id: "tkt-2", status: "ok", verdict: "supported" as const, evidence: "test_ratio fails with ZeroDivisionError.", fix: "Return 0.0 when b is 0." },
+    ];
+    const found = swarm({ pattern: "hypothesis", state: "ready", detail: "1 of 2 hypotheses held up", report: { hypotheses: rows, supported: 1 } });
+    const { unmount } = render(<SwarmView detail={{ swarm: found, candidates: [] }} summary={found} busy={false} onBack={vi.fn()} onIntegrate={onIntegrate} />);
+    const report = screen.getByRole("region", { name: "Hypotheses" });
+    expect(report).toHaveTextContent("1 of 2 hypotheses held up");
+    const items = within(report).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Supported");
+    expect(items[0]).toHaveTextContent("Suggested fix: Return 0.0 when b is 0.");
+    expect(items[1]).toHaveTextContent("Rejected");
+    await user.click(screen.getByRole("button", { name: "Start a fix thread" }));
+    expect(onIntegrate).toHaveBeenCalled();
+    unmount();
+    const none = swarm({ pattern: "hypothesis", state: "ready", report: { hypotheses: rows.map((r) => ({ ...r, verdict: "rejected" as const })), supported: 0 } });
+    render(<SwarmView detail={{ swarm: none, candidates: [] }} summary={none} busy={false} onBack={vi.fn()} onIntegrate={onIntegrate} />);
+    expect(screen.queryByRole("button", { name: "Start a fix thread" })).not.toBeInTheDocument();
+  });
+
   it("lists each member's outcome when no member is ready", () => {
     const failed = swarm({
       state: "failed",

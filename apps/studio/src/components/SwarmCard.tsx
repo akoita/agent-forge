@@ -13,6 +13,7 @@ import {
   Loader2,
   Scale,
   ShieldCheck,
+  FlaskConical,
   Wrench,
   Users,
   XCircle,
@@ -23,6 +24,7 @@ import type {
   SuperSwarm,
   SwarmCandidate,
   SwarmClaim,
+  SwarmHypothesis,
   SwarmDetailResponse,
   SwarmJudgment,
   SwarmMemberRow,
@@ -472,6 +474,42 @@ function ClaimRow({ claim }: { claim: SwarmClaim }) {
   );
 }
 
+const HYPOTHESIS_LOOK: Record<SwarmHypothesis["verdict"], { label: string; tone: Tone }> = {
+  supported: { label: "Supported", tone: "danger" },
+  inconclusive: { label: "Inconclusive", tone: "warn" },
+  rejected: { label: "Rejected", tone: "muted" },
+};
+
+/** A hypothesis swarm's verdicts: supported first, each with its evidence. */
+function HypothesisReport({ rows }: { rows: SwarmHypothesis[] }) {
+  const order = { supported: 0, inconclusive: 1, rejected: 2 } as const;
+  const sorted = [...rows].sort((a, b) => (order[a.verdict] ?? 1) - (order[b.verdict] ?? 1));
+  const held = rows.filter((r) => r.verdict === "supported").length;
+  return (
+    <section className="thread-section" aria-label="Hypotheses">
+      <h3>
+        <FlaskConical size={ICON} /> {held} of {rows.length} hypotheses held up
+      </h3>
+      <ul className="swarm-claims">
+        {sorted.map((r) => {
+          const look = HYPOTHESIS_LOOK[r.verdict] ?? HYPOTHESIS_LOOK.inconclusive;
+          return (
+            <li key={r.thread_id || r.title} className={`swarm-claim tone-${look.tone}`}>
+              <div className="swarm-claim-head">
+                <span className={`thread-badge tone-${look.tone}`}>{look.label}</span>
+                <strong>{r.hypothesis || r.title}</strong>
+              </div>
+              {r.evidence ? <p>{r.evidence}</p> : null}
+              {r.status !== "ok" ? <p className="swarm-compare-muted">The investigator gave no readable verdict.</p> : null}
+              {r.verdict === "supported" && r.fix ? <p className="swarm-compare-muted">Suggested fix: {r.fix}</p> : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /** A review swarm's claims: the ones that hold first, refuted ones folded away. */
 function ReviewReport({ claims }: { claims: SwarmClaim[] }) {
   const kept = claims.filter((c) => c.verdict !== "refuted");
@@ -626,7 +664,10 @@ export function SwarmView({
             <GitMerge size={ICON} /> {chosen ? `Merge ${chosen.title}` : "Merge all parts"}
           </button>
         ) : null}
-        {swarm.state === "ready" && swarm.pattern === "review" && (swarm.report?.kept ?? 0) > 0 && onIntegrate ? (
+        {swarm.state === "ready" &&
+        ((swarm.pattern === "review" && (swarm.report?.kept ?? 0) > 0) ||
+          (swarm.pattern === "hypothesis" && (swarm.report?.supported ?? 0) > 0)) &&
+        onIntegrate ? (
           <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={onIntegrate}>
             <Wrench size={ICON} /> Start a fix thread
           </button>
@@ -657,6 +698,7 @@ export function SwarmView({
         ) : null}
         {swarm.pattern === "split" && swarm.check?.status ? <GoalCheck swarm={swarm} /> : null}
         {swarm.pattern === "review" && swarm.report?.claims ? <ReviewReport claims={swarm.report.claims} /> : null}
+        {swarm.pattern === "hypothesis" && swarm.report?.hypotheses ? <HypothesisReport rows={swarm.report.hypotheses} /> : null}
         <section className="thread-section" aria-label="Members">
           <h3>Members</h3>
           <SwarmLanes swarm={swarm} onOpenThread={onOpenThread} />
