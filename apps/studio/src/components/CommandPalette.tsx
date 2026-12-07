@@ -1,4 +1,6 @@
+import { Keyboard } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { DialogHeader } from "./DialogHeader";
 import {
   formatChord,
   searchPalette,
@@ -150,46 +152,57 @@ interface ShortcutsViewProps {
 
 /** Every bound shortcut, grouped by category, from the same registry. */
 export function ShortcutsView({ open, actions, onClose }: ShortcutsViewProps) {
+  const cardRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    cardRef.current?.focus();
+    const onKey = (ev: globalThis.KeyboardEvent): void => {
+      if (ev.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
   if (!open) return null;
   const bound = actions.filter((a) => a.keys);
   const categories = [...new Set(bound.map((a) => a.category))];
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onClick={onClose}>
-      <div
-        className="quick-open-card shortcuts-card"
+    <div className="dialog-backdrop" role="presentation" onClick={onClose}>
+      <section
+        ref={cardRef}
+        className="dialog shortcuts-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="shortcuts-title"
+        tabIndex={-1}
         onClick={(ev) => ev.stopPropagation()}
-        onKeyDown={(ev) => {
-          if (ev.key === "Escape") onClose();
-        }}
       >
-        <div className="shortcuts-head">
-          <h2>Keyboard shortcuts</h2>
-          <button type="button" className="btn-secondary" onClick={onClose} autoFocus>
-            Close
-          </button>
+        <DialogHeader titleId="shortcuts-title" title="Keyboard shortcuts" icon={Keyboard} onClose={onClose} />
+        <div className="dialog-body shortcuts-grid">
+          {categories.map((category) => (
+            <section key={category} className="dialog-section shortcuts-section">
+              <h3 className="dialog-section-title">{category}</h3>
+              <dl className="shortcuts-list">
+                {bound
+                  .filter((a) => a.category === category)
+                  .map((a) => (
+                    <div key={a.id} className="shortcuts-row">
+                      <dt>{a.title}</dt>
+                      <dd>
+                        <kbd>{formatChord(a.keys!)}</kbd>
+                      </dd>
+                    </div>
+                  ))}
+              </dl>
+            </section>
+          ))}
         </div>
-        {categories.map((category) => (
-          <section key={category}>
-            <h3>{category}</h3>
-            <dl className="shortcuts-list">
-              {bound
-                .filter((a) => a.category === category)
-                .map((a) => (
-                  <div key={a.id} className="shortcuts-row">
-                    <dt>{a.title}</dt>
-                    <dd>
-                      <kbd>{formatChord(a.keys!)}</kbd>
-                    </dd>
-                  </div>
-                ))}
-            </dl>
-          </section>
-        ))}
-        <p className="shortcuts-foot">
-          In the prompt box: <kbd>Enter</kbd> sends, <kbd>Shift+Enter</kbd> adds a line, <kbd>@</kbd> mentions a file,{" "}
-          <kbd>/</kbd> runs a command, <kbd>Esc</kbd> stops a running turn.
-        </p>
-      </div>
+        <footer className="dialog-footer shortcuts-foot">
+          <span>
+            In the prompt box: <kbd>Enter</kbd> sends, <kbd>Shift+Enter</kbd> adds a line, <kbd>@</kbd> mentions a
+            file, <kbd>/</kbd> runs a command, <kbd>Esc</kbd> stops a running turn.
+          </span>
+        </footer>
+      </section>
     </div>
   );
 }

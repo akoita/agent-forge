@@ -1,4 +1,6 @@
+import { KeyRound, Lock } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { DialogHeader } from "./DialogHeader";
 import type { ProviderKeyCheck, ProviderKeyStatus } from "../types/workspace";
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -38,6 +40,16 @@ function describe(status: ProviderKeyStatus): string {
     return status.storedLast4 ? `Saved key, ends ${status.storedLast4}.` : "Saved key.";
   }
   return "No key.";
+}
+
+function pill(status: ProviderKeyStatus): { label: string; tone: "set" | "missing" } {
+  if (status.source === "env") {
+    return { label: "From environment", tone: "set" };
+  }
+  if (status.source === "stored") {
+    return { label: "Saved", tone: "set" };
+  }
+  return { label: "No key", tone: "missing" };
 }
 
 /**
@@ -132,43 +144,51 @@ export function ApiKeysDialog({
   }
 
   return (
-    <div className="workspace-picker-backdrop" role="presentation" onClick={onClose}>
+    <div className="dialog-backdrop" role="presentation" onClick={onClose}>
       <section
-        className="workspace-picker api-keys-dialog"
+        className="dialog api-keys-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="api-keys-title"
         onClick={(ev) => ev.stopPropagation()}
       >
-        <header className="workspace-picker-header">
-          <h2 id="api-keys-title">API keys</h2>
-          <p className="workspace-picker-hint">
+        <DialogHeader
+          titleId="api-keys-title"
+          title="API keys"
+          icon={KeyRound}
+          onClose={onClose}
+          closeLabel="Close API keys"
+        />
+
+        <div className="dialog-body">
+        <p className="dialog-notice">
+          <Lock size={14} aria-hidden="true" className="dialog-notice-icon" />
+          <span>
             Keys are saved on the computer running Studio, in a file only your user can read.
             An environment variable, when set, always wins over a saved key.
-          </p>
-        </header>
+          </span>
+        </p>
 
         <ul className="api-keys-list" aria-label="Providers">
           {providers.map((status) => {
             const isEditing = editing === status.provider;
             const isBusy = busy === status.provider;
             const note = notes[status.provider];
+            const badge = pill(status);
+            const needsKey = status.source === null && status.provider === focusProvider;
             return (
-              <li key={status.provider} className="api-keys-row" data-provider={status.provider}>
+              <li
+                key={status.provider}
+                className={needsKey ? "api-keys-row is-needed" : "api-keys-row"}
+                data-provider={status.provider}
+              >
                 <div className="api-keys-summary">
-                  <span
-                    className={`api-keys-dot ${status.source ? "is-set" : "is-missing"}`}
-                    aria-hidden="true"
-                  />
-                  <div className="api-keys-text">
+                  <div className="api-keys-name">
                     <strong>{providerLabel(status.provider)}</strong>
-                    <span className="api-keys-status">{describe(status)}</span>
-                    {status.source === "env" && status.hasStoredKey ? (
-                      <span className="api-keys-status">
-                        Saved key (ends {status.storedLast4 ?? "…"}) is ignored while the variable is
-                        set.
-                      </span>
-                    ) : null}
+                    <span className={`api-keys-pill is-${badge.tone}`}>
+                      <span className="api-keys-dot" aria-hidden="true" />
+                      {badge.label}
+                    </span>
                   </div>
                   <div className="api-keys-actions">
                     {status.source && status.canTest ? (
@@ -189,7 +209,7 @@ export function ApiKeysDialog({
                     {!isEditing ? (
                       <button
                         type="button"
-                        className="btn-secondary"
+                        className={status.source ? "btn-secondary" : "btn-primary"}
                         disabled={isBusy}
                         onClick={() => {
                           setDraftKey("");
@@ -202,7 +222,7 @@ export function ApiKeysDialog({
                     {status.hasStoredKey ? (
                       <button
                         type="button"
-                        className="btn-danger"
+                        className="btn-quiet is-danger"
                         disabled={isBusy}
                         onClick={() =>
                           void run(status.provider, async () => {
@@ -216,8 +236,17 @@ export function ApiKeysDialog({
                     ) : null}
                   </div>
                 </div>
+                <div className="api-keys-detail">
+                  <span className="api-keys-status">{describe(status)}</span>
+                  <span className="api-keys-env">{status.envVar}</span>
+                </div>
+                {status.source === "env" && status.hasStoredKey ? (
+                  <span className="api-keys-status">
+                    Saved key (ends {status.storedLast4 ?? "…"}) is ignored while the variable is set.
+                  </span>
+                ) : null}
                 {isEditing ? (
-                  <form className="workspace-picker-row" onSubmit={(ev) => handleSave(ev, status.provider)}>
+                  <form className="dialog-row" onSubmit={(ev) => handleSave(ev, status.provider)}>
                     <label htmlFor={`api-key-${status.provider}`} className="sr-only">
                       {providerLabel(status.provider)} API key
                     </label>
@@ -263,11 +292,13 @@ export function ApiKeysDialog({
           })}
         </ul>
 
-        <footer className="api-keys-footer">
-          <span className="workspace-picker-hint" title={storePath}>
+        </div>
+
+        <footer className="dialog-footer">
+          <span className="dialog-footer-meta" title={storePath}>
             Saved in {storePath || "the Studio key file"}
           </span>
-          <button type="button" className="btn-secondary" onClick={onClose}>
+          <button type="button" className="btn-primary" onClick={onClose}>
             Done
           </button>
         </footer>
