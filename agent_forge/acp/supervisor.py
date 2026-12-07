@@ -113,13 +113,20 @@ Use a single thread for small, clear changes, and for work without a check.
 Patterns you can start now:
 - best_of_n: 2 or 3 members get the same instructions, ideally on different \
 models; the user picks one ready member and only that one is merged.
+- split: one member per disjoint part of the goal (for example an endpoint and \
+its README section). Give each member scope_globs naming the only files it may \
+change. Members whose scopes overlap must be ordered with depends_on (titles of \
+earlier members); a member that depends on others starts from their merged \
+result. Parts merge onto one swarm branch, the check runs on the whole result, \
+and the user merges once. If each part needs the previous one, use one thread.
 
 Call start_swarm with the plan; the user sees the cost estimate and approves it. \
-Then call wait_for_swarm, which returns one digest when the members finish and \
-the judge has compared them. Report the candidates in a few lines (check result, \
+Then call wait_for_swarm, which returns one digest when the members finish and, \
+for best_of_n, the judge has compared them. Report the candidates in a few lines (check result, \
 size of change, the worker's note) and the judge's pick with its confidence, but \
 let the user choose. Use select "auto" only when the user asks the judge to choose \
-alone. Merge with integrate_swarm and the chosen member; the user approves the merge.
+alone. Merge with integrate_swarm and the chosen member (no member for split); \
+the user approves the merge.
 
 """
 
@@ -454,6 +461,10 @@ def _member_lines(item: dict[str, Any]) -> list[str]:
     for member in item["members"]:
         model = f" ({member['model']})" if member["model"] else ""
         line = f"- `{member['thread_id'] or '-'}` {member['status']} {member['title']}{model}"
+        if member.get("depends_on"):
+            line += f", after {', '.join(member['depends_on'])}"
+        if member.get("merged"):
+            line += ", merged onto the swarm branch"
         if member["detail"] and member["status"] != "running":
             line += f": {member['detail']}"
         rows.append(line)
@@ -548,7 +559,13 @@ class _SwarmActions:
             f"{len(members)} members, up to {est['per_member_tokens']:,} tokens each.",
             f"Estimated cost {cost}. Hard cap ${cap:.2f} and {minutes:g} minutes.",
         ]
-        lines += [f"- {m.get('title', '?')} ({m.get('model') or 'default model'})" for m in members]
+        for m in members:
+            line = f"- {m.get('title', '?')} ({m.get('model') or 'default model'})"
+            if m.get("scope_globs"):
+                line += f", changes {', '.join(map(str, m['scope_globs']))}"
+            if m.get("depends_on"):
+                line += f", after {', '.join(map(str, m['depends_on']))}"
+            lines.append(line)
         if _str_arg(args, "select") == "auto":
             least = args.get("min_confidence") or defaults["auto_min_confidence"]
             lines.append(
@@ -598,6 +615,9 @@ class _SwarmActions:
             lines += item["detail"].splitlines()[1:]
         else:
             lines += _member_lines(item)
+        if item["pattern"] == "split" and item.get("check"):
+            check = item["check"]
+            lines += ["", f"Whole-goal check: {check.get('status')}. {check.get('summary', '')}"]
         if item["state"] in ("selecting", "ready") and item["pattern"] == "best_of_n":
             found = await self.swarms.candidates(self.workspace, item["id"])
             lines += ["", "Candidates the user can choose from:", *map(_candidate_line, found)]
@@ -637,7 +657,7 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
                 "properties": {
                     "title": {"type": "string", "description": "Short title, under 60 characters."},
                     "goal": {"type": "string", "description": "What the swarm must achieve."},
-                    "pattern": {"type": "string", "enum": ["best_of_n"]},
+                    "pattern": {"type": "string", "enum": ["best_of_n", "split"]},
                     "instructions": {
                         "type": "string",
                         "description": "Complete instructions every member gets.",
@@ -657,6 +677,16 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
                                 "instructions": {"type": "string"},
                                 "provider": {"type": "string"},
                                 "model": {"type": "string"},
+                                "scope_globs": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                    "description": "split: the only files this part may change.",
+                                },
+                                "depends_on": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                    "description": "split: titles of parts this one builds on.",
+                                },
                             },
                             "required": ["title", "instructions"],
                         },
@@ -739,20 +769,23 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
     registry.register(
         _ThreadTool(
             "integrate_swarm",
-            "Merge the member the user chose into the user's current branch, and discard "
-            "the other members. Pass the chosen member's thread_id. The user approves each "
-            "call.",
+            "Merge a finished swarm into the user's current branch. best_of_n: pass the "
+            "chosen member's thread_id; the others are discarded. split: no thread_id; the "
+            "swarm branch with every part is merged. The user approves each call.",
             {
                 "type": "object",
                 "properties": {"swarm_id": _SWARM_ID_PARAM, "thread_id": _ID_PARAM},
-                "required": ["swarm_id", "thread_id"],
+                "required": ["swarm_id"],
             },
             acts.integrate,
             side_effecting=True,
             requires_approval=True,
             summary=lambda args: (
-                f"Merge member {args.get('thread_id', '?')} of swarm "
-                f"{args.get('swarm_id', '?')} into your current branch, and discard the others."
+                f"Merge member {args['thread_id']} of swarm {args.get('swarm_id', '?')} into "
+                "your current branch, and discard the others."
+                if args.get("thread_id")
+                else f"Merge every part of swarm {args.get('swarm_id', '?')} into your "
+                "current branch."
             ),
             category="swarm_integration",
             always_ask=True,

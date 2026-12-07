@@ -33,16 +33,18 @@ from agent_forge.orchestration.super_swarm import (
     SWARM_SELECT_MODES,
     TERMINAL_SWARM_STATES,
     InvalidSwarmTransitionError,
+    SplitPlanError,
     Swarm,
     SwarmCaps,
     SwarmMember,
     SwarmState,
     SwarmUsage,
+    split_order,
 )
 from agent_forge.orchestration.worktree import WorktreeError, WorktreeManager
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
     from pathlib import Path
 
     from agent_forge.config import ForgeConfig
@@ -71,6 +73,9 @@ _READ_ONLY_ROLES = frozenset({"review", "investigate"})
 _PICK_ONE_PATTERNS = frozenset({"best_of_n"})
 """Patterns whose fan-in picks one ready member and integrates only that one."""
 _NOTE_CHARS = 600
+_SPLIT_RESTARTS = 1
+"""Times a split part is restarted on the swarm branch after a merge conflict."""
+_MAX_CHECK_PATCH = 20_000_000
 _ESTIMATE_OUTPUT_SHARE = 0.1
 """Share of a worker's tokens assumed to be output when estimating cost."""
 
@@ -102,6 +107,9 @@ class SwarmService:
         clock: Monotonic clock, replaceable in tests.
         judge_policy: Builds the judge's decision policy from the configuration.
             Returns ``None`` when no model can judge; the user then chooses alone.
+        goal_check: Checks a split swarm's whole change: ``(root, base, patch)`` to
+            ``{"status": "passed" | "failed" | "unchecked", "summary", ...}``.
+            Defaults to the folder's check command in a sandbox.
     """
 
     def __init__(
@@ -113,6 +121,7 @@ class SwarmService:
         poll_seconds: float = 1.0,
         clock: Callable[[], float] = time.monotonic,
         judge_policy: Callable[[ForgeConfig], DecisionPolicy | None] | None = None,
+        goal_check: Callable[[Path, str, str], Awaitable[dict[str, Any]]] | None = None,
     ) -> None:
         self._threads = threads
         self._config_loader = config_loader or load_config
@@ -124,6 +133,7 @@ class SwarmService:
         self._publishing: set[asyncio.Task[None]] = set()
         self._judge_policy = judge_policy or build_judge_policy
         self._judging: dict[str, asyncio.Task[None]] = {}
+        self._goal_check = goal_check or self._default_goal_check
 
     # -- configuration -------------------------------------------------
 
@@ -222,6 +232,9 @@ class SwarmService:
                     "detail": thread["detail"] if thread else "",
                     "tokens": thread["tokens"] if thread else 0,
                     "cost_usd": thread["cost_usd"] if thread else 0.0,
+                    "depends_on": list(member.depends_on),
+                    "merged": bool(member.merged_revision),
+                    "restarts": member.restarts,
                 }
             )
         usage = self._live_usage(swarm)
@@ -238,6 +251,8 @@ class SwarmService:
             "counts": _count(members),
             "selection": dict(swarm.selection),
             "select": swarm.select,
+            "branch": swarm.branch,
+            "check": dict(swarm.check),
             "judgment": dict(swarm.judgment),
             "judging": self._is_judging(swarm.swarm_id),
             "created_at": swarm.created_at,
@@ -345,10 +360,7 @@ class SwarmService:
                 f"limit ${sa.max_total_cost_usd:.2f}.",
                 status_code=400,
             )
-        if swarm_caps.stop_after_ready is not None and swarm_caps.stop_after_ready > len(planned):
-            raise SwarmError(
-                "stop_after_ready is larger than the number of members.", status_code=400
-            )
+        _check_pattern_plan(pattern, planned, swarm_caps)
         swarm = Swarm(
             title=clean_title,
             goal=clean_goal,
@@ -366,7 +378,11 @@ class SwarmService:
     # -- running ---------------------------------------------------------
 
     async def approve(self, root: Path, swarm_id: str) -> dict[str, Any]:
-        """Start every member of a swarm that waits for approval.
+        """Start the members of a swarm that waits for approval.
+
+        Every member starts at once, except ``split`` members that build on
+        another member: they start once that member is merged onto the swarm
+        branch, from that branch.
 
         Raises:
             SwarmError: The swarm is not waiting for approval.
@@ -376,45 +392,87 @@ class SwarmService:
             swarm = self._get(ledger, swarm_id)
             if swarm.state != SwarmState.AWAITING_APPROVAL:
                 raise SwarmError(f"This swarm is {swarm.state.value}, not waiting for approval.")
+            if swarm.pattern == "split":
+                try:
+                    manager = self._worktrees(root)
+                    branch = f"{manager.branch_prefix}/{swarm.swarm_id}"
+                    await manager.create_branch(branch)
+                except WorktreeError as exc:
+                    raise SwarmError(f"Could not create the swarm branch: {exc}") from exc
+                swarm = ledger.update_swarm(swarm.swarm_id, branch=branch)
             swarm = ledger.update_swarm(swarm.swarm_id, state=SwarmState.RUNNING, started_at=_now())
             self._runtime[swarm.swarm_id] = _SwarmRuntime(started=self._clock())
-            started: list[SwarmMember] = []
-            for index, member in enumerate(swarm.members, start=1):
+            for index, member in enumerate(swarm.members):
+                if member.depends_on:
+                    continue
                 try:
-                    thread = await self._threads.start_thread(
-                        root,
-                        title=member.title,
-                        instructions=member.instructions,
-                        kind=(
-                            TicketKind.REVIEW.value
-                            if member.role in _READ_ONLY_ROLES
-                            else TicketKind.IMPLEMENT.value
-                        ),
-                        scope=list(member.scope_globs),
-                        provider=member.provider,
-                        model=member.model,
-                        source="swarm",
-                        metadata={
-                            "swarm_id": swarm.swarm_id,
-                            "swarm_role": member.role,
-                            "swarm_member": index,
-                        },
-                    )
+                    swarm = await self._start_member(root, ledger, swarm, index)
                 except ThreadError as exc:
-                    swarm = ledger.update_swarm(
-                        swarm.swarm_id, members=[*started, *swarm.members[len(started) :]]
-                    )
                     await self._stop(
                         root, swarm.swarm_id, SwarmState.FAILED, f"A member could not start: {exc}"
                     )
                     return self.detail(root, swarm.swarm_id)
-                started.append(member.model_copy(update={"ticket_id": thread["id"]}))
-            ledger = await asyncio.to_thread(self._load, root)
-            swarm = ledger.update_swarm(swarm.swarm_id, members=started)
             rt = self._runtime[swarm.swarm_id]
             rt.task = asyncio.create_task(self._watch(root, swarm.swarm_id))
             self._changed(swarm)
             return self._summary(ledger, swarm)
+
+    async def _start_member(
+        self,
+        root: Path,
+        ledger: TicketLedger,
+        swarm: Swarm,
+        index: int,
+        *,
+        start_from: str = "",
+        note: str = "",
+    ) -> Swarm:
+        """Start member *index* as a thread and record its thread id on the swarm.
+
+        Args:
+            start_from: Commit the member's worktree starts from, instead of the
+                user's branch.
+            note: Added to the member's instructions, for example why it restarted.
+
+        Raises:
+            ThreadError: The thread could not start.
+        """
+        member = swarm.members[index]
+        metadata: dict[str, Any] = {
+            "swarm_id": swarm.swarm_id,
+            "swarm_role": member.role,
+            "swarm_member": index + 1,
+        }
+        if start_from:
+            metadata["resume_from"] = start_from
+        instructions = member.instructions
+        if member.scope_globs and swarm.pattern == "split":
+            instructions += (
+                "\n\nThis is one part of a larger goal; other parts run in parallel. "
+                f"Change only files matching: {', '.join(member.scope_globs)}."
+            )
+        if note:
+            instructions += f"\n\n{note}"
+        thread = await self._threads.start_thread(
+            root,
+            title=member.title,
+            instructions=instructions,
+            kind=(
+                TicketKind.REVIEW.value
+                if member.role in _READ_ONLY_ROLES
+                else TicketKind.IMPLEMENT.value
+            ),
+            scope=list(member.scope_globs),
+            provider=member.provider,
+            model=member.model,
+            source="swarm",
+            metadata=metadata,
+        )
+        # The caller's ledger keeps every swarm write in one place.
+        current = ledger.get_swarm(swarm.swarm_id)
+        members = list(current.members)
+        members[index] = members[index].model_copy(update={"ticket_id": thread["id"]})
+        return ledger.update_swarm(swarm.swarm_id, members=members)
 
     async def _watch(self, root: Path, swarm_id: str) -> None:
         """Follow a running swarm until its members end or a cap stops it."""
@@ -452,6 +510,8 @@ class SwarmService:
         if over:
             await self._stop(root, swarm.swarm_id, SwarmState.FAILED, over)
             return True
+        if swarm.pattern == "split":
+            return await self._step_split(root, ledger, swarm)
 
         tickets = self._member_tickets(ledger, swarm)
         ready = [t for t in tickets if t.state == TicketState.READY_FOR_REVIEW]
@@ -484,6 +544,219 @@ class SwarmService:
             return True
         return False
 
+    # -- split: merge parts onto the swarm branch ---------------------------
+
+    async def _step_split(self, root: Path, ledger: TicketLedger, swarm: Swarm) -> bool:
+        """Merge ready parts, start waiting ones, and check the whole goal at the end.
+
+        Returns True when the swarm left ``running``.
+        """
+        tickets = {t.ticket_id: t for t in self._member_tickets(ledger, swarm)}
+        failed = self._failed_part(swarm, tickets)
+        if failed:
+            await self._stop(
+                root,
+                swarm.swarm_id,
+                SwarmState.FAILED,
+                f"{failed}\nA split swarm needs every part, so it stopped.",
+            )
+            return True
+        manager = self._worktrees(root)
+        for index in split_order(swarm.members):
+            swarm = ledger.get_swarm(swarm.swarm_id)
+            member = swarm.members[index]
+            ticket = tickets.get(member.ticket_id)
+            if (
+                member.merged_revision
+                or ticket is None
+                or ticket.state != TicketState.READY_FOR_REVIEW
+                or self._threads.is_live(ticket.ticket_id)
+                or not ticket.branch
+                or not self._deps_merged(swarm, member)
+            ):
+                continue
+            if not await self._merge_part(root, ledger, manager, swarm, index, ticket):
+                return True
+        swarm = ledger.get_swarm(swarm.swarm_id)
+        if not await self._start_waiting(root, ledger, swarm, manager):
+            return True
+        swarm = ledger.get_swarm(swarm.swarm_id)
+        if all(m.merged_revision for m in swarm.members):
+            await self._finish_split(root, swarm.swarm_id, manager)
+            return True
+        return False
+
+    def _failed_part(self, swarm: Swarm, tickets: dict[str, Ticket]) -> str:
+        """Say which part ended without a ready change, or return ``""``."""
+        for member in swarm.members:
+            ticket = tickets.get(member.ticket_id)
+            if ticket is None or member.merged_revision or self._threads.is_live(ticket.ticket_id):
+                continue
+            if ticket.state in _ENDED_TICKET_STATES - {TicketState.READY_FOR_REVIEW}:
+                why = " ".join((ticket.blocked_reason or ticket.verification_summary or "").split())
+                return f"{member.title} ended {ticket.state.value}" + (
+                    f": {why[:200]}" if why else "."
+                )
+        return ""
+
+    async def _start_waiting(
+        self, root: Path, ledger: TicketLedger, swarm: Swarm, manager: WorktreeManager
+    ) -> bool:
+        """Start parts whose dependencies are merged, from the swarm branch.
+
+        Returns False when a part could not start and the swarm stopped.
+        """
+        for index, member in enumerate(swarm.members):
+            if member.ticket_id or not self._deps_merged(swarm, member):
+                continue
+            tip = await manager.revision(swarm.branch)
+            try:
+                swarm = await self._start_member(root, ledger, swarm, index, start_from=tip)
+            except ThreadError as exc:
+                await self._stop(
+                    root,
+                    swarm.swarm_id,
+                    SwarmState.FAILED,
+                    f"{member.title} could not start: {exc}",
+                )
+                return False
+            self._changed(swarm)
+        return True
+
+    @staticmethod
+    def _deps_merged(swarm: Swarm, member: SwarmMember) -> bool:
+        merged = {m.title for m in swarm.members if m.merged_revision}
+        return all(dep in merged for dep in member.depends_on)
+
+    async def _merge_part(
+        self,
+        root: Path,
+        ledger: TicketLedger,
+        manager: WorktreeManager,
+        swarm: Swarm,
+        index: int,
+        ticket: Ticket,
+    ) -> bool:
+        """Merge one ready part onto the swarm branch; restart it once on a conflict.
+
+        Returns False when the swarm stopped.
+        """
+        member = swarm.members[index]
+        result = await manager.merge_into(
+            ticket.branch, swarm.branch, message=f"Swarm {swarm.swarm_id}: merge {member.title}"
+        )
+        if result.status == "merged":
+            members = list(swarm.members)
+            members[index] = member.model_copy(
+                update={"merged_revision": result.merged_revision or ""}
+            )
+            swarm = ledger.update_swarm(
+                swarm.swarm_id,
+                members=members,
+                detail=f"Merged {member.title} onto the swarm branch.",
+            )
+            self._changed(swarm)
+            return True
+        files = ", ".join(result.conflicted_files[:6]) or "unknown files"
+        if result.status != "conflict" or member.restarts >= _SPLIT_RESTARTS:
+            why = (
+                f"{member.title} conflicts with the merged parts in {files}"
+                if result.status == "conflict"
+                else f"Merging {member.title} failed: {result.detail}"
+            )
+            await self._stop(root, swarm.swarm_id, SwarmState.FAILED, why + ".")
+            return False
+        # One bounded conflict fix: redo this part on top of the parts already merged.
+        with contextlib.suppress(ThreadError):
+            await self._threads.cancel_thread(root, ticket.ticket_id)
+        with contextlib.suppress(WorktreeError):
+            await manager.remove_branch(ticket.branch)
+        members = list(swarm.members)
+        members[index] = member.model_copy(
+            update={"ticket_id": "", "restarts": member.restarts + 1}
+        )
+        swarm = ledger.update_swarm(
+            swarm.swarm_id,
+            members=members,
+            detail=f"{member.title} conflicted in {files}; restarted it on the swarm branch.",
+        )
+        tip = await manager.revision(swarm.branch)
+        note = (
+            f"Your first attempt conflicted with other parts of this goal in {files}. "
+            "You now start from their merged result. Redo your part on top of it and keep "
+            "their changes."
+        )
+        try:
+            swarm = await self._start_member(root, ledger, swarm, index, start_from=tip, note=note)
+        except ThreadError as exc:
+            await self._stop(
+                root, swarm.swarm_id, SwarmState.FAILED, f"{member.title} could not restart: {exc}"
+            )
+            return False
+        self._changed(swarm)
+        return True
+
+    async def _finish_split(self, root: Path, swarm_id: str, manager: WorktreeManager) -> None:
+        """Run the whole-goal check on the swarm branch and end ``ready`` or ``failed``."""
+        ledger = await asyncio.to_thread(self._load, root)
+        swarm = ledger.get_swarm(swarm_id)
+        try:
+            base = await manager.merge_base(swarm.branch)
+            patch = await manager.branch_diff(swarm.branch, max_chars=_MAX_CHECK_PATCH)
+            outcome = await self._goal_check(root, base, patch)
+        except Exception as exc:  # noqa: BLE001 — a broken check fails closed
+            outcome = {"status": "failed", "summary": f"The whole-goal check could not run: {exc}"}
+        usage = self._live_usage(swarm)
+        ledger = await asyncio.to_thread(self._load, root)
+        parts = len(swarm.members)
+        if outcome["status"] == "failed":
+            swarm = ledger.update_swarm(swarm_id, check=outcome)
+            await self._stop(
+                root,
+                swarm_id,
+                SwarmState.FAILED,
+                f"All {parts} parts merged, but the whole-goal check failed on {swarm.branch}; "
+                f"the branch is kept for review.\n{outcome['summary']}",
+            )
+            return
+        detail = (
+            f"All {parts} parts merged and the whole-goal check passed."
+            if outcome["status"] == "passed"
+            else f"All {parts} parts merged. No check command is set; review before merging."
+        )
+        swarm = ledger.update_swarm(
+            swarm_id, state=SwarmState.READY, check=outcome, detail=detail, usage=usage
+        )
+        self._runtime.pop(swarm_id, None)
+        self._changed(swarm)
+
+    async def _default_goal_check(self, root: Path, base: str, patch: str) -> dict[str, Any]:
+        """Run the folder's check command on the swarm branch's change, in a sandbox."""
+        from agent_forge.agent.runner import build_sandbox_config
+        from agent_forge.orchestration.super_agent import Ticket
+        from agent_forge.orchestration.super_agent_dispatcher import verify_patch_independently
+
+        command = str(self._threads.settings(root).get("effective_verify_command") or "")
+        if not command.strip():
+            return {"status": "unchecked", "summary": "No check command is set.", "command": ""}
+        cfg = self._config()
+        result = await verify_patch_independently(
+            repo_root=root,
+            base_revision=base,
+            patch=patch,
+            ticket=Ticket(
+                parent_input_id="swarm", title="Whole-goal check", goal="Whole-goal check"
+            ),
+            verify_command=command,
+            sandbox_config=build_sandbox_config(cfg, repo_path=str(root)),
+        )
+        return {
+            "status": "passed" if result.passed else "failed",
+            "summary": result.summary,
+            "command": result.command or command,
+            "output": (result.stdout + "\n" + result.stderr).strip()[-2_000:],
+        }
+
     async def _settle(self, root: Path, swarm_id: str, detail: str) -> None:
         ledger = await asyncio.to_thread(self._load, root)
         swarm = ledger.get_swarm(swarm_id)
@@ -508,20 +781,25 @@ class SwarmService:
                     await self._threads.cancel_thread(root, ticket.ticket_id)
         usage = self._live_usage(swarm)
         ledger = await asyncio.to_thread(self._load, root)
+        # Clean up before the state changes, so a caller waiting for the end sees it done.
+        await self._cleanup(root, ledger, ledger.get_swarm(swarm_id))
         swarm = ledger.update_swarm(
             swarm_id, state=state, detail=detail, usage=usage, finished_at=_now()
         )
         self._runtime.pop(swarm_id, None)
-        await self._cleanup(root, ledger, swarm)
         self._changed(swarm)
 
     async def _cleanup(self, root: Path, ledger: TicketLedger, swarm: Swarm) -> None:
-        """Delete the branches of members that will never be integrated."""
+        """Delete member branches that will never be merged, and an unused swarm branch."""
+        # A split swarm's parts live on in the swarm branch, so their own branches go too.
         branches = [
             t.branch
             for t in self._member_tickets(ledger, swarm)
-            if t.branch and t.state != TicketState.INTEGRATED
+            if t.branch and (t.state != TicketState.INTEGRATED or swarm.pattern == "split")
         ]
+        keep_swarm_branch = swarm.check.get("status") == "failed"
+        if swarm.branch and swarm.state != SwarmState.INTEGRATED and not keep_swarm_branch:
+            branches.append(swarm.branch)
         if not branches:
             return
         try:
@@ -677,10 +955,12 @@ class SwarmService:
         *,
         strategy: Literal["merge", "rebase"] = "merge",
     ) -> dict[str, Any]:
-        """Merge the chosen member's change, then cancel and remove the others.
+        """Merge the swarm's result into the user's branch.
 
-        A merge that does not complete leaves the swarm ``ready`` so the user
-        can resolve it or choose another member.
+        A pick-one swarm merges the chosen member's change, then cancels and
+        removes the others. A split swarm merges its swarm branch, which holds
+        every part. A merge that does not complete leaves the swarm ``ready`` so
+        the user can resolve it or, for a pick-one swarm, choose another member.
 
         Raises:
             SwarmError: No member is chosen, or the merge did not complete.
@@ -688,6 +968,8 @@ class SwarmService:
         async with self._lock:
             ledger = await asyncio.to_thread(self._load, root)
             swarm = self._get(ledger, swarm_id)
+            if swarm.pattern == "split":
+                return await self._integrate_split(root, ledger, swarm, strategy)
             self._require_pick_one(swarm)
             if swarm.state != SwarmState.READY:
                 raise SwarmError(f"This swarm is {swarm.state.value}; choose a member first.")
@@ -788,8 +1070,10 @@ class SwarmService:
                 if policy is not None:
                     await policy.aclose()
         record["policy"] = getattr(policy, "name", "none")
-        ledger = await asyncio.to_thread(self._load, root)
-        swarm = ledger.update_swarm(swarm_id, judgment=record)
+        async with self._lock:
+            # Reload under the lock: a choice made while the judge ran must not be overwritten.
+            ledger = await asyncio.to_thread(self._load, root)
+            swarm = ledger.update_swarm(swarm_id, judgment=record)
         self._changed(swarm)
         await self._maybe_auto_select(root, swarm, cfg.super_agent.swarm_auto_min_confidence)
         return self.detail(root, swarm_id)
@@ -807,14 +1091,16 @@ class SwarmService:
                 why += f" {record['reason']}"
             await self.select(root, swarm.swarm_id, winner, by="judge", reason=why)
             return
-        ledger = await asyncio.to_thread(self._load, root)
         note = (
             f"The judge is {confidence:.0%} confident, under the {threshold:.0%} needed to "
             "choose alone; choose a member."
             if winner
             else "The judge could not recommend a member; choose one."
         )
-        swarm = ledger.update_swarm(swarm.swarm_id, detail=f"{swarm.detail}\n{note}".strip())
+        async with self._lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            swarm = ledger.get_swarm(swarm.swarm_id)
+            swarm = ledger.update_swarm(swarm.swarm_id, detail=f"{swarm.detail}\n{note}".strip())
         self._changed(swarm)
 
     def selection_log(self, root: Path) -> list[dict[str, Any]]:
@@ -857,6 +1143,40 @@ class SwarmService:
                 }
             )
         return rows
+
+    async def _integrate_split(
+        self,
+        root: Path,
+        ledger: TicketLedger,
+        swarm: Swarm,
+        strategy: Literal["merge", "rebase"],
+    ) -> dict[str, Any]:
+        if swarm.state != SwarmState.READY:
+            raise SwarmError(f"This swarm is {swarm.state.value}; it has nothing to merge yet.")
+        manager = self._worktrees(root)
+        async with self._threads.integration_lock:
+            result = await manager.integrate_branch(
+                swarm.branch, run_id=swarm.swarm_id, strategy=strategy
+            )
+        if result.status not in ("merged", "no_changes"):
+            swarm = ledger.update_swarm(
+                swarm.swarm_id, detail=f"Merging the swarm branch did not complete: {result.detail}"
+            )
+            self._changed(swarm)
+            raise SwarmError(swarm.detail, status_code=409)
+        for ticket in self._member_tickets(ledger, swarm):
+            if ticket.state == TicketState.READY_FOR_REVIEW:
+                ledger.transition_ticket(ticket.ticket_id, TicketState.INTEGRATED)
+        swarm = ledger.update_swarm(
+            swarm.swarm_id,
+            state=SwarmState.INTEGRATED,
+            detail=f"Merged all {len(swarm.members)} parts.",
+            finished_at=_now(),
+        )
+        await self._cleanup(root, ledger, swarm)
+        self._threads.notify_changed()
+        self._changed(swarm)
+        return self._summary(ledger, swarm)
 
     # -- stopping --------------------------------------------------------
 
@@ -904,6 +1224,23 @@ class SwarmService:
             task = asyncio.get_running_loop().create_task(self._event_bus.publish(event))
             self._publishing.add(task)
             task.add_done_callback(self._publishing.discard)
+
+
+def _check_pattern_plan(pattern: str, planned: list[SwarmMember], caps: SwarmCaps) -> None:
+    """Refuse members or caps the pattern cannot run."""
+    if pattern == "split":
+        if caps.stop_after_ready is not None:
+            raise SwarmError(
+                "A split swarm needs every part; drop stop_after_ready.", status_code=400
+            )
+        try:
+            split_order(planned)
+        except SplitPlanError as exc:
+            raise SwarmError(str(exc), status_code=400) from exc
+    elif any(m.depends_on for m in planned):
+        raise SwarmError("Only split members can depend on other members.", status_code=400)
+    if caps.stop_after_ready is not None and caps.stop_after_ready > len(planned):
+        raise SwarmError("stop_after_ready is larger than the number of members.", status_code=400)
 
 
 def _check_select(select: str, pattern: str, min_confidence: float | None) -> None:
