@@ -3,6 +3,8 @@ import { useReducer } from "react";
 /** Which panels, trays and dialogs are open. Nothing here is saved. */
 export interface ViewState {
   agent: boolean;
+  /** The session sidebar beside the chat. */
+  sessions: boolean;
   memory: boolean;
   superAgent: boolean;
   terminal: boolean;
@@ -39,6 +41,7 @@ export type ViewAction =
 
 export const INITIAL_VIEWS: ViewState = {
   agent: false,
+  sessions: false,
   memory: false,
   superAgent: false,
   terminal: false,

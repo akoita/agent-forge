@@ -29,7 +29,7 @@ _MAX_WORKSPACES = 200
 
 
 #: Settings saved once for every folder rather than per folder.
-_SHARED_FIELDS = ("theme", "activityExpanded")
+_SHARED_FIELDS = ("theme", "activityExpanded", "notifications")
 
 
 class StudioLayout(BaseModel):
@@ -44,6 +44,8 @@ class StudioLayout(BaseModel):
     theme: str = Field(default="system", pattern="^(system|dark|light|contrast)$")
     #: Activity bar shows labels beside its icons.
     activity_expanded: bool = Field(default=False, alias="activityExpanded")
+    #: Browser notifications when a turn ends or needs the user (#344).
+    notifications: bool = False
 
     model_config = {"populate_by_name": True}
 

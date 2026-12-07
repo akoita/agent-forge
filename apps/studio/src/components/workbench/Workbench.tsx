@@ -7,6 +7,7 @@ import { AgentPanel } from "../AgentPanel";
 import { FileExplorer } from "../FileExplorer";
 import { MemoryPanel } from "../MemoryPanel";
 import { ResizeHandle } from "../ResizeHandle";
+import { SessionSidebar } from "../SessionSidebar";
 import { SuperAgentPanel } from "../SuperAgentPanel";
 import { EditorColumn } from "./EditorColumn";
 
@@ -41,6 +42,7 @@ export function Workbench() {
         pressed={{
           "view.explorer": !layout.explorerCollapsed,
           "view.agent": views.agent,
+          "view.sessions": views.sessions && views.agent,
           "view.terminal": views.terminal,
           "agent.verify": views.verification,
           "view.processes": views.processes,
@@ -56,6 +58,7 @@ export function Workbench() {
             ? store.changes.hunkCount
             : store.allDiffs.filter((d) => !d.applied).length,
           "view.superAgent": superAgent.waitingCount,
+          "view.sessions": agent.waitingSessionIds.length,
           "view.processes": sandbox.runningCount,
         }}
       />
@@ -166,7 +169,25 @@ export function Workbench() {
               client.getSuperTicketDiff ? async (id) => (await client.getSuperTicketDiff!(id)).patch : undefined
             }
           />
-        ) : views.agent ? (
+        ) : null}
+
+        {views.agent && views.sessions && !views.superAgent ? (
+          <SessionSidebar
+            sessions={agent.sessions}
+            activeSessionId={agent.activeSessionId}
+            workingSessionId={agent.promptRunning ? agent.activeSessionId : null}
+            waitingSessionIds={agent.waitingSessionIds}
+            connected={conn.connected}
+            switchDisabled={agent.promptRunning}
+            onSelect={(sessionId) => void agent.selectSession(sessionId)}
+            onNew={() => void agent.createNewSession()}
+            onRename={agent.canRename ? agent.renameSession : undefined}
+            notifications={store.alerts}
+            onClose={() => viewDispatch({ type: "set", patch: { sessions: false } })}
+          />
+        ) : null}
+
+        {views.superAgent ? null : views.agent ? (
           <AgentPanel
             connected={conn.connected}
             connectionState={agent.connectionState}
@@ -203,6 +224,7 @@ export function Workbench() {
             missingKey={store.missingKey}
             onAddKey={store.openApiKeys}
             onRewindTurn={agent.canRewind ? (turn, scope) => void store.rewindTurn(turn, scope) : undefined}
+            onForkTurn={agent.canFork ? (turn, code) => void store.forkTurn(turn, code) : undefined}
             headerExtra={
               store.changes.staged ? (
                 <button

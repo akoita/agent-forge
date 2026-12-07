@@ -28,10 +28,13 @@ import type {
   SessionUpdate,
   UsageReport,
   AttributionResult,
+  ForkResult,
 } from "../types/acp";
 import {
   ACCEPT_HUNKS_METHOD,
   ATTRIBUTION_METHOD,
+  FORK_SESSION_METHOD,
+  RENAME_SESSION_METHOD,
   CHECK_MODEL_METHOD,
   NETWORK_METHOD,
   CLEAR_ATTRIBUTION_METHOD,
@@ -403,6 +406,14 @@ export class WebSocketACPClient implements ACPTransport {
 
   async checkModel(sessionId: string): Promise<ModelCheckResult> {
     return this.call<ModelCheckResult>(CHECK_MODEL_METHOD, { sessionId });
+  }
+
+  async renameSession(sessionId: string, title: string): Promise<{ sessionId: string; title: string }> {
+    return this.call(RENAME_SESSION_METHOD, { sessionId, title });
+  }
+
+  async forkSession(sessionId: string, turn: number, code = true): Promise<ForkResult> {
+    return this.call<ForkResult>(FORK_SESSION_METHOD, { sessionId, turn, code });
   }
 
   async listCheckpoints(sessionId: string): Promise<{ enabled: boolean; checkpoints: CheckpointInfo[] }> {

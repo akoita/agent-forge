@@ -21,6 +21,7 @@ import type {
   UsageReport,
   RewindResult,
   RewindScope,
+  ForkResult,
 } from "../types/acp";
 import { AcpRequestError } from "../services/acpClient";
 import { genericAgentError, parseAgentError } from "../utils/agentError";
@@ -636,6 +637,49 @@ export function useAcpSession({
     [acp, selectSession],
   );
 
+  /** Rename a session; the list reloads so every view shows the new title. */
+  const renameSession = useCallback(
+    async (sessionId: string, title: string): Promise<boolean> => {
+      if (!acp.renameSession) return false;
+      try {
+        const res = await acp.renameSession(sessionId, title);
+        setSessions((prev) =>
+          prev.map((info) => (info.sessionId === sessionId ? { ...info, title: res.title } : info)),
+        );
+        return true;
+      } catch (err) {
+        setAgentError(err instanceof Error ? err.message : "Could not rename the session.");
+        return false;
+      }
+    },
+    [acp],
+  );
+
+  /**
+   * Start a new session from turn `turn` (1-based) of the open one: its
+   * messages up to that turn and, unless `code` is false, its files.
+   */
+  const forkSession = useCallback(
+    async (turn: number, code = true): Promise<ForkResult | null> => {
+      const sessionId = activeSessionRef.current;
+      if (!sessionId || !acp.forkSession) return null;
+      setAgentError("");
+      try {
+        const result = await acp.forkSession(sessionId, turn, code);
+        await selectSession(result.sessionId);
+        if (workspaceRootRef.current) {
+          const listResp = await acp.listSessions(workspaceRootRef.current);
+          setSessions(ofRole(listResp.sessions));
+        }
+        return result;
+      } catch (err) {
+        setAgentError(err instanceof Error ? err.message : "Could not fork the session.");
+        return null;
+      }
+    },
+    [acp, ofRole, selectSession],
+  );
+
   const markDiffApplied = useCallback((diffId: string, applied: boolean) => {
     setDiffs((prev) =>
       prev.map((item) => (item.id === diffId ? { ...item, applied } : item)),
@@ -724,6 +768,12 @@ export function useAcpSession({
     markDiffApplied,
     rewindTurn,
     canRewind: Boolean(acp.listCheckpoints && acp.rewind),
+    renameSession,
+    canRename: Boolean(acp.renameSession),
+    forkSession,
+    canFork: Boolean(acp.forkSession),
+    /** Sessions with an approval waiting, by id. */
+    waitingSessionIds: [...new Set(permissionQueue.map((item) => item.sessionId))],
     startSessionFlow,
     selectSession,
     createNewSession,

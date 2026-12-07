@@ -54,6 +54,8 @@ export function useStudioCommands(store: StudioStore) {
     disconnect: () => void store.disconnect(),
     focusPrompt: store.focusPrompt,
     toggleAgent: () => dispatch({ type: "toggle", view: "agent" }),
+    toggleSessions: () =>
+      dispatch({ type: "set", patch: views.sessions ? { sessions: false } : { sessions: true, agent: true } }),
     toggleExplorer: () => updateLayout({ explorerCollapsed: !layout.explorerCollapsed }),
     toggleFocus,
     focus: layout.focus ?? DEFAULT_LAYOUT.focus,

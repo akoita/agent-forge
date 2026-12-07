@@ -1,0 +1,167 @@
+"""Rename and fork ACP sessions for Studio's session sidebar (#344).
+
+Both are Agent Forge extension methods, so editors that do not know them see
+no extra traffic. A fork copies a session's conversation up to a turn and, by
+default, puts the folder back as it was at the end of that turn.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from agent_forge.acp.checkpoints import CheckpointError
+from agent_forge.acp.staging import STAGED_DIR_KEY
+
+if TYPE_CHECKING:
+    from agent_forge.acp.session_checkpoints import SessionCheckpoints
+    from agent_forge.agent.session import DevSession
+
+RENAME_METHOD = "_agentforge/session/rename"
+FORK_METHOD = "_agentforge/session/fork"
+
+#: Longest title a session may carry.
+MAX_TITLE_LENGTH = 120
+
+#: Outcomes Studio shows in the session list.
+OUTCOME_VERIFIED = "verified"
+OUTCOME_FAILED = "failed"
+OUTCOME_DONE = "done"
+OUTCOME_STOPPED = "stopped"
+
+
+class SessionAdminError(ValueError):
+    """A rename or fork request that cannot be served."""
+
+
+def clean_title(raw: Any) -> str:
+    """Return a one-line title, or raise :class:`SessionAdminError`."""
+    title = " ".join(str(raw or "").split())
+    if not title:
+        raise SessionAdminError("A session title cannot be empty")
+    if len(title) > MAX_TITLE_LENGTH:
+        raise SessionAdminError(f"A session title is at most {MAX_TITLE_LENGTH} characters")
+    return title
+
+
+def turn_outcome(run_state: str, receipt: dict[str, Any] | None) -> str:
+    """Summarize how a turn ended for the session list.
+
+    Args:
+        run_state: The run's final state value, such as ``completed``.
+        receipt: The turn receipt, when one was built.
+
+    Returns:
+        ``verified`` when the turn's check passed, ``failed`` when the run or
+        its check failed, ``stopped`` when it was cancelled, else ``done``.
+    """
+    check = receipt.get("verification") if isinstance(receipt, dict) else None
+    if run_state in ("failed", "verification_failed", "timeout"):
+        return OUTCOME_FAILED
+    if run_state == "cancelled":
+        return OUTCOME_STOPPED
+    if isinstance(check, dict):
+        return OUTCOME_VERIFIED if check.get("passed") else OUTCOME_FAILED
+    return OUTCOME_DONE
+
+
+@dataclass(frozen=True)
+class ForkResult:
+    """The new session and what the fork did to the folder."""
+
+    session: DevSession
+    #: ``restored`` (folder put back), ``unchanged`` (already at that turn) or ``kept``.
+    code: str
+    restored: list[str]
+    deleted: list[str]
+    undo_checkpoint_id: str | None
+
+    def to_json(self) -> dict[str, Any]:
+        """Return the camelCase reply Studio reads."""
+        return {
+            "sessionId": self.session.id,
+            "title": self.session.title,
+            "turnsKept": len(self.session.turns),
+            "code": self.code,
+            "restored": self.restored,
+            "deleted": self.deleted,
+            "undoCheckpointId": self.undo_checkpoint_id,
+        }
+
+
+def fork_title(title: str) -> str:
+    """Title for a fork of a session called *title*."""
+    base = title.strip() or "Untitled session"
+    if base.startswith("Fork of "):
+        return base[:MAX_TITLE_LENGTH]
+    return f"Fork of {base}"[:MAX_TITLE_LENGTH]
+
+
+async def fork_session(
+    source: DevSession,
+    *,
+    turn: int,
+    with_code: bool,
+    work_dir: str,
+    staged: bool,
+    checkpoints: SessionCheckpoints,
+) -> ForkResult:
+    """Copy *source* up to turn *turn* (1-based) into a new session.
+
+    Args:
+        source: The session to fork; it is not changed.
+        turn: The last turn the fork keeps.
+        with_code: Put the folder back as it was at the end of *turn*.
+        work_dir: The folder the source session edits.
+        staged: Whether the source works in a staged copy.
+        checkpoints: The checkpoint service, to find and restore the turn's files.
+
+    Returns:
+        The unsaved fork and what changed in the folder.
+
+    Raises:
+        SessionAdminError: The turn is out of range, or its files cannot be restored.
+    """
+    if turn < 1 or turn > len(source.turns):
+        raise SessionAdminError(f"Turn {turn} is not in this session")
+    child = source.fork(f"sess_{uuid.uuid4().hex[:16]}", turn)
+    child.title = fork_title(source.title)
+    # The fork works in the user's folder; a staged copy stays with its session.
+    child.metadata.pop(STAGED_DIR_KEY, None)
+    if not with_code:
+        return ForkResult(child, "kept", [], [], None)
+    if staged:
+        raise SessionAdminError(
+            "This session works in a staged copy. Accept or discard its changes, "
+            "or fork the conversation only."
+        )
+    if turn == len(source.turns):
+        # The folder already holds the latest turn's files.
+        return ForkResult(child, "unchanged", [], [], None)
+    store = checkpoints.store_for(work_dir)
+    if store is None:
+        raise SessionAdminError(
+            "Checkpoints are off (git is missing), so the files cannot be forked"
+        )
+    items = await asyncio.to_thread(store.list_checkpoints, source.id)
+    # The checkpoint taken before the next turn holds this turn's end state.
+    target = next((cp for cp in items if cp.kind == "turn" and cp.turn == turn + 1), None)
+    if target is None:
+        raise SessionAdminError(
+            f"Turn {turn} has no saved files, so only its conversation can be forked"
+        )
+    try:
+        result = await asyncio.to_thread(
+            store.restore, target.id, turn=turn + 1, session_id=child.id
+        )
+    except CheckpointError as exc:
+        raise SessionAdminError(str(exc)) from exc
+    return ForkResult(
+        child,
+        "restored",
+        result.restored,
+        result.deleted,
+        result.undo.id if result.undo else None,
+    )

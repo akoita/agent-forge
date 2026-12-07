@@ -19,7 +19,7 @@ import { ApprovalDialog } from "./ApprovalDialog";
 import { NetworkStatusLine } from "./NetworkStatusLine";
 import { RunMeter } from "./RunMeter";
 import { TurnReceiptCard } from "./TurnReceiptCard";
-import { RewindMenu } from "./RewindMenu";
+import { ForkMenu, RewindMenu } from "./RewindMenu";
 import { ErrorCard } from "./ErrorCard";
 import { ModelHealthNotice } from "./ModelHealthNotice";
 import { ContextIcon, PromptComposer, type ComposerHandle, type MentionProvider } from "./PromptComposer";
@@ -155,6 +155,8 @@ export interface AgentPanelProps {
   onDryRun?: () => void;
   /** Go back to before a turn (1-based); absent when the bridge has no checkpoints. */
   onRewindTurn?: (turn: number, scope: RewindScope) => void;
+  /** Start a new session from a turn; absent when the bridge cannot fork. */
+  onForkTurn?: (turn: number, code: boolean) => void;
   /** Header title; the Super-Agent reuses this panel with its own. */
   title?: string;
   ariaLabel?: string;
@@ -228,6 +230,7 @@ export function AgentPanel({
   onRecheckModel = () => {},
   onDryRun,
   onRewindTurn,
+  onForkTurn,
   title = "Agent",
   ariaLabel = "ACP Agent Panel",
   assistantLabel = "Agent",
@@ -461,6 +464,9 @@ export function AgentPanel({
                     {onRewindTurn && turnOf.get(entry.id) ? (
                       <RewindMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onRewind={onRewindTurn} />
                     ) : null}
+                    {onForkTurn && turnOf.get(entry.id) ? (
+                      <ForkMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onFork={onForkTurn} />
+                    ) : null}
                   </div>
                   {entry.images && entry.images.length > 0 ? (
                     <div className="timeline-images">
@@ -531,8 +537,15 @@ export function AgentPanel({
                     receipt={entry.receipt}
                     onOpenLocation={onOpenLocation}
                     rewind={
-                      onRewindTurn && turnOf.get(entry.id) ? (
-                        <RewindMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onRewind={onRewindTurn} />
+                      turnOf.get(entry.id) && (onRewindTurn || onForkTurn) ? (
+                        <>
+                          {onRewindTurn ? (
+                            <RewindMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onRewind={onRewindTurn} />
+                          ) : null}
+                          {onForkTurn ? (
+                            <ForkMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onFork={onForkTurn} />
+                          ) : null}
+                        </>
                       ) : null
                     }
                   />

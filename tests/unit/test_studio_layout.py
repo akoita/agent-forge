@@ -27,6 +27,7 @@ def test_layouts_are_kept_per_workspace(tmp_path: Path) -> None:
         "focus": "editor",
         "theme": "system",
         "activityExpanded": False,
+        "notifications": False,
     }
     b = store.get("/b")
     assert b is not None and b.explorer_collapsed
@@ -89,6 +90,7 @@ def test_routes_save_and_restore_the_open_folder_layout(tmp_path: Path) -> None:
             "focus": "agent",
             "theme": "contrast",
             "activityExpanded": True,
+            "notifications": True,
         }
         assert client.post("/settings/layout", json=body).status_code == 403
         saved = client.post("/settings/layout", json=body, headers={"X-CSRF-Token": csrf})

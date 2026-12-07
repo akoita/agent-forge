@@ -6298,3 +6298,210 @@ a.super-btn {
 .approval-badge-icon {
   color: var(--status-approval);
 }
+
+/* Session sidebar (#344): the folder's sessions with status and last activity. */
+.session-sidebar {
+  width: 264px;
+}
+
+.session-sidebar-head {
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.session-sidebar-tools {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+.session-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.session-icon-btn:hover:not(:disabled),
+.session-icon-btn:focus-visible {
+  color: var(--text-main);
+}
+
+.session-icon-btn[aria-pressed="true"] {
+  color: var(--accent-text);
+}
+
+.session-search {
+  position: relative;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.session-search-icon {
+  position: absolute;
+  left: calc(var(--space-3) + var(--space-2));
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+.session-search-input {
+  width: 100%;
+  padding-left: 28px;
+}
+
+.session-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  list-style: none;
+}
+
+.session-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  margin-bottom: 2px;
+  border-radius: var(--radius-md);
+}
+
+.session-row.is-active {
+  background: var(--bg-selected);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.session-row.is-editing {
+  padding: var(--space-1);
+}
+
+.session-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-main);
+  text-align: left;
+}
+
+.session-item:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.session-item:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.session-item-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--font-size-md);
+  line-height: var(--line-md);
+}
+
+.session-row.is-active .session-item-title {
+  font-weight: var(--weight-label);
+}
+
+.session-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-fork-icon {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.session-item-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-tight);
+  color: var(--text-muted);
+}
+
+.session-item-when {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-status {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: var(--weight-label);
+}
+
+.session-status.status-verified {
+  color: var(--success-text);
+}
+
+.session-status.status-failed {
+  color: var(--danger-text);
+}
+
+.session-status.status-waiting {
+  color: var(--status-approval);
+}
+
+.session-status.status-working {
+  color: var(--accent-text);
+}
+
+.session-status .spin {
+  animation: inline-spin 1s linear infinite;
+}
+
+.session-rename-btn {
+  align-self: center;
+  margin-right: var(--space-1);
+  opacity: 0;
+}
+
+.session-row:hover .session-rename-btn,
+.session-rename-btn:focus-visible {
+  opacity: 1;
+}
+
+.session-rename-input {
+  width: 100%;
+}
+
+.session-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--font-size-md);
+  text-align: center;
+}
+
+.session-empty p {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-status .spin {
+    animation: none;
+  }
+}
