@@ -1,4 +1,7 @@
+import { Check, Loader2, TriangleAlert } from "lucide-react";
+import type { ReactNode } from "react";
 import type { ModelHealth } from "../types/acp";
+import { formatChord } from "../utils/actions";
 
 interface WelcomeScreenProps {
   connected: boolean;
@@ -15,14 +18,35 @@ interface WelcomeScreenProps {
 
 type StepState = "done" | "current" | "todo" | "failed";
 
-function Step({ state, title, children }: { state: StepState; title: string; children?: React.ReactNode }) {
+interface StepProps {
+  index: number;
+  state: StepState;
+  title: string;
+  /** Short status on the right of the step, such as "Done" or a key cap. */
+  meta?: ReactNode;
+  /** Show a spinner in the mark while the step is working. */
+  working?: boolean;
+  children?: ReactNode;
+}
+
+function StepMark({ index, state, working }: Pick<StepProps, "index" | "state" | "working">) {
+  if (state === "done") return <Check size={14} aria-hidden="true" />;
+  if (state === "failed") return <TriangleAlert size={14} aria-hidden="true" />;
+  if (working) return <Loader2 size={14} aria-hidden="true" className="welcome-spin" />;
+  return <span aria-hidden="true">{index}</span>;
+}
+
+function Step({ index, state, title, meta, working, children }: StepProps) {
   return (
     <li className={`welcome-step welcome-step-${state}`} aria-current={state === "current" ? "step" : undefined}>
-      <span className="welcome-step-mark" aria-hidden="true">
-        {state === "done" ? "✓" : state === "failed" ? "!" : ""}
+      <span className="welcome-step-mark">
+        <StepMark index={index} state={state} working={working} />
       </span>
       <div className="welcome-step-body">
-        <div className="welcome-step-title">{title}</div>
+        <div className="welcome-step-head">
+          <div className="welcome-step-title">{title}</div>
+          {meta ? <div className="welcome-step-meta">{meta}</div> : null}
+        </div>
         {children ? <div className="welcome-step-detail">{children}</div> : null}
       </div>
     </li>
@@ -62,7 +86,13 @@ export function WelcomeScreen({
         up in the agent panel, and commands that change things wait for your approval.
       </p>
       <ol className="welcome-steps">
-        <Step state={connectState} title={connected ? "Connected to Agent Forge" : "Connect to Agent Forge"}>
+        <Step
+          index={1}
+          state={connectState}
+          title={connected ? "Connected to Agent Forge" : "Connect to Agent Forge"}
+          meta={connected ? "Done" : null}
+          working={connecting}
+        >
           {connected ? null : connecting ? (
             "Connecting…"
           ) : (
@@ -72,7 +102,12 @@ export function WelcomeScreen({
             </>
           )}
         </Step>
-        <Step state={folderState} title={hasFolder ? "Folder open" : "Open a folder"}>
+        <Step
+          index={2}
+          state={folderState}
+          title={hasFolder ? "Folder open" : "Open a folder"}
+          meta={hasFolder ? "Done" : null}
+        >
           {hasFolder ? (
             <code className="welcome-path">{workspaceRoot}</code>
           ) : connected && onOpenFolder ? (
@@ -84,7 +119,10 @@ export function WelcomeScreen({
           )}
         </Step>
         <Step
+          index={3}
           state={modelState}
+          meta={modelHealth.status === "ok" ? "Done" : modelHealth.status === "checking" ? "Checking…" : null}
+          working={modelHealth.status === "checking"}
           title={
             modelHealth.status === "ok"
               ? `${modelHealth.model} is ready`
@@ -110,7 +148,12 @@ export function WelcomeScreen({
             "This agent does not report model health."
           ) : null}
         </Step>
-        <Step state={askState} title="Ask the agent">
+        <Step
+          index={4}
+          state={askState}
+          title="Ask the agent"
+          meta={<kbd>{formatChord({ mod: true, key: "l" })}</kbd>}
+        >
           {hasFolder ? (
             <div className="welcome-actions">
               {onFocusPrompt ? (
