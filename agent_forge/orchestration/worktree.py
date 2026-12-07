@@ -691,6 +691,23 @@ class WorktreeManager:
         """
         return await self._run_locked(self._branch_diff_stat_sync, branch)
 
+    def _branch_diff_sync(self, branch: str, max_chars: int) -> str:
+        out = _git(self.repo_root, "diff", "--no-color", f"HEAD...{branch}", "--")
+        text = out[: max_chars + 1].decode(errors="replace")
+        return text[:max_chars]
+
+    async def branch_diff(self, branch: str, *, max_chars: int = 200_000) -> str:
+        """Return the unified diff of *branch* since it left the current branch.
+
+        Args:
+            branch: The branch to compare.
+            max_chars: Longest text returned; a longer diff is cut.
+
+        Raises:
+            WorktreeError: Git could not compare the branches.
+        """
+        return await self._run_locked(self._branch_diff_sync, branch, max_chars)
+
     @contextlib.asynccontextmanager
     async def lease(
         self,

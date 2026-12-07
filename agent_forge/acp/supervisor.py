@@ -115,10 +115,11 @@ Patterns you can start now:
 models; the user picks one ready member and only that one is merged.
 
 Call start_swarm with the plan; the user sees the cost estimate and approves it. \
-Then call wait_for_swarm, which returns one digest when the members finish. \
-Report the candidates in a few lines (check result, size of change, the worker's \
-note) and recommend one, but let the user choose. Merge with integrate_swarm and \
-the member the user chose; the user approves the merge.
+Then call wait_for_swarm, which returns one digest when the members finish and \
+the judge has compared them. Report the candidates in a few lines (check result, \
+size of change, the worker's note) and the judge's pick with its confidence, but \
+let the user choose. Use select "auto" only when the user asks the judge to choose \
+alone. Merge with integrate_swarm and the chosen member; the user approves the merge.
 
 """
 
@@ -469,11 +470,37 @@ def _candidate_line(c: dict[str, Any]) -> str:
     check = "check passed" if c["checked"] else "not checked"
     model = f" ({c['model']})" if c["model"] else ""
     line = f"- `{c['thread_id']}` {c['title']}{model}: {check}, {size}"
+    if c.get("recommended"):
+        line += ", judge's pick"
     if c["chosen"]:
         line += ", chosen"
     if c["note"]:
         line += f"\n  Worker's note: {c['note']}"
     return line
+
+
+def _judgment_lines(item: dict[str, Any], found: list[dict[str, Any]]) -> list[str]:
+    """The judge's recommendation, or why there is none yet."""
+    if item.get("judging"):
+        return ["", "The judge is still comparing the candidates."]
+    record = item.get("judgment") or {}
+    if not record:
+        return []
+    titles = {c["thread_id"]: c["title"] for c in found}
+    winner = str(record.get("recommended") or "")
+    if not winner:
+        return ["", f"No judge's pick: {record.get('error') or record.get('reason') or 'none'}"]
+    line = (
+        f"Judge's pick: {titles.get(winner, record.get('title', winner))}, "
+        f"{float(record.get('confidence') or 0):.0%} confident"
+    )
+    used = record.get("policies") or []
+    if used:
+        line += f" ({', '.join(used)})"
+    out = ["", line + "."]
+    if record.get("reason"):
+        out.append(f"Judge's reason: {record['reason']}")
+    return out
 
 
 def _plan_members(
@@ -522,10 +549,16 @@ class _SwarmActions:
             f"Estimated cost {cost}. Hard cap ${cap:.2f} and {minutes:g} minutes.",
         ]
         lines += [f"- {m.get('title', '?')} ({m.get('model') or 'default model'})" for m in members]
+        if _str_arg(args, "select") == "auto":
+            least = args.get("min_confidence") or defaults["auto_min_confidence"]
+            lines.append(
+                f"The judge chooses a member alone when at least {float(least):.0%} confident."
+            )
         return "\n".join(lines)
 
     async def start(self, args: dict[str, Any]) -> str:
         caps = args.get("caps")
+        least = args.get("min_confidence")
         item = self.swarms.create(
             self.workspace,
             title=_str_arg(args, "title"),
@@ -533,6 +566,8 @@ class _SwarmActions:
             pattern=_str_arg(args, "pattern"),
             members=_plan_members(args, self.provider, self.model),
             caps=caps if isinstance(caps, dict) else None,
+            select=_str_arg(args, "select") or "judge_then_user",
+            min_confidence=float(least) if isinstance(least, int | float) else None,
         )
         item = await self.swarms.approve(self.workspace, item["id"])
         return "\n".join([f"Started swarm: {_swarm_line(item)}", *_member_lines(item)])
@@ -566,6 +601,7 @@ class _SwarmActions:
         if item["state"] in ("selecting", "ready") and item["pattern"] == "best_of_n":
             found = await self.swarms.candidates(self.workspace, item["id"])
             lines += ["", "Candidates the user can choose from:", *map(_candidate_line, found)]
+            lines += _judgment_lines(item, found)
         elif item["state"] == "running":
             lines += ["", "Still running."]
         return "\n".join(lines)
@@ -624,6 +660,18 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
                             },
                             "required": ["title", "instructions"],
                         },
+                    },
+                    "select": {
+                        "type": "string",
+                        "enum": ["judge_then_user", "user", "auto"],
+                        "description": "judge_then_user (default): the judge recommends and "
+                        "the user chooses. user: no judge. auto: the judge chooses alone when "
+                        "confident enough; only when the user asks for it.",
+                    },
+                    "min_confidence": {
+                        "type": "number",
+                        "description": "For select auto: least judge confidence, 0.5 to 1. "
+                        f"Default {defaults['auto_min_confidence']:g}.",
                     },
                     "caps": {
                         "type": "object",

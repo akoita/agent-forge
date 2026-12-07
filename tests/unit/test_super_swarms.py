@@ -167,13 +167,20 @@ def _config(**overrides: Any) -> ForgeConfig:
 
 
 def _services(
-    workers: _Members, *, clock: Any = None, bus: EventBus | None = None, **cfg: Any
+    workers: _Members,
+    *,
+    clock: Any = None,
+    bus: EventBus | None = None,
+    judge_policy: Any = None,
+    **cfg: Any,
 ) -> tuple[ThreadService, SwarmService]:
     config = _config(**cfg)
     threads = ThreadService(dispatch_fn=workers, config_loader=lambda: config)
     kwargs: dict[str, Any] = {"config_loader": lambda: config, "poll_seconds": 0.01}
     if clock is not None:
         kwargs["clock"] = clock
+    # No judge unless a test passes one: these tests must never call a real model.
+    kwargs["judge_policy"] = judge_policy or (lambda _cfg: None)
     swarms = SwarmService(threads, event_bus=bus, **kwargs)
     return threads, swarms
 
@@ -742,6 +749,7 @@ def test_swarm_routes_list_compare_choose_and_merge(
     from agent_forge.acp.ws_transport import create_acp_ws_app
 
     monkeypatch.setenv("AGENT_FORGE_ACP_TOKEN", "test-token")
+    monkeypatch.setattr("agent_forge.acp.super_swarms.build_judge_policy", lambda _cfg: None)
     workers = _Members(repo, edits={"A": "VALUE = 2\n", "B": "VALUE = 3\n"})
     config = _config()
     app = create_acp_ws_app(

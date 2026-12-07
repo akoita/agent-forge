@@ -109,6 +109,8 @@ Decisions go through one interface, `DecisionPolicy.decide(question, state) -> D
 1. **Decision-model policy.** Uses `supervisor.decision_model` (default `typesafe/jev-1.14`) through the existing `openrouter` provider and `OPENROUTER_API_KEY`.
 2. **LLM policy.** Asks the configured supervisor LLM the same typed question with structured output. It is the fallback when no decision model is configured, when the call fails, or when confidence is below `supervisor.decision_min_confidence`.
 
+**Status:** the interface and both policies ship in `agent_forge/orchestration/decisions.py` ([#395](https://github.com/akoita/agent-forge/issues/395)), with a fallback policy that chains them. The best-of-N swarm judge is the first user. The supervisor decisions in the table above do not use it yet.
+
 Every decision is logged with its inputs, answer, probabilities, which policy answered, and the user's reaction (accepted, overridden, ignored). The log is our own benchmark: it compares decision models with the LLM on real supervisor work, and it picks the default from measured accuracy, cost, and latency.
 
 Latent world models (JEPA) and trained routers such as [xRouter](https://arxiv.org/html/2510.08439v1) were also reviewed. They are research prototypes or route single queries between LLMs, so they are not candidates today.

@@ -12,12 +12,17 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 SWARM_PATTERNS: tuple[str, ...] = ("best_of_n", "split", "review", "hypothesis")
 """Pattern names a swarm plan may name. Each pattern's fan-in ships separately."""
+
+SWARM_SELECT_MODES: tuple[str, ...] = ("judge_then_user", "user", "auto")
+"""How a pick-one swarm chooses its member: the judge recommends and the user
+chooses (default), the user chooses without a judge, or the judge chooses alone
+when confident enough (opt-in)."""
 
 SWARM_HARD_MAX_MEMBERS = 16
 """Upper bound on members for any swarm, whatever the configuration says."""
@@ -108,6 +113,11 @@ class Swarm(BaseModel):
     members: list[SwarmMember] = Field(default_factory=list)
     usage: SwarmUsage = Field(default_factory=SwarmUsage)
     detail: str = ""
+    select: Literal["judge_then_user", "user", "auto"] = "judge_then_user"
+    min_confidence: float | None = Field(default=None, ge=0.5, le=1.0)
+    """Least judge confidence for ``select = "auto"``; ``None`` uses the configured one."""
+    judgment: dict[str, Any] = Field(default_factory=dict)
+    """The judge's selection record: comparisons, votes, recommendation, confidence."""
     selection: dict[str, Any] = Field(default_factory=dict)
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
     updated_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
@@ -132,6 +142,7 @@ __all__ = [
     "ACTIVE_SWARM_STATES",
     "SWARM_HARD_MAX_MEMBERS",
     "SWARM_PATTERNS",
+    "SWARM_SELECT_MODES",
     "TERMINAL_SWARM_STATES",
     "VALID_SWARM_TRANSITIONS",
     "InvalidSwarmTransitionError",
