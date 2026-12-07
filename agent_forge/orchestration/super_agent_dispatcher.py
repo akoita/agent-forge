@@ -93,6 +93,9 @@ class WorkerExecutionResult:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+_MAX_WORKER_ANSWER = 20_000
+"""Characters of a read-only worker's final answer kept in ticket metadata."""
+
 NO_CHANGE_SUMMARY = "Nothing to change: the worker found the work already done."
 NO_VERIFIER_SUMMARY = "Not checked: no verify command is set. Review the diff before you merge it."
 """Summary for a ticket whose change ran with no verifier or verify command."""
@@ -738,7 +741,11 @@ class SuperAgentDispatcher:
             verifying.ticket_id,
             TicketState.READY_FOR_REVIEW,
             verification_summary=verification.summary,
-            metadata_update={"worker_session_id": worker_res.session_id},
+            metadata_update={
+                "worker_session_id": worker_res.session_id,
+                # A read-only task's answer is its result: keep it with the ticket.
+                "worker_answer": worker_res.summary[:_MAX_WORKER_ANSWER],
+            },
         )
         await self._emit_ticket_state(EventType.SUPER_TICKET_VERIFIED, ready)
         return TicketDispatchOutcome(

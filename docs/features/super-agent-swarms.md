@@ -6,7 +6,7 @@ Run several Super-Agent threads on one goal under one cost and time cap, and int
 
 A swarm runs several threads on one goal and ends in one integration ([RFC-007](../rfcs/007-agent-swarms.md)). Swarms are off by default; turn them on with `super_agent.swarms_enabled = true` in `agent-forge.toml`.
 
-With swarms on, the Super-Agent gets five more tools. Two patterns can be started today: `best_of_n` (several attempts, keep one) and `split` (disjoint parts, merge all).
+With swarms on, the Super-Agent gets five more tools. Three patterns can be started today: `best_of_n` (several attempts, keep one), `split` (disjoint parts, merge all) and `review` (read-only critics, one checked report).
 
 ## How to use it
 
@@ -18,7 +18,7 @@ Ask the Super-Agent chat in Studio for several attempts, or for a goal with inde
 | `wait_for_swarm` | Waits until the members finish or a cap stops the swarm, then returns one digest | No |
 | `read_swarm` | Reads one swarm with its candidates, or lists all swarms | No |
 | `cancel_swarm` | Stops the members and removes their branches | No |
-| `integrate_swarm` | `best_of_n`: merges the member you chose and discards the others. `split`: merges the swarm branch with every part | Yes, always, even with `approval_mode = "auto"` |
+| `integrate_swarm` | `best_of_n`: merges the member you chose and discards the others. `split`: merges the swarm branch with every part. `review`: starts one fix thread from the claims that hold | Yes, always, even with `approval_mode = "auto"` |
 
 The estimate assumes each member uses up to `super_agent.default_ticket_max_tokens`, with a tenth of them as output, priced at the member's model rate. If a model has no known price, the card says the cost is unknown. The cost cap (`swarm_default_max_cost_usd`, $1 by default) stops the swarm whatever the estimate says.
 
@@ -46,6 +46,27 @@ flowchart LR
 - **Conflicts:** a part that conflicts with the merged parts restarts once from the swarm branch, with a note naming the files. A second conflict stops the swarm.
 - **Whole-goal check:** the folder's check command runs on the swarm branch's whole change, in a sandbox. With no command, the swarm is ready but marked unchecked. When the check fails, the swarm fails and keeps its branch for review.
 - **A failed part** stops the swarm, because the goal needs every part. Member branches and the swarm branch are removed.
+
+## Review swarms
+
+A `review` swarm looks at your folder with read-only reviewers, then tries to disprove each claim before reporting it ([#397](https://github.com/akoita/agent-forge/issues/397)). Use it before merging a change, or to question a design. Nothing is written to your folder.
+
+```mermaid
+flowchart LR
+  plan["Plan: one reviewer per lens"] --> reviewers["Reviewers read the folder<br/>and list claims as JSON"]
+  reviewers -- "none readable" --> failed["Failed"]
+  reviewers --> dedupe["Merge duplicate claims"]
+  dedupe -- "no claims" --> clean["Ready: nothing to report"]
+  dedupe --> refuters["One refuter per claim<br/>tries to disprove it"]
+  refuters --> report["Ready: report of claims<br/>that hold"]
+  report -- "you approve" --> fix["One fix thread"]
+```
+
+- **Lenses:** each reviewer looks through one lens: `correctness` (default), `tests`, `security` or `performance`. The plan lists them in `lenses`, one reviewer each.
+- **Read-only:** reviewers and refuters get only `read_file`, `list_directory`, `search_codebase` and `git_diff`, and run on your checkout as it is, uncommitted changes included. They cannot run commands or change files.
+- **Claims:** a reviewer must point to the code for each claim, with a file, line and reason. A reviewer whose reply has no readable claims list is marked `unreadable`; if no reviewer is readable, the swarm fails.
+- **Refuters:** each claim, up to `swarm_review_max_claims` (6 by default), gets one refuter on the same model. Its verdict is `holds`, `refuted` or `unclear`. Refuted claims stay in the report but are not passed on. `refute: false` in the plan skips this step and marks claims `unchecked`.
+- **Fix thread:** integrating a review swarm starts one ordinary thread whose instructions list the claims that were not refuted. That thread changes code like any other.
 
 ## The judge
 
@@ -84,29 +105,31 @@ A started swarm shows as one card in the Super-Agent chat, with every member's m
 
 - **Best-of-N:** **Compare** opens the ready members side by side: check result, change size, the worker's note, the patch, and a **Judge's pick** badge with its confidence and reason. Choose one, then **Merge**; Studio discards the others.
 - **Split:** the view shows each part's order, whether it is on the swarm branch, the whole-goal check, and **Merge all parts**.
+- **Review:** the view lists each claim with its lens, place in the code and verdict, and **Start a fix thread**.
 - **Stop swarm** cancels a swarm at any point. **Show swarms** in the command palette opens the newest swarm, and the **Swarms** row above the chat lists them all.
 
 | Swarm HTTP route | Purpose |
 | --- | --- |
 | `GET /workspace/super/swarms` | Every swarm of the folder, and whether swarms are on |
-| `GET /workspace/super/swarms/{id}` | One swarm, with its best-of-N candidates once it is selecting or ready, or a split swarm's `branch` and `check` |
+| `GET /workspace/super/swarms/{id}` | One swarm, with its best-of-N candidates once it is selecting or ready, a split swarm's `branch` and `check`, or a review swarm's `report` |
 | `POST /workspace/super/swarms/{id}/select` | Choose a member (`{"thread_id": "tkt-..."}`) |
 | `POST /workspace/super/swarms/{id}/judge` | Ask the judge again |
 | `GET /workspace/super/swarms/selection-log` | The judge's pick next to the final pick, one row per judged swarm |
-| `POST /workspace/super/swarms/{id}/integrate` | Merge the chosen member (best-of-N) or the swarm branch (split) |
+| `POST /workspace/super/swarms/{id}/integrate` | Merge the chosen member (best-of-N) or the swarm branch (split), or start the fix thread (review) |
 | `POST /workspace/super/swarms/{id}/cancel` | Stop the swarm |
 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_super_swarms.py tests/unit/test_swarm_judge.py tests/unit/test_swarm_split.py tests/unit/test_decisions.py -v
+pytest tests/unit/test_super_swarms.py tests/unit/test_swarm_judge.py tests/unit/test_swarm_split.py tests/unit/test_swarm_review.py tests/unit/test_decisions.py -v
 (cd apps/studio && npx vitest run src/__tests__/SwarmCard.test.tsx && npx playwright test e2e/swarms.spec.ts)
 ```
 
 ## Limits
 
 - Experimental and off by default (`super_agent.swarms_enabled`).
-- `review` and `hypothesis` patterns are planned ([#397](https://github.com/akoita/agent-forge/issues/397), [#398](https://github.com/akoita/agent-forge/issues/398)).
+- The `hypothesis` pattern is planned ([#398](https://github.com/akoita/agent-forge/issues/398)).
+- A review is only as good as its model: refuters cut false claims but do not find missed ones.
 - No cost-matched evidence yet that swarms beat one thread ([#400](https://github.com/akoita/agent-forge/issues/400)).
 
 ## Related

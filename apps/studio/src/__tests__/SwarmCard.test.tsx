@@ -246,6 +246,35 @@ describe("SwarmView", () => {
     expect(onIntegrate).toHaveBeenCalled();
   });
 
+  it("shows a review report with refuted claims folded and offers one fix thread", async () => {
+    const user = userEvent.setup();
+    const onIntegrate = vi.fn();
+    const review = swarm({
+      pattern: "review",
+      state: "ready",
+      detail: "1 of 2 claims hold; 1 refuted.",
+      members: [member({ title: "Correctness review", status: "ready" })],
+      report: {
+        kept: 1,
+        refuted: 1,
+        claims: [
+          { id: 1, title: "Division by zero", file: "app.py", line: 4, detail: "div(1, 0) raises.", verdict: "holds", reason: "No zero check." },
+          { id: 2, title: "Unused import", file: "app.py", line: 1, detail: "os is unused.", verdict: "refuted", reason: "os is used on line 9." },
+        ],
+      },
+    });
+    render(<SwarmView detail={{ swarm: review, candidates: [] }} summary={review} busy={false} onBack={vi.fn()} onIntegrate={onIntegrate} />);
+    const report = screen.getByRole("region", { name: "Review report" });
+    expect(report).toHaveTextContent("1 of 2 claims hold");
+    expect(report).toHaveTextContent("Division by zero");
+    expect(report).toHaveTextContent("app.py:4");
+    expect(report).toHaveTextContent("Checker: No zero check.");
+    expect(within(report).getByText("1 refuted and dropped")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Merge/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Start a fix thread" }));
+    expect(onIntegrate).toHaveBeenCalled();
+  });
+
   it("lists each member's outcome when no member is ready", () => {
     const failed = swarm({
       state: "failed",

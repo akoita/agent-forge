@@ -113,6 +113,12 @@ Use a single thread for small, clear changes, and for work without a check.
 Patterns you can start now:
 - best_of_n: 2 or 3 members get the same instructions, ideally on different \
 models; the user picks one ready member and only that one is merged.
+- review: read-only reviewers look at a change, one lens each (correctness by \
+default; add tests, security or performance only when the user asks). Each \
+claim goes to a read-only checker that tries to refute it; only claims that \
+hold are reported. Give instructions naming what to review (for example "the \
+uncommitted changes" or a file list) and lenses. integrate_swarm on a finished \
+review starts one fix thread from the claims that hold.
 - split: one member per disjoint part of the goal (for example an endpoint and \
 its README section). Give each member scope_globs naming the only files it may \
 change. Members whose scopes overlap must be ordered with depends_on (titles of \
@@ -490,6 +496,27 @@ def _candidate_line(c: dict[str, Any]) -> str:
     return line
 
 
+def _report_lines(report: dict[str, Any]) -> list[str]:
+    """A review swarm's claims, kept ones first, with each checker's verdict."""
+    claims = report.get("claims") or []
+    if not claims:
+        return ["The reviewers reported no claims."]
+    kept = [c for c in claims if c.get("verdict") != "refuted"]
+    out = [f"Claims that hold or were not checked ({len(kept)}):"]
+    for c in kept:
+        where = (
+            f" ({c['file']}{':' + str(c['line']) if c.get('line') else ''})"
+            if c.get("file")
+            else ""
+        )
+        out.append(f"- [{c.get('verdict')}] {c['title']}{where}: {c.get('detail', '')}")
+    refuted = [c for c in claims if c.get("verdict") == "refuted"]
+    if refuted:
+        out.append(f"Refuted and dropped ({len(refuted)}):")
+        out += [f"- {c['title']}: {c.get('reason', '')}" for c in refuted]
+    return out
+
+
 def _judgment_lines(item: dict[str, Any], found: list[dict[str, Any]]) -> list[str]:
     """The judge's recommendation, or why there is none yet."""
     if item.get("judging"):
@@ -524,6 +551,20 @@ def _plan_members(
         for entry in raw:
             if isinstance(entry, dict):
                 members.append(dict(entry))
+    elif _str_arg(args, "pattern") == "review":
+        raw_lenses = args.get("lenses")
+        lenses = (
+            [str(x) for x in raw_lenses if str(x).strip()] if isinstance(raw_lenses, list) else []
+        )
+        instructions = _str_arg(args, "instructions") or "-"
+        members = [
+            {
+                "title": f"{lens.strip().capitalize()} review",
+                "instructions": instructions,
+                "lens": lens,
+            }
+            for lens in lenses or ["correctness"]
+        ]
     else:
         count = args.get("count")
         n = int(count) if isinstance(count, int | float) and count >= 1 else 0
@@ -585,6 +626,7 @@ class _SwarmActions:
             caps=caps if isinstance(caps, dict) else None,
             select=_str_arg(args, "select") or "judge_then_user",
             min_confidence=float(least) if isinstance(least, int | float) else None,
+            refute=args.get("refute") is not False,
         )
         item = await self.swarms.approve(self.workspace, item["id"])
         return "\n".join([f"Started swarm: {_swarm_line(item)}", *_member_lines(item)])
@@ -615,6 +657,8 @@ class _SwarmActions:
             lines += item["detail"].splitlines()[1:]
         else:
             lines += _member_lines(item)
+        if item["pattern"] == "review" and item.get("report"):
+            lines += ["", *_report_lines(item["report"])]
         if item["pattern"] == "split" and item.get("check"):
             check = item["check"]
             lines += ["", f"Whole-goal check: {check.get('status')}. {check.get('summary', '')}"]
@@ -633,6 +677,10 @@ class _SwarmActions:
     async def integrate(self, args: dict[str, Any]) -> str:
         swarm_id = _str_arg(args, "swarm_id")
         thread_id = _str_arg(args, "thread_id")
+        if self.swarms.detail(self.workspace, swarm_id)["pattern"] == "review":
+            item = await self.swarms.start_fix_thread(self.workspace, swarm_id)
+            fix = item["selection"]
+            return f"Started fix thread `{fix['thread_id']}` {fix['title']}: {_swarm_line(item)}"
         if thread_id:
             await self.swarms.select(
                 self.workspace, swarm_id, thread_id, by="user", reason="approved in chat"
@@ -657,7 +705,16 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
                 "properties": {
                     "title": {"type": "string", "description": "Short title, under 60 characters."},
                     "goal": {"type": "string", "description": "What the swarm must achieve."},
-                    "pattern": {"type": "string", "enum": ["best_of_n", "split"]},
+                    "pattern": {"type": "string", "enum": ["best_of_n", "split", "review"]},
+                    "lenses": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "review: one reviewer per lens, default [correctness].",
+                    },
+                    "refute": {
+                        "type": "boolean",
+                        "description": "review: check each claim with a refuter (default true).",
+                    },
                     "instructions": {
                         "type": "string",
                         "description": "Complete instructions every member gets.",
@@ -771,7 +828,8 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
             "integrate_swarm",
             "Merge a finished swarm into the user's current branch. best_of_n: pass the "
             "chosen member's thread_id; the others are discarded. split: no thread_id; the "
-            "swarm branch with every part is merged. The user approves each call.",
+            "swarm branch with every part is merged. review: starts one fix thread from the "
+            "claims that hold. The user approves each call.",
             {
                 "type": "object",
                 "properties": {"swarm_id": _SWARM_ID_PARAM, "thread_id": _ID_PARAM},
@@ -784,8 +842,8 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
                 f"Merge member {args['thread_id']} of swarm {args.get('swarm_id', '?')} into "
                 "your current branch, and discard the others."
                 if args.get("thread_id")
-                else f"Merge every part of swarm {args.get('swarm_id', '?')} into your "
-                "current branch."
+                else f"Merge or act on the result of swarm {args.get('swarm_id', '?')}: a split "
+                "swarm merges every part; a review starts one fix thread."
             ),
             category="swarm_integration",
             always_ask=True,

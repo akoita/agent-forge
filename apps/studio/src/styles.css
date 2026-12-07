@@ -5099,6 +5099,38 @@ button.swarm-lane-title:focus-visible {
   white-space: nowrap;
 }
 
+.swarm-claims {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.swarm-claim {
+  border-left: 2px solid var(--tone);
+  padding: 4px 0 4px 10px;
+}
+
+.swarm-claim-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.swarm-claim p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.swarm-refuted summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  margin: 8px 0;
+}
+
 .swarm-goal-check h3 {
   display: inline-flex;
   align-items: center;
