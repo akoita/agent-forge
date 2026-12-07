@@ -60,14 +60,16 @@ The bridge refuses values outside these ranges with `422`. A damaged file falls 
 
 ```bash
 pytest tests/unit/test_studio_layout.py
-(cd apps/studio && npm run build && npx playwright test e2e/layout.spec.ts e2e/themes.spec.ts)
+(cd apps/studio && npm run build && npx playwright test e2e/layout.spec.ts e2e/themes.spec.ts e2e/dialogs.spec.ts)
 ```
 
-`layout.spec.ts` runs keyboard only, at 1280 and 1920 px. `themes.spec.ts` compares each theme with its screenshot in `e2e/__screenshots__/`. After an intended visual change, refresh them with `npx playwright test e2e/themes.spec.ts --update-snapshots`.
+`layout.spec.ts` runs keyboard only, at 1280 and 1920 px. `themes.spec.ts` compares each theme with its screenshot in `e2e/__screenshots__/`. `dialogs.spec.ts` does the same for the welcome screen, folder picker and API keys dialog. After an intended visual change, delete the old PNG and refresh it with `npx playwright test <spec> --update-snapshots`. CI has neither Inter nor JetBrains Mono, so render baselines without those fonts.
 
 ## For contributors
 
 Every colour is a token in `apps/studio/src/theme/tokens.css`; `styles.css` names none. Spacing (4 px grid), type sizes, radius and elevation are tokens too. The `--status-*` colours are reserved for run evidence: verified, failed, pending and needs approval. `--accent-soft-*` marks a selected view, and `--motion-*` sets transition timing. The visual design follows a December 2026 redesign made with [Stitch](https://stitch.google.com), a Google Labs project: one blue accent, tonal surfaces with 1 px borders, and monospace for paths, commands and numbers.
+
+Dialogs share one frame from `DialogHeader.tsx` and the `.dialog-*` classes: an elevated header with an icon, the title, an Esc hint and a close button, then a scrolling body and an elevated footer for the main action. Use it for any new dialog.
 
 ## Limits
 
