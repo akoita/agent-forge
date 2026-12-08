@@ -76,6 +76,28 @@ def check_bwrap() -> PreflightResult:
     return PreflightResult(False, detail.rstrip(": "), hint)
 
 
+def check_native() -> PreflightResult:
+    """Check that the operating system's own sandbox can run here (ADR-039).
+
+    Linux and WSL2 use bubblewrap. Other platforms have no native backend
+    yet, so the check fails and the caller refuses to start (fail closed).
+    """
+    system = platform.system()
+    if system == "Linux":
+        return check_bwrap()
+    if system == "Darwin":
+        return PreflightResult(
+            False,
+            "the macOS native sandbox (Seatbelt) is not available yet",
+            "Use Docker: set AGENT_FORGE_SANDBOX_BACKEND=docker.",
+        )
+    return PreflightResult(
+        False,
+        f"no native sandbox exists for {system or 'this platform'}",
+        "Run Agent Forge inside WSL2, or use Docker.",
+    )
+
+
 def _apparmor_blocks_userns() -> bool:
     try:
         return _APPARMOR_USERNS_SYSCTL.read_text().strip() == "1"

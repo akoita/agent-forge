@@ -432,9 +432,14 @@ Build images with `./scripts/build-sandbox.sh <python|node|go|rust|jvm|full|univ
 
 ### Sandbox Backends
 
-- `docker`: Docker daemon-backed sandbox
-- `bwrap`: Linux bubblewrap directly
-- `auto`: prefer Docker and fall back to bubblewrap when Docker is unavailable
+| Value | Runs commands in | When it cannot start |
+| --- | --- | --- |
+| `docker` | a Docker container from the sandbox image | fails with the Docker error |
+| `bwrap` | Linux bubblewrap directly | the first command fails |
+| `native` | the operating system's own sandbox: bubblewrap on Linux and WSL2 ([ADR-039](adr/039-os-native-sandbox-default.md)) | refuses to start and names the fix |
+| `auto` | Docker when the daemon answers, else the native sandbox | refuses to start and names the fix |
+
+`native` and `auto` run a preflight first: a throwaway sandbox with the same namespaces a session uses. No value falls back to running commands unsandboxed. Run `agent-forge doctor` to see which backends work on your machine.
 
 ### Network Modes
 

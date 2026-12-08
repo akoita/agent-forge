@@ -11,6 +11,10 @@ from agent_forge.sandbox.base import SandboxConfig
 from agent_forge.sandbox.bwrap import BwrapSandbox
 from agent_forge.sandbox.docker import DockerSandbox
 from agent_forge.sandbox.factory import create_sandbox
+from agent_forge.sandbox.preflight import PreflightResult
+
+_OK = PreflightResult(True, "bwrap works")
+_FAIL = PreflightResult(False, "bwrap is not installed", "Install it: sudo apt install bubblewrap")
 
 
 class TestCreateSandbox:
@@ -25,7 +29,7 @@ class TestCreateSandbox:
     def test_auto_prefers_docker(self) -> None:
         with (
             patch("agent_forge.sandbox.factory._docker_available", return_value=True),
-            patch("agent_forge.sandbox.factory._bwrap_available", return_value=True),
+            patch("agent_forge.sandbox.factory.check_native", return_value=_OK),
         ):
             sandbox = create_sandbox(SandboxConfig(backend="auto"))
         assert isinstance(sandbox, DockerSandbox)
@@ -33,7 +37,7 @@ class TestCreateSandbox:
     def test_auto_falls_back_to_bwrap(self) -> None:
         with (
             patch("agent_forge.sandbox.factory._docker_available", return_value=False),
-            patch("agent_forge.sandbox.factory._bwrap_available", return_value=True),
+            patch("agent_forge.sandbox.factory.check_native", return_value=_OK),
         ):
             sandbox = create_sandbox(SandboxConfig(backend="auto"))
         assert isinstance(sandbox, BwrapSandbox)
@@ -41,7 +45,34 @@ class TestCreateSandbox:
     def test_auto_raises_when_no_backend_available(self) -> None:
         with (
             patch("agent_forge.sandbox.factory._docker_available", return_value=False),
-            patch("agent_forge.sandbox.factory._bwrap_available", return_value=False),
-            pytest.raises(SandboxStartupError, match="No supported sandbox backend"),
+            patch("agent_forge.sandbox.factory.check_native", return_value=_FAIL),
+            pytest.raises(SandboxStartupError, match="No sandbox can run on this machine"),
         ):
             create_sandbox(SandboxConfig(backend="auto"))
+
+    def test_native_uses_bwrap_when_preflight_passes(self) -> None:
+        with patch("agent_forge.sandbox.factory.check_native", return_value=_OK):
+            sandbox = create_sandbox(SandboxConfig(backend="native"))
+        assert isinstance(sandbox, BwrapSandbox)
+
+    def test_native_fails_closed_with_the_fix(self) -> None:
+        with (
+            patch("agent_forge.sandbox.factory.check_native", return_value=_FAIL),
+            patch("agent_forge.sandbox.factory._docker_available", return_value=True),
+            pytest.raises(SandboxStartupError, match="sudo apt install bubblewrap"),
+        ):
+            create_sandbox(SandboxConfig(backend="native"))
+
+    def test_native_never_falls_back_to_docker(self) -> None:
+        docker_probe = patch("agent_forge.sandbox.factory._docker_available")
+        with (
+            patch("agent_forge.sandbox.factory.check_native", return_value=_FAIL),
+            docker_probe as probe,
+            pytest.raises(SandboxStartupError),
+        ):
+            create_sandbox(SandboxConfig(backend="native"))
+        probe.assert_not_called()
+
+    def test_unknown_backend_is_refused(self) -> None:
+        with pytest.raises(SandboxStartupError, match="Unknown sandbox backend"):
+            create_sandbox(SandboxConfig(backend="host"))

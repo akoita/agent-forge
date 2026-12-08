@@ -69,7 +69,7 @@ class SandboxPolicy(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    backend: Literal["docker", "bwrap"] = "docker"
+    backend: Literal["docker", "bwrap", "native"] = "docker"
     image: str = Field(default="agent-forge-sandbox:latest", min_length=1)
     network_enabled: bool = False
     allowed_egress_domains: list[str] = Field(default_factory=list)

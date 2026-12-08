@@ -115,3 +115,23 @@ def test_cli_exits_nonzero_when_something_is_missing(monkeypatch: pytest.MonkeyP
     result = CliRunner().invoke(main, ["doctor"])
     assert result.exit_code == 1
     assert "Install Git." in result.output
+
+
+def test_check_native_refuses_platforms_without_a_native_sandbox(monkeypatch) -> None:
+    monkeypatch.setattr(preflight.platform, "system", lambda: "Windows")
+    result = preflight.check_native()
+    assert not result.ok
+    assert "WSL2" in result.hint
+
+
+def test_check_native_on_macos_points_to_docker(monkeypatch) -> None:
+    monkeypatch.setattr(preflight.platform, "system", lambda: "Darwin")
+    result = preflight.check_native()
+    assert not result.ok
+    assert "docker" in result.hint.lower()
+
+
+def test_check_native_on_linux_runs_the_bwrap_probe(monkeypatch) -> None:
+    monkeypatch.setattr(preflight.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(preflight, "check_bwrap", lambda: PreflightResult(True, "bwrap works"))
+    assert preflight.check_native().ok
