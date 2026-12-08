@@ -23,7 +23,7 @@
 
 ---
 
-Agent Forge gives an AI model a task, lets it work in an isolated sandbox, and checks the result with your own command before the run succeeds. It powers an [agentic coding Studio](docs/features/acp-and-studio.md), a [framework for agentic apps](docs/extending.md), and [multi-agent systems](docs/system-spec.md) you can [host](docs/hosted-service.md). Coding is the first and most mature use case; [Proof-of-Audit](https://github.com/akoita/proof-of-audit) uses it for smart-contract audits in cloud-hosted sandboxes.
+Agent Forge gives an AI model a task, lets it work in an isolated sandbox, and checks the result with your own command before the run succeeds. It powers an [agentic coding Studio](docs/features/acp-and-studio.md), a [framework for agentic apps](docs/extending.md), and [multi-agent systems](docs/system-spec.md) you can [host](docs/hosted-service.md). Coding is the first and most mature use case.
 
 > [!IMPORTANT]
 > **Alpha software.** The harness is built and tested, but there is no current live-model benchmark. The [status page](docs/status.md) says what is measured, what is only tested, and what is planned.
