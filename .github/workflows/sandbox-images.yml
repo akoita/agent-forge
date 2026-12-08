@@ -97,7 +97,13 @@ jobs:
           remote="ghcr.io/${OWNER}/agent-forge-sandbox"
           for name in "${tag}" "${tag}-${digest:0:12}"; do
             docker tag "${IMAGE}" "${remote}:${name}"
-            docker push "${remote}:${name}"
+            # Parallel jobs pushing to one package can get "denied" while GHCR
+            # sets it up; retry with backoff before failing.
+            for attempt in 1 2 3 4; do
+              docker push "${remote}:${name}" && break
+              test "${attempt}" -lt 4 || exit 1
+              sleep $((attempt * 15))
+            done
           done
         env:
           IMAGE: ${{ matrix.image }}
