@@ -40,6 +40,7 @@ jobs:
           python-version: "3.13"
 
       - name: Tag main and dispatch release.yml
+        shell: bash # adds pipefail, so a refused release fails the run despite tee
         run: python scripts/milestone_release.py publish --milestone "${MILESTONE}" | tee -a "${GITHUB_STEP_SUMMARY}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
