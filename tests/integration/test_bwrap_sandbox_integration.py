@@ -197,3 +197,53 @@ class TestBwrapNetwork:
             assert result.stdout.strip() == "none"
         finally:
             await sb.stop()
+
+
+def _bwrap_userns_works() -> bool:
+    bwrap = shutil.which("bwrap")
+    if platform.system() != "Linux" or bwrap is None:
+        return False
+    import subprocess
+
+    probe = subprocess.run(  # noqa: S603 - fixed argv
+        [bwrap, "--unshare-user", "--ro-bind", "/", "/", "--", "/bin/true"],
+        capture_output=True,
+        check=False,
+    )
+    return probe.returncode == 0
+
+
+@pytest.mark.skipif(not _bwrap_userns_works(), reason="bwrap user namespaces unavailable")
+def test_namespace_holder_can_read_urandom() -> None:
+    """Regression: Python in the holder aborted when getrandom was not ready (WSL2).
+
+    The holder's read-only ``/`` cannot open device nodes, so Python's
+    ``/dev/urandom`` fallback failed with "_Py_HashRandomization_Init".
+    """
+    import subprocess
+
+    from agent_forge.sandbox.bwrap_netns import holder_argv
+
+    bwrap = shutil.which("bwrap")
+    assert bwrap is not None
+    argv = holder_argv(bwrap, ["/bin/sh", "-c", "head -c 8 /dev/urandom | wc -c; echo > /dev/null"])
+    result = subprocess.run(argv, capture_output=True, text=True, timeout=30, check=False)  # noqa: S603
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "8"
+
+
+@pytest.mark.skipif(not _bwrap_userns_works(), reason="bwrap user namespaces unavailable")
+def test_holder_starts_and_commands_join_its_network() -> None:
+    """The device binds must not stop nsenter from joining the holder."""
+
+    async def _run() -> str:
+        with tempfile.TemporaryDirectory() as repo:
+            sandbox = BwrapSandbox()
+            await sandbox.start(repo, SandboxConfig(backend="bwrap", network_enabled=False))
+            try:
+                result = await sandbox.exec("echo joined")
+            finally:
+                await sandbox.stop()
+        return result.stdout.strip()
+
+    assert asyncio.run(_run()) == "joined"

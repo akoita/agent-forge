@@ -253,7 +253,7 @@ def _classify_sandbox(
         return (
             "sandbox_start",
             "The agent's sandbox could not start",
-            f"Docker reported: {reason}" if reason else "The sandbox did not start.",
+            reason or "The sandbox did not start.",
             ["retry"],
         )
     return None
