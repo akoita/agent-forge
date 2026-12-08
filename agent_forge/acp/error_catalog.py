@@ -117,6 +117,48 @@ def _budget_kind(lower: str) -> str:
     return "token"
 
 
+def _classify_sandbox(lower: str, error_type: str) -> tuple[str, str, str, list[str]] | None:
+    if _has(lower, "sandbox image") and _has(lower, "not available", "no such image", "not found"):
+        return (
+            "sandbox_image",
+            "The sandbox image is missing",
+            "Docker is running but the agent's sandbox image is not built. Build it with "
+            "`make build-sandbox` in the agent-forge checkout, or set AGENT_FORGE_SANDBOX_IMAGE "
+            "to an image you have, then try again.",
+            ["retry"],
+        )
+    if _has(
+        lower,
+        "server api version",
+        "docker daemon",
+        "cannot connect to the docker",
+        "docker.sock",
+    ) or (error_type in ("ConnectionError", "DockerException") and "docker" in lower):
+        return (
+            "docker_down",
+            "Docker is not running",
+            "The agent runs commands in a Docker sandbox, and Studio cannot reach Docker. "
+            "Start Docker Desktop or the Docker service, then try again.",
+            ["retry"],
+        )
+    if error_type in ("SandboxStartupError", "SandboxTimeoutError") or _has(
+        lower,
+        "sandbox",
+        "docker daemon",
+        "bubblewrap",
+        "bwrap",
+        # docker-py when the daemon is down: "Error while fetching server API version"
+        "server api version",
+    ):
+        return (
+            "sandbox_start",
+            "The agent's sandbox could not start",
+            "Check that Docker is running and the sandbox image exists, then try again.",
+            ["retry"],
+        )
+    return None
+
+
 def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str, list[str]]:
     if _has(lower, "budget exceeded", "max iterations reached"):
         what = "step" if "iterations" in lower else _budget_kind(lower)
@@ -172,23 +214,13 @@ def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str,
             "Start a new conversation, or choose a model with a larger context window.",
             ["new_session", "switch_model"],
         )
-    if error_type in ("SandboxStartupError", "SandboxTimeoutError") or _has(
+    sandbox = _classify_sandbox(lower, error_type)
+    if sandbox is not None:
+        return sandbox
+    if error_type in ("LLMTimeoutError", "LLMConnectionError") or _has(
         lower,
-        "sandbox",
-        "docker daemon",
-        "bubblewrap",
-        "bwrap",
-        # docker-py when the daemon is down: "Error while fetching server API version"
-        "server api version",
-    ):
-        return (
-            "sandbox_start",
-            "The agent's sandbox could not start",
-            "Check that Docker is running and the sandbox image exists, then try again.",
-            ["retry"],
-        )
-    if error_type == "LLMTimeoutError" or _has(
-        lower,
+        "could not reach",
+        "all connection attempts failed",
         "timed out",
         "timeout",
         "connecterror",

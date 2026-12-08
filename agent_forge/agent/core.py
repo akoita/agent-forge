@@ -13,7 +13,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.approvals import ApprovalGate
-from agent_forge.agent.budget import BudgetPolicy, CancellationToken
+from agent_forge.agent.budget import (
+    BudgetPolicy,
+    CancellationToken,
+    StopRequested,
+    await_unless_stopped,
+)
 from agent_forge.agent.context import ContextEngine, estimate_messages_tokens
 from agent_forge.agent.contracts import (
     CompletionContract,
@@ -298,7 +303,7 @@ async def react_loop(
             cancellation_token=cancellation_token,
         )
         if not resumed_stopped:
-            await _run_loop_iterations(
+            await _run_loop_iterations_or_stop(
                 run,
                 llm,
                 active_tools,
@@ -615,6 +620,67 @@ async def _invoke_llm(
     return acc.build()
 
 
+async def _invoke_llm_unless_stopped(
+    run: AgentRun,
+    llm: LLMProvider,
+    prompt_messages: list[Message],
+    tool_definitions: list[Any],
+    llm_config: LLMConfig,
+    *,
+    stream_tokens: bool,
+    event_bus: EventBus | None,
+    cancellation_token: CancellationToken | None,
+) -> LLMResponse:
+    """Call the model; raise :class:`StopRequested` as soon as Stop arrives.
+
+    Stop must not wait for a slow or hung model call to time out. ``react_loop``
+    turns the exception into the usual cooperative cancel or pause.
+    """
+    return await await_unless_stopped(
+        _invoke_llm(
+            llm,
+            prompt_messages,
+            tool_definitions,
+            llm_config,
+            stream_tokens=stream_tokens,
+            event_bus=event_bus,
+            run_id=run.id,
+            iteration=run.iterations,
+        ),
+        cancellation_token,
+    )
+
+
+async def _run_loop_iterations_or_stop(
+    run: AgentRun,
+    *args: Any,
+    cancellation_token: CancellationToken | None,
+    on_checkpoint: Callable[[AgentRun], Awaitable[None]] | None,
+    lifecycle_bus: EventBus | None,
+    journal: RunJournal,
+    **kwargs: Any,
+) -> None:
+    """Run the loop; end it as a cooperative cancel or pause when Stop cuts a model call."""
+    try:
+        await _run_loop_iterations(
+            run,
+            *args,
+            cancellation_token=cancellation_token,
+            on_checkpoint=on_checkpoint,
+            lifecycle_bus=lifecycle_bus,
+            journal=journal,
+            **kwargs,
+        )
+    except StopRequested:
+        await _check_cooperative_cancel(
+            run,
+            cancellation_token,
+            on_checkpoint,
+            lifecycle_bus,
+            journal=journal,
+        )
+
+
 async def _run_loop_iterations(
     run: AgentRun,
     llm: LLMProvider,
@@ -689,18 +755,17 @@ async def _run_loop_iterations(
         if compacted_now or not provider_caps.stateful_response_ids:
             last_response_id = None
         llm_config.parallel_tool_calls = provider_caps.parallel_tool_calls
-        llm_config.previous_response_id = (
-            last_response_id if provider_caps.stateful_response_ids else None
-        )
-        response = await _invoke_llm(
+        # None when the provider is stateless or the context was just compacted.
+        llm_config.previous_response_id = last_response_id
+        response = await _invoke_llm_unless_stopped(
+            run,
             llm,
             prompt_messages,
             tool_definitions,
             llm_config,
             stream_tokens=stream_tokens,
             event_bus=event_bus,
-            run_id=run.id,
-            iteration=run.iterations,
+            cancellation_token=cancellation_token,
         )
         run.total_tokens = run.total_tokens + response.usage
         tracker.record(
