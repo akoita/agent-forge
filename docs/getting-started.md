@@ -47,23 +47,19 @@ The agent runs its commands in a sandbox. By default Agent Forge uses your opera
 | Your machine | Do this once | Pass on each command |
 | --- | --- | --- |
 | Linux or WSL2 | `sudo apt install bubblewrap` (or your distro's package) | Nothing: the OS sandbox is the default |
-| macOS, Windows without WSL2 | Start Docker, then run `make build-sandbox` from the clone (on Debian and Ubuntu, `sudo apt install make` first) | Nothing: Docker is used when the OS sandbox is not available |
+| macOS, Windows without WSL2 | Start Docker, then run `make build-sandbox-universal` from the clone (on Debian and Ubuntu, `sudo apt install make` first) | Nothing: Docker is used when the OS sandbox is not available |
 
 Run `agent-forge doctor` to see which sandbox works on your machine. To force one, set `AGENT_FORGE_SANDBOX_BACKEND` to `native` or `docker`. If neither works, a run refuses to start and names the fix. It never runs commands unsandboxed.
 
 The OS sandbox uses your machine's own toolchains, read-only, so the project's own versions apply and no image is needed.
 
-With Docker, a project that pins a toolchain version runs on the universal image (`agent-forge-sandbox:universal`), and Agent Forge installs the pinned versions before the session starts. It reads them from `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version`, `go.mod` and `rust-toolchain.toml`, and installs any tool mise can fetch as a release binary, from Node and Go to Terraform and Zig ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)). Other projects still get a language image:
+With Docker, every project runs on one universal image (`agent-forge-sandbox:universal`), like the cloud environments of Codex and Claude Code ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)):
 
-| Project has, without a pin | Image | Build it with |
-| --- | --- | --- |
-| `pyproject.toml`, `requirements.txt` or nothing | `agent-forge-sandbox:latest` | `make build-sandbox` |
-| `package.json` or `tsconfig.json` | `agent-forge-sandbox:node` | `make build-sandbox-node` |
-| Python and Node markers | `agent-forge-sandbox:full` | `make build-sandbox-full` |
-| `Cargo.toml` | `agent-forge-sandbox:rust` | `make build-sandbox-rust` |
-| `pom.xml` or `build.gradle` | `agent-forge-sandbox:jvm` | `make build-sandbox-jvm` |
+- **Default runtimes:** Python 3.13, Node 22 with pnpm and yarn, the latest stable Go, and stable Rust, plus `git`, a C toolchain and `mise`.
+- **Pinned versions:** when the project pins a version in `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version`, `go.mod` or `rust-toolchain.toml`, Agent Forge installs it before the session starts. Any tool mise can fetch as a release binary works, from Java and Ruby to Terraform and Zig.
+- **Anything else:** add a `.devcontainer/devcontainer.json` or a `setup_command`, as in [configuration](configuration.md).
 
-You don't need to build them ahead of time. When a project needs an image Docker does not have, or one built from an older Dockerfile, Studio's error card offers **Build the sandbox image**. Studio first downloads the prebuilt image from `ghcr.io/akoita` that matches this version's Dockerfile, and builds it locally only when none is published. Once the image is ready, the card shrinks to a one-line note and the turn runs again. The CLI names the `make` target to run.
+You don't need to build it ahead of time. When a project needs an image Docker does not have, or one built from an older Dockerfile, Studio's error card offers **Build the sandbox image**. Studio first downloads the prebuilt image from `ghcr.io/akoita` that matches this version's Dockerfile, and builds it locally only when none is published. Once the image is ready, the card shrinks to a one-line note and the turn runs again. The CLI names the `make` target to run.
 
 The OS sandbox runs the agent's commands with your machine's own tools, so the project's runtime, such as `python3` or `node`, must be installed on the host. A Docker sandbox brings its own.
 

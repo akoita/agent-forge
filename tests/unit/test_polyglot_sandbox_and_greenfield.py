@@ -69,11 +69,12 @@ class TestToolchainDetection:
     def test_resolve_sandbox_image_precedence(self, tmp_path: Path) -> None:
         (tmp_path / "Cargo.toml").write_text("[package]\nname='app'\n", encoding="utf-8")
 
+        # auto always picks the universal image (ADR-040); presets stay explicit.
         assert resolve_sandbox_image(
             "agent-forge-sandbox:latest",
             toolchain="auto",
             repo_path=tmp_path,
-        ) == ("agent-forge-sandbox:rust", "rust")
+        ) == ("agent-forge-sandbox:universal", "universal")
 
         assert resolve_sandbox_image(
             "agent-forge-sandbox:latest",

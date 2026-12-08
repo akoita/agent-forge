@@ -21,6 +21,7 @@ from agent_forge.sandbox.preflight import (
     check_docker,
     check_native,
 )
+from agent_forge.sandbox.toolchain import resolve_sandbox_image
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -73,6 +74,17 @@ def _from_preflight(name: str, result: PreflightResult) -> DoctorCheck:
     return DoctorCheck(name, "ok" if result.ok else "missing", result.detail, result.hint)
 
 
+def _session_image(cfg: ForgeConfig) -> str:
+    """The image a Docker session for a project folder runs on (ADR-040)."""
+    try:
+        image, _ = resolve_sandbox_image(
+            cfg.sandbox.image, toolchain=cfg.sandbox.toolchain, repo_path="."
+        )
+    except ValueError:
+        return cfg.sandbox.image
+    return image
+
+
 def _check_sandbox(cfg: ForgeConfig) -> DoctorCheck:
     backend = cfg.sandbox.backend
     if backend == "bwrap":
@@ -80,7 +92,7 @@ def _check_sandbox(cfg: ForgeConfig) -> DoctorCheck:
     if backend == "native":
         return _from_preflight("Sandbox (native)", check_native())
     if backend == "docker":
-        docker = check_docker(cfg.sandbox.image)
+        docker = check_docker(_session_image(cfg))
         check = _from_preflight("Sandbox (docker)", docker)
         if not docker.ok and check_native().ok:
             hint = (
@@ -93,7 +105,7 @@ def _check_sandbox(cfg: ForgeConfig) -> DoctorCheck:
     native = check_native()
     if native.ok:
         return _from_preflight("Sandbox (auto: native)", native)
-    docker = check_docker(cfg.sandbox.image)
+    docker = check_docker(_session_image(cfg))
     if docker.ok:
         return _from_preflight("Sandbox (auto: docker)", docker)
     return DoctorCheck(

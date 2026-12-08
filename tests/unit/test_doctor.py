@@ -152,3 +152,23 @@ def test_check_native_on_linux_runs_the_bwrap_probe(monkeypatch) -> None:
     monkeypatch.setattr(preflight.platform, "system", lambda: "Linux")
     monkeypatch.setattr(preflight, "check_bwrap", lambda: PreflightResult(True, "bwrap works"))
     assert preflight.check_native().ok
+
+
+def test_docker_check_uses_the_universal_image_for_projects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(doctor, "check_native", lambda: PreflightResult(False, "no"))
+    monkeypatch.setattr(
+        doctor, "check_docker", lambda image: seen.append(image) or PreflightResult(True, "ok")
+    )
+    doctor._check_sandbox(ForgeConfig())
+    assert seen == ["agent-forge-sandbox:universal"]
+
+
+def test_missing_image_hint_names_its_make_target() -> None:
+    _make_target = preflight._make_target
+
+    assert _make_target("agent-forge-sandbox:universal") == "build-sandbox-universal"
+    assert _make_target("agent-forge-sandbox:latest") == "build-sandbox"
+    assert _make_target("my/custom:1") == "build-sandbox"
