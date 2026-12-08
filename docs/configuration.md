@@ -34,7 +34,7 @@ budget_action = "timeout"       # "timeout" or "pause"
 # max_duration_seconds = 300.0  # optional wall-clock limit per run
 
 [sandbox]
-backend = "docker"
+backend = "auto"                # native sandbox (bubblewrap), else Docker
 image = "agent-forge-sandbox:latest"
 cpu_limit = 1.0
 memory_limit = "512m"
@@ -373,7 +373,7 @@ agent-forge models validate candidate --live \
 
 `--live` caps requests (max 2 requests, retries off, 45s deadline, 256 max output tokens) and `--fix-repo` runs the [verified coding workflow](testing.md#verify-a-coding-run) (6-iteration cap, 24,000-token threshold, 180s deadline). Pass `--model-profile candidate` to `agent-forge run` to use the alias.
 
-`--fix-repo` uses the configured sandbox backend. Where Docker is unavailable, set `AGENT_FORGE_SANDBOX_BACKEND=bwrap`.
+`--fix-repo` uses the configured sandbox backend, `auto` by default. Run `agent-forge doctor` to see which sandbox works on this machine.
 
 For cheap smoke tests, use `gemini-4-hydrogen`, `openai-gpt6-luna` or `anthropic-haiku55`.
 
@@ -437,7 +437,7 @@ Build images with `./scripts/build-sandbox.sh <python|node|go|rust|jvm|full|univ
 | `docker` | a Docker container from the sandbox image | fails with the Docker error |
 | `bwrap` | Linux bubblewrap directly | the first command fails |
 | `native` | the operating system's own sandbox: bubblewrap on Linux and WSL2 ([ADR-039](adr/039-os-native-sandbox-default.md)) | refuses to start and names the fix |
-| `auto` | Docker when the daemon answers, else the native sandbox | refuses to start and names the fix |
+| `auto` (default) | the native sandbox when its preflight passes, else Docker | refuses to start and names the fix |
 
 What the bwrap sandbox enforces for every command:
 

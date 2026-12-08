@@ -919,6 +919,12 @@ class ACPServer:
         network = self._network_status(session)
         if network is not None and network.get("mode") not in (None, "off"):
             meta["network"] = network
+        describe = getattr(self._session_sandbox(session), "describe", None)
+        if callable(describe):
+            where = describe()
+            if isinstance(where, dict):
+                # Where this turn's commands ran (ADR-039), for the turn receipt.
+                meta["sandbox"] = where
         if session.auto_grants:
             # What the access level allowed without asking during this turn.
             meta["autoGrants"] = list(session.auto_grants)

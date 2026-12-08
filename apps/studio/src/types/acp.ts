@@ -134,6 +134,7 @@ export interface SessionPromptResult {
       network?: unknown;
       autoGrants?: unknown;
       protectedChanges?: unknown;
+      sandbox?: unknown;
     };
   };
 }
@@ -153,6 +154,8 @@ export interface TurnReceipt {
   protectedChanges: string[];
   /** Each plan step's check in this turn (#346). */
   planChecks: PlanCheckRow[];
+  /** Where the turn's commands ran, such as "OS sandbox (bubblewrap)" (ADR-039). */
+  sandbox?: string;
 }
 
 /** Whether a plan step's check passed in a turn: it must have run to count. */

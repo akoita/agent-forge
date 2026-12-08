@@ -59,7 +59,7 @@ flowchart TD
 1. **A `native` backend value** resolves to the OS sandbox for the platform: bubblewrap on Linux and WSL2, Seatbelt on macOS ([#480](https://github.com/akoita/agent-forge/issues/480)).
 2. **A preflight** checks that the sandbox can actually start: `bwrap` and `nsenter` present, unprivileged user namespaces allowed (Ubuntu's AppArmor restriction included), and a seccomp filter for this CPU.
 3. **Fail closed.** If the preflight fails, the session does not start. The error names the fix: install bubblewrap, allow it in AppArmor, or switch to Docker. Agent Forge never runs agent commands unsandboxed unless the user picked host mode for a trusted folder ([ADR-033](../adr/033-execution-targets-for-interactive-sessions.md)).
-4. **Studio shows the active backend** next to the access level, so the user always knows where commands run.
+4. **Studio shows where commands ran** in each turn receipt, so the user always knows.
 5. **Hosted runs and the Super-Agent's hosted workers keep Docker.** Worker sessions started from Studio use the backend of the session that starts them.
 
 ## Security requirements

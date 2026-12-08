@@ -35,7 +35,7 @@ Agent Forge gives an AI model a task, lets it work in an isolated sandbox, and c
 | Need | For | Get it |
 | --- | --- | --- |
 | Python 3.11+ with `venv`, and Git | Everything | Debian and Ubuntu: `sudo apt install python3-venv git`. macOS: `brew install python git` |
-| A sandbox: Docker, or Bubblewrap on Linux | Real runs | [Set up a sandbox](docs/getting-started.md#set-up-a-sandbox) |
+| A sandbox: Bubblewrap on Linux and WSL2 (the default), or Docker | Real runs | [Set up a sandbox](docs/getting-started.md#set-up-a-sandbox) |
 | One model key | Real runs | A free [Gemini key](https://aistudio.google.com/apikey), or an Anthropic, OpenAI or OpenRouter key |
 | Node.js 22+ | Studio only | [nodejs.org](https://nodejs.org) |
 

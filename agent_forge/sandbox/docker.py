@@ -355,6 +355,10 @@ class DockerSandbox(Sandbox):
         self._egress_policy = policy
         logger.info("sandbox_egress_policy", policy=policy.describe())
 
+    def describe(self) -> dict[str, str]:
+        """The Docker container and its image."""
+        return {"backend": "docker", "label": "Docker container", "image": self._config.image}
+
     @property
     def egress_policy(self) -> EgressPolicy | None:
         """The enforced egress policy while a proxy runs, else ``None``."""

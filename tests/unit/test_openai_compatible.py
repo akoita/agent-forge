@@ -635,7 +635,8 @@ class TestProbingAndCLI:
         bad_remote = runner.invoke(
             main, ["run", "--task", "Fix", "--repo", ".", "--model-profile", "remote-gateway"]
         )
-        assert bad_remote.exit_code != 0
+        assert bad_remote.exit_code != 0, bad_remote.output
+        assert "OPENROUTER_API_KEY" in bad_remote.output
 
         # Missing base_url for openai-compatible exits non-zero cleanly
         bad_missing_url = runner.invoke(

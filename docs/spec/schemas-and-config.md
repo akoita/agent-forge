@@ -72,7 +72,7 @@ downgrade_budget_fraction = 0.75
 escalate_on_failures = 2
 
 [sandbox]
-backend = "docker"               # docker | bwrap | native | auto (ADR-039)
+backend = "auto"                 # auto | native | bwrap | docker (ADR-039)
 image = "agent-forge-sandbox:latest"
 cpu_limit = 1.0
 memory_limit = "512m"

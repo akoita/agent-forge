@@ -74,24 +74,41 @@ def test_key_picks_provider(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert "anthropic/claude-haiku-5-5" in key.detail
 
 
-def test_docker_missing_suggests_working_bwrap(
+def test_docker_missing_suggests_working_native(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
         doctor, "check_docker", lambda _image: PreflightResult(False, "not running", "Start it.")
     )
-    monkeypatch.setattr(doctor, "check_bwrap", lambda: PreflightResult(True, "bwrap works"))
+    monkeypatch.setattr(doctor, "check_native", lambda: PreflightResult(True, "bwrap works"))
+    cfg = _cfg(tmp_path, **{"sandbox.backend": "docker"})
+    sandbox = _by_name(doctor.run_checks(cfg), "Sandbox")
+    assert sandbox.status == "missing"
+    assert "AGENT_FORGE_SANDBOX_BACKEND=native" in sandbox.hint
+
+
+def test_auto_backend_prefers_native(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(doctor, "check_docker", lambda _image: PreflightResult(True, "ok"))
+    monkeypatch.setattr(doctor, "check_native", lambda: PreflightResult(True, "bwrap works"))
+    sandbox = _by_name(doctor.run_checks(_cfg(tmp_path)), "Sandbox")
+    assert (sandbox.name, sandbox.status) == ("Sandbox (auto: native)", "ok")
+
+
+def test_auto_backend_falls_back_to_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(doctor, "check_docker", lambda _image: PreflightResult(True, "ok"))
+    monkeypatch.setattr(doctor, "check_native", lambda: PreflightResult(False, "no bwrap", "Fix."))
+    sandbox = _by_name(doctor.run_checks(_cfg(tmp_path)), "Sandbox")
+    assert (sandbox.name, sandbox.status) == ("Sandbox (auto: docker)", "ok")
+
+
+def test_auto_backend_reports_both_when_nothing_works(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(doctor, "check_docker", lambda _image: PreflightResult(False, "down"))
+    monkeypatch.setattr(doctor, "check_native", lambda: PreflightResult(False, "no bwrap", "Fix."))
     sandbox = _by_name(doctor.run_checks(_cfg(tmp_path)), "Sandbox")
     assert sandbox.status == "missing"
-    assert "AGENT_FORGE_SANDBOX_BACKEND=bwrap" in sandbox.hint
-
-
-def test_auto_backend_falls_back_to_bwrap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(doctor, "check_docker", lambda _image: PreflightResult(False, "no"))
-    monkeypatch.setattr(doctor, "check_bwrap", lambda: PreflightResult(True, "bwrap works"))
-    cfg = _cfg(tmp_path, **{"sandbox.backend": "auto"})
-    sandbox = _by_name(doctor.run_checks(cfg), "Sandbox")
-    assert (sandbox.name, sandbox.status) == ("Sandbox (auto: bwrap)", "ok")
+    assert "OS sandbox: no bwrap" in sandbox.detail
 
 
 def test_studio_without_node_is_optional(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

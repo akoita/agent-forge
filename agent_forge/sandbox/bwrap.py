@@ -498,6 +498,14 @@ class BwrapSandbox(Sandbox):
         reader, writer = await asyncio.open_connection(sock=sock)
         return TcpPortStream(reader, writer)
 
+    def describe(self) -> dict[str, str]:
+        """The OS sandbox and how its limits are enforced on this machine."""
+        return {
+            "backend": "bwrap",
+            "label": "OS sandbox (bubblewrap)",
+            "limits": limit_plan().describe(),
+        }
+
     @property
     def egress_policy(self) -> EgressPolicy | None:
         """The enforced egress policy while a proxy runs, else ``None``."""

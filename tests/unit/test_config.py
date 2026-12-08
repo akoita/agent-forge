@@ -185,7 +185,7 @@ class TestDefaults:
         assert cfg.agent.default_provider == "gemini"
         assert cfg.agent.default_model == "gemini-4-hydrogen"
         assert cfg.agent.temperature == 0.0
-        assert cfg.sandbox.backend == "docker"
+        assert cfg.sandbox.backend == "auto"
         assert cfg.sandbox.image == "agent-forge-sandbox:latest"
         assert cfg.sandbox.memory_limit == "512m"
         assert cfg.sandbox.timeout_seconds == 300

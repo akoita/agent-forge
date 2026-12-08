@@ -79,26 +79,28 @@ def _check_sandbox(cfg: ForgeConfig) -> DoctorCheck:
         return _from_preflight("Sandbox (bwrap)", check_bwrap())
     if backend == "native":
         return _from_preflight("Sandbox (native)", check_native())
-    docker = check_docker(cfg.sandbox.image)
     if backend == "docker":
+        docker = check_docker(cfg.sandbox.image)
         check = _from_preflight("Sandbox (docker)", docker)
-        if not docker.ok and check_bwrap().ok:
+        if not docker.ok and check_native().ok:
             hint = (
-                f"{check.hint} Or use Bubblewrap, which works here: "
-                "export AGENT_FORGE_SANDBOX_BACKEND=bwrap"
+                f"{check.hint} Or use the OS sandbox, which works here: "
+                "export AGENT_FORGE_SANDBOX_BACKEND=native"
             )
             return DoctorCheck(check.name, check.status, check.detail, hint.strip())
         return check
+    # auto, the default: same order as sandbox.factory.resolve_backend.
+    native = check_native()
+    if native.ok:
+        return _from_preflight("Sandbox (auto: native)", native)
+    docker = check_docker(cfg.sandbox.image)
     if docker.ok:
         return _from_preflight("Sandbox (auto: docker)", docker)
-    bwrap = check_bwrap()
-    if bwrap.ok:
-        return _from_preflight("Sandbox (auto: bwrap)", bwrap)
     return DoctorCheck(
         "Sandbox (auto)",
         "missing",
-        f"Docker: {docker.detail}. Bubblewrap: {bwrap.detail}.",
-        docker.hint or bwrap.hint,
+        f"OS sandbox: {native.detail}. Docker: {docker.detail}.",
+        native.hint or docker.hint,
     )
 
 

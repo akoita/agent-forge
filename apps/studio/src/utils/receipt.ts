@@ -15,7 +15,9 @@ const list = (raw: Raw, key: string): Raw[] =>
 
 /** Read the receipt from a `session/prompt` result's `_meta.agentForge.receipt`. */
 export function parseReceipt(
-  meta: { runId?: string; agentForge?: { receipt?: unknown; protectedChanges?: unknown } } | undefined,
+  meta:
+    | { runId?: string; agentForge?: { receipt?: unknown; protectedChanges?: unknown; sandbox?: unknown } }
+    | undefined,
 ): TurnReceipt | null {
   const raw = meta?.agentForge?.receipt;
   if (!raw || typeof raw !== "object") {
@@ -61,7 +63,17 @@ export function parseReceipt(
       result: CHECK_RESULTS.includes(text(row, "result")) ? (text(row, "result") as PlanCheckResult) : "not_run",
       unproven: row.unproven === true,
     })),
+    sandbox: sandboxLabel(meta?.agentForge?.sandbox),
   };
+}
+
+/** "OS sandbox (bubblewrap)" or "Docker container", from `_meta.agentForge.sandbox`. */
+function sandboxLabel(raw: unknown): string | undefined {
+  if (!raw || typeof raw !== "object") {
+    return undefined;
+  }
+  const label = text(raw as Raw, "label");
+  return label || undefined;
 }
 
 export function formatReceiptCost(usd: number): string {
@@ -131,10 +143,11 @@ export function receiptMarkdown(receipt: TurnReceipt): string {
     }
   }
   const tokens = receipt.tokens.total.toLocaleString("en-US");
+  const where = receipt.sandbox ? ` Commands ran in the ${receipt.sandbox}.` : "";
   lines.push(
     "",
     `Agent Forge turn: ${plural(receipt.toolCalls, "tool call")}, ${tokens} tokens, ` +
-      `${formatReceiptCost(receipt.costUsd)}, ${formatDuration(receipt.durationSeconds * 1000)}.`,
+      `${formatReceiptCost(receipt.costUsd)}, ${formatDuration(receipt.durationSeconds * 1000)}.${where}`,
   );
   return lines.join("\n");
 }
