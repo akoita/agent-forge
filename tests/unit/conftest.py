@@ -62,4 +62,5 @@ def _fake_bwrap_namespaces(monkeypatch: pytest.MonkeyPatch) -> type[FakeNamespac
     monkeypatch.setattr("agent_forge.sandbox.bwrap.NamespaceHolder", FakeNamespaceHolder)
     monkeypatch.setattr("agent_forge.sandbox.bwrap.nsenter_path", lambda: "/usr/bin/nsenter")
     monkeypatch.setattr("agent_forge.sandbox.bwrap.limit_prefix", lambda **_: [])
+    monkeypatch.setattr("agent_forge.sandbox.bwrap.launch_env", dict)
     return FakeNamespaceHolder

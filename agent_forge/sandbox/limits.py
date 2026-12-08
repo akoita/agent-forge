@@ -4,8 +4,9 @@ Docker enforces limits with cgroups. bubblewrap does not, so each command is
 started in a transient cgroup v2 scope through the user's systemd manager
 (``systemd-run --user --scope``), with the same CPU, memory and process caps
 as the Docker backend. Where no user systemd manager is available (some WSL
-and container setups), commands get process and core-dump limits through
-``prlimit`` and the sandbox reports that memory and CPU are not limited.
+and container setups), ``prlimit`` caps each process's writable memory
+(``RLIMIT_DATA``), the user's process count and core dumps, and the sandbox
+reports that the memory cap is per process and CPU is not limited.
 """
 
 from __future__ import annotations
@@ -39,7 +40,8 @@ class LimitPlan:
         """One line for status output."""
         if self.method == "cgroup":
             return "cgroup v2 scope: CPU, memory and process limits"
-        return "rlimit only: process limit; memory and CPU are not limited"
+        processes = "process limit, " if self.processes else ""
+        return f"rlimit: {processes}memory per process; CPU not limited"
 
 
 def parse_memory(value: str) -> int:
@@ -76,7 +78,22 @@ def limit_plan() -> LimitPlan:
     """Return how this machine can limit sandbox commands."""
     if _systemd_scope_works():
         return LimitPlan("cgroup", memory=True, cpu=True, processes=True)
-    return LimitPlan("rlimit", memory=False, cpu=False, processes=os.geteuid() != 0)
+    return LimitPlan("rlimit", memory=True, cpu=False, processes=os.geteuid() != 0)
+
+
+_BUS_VARS: Final = ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
+
+
+def launch_env() -> dict[str, str]:
+    """Environment the limit wrapper itself needs.
+
+    ``systemd-run --user`` finds the user's manager through these variables.
+    They reach only the wrapper: bubblewrap clears the environment before the
+    sandboxed command starts.
+    """
+    if not _systemd_scope_works():
+        return {}
+    return {name: os.environ[name] for name in _BUS_VARS if os.environ.get(name)}
 
 
 def limit_prefix(*, cpu_limit: float, memory_limit: str) -> list[str]:
@@ -104,7 +121,7 @@ def limit_prefix(*, cpu_limit: float, memory_limit: str) -> list[str]:
     prlimit = shutil.which("prlimit")
     if prlimit is None:
         return []
-    args = [prlimit, "--core=0"]
+    args = [prlimit, "--core=0", f"--data={memory}"]
     if os.geteuid() != 0:
         # RLIMIT_NPROC counts every process of the user, so leave room for theirs.
         args.append(f"--nproc={_user_process_count() + PIDS_LIMIT}")

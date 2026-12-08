@@ -36,7 +36,7 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
-from agent_forge.sandbox.limits import limit_plan, limit_prefix, parse_memory
+from agent_forge.sandbox.limits import launch_env, limit_plan, limit_prefix, parse_memory
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.output_stream import OutputSink, current_sink
 from agent_forge.sandbox.ports import PortStream, TcpPortStream, host_listening_ports, pump
@@ -119,6 +119,7 @@ class BwrapSandbox(Sandbox):
         self._nsenter_path: str | None = None
         self._seccomp: bytes = b""
         self._limit_prefix: list[str] = []
+        self._launch_env: dict[str, str] = {}
         self._port_servers: list[asyncio.Server] = []
         self._bwrap_path = shutil.which("bwrap")
         self._active_processes: set[asyncio.subprocess.Process] = set()
@@ -289,6 +290,7 @@ class BwrapSandbox(Sandbox):
         self._repo_path = str(Path(repo_path).resolve())
         self._setup_cache_dir = None
         self._limit_prefix = limit_prefix(cpu_limit=cfg.cpu_limit, memory_limit=cfg.memory_limit)
+        self._launch_env = launch_env() if self._limit_prefix else {}
         self._holder = NamespaceHolder(self._bwrap_path)
         try:
             await self._holder.start()
@@ -355,7 +357,7 @@ class BwrapSandbox(Sandbox):
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                env={},
+                env=dict(self._launch_env),
                 pass_fds=(read_fd,),
             )
         finally:
@@ -595,7 +597,7 @@ class BwrapSandbox(Sandbox):
             return await self._sessions.start(
                 self._build_bwrap_argv(command, seccomp_fd=read_fd),
                 command_label=command,
-                env={},
+                env=dict(self._launch_env),
                 pty_enabled=pty,
                 max_duration_seconds=max_duration_seconds,
                 initial_wait_seconds=wait_seconds,

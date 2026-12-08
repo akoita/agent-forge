@@ -447,7 +447,7 @@ What the bwrap sandbox enforces for every command:
 | Network | one network namespace per sandbox with only loopback; the egress proxy listens inside it and is the only way out |
 | Privileges | own user, PID, IPC and UTS namespaces; all capabilities dropped; no nested user namespaces (`--disable-userns`) |
 | System calls | seccomp filter (`agent_forge/sandbox/seccomp.py`): no namespace creation, mounts, kernel keyring, BPF, perf events, modules or reboot |
-| Limits | a cgroup v2 scope per command through `systemd-run --user` with `cpu_limit`, `memory_limit` and 256 processes; without a user systemd manager, process and core-dump limits only, and the log says so |
+| Limits | a cgroup v2 scope per command through `systemd-run --user` with `cpu_limit`, `memory_limit` and 256 processes; without a user systemd manager, `prlimit` caps each process's memory and the process count, CPU is not limited, and the log says so |
 | Environment | cleared; API keys removed |
 
 It needs `bwrap`, `nsenter` (util-linux) and an x86-64 or Arm64 CPU, and refuses to start without them.

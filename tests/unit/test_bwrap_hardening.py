@@ -75,7 +75,26 @@ def test_limits_fall_back_to_rlimits(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(limits.os, "geteuid", lambda: 1000)
     monkeypatch.setattr(limits, "_user_process_count", lambda: 40)
     prefix = limits.limit_prefix(cpu_limit=1.0, memory_limit="512m")
-    assert prefix == ["/usr/bin/prlimit", "--core=0", f"--nproc={40 + limits.PIDS_LIMIT}", "--"]
+    assert prefix == [
+        "/usr/bin/prlimit",
+        "--core=0",
+        f"--data={512 * 1024**2}",
+        f"--nproc={40 + limits.PIDS_LIMIT}",
+        "--",
+    ]
     plan = limits.limit_plan()
-    assert not plan.memory
-    assert "not limited" in plan.describe()
+    assert plan.method == "rlimit"
+    assert "CPU not limited" in plan.describe()
+
+
+def test_launch_env_carries_only_the_bus_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(limits, "_systemd_scope_works", lambda: True)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "secret")
+    assert limits.launch_env() == {"XDG_RUNTIME_DIR": "/run/user/1000"} | (
+        {"DBUS_SESSION_BUS_ADDRESS": limits.os.environ["DBUS_SESSION_BUS_ADDRESS"]}
+        if limits.os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+        else {}
+    )
+    monkeypatch.setattr(limits, "_systemd_scope_works", lambda: False)
+    assert limits.launch_env() == {}
