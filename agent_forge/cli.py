@@ -1916,6 +1916,24 @@ def _require_provider_key(cfg: ForgeConfig, provider_name: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+@main.command()
+def doctor() -> None:
+    """Check that this machine has what a real run needs, and say how to fix gaps."""
+    from agent_forge.doctor import run_checks
+
+    cfg = load_config()
+    checks = run_checks(cfg, studio_app=_REPO_STUDIO_APP)
+    marks = {"ok": "[green]✓[/green]", "missing": "[red]✗[/red]", "optional": "[yellow]![/yellow]"}
+    for check in checks:
+        console.print(f"{marks[check.status]} [bold]{check.name}[/bold]: {check.detail}")
+        if check.hint and check.status != "ok":
+            console.print(f"    {check.hint}")
+    if any(check.status == "missing" for check in checks):
+        console.print("\n[red]Fix the ✗ lines above before a real run.[/red]")
+        sys.exit(1)
+    console.print("\n[green]Ready.[/green] Try the quick start in README.md.")
+
+
 def _run_created_sort_key(run_dir: Path) -> str:
     """Sort key for ``list``: the run's ``created_at`` timestamp, newest last."""
     try:

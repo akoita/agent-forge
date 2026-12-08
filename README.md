@@ -30,25 +30,33 @@ Agent Forge gives an AI model a task, lets it work in an isolated sandbox, and c
 
 ## Quick start
 
-You need Python 3.11+, Git, and Docker or (on Linux) [Bubblewrap](https://github.com/containers/bubblewrap).
+**What you need.** Linux or macOS (on Windows, use [WSL 2](https://learn.microsoft.com/windows/wsl/install)), and:
+
+| Need | For | Get it |
+| --- | --- | --- |
+| Python 3.11+ with `venv`, and Git | Everything | Debian and Ubuntu: `sudo apt install python3-venv git`. macOS: `brew install python git` |
+| A sandbox: Docker, or Bubblewrap on Linux | Real runs | [Set up a sandbox](docs/getting-started.md#set-up-a-sandbox) |
+| One model key | Real runs | A free [Gemini key](https://aistudio.google.com/apikey), or an Anthropic, OpenAI or OpenRouter key |
+| Node.js 22+ | Studio only | [nodejs.org](https://nodejs.org) |
 
 ```bash
 git clone https://github.com/akoita/agent-forge.git && cd agent-forge
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[service]"
-python -m agent_forge.eval --suite smoke   # no key needed: replays scripted fixes through the verifier
+python -m agent_forge.eval --suite smoke   # no key or sandbox: oracle rows pass, the others fail on purpose
 ```
 
-For real runs, set up a sandbox once: run `make build-sandbox` with Docker (Node, Go, Rust and JVM projects use [their own image](docs/getting-started.md#install-once), which Studio offers to build), or `export AGENT_FORGE_SANDBOX_BACKEND=bwrap` with Bubblewrap. Then export one model key, such as `GEMINI_API_KEY` (a free-tier key works) or `ANTHROPIC_API_KEY`, and fix a real bug:
+For real runs, [set up a sandbox](docs/getting-started.md#set-up-a-sandbox) and export one key; Agent Forge uses that provider's model. `agent-forge doctor` names anything still missing and how to fix it. [Getting started](docs/getting-started.md) walks through every use case.
 
 ```bash
-bash examples/new-buggy-app.sh   # demo repo with one failing test, in /tmp/buggy-app
+export GEMINI_API_KEY="your-key"   # or ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY
+agent-forge doctor
+bash examples/new-buggy-app.sh     # demo repo with one failing test, in /tmp/buggy-app
 agent-forge run --repo /tmp/buggy-app \
   --task "Make the health check return 200 with status ok" \
-  --verify-command "python -m unittest"
+  --verify-command "python3 -m unittest"
+agent-forge studio --workspace /tmp/buggy-app   # the web editor; builds its UI on first start
 ```
-
-Step-by-step guides for every provider and every way to use it are in [getting started](docs/getting-started.md).
 
 ## Features
 

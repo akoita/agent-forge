@@ -1,0 +1,117 @@
+"""Tests for ``agent-forge doctor`` and the sandbox preflight checks."""
+
+from __future__ import annotations
+
+import subprocess
+from typing import TYPE_CHECKING
+
+from click.testing import CliRunner
+
+from agent_forge import doctor
+from agent_forge.cli import main
+from agent_forge.config import ForgeConfig, load_config
+from agent_forge.sandbox import preflight
+from agent_forge.sandbox.preflight import PreflightResult
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
+
+
+def _cfg(tmp_path: Path, **overrides: object) -> ForgeConfig:
+    return load_config(
+        cli_overrides=dict(overrides) or None,
+        project_path=tmp_path / "none.toml",
+        user_path=tmp_path / "none-user.toml",
+    )
+
+
+def _by_name(checks: list[doctor.DoctorCheck], prefix: str) -> doctor.DoctorCheck:
+    return next(c for c in checks if c.name.startswith(prefix))
+
+
+def test_bwrap_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(preflight.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(preflight.shutil, "which", lambda _name: None)
+    result = preflight.check_bwrap()
+    assert not result.ok
+    assert "apt install bubblewrap" in result.hint
+
+
+def test_bwrap_blocked_by_apparmor(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    sysctl = tmp_path / "userns"
+    sysctl.write_text("1\n")
+    monkeypatch.setattr(preflight, "_APPARMOR_USERNS_SYSCTL", sysctl)
+    monkeypatch.setattr(preflight.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(preflight.shutil, "which", lambda _name: "/usr/bin/bwrap")
+    monkeypatch.setattr(
+        preflight.subprocess,
+        "run",
+        lambda *a, **_k: subprocess.CompletedProcess(
+            a, 1, "", "bwrap: setting up uid map: Permission denied\n"
+        ),
+    )
+    result = preflight.check_bwrap()
+    assert not result.ok
+    assert "uid map" in result.detail
+    assert "AppArmor" in result.hint
+
+
+def test_missing_key_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(doctor, "check_docker", lambda _image: PreflightResult(True, "ok"))
+    checks = doctor.run_checks(_cfg(tmp_path))
+    key = _by_name(checks, "Model key")
+    assert key.status == "missing"
+    assert "GEMINI_API_KEY" in key.hint
+
+
+def test_key_picks_provider(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
+    monkeypatch.setattr(doctor, "check_docker", lambda _image: PreflightResult(True, "ok"))
+    key = _by_name(doctor.run_checks(_cfg(tmp_path)), "Model key")
+    assert key.status == "ok"
+    assert "anthropic/claude-haiku-5-5" in key.detail
+
+
+def test_docker_missing_suggests_working_bwrap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        doctor, "check_docker", lambda _image: PreflightResult(False, "not running", "Start it.")
+    )
+    monkeypatch.setattr(doctor, "check_bwrap", lambda: PreflightResult(True, "bwrap works"))
+    sandbox = _by_name(doctor.run_checks(_cfg(tmp_path)), "Sandbox")
+    assert sandbox.status == "missing"
+    assert "AGENT_FORGE_SANDBOX_BACKEND=bwrap" in sandbox.hint
+
+
+def test_auto_backend_falls_back_to_bwrap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(doctor, "check_docker", lambda _image: PreflightResult(False, "no"))
+    monkeypatch.setattr(doctor, "check_bwrap", lambda: PreflightResult(True, "bwrap works"))
+    cfg = _cfg(tmp_path, **{"sandbox.backend": "auto"})
+    sandbox = _by_name(doctor.run_checks(cfg), "Sandbox")
+    assert (sandbox.name, sandbox.status) == ("Sandbox (auto: bwrap)", "ok")
+
+
+def test_studio_without_node_is_optional(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = tmp_path / "studio"
+    app.mkdir()
+    (app / "package.json").write_text("{}")
+    monkeypatch.setattr(doctor.shutil, "which", lambda _name: None)
+    studio = doctor._check_studio(app)
+    assert studio.status == "optional"
+    assert "Node.js 22" in studio.hint
+
+
+def test_cli_exits_nonzero_when_something_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        doctor,
+        "run_checks",
+        lambda _cfg, **_k: [
+            doctor.DoctorCheck("Git", "missing", "git is not installed", "Install Git.")
+        ],
+    )
+    result = CliRunner().invoke(main, ["doctor"])
+    assert result.exit_code == 1
+    assert "Install Git." in result.output

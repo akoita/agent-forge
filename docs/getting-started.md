@@ -5,6 +5,7 @@ This guide is for a developer trying Agent Forge for the first time. Install onc
 | I want to… | Command | Key needed | Guide |
 | --- | --- | --- | --- |
 | See it work without any key | `python -m agent_forge.eval --suite smoke` | None | [1](#1-see-it-work-without-a-key) |
+| Check that my machine is ready | `agent-forge doctor` | None | [Check your setup](#check-your-setup) |
 | Fix a bug from the terminal | `agent-forge run` | Any model key | [2](#2-fix-a-bug-from-the-terminal) |
 | Chat with the agent about my repo | `agent-forge chat` | Any model key | [3](#3-work-interactively-in-a-terminal-chat) |
 | Use a web editor (browser UI) | `agent-forge studio` | Any model key | [4](#4-use-the-web-editor-studio) |
@@ -18,7 +19,17 @@ This guide is for a developer trying Agent Forge for the first time. Install onc
 
 ## Install once
 
-**You need:** Python 3.11+ and Git. For real runs you also need a sandbox: [Bubblewrap](https://github.com/containers/bubblewrap) on Linux, or Docker on any OS.
+**You need** Linux or macOS. On Windows, use [WSL 2](https://learn.microsoft.com/windows/wsl/install) and run every command inside it.
+
+| Requirement | Needed for | How to get it |
+| --- | --- | --- |
+| Python 3.11 or newer, with `venv` | Everything | Debian and Ubuntu: `sudo apt install python3 python3-venv`. macOS: `brew install python`. Check with `python3 --version`. |
+| Git | Everything | Debian and Ubuntu: `sudo apt install git`. macOS: `xcode-select --install` or `brew install git`. |
+| A sandbox: Docker, or Bubblewrap on Linux | Real runs, not the keyless demo | [Set up a sandbox](#set-up-a-sandbox) |
+| One model key | Real runs | [Choose a model and key](#choose-a-model-and-key) |
+| Node.js 22 or newer, with npm | Studio only | [nodejs.org](https://nodejs.org) or your version manager. Check with `node --version`. |
+
+Ubuntu 22.04 and Debian 11 ship Python 3.10, which is too old. Install a newer Python, such as `python3.11` and `python3.11-venv`, and use `python3.11` in place of `python3` in the next step.
 
 ```bash
 git clone https://github.com/akoita/agent-forge.git
@@ -27,12 +38,16 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[service]"        # [service] adds the web editor and HTTP API
 ```
 
-Then set up one sandbox:
+Run `source .venv/bin/activate` again in each new terminal. If `python3 -m venv` says `ensurepip is not available`, install `python3-venv` as shown above, delete `.venv`, and run the line again. The virtual environment is also why you never need `pip install --break-system-packages`.
+
+### Set up a sandbox
+
+The agent runs its commands in a sandbox, so a real run needs one of these:
 
 | Your machine | Do this once | Pass on each command |
 | --- | --- | --- |
 | Linux | `sudo apt install bubblewrap` (or your distro's package) | `--sandbox-backend bwrap` |
-| macOS, Windows, or Linux with Docker | Start Docker, then run `make build-sandbox` | Nothing, Docker is the default |
+| macOS, Windows, or Linux with Docker | Start Docker, then run `make build-sandbox` from the clone (on Debian and Ubuntu, `sudo apt install make` first) | Nothing, Docker is the default |
 
 To make Bubblewrap the default for every command, run `export AGENT_FORGE_SANDBOX_BACKEND=bwrap`. The examples below assume you did this or use Docker.
 
@@ -50,6 +65,36 @@ With Docker, each project type gets its own sandbox image, picked from the proje
 
 You don't need to build them all ahead of time. When a project needs an image Docker does not have, Studio's error card offers **Build the sandbox image** and shows the build's progress. The CLI names the `make` target to run.
 
+Bubblewrap runs the agent's commands with your machine's own tools, so the project's runtime, such as `python3` or `node`, must be installed on the host. A Docker sandbox brings its own.
+
+#### Bubblewrap fails on Ubuntu
+
+On Ubuntu 23.10 and later, AppArmor blocks the user namespaces that Bubblewrap needs, and runs fail with `setting up uid map: Permission denied`. `agent-forge doctor` detects this. Either use Docker, or let only `bwrap` create user namespaces with an AppArmor profile, as [Ubuntu recommends](https://ubuntu.com/blog/ubuntu-23-10-restricted-unprivileged-user-namespaces):
+
+```bash
+sudo tee /etc/apparmor.d/bwrap > /dev/null <<'PROFILE'
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+PROFILE
+sudo systemctl reload apparmor
+```
+
+Do not turn the restriction off for the whole system with `sysctl`.
+
+### Check your setup
+
+After you set up a sandbox and export a [model key](#choose-a-model-and-key), run:
+
+```bash
+agent-forge doctor
+```
+
+It checks Python, Git, the sandbox, the model key and, for Studio, Node.js. Each `✗` line says how to fix it, and the command exits with an error until every required check passes. It changes nothing on your machine.
+
 ## Choose a model and key
 
 Set the variable for the provider you want. Agent Forge reads keys from the environment only. They never enter the sandbox.
@@ -65,6 +110,8 @@ Set the variable for the provider you want. Agent Forge reads keys from the envi
 ```bash
 export GEMINI_API_KEY="your-key"   # or ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY
 ```
+
+Your first runs need no model flags. When no model is configured, Agent Forge uses Gemini if `GEMINI_API_KEY` is set. Otherwise it uses the cheapest model of the first provider with a key: `claude-haiku-5-5` for Anthropic, `gpt-6-luna` for OpenAI, or OpenRouter's default. `agent-forge doctor` shows the one it picked.
 
 To change the default model for good, set `default_provider` and `default_model` in `agent-forge.toml`. The [configuration guide](configuration.md) lists every setting and named profiles such as `--model-profile anthropic-haiku55`.
 
@@ -93,7 +140,7 @@ bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/bug
 agent-forge run \
   --task "Make the health check return 200 with status ok" \
   --repo /tmp/buggy-app \
-  --verify-command "python -m unittest"
+  --verify-command "python3 -m unittest"
 ```
 
 The run ends with `Verification: verified` or `failed`, its cost, and a patch file. Your repository stays unchanged. Apply the patch with the `git apply` command the run prints.
@@ -115,15 +162,14 @@ Type a request, such as `fix the failing test`. Then use `/diff` to see the chan
 
 Agent Forge Studio is a browser editor with a file tree, Monaco editor, terminal and agent panel. It runs locally on your machine. There is no separate desktop app.
 
-**You also need:** Node.js 22+ and the `[service]` extra from the install step.
+**You also need:** Node.js 22 or newer, and the `[service]` extra from the install step.
 
 ```bash
-(cd apps/studio && npm install && npm run build)   # once
 bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/buggy-app
 agent-forge studio --workspace /tmp/buggy-app
 ```
 
-npm may warn that esbuild's install script is not covered by `allowScripts`. The build still succeeds, so you can ignore it.
+The first start builds the Studio UI with npm, which takes about a minute, and later starts rebuild it only after a `git pull` changes it. If the build fails, Studio prints the error and the command to run by hand: `cd apps/studio && npm ci && npm run build`.
 
 Your browser opens Studio and connects on its own, so there is no token to type. No provider key exported? Click **Add key** above the prompt box, or **API Keys** in the top bar; the key is saved on your machine, never in the browser. Ask the agent for a change. Studio asks before risky actions. A page reload within an hour reconnects too. If the browser does not open, use the connect link printed in the terminal.
 
@@ -192,7 +238,7 @@ curl -s -X POST http://127.0.0.1:8000/v1/runs \
     "profile": {"id": "thorough"},
     "task": {
       "instruction": "Make the health check return 200 with status ok",
-      "verify_command": "python -m unittest"
+      "verify_command": "python3 -m unittest"
     },
     "source": {"kind": "local_path", "uri": "/tmp/buggy-app"}
   }'
@@ -211,7 +257,7 @@ The Super-Agent turns a multi-part request into tickets, runs each in its own Gi
 
 ```bash
 bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/buggy-app
-agent-forge super run --repo /tmp/buggy-app --verify-command "python -m unittest" \
+agent-forge super run --repo /tmp/buggy-app --verify-command "python3 -m unittest" \
   "Improve the app:
 - make health() return 200 with status ok
 - add a docstring to tests/test_app.py"
@@ -249,7 +295,7 @@ agent-forge models list
 agent-forge models validate anthropic-haiku55 --live \
   --fix-repo /tmp/buggy-app \
   --fix-task "Make the health check return 200 with status ok" \
-  --verify-command "python -m unittest"
+  --verify-command "python3 -m unittest"
 ```
 
 It must run from the clone, where `agent-forge.toml` defines the profiles, and needs the key for that profile's provider: `ANTHROPIC_API_KEY` for `anthropic-haiku55`.
