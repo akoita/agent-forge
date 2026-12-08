@@ -23,7 +23,7 @@
 
 ---
 
-Agent Forge gives an AI model a task, lets it work in an isolated sandbox, and checks the result with your own command before the run succeeds. It powers an agentic coding Studio, a framework for agentic apps, and multi-agent systems you can host. Coding is the first and most mature use case; [Proof-of-Audit](https://github.com/akoita/proof-of-audit) uses it for smart-contract audits in cloud-hosted sandboxes.
+Agent Forge gives an AI model a task, lets it work in an isolated sandbox, and checks the result with your own command before the run succeeds. It powers an [agentic coding Studio](docs/features/acp-and-studio.md), a [framework for agentic apps](docs/extending.md), and [multi-agent systems](docs/system-spec.md) you can [host](docs/hosted-service.md). Coding is the first and most mature use case; [Proof-of-Audit](https://github.com/akoita/proof-of-audit) uses it for smart-contract audits in cloud-hosted sandboxes.
 
 > [!IMPORTANT]
 > **Alpha software.** The harness is built and tested, but there is no current live-model benchmark. The [status page](docs/status.md) says what is measured, what is only tested, and what is planned.
@@ -52,7 +52,7 @@ Step-by-step guides for every provider and every way to use it are in [getting s
 
 ## Features
 
-**Agentic coding Studio**
+**[Agentic coding Studio](docs/features/acp-and-studio.md)**
 
 - **Studio**, a local web editor with an agent panel, file tree, Monaco editor and terminal. [Guide](docs/features/acp-and-studio.md)
 - Live turn timeline with inline approvals, a cost meter and a receipt per turn. [Guide](docs/features/studio-turn-timeline.md)
@@ -61,14 +61,14 @@ Step-by-step guides for every provider and every way to use it are in [getting s
 - Parallel sessions on Git worktrees, app preview, Git status and themes. [Sessions](docs/features/studio-sessions.md) &middot; [Preview](docs/features/studio-agent-workflow.md) &middot; [Git](docs/features/studio-git.md)
 - The same agent in a terminal chat or your IDE (Zed, JetBrains, Neovim). [Chat](docs/features/interactive-chat-and-sessions.md) &middot; [ACP](docs/acp-ide-interop.md)
 
-**Agentic app framework**
+**[Agentic app framework](docs/extending.md)**
 
 - **Verified runs** from a script or CI: a run passes only when your check command passes. [Guide](docs/features/verified-coding-runs.md)
 - Any model: Gemini, Claude, GPT, OpenRouter or a local model. [Configuration](docs/configuration.md)
 - Sandboxed tools, cost and time budgets, and approval rules. [Threat model](docs/security/threat-model.md)
 - Your own tools, profiles, MCP servers and domain plugins, such as audits, cloud deploys and EVM. [Guide](docs/features/extensions-and-mcp.md) &middot; [Plugins](plugins)
 
-**Agentic systems and hosting** (experimental)
+**[Agentic systems and hosting](docs/system-spec.md)** (experimental)
 
 - An HTTP service you deploy to your own server or cloud, with clients, quotas and event streams. [Guide](docs/features/hosted-service.md)
 - Declarative multi-agent systems (`system.yaml`) and a control plane to deploy them. [Systems](docs/system-spec.md) &middot; [Control plane](docs/control-plane.md)
