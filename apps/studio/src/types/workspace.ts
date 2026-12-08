@@ -610,6 +610,20 @@ export interface RerunResult {
   durationMs: number;
 }
 
+/** A project folder, open in Studio or used recently. */
+export interface ProjectEntry {
+  root: string;
+  name: string;
+}
+
+/** `GET /workspace/projects`: open projects and recently used folders. */
+export interface ProjectsResponse {
+  projects: ProjectEntry[];
+  /** The project opened last, used by requests that name none. */
+  defaultProject: string | null;
+  recent: ProjectEntry[];
+}
+
 /** Outcome of signing in again after the bridge dropped. */
 export type ReauthResult = "ok" | "unreachable" | "rejected";
 
@@ -633,6 +647,16 @@ export interface WorkspaceTransport {
   browseFolders?(path?: string): Promise<FolderListing>;
   /** Open a host folder as the workspace, creating it first when `create` is true. */
   openWorkspace?(path: string, create?: boolean): Promise<string>;
+  /** Open projects and recent folders (multi-project bridges only). */
+  listProjects?(): Promise<ProjectsResponse>;
+  /** Close an open project; its agents stop once their turn ends. */
+  closeProject?(root: string): Promise<ProjectsResponse>;
+  /** A client for the open project `root` that shares this one's sign-in. */
+  forProject?(root: string): WorkspaceTransport;
+  /** The project this client works in, or "" when it is not tied to one. */
+  getProject?(): string;
+  /** WebSocket URL of this client's terminal. */
+  terminalUrl?(): string;
   listTree(path?: string, maxDepth?: number): Promise<TreeEntry[]>;
   /** Definitions in the folder's source files, for the @ picker. */
   listSymbols?(): Promise<{ symbols: WorkspaceSymbol[]; truncated: boolean }>;

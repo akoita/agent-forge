@@ -29,6 +29,7 @@ from agent_forge.orchestration.events import Event, EventBus, EventType
 
 if TYPE_CHECKING:
     from pathlib import Path
+from urllib.parse import quote
 
 _TEST_ORIGIN = "http://127.0.0.1:5173"
 _TEST_TOKEN = "test-acp-bridge-secret-token"  # noqa: S105 — test fixture token
@@ -733,6 +734,84 @@ class TestStudioWithoutWorkspace:
         assert switched.status_code == 200
         names = [e["name"] for e in client.get("/workspace/tree").json()["entries"]]
         assert names == ["README.md"]
+
+    def test_several_projects_stay_open_and_requests_pick_one(self, tmp_path: Path) -> None:
+        alpha = tmp_path / "alpha"
+        beta = tmp_path / "beta"
+        for folder, name in ((alpha, "a.txt"), (beta, "b.txt")):
+            folder.mkdir()
+            (folder / name).write_text("x\n", encoding="utf-8")
+        client = TestClient(_make_folderless_app(tmp_path))
+        login = client.post("/auth/session", headers=_auth_headers({"Origin": _TEST_ORIGIN}))
+        csrf = {"X-CSRF-Token": login.json()["csrfToken"]}
+        for folder in (alpha, beta):
+            opened = client.post("/workspace/open", json={"path": str(folder)}, headers=csrf)
+            assert opened.status_code == 200
+
+        listing = client.get("/workspace/projects").json()
+        assert [p["root"] for p in listing["projects"]] == [str(alpha), str(beta)]
+        assert [p["name"] for p in listing["projects"]] == ["alpha", "beta"]
+        assert listing["defaultProject"] == str(beta)
+
+        def names(project: str | None) -> list[str]:
+            # Studio names the project in a URL-encoded header.
+            headers = {"X-Agent-Forge-Project": quote(project)} if project else {}
+            entries = client.get("/workspace/tree", headers=headers).json()["entries"]
+            return [e["name"] for e in entries]
+
+        # Each request works in the project it names; no name means the last opened.
+        query = client.get("/workspace/tree", params={"project": str(alpha)}).json()
+        assert [e["name"] for e in query["entries"]] == ["a.txt"]
+        assert names(str(alpha)) == ["a.txt"]
+        assert names(str(beta)) == ["b.txt"]
+        assert names(None) == ["b.txt"]
+        write = client.post(
+            "/workspace/file",
+            params={"project": str(alpha)},
+            json={"path": "new.txt", "content": "hi"},
+            headers=csrf,
+        )
+        assert write.status_code == 200
+        assert (alpha / "new.txt").read_text(encoding="utf-8") == "hi"
+        assert not (beta / "new.txt").exists()
+
+        # A folder that is not open is refused, never opened implicitly.
+        refused = client.get("/workspace/tree", params={"project": str(tmp_path)})
+        assert refused.status_code == 409
+        assert "not open" in refused.json()["detail"]
+        with (
+            pytest.raises(WebSocketDisconnect) as term_ws,
+            client.websocket_connect(
+                f"/ws/terminal?project={tmp_path}", headers={"Origin": _TEST_ORIGIN}
+            ),
+        ):
+            pass
+        assert term_ws.value.code == 4409
+
+        # Closing a project keeps the others; it then shows under recent projects.
+        assert client.post("/workspace/projects/close", json={"path": str(beta)}).status_code == 403
+        closed = client.post("/workspace/projects/close", json={"path": str(beta)}, headers=csrf)
+        assert closed.status_code == 200
+        body = closed.json()
+        assert [p["root"] for p in body["projects"]] == [str(alpha)]
+        assert body["defaultProject"] == str(alpha)
+        assert str(beta) in [r["root"] for r in body["recent"]]
+        assert names(None) == ["a.txt", "new.txt"]
+        assert client.get("/workspace/tree", params={"project": str(beta)}).status_code == 409
+        missing = client.post("/workspace/projects/close", json={"path": str(beta)}, headers=csrf)
+        assert missing.status_code == 404
+
+    def test_open_projects_are_capped(self, tmp_path: Path) -> None:
+        from agent_forge.acp.ws_transport import MAX_OPEN_PROJECTS, WorkspaceHolder
+
+        holder = WorkspaceHolder(None, browse_start=tmp_path)
+        for index in range(MAX_OPEN_PROJECTS):
+            holder.open(str(tmp_path / f"p{index}"), create=True)
+        # Opening one that is already open only makes it the default again.
+        holder.open(str(tmp_path / "p0"))
+        assert holder.default_root == (tmp_path / "p0").resolve()
+        with pytest.raises(ValueError, match="Close one"):
+            holder.open(str(tmp_path / "extra"), create=True)
 
     def test_cli_studio_starts_without_workspace_and_rejects_missing_one(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

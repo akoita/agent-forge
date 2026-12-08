@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useStudioActions } from "../hooks/useStudioActions";
 import { DEFAULT_LAYOUT } from "../types/workspace";
-import { actionForEvent, collectHistory, type HistoryItem } from "../utils/actions";
+import { actionForEvent, collectHistory, type HistoryItem, type StudioAction } from "../utils/actions";
 import type { StudioStore } from "./useStudioStore";
 import type { ViewState } from "./views";
 
@@ -30,7 +30,7 @@ export function useStudioCommands(store: StudioStore) {
   }, [layout.editorWidth, layout.focus, set, updateLayout]);
 
   const { memory, superAgent } = store;
-  const actions = useStudioActions({
+  const baseActions = useStudioActions({
     connected: conn.connected,
     hasFolder: Boolean(conn.workspaceRoot),
     canOpenFolder: conn.canOpenFolder,
@@ -97,6 +97,22 @@ export function useStudioCommands(store: StudioStore) {
     recheckModel: agent.recheckModel,
   });
 
+  // One palette entry per other open project, to switch without the mouse.
+  const { host, project } = store;
+  const actions = useMemo(() => {
+    if (!host || !project) return baseActions;
+    const switches: StudioAction[] = host.projects
+      .filter((p) => p.root !== project)
+      .map((p) => ({
+        id: `project.switch:${p.root}`,
+        category: "Project",
+        title: `Switch to project ${p.name}`,
+        enabled: true,
+        run: () => host.select(p.root),
+      }));
+    return [...baseActions, ...switches];
+  }, [baseActions, host, project]);
+
   const history = useMemo(
     () => collectHistory(agent.timeline, agent.sessions, agent.activeSessionId),
     [agent.timeline, agent.sessions, agent.activeSessionId],
@@ -119,8 +135,12 @@ export function useStudioCommands(store: StudioStore) {
   // One handler for every shortcut in the registry.
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+  const activeRef = useRef(store.active);
+  activeRef.current = store.active;
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
+      // Projects open in the background keep their state but not the keyboard.
+      if (!activeRef.current) return;
       const action = actionForEvent(actionsRef.current, event);
       if (action) {
         event.preventDefault();

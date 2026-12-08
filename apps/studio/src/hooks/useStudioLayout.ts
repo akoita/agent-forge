@@ -12,6 +12,8 @@ export function useStudioLayout(
   client: Pick<WorkspaceTransport, "getLayout" | "saveLayout">,
   workspaceRoot: string,
   connected: boolean,
+  /** Load only while this project is on screen; reloads when it comes back. */
+  active = true,
 ): [StudioLayout, (change: Partial<StudioLayout>) => void] {
   const [layout, setLayout] = useState<StudioLayout>(DEFAULT_LAYOUT);
   const dirty = useRef(false);
@@ -19,7 +21,7 @@ export function useStudioLayout(
 
   useEffect(() => {
     dirty.current = false;
-    if (!connected || !workspaceRoot || !client.getLayout) {
+    if (!connected || !active || !workspaceRoot || !client.getLayout) {
       return;
     }
     let stale = false;
@@ -34,7 +36,7 @@ export function useStudioLayout(
     return () => {
       stale = true;
     };
-  }, [client, workspaceRoot, connected]);
+  }, [active, client, workspaceRoot, connected]);
 
   useEffect(() => {
     if (!dirty.current || !client.saveLayout || !workspaceRoot) {

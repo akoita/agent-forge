@@ -9,6 +9,7 @@ import { useStudioLayout } from "../hooks/useStudioLayout";
 import { useTheme } from "../theme/useTheme";
 import type { ACPTransport, DiffToolCallContent, RewindScope } from "../types/acp";
 import type { EditorDiagnostic, PendingDiffItem, WorkspaceTransport } from "../types/workspace";
+import type { ProjectHost } from "./projects";
 import { normalizeWorkspacePath } from "../utils/paths";
 import { latestVerificationRun } from "../utils/verification";
 import { useAttribution } from "./attribution";
@@ -40,13 +41,26 @@ export interface StudioStoreOptions {
   /** The Super-Agent chat's connection. */
   superAcpClient: ACPTransport;
   diagnostics: EditorDiagnostic[];
+  /** The multi-project shell, when Studio can keep several projects open. */
+  host?: ProjectHost;
+  /** False while this project is open in the background. */
+  active?: boolean;
 }
 
 /**
  * Every Studio domain, wired together. Each domain owns its state in its own
  * hook; this only connects them where one needs another.
  */
-export function useStudioStore({ client, acpClient, superAcpClient, diagnostics }: StudioStoreOptions) {
+export function useStudioStore({
+  client,
+  acpClient,
+  superAcpClient,
+  diagnostics,
+  host,
+  active = true,
+}: StudioStoreOptions) {
+  /** This store's project, or "" for the launcher that signs in and opens the first one. */
+  const project = client.getProject?.() ?? "";
   const notices = useNotices();
   const [views, viewDispatch] = useViews();
   const composerRef = useRef<ComposerHandle>(null);
@@ -55,8 +69,8 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
   const editor = useEditorTabs(client, notices);
   const conn = useConnection(client);
   const tree = useWorkspaceTree(client, editor.syncFromDisk, conn.connected && Boolean(conn.workspaceRoot));
-  const [layout, updateLayout] = useStudioLayout(client, conn.workspaceRoot, conn.connected);
-  const theme = useTheme(layout.theme ?? "system");
+  const [layout, updateLayout] = useStudioLayout(client, conn.workspaceRoot, conn.connected, active);
+  const theme = useTheme(layout.theme ?? "system", active);
 
   const reauthenticate = useMemo(() => client.reauthenticate?.bind(client), [client]);
   const onSignedOut = useCallback(() => {
@@ -104,7 +118,7 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
   });
   const sandbox = useSandboxActivity({
     client,
-    active: conn.connected && Boolean(conn.workspaceRoot),
+    active: active && conn.connected && Boolean(conn.workspaceRoot),
     setStatus: notices.setStatus,
     previewOpen: views.previewOpen,
     setPreviewOpen,
@@ -220,6 +234,17 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
           notices.setStatus("Disconnected");
           return;
         }
+        if (host && !project) {
+          // The launcher only signs in. Open projects get a view each; with none
+          // open, it asks for a folder below.
+          conn.setConnected(true);
+          const listed = await host.refresh();
+          if (listed.projects.length > 0) return;
+          void keys.load();
+          viewDispatch({ type: "set", patch: { folderPicker: true } });
+          notices.setStatus("Connected. Open a folder to start.");
+          return;
+        }
         const root = client.getWorkspaceRoot?.() ?? "";
         conn.setWorkspaceRoot(root);
         void keys.load();
@@ -241,7 +266,7 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
         conn.setConnecting(false);
       }
     },
-    [client, conn, enterFolder, keys, notices, tree, viewDispatch],
+    [client, conn, enterFolder, host, keys, notices, project, tree, viewDispatch],
   );
 
   const connectWithToken = useCallback(
@@ -269,6 +294,16 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     async (path: string, create: boolean) => {
       if (!client.openWorkspace) return;
       conn.setOpeningWorkspace(true);
+      if (host) {
+        // Other projects stay open; the shell adds this one and shows it.
+        try {
+          await host.open(path, create);
+          viewDispatch({ type: "set", patch: { folderPicker: false } });
+        } finally {
+          conn.setOpeningWorkspace(false);
+        }
+        return;
+      }
       try {
         // Errors propagate to the picker, which shows them next to the path.
         const root = await client.openWorkspace(path, create);
@@ -283,7 +318,7 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
         conn.setOpeningWorkspace(false);
       }
     },
-    [clearFolderState, client, conn, enterFolder, notices, tree, viewDispatch],
+    [clearFolderState, client, conn, enterFolder, host, notices, tree, viewDispatch],
   );
 
   const disconnect = useCallback(async () => {
@@ -296,7 +331,8 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
     tree.reset();
     viewDispatch({ type: "reset" });
     notices.setStatus("Disconnected");
-  }, [agent, clearFolderState, client, conn, keys, notices, tree, viewDispatch]);
+    host?.disconnected();
+  }, [agent, clearFolderState, client, conn, host, keys, notices, tree, viewDispatch]);
 
   const refresh = useCallback(async () => {
     notices.clearError();
@@ -489,6 +525,32 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
   });
 
   const verificationRun = useMemo(() => latestVerificationRun(agent.timeline), [agent.timeline]);
+
+  // Tell the shell what this project's agents are doing and have proven, for its tab.
+  const runningCount = agent.runningSessionIds.length;
+  const waitingCount = agent.totalPendingPermissions;
+  const proofStatus = !verificationRun
+    ? null
+    : verificationRun.running
+      ? "running"
+      : verificationRun.exitCode === 0
+        ? "passed"
+        : verificationRun.exitCode === null
+          ? null
+          : "failed";
+  const proofCommand = verificationRun?.command ?? "";
+  const toReview = changes.enabled ? changes.files.length : 0;
+  const sessionTitle = agent.activeSessionId ? activeSessionTitle : "";
+  useEffect(() => {
+    if (!host || !project) return;
+    host.report(project, {
+      running: runningCount,
+      waiting: waitingCount,
+      session: sessionTitle,
+      proof: proofStatus ? { status: proofStatus, command: proofCommand } : null,
+      toReview,
+    });
+  }, [host, project, proofCommand, proofStatus, runningCount, sessionTitle, toReview, waitingCount]);
   const activeDiagnostics = useMemo(
     () => (editor.activePath ? diagnostics.filter((d) => d.path === editor.activePath) : []),
     [diagnostics, editor.activePath],
@@ -496,6 +558,9 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
 
   return {
     client,
+    host,
+    project,
+    active,
     notices,
     views,
     viewDispatch,

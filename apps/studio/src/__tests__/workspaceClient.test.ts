@@ -14,6 +14,52 @@ describe("HttpWorkspaceClient security and transport contract", () => {
     vi.restoreAllMocks();
   });
 
+  it("project clients name their project and share one sign-in", async () => {
+    const seen: { url: string; project: string | null; csrf: string | null }[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      seen.push({ url, project: headers.get("X-Agent-Forge-Project"), csrf: headers.get("X-CSRF-Token") });
+      if (url === "/auth/session") {
+        return new Response(JSON.stringify({ csrfToken: "csrf-1", workspaceRoot: "/w/b" }), { status: 200 });
+      }
+      if (url.startsWith("/workspace/tree")) return new Response(JSON.stringify({ entries: [] }), { status: 200 });
+      if (url === "/workspace/file") return new Response(JSON.stringify({ path: "x", size: 1, mtime_ns: 1 }), { status: 200 });
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const base = new HttpWorkspaceClient();
+    await base.connectWithToken("t");
+    const alpha = base.forProject("/w/ä lpha");
+    // Resuming reuses the tab's sign-in instead of rotating the cookie.
+    expect(await alpha.resumeSession()).toBe(true);
+    expect(alpha.getWorkspaceRoot()).toBe("/w/ä lpha");
+    await alpha.listTree();
+    await alpha.writeFile("x", "1");
+    expect(seen.map((r) => r.url)).not.toContain("/auth/session/resume");
+    const writes = seen.filter((r) => r.url === "/workspace/file");
+    expect(writes[0]).toEqual({ url: "/workspace/file", project: encodeURIComponent("/w/ä lpha"), csrf: "csrf-1" });
+    expect(seen.find((r) => r.url.startsWith("/workspace/tree"))?.project).toBe(encodeURIComponent("/w/ä lpha"));
+    // URLs that cannot carry a header name the project in the query.
+    expect(alpha.imageUrl("a.png")).toBe(`/workspace/image?path=a.png&project=${encodeURIComponent("/w/ä lpha")}`);
+    expect(alpha.terminalUrl()).toMatch(/\/ws\/terminal\?project=%2Fw%2F%C3%A4%20lpha$/);
+    expect(base.getWorkspaceRoot()).toBe("/w/b");
+
+    // After a bridge restart, signing in again reopens the project.
+    seen.length = 0;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      seen.push({ url, project: new Headers(init?.headers).get("X-Agent-Forge-Project"), csrf: null });
+      if (url === "/auth/session/resume") return new Response(JSON.stringify({ csrfToken: "csrf-2" }), { status: 200 });
+      if (url === "/workspace/open") return new Response(JSON.stringify({ workspaceRoot: "/w/ä lpha" }), { status: 200 });
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+    expect(await alpha.reauthenticate()).toBe("ok");
+    expect(seen.map((r) => r.url)).toEqual(["/auth/session/resume", "/workspace/open"]);
+    expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toEqual({ path: "/w/ä lpha" });
+  });
+
   it("exchanges Bearer token via header and keeps CSRF strictly in memory", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);

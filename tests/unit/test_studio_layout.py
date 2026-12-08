@@ -100,3 +100,14 @@ def test_routes_save_and_restore_the_open_folder_layout(tmp_path: Path) -> None:
             "/settings/layout", json={**body, "editorWidth": 5}, headers={"X-CSRF-Token": csrf}
         )
         assert bad.status_code == 422
+
+
+def test_touch_orders_recent_workspaces_and_keeps_layouts(tmp_path: Path) -> None:
+    store = LayoutStore(tmp_path / "layout.json")
+    store.set("/a", StudioLayout(editorWidth=55))
+    store.touch("/b")
+    store.touch("/a")
+    assert store.recent_workspaces() == ["/a", "/b"]
+    saved = store.get("/a")
+    assert saved is not None
+    assert saved.editor_width == 55

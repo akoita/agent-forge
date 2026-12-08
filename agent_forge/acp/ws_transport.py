@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import hmac
 import logging
 import os
@@ -13,6 +14,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import unquote
 
 try:
     from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -62,7 +64,7 @@ from agent_forge.orchestration.super_agent_store import (
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 
     from agent_forge.acp.server import ACPServer
     from agent_forge.config import ForgeConfig
@@ -237,27 +239,60 @@ _NO_WORKSPACE_DETAIL = "No workspace is open. Open a folder first."
 _MAX_BROWSE_ENTRIES = 500
 
 
-class WorkspaceHolder:
-    """Holds the workspace folder Studio has open now, if any.
+# The project a request works in, set from its ``project`` query parameter.
+_request_project: contextvars.ContextVar[Path | None] = contextvars.ContextVar(
+    "agent_forge_studio_project", default=None
+)
+PROJECT_QUERY_KEY = "project"
+#: Header naming the project; its value is URL-encoded so any path fits.
+PROJECT_HEADER = "x-agent-forge-project"
+_PROJECT_NOT_OPEN_DETAIL = "That project is not open in Studio. Open its folder again."
+# Cap on projects kept open at once; each one keeps a file watcher and sessions.
+MAX_OPEN_PROJECTS = 12
 
-    Studio can start without a workspace and open or switch folders later, so
-    routes resolve the bridge per request instead of capturing it at startup.
+
+class WorkspaceHolder:
+    """Holds the project folders Studio has open, and which one a request uses.
+
+    Studio keeps several projects open at once. Each request names its project
+    with the ``project`` query parameter; :meth:`scope` binds it for the
+    request, so routes resolve the bridge per request. A request that names no
+    project uses the most recently opened one, which keeps single-project
+    clients working.
     """
 
     def __init__(self, root: str | Path | None, *, browse_start: str | Path | None = None) -> None:
-        self._bridge = WorkspaceBridge(root) if root is not None else None
+        self._bridges: dict[Path, WorkspaceBridge] = {}
+        self._default: Path | None = None
+        if root is not None:
+            bridge = WorkspaceBridge(root)
+            self._bridges[bridge.root] = bridge
+            self._default = bridge.root
         start = Path(browse_start).expanduser() if browse_start is not None else Path.home()
         self._browse_start = start.resolve()
 
     @property
+    def projects(self) -> list[Path]:
+        """Roots of the open projects, oldest first."""
+        return list(self._bridges)
+
+    @property
+    def default_root(self) -> Path | None:
+        """The project used by requests that name none: the one opened last."""
+        return self._default
+
+    @property
     def bridge(self) -> WorkspaceBridge | None:
-        """The open workspace bridge, or ``None`` when no folder is open."""
-        return self._bridge
+        """The bridge of this request's project, or ``None`` when no folder is open."""
+        scoped = _request_project.get()
+        key = scoped if scoped is not None else self._default
+        return self._bridges.get(key) if key is not None else None
 
     @property
     def root(self) -> Path | None:
-        """Root of the open workspace, or ``None`` when no folder is open."""
-        return self._bridge.root if self._bridge is not None else None
+        """Root of this request's project, or ``None`` when no folder is open."""
+        bridge = self.bridge
+        return bridge.root if bridge is not None else None
 
     @property
     def suggested_path(self) -> Path:
@@ -265,17 +300,49 @@ class WorkspaceHolder:
         return self.root if self.root is not None else self._browse_start
 
     def require(self) -> WorkspaceBridge:
-        """Return the open workspace bridge or raise HTTP 409 when none is open."""
-        if self._bridge is None:
+        """Return this request's project bridge or raise HTTP 409 when none is open."""
+        bridge = self.bridge
+        if bridge is None:
             raise HTTPException(status_code=409, detail=_NO_WORKSPACE_DETAIL)
-        return self._bridge
+        return bridge
+
+    def find(self, raw_path: str) -> Path | None:
+        """Return the open project root matching ``raw_path``, or ``None``."""
+        try:
+            target = _absolute_host_path(raw_path)
+        except ValueError:
+            return None
+        return target if target in self._bridges else None
+
+    @contextlib.contextmanager
+    def scope(self, raw_path: str | None) -> Iterator[None]:
+        """Bind the project named by ``raw_path`` for the code run inside.
+
+        Raises:
+            LookupError: If ``raw_path`` names a folder that is not open.
+        """
+        if not raw_path:
+            yield
+            return
+        root = self.find(raw_path)
+        if root is None:
+            raise LookupError(_PROJECT_NOT_OPEN_DETAIL)
+        token = _request_project.set(root)
+        try:
+            yield
+        finally:
+            _request_project.reset(token)
 
     def open(self, raw_path: str, *, create: bool = False) -> WorkspaceBridge:
-        """Open ``raw_path`` as the workspace, creating it first when ``create`` is set.
+        """Open ``raw_path`` as a project, creating it first when ``create`` is set.
+
+        Projects already open stay open. Opening one that is open makes it the
+        default again.
 
         Raises:
             ValueError: If the path is relative, the filesystem root, missing
-                (without ``create``), or not a directory.
+                (without ``create``), or not a directory, or if too many
+                projects are open.
         """
         target = _absolute_host_path(raw_path)
         if target == Path(target.anchor):
@@ -289,8 +356,32 @@ class WorkspaceHolder:
         if not target.is_dir():
             msg = f"Not a folder: {target}"
             raise ValueError(msg)
-        self._bridge = WorkspaceBridge(target)
-        return self._bridge
+        bridge = self._bridges.get(target)
+        if bridge is None:
+            if len(self._bridges) >= MAX_OPEN_PROJECTS:
+                msg = (
+                    f"Studio already has {MAX_OPEN_PROJECTS} projects open. "
+                    "Close one before opening another."
+                )
+                raise ValueError(msg)
+            bridge = WorkspaceBridge(target)
+            self._bridges[bridge.root] = bridge
+        self._default = bridge.root
+        return bridge
+
+    def close(self, raw_path: str) -> Path:
+        """Close the open project at ``raw_path`` and return its root.
+
+        Raises:
+            LookupError: If no open project matches ``raw_path``.
+        """
+        root = self.find(raw_path)
+        if root is None:
+            raise LookupError(_PROJECT_NOT_OPEN_DETAIL)
+        del self._bridges[root]
+        if self._default == root:
+            self._default = next(reversed(self._bridges), None)
+        return root
 
 
 def _absolute_host_path(raw_path: str) -> Path:
@@ -609,10 +700,39 @@ def _attach_security_middleware(
             response.headers["Access-Control-Allow-Credentials"] = "true"
             response.headers["Access-Control-Allow-Methods"] = "GET, POST"
             response.headers["Access-Control-Allow-Headers"] = (
-                "Authorization, Content-Type, X-CSRF-Token"
+                "Authorization, Content-Type, X-CSRF-Token, X-Agent-Forge-Project"
             )
             response.headers["Vary"] = "Origin"
         return response
+
+
+def _attach_project_scope_middleware(app: FastAPI, workspace: WorkspaceHolder) -> None:
+    """Bind each HTTP request to the project it names in a header or the query."""
+
+    @app.middleware("http")
+    async def _project_scope(request: Request, call_next: Any) -> Any:
+        header = request.headers.get(PROJECT_HEADER)
+        named = unquote(header) if header else request.query_params.get(PROJECT_QUERY_KEY)
+        try:
+            with workspace.scope(named):
+                return await call_next(request)
+        except LookupError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+def _projects_payload(workspace: WorkspaceHolder, layouts: LayoutStore) -> dict[str, Any]:
+    """Open projects plus recently used folders that still exist, newest first."""
+    open_roots = workspace.projects
+    open_set = {str(root) for root in open_roots}
+    recent = [
+        path for path in layouts.recent_workspaces() if path not in open_set and Path(path).is_dir()
+    ]
+    default = workspace.default_root
+    return {
+        "projects": [{"root": str(root), "name": root.name or str(root)} for root in open_roots],
+        "defaultProject": str(default) if default is not None else None,
+        "recent": [{"root": path, "name": Path(path).name or path} for path in recent],
+    }
 
 
 def _session_response(auth: ACPTransportAuth, workspace: WorkspaceHolder) -> JSONResponse:
@@ -747,11 +867,20 @@ def _register_preview_routes(
         return {"port": body.port, "url": url}
 
 
+class CloseProjectBody(BaseModel):
+    """Body of ``POST /workspace/projects/close``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1, max_length=4096)
+
+
 def _register_workspace_select_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
     workspace: WorkspaceHolder,
     sandbox_pool: WarmSandboxPool,
+    layouts: LayoutStore,
 ) -> None:
     @app.get("/workspace/current")
     async def workspace_current(request: Request) -> dict[str, Any]:
@@ -777,10 +906,27 @@ def _register_workspace_select_routes(
             bridge = await asyncio.to_thread(workspace.open, body.path, create=body.create)
         except (OSError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        _logger.info("Studio workspace opened: %s", bridge.root)
-        # Sandboxes mount one workspace; stop idle ones bound to the previous folder.
-        await sandbox_pool.close_other_workspaces(str(bridge.root))
+        _logger.info("Studio project opened: %s", bridge.root)
+        await asyncio.to_thread(layouts.touch, str(bridge.root))
+        # Other open projects keep their sessions and sandboxes.
         return {"workspaceRoot": str(bridge.root)}
+
+    @app.get("/workspace/projects")
+    async def workspace_projects(request: Request) -> dict[str, Any]:
+        auth.authenticate_http(request)
+        return await asyncio.to_thread(_projects_payload, workspace, layouts)
+
+    @app.post("/workspace/projects/close")
+    async def workspace_project_close(request: Request, body: CloseProjectBody) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        try:
+            root = workspace.close(body.path)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        _logger.info("Studio project closed: %s", root)
+        # Busy sandboxes finish their turn; idle ones of this project stop now.
+        await sandbox_pool.close_workspace(str(root))
+        return await asyncio.to_thread(_projects_payload, workspace, layouts)
 
 
 def _register_workspace_symbol_route(
@@ -1551,6 +1697,15 @@ async def _run_watch_loop(
             await recv_task
 
 
+def _ws_project_bridge(ws: WebSocket, workspace: WorkspaceHolder) -> WorkspaceBridge | None:
+    """The bridge of the project a WebSocket names in its query, else the default one."""
+    try:
+        with workspace.scope(ws.query_params.get(PROJECT_QUERY_KEY)):
+            return workspace.bridge
+    except LookupError:
+        return None
+
+
 def _register_websocket_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
@@ -1582,7 +1737,7 @@ def _register_websocket_routes(
     async def workspace_watch_ws(ws: WebSocket) -> None:
         if await _reject_ws_if_needed(ws, auth, limiter):
             return
-        bridge = workspace.bridge
+        bridge = _ws_project_bridge(ws, workspace)
         if bridge is None:
             await ws.close(code=4409)
             return
@@ -1594,12 +1749,12 @@ def _register_websocket_routes(
     async def workspace_terminal_ws(ws: WebSocket) -> None:
         if await _reject_ws_if_needed(ws, auth, limiter):
             return
-        root = workspace.root
-        if root is None:
+        bridge = _ws_project_bridge(ws, workspace)
+        if bridge is None:
             await ws.close(code=4409)
             return
         await ws.accept()
-        await _run_terminal_bridge(ws, root)
+        await _run_terminal_bridge(ws, bridge.root)
 
 
 def create_acp_ws_app(
@@ -1678,6 +1833,9 @@ def create_acp_ws_app(
     app.state.port_forwarder = forwarder
     app.state.workspace = workspace
 
+    # Added first so it runs inside the security middleware, after the origin
+    # and rate checks.
+    _attach_project_scope_middleware(app, workspace)
     _attach_security_middleware(
         app,
         auth,
@@ -1688,8 +1846,9 @@ def create_acp_ws_app(
             window_seconds=rate_limit_window_seconds,
         ),
     )
+    layouts = LayoutStore()
     _register_auth_and_health_routes(app, auth, workspace)
-    _register_workspace_select_routes(app, auth, workspace, sandbox_pool)
+    _register_workspace_select_routes(app, auth, workspace, sandbox_pool, layouts)
     _register_workspace_file_routes(app, auth, workspace)
     _register_workspace_symbol_route(app, auth, workspace)
     _register_workspace_image_route(app, auth, workspace)
@@ -1714,7 +1873,7 @@ def create_acp_ws_app(
     )
     app.state.provider_keys = provider_keys
     register_provider_key_routes(app, auth, provider_keys)
-    register_layout_routes(app, auth, LayoutStore(), lambda: workspace.root)
+    register_layout_routes(app, auth, layouts, lambda: workspace.root)
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)
     _register_websocket_routes(

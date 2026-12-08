@@ -16,12 +16,13 @@ function useMediaQuery(query: string): boolean {
 }
 
 /** Apply the palette for `preference`, following the OS while it is "system". */
-export function useTheme(preference: ThemePreference): ResolvedTheme {
+export function useTheme(preference: ThemePreference, apply = true): ResolvedTheme {
   const osLight = useMediaQuery("(prefers-color-scheme: light)");
   const osContrast = useMediaQuery("(prefers-contrast: more)");
   const resolved = resolveTheme(preference, osLight, osContrast);
   useEffect(() => {
-    applyTheme(resolved);
-  }, [resolved]);
+    // Background projects keep their state but leave the page's palette alone.
+    if (apply) applyTheme(resolved);
+  }, [apply, resolved]);
   return resolved;
 }
