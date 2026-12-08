@@ -8,7 +8,7 @@
 
 <br /><br />
 
-**An open, self-hostable coding agent that proves its patches work before calling a task done.**
+**An open, self-hostable framework for building, running and hosting AI agents whose results are verified before a task counts as done.**
 
 <p>
   <a href="https://github.com/akoita/agent-forge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/akoita/agent-forge/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
@@ -23,7 +23,7 @@
 
 ---
 
-Agent Forge hands a coding task to an AI model, lets it work in an isolated sandbox, and then checks the patch on a clean copy of your code. A run succeeds only when your own check command, such as your test suite, passes on that copy.
+Agent Forge gives an AI model a task, lets it work in an isolated sandbox, and checks the result with your own command before the run succeeds. It powers an [agentic coding Studio](docs/features/acp-and-studio.md), a [framework for agentic apps](docs/extending.md), and [multi-agent systems](docs/system-spec.md) you can [host](docs/hosted-service.md). Coding is the first and most mature use case.
 
 > [!IMPORTANT]
 > **Alpha software.** The harness is built and tested, but there is no current live-model benchmark. The [status page](docs/status.md) says what is measured, what is only tested, and what is planned.
@@ -52,28 +52,27 @@ Step-by-step guides for every provider and every way to use it are in [getting s
 
 ## Features
 
-**Ways to use it**
+**[Agentic coding Studio](docs/features/acp-and-studio.md)**
 
-- **Verified runs** from the terminal or CI: the run passes only when your check command passes. [Guide](docs/features/verified-coding-runs.md)
-- **Terminal chat** with `/diff`, `/undo`, resumable sessions and repo memory. [Guide](docs/features/interactive-chat-and-sessions.md)
-- **Studio**, a local web editor with a file tree, Monaco editor, terminal and agent panel. [Guide](docs/features/acp-and-studio.md)
-- **Your IDE** (Zed, JetBrains, Neovim) over the Agent Client Protocol. [Guide](docs/acp-ide-interop.md)
-- **HTTP API** with authenticated clients, quotas and event streams. [Guide](docs/features/hosted-service.md)
-
-**Studio**
-
-- Live turn timeline with inline approvals, a cost and time meter, and a receipt per turn. [Guide](docs/features/studio-turn-timeline.md)
+- **Studio**, a local web editor with an agent panel, file tree, Monaco editor and terminal. [Guide](docs/features/acp-and-studio.md)
+- Live turn timeline with inline approvals, a cost meter and a receipt per turn. [Guide](docs/features/studio-turn-timeline.md)
 - Editable plans, `@` context chips, inline edits and a command palette. [Plans](docs/features/studio-plans.md) &middot; [Context](docs/features/studio-context.md) &middot; [Palette](docs/features/studio-command-palette.md)
 - Checkpoints, rewind, and hunk-by-hunk review of the agent's changes. [Guide](docs/features/studio-rewind.md)
-- Parallel sessions on their own Git worktrees, with fork, compare and merge. [Guide](docs/features/studio-sessions.md)
-- App preview for servers the agent starts, Git status, themes and layouts. [Preview](docs/features/studio-agent-workflow.md) &middot; [Git](docs/features/studio-git.md) &middot; [Layout](docs/features/studio-layout.md)
+- Parallel sessions on Git worktrees, app preview, Git status and themes. [Sessions](docs/features/studio-sessions.md) &middot; [Preview](docs/features/studio-agent-workflow.md) &middot; [Git](docs/features/studio-git.md)
+- The same agent in a terminal chat or your IDE (Zed, JetBrains, Neovim). [Chat](docs/features/interactive-chat-and-sessions.md) &middot; [ACP](docs/acp-ide-interop.md)
 
-**Control and extension**
+**[Agentic app framework](docs/extending.md)**
 
+- **Verified runs** from a script or CI: a run passes only when your check command passes. [Guide](docs/features/verified-coding-runs.md)
 - Any model: Gemini, Claude, GPT, OpenRouter or a local model. [Configuration](docs/configuration.md)
 - Sandboxed tools, cost and time budgets, and approval rules. [Threat model](docs/security/threat-model.md)
-- MCP servers, your own tools and profiles, and model qualification probes. [Guide](docs/features/extensions-and-mcp.md)
-- Experimental Super-Agent that splits a job across parallel agents, with swarms and a judge. [Guide](docs/features/super-agent-and-systems.md) &middot; [Swarms](docs/features/super-agent-swarms.md)
+- Your own tools, profiles, MCP servers and domain plugins, such as audits, cloud deploys and EVM. [Guide](docs/features/extensions-and-mcp.md) &middot; [Plugins](plugins)
+
+**[Agentic systems and hosting](docs/system-spec.md)** (experimental)
+
+- An HTTP service you deploy to your own server or cloud, with clients, quotas and event streams. [Guide](docs/features/hosted-service.md)
+- Declarative multi-agent systems (`system.yaml`) and a control plane to deploy them. [Systems](docs/system-spec.md) &middot; [Control plane](docs/control-plane.md)
+- A Super-Agent that splits a job across parallel agents, with swarms and a judge. [Guide](docs/features/super-agent-and-systems.md) &middot; [Swarms](docs/features/super-agent-swarms.md)
 
 All features and their status are in the [feature catalog](docs/features/README.md).
 

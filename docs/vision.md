@@ -2,7 +2,7 @@
 
 Agent Forge is an **open, model-agnostic, self-hostable agent runtime** built on a small, measurable, domain-agnostic execution harness. Its results are independently verified and its policies are enforced.
 
-A developer or team can run the same verified task on a laptop, in CI, or on any sandbox provider, with the model they choose. The CLI, any ACP-compatible IDE, Agent Forge Studio, and a public Python API drive that one runtime. Coding is the verified domain today. A general task contract (an artifact plus a verify command) extends the same guarantees to other work.
+A developer or team can run the same verified task on a laptop, in CI, or on any sandbox provider, with the model they choose. The CLI, any ACP-compatible IDE, Agent Forge Studio, and a public Python API drive that one runtime. It serves three uses: an agentic coding Studio, a framework for building agentic apps, and declarative multi-agent systems that teams can host. Coding is the verified domain today. A general task contract (an artifact plus a verify command) extends the same guarantees to other work.
 
 Every run keeps four properties:
 
