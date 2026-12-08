@@ -79,6 +79,9 @@ class SandboxSettings(BaseModel):
     backend: str = "auto"
     """``auto`` (native sandbox, else Docker), ``native``, ``bwrap`` or ``docker`` (ADR-039)."""
     image: str = DEFAULT_SANDBOX_IMAGE
+    image_registry: str = "ghcr.io/akoita"
+    """Registry namespace Studio pulls prebuilt bundled images from before building
+    one locally; empty always builds (ADR-040)."""
     toolchain: Literal["auto", "python", "node", "go", "rust", "jvm", "full", "universal"] = "auto"
     dockerfile: str = ""
     setup_command: str = ""

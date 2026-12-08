@@ -244,6 +244,38 @@ describe("missing sandbox image", () => {
     });
     expect(screen.getByText(/in 84 s/)).toBeTruthy();
     expect(onRetry).toHaveBeenCalledTimes(1);
+    // The solved card collapses to a one-line note.
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("Built agent-forge-sandbox:node in 84 s");
+    expect(screen.queryByText("The sandbox image is missing")).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("says Downloaded when the image came from the registry", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const statuses = [
+      { ...base, state: "idle", step: 0, totalSteps: 0, current: "" },
+      { ...base, state: "done", present: true, source: "pull", step: 0, totalSteps: 0, current: "", elapsedSeconds: 31 },
+    ];
+    const client = {
+      getSandboxImage: vi.fn(async () => statuses.shift()!),
+      buildSandboxImage: vi.fn(async () => ({ ...base, state: "building" as const, source: "pull", step: 0, totalSteps: 0, current: "" })),
+    };
+    render(
+      <ErrorCard
+        error={parseAgentError(missing)!}
+        configOptions={[]}
+        onRetry={vi.fn()}
+        onNewSession={vi.fn()}
+        onChangeConfig={vi.fn()}
+        sandboxImages={client as never}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Build the sandbox image" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+    expect(screen.getByRole("status").textContent).toContain("Downloaded agent-forge-sandbox:node in 31 s");
     vi.useRealTimers();
   });
 });

@@ -40,7 +40,7 @@ from agent_forge.sandbox.egress_proxy import (
     EgressProxyServer,
     build_proxy_env_vars,
 )
-from agent_forge.sandbox.image_build import BUNDLED_DOCKERFILES
+from agent_forge.sandbox.image_build import BUNDLED_DOCKERFILES, image_freshness
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.orphans import OWNER_LABEL, owner_label, reap_orphaned_sandboxes_once
 from agent_forge.sandbox.output_stream import OutputSink, current_sink, threadsafe_sink
@@ -142,6 +142,14 @@ class DockerSandbox(Sandbox):
 
     async def _prepare_image(self, cfg: SandboxConfig, repo_path: str) -> str:
         if not cfg.dockerfile:
+            freshness = await asyncio.to_thread(image_freshness, self._client, cfg.image)
+            if freshness == "stale":
+                msg = (
+                    f"Sandbox image '{cfg.image}' is out of date: it was built from an older "
+                    "Dockerfile than this agent-forge version ships, so its toolchains and "
+                    f"fixes may be behind. Rebuild it. {_build_hint(cfg.image)}"
+                )
+                raise SandboxStartupError(msg)
             return cfg.image
         resolved_repo = Path(repo_path).resolve()
         raw_df = Path(cfg.dockerfile)

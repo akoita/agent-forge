@@ -1877,7 +1877,9 @@ def create_acp_ws_app(
     )
     app.state.provider_keys = provider_keys
     register_provider_key_routes(app, auth, provider_keys)
-    app.state.sandbox_images = image_builder or SandboxImageBuilder()
+    app.state.sandbox_images = image_builder or SandboxImageBuilder(
+        registry=_image_registry(config_loader or load_config)
+    )
     register_sandbox_image_routes(app, auth, app.state.sandbox_images)
     register_layout_routes(app, auth, layouts, lambda: workspace.root)
     if dist_root is not None:
@@ -1894,3 +1896,11 @@ def create_acp_ws_app(
         swarm_service,
     )
     return app
+
+
+def _image_registry(config_loader: Callable[..., Any]) -> str:
+    """The registry bundled sandbox images are pulled from; ``""`` when config fails."""
+    try:
+        return str(config_loader().sandbox.image_registry)
+    except Exception:  # noqa: BLE001 - a broken config must not stop Studio
+        return ""
