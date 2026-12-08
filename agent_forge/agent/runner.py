@@ -24,7 +24,12 @@ from agent_forge.sandbox.devcontainer import (
     resolve_dockerfile_spec,
 )
 from agent_forge.sandbox.network_policy import describe_egress
-from agent_forge.sandbox.toolchain import DEFAULT_SANDBOX_IMAGE, resolve_sandbox_image
+from agent_forge.sandbox.project_toolchains import detect_tool_pins
+from agent_forge.sandbox.toolchain import (
+    DEFAULT_SANDBOX_IMAGE,
+    TOOLCHAIN_IMAGES,
+    resolve_sandbox_image,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -196,10 +201,20 @@ def build_sandbox_config(
         dockerfile=dockerfile,
         repo_path=repo_path,
     )
+    toolchain_pins: list[str] = []
+    if repo_path is not None and resolved_toolchain not in {"dockerfile", "devcontainer"}:
+        uses_stock_image = toolchain == "auto" and cfg.sandbox.image == DEFAULT_SANDBOX_IMAGE
+        if uses_stock_image or resolved_toolchain == "universal":
+            plan = detect_tool_pins(repo_path)
+            if plan.pins:
+                # Pinned versions come from mise on the universal image (#478).
+                resolved_image, resolved_toolchain = TOOLCHAIN_IMAGES["universal"], "universal"
+                toolchain_pins = [pin.spec for pin in plan.pins]
     return SandboxConfig(
         backend=cfg.sandbox.backend,
         image=resolved_image,
         toolchain=resolved_toolchain,
+        toolchain_pins=toolchain_pins,
         dockerfile=resolved_dockerfile,
         build_context=build_context,
         build_args=build_args,

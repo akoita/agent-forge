@@ -344,6 +344,7 @@ class TestTwoPhaseSetupDockerAndBwrap:
         client = MagicMock()
         client.images.get.side_effect = ImageNotFound("missing")
         client.containers.run.side_effect = [setup_container, agent_container]
+        client.networks.create.return_value = _egress_network()
 
         with patch("agent_forge.sandbox.docker.docker") as mock_docker:
             mock_docker.from_env.return_value = client
@@ -369,7 +370,11 @@ class TestTwoPhaseSetupDockerAndBwrap:
             phase2_kwargs = client.containers.run.call_args_list[1].kwargs
 
             assert phase1_kwargs["image"] == expected_tag
+            # Setup goes through the egress proxy on an internal network, never the bridge.
             assert "network_mode" not in phase1_kwargs
+            assert phase1_kwargs["network"] == "agent-forge-egress-test"
+            assert "HTTPS_PROXY" in phase1_kwargs["environment"]
+            assert sandbox._egress_proxy is None
             assert phase1_kwargs["volumes"][cache_dir] == {"bind": "/cache", "mode": "rw"}
             assert "/cache" not in phase1_kwargs["tmpfs"]
             assert phase1_kwargs["environment"]["MISE_DATA_DIR"] == "/cache/mise"
@@ -394,6 +399,7 @@ class TestTwoPhaseSetupDockerAndBwrap:
         setup_container.exec_run.return_value = (1, (b"", b"network error"))
         client = MagicMock()
         client.containers.run.return_value = setup_container
+        client.networks.create.return_value = _egress_network()
 
         created_dirs: list[str] = []
         from agent_forge.sandbox import base as sandbox_base
@@ -510,3 +516,10 @@ class TestTwoPhaseSetupDockerAndBwrap:
 
         assert len(created_dirs) == 1
         assert not Path(created_dirs[0]).exists()
+
+
+def _egress_network() -> MagicMock:
+    network = MagicMock()
+    network.name = "agent-forge-egress-test"
+    network.attrs = {"IPAM": {"Config": [{"Gateway": "127.0.0.1"}]}}
+    return network

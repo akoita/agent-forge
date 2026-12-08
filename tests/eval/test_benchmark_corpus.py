@@ -1926,6 +1926,10 @@ async def test_devcontainer_and_two_phase_setup_transitions_to_offline_execution
 
     client = MagicMock()
     client.containers.run.side_effect = [setup_container, agent_container]
+    egress_network = MagicMock()
+    egress_network.name = "agent-forge-egress-test"
+    egress_network.attrs = {"IPAM": {"Config": [{"Gateway": "127.0.0.1"}]}}
+    client.networks.create.return_value = egress_network
 
     with patch("agent_forge.sandbox.docker.docker") as mock_docker:
         mock_docker.from_env.return_value = client
@@ -1940,7 +1944,9 @@ async def test_devcontainer_and_two_phase_setup_transitions_to_offline_execution
 
     phase1_kwargs = client.containers.run.call_args_list[0].kwargs
     phase2_kwargs = client.containers.run.call_args_list[1].kwargs
+    # Setup reaches the network only through the egress proxy (ADR-040).
     assert "network_mode" not in phase1_kwargs
+    assert phase1_kwargs["network"] == "agent-forge-egress-test"
     assert phase2_kwargs["network_mode"] == "none"
     assert phase2_kwargs["environment"]["MISE_YES"] == "1"
     assert phase2_kwargs["environment"]["MISE_DATA_DIR"] == "/cache/mise"

@@ -199,8 +199,10 @@ class TestConfigCliAndPromptWiring:
         assert cfg.sandbox.published_ports == ["8080:8080", "127.0.0.1:9000:9000"]
 
         sandbox_cfg = build_sandbox_config(cfg, repo_path=tmp_path)
-        assert sandbox_cfg.image == "agent-forge-sandbox:go"
-        assert sandbox_cfg.toolchain == "go"
+        # go.mod pins a version, so it comes from mise on the universal image (#478).
+        assert sandbox_cfg.image == "agent-forge-sandbox:universal"
+        assert sandbox_cfg.toolchain == "universal"
+        assert sandbox_cfg.toolchain_pins == ["go@1.23"]
         assert sandbox_cfg.published_ports == ["8080:8080", "127.0.0.1:9000:9000"]
 
         prompt = build_system_prompt(
@@ -209,7 +211,7 @@ class TestConfigCliAndPromptWiring:
             sandbox_image=sandbox_cfg.image,
             published_ports=sandbox_cfg.published_ports,
         )
-        assert "Runtime image: agent-forge-sandbox:go" in prompt
+        assert "Runtime image: agent-forge-sandbox:universal" in prompt
         assert "Published ports: 8080:8080, 127.0.0.1:9000:9000" in prompt
 
         with pytest.raises(ValueError, match="Invalid port"):
