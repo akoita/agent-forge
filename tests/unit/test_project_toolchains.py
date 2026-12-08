@@ -40,17 +40,36 @@ class TestDetect:
         _write(tmp_path, ".nvmrc", "lts/iron\n")
         assert [p.spec for p in detect_tool_pins(tmp_path).pins] == ["node@lts"]
 
-    def test_mise_toml_wins_and_unknown_tools_are_skipped(self, tmp_path: Path) -> None:
+    def test_mise_toml_wins_and_any_tool_is_kept(self, tmp_path: Path) -> None:
         _write(
             tmp_path,
             "mise.toml",
             '[tools]\nnode = "20"\npython = ["3.11", "3.12"]\nterraform = "1.9"\n'
-            'go = { version = "1.25" }\n',
+            'go = { version = "1.25" }\n"aqua:cli/cli" = "2.60.0"\n',
         )
         _write(tmp_path, ".nvmrc", "22\n")
         plan = detect_tool_pins(tmp_path)
-        assert [p.spec for p in plan.pins] == ["node@20", "python@3.11", "go@1.25"]
-        assert plan.skipped == ("terraform@1.9 (mise.toml)",)
+        specs = [p.spec for p in plan.pins]
+        assert specs == [
+            "node@20",
+            "python@3.11",
+            "terraform@1.9",
+            "go@1.25",
+            "aqua:cli/cli@2.60.0",
+        ]
+        assert plan.skipped == ()
+
+    @pytest.mark.parametrize("tool", ["asdf:mise-plugins/php", "npm:prettier", "cargo:ripgrep"])
+    def test_script_running_backends_are_skipped(self, tmp_path: Path, tool: str) -> None:
+        _write(tmp_path, ".tool-versions", f"{tool} 1.0\n")
+        plan = detect_tool_pins(tmp_path)
+        assert plan.pins == ()
+        assert plan.skipped == (f"{tool}@1.0 (.tool-versions)",)
+
+    def test_more_languages_from_tool_versions(self, tmp_path: Path) -> None:
+        _write(tmp_path, ".tool-versions", "java temurin-21\nruby 3.3.5\nzig 0.13.0\n")
+        specs = [p.spec for p in detect_tool_pins(tmp_path).pins]
+        assert specs == ["java@temurin-21", "ruby@3.3.5", "zig@0.13.0"]
 
     def test_tool_versions_aliases(self, tmp_path: Path) -> None:
         _write(tmp_path, ".tool-versions", "nodejs 22.1.0  # comment\ngolang 1.26.0\n")
@@ -75,17 +94,18 @@ class TestDetect:
 class TestPlan:
     def test_install_command_runs_outside_the_workspace(self) -> None:
         plan = plan_from_specs(["go@1.26", "node@22"])
-        assert plan.install_command() == "cd /tmp && mise use --global go@1.26 node@22"
+        assert plan.install_command() == (
+            "cd /tmp && MISE_ENABLE_BACKENDS=core,aqua,ubi,github mise use --global go@1.26 node@22"
+        )
 
     def test_hosts_follow_the_tools(self) -> None:
         hosts = plan_from_specs(["go@1.26"]).egress_domains()
         assert "dl.google.com" in hosts
         assert "nodejs.org" not in hosts
 
-    def test_unknown_or_unsafe_specs_are_dropped(self) -> None:
-        assert plan_from_specs(["terraform@1", "go@$(id)", "node@22"]).install_command() == (
-            "cd /tmp && mise use --global node@22"
-        )
+    def test_unsafe_specs_are_dropped(self) -> None:
+        plan = plan_from_specs(["npm:evil@1", "go@$(id)", "node@22", "terraform@1.9"])
+        assert [p.spec for p in plan.pins] == ["node@22", "terraform@1.9"]
 
 
 def _client(setup: MagicMock) -> MagicMock:
@@ -121,6 +141,7 @@ class TestDockerSetupStep:
                 str(c.kwargs.get("cmd") or c.args[0]) for c in setup.exec_run.call_args_list
             ]
             assert any("mise use --global go@1.26" in c for c in commands)
+            assert any("MISE_ENABLE_BACKENDS=core,aqua,ubi,github" in c for c in commands)
             assert any("dl.google.com" in domains for domains in policies)
             session_kwargs = client.containers.run.call_args_list[1].kwargs
             assert session_kwargs["network_mode"] == "none"

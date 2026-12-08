@@ -282,7 +282,15 @@ class DockerSandbox(Sandbox):
         )
         if result.exit_code != 0:
             detail = (result.stderr or result.stdout).strip()[-800:]
-            msg = f"Could not install the pinned toolchains ({pins}): {detail}"
+            proxy = self._egress_proxy
+            blocked = sorted(set(proxy.blocked_requests)) if proxy is not None else []
+            hint = (
+                f" The setup network refused {', '.join(blocked)}; use a devcontainer or "
+                'setup_command with network_mode = "allowlist" for this tool.'
+                if blocked
+                else ""
+            )
+            msg = f"Could not install the pinned toolchains ({pins}): {detail}{hint}"
             raise SandboxStartupError(msg)
 
     async def start(self, repo_path: str, config: SandboxConfig | None = None) -> None:

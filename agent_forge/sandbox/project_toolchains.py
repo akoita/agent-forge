@@ -19,29 +19,28 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-#: Tools installed automatically, and the names other files use for them.
-_TOOL_ALIASES: dict[str, str] = {
-    "node": "node",
-    "nodejs": "node",
-    "python": "python",
-    "go": "go",
-    "golang": "go",
-    "rust": "rust",
-}
+#: Other names files use for the same tool.
+_TOOL_ALIASES: dict[str, str] = {"nodejs": "node", "golang": "go"}
 
-#: Prebuilt-binary download hosts per tool, besides the mise version index.
+#: mise backends allowed during setup. They download prebuilt, checksummed
+#: binaries (``aqua`` also verifies signatures) or build from the tool's own
+#: release. Plugin and package backends (``asdf``, ``vfox``, ``npm``, ``pipx``,
+#: ``cargo``, ``go``, ``gem``) run third-party scripts, so they stay off.
+ALLOWED_BACKENDS: tuple[str, ...] = ("core", "aqua", "ubi", "github")
+
+#: Official download hosts of tools that do not ship from GitHub releases.
 TOOLCHAIN_HOSTS: dict[str, tuple[str, ...]] = {
     "node": ("nodejs.org",),
-    "python": (
-        "github.com",
-        "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com",
-    ),
     "go": ("go.dev", "dl.google.com"),
     "rust": ("static.rust-lang.org",),
+    "java": ("mise-java.jdx.dev", "api.adoptium.net"),
+    "ruby": ("cache.ruby-lang.org",),
+    "deno": ("dl.deno.land",),
+    "zig": ("ziglang.org",),
 }
 
-#: Hosts mise itself needs to resolve versions such as ``1.26`` or ``lts``.
+#: Hosts every install may need: the mise version index and GitHub releases,
+#: where most tools in the mise registry (and Python builds) are published.
 MISE_HOSTS: tuple[str, ...] = (
     "mise-versions.jdx.dev",
     "github.com",
@@ -50,6 +49,7 @@ MISE_HOSTS: tuple[str, ...] = (
     "release-assets.githubusercontent.com",
 )
 
+_TOOL = re.compile(r"^(?:([a-z]+):)?([A-Za-z0-9][A-Za-z0-9._/-]{0,80})$")
 _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$")
 _MAX_FILE_BYTES = 64 * 1024
 
@@ -74,7 +74,7 @@ class ToolchainPlan:
 
     pins: tuple[ToolPin, ...] = ()
     skipped: tuple[str, ...] = ()
-    """``tool@version (file)`` entries for tools outside the automatic set."""
+    """``tool@version (file)`` entries that need a backend not allowed in setup."""
 
     def install_command(self) -> str:
         """The setup command, or ``""`` when nothing is pinned.
@@ -86,7 +86,8 @@ class ToolchainPlan:
         if not self.pins:
             return ""
         specs = " ".join(shlex.quote(pin.spec) for pin in self.pins)
-        return f"cd /tmp && mise use --global {specs}"
+        backends = ",".join(ALLOWED_BACKENDS)
+        return f"cd /tmp && MISE_ENABLE_BACKENDS={backends} mise use --global {specs}"
 
     def egress_domains(self) -> tuple[str, ...]:
         """Hosts the install step may reach (read-only use)."""
@@ -104,9 +105,10 @@ def plan_from_specs(specs: list[str] | tuple[str, ...]) -> ToolchainPlan:
     """Rebuild a plan from ``tool@version`` specs, dropping any that are invalid."""
     pins: list[ToolPin] = []
     for spec in specs:
-        tool, _, raw_version = spec.partition("@")
+        raw_tool, _, raw_version = spec.partition("@")
+        tool = _normalize_tool(raw_tool)
         version = _normalize_version(raw_version)
-        if tool in TOOLCHAIN_HOSTS and version is not None:
+        if tool is not None and version is not None:
             pins.append(ToolPin(tool, version, "config"))
     return ToolchainPlan(pins=tuple(pins))
 
@@ -128,7 +130,7 @@ def detect_tool_pins(repo_path: str | Path) -> ToolchainPlan:
         version = _normalize_version(raw_version)
         if version is None:
             return
-        tool = _TOOL_ALIASES.get(raw_tool.strip().lower())
+        tool = _normalize_tool(raw_tool)
         if tool is None:
             entry = f"{raw_tool.strip()}@{version} ({source})"
             if entry not in skipped:
@@ -138,9 +140,7 @@ def detect_tool_pins(repo_path: str | Path) -> ToolchainPlan:
 
     for raw_tool, raw_version, source in _raw_pins(root):
         add(raw_tool, raw_version, source)
-    order = list(_TOOL_ALIASES.values())
-    pins = tuple(sorted(found.values(), key=lambda pin: order.index(pin.tool)))
-    return ToolchainPlan(pins=pins, skipped=tuple(skipped))
+    return ToolchainPlan(pins=tuple(found.values()), skipped=tuple(skipped))
 
 
 def _raw_pins(root: Path) -> list[tuple[str, str, str]]:
@@ -164,6 +164,17 @@ def _raw_pins(root: Path) -> list[tuple[str, str, str]]:
     if rust:
         pins.append(("rust", rust[0], rust[1]))
     return pins
+
+
+def _normalize_tool(raw: str) -> str | None:
+    """The mise tool name, or ``None`` when its backend is not allowed."""
+    match = _TOOL.match(raw.strip())
+    if match is None:
+        return None
+    backend, name = match.group(1), match.group(2)
+    if backend is not None:
+        return f"{backend}:{name}" if backend in ALLOWED_BACKENDS else None
+    return _TOOL_ALIASES.get(name.lower(), name)
 
 
 def _read(path: Path) -> str | None:

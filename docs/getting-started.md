@@ -53,7 +53,7 @@ Run `agent-forge doctor` to see which sandbox works on your machine. To force on
 
 The OS sandbox uses your machine's own toolchains, read-only, so the project's own versions apply and no image is needed.
 
-With Docker, a project that pins a toolchain version runs on the universal image (`agent-forge-sandbox:universal`), and Agent Forge installs the pinned versions before the session starts. It reads them from `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version`, `go.mod` and `rust-toolchain.toml`, and handles Node, Python, Go and Rust ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)). Other projects still get a language image:
+With Docker, a project that pins a toolchain version runs on the universal image (`agent-forge-sandbox:universal`), and Agent Forge installs the pinned versions before the session starts. It reads them from `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version`, `go.mod` and `rust-toolchain.toml`, and installs any tool mise can fetch as a release binary, from Node and Go to Terraform and Zig ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)). Other projects still get a language image:
 
 | Project has, without a pin | Image | Build it with |
 | --- | --- | --- |

@@ -34,6 +34,8 @@ _IMAGE = os.environ.get("AGENT_FORGE_TEST_UNIVERSAL_IMAGE", "")
 async def test_go_mod_version_is_installed_and_session_stays_offline(tmp_path: Path) -> None:
     (tmp_path / "go.mod").write_text("module example.com/x\n\ngo 1.26\n", encoding="utf-8")
     (tmp_path / ".nvmrc").write_text("22\n", encoding="utf-8")
+    # A registry tool published on GitHub releases (aqua backend).
+    (tmp_path / ".tool-versions").write_text("shellcheck 0.10.0\n", encoding="utf-8")
     pins = [pin.spec for pin in detect_tool_pins(tmp_path).pins]
     sandbox = DockerSandbox()
     await sandbox.start(
@@ -47,6 +49,9 @@ async def test_go_mod_version_is_installed_and_session_stays_offline(tmp_path: P
         node = await sandbox.exec("node --version")
         assert node.exit_code == 0, node.stderr
         assert node.stdout.startswith("v22.")
+        shellcheck = await sandbox.exec("shellcheck --version")
+        assert shellcheck.exit_code == 0, shellcheck.stderr
+        assert "0.10.0" in shellcheck.stdout
         offline = await sandbox.exec("curl -sS -m 5 https://nodejs.org/ -o /dev/null")
         assert offline.exit_code != 0
     finally:

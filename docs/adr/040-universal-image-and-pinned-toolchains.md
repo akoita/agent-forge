@@ -18,13 +18,13 @@ Frontier cloud agents use one image instead:
 ## Decision
 
 1. **One universal image.** Docker sandboxes converge on `agent-forge-sandbox:universal`. It will be published to GHCR and pulled, with a local build as the fallback. Per-language images remain explicit opt-in presets until then.
-2. **Pins are read, never executed.** `agent_forge.sandbox.project_toolchains` parses `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version`, `go.mod` and `rust-toolchain(.toml)` on the host. Versions must match a strict pattern. Only Node, Python, Go and Rust are installed automatically; other tools are reported as skipped.
+2. **Pins are read, never executed.** `agent_forge.sandbox.project_toolchains` parses `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version`, `go.mod` and `rust-toolchain(.toml)` on the host. Tool names and versions must match a strict pattern. Any tool mise knows is installed, through the backends that download release binaries (`core`, `aqua`, `ubi`, `github`, enforced with `MISE_ENABLE_BACKENDS`). Backends that run third-party scripts or package installs (`asdf`, `vfox`, `npm`, `pipx`, `cargo`, `go`, `gem`) are refused, and those pins are reported as skipped.
 3. **A pinned project uses the universal image.** With `toolchain = "auto"` and the stock image, a project that pins a version runs on the universal image, and `mise use --global tool@version` installs the pins from `/tmp`. mise never loads the project's own config during setup, so a hostile `mise.toml` cannot run hooks or plugins.
 4. **Setup egress is per step and always proxied.**
 
    | Step | Runs project code | May reach |
    | --- | --- | --- |
-   | Toolchain install | No | Read-only registries, the mise version index, and the toolchain's official download hosts |
+   | Toolchain install | No | Read-only registries, the mise version index, GitHub releases, and the official download hosts of tools that publish elsewhere (Node, Go, Rust, Java, Ruby, Deno, Zig) |
    | `setup_command` | Yes | The session's network mode, or the read-only registries when the session network is off |
    | Agent session | Yes | The session's network mode (off by default) |
 
@@ -43,7 +43,7 @@ flowchart LR
 
 ## Consequences
 
-- Go, Node, Python and Rust projects get the version they pin with no manual step.
+- Any language or tool a project pins gets that version with no manual step, if mise can install it from a release binary on an allowed host. A tool hosted elsewhere fails setup with the refused host named; the fix is a devcontainer or a `setup_command` with an allowlist.
 - Each session downloads its pinned toolchains again until a per-project cache lands (#478).
 - The toolchain step can reach `github.com`, because mise and Python builds download from GitHub releases. No project code runs during that step.
 - Docker `setup_command` with the network off no longer uses the open bridge network. It gets the read-only registries.

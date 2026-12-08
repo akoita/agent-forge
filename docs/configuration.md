@@ -428,7 +428,7 @@ Repositories with `.devcontainer/devcontainer.json` or `.devcontainer.json` reso
 - `agent-forge-sandbox:full`: Python + Node for mixed-language repos
 - `agent-forge-sandbox:universal`: `debian:bookworm-slim` with `build-essential` and `mise`
 
-A project that pins Node, Python, Go or Rust runs on the universal image, and the pinned versions are installed with `mise` before the session starts ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)).
+A project that pins tool versions runs on the universal image, and `mise` installs them before the session starts. Any tool mise can fetch as a release binary works; plugin and package backends such as `asdf` and `npm:` are refused during setup ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)).
 
 Build images with `./scripts/build-sandbox.sh <python|node|go|rust|jvm|full|universal>`.
 
