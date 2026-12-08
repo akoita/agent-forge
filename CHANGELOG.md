@@ -12,6 +12,11 @@ Closes Milestone 24, Agent Swarms (experimental, #389). The swarm runtime shippe
 - **Release on milestone close (`.github/workflows/milestone-release.yml`, `scripts/milestone_release.py`):** closing a milestone tags `main` and publishes the GitHub release, with the CHANGELOG section as its notes. `milestone_release.py prepare` makes the release PR. See `RELEASING.md`.
 
 ### Fixed
+- **Studio survives a bridge restart (`apps/studio/`, `agent_forge/acp/`, `agent_forge/sandbox/`, #464):**
+  - Studio signs in again on its own when the bridge comes back with the same token, and shows the token bar when it came back with a new one. Before, it stayed disconnected until a reload.
+  - A dropped connection ends the running turn on screen instead of leaving a spinner and a ticking timer. Stale "not connected" banners clear once it reconnects.
+  - A turn cut off by a crash keeps its prompt on reload, with a note. Steps that never reported back show as unfinished, not running.
+  - Sandbox containers left by a killed bridge are stopped by the next sandbox start. Before, they kept running with the folder mounted writable.
 - **Split swarm checks (`agent_forge/orchestration/`, #448):** each split part runs its own `check_command` instead of the folder's whole check, so a part no longer fails while another part's tests still fail. The whole-goal check on the swarm branch stays the gate.
 
 ## [0.9.0] - 2026-12-08

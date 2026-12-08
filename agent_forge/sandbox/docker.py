@@ -41,6 +41,7 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
 )
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
+from agent_forge.sandbox.orphans import OWNER_LABEL, owner_label, reap_orphaned_sandboxes_once
 from agent_forge.sandbox.output_stream import OutputSink, current_sink, threadsafe_sink
 from agent_forge.sandbox.ports import (
     RELAY_SCRIPT,
@@ -209,6 +210,7 @@ class DockerSandbox(Sandbox):
         self._exec_env = {}
         self._shell = "bash"
 
+        await asyncio.to_thread(reap_orphaned_sandboxes_once, self._client)
         published_ports = self._resolve_published_ports(cfg)
         await self._start_egress_proxy(cfg, repo_path)
         try:
@@ -885,6 +887,8 @@ class DockerSandbox(Sandbox):
             "volumes": volumes,
             "working_dir": cfg.workspace_path,
             "user": f"{self._host_uid}:{self._host_gid}",
+            # Lets a later process stop this container if this one dies.
+            "labels": {OWNER_LABEL: owner_label()},
         }
         if proxy_active and self._egress_network is not None:
             # Enforced allowlist: the internal network's only reachable host is the proxy.

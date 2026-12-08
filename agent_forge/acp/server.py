@@ -13,6 +13,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Protocol
 
@@ -30,6 +31,7 @@ from agent_forge.acp.protocol import (
     JSONRPC_METHOD_NOT_FOUND,
     JSONRPC_PARSE_ERROR,
     LEGACY_MODE_IDS,
+    PENDING_TURN_KEY,
     USAGE_NOTIFICATION,
     PromptImageError,
     build_agent_capabilities,
@@ -1338,7 +1340,8 @@ class ACPServer:
         )
 
         assert session.dev_session is not None  # noqa: S101
-        for payload in build_replay_updates(session.dev_session):
+        live = session.active_run_task is not None and not session.active_run_task.done()
+        for payload in build_replay_updates(session.dev_session, live_turn=live):
             await self._send_json(make_notification("session/update", payload))
         await self._send_json(make_response(req_id, self._session_modes_and_config(session)))
         await self._send_available_commands(session_id)
@@ -1824,6 +1827,14 @@ class ACPServer:
         assert session.dev_session is not None  # noqa: S101
         turns_before = len(session.dev_session.turns)
         session.turn_number = turns_before + 1
+        # Saved before the run, so a turn cut by a crash or kill still shows its
+        # prompt on reload instead of vanishing (#464).
+        session.dev_session.metadata[PENDING_TURN_KEY] = {
+            "prompt": prompt_text,
+            "started_at": datetime.now(UTC).isoformat(),
+        }
+        with contextlib.suppress(Exception):
+            self._persist_acp_session(session)
         try:
             await self._checkpoints.before_turn(session, session.turn_number, prompt_text)
             if await self._maybe_handle_super_command(req_id, session, prompt_text, event_bus):
@@ -1917,6 +1928,9 @@ class ACPServer:
                 )
             )
         finally:
+            if session.dev_session.metadata.pop(PENDING_TURN_KEY, None) is not None:
+                with contextlib.suppress(Exception):
+                    self._persist_acp_session(session)
             for sid in sub_ids:
                 await event_bus.unsubscribe(sid)
             await sink.detach(event_bus)

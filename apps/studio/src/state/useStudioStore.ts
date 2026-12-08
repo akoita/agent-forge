@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { NOT_CONNECTED_MESSAGE } from "../services/acpClient";
 import { providerLabel } from "../components/ApiKeysDialog";
 import type { ComposerHandle } from "../components/PromptComposer";
 import type { ToolCallEntry } from "../components/ToolCallCard";
@@ -57,7 +58,23 @@ export function useStudioStore({ client, acpClient, superAcpClient, diagnostics 
   const [layout, updateLayout] = useStudioLayout(client, conn.workspaceRoot, conn.connected);
   const theme = useTheme(layout.theme ?? "system");
 
-  const agent = useAcpSession({ acp: acpClient, onTurnCompleted: tree.loadWorkspace, readFileBuffer: editor.readFileBuffer });
+  const reauthenticate = useMemo(() => client.reauthenticate?.bind(client), [client]);
+  const onSignedOut = useCallback(() => {
+    conn.setConnected(false);
+    notices.setStatus("Disconnected: Studio restarted");
+  }, [conn, notices]);
+  const agent = useAcpSession({
+    acp: acpClient,
+    onTurnCompleted: tree.loadWorkspace,
+    readFileBuffer: editor.readFileBuffer,
+    reauthenticate,
+    onSignedOut,
+  });
+  // A call made while the bridge was down left an error banner: drop it once back.
+  const { errorBanner, clearError } = notices;
+  useEffect(() => {
+    if (agent.connectionState === "connected" && errorBanner === NOT_CONNECTED_MESSAGE) clearError();
+  }, [agent.connectionState, errorBanner, clearError]);
   const option = (id: string) => agent.configOptions.find((opt) => opt.id === id)?.currentValue ?? "";
   const workerProvider = option("provider");
   const workerModel = option("model");

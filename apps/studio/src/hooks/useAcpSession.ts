@@ -34,7 +34,12 @@ import { contextBlocks } from "../utils/mentions";
 import { parseNetwork } from "../utils/network";
 import { parseReceipt } from "../utils/receipt";
 import { turnVerification } from "../utils/verification";
-import type { PendingDiffItem, VerificationSummary } from "../types/workspace";
+import type { PendingDiffItem, ReauthResult, VerificationSummary } from "../types/workspace";
+import {
+  BRIDGE_RESTARTED_NOTE,
+  CONNECTION_LOST_NOTE,
+  settleUnfinishedSteps,
+} from "../utils/settleTurn";
 
 /** How a turn sent with `submitPrompt` ended; `null` when it could not run. */
 export interface TurnOutcome {
@@ -62,6 +67,10 @@ interface UseAcpSessionOptions {
    * Super-Agent conversation and lists only those. Default "agent".
    */
   role?: SessionRole;
+  /** Sign in again after the bridge dropped, before reopening the socket. */
+  reauthenticate?: () => Promise<ReauthResult>;
+  /** The bridge came back with another token: the page must connect again. */
+  onSignedOut?: () => void;
 }
 
 function sessionRole(info: SessionInfo): SessionRole {
@@ -90,6 +99,8 @@ export function useAcpSession({
   onTurnCompleted,
   readFileBuffer,
   role = "agent",
+  reauthenticate,
+  onSignedOut,
 }: UseAcpSessionOptions) {
   const ofRole = useCallback(
     (list: SessionInfo[]) => list.filter((info) => sessionRole(info) === role),
@@ -137,6 +148,8 @@ export function useAcpSession({
   /** The chat was started and not reset, so a dropped connection comes back on its own. */
   const wantConnectedRef = useRef(false);
   const reconnectAttemptRef = useRef(0);
+  /** Bumped to schedule another reconnect attempt while the bridge is still down. */
+  const [retryTick, setRetryTick] = useState(0);
   const entryCounterRef = useRef(0);
   const workspaceRootRef = useRef("");
 
@@ -356,10 +369,24 @@ export function useAcpSession({
           setUsage(report);
         }
       }) ?? (() => {});
-    const unsubConn = acp.onConnectionChange((state, detail) => {
+    const unsubConn = acp.onConnectionChange((state) => {
       setConnectionState(state);
-      if (state === "error" && detail) {
-        setAgentError(detail);
+      if ((state === "disconnected" || state === "error") && wantConnectedRef.current) {
+        // The bridge cancels a turn when its socket closes: end it here too,
+        // instead of leaving a spinner and a ticking timer.
+        setRunning({});
+        setTimelines((all) => {
+          let changed = false;
+          const next: Record<string, TimelineEntry[]> = {};
+          for (const [sid, items] of Object.entries(all)) {
+            next[sid] = settleUnfinishedSteps(items);
+            changed ||= next[sid] !== items;
+          }
+          return changed ? next : all;
+        });
+        setAgentError(CONNECTION_LOST_NOTE);
+      } else if (state === "connected") {
+        setAgentError((prev) => (prev === CONNECTION_LOST_NOTE ? "" : prev));
       }
     });
     return () => {
@@ -617,6 +644,7 @@ export function useAcpSession({
         return null;
       } finally {
         setSessionRunning(sessionId, false);
+        updateTimeline(sessionId, (prev) => settleUnfinishedSteps(prev));
         setPermissionQueue((prev) => prev.filter((item) => item.sessionId !== sessionId));
       }
     },
@@ -819,6 +847,19 @@ export function useAcpSession({
       reconnectAttemptRef.current += 1;
       void (async () => {
         try {
+          // A restarted bridge forgot the page's session: sign in again first.
+          const auth = reauthenticate ? await reauthenticate() : "ok";
+          if (cancelled) return;
+          if (auth === "rejected") {
+            wantConnectedRef.current = false;
+            setAgentError(BRIDGE_RESTARTED_NOTE);
+            onSignedOut?.();
+            return;
+          }
+          if (auth === "unreachable") {
+            setRetryTick((n) => n + 1);
+            return;
+          }
           await acp.connect();
           await acp.initialize();
           setRunning({});
@@ -835,7 +876,7 @@ export function useAcpSession({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [acp, connectionState, selectSession]);
+  }, [acp, connectionState, onSignedOut, reauthenticate, retryTick, selectSession]);
 
   const reset = useCallback(() => {
     wantConnectedRef.current = false;
