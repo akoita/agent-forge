@@ -36,6 +36,20 @@ Then set up one sandbox:
 
 To make Bubblewrap the default for every command, run `export AGENT_FORGE_SANDBOX_BACKEND=bwrap`. The examples below assume you did this or use Docker.
 
+With Docker, each project type gets its own sandbox image, picked from the project's top-level files:
+
+| Project has | Image | Build it with |
+| --- | --- | --- |
+| `pyproject.toml`, `requirements.txt` or nothing | `agent-forge-sandbox:latest` | `make build-sandbox` |
+| `package.json` or `tsconfig.json` | `agent-forge-sandbox:node` | `make build-sandbox-node` |
+| Python and Node markers | `agent-forge-sandbox:full` | `make build-sandbox-full` |
+| `go.mod` | `agent-forge-sandbox:go` | `make build-sandbox-go` |
+| `Cargo.toml` | `agent-forge-sandbox:rust` | `make build-sandbox-rust` |
+| `pom.xml` or `build.gradle` | `agent-forge-sandbox:jvm` | `make build-sandbox-jvm` |
+| `mise.toml` or `.tool-versions` | `agent-forge-sandbox:universal` | `make build-sandbox-universal` |
+
+You don't need to build them all ahead of time. When a project needs an image Docker does not have, Studio's error card offers **Build the sandbox image** and shows the build's progress. The CLI names the `make` target to run.
+
 ## Choose a model and key
 
 Set the variable for the provider you want. Agent Forge reads keys from the environment only. They never enter the sandbox.

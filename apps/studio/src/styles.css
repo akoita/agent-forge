@@ -3532,6 +3532,47 @@ button.verification-pill {
   color: var(--text-muted);
 }
 
+/* Sandbox image build started from an error card. */
+.image-build {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--text-main);
+}
+
+.image-build progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+
+.image-build-step {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-build-failed {
+  color: var(--danger);
+}
+
+.image-build-log {
+  color: var(--text-muted);
+}
+
+.image-build-log pre {
+  max-height: 160px;
+  margin: 4px 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+
 .error-card-details {
   margin-top: 8px;
   color: var(--text-muted);

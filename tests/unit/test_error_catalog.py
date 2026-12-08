@@ -82,6 +82,26 @@ def _quota_message() -> str:
             ["retry"],
         ),
         (
+            "Error while fetching server API version: ('Connection aborted.', "
+            "PermissionError(13, 'Permission denied')) unix:///var/run/docker.sock",
+            "DockerException",
+            "docker_permission",
+            ["retry"],
+        ),
+        (
+            "Failed to start sandbox container after 3 attempts: 400 Client Error: invalid "
+            "mount config for type bind: bind source path does not exist: /home/x/repo",
+            "SandboxStartupError",
+            "sandbox_mount",
+            ["retry"],
+        ),
+        (
+            "Sandbox setup_command failed (exit 2): npm ERR! missing script",
+            "SandboxStartupError",
+            "sandbox_setup",
+            ["retry"],
+        ),
+        (
             "Docker container failed to start: exit 1",
             "SandboxStartupError",
             "sandbox_start",
@@ -180,3 +200,40 @@ def test_budget_stop_is_agent_forge_limit_with_continue() -> None:
     assert describe_error("Max iterations reached").title.startswith(
         "Stopped at agent-forge's step limit"
     )
+
+
+def test_missing_bundled_image_offers_a_build_and_names_the_image() -> None:
+    message = (
+        "Sandbox image 'agent-forge-sandbox:node' is not available locally and could not be "
+        "pulled. Build it with `make build-sandbox-node` in the agent-forge checkout, pass "
+        "--sandbox-image, or use --sandbox-backend bwrap. Docker said: 404 Client Error: "
+        'Not Found ("No such image: agent-forge-sandbox:node")'
+    )
+    info = describe_error(message, error_type="SandboxStartupError")
+    assert info.code == "sandbox_image"
+    assert info.actions[0] == "build_image"
+    assert info.image == "agent-forge-sandbox:node"
+    assert "agent-forge-sandbox:node" in info.cause
+    meta = info.to_meta()
+    assert meta["image"] == "agent-forge-sandbox:node"
+    assert meta["actions"][0] == {"id": "build_image", "label": "Build the sandbox image"}
+
+
+def test_missing_custom_image_is_not_offered_a_build() -> None:
+    info = describe_error(
+        '404 Client Error: Not Found ("No such image: acme/tools")',
+        error_type="SandboxStartupError",
+    )
+    assert info.code == "sandbox_image"
+    assert info.image == "acme/tools:latest"
+    assert "build_image" not in info.actions
+
+
+def test_unknown_sandbox_failure_shows_dockers_reason() -> None:
+    info = describe_error(
+        "Failed to start sandbox container after 3 attempts: 500 Server Error: "
+        "driver failed programming external connectivity",
+        error_type="SandboxStartupError",
+    )
+    assert info.code == "sandbox_start"
+    assert "driver failed programming external connectivity" in info.cause

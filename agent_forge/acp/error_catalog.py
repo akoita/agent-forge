@@ -12,6 +12,8 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from agent_forge.sandbox.image_build import bundled_dockerfile
+
 #: Recovery actions a client may offer. Clients ignore ids they do not know.
 ACTION_LABELS: dict[str, str] = {
     "retry": "Try again",
@@ -20,6 +22,7 @@ ACTION_LABELS: dict[str, str] = {
     "new_session": "Start a new conversation",
     "add_key": "Add an API key",
     "continue": "Continue with more budget",
+    "build_image": "Build the sandbox image",
 }
 
 _CLI_FLAG = re.compile(r"(?<![\w-])--[a-z][\w-]*")
@@ -39,6 +42,7 @@ class ErrorInfo:
     run_id: str | None = None
     journal: dict[str, Any] | None = None
     action_labels: dict[str, str] = field(default_factory=dict)
+    image: str | None = None
 
     def to_meta(self) -> dict[str, Any]:
         """Return the JSON form sent in ``_meta.agentForge.error``."""
@@ -51,6 +55,7 @@ class ErrorInfo:
             "detail": data["detail"],
             **({"runId": self.run_id} if self.run_id else {}),
             **({"journal": self.journal} if self.journal else {}),
+            **({"image": self.image} if self.image else {}),
         }
 
     def as_text(self) -> str:
@@ -98,6 +103,9 @@ def describe_error(
     lower = message.lower()
     detail = strip_cli_advice(message)
     code, title, cause, actions = _classify(lower, error_type, message)
+    image = _missing_image(message) if code == "sandbox_image" else None
+    if image and bundled_dockerfile(image) is not None:
+        actions = ["build_image", *actions]
     return ErrorInfo(
         code=code,
         title=title,
@@ -106,6 +114,7 @@ def describe_error(
         detail=detail,
         run_id=run_id,
         journal=journal,
+        image=image,
     )
 
 
@@ -117,14 +126,74 @@ def _budget_kind(lower: str) -> str:
     return "token"
 
 
-def _classify_sandbox(lower: str, error_type: str) -> tuple[str, str, str, list[str]] | None:
-    if _has(lower, "sandbox image") and _has(lower, "not available", "no such image", "not found"):
+_IMAGE_PATTERNS = (
+    re.compile(r"sandbox image '([^']+)'", re.IGNORECASE),
+    re.compile(r"no such image: ([\w./:@-]+)", re.IGNORECASE),
+    re.compile(r"pull access denied for ([\w./:@-]+)", re.IGNORECASE),
+)
+_MISSING_IMAGE = ("no such image", "pull access denied", "not available locally")
+_MOUNT_FAILURE = (
+    "mounts denied",
+    "invalid mount config",
+    "bind source path does not exist",
+    "error while creating mount source path",
+    "not a directory: unknown",
+)
+
+
+def _missing_image(message: str) -> str | None:
+    """The image name a missing-image error names, if any."""
+    for pattern in _IMAGE_PATTERNS:
+        match = pattern.search(message)
+        if match:
+            name = match.group(1).rstrip(".,;:")
+            if ":" not in name.rsplit("/", 1)[-1] and "@" not in name:
+                name += ":latest"
+            return name
+    return None
+
+
+def _docker_reason(message: str) -> str:
+    """The last, most specific clause of a sandbox error, for the card's cause."""
+    text = message.strip()
+    for marker in ("Docker said:", "attempts:", "failed:"):
+        if marker in text:
+            text = text.rsplit(marker, 1)[1].strip()
+            break
+    text = strip_cli_advice(text) or text
+    text = " ".join(text.split())
+    if len(text) > 240:
+        text = text[:239].rstrip() + "…"
+    if text and text[-1] not in ".!?…":
+        text += "."
+    return text
+
+
+def _classify_sandbox(
+    lower: str, error_type: str, message: str
+) -> tuple[str, str, str, list[str]] | None:
+    if _has(lower, *_MISSING_IMAGE) or (
+        _has(lower, "sandbox image") and _has(lower, "not available", "not found")
+    ):
+        image = _missing_image(message)
+        name = f"`{image}`" if image else "the agent's sandbox image"
+        if image and bundled_dockerfile(image) is not None:
+            fix = "Studio can build it for you, which takes a few minutes the first time."
+        else:
+            fix = "Build or pull it, or set the sandbox image in agent-forge.toml to one you have."
         return (
             "sandbox_image",
             "The sandbox image is missing",
-            "Docker is running but the agent's sandbox image is not built. Build it with "
-            "`make build-sandbox` in the agent-forge checkout, or set AGENT_FORGE_SANDBOX_IMAGE "
-            "to an image you have, then try again.",
+            f"This project needs {name}, and Docker does not have it. {fix}",
+            ["retry"],
+        )
+    if _has(lower, "permission denied") and _has(lower, "docker.sock", "docker daemon socket"):
+        return (
+            "docker_permission",
+            "Studio is not allowed to use Docker",
+            "Docker is running, but the user that started Studio cannot open its socket. "
+            "Add the user to the docker group (`sudo usermod -aG docker $USER`), open a new "
+            "terminal, restart Studio, then try again.",
             ["retry"],
         )
     if _has(
@@ -141,19 +210,40 @@ def _classify_sandbox(lower: str, error_type: str) -> tuple[str, str, str, list[
             "Start Docker Desktop or the Docker service, then try again.",
             ["retry"],
         )
+    if _has(lower, *_MOUNT_FAILURE):
+        return (
+            "sandbox_mount",
+            "Docker cannot mount the project folder",
+            f"Docker refused to mount the project into the sandbox: {_docker_reason(message)} "
+            "Check that Docker can see this folder (with Docker Desktop, enable file sharing "
+            "or WSL integration for it), then try again.",
+            ["retry"],
+        )
+    if _has(lower, "egress proxy", "egress network"):
+        return (
+            "sandbox_network",
+            "The sandbox network could not start",
+            f"{_docker_reason(message)} Turn network access off for this session, or try again.",
+            ["retry"],
+        )
+    if _has(lower, "setup_command failed"):
+        return (
+            "sandbox_setup",
+            "The sandbox setup command failed",
+            f"The project's sandbox setup command did not finish: {_docker_reason(message)}",
+            ["retry"],
+        )
     if error_type in ("SandboxStartupError", "SandboxTimeoutError") or _has(
         lower,
         "sandbox",
-        "docker daemon",
         "bubblewrap",
         "bwrap",
-        # docker-py when the daemon is down: "Error while fetching server API version"
-        "server api version",
     ):
+        reason = _docker_reason(message)
         return (
             "sandbox_start",
             "The agent's sandbox could not start",
-            "Check that Docker is running and the sandbox image exists, then try again.",
+            f"Docker reported: {reason}" if reason else "The sandbox did not start.",
             ["retry"],
         )
     return None
@@ -214,7 +304,7 @@ def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str,
             "Start a new conversation, or choose a model with a larger context window.",
             ["new_session", "switch_model"],
         )
-    sandbox = _classify_sandbox(lower, error_type)
+    sandbox = _classify_sandbox(lower, error_type, message)
     if sandbox is not None:
         return sandbox
     if error_type in ("LLMTimeoutError", "LLMConnectionError") or _has(
