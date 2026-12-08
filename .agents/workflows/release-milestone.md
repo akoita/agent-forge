@@ -1,51 +1,43 @@
 ---
-description: Cut and publish a GitHub release when closing a delivery milestone
+description: Release a delivery milestone by preparing the release PR and closing the milestone
 ---
 
 # Release Milestone Workflow
 
-Run this checklist when a milestone reaches its exit criteria so users and observers receive a verified release and clear summary of changes.
+Run this when every issue in a milestone is closed. Closing the milestone triggers the tag and the GitHub release. The full runbook, including failure handling, is [RELEASING.md](../../RELEASING.md).
 
-## 1. Confirm milestone completion
-
-Verify zero open issues remain in milestone `<M>`:
+## 1. Confirm the milestone is finished
 
 ```bash
 gh issue list --repo akoita/agent-forge --milestone <M> --state open
 ```
 
-## 2. Bump package version via PR
+Expected: no issues. Otherwise stop and report what is open.
 
-Update `[project].version` in `pyproject.toml` and `__version__` in `agent_forge/__init__.py` to `<X.Y.Z>`, verify parity, and merge the PR to `main` with green CI:
+## 2. Prepare and merge the release PR
+
+On a feature branch from `main`:
 
 ```bash
-python scripts/check_release.py
+python3 scripts/milestone_release.py prepare <X.Y.Z>
+python3 scripts/milestone_release.py notes <X.Y.Z>
+make check
 ```
 
-## 3. Close the GitHub milestone
+Edit the new `CHANGELOG.md` section to lead with what the milestone delivered. Open `chore(release): v<X.Y.Z> — <milestone name>` and merge it once CI is green, under the merge gate in `AGENTS.md`.
+
+## 3. Close the milestone
 
 ```bash
 gh api -X PATCH repos/akoita/agent-forge/milestones/<M> -f state=closed
 ```
 
-## 4. Tag and push on `main`
-
-From an up-to-date `main` checkout:
+## 4. Verify the release
 
 ```bash
-git pull --ff-only origin main
-python scripts/check_release.py --tag v<X.Y.Z>
-git tag -a v<X.Y.Z> -m "v<X.Y.Z> — <Milestone title>"
-git push origin v<X.Y.Z>
-```
-
-`.github/workflows/release.yml` runs the full Python 3.11–3.13 unit/eval matrix, lint/quality/boundary checks, and integration tests before building, smoke-testing, checksum-signing, and publishing the release with artifacts attached. Trigger `Release` via `workflow_dispatch` on `main` beforehand for a validation-only dry run without publishing.
-
-## 5. Curate release notes
-
-Confirm the workflow succeeded and edit the published release to highlight user-visible milestone outcomes and evidence:
-
-```bash
+gh run list --repo akoita/agent-forge --workflow milestone-release.yml --limit 3
 gh run list --repo akoita/agent-forge --workflow release.yml --limit 3
-gh release edit v<X.Y.Z> --repo akoita/agent-forge --title "v<X.Y.Z> — <Milestone title>" --notes-file -
+gh release view v<X.Y.Z> --repo akoita/agent-forge
 ```
+
+Expected: both runs succeed and the release has the wheel, sdist and `SHA256SUMS.txt`. If a run fails, follow "When it fails" in `RELEASING.md`.

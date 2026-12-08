@@ -1,70 +1,86 @@
 # Release runbook
 
-Procedure for cutting, verifying, and publishing a tagged `agent-forge` GitHub release.
+Every finished delivery milestone ships as a tagged GitHub release. A maintainer, or an agent with merge approval, prepares one release PR; closing the milestone does the rest.
 
-## Purpose and safety boundary
+## How it works
 
-Use this runbook when a delivery milestone reaches its exit criteria and is ready for a versioned tag (`vX.Y.Z`) and release artifacts. Never push release commits directly to `main`, never force-push tags, and never re-tag a version once published.
+```mermaid
+flowchart LR
+    A[All milestone issues closed] --> B[Release PR: version bump + CHANGELOG section]
+    B -->|CI green, merged| C[Close the milestone]
+    C --> D[milestone-release.yml: check milestone, tag main vX.Y.Z]
+    D -->|workflow_dispatch on the tag| E[release.yml: validate, integration, build]
+    E --> F[GitHub Release: CHANGELOG notes, wheel, sdist, SHA256SUMS.txt]
+```
+
+- `.github/workflows/milestone-release.yml` runs when a milestone closes. It refuses a milestone with open issues or a version on `main` that is already tagged.
+- It creates the annotated tag `v<X.Y.Z>` on `main`, titled `v<X.Y.Z> — <milestone name>`, then dispatches `release.yml` on that tag. A tag created with `GITHUB_TOKEN` starts no workflow by itself.
+- `release.yml` publishes the GitHub Release. Its notes are the `CHANGELOG.md` section for the version, followed by GitHub's list of merged PRs.
+- To close a milestone without a release, such as one closed as not planned, put a line `release: none` in its description first.
+
+Nothing is published to PyPI. Never push release commits directly to `main`, never force-push tags, and never re-tag a published version.
 
 ## Preconditions
 
-- `gh` CLI is installed and authenticated with maintainer permissions on `akoita/agent-forge`.
-- Local `main` is clean and fast-forwarded to `origin/main`.
-- All tracking issues for the target milestone are closed.
+- `gh` is authenticated with maintainer permissions on `akoita/agent-forge`.
+- All issues in milestone `<M>` are closed:
+
+  ```bash
+  gh issue list --repo akoita/agent-forge --milestone <M> --state open
+  ```
 
 ## Procedure
 
-1. Confirm zero open issues remain in milestone `<M>`:
+1. Pick the version. Use a minor bump (`0.9.0` → `0.10.0`) for a feature milestone and a patch bump for a fix-only one.
+2. On a feature branch from `main`, prepare the release:
 
    ```bash
-   gh issue list --repo akoita/agent-forge --milestone <M> --state open
+   python3 scripts/milestone_release.py prepare <X.Y.Z>
    ```
 
-2. On a feature branch, bump `[project].version` in `pyproject.toml` and `__version__` in `agent_forge/__init__.py` to `<X.Y.Z>`, verify parity, run the local gate, and merge the PR to `main` with green CI:
+   This bumps `pyproject.toml`, `agent_forge/__init__.py` and the ACP manifest `agent.json`, and turns `## [Unreleased]` in `CHANGELOG.md` into `## [<X.Y.Z>] - <today>`.
+3. Edit the new CHANGELOG section so it leads with what the milestone delivered for users. Check the notes render as expected:
 
    ```bash
-   python3 scripts/check_release.py
+   python3 scripts/milestone_release.py notes <X.Y.Z>
    make check
    ```
 
-3. Close the GitHub milestone once the version-bump PR merges:
+4. Open the PR (`chore(release): v<X.Y.Z> — <milestone name>`) and merge it once CI is green.
+5. Close the milestone:
 
    ```bash
    gh api -X PATCH repos/akoita/agent-forge/milestones/<M> -f state=closed
    ```
 
-4. Optionally run a validation-only dry run of `.github/workflows/release.yml` via `workflow_dispatch` on `main`.
-5. From an up-to-date `main` checkout, verify tag parity, create an annotated tag, and push it to trigger `.github/workflows/release.yml`:
-
-   ```bash
-   git pull --ff-only origin main
-   python3 scripts/check_release.py --tag v<X.Y.Z>
-   git tag -a v<X.Y.Z> -m "v<X.Y.Z> — <Milestone title>"
-   git push origin v<X.Y.Z>
-   ```
-
-6. Curate the published GitHub release notes once the workflow finishes:
-
-   ```bash
-   gh release edit v<X.Y.Z> --repo akoita/agent-forge --title "v<X.Y.Z> — <Milestone title>" --notes-file -
-   ```
+Expected: a `Milestone Release` run tags `main`, then a `Release` run on `v<X.Y.Z>` publishes the release.
 
 ## Verification
 
-Monitor the release workflow run and confirm all three stages (`validate` across Python 3.11–3.13, `integration`, and `release` wheel smoke-test + `SHA256SUMS.txt` upload) succeed:
-
 ```bash
+gh run list --repo akoita/agent-forge --workflow milestone-release.yml --limit 3
 gh run list --repo akoita/agent-forge --workflow release.yml --limit 3
 gh release view v<X.Y.Z> --repo akoita/agent-forge
 ```
 
-Expected: `release.yml` completes with `success`, `agent-forge --version` in the wheel smoke-test matches `<X.Y.Z>`, and `.whl`, `.tar.gz`, and `SHA256SUMS.txt` are attached to the GitHub Release.
+Expected: both runs succeed, the wheel smoke test prints `<X.Y.Z>`, and the release has the `.whl`, `.tar.gz` and `SHA256SUMS.txt` assets.
 
-## Rollback or recovery
+## When it fails
 
-- **Failed workflow before publish:** Fix the defect via PR to `main`, bump to `v<X.Y.(Z+1)>` (or delete the unpublished remote tag only if no release or artifact was published), and re-tag.
-- **Defect discovered after publish:** Never overwrite or delete a published tag. Mark the flawed release as a pre-release (`gh release edit v<X.Y.Z> --prerelease`), document the issue in the release notes, and ship a patch release `v<X.Y.(Z+1)>`.
+| Failure | What to do |
+| --- | --- |
+| `Milestone Release` says the milestone has open issues | Close or move them, then rerun: Actions → Milestone Release → Run workflow, with the milestone number. |
+| `Milestone Release` says the version is already released | Merge the release PR from step 2, then rerun the workflow for the milestone. |
+| `Release` fails before publishing | Fix the defect by PR, prepare `v<X.Y.(Z+1)>`, and rerun `Milestone Release`. Delete the unpublished tag only if no release was published. |
+| A defect is found after publishing | Never move or delete the tag. Mark the release as a pre-release (`gh release edit v<X.Y.Z> --prerelease`), note the defect, and ship `v<X.Y.(Z+1)>`. |
 
-## Escalation
+To publish a release by hand, for example when Actions is unavailable, tag `main` and push the tag. The push starts `release.yml` directly:
 
-If `release.yml` fails during `integration` or `release` artifact publishing, collect the workflow run URL (`gh run view <run-id> --log-failed`) and escalate to the repository maintainers in a GitHub issue.
+```bash
+git pull --ff-only origin main
+python3 scripts/check_release.py --tag v<X.Y.Z>
+git tag -a v<X.Y.Z> -m "v<X.Y.Z> — <milestone name>"
+git push origin v<X.Y.Z>
+```
+
+Dispatching `release.yml` on a branch runs a validation-only dry run that publishes nothing.

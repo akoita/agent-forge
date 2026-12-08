@@ -4,7 +4,15 @@ on:
   push:
     tags:
       - "v*"
+  # Milestone Release dispatches this workflow on the new tag, because a tag
+  # pushed with GITHUB_TOKEN starts no workflow. Dispatched on a branch, it is
+  # a validation-only dry run.
   workflow_dispatch:
+    inputs:
+      title:
+        description: "Release title, such as 'v0.9.0 — Studio: Professional Agent UX'"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -43,7 +51,7 @@ jobs:
       - name: Check release version consistency
         if: matrix.python-version == '3.13'
         run: |
-          if [[ "${{ github.event_name }}" == "push" ]]; then
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             python scripts/check_release.py --tag "${GITHUB_REF_NAME}"
           else
             python scripts/check_release.py
@@ -88,7 +96,7 @@ jobs:
     name: Build and Publish Release
     runs-on: ubuntu-latest
     needs: [validate, integration]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write # publish the GitHub Release and its assets
     steps:
@@ -119,11 +127,16 @@ jobs:
       - name: Generate artifact checksums
         run: cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS.txt
 
-      # Publish the existing draft created by Release Drafter (or create one).
+      - name: Write release notes from CHANGELOG.md
+        run: python scripts/milestone_release.py notes "${GITHUB_REF_NAME#v}" > release-notes.md
+
+      # The CHANGELOG section comes first; GitHub appends the merged PR list.
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
           draft: false
+          name: ${{ inputs.title || github.ref_name }}
+          body_path: release-notes.md
           generate_release_notes: true
           files: dist/*
         env:
