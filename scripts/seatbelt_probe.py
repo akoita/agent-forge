@@ -16,7 +16,12 @@ import tempfile
 import threading
 from pathlib import Path
 
-from agent_forge.sandbox.seatbelt_profile import SeatbeltPolicy, sandbox_exec_argv
+from agent_forge.sandbox.seatbelt_profile import (
+    SANDBOX_EXEC,
+    SeatbeltPolicy,
+    build_profile,
+    sandbox_exec_argv,
+)
 
 
 def _listener() -> tuple[socket.socket, int]:
@@ -45,9 +50,31 @@ def _connect_cmd(port: int) -> str:
     return _py(f"import socket; s=socket.create_connection(('127.0.0.1', {port}), 3); s.recv(2)")
 
 
+def _baseline(policy: SeatbeltPolicy, workspace: Path, temp_dir: Path) -> None:
+    """Show whether the harness works at all, and whether reads are what break."""
+    profile, params = build_profile(policy)
+    defines = [arg for key, value in params.items() for arg in ("-D", f"{key}={value}")]
+    variants = {
+        "allow default": "(version 1)\n(allow default)\n",
+        "profile + all reads": profile + "\n(allow file-read*)\n",
+        "profile": profile,
+    }
+    for label, text in variants.items():
+        result = subprocess.run(  # noqa: S603
+            [SANDBOX_EXEC, *defines, "-p", text, "/bin/bash", "-c", "echo ok"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=workspace,
+            env={"PATH": "/usr/bin:/bin", "TMPDIR": str(temp_dir)},
+            check=False,
+        )
+        print(f"baseline {label}: exit {result.returncode} {result.stderr.strip()[:200]}")
+
+
 def _print_denials() -> None:
     """Print recent Seatbelt denials, which name the rule a command needed."""
-    log = subprocess.run(
+    log = subprocess.run(  # noqa: S603 - fixed argv
         [
             "/usr/bin/log",
             "show",
@@ -56,7 +83,10 @@ def _print_denials() -> None:
             "--style",
             "compact",
             "--predicate",
-            'sender == "Sandbox" OR eventMessage CONTAINS "Sandbox: "',
+            " OR ".join(
+                f'eventMessage CONTAINS "Sandbox: {name}"'
+                for name in ("bash(", "python", "sandbox-exec(", "git")
+            ),
         ],
         capture_output=True,
         text=True,
@@ -124,6 +154,8 @@ def main() -> int:
             True,
         ),
     ]
+
+    _baseline(policy, workspace, temp_dir)
 
     failures = 0
     for name, command, expect_ok in cases:
