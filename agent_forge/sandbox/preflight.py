@@ -62,6 +62,20 @@ def check_bwrap() -> PreflightResult:
     except (OSError, subprocess.TimeoutExpired) as exc:
         return PreflightResult(False, f"bwrap could not start: {exc}", "")
     if result.returncode == 0:
+        if shutil.which("nsenter") is None:
+            return PreflightResult(
+                False,
+                "nsenter is not installed",
+                "Install util-linux (sudo apt install util-linux), which provides nsenter.",
+            )
+        from agent_forge.sandbox.seccomp import native_arch
+
+        if native_arch() is None:
+            return PreflightResult(
+                False,
+                f"no seccomp filter exists for the {platform.machine()} CPU",
+                "Use Docker on this machine.",
+            )
         return PreflightResult(True, f"bwrap works ({bwrap})")
     error = (result.stderr or result.stdout).strip().splitlines()
     detail = f"bwrap is installed but cannot create a sandbox: {error[-1] if error else ''}"

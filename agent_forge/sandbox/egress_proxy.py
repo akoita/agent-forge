@@ -205,6 +205,7 @@ class EgressProxyServer:
         allow_any_public: bool = False,
         allowed_ports: Iterable[int] = (),
         http_methods: Iterable[str] | None = None,
+        listen_socket: socket.socket | None = None,
     ) -> None:
         self._allowed_domains: tuple[str, ...] = ()
         self._allow_any_public = False
@@ -219,6 +220,7 @@ class EgressProxyServer:
         self._bind_host = bind_host
         self._advertise_host = advertise_host or bind_host
         self._requested_port = port
+        self._listen_socket = listen_socket
         self._auth_token = auth_token
         self._connector: ConnectorFn = connector or _safe_open_connection
         self._server: asyncio.Server | None = None
@@ -289,11 +291,17 @@ class EgressProxyServer:
         """Start listening for proxy connections and return :attr:`proxy_url`."""
         if self._server is not None:
             return self.proxy_url
-        self._server = await asyncio.start_server(
-            self._handle_client_wrapper,
-            host=self._bind_host,
-            port=self._requested_port,
-        )
+        if self._listen_socket is not None:
+            # A socket made elsewhere, such as inside a sandbox's network namespace.
+            self._server = await asyncio.start_server(
+                self._handle_client_wrapper, sock=self._listen_socket
+            )
+        else:
+            self._server = await asyncio.start_server(
+                self._handle_client_wrapper,
+                host=self._bind_host,
+                port=self._requested_port,
+            )
         sockets = self._server.sockets
         if not sockets:
             await self.stop()

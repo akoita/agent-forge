@@ -10,7 +10,6 @@ import pytest
 
 from agent_forge.agent.prompts import build_system_prompt
 from agent_forge.config import SandboxSettings
-from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.sandbox.base import SandboxConfig
 from agent_forge.sandbox.bwrap import BwrapSandbox
 from agent_forge.sandbox.docker import DockerSandbox
@@ -208,16 +207,45 @@ class TestBackends:
                 await sandbox.stop()
 
     @pytest.mark.asyncio
-    async def test_bwrap_refuses_proxied_modes(self, tmp_path: Path) -> None:
+    async def test_bwrap_serves_proxied_modes_inside_its_namespace(self, tmp_path: Path) -> None:
+        """Every mode runs through the proxy; the host network is never shared (#477)."""
+        (tmp_path / "requirements.txt").write_text("requests\n", encoding="utf-8")
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
             patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
         ):
-            for mode in ("registries", "allowlist", "open"):
-                with pytest.raises(SandboxStartupError, match="cannot enforce"):
-                    await BwrapSandbox().start(
-                        str(tmp_path), SandboxConfig(backend="bwrap", network_mode=mode)
-                    )
+            for mode, expected in (("registries", "registries"), ("open", "open")):
+                sandbox = BwrapSandbox()
+                await sandbox.start(
+                    str(tmp_path), SandboxConfig(backend="bwrap", network_mode=mode)
+                )
+                try:
+                    assert sandbox.network_mode == expected
+                    argv = sandbox._build_bwrap_argv("true", seccomp_fd=9)
+                    assert "--net" in argv  # joins the sandbox namespace
+                    joined = " ".join(argv)
+                    assert "HTTPS_PROXY" in joined
+                    assert "http://af:" in joined and "@127.0.0.1:" in joined
+                finally:
+                    await sandbox.stop()
+
+    @pytest.mark.asyncio
+    async def test_bwrap_legacy_network_becomes_proxied_open(self, tmp_path: Path) -> None:
+        with (
+            patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
+            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+        ):
+            sandbox = BwrapSandbox()
+            await sandbox.start(str(tmp_path), SandboxConfig(backend="bwrap", network_enabled=True))
+            try:
+                assert sandbox.network_mode == "open"
+                assert sandbox.supports_network_modes
+                await sandbox.set_network_mode("off")
+                assert sandbox.network_mode == "off"
+                argv = sandbox._build_bwrap_argv("true", seccomp_fd=9)
+                assert "HTTPS_PROXY" not in " ".join(argv)
+            finally:
+                await sandbox.stop()
 
 
 class _FakeModesSandbox:

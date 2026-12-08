@@ -57,7 +57,7 @@ make eval
 
 ## Limits
 
-- Bubblewrap (`bwrap`) omits cgroup CPU/RAM/PID limits and is unsuitable for shared hosted deployments.
+- Bubblewrap (`bwrap`) applies CPU and memory limits only where a user systemd manager can create cgroup scopes, and shares the host kernel. Hosted deployments use Docker.
 - Machine-readable `--output-format json` reports are emitted in direct mode, not queue mode.
 
 ## Related

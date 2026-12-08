@@ -7,10 +7,12 @@ import codecs
 import contextlib
 import os
 import platform
+import secrets
 import shlex
 import shutil
+from dataclasses import replace
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
@@ -28,15 +30,21 @@ from agent_forge.sandbox.base import (
     sanitize_sandbox_env,
     validate_ro_bind_path,
 )
+from agent_forge.sandbox.bwrap_netns import NamespaceHolder, nsenter_path
 from agent_forge.sandbox.egress_proxy import (
     EgressProxyServer,
     build_proxy_env_vars,
     validate_egress_domain,
 )
-from agent_forge.sandbox.network_policy import effective_network_mode
+from agent_forge.sandbox.limits import limit_plan, limit_prefix, parse_memory
+from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.output_stream import OutputSink, current_sink
-from agent_forge.sandbox.ports import PortStream, TcpPortStream, host_listening_ports
+from agent_forge.sandbox.ports import PortStream, TcpPortStream, host_listening_ports, pump
+from agent_forge.sandbox.seccomp import build_filter
 from agent_forge.sandbox.sessions import LocalPtySessionManager, SessionLimits, SessionSnapshot
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 logger = get_logger("sandbox")
 
@@ -92,8 +100,12 @@ _USER_TOOLCHAIN_SUBDIRS: Final[tuple[str, ...]] = (
 class BwrapSandbox(Sandbox):
     """Bubblewrap-backed sandbox for fast, daemonless isolation on Linux.
 
-    The sandbox keeps only configuration state between calls. Each ``exec``
-    launches a fresh ``bwrap`` process over the same workspace mount.
+    Each ``exec`` launches a fresh ``bwrap`` process over the same workspace
+    mount. All of a sandbox's commands share one network namespace with only
+    loopback (:class:`NamespaceHolder`); the egress proxy listens inside it and
+    is the only way out (ADR-039). Every command also gets a seccomp filter,
+    no capabilities, no nested user namespaces, and CPU, memory and process
+    limits where the host allows them.
     """
 
     def __init__(self) -> None:
@@ -102,6 +114,12 @@ class BwrapSandbox(Sandbox):
         self._repo_path: str | None = None
         self._setup_cache_dir: str | None = None
         self._egress_proxy: EgressProxyServer | None = None
+        self._egress_policy: EgressPolicy | None = None
+        self._holder: NamespaceHolder | None = None
+        self._nsenter_path: str | None = None
+        self._seccomp: bytes = b""
+        self._limit_prefix: list[str] = []
+        self._port_servers: list[asyncio.Server] = []
         self._bwrap_path = shutil.which("bwrap")
         self._active_processes: set[asyncio.subprocess.Process] = set()
         self._sessions: LocalPtySessionManager | None = None
@@ -136,17 +154,6 @@ class BwrapSandbox(Sandbox):
             if not cfg.network_enabled:
                 msg = "Publishing sandbox ports requires sandbox.network_enabled=True (--network)."
                 raise SandboxStartupError(msg)
-            remapped = [
-                spec
-                for spec in cfg.published_ports
-                if (m := parse_published_port(spec)).host_port != m.container_port
-            ]
-            if remapped:
-                logger.warning(
-                    "bwrap_port_remapping_unsupported",
-                    ports=remapped,
-                    detail="bubblewrap shares host networking directly when network_enabled=True",
-                )
         for raw_bind in cfg.extra_ro_binds:
             try:
                 validate_ro_bind_path(raw_bind)
@@ -157,36 +164,94 @@ class BwrapSandbox(Sandbox):
                 validate_egress_domain(domain)
             except ValueError as exc:
                 raise SandboxStartupError(str(exc)) from exc
+        try:
+            parse_memory(cfg.memory_limit)
+        except ValueError as exc:
+            raise SandboxStartupError(str(exc)) from exc
 
-    async def _start_egress_proxy(self, cfg: SandboxConfig) -> None:
-        """Refuse any proxied network mode: bwrap cannot enforce one.
+    @staticmethod
+    def _startup_policy(cfg: SandboxConfig, repo_path: str) -> EgressPolicy | None:
+        """The policy a new sandbox starts with.
 
-        A proxied bwrap sandbox would need the host network namespace, which
-        lets any process skip the proxy and reach the internet and host
-        services. Failing closed is safer than an allowlist that does not hold.
+        The legacy open network (``network_enabled`` with no mode) becomes the
+        proxied ``open`` mode: any public host, never the host's loopback,
+        private ranges or cloud metadata.
         """
         try:
-            mode = effective_network_mode(
+            policy = resolve_egress_policy(
                 cfg.network_mode,
                 network_enabled=cfg.network_enabled,
                 allowed_egress_domains=cfg.allowed_egress_domains,
+                repo_path=repo_path,
             )
         except ValueError as exc:
             raise SandboxStartupError(str(exc)) from exc
-        if mode in {"off", "legacy-open"}:
-            return
-        msg = (
-            f"The bwrap backend cannot enforce network mode {mode!r}: it would have to share "
-            "the host network, which lets sandboxed processes bypass the egress proxy. "
-            "Use the docker backend, or turn the network off."
-        )
-        raise SandboxStartupError(msg)
+        if policy is None and cfg.network_enabled:
+            return resolve_egress_policy(
+                "open", network_enabled=False, allowed_egress_domains=[], repo_path=repo_path
+            )
+        return policy
+
+    async def _open_egress(self, policy: EgressPolicy) -> None:
+        """Serve the egress proxy from a socket inside the sandbox's namespace."""
+        assert self._holder is not None  # noqa: S101
+        try:
+            sock = await self._holder.listen()
+            proxy = EgressProxyServer(
+                policy.domains,
+                bind_host="127.0.0.1",
+                advertise_host="127.0.0.1",
+                auth_token=secrets.token_urlsafe(24),
+                allow_any_public=policy.allow_any_public,
+                allowed_ports=policy.ports,
+                http_methods=policy.http_methods,
+                listen_socket=sock,
+            )
+            await proxy.start()
+        except (OSError, ValueError) as exc:
+            msg = f"Failed to start sandbox egress proxy: {exc}"
+            raise SandboxStartupError(msg) from exc
+        self._egress_proxy = proxy
+        self._egress_policy = policy
+        logger.info("sandbox_egress_policy", backend="bwrap", policy=policy.describe())
 
     async def _stop_egress_proxy(self) -> None:
+        self._egress_policy = None
         if self._egress_proxy is not None:
             proxy = self._egress_proxy
             self._egress_proxy = None
             await proxy.stop()
+
+    async def _start_port_relays(self, cfg: SandboxConfig) -> None:
+        """Relay published ports from the host's loopback into the namespace."""
+        for spec in cfg.published_ports:
+            mapping = parse_published_port(spec)
+            target = mapping.container_port
+
+            async def _relay(
+                reader: asyncio.StreamReader,
+                writer: asyncio.StreamWriter,
+                target: int = target,
+            ) -> None:
+                try:
+                    stream = await self.open_port(target)
+                except (ConnectionError, OSError, NotImplementedError):
+                    writer.close()
+                    return
+                await asyncio.gather(
+                    pump(reader, stream), pump(stream, writer), return_exceptions=True
+                )
+                with contextlib.suppress(Exception):
+                    await stream.close()
+                writer.close()
+
+            server = await asyncio.start_server(_relay, host="127.0.0.1", port=mapping.host_port)
+            self._port_servers.append(server)
+
+    async def _stop_port_relays(self) -> None:
+        servers, self._port_servers = self._port_servers, []
+        for server in servers:
+            server.close()
 
     async def start(self, repo_path: str, config: SandboxConfig | None = None) -> None:
         """Validate availability and cache the sandbox configuration."""
@@ -205,50 +270,113 @@ class BwrapSandbox(Sandbox):
             )
             raise SandboxStartupError(msg)
 
+        self._nsenter_path = nsenter_path()
+        if self._nsenter_path is None:
+            msg = (
+                "bubblewrap sandbox requires 'nsenter' from util-linux to share one network "
+                "namespace between commands. Install util-linux, or use --sandbox-backend docker."
+            )
+            raise SandboxStartupError(msg)
+        try:
+            self._seccomp = build_filter()
+        except ValueError as exc:
+            msg = f"{exc}. The bubblewrap sandbox will not run without its seccomp filter."
+            raise SandboxStartupError(msg) from exc
+
         cfg = config or SandboxConfig(backend="bwrap")
         self._validate_start_config(cfg)
         self._config = cfg
         self._repo_path = str(Path(repo_path).resolve())
         self._setup_cache_dir = None
-        await self._start_egress_proxy(cfg)
-        if cfg.setup_command.strip():
-            cache_dir = create_setup_cache_dir()
-            self._setup_cache_dir = cache_dir
-            try:
-                argv = self._build_bwrap_argv(cfg.setup_command, network_override=True)
-                result = await self._run_bwrap_argv(
-                    argv,
-                    timeout_seconds=cfg.setup_timeout_seconds,
-                )
-                if result.exit_code != 0:
-                    detail = (result.stderr or result.stdout).strip()
-                    msg = f"Sandbox setup_command failed (exit {result.exit_code}): {detail}"
-                    raise SandboxStartupError(msg)
-            except BaseException:
-                await self._stop_egress_proxy()
-                self._cleanup_setup_cache()
-                self._repo_path = None
-                self._state = SandboxState.STOPPED
-                raise
+        self._limit_prefix = limit_prefix(cpu_limit=cfg.cpu_limit, memory_limit=cfg.memory_limit)
+        self._holder = NamespaceHolder(self._bwrap_path)
+        try:
+            await self._holder.start()
+            if cfg.setup_command.strip():
+                await self._run_setup(cfg)
+            policy = self._startup_policy(cfg, self._repo_path)
+            if policy is not None:
+                await self._open_egress(policy)
+            await self._start_port_relays(cfg)
+        except BaseException:
+            await self._stop_port_relays()
+            await self._stop_egress_proxy()
+            await self._holder.stop()
+            self._holder = None
+            self._cleanup_setup_cache()
+            self._repo_path = None
+            self._state = SandboxState.STOPPED
+            raise
 
         self._sessions = LocalPtySessionManager(
             limits=SessionLimits(default_max_duration_seconds=cfg.session_duration_cap_seconds)
         )
         self._state = SandboxState.RUNNING
-        logger.info("sandbox_started", backend="bwrap", repo_path=self._repo_path)
+        logger.info(
+            "sandbox_started",
+            backend="bwrap",
+            repo_path=self._repo_path,
+            limits=limit_plan().describe(),
+        )
 
-    async def _run_bwrap_argv(
+    async def _run_setup(self, cfg: SandboxConfig) -> None:
+        """Run ``setup_command`` with a writable cache, through the egress proxy.
+
+        Setup uses the session's network mode; with the network off it gets
+        the proxied ``open`` mode so it can install dependencies. Either way
+        it never reaches the host's loopback, LAN or cloud metadata.
+        """
+        assert self._repo_path is not None  # noqa: S101
+        self._setup_cache_dir = create_setup_cache_dir()
+        setup_policy = self._startup_policy(cfg, self._repo_path) or resolve_egress_policy(
+            "open", network_enabled=False, allowed_egress_domains=[], repo_path=self._repo_path
+        )
+        assert setup_policy is not None  # noqa: S101
+        await self._open_egress(setup_policy)
+        try:
+            result = await self._run_command(
+                cfg.setup_command, timeout_seconds=cfg.setup_timeout_seconds, setup=True
+            )
+        finally:
+            await self._stop_egress_proxy()
+        if result.exit_code != 0:
+            detail = (result.stderr or result.stdout).strip()
+            msg = f"Sandbox setup_command failed (exit {result.exit_code}): {detail}"
+            raise SandboxStartupError(msg)
+
+    async def _run_command(
+        self, command: str, *, timeout_seconds: int, setup: bool = False
+    ) -> ExecResult:
+        read_fd = self._seccomp_fd()
+        try:
+            argv = self._build_bwrap_argv(command, seccomp_fd=read_fd, setup=setup)
+            process = await asyncio.create_subprocess_exec(
+                *argv,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env={},
+                pass_fds=(read_fd,),
+            )
+        finally:
+            os.close(read_fd)
+        return await self._collect(process, timeout_seconds=timeout_seconds)
+
+    def _seccomp_fd(self) -> int:
+        """A pipe holding the seccomp filter; bwrap reads it once."""
+        read_fd, write_fd = os.pipe()
+        try:
+            os.write(write_fd, self._seccomp)
+        finally:
+            os.close(write_fd)
+        return read_fd
+
+    async def _collect(
         self,
-        argv: list[str],
+        process: asyncio.subprocess.Process,
         *,
         timeout_seconds: int,
     ) -> ExecResult:
-        process = await asyncio.create_subprocess_exec(
-            *argv,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env={},
-        )
         self._active_processes.add(process)
 
         sink = current_sink()
@@ -287,8 +415,7 @@ class BwrapSandbox(Sandbox):
     ) -> ExecResult:
         """Execute a command inside a fresh bubblewrap process."""
         self._ensure_running()
-        argv = self._build_bwrap_argv(command)
-        return await self._run_bwrap_argv(argv, timeout_seconds=timeout_seconds)
+        return await self._run_command(command, timeout_seconds=timeout_seconds)
 
     async def read_file(self, path: str) -> str:
         """Read a file from the sandbox filesystem."""
@@ -330,7 +457,11 @@ class BwrapSandbox(Sandbox):
                     await process.communicate()
         self._active_processes.clear()
         self._repo_path = None
+        await self._stop_port_relays()
         await self._stop_egress_proxy()
+        if self._holder is not None:
+            await self._holder.stop()
+            self._holder = None
         self._cleanup_setup_cache()
         self._state = SandboxState.STOPPED
         logger.info("sandbox_stopped", backend="bwrap")
@@ -354,21 +485,94 @@ class BwrapSandbox(Sandbox):
         return False
 
     async def open_port(self, port: int) -> PortStream:
-        """Connect to *port*; needs the network on, which shares the host network.
-
-        With the network off, every bwrap command gets its own network namespace,
-        so nothing outside the server's own session can reach it.
-        """
-        if not self._config.network_enabled:
-            msg = (
-                "bwrap sandboxes with the network off cannot forward ports; "
-                "turn the network on or use the docker backend"
-            )
-            raise NotImplementedError(msg)
+        """Connect to *port* inside the sandbox's namespace; works with the network off."""
+        if self._holder is None:
+            msg = "Sandbox is not running"
+            raise RuntimeError(msg)
         if port not in await self.listening_ports():
             msg = f"No server in this sandbox listens on port {port}"
             raise ConnectionError(msg)
-        return await TcpPortStream.connect(port)
+        sock = await self._holder.connect(port)
+        reader, writer = await asyncio.open_connection(sock=sock)
+        return TcpPortStream(reader, writer)
+
+    @property
+    def egress_policy(self) -> EgressPolicy | None:
+        """The enforced egress policy while a proxy runs, else ``None``."""
+        return self._egress_policy if self._egress_proxy is not None else None
+
+    @property
+    def network_mode(self) -> str:
+        """The network mode in force: ``off`` or a proxied mode."""
+        policy = self.egress_policy
+        return policy.mode if policy is not None else "off"
+
+    def network_status(self) -> dict[str, object]:
+        """Mode, reachable hosts and proxy request counts of this sandbox."""
+        policy = self.egress_policy
+        proxy = self._egress_proxy
+        if policy is None or proxy is None:
+            return {"mode": "off", "hosts": [], "requests": 0, "blocked": []}
+        return {
+            "mode": policy.mode,
+            "hosts": ["any public host"] if policy.allow_any_public else list(policy.domains),
+            "requests": len(proxy.allowed_requests),
+            "blocked": sorted(set(proxy.blocked_requests)),
+        }
+
+    @property
+    def supports_network_modes(self) -> bool:
+        """bwrap sandboxes switch network modes live through the egress proxy."""
+        return True
+
+    async def set_network_mode(
+        self, mode: str, *, extra_domains: Sequence[str] = ()
+    ) -> EgressPolicy | None:
+        """Change the running sandbox's network mode without restarting it.
+
+        New commands get the new proxy variables; background sessions started
+        earlier keep theirs, and lose the network when the mode is ``off``.
+
+        Raises:
+            ValueError: For an unknown mode or invalid domains.
+            RuntimeError: If the sandbox is not running.
+        """
+        if self._holder is None or self._repo_path is None:
+            msg = "Sandbox is not running"
+            raise RuntimeError(msg)
+        policy = resolve_egress_policy(
+            mode,
+            network_enabled=False,
+            allowed_egress_domains=list(extra_domains),
+            repo_path=self._repo_path,
+        )
+        if policy is None:
+            await self._stop_egress_proxy()
+        elif self._egress_proxy is not None:
+            self._egress_proxy.update_policy(
+                policy.domains,
+                allow_any_public=policy.allow_any_public,
+                allowed_ports=policy.ports,
+                http_methods=policy.http_methods,
+            )
+            self._egress_policy = policy
+        else:
+            try:
+                await self._open_egress(policy)
+            except SandboxStartupError as exc:
+                raise ValueError(str(exc)) from exc
+        self._config = replace(
+            self._config,
+            network_mode=policy.mode if policy is not None else "off",
+            allowed_egress_domains=list(extra_domains),
+            network_enabled=False,
+        )
+        logger.info(
+            "sandbox_network_mode_changed",
+            backend="bwrap",
+            policy=policy.describe() if policy is not None else "off",
+        )
+        return policy
 
     async def is_alive(self) -> bool:
         """Check if the sandbox has been started and not yet stopped."""
@@ -386,16 +590,20 @@ class BwrapSandbox(Sandbox):
         """Start a resumable PTY or pipe session inside bubblewrap."""
         self._ensure_running()
         assert self._sessions is not None  # noqa: S101
-        argv = self._build_bwrap_argv(command)
-        return await self._sessions.start(
-            argv,
-            command_label=command,
-            env={},
-            pty_enabled=pty,
-            max_duration_seconds=max_duration_seconds,
-            initial_wait_seconds=wait_seconds,
-            max_bytes=max_bytes,
-        )
+        read_fd = self._seccomp_fd()
+        try:
+            return await self._sessions.start(
+                self._build_bwrap_argv(command, seccomp_fd=read_fd),
+                command_label=command,
+                env={},
+                pty_enabled=pty,
+                max_duration_seconds=max_duration_seconds,
+                initial_wait_seconds=wait_seconds,
+                max_bytes=max_bytes,
+                pass_fds=(read_fd,),
+            )
+        finally:
+            os.close(read_fd)
 
     async def poll_session(
         self,
@@ -476,28 +684,35 @@ class BwrapSandbox(Sandbox):
             binds.append(resolved)
         return binds
 
-    def _build_bwrap_argv(
-        self,
-        command: str,
-        *,
-        network_override: bool | None = None,
-    ) -> list[str]:
+    def _build_bwrap_argv(self, command: str, *, seccomp_fd: int, setup: bool = False) -> list[str]:
+        """Argv that runs *command* in the sandbox.
+
+        Order: resource limits, then ``nsenter`` into the shared network
+        namespace, then ``bwrap`` with its own user, PID, IPC and UTS
+        namespaces, no capabilities, no nested user namespaces and the
+        seccomp filter read from *seccomp_fd*, which the launch passes on.
+        """
         assert self._repo_path is not None  # noqa: S101
         assert self._bwrap_path is not None  # noqa: S101
+        assert self._holder is not None  # noqa: S101
+        assert self._nsenter_path is not None  # noqa: S101
 
-        proxy_active = self._egress_proxy is not None and self._egress_proxy.bound_port is not None
-        net_enabled = (
-            (self._config.network_enabled or proxy_active)
-            if network_override is None
-            else network_override
-        )
-        raw_net = self._config.network_enabled if network_override is None else network_override
+        net_on = self._egress_proxy is not None
         argv = [
+            *self._limit_prefix,
+            *self._holder.nsenter_prefix(self._nsenter_path),
             self._bwrap_path,
+            "--unshare-user",
+            "--disable-userns",
+            "--unshare-pid",
+            "--unshare-ipc",
+            "--unshare-uts",
+            "--unshare-cgroup-try",
+            "--cap-drop",
+            "ALL",
             "--clearenv",
             "--die-with-parent",
             "--new-session",
-            "--unshare-pid",
             "--proc",
             "/proc",
             "--dev",
@@ -505,11 +720,9 @@ class BwrapSandbox(Sandbox):
             "--tmpfs",
             "/tmp",  # noqa: S108
         ]
-        if not net_enabled:
-            argv.append("--unshare-net")
         if self._setup_cache_dir is not None:
             argv.extend(["--bind", self._setup_cache_dir, "/cache"])
-        elif raw_net and self._config.writable_cache_mounts:
+        elif net_on and self._config.writable_cache_mounts:
             argv.extend(["--tmpfs", "/cache"])
 
         for host_path in _READ_ONLY_DIRS:
@@ -523,42 +736,29 @@ class BwrapSandbox(Sandbox):
         if git_dir is not None:
             argv.extend(["--ro-bind", git_dir, git_dir])
 
-        argv.extend(
-            [
-                "--bind",
-                self._repo_path,
-                self._config.workspace_path,
-            ]
-        )
+        argv.extend(["--bind", self._repo_path, self._config.workspace_path])
         for host_path, rel in protected_workspace_paths(self._repo_path):
             argv.extend(["--ro-bind", host_path, f"{self._config.workspace_path}/{rel}"])
-        argv.extend(
-            [
-                "--remount-ro",
-                "/",
-                "--chdir",
-                self._config.workspace_path,
-            ]
-        )
+        argv.extend(["--remount-ro", "/", "--chdir", self._config.workspace_path])
 
-        for key, value in self._build_env_vars(network_override=network_override).items():
+        for key, value in self._build_env_vars(setup=setup).items():
             argv.extend(["--setenv", key, value])
 
         shell_path = "/bin/bash" if Path("/bin/bash").exists() else "/bin/sh"
-        argv.extend([shell_path, "-lc", command])
+        argv.extend(["--seccomp", str(seccomp_fd), "--", shell_path, "-lc", command])
         return argv
 
-    def _build_env_vars(self, *, network_override: bool | None = None) -> dict[str, str]:
-        raw_net = self._config.network_enabled if network_override is None else network_override
+    def _build_env_vars(self, *, setup: bool = False) -> dict[str, str]:
+        net_on = self._egress_proxy is not None
         use_cache = self._setup_cache_dir is not None or (
-            raw_net and self._config.writable_cache_mounts
+            net_on and self._config.writable_cache_mounts
         )
         raw_path = os.environ.get("PATH", "/usr/bin:/bin")
         if use_cache and "/cache/mise/shims" not in raw_path:
             raw_path = f"/cache/mise/shims:/cache/home/.local/bin:{raw_path}"
         env_vars = {"PATH": raw_path}
         env_vars.update(sanitize_sandbox_env(self._config.env_vars))
-        apply_sandbox_cache_env(env_vars, use_cache=use_cache)
+        apply_sandbox_cache_env(env_vars, use_cache=use_cache or setup)
         if self._egress_proxy is not None and self._egress_proxy.bound_port is not None:
             env_vars.update(build_proxy_env_vars(self._egress_proxy.proxy_url))
         return env_vars

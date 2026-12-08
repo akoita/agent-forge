@@ -10,6 +10,7 @@ import sys
 import time
 import urllib.request
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -215,13 +216,53 @@ def test_preview_routes_require_auth_and_csrf(tmp_path: Path) -> None:
         assert bad.status_code == 422
 
 
-def test_bwrap_refuses_port_forwarding_with_network_off() -> None:
+def test_bwrap_forwards_ports_through_its_namespace_with_network_off(tmp_path: Path) -> None:
+    """The preview tunnel connects inside the sandbox's own namespace (#477)."""
     from agent_forge.sandbox.bwrap import BwrapSandbox
 
-    sandbox = BwrapSandbox()
-    sandbox._config = SandboxConfig(backend="bwrap", network_enabled=False)
-    with pytest.raises(NotImplementedError, match="network off"):
-        asyncio.run(sandbox.open_port(8000))
+    async def scenario() -> bytes:
+        async def echo(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            writer.write(await reader.read(100))
+            await writer.drain()
+            writer.close()
+
+        server = await asyncio.start_server(echo, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        sandbox = BwrapSandbox()
+        with (
+            patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
+            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+        ):
+            sandbox._bwrap_path = "/usr/bin/bwrap"
+            await sandbox.start(str(tmp_path), SandboxConfig(backend="bwrap"))
+        sandbox.listening_ports = AsyncMock(return_value={port})  # type: ignore[method-assign]
+        stream = await sandbox.open_port(port)
+        await stream.write(b"ping")
+        data = await stream.read()
+        await stream.close()
+        await sandbox.stop()
+        server.close()
+        return data
+
+    assert asyncio.run(scenario()) == b"ping"
+
+
+def test_bwrap_refuses_ports_nothing_listens_on(tmp_path: Path) -> None:
+    from agent_forge.sandbox.bwrap import BwrapSandbox
+
+    async def scenario() -> None:
+        sandbox = BwrapSandbox()
+        sandbox._bwrap_path = "/usr/bin/bwrap"
+        with patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"):
+            await sandbox.start(str(tmp_path), SandboxConfig(backend="bwrap"))
+        sandbox.listening_ports = AsyncMock(return_value=set())  # type: ignore[method-assign]
+        try:
+            with pytest.raises(ConnectionError, match="No server"):
+                await sandbox.open_port(8000)
+        finally:
+            await sandbox.stop()
+
+    asyncio.run(scenario())
 
 
 def test_warm_pool_touch_restarts_idle_timer() -> None:

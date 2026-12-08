@@ -546,11 +546,13 @@ class TestProxyConfigCliDockerBwrapAndVerification:
                     str(tmp_path),
                     SandboxConfig(backend="bwrap", allowed_egress_domains=["localhost"]),
                 )
-            with pytest.raises(SandboxStartupError, match="cannot enforce"):
-                await bs.start(
-                    str(tmp_path),
-                    SandboxConfig(backend="bwrap", allowed_egress_domains=["pypi.org"]),
-                )
+            await bs.start(
+                str(tmp_path),
+                SandboxConfig(backend="bwrap", allowed_egress_domains=["pypi.org"]),
+            )
+            assert bs._egress_proxy is not None
+            assert bs.network_status()["hosts"] == ["pypi.org"]
+            await bs.stop()
             assert bs._egress_proxy is None
 
     @pytest.mark.asyncio

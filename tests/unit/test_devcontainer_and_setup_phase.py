@@ -464,9 +464,10 @@ class TestTwoPhaseSetupDockerAndBwrap:
 
         assert len(recorded_argvs) == 2
         phase1_argv, phase2_argv = recorded_argvs
-        assert "--unshare-net" not in phase1_argv
+        # Setup reaches the network only through the proxy; later commands have none.
+        assert any(arg.startswith("HTTPS_PROXY") or "@127.0.0.1:" in arg for arg in phase1_argv)
         assert "--bind" in phase1_argv and cache_dir in phase1_argv
-        assert "--unshare-net" in phase2_argv
+        assert not any("@127.0.0.1:" in arg for arg in phase2_argv)
         assert "--bind" in phase2_argv and cache_dir in phase2_argv
         assert not Path(cache_dir).exists()
 
