@@ -4,6 +4,16 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-08
+
+Closes Milestone 24, Agent Swarms (experimental, #389). The swarm runtime shipped in 0.9.0, and the v0.9.0 tag already contains the two changes below; this release records them and the milestone. See `docs/eval/swarms-2026-12.md` for the swarm eval.
+
+### Added
+- **Release on milestone close (`.github/workflows/milestone-release.yml`, `scripts/milestone_release.py`):** closing a milestone tags `main` and publishes the GitHub release, with the CHANGELOG section as its notes. `milestone_release.py prepare` makes the release PR. See `RELEASING.md`.
+
+### Fixed
+- **Split swarm checks (`agent_forge/orchestration/`, #448):** each split part runs its own `check_command` instead of the folder's whole check, so a part no longer fails while another part's tests still fail. The whole-goal check on the swarm branch stays the gate.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added
