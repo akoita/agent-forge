@@ -24,8 +24,8 @@ jobs:
       - name: Install dependencies
         run: pip install -e ".[dev,service,gcs]"
 
-      - name: Build sandbox Docker image
-        run: make build-sandbox
+      - name: Build sandbox Docker images
+        run: make build-sandbox build-sandbox-universal
 
       - name: Run e2e tests
         run: make test-e2e
