@@ -1,15 +1,19 @@
-"""Build the bundled sandbox images from the Dockerfiles shipped with agent-forge.
+"""Get the bundled sandbox images: pull them from the registry, else build them.
 
 Studio offers this when a session asks for a sandbox image that Docker does not
-have, so the user does not have to find the right ``make build-sandbox-*``
-target. Only the images agent-forge ships a Dockerfile for can be built here;
-a custom image name is refused. Building an image does not change how the
-sandbox runs: the container keeps its network, user and resource limits.
+have, or one built from an older Dockerfile. Each bundled image carries a label
+with the SHA-256 of its Dockerfile, so a stale image is detected and replaced
+(ADR-040). A pulled image is used only when its label matches the Dockerfile
+this agent-forge ships; otherwise Studio builds it locally. Only the images
+agent-forge ships a Dockerfile for are handled; a custom image name is refused.
+Getting an image does not change how the sandbox runs: the container keeps its
+network, user and resource limits.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import threading
 import time
@@ -37,6 +41,10 @@ BUNDLED_DOCKERFILES: dict[str, str] = {
 }
 
 
+#: Image label holding the SHA-256 of the Dockerfile the image was built from.
+DOCKERFILE_LABEL = "org.agent-forge.dockerfile-sha256"
+
+
 def bundled_dockerfile(image: str) -> Path | None:
     """Return the shipped Dockerfile that builds *image*, or ``None``."""
     name = BUNDLED_DOCKERFILES.get(image.strip())
@@ -44,6 +52,35 @@ def bundled_dockerfile(image: str) -> Path | None:
         return None
     path = _SANDBOX_DIR / name
     return path if path.is_file() else None
+
+
+def dockerfile_digest(image: str) -> str | None:
+    """SHA-256 of the shipped Dockerfile that builds *image*, or ``None``."""
+    path = bundled_dockerfile(image)
+    if path is None:
+        return None
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def image_freshness(client: Any, image: str) -> str:
+    """``missing``, ``fresh``, ``stale``, ``unknown`` or ``custom`` (not bundled).
+
+    A bundled image without the label predates labels and counts as stale.
+    ``unknown`` means Docker returned no label data to compare.
+    """
+    digest = dockerfile_digest(image)
+    if digest is None:
+        return "custom"
+    try:
+        found = client.images.get(image)
+    except Exception:  # noqa: BLE001 - missing image, or Docker unreachable
+        return "missing"
+    labels = getattr(found, "labels", None)
+    if labels is None:
+        labels = {}
+    if not isinstance(labels, dict):
+        return "unknown"
+    return "fresh" if labels.get(DOCKERFILE_LABEL) == digest else "stale"
 
 
 @dataclass
@@ -56,6 +93,7 @@ class ImageBuild:
     total_steps: int = 0
     current: str = ""
     error: str = ""
+    source: str = ""  # pull | build
     started_at: float | None = None
     finished_at: float | None = None
     lines: deque[str] = field(default_factory=lambda: deque(maxlen=_MAX_LINES))
@@ -80,11 +118,13 @@ class ImageBuild:
                 self.total_steps = int(match.group(2))
                 self.current = match.group(3).strip()
 
-    def to_dict(self, *, present: bool) -> dict[str, Any]:
+    def to_dict(self, *, present: bool, stale: bool = False) -> dict[str, Any]:
         """JSON form for the Studio route."""
         return {
             "image": self.image,
             "present": present,
+            "stale": stale,
+            "source": self.source,
             "buildable": bundled_dockerfile(self.image) is not None,
             "state": self.state,
             "step": self.step,
@@ -101,32 +141,39 @@ class ImageBuild:
 
 
 class SandboxImageBuilder:
-    """Build bundled sandbox images in the background, one at a time.
+    """Pull or build bundled sandbox images in the background, one at a time.
 
     Args:
         client_factory: Returns a docker-py ``DockerClient``. Defaults to
             ``docker.from_env``.
+        registry: Registry namespace to pull prebuilt images from, such as
+            ``ghcr.io/akoita``. Empty skips the pull and always builds.
     """
 
-    def __init__(self, client_factory: Callable[[], Any] | None = None) -> None:
+    def __init__(
+        self, client_factory: Callable[[], Any] | None = None, *, registry: str = ""
+    ) -> None:
         self._client_factory = client_factory or _docker_from_env
+        self._registry = registry.strip().rstrip("/")
         self._builds: dict[str, ImageBuild] = {}
         self._lock = threading.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
 
-    def _present(self, image: str) -> bool:
+    def _freshness(self, image: str) -> str:
         try:
             client = self._client_factory()
-            client.images.get(image)
-        except Exception:  # noqa: BLE001 - missing image, or Docker unreachable
-            return False
-        return True
+        except Exception:  # noqa: BLE001 - Docker unreachable
+            return "missing"
+        return image_freshness(client, image)
 
     def status(self, image: str) -> dict[str, Any]:
-        """Report whether *image* exists and how its last build went."""
+        """Report whether *image* exists, is current, and how its last build went."""
         build = self._builds.get(image) or ImageBuild(image=image)
-        present = build.state != "building" and self._present(image)
-        return build.to_dict(present=present)
+        if build.state == "building":
+            return build.to_dict(present=False)
+        freshness = self._freshness(image)
+        present = freshness in {"fresh", "stale", "unknown", "custom"}
+        return build.to_dict(present=present, stale=freshness == "stale")
 
     def start(self, image: str) -> dict[str, Any]:
         """Start building *image* unless a build is already running.
@@ -137,7 +184,7 @@ class SandboxImageBuilder:
         dockerfile = bundled_dockerfile(image)
         if dockerfile is None:
             known = ", ".join(sorted(BUNDLED_DOCKERFILES))
-            msg = f"Studio can only build the images agent-forge ships: {known}"
+            msg = f"Studio can only get the images agent-forge ships: {known}"
             raise ValueError(msg)
         with self._lock:
             running = any(b.state == "building" for b in self._builds.values())
@@ -157,7 +204,10 @@ class SandboxImageBuilder:
     async def _run(self, build: ImageBuild, dockerfile: Path) -> None:
         logger.info("sandbox_image_build_started", image=build.image)
         try:
-            await asyncio.to_thread(self._build_blocking, build, dockerfile)
+            pulled = await asyncio.to_thread(self._pull_blocking, build)
+            if not pulled:
+                build.error = ""
+                await asyncio.to_thread(self._build_blocking, build, dockerfile)
         except Exception as exc:  # noqa: BLE001 - reported to the user
             build.error = build.error or str(exc) or type(exc).__name__
         build.finished_at = time.monotonic()
@@ -166,15 +216,48 @@ class SandboxImageBuilder:
             "sandbox_image_build_finished",
             image=build.image,
             state=build.state,
+            source=build.source,
             seconds=round(build.finished_at - (build.started_at or build.finished_at), 1),
         )
 
+    def _pull_blocking(self, build: ImageBuild) -> bool:
+        """Pull the prebuilt image; keep it only when its Dockerfile label matches."""
+        if not self._registry:
+            return False
+        repository, _, tag = build.image.rpartition(":")
+        digest = dockerfile_digest(build.image) or ""
+        remote = f"{self._registry}/{repository.rsplit('/', 1)[-1]}"
+        # Published as <tag>-<12 hex of the Dockerfile SHA-256>: the image built
+        # from exactly the Dockerfile this version ships.
+        remote_tag = f"{tag}-{digest[:12]}"
+        build.source = "pull"
+        build.current = f"Pulling {remote}:{remote_tag}"
+        client = self._client_factory()
+        try:
+            for chunk in client.api.pull(remote, tag=remote_tag, stream=True, decode=True):
+                if isinstance(chunk, dict) and not ("error" in chunk or "errorDetail" in chunk):
+                    build.apply(chunk)
+            pulled = client.images.get(f"{remote}:{remote_tag}")
+        except Exception as exc:  # noqa: BLE001 - fall back to a local build
+            logger.info("sandbox_image_pull_failed", image=build.image, error=str(exc))
+            build.lines.append(f"Pull failed ({exc}); building locally instead.")
+            return False
+        labels = getattr(pulled, "labels", None) or {}
+        if labels.get(DOCKERFILE_LABEL) != digest:
+            build.lines.append("The published image is for another version; building locally.")
+            return False
+        pulled.tag(repository, tag)
+        return True
+
     def _build_blocking(self, build: ImageBuild, dockerfile: Path) -> None:
+        build.source = "build"
+        build.current = ""
         client = self._client_factory()
         chunks: Iterable[dict[str, Any]] = client.api.build(
             path=str(dockerfile.parent),
             dockerfile=dockerfile.name,
             tag=build.image,
+            labels={DOCKERFILE_LABEL: dockerfile_digest(build.image) or ""},
             rm=True,
             forcerm=True,
             decode=True,

@@ -63,7 +63,7 @@ With Docker, a project that pins a toolchain version runs on the universal image
 | `Cargo.toml` | `agent-forge-sandbox:rust` | `make build-sandbox-rust` |
 | `pom.xml` or `build.gradle` | `agent-forge-sandbox:jvm` | `make build-sandbox-jvm` |
 
-You don't need to build them all ahead of time. When a project needs an image Docker does not have, Studio's error card offers **Build the sandbox image** and shows the build's progress. The CLI names the `make` target to run.
+You don't need to build them ahead of time. When a project needs an image Docker does not have, or one built from an older Dockerfile, Studio's error card offers **Build the sandbox image**. Studio first downloads the prebuilt image from `ghcr.io/akoita` that matches this version's Dockerfile, and builds it locally only when none is published. Once the image is ready, the card shrinks to a one-line note and the turn runs again. The CLI names the `make` target to run.
 
 The OS sandbox runs the agent's commands with your machine's own tools, so the project's runtime, such as `python3` or `node`, must be installed on the host. A Docker sandbox brings its own.
 

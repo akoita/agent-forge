@@ -17,7 +17,7 @@ Frontier cloud agents use one image instead:
 
 ## Decision
 
-1. **One universal image.** Docker sandboxes converge on `agent-forge-sandbox:universal`. It will be published to GHCR and pulled, with a local build as the fallback. Per-language images remain explicit opt-in presets until then.
+1. **One universal image.** Docker sandboxes converge on `agent-forge-sandbox:universal`. Per-language images remain until the universal image ships default runtimes.
 2. **Pins are read, never executed.** `agent_forge.sandbox.project_toolchains` parses `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version`, `go.mod` and `rust-toolchain(.toml)` on the host. Tool names and versions must match a strict pattern. Any tool mise knows is installed, through the backends that download release binaries (`core`, `aqua`, `ubi`, `github`, enforced with `MISE_ENABLE_BACKENDS`). Backends that run third-party scripts or package installs (`asdf`, `vfox`, `npm`, `pipx`, `cargo`, `go`, `gem`) are refused, and those pins are reported as skipped.
 3. **A pinned project uses the universal image.** With `toolchain = "auto"` and the stock image, a project that pins a version runs on the universal image, and `mise use --global tool@version` installs the pins from `/tmp`. mise never loads the project's own config during setup, so a hostile `mise.toml` cannot run hooks or plugins.
 4. **Setup egress is per step and always proxied.**
@@ -30,6 +30,7 @@ Frontier cloud agents use one image instead:
 
    Only the legacy `network_enabled = true` setting (no mode) keeps the unproxied network, because the user chose it. bwrap setup with the network off also gets the registries now, instead of `open`.
 5. **devcontainer.json and repository Dockerfiles still win** (ADR-018).
+6. **Images are published, labelled and kept fresh.** Every bundled image carries the label `org.agent-forge.dockerfile-sha256`. CI publishes each one to `ghcr.io/akoita/agent-forge-sandbox` as `<name>` and `<name>-<12 hex of that SHA>`. Studio pulls the second tag, keeps it only when the label matches the Dockerfile it ships, and otherwise builds locally with the label. A bundled image whose label is missing or different counts as stale: Docker sandboxes refuse it, and Studio offers to replace it. `sandbox.image_registry` sets the registry; empty always builds.
 
 ```mermaid
 flowchart LR
@@ -47,3 +48,5 @@ flowchart LR
 - Each session downloads its pinned toolchains again until a per-project cache lands (#478).
 - The toolchain step can reach `github.com`, because mise and Python builds download from GitHub releases. No project code runs during that step.
 - Docker `setup_command` with the network off no longer uses the open bridge network. It gets the read-only registries.
+- Images built before labels existed count as stale once, so each user replaces each image they use one time.
+- Published images are not signed yet. The label check catches version mismatches, not tampering; signing is a follow-up.

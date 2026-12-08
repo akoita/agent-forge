@@ -36,6 +36,7 @@ budget_action = "timeout"       # "timeout" or "pause"
 [sandbox]
 backend = "auto"                # native sandbox (bubblewrap), else Docker
 image = "agent-forge-sandbox:latest"
+image_registry = "ghcr.io/akoita"  # Prebuilt bundled images; "" always builds locally
 cpu_limit = 1.0
 memory_limit = "512m"
 timeout_seconds = 300

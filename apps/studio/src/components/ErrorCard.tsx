@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { AgentErrorInfo, SessionConfigOption } from "../types/acp";
-import type { SandboxImageClient } from "../types/workspace";
+import type { SandboxImageClient, SandboxImageStatus } from "../types/workspace";
+import { CheckCircle2 } from "lucide-react";
 import { SandboxImageBuild } from "./SandboxImageBuild";
 
 interface ErrorCardProps {
@@ -32,6 +33,7 @@ export function ErrorCard({
 }: ErrorCardProps) {
   const [picker, setPicker] = useState<string | null>(null);
   const [building, setBuilding] = useState(false);
+  const [ready, setReady] = useState<SandboxImageStatus | null>(null);
   const canBuild = Boolean(sandboxImages && error.image);
   const [copied, setCopied] = useState(false);
   const pickerOption = picker ? configOptions.find((opt) => opt.id === picker) : undefined;
@@ -70,6 +72,20 @@ export function ErrorCard({
     }
   };
 
+  // Once the image is ready the problem is solved: keep a one-line note, not the red card.
+  if (ready && error.image) {
+    const seconds = ready.elapsedSeconds !== null ? Math.round(ready.elapsedSeconds) : null;
+    return (
+      <div className="image-built-note" role="status">
+        <CheckCircle2 size={14} aria-hidden="true" />
+        <span>
+          {ready.source === "pull" ? "Downloaded" : "Built"} <code>{error.image}</code>
+          {seconds !== null ? ` in ${seconds} s` : null}
+        </span>
+      </div>
+    );
+  }
+
   return (
     <section className="error-card" role="alert" aria-label={error.title}>
       <div className="error-card-title">{error.title}</div>
@@ -92,7 +108,13 @@ export function ErrorCard({
       ) : null}
 
       {canBuild ? (
-        <SandboxImageBuild image={error.image!} client={sandboxImages!} onBuilt={onRetry} start={building} />
+        <SandboxImageBuild
+          image={error.image!}
+          client={sandboxImages!}
+          onBuilt={onRetry}
+          onReady={setReady}
+          start={building}
+        />
       ) : null}
 
       {pickerOption ? (

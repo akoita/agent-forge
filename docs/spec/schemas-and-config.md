@@ -74,6 +74,7 @@ escalate_on_failures = 2
 [sandbox]
 backend = "auto"                 # auto | native | bwrap | docker (ADR-039)
 image = "agent-forge-sandbox:latest"
+image_registry = "ghcr.io/akoita"  # Prebuilt bundled images; "" always builds locally
 cpu_limit = 1.0
 memory_limit = "512m"
 timeout_seconds = 300

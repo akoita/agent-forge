@@ -8,17 +8,21 @@ interface SandboxImageBuildProps {
   client: SandboxImageClient;
   /** Called once the image is built, to run the failed turn again. */
   onBuilt?: () => void;
+  /** Called with the final status once the image is ready, before ``onBuilt``. */
+  onReady?: (status: SandboxImageStatus) => void;
   /** Whether the card's own "Build" button was pressed. */
   start: boolean;
 }
 
 /** Build a missing sandbox image from the error card and show its progress. */
-export function SandboxImageBuild({ image, client, onBuilt, start }: SandboxImageBuildProps) {
+export function SandboxImageBuild({ image, client, onBuilt, onReady, start }: SandboxImageBuildProps) {
   const [status, setStatus] = useState<SandboxImageStatus | null>(null);
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const builtRef = useRef(onBuilt);
   builtRef.current = onBuilt;
+  const readyRef = useRef(onReady);
+  readyRef.current = onReady;
 
   const poll = useCallback(() => {
     timer.current = setTimeout(async () => {
@@ -28,6 +32,7 @@ export function SandboxImageBuild({ image, client, onBuilt, start }: SandboxImag
         if (next.state === "building") {
           poll();
         } else if (next.state === "done") {
+          readyRef.current?.(next);
           builtRef.current?.();
         }
       } catch (err) {
@@ -85,7 +90,7 @@ export function SandboxImageBuild({ image, client, onBuilt, start }: SandboxImag
       {status.state === "building" ? (
         <>
           <div className="image-build-line">
-            Building <code>{image}</code>
+            {status.source === "pull" ? "Downloading" : "Building"} <code>{image}</code>
             {totalSteps ? ` · step ${step} of ${totalSteps}` : " · starting"}
             {seconds !== null ? ` · ${seconds} s` : null}
           </div>

@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "agent_forge/sandbox/project_toolchains.py"
+      - "agent_forge/sandbox/image_build.py"
       - "agent_forge/sandbox/docker.py"
       - "tests/integration/test_pinned_toolchains_integration.py"
       - "agent_forge/sandbox/Dockerfile*"
@@ -17,6 +18,7 @@ on:
     branches: [main]
     paths:
       - "agent_forge/sandbox/project_toolchains.py"
+      - "agent_forge/sandbox/image_build.py"
       - "agent_forge/sandbox/docker.py"
       - "tests/integration/test_pinned_toolchains_integration.py"
       - "agent_forge/sandbox/Dockerfile*"
@@ -38,6 +40,9 @@ jobs:
     name: Build ${{ matrix.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # publish the prebuilt image that Studio pulls (ADR-040)
     strategy:
       fail-fast: false
       matrix:
@@ -78,6 +83,26 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
           CHECK: ${{ matrix.check }}
+
+      # Tags: <name> and <name>-<first 12 hex of the Dockerfile SHA-256>. Studio
+      # pulls the second, so every agent-forge version gets the image built from
+      # exactly its own Dockerfile, and builds locally when none is published.
+      - name: Publish to GHCR
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          tag="${IMAGE#agent-forge-sandbox:}"
+          digest="$(docker inspect --format '{{ index .Config.Labels "org.agent-forge.dockerfile-sha256" }}' "${IMAGE}")"
+          test "${#digest}" -eq 64
+          remote="ghcr.io/${OWNER}/agent-forge-sandbox"
+          for name in "${tag}" "${tag}-${digest:0:12}"; do
+            docker tag "${IMAGE}" "${remote}:${name}"
+            docker push "${remote}:${name}"
+          done
+        env:
+          IMAGE: ${{ matrix.image }}
+          OWNER: ${{ github.repository_owner }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   pinned-toolchains:
     name: Pinned toolchains on the universal image

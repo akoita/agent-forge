@@ -6,26 +6,29 @@ update-prices:             ## Refresh vendored model pricing from LiteLLM
 setup:                     ## Install dependencies
 	pip install -e ".[dev,service,gcs,redis]"
 
+# Label each bundled image with its Dockerfile SHA-256, so a stale image is detected (ADR-040).
+dockerfile_label = --label org.agent-forge.dockerfile-sha256=$$(python3 -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], 'rb').read()).hexdigest())" $(1))
+
 build-sandbox:             ## Build the sandbox Docker image
-	docker build -t agent-forge-sandbox:latest -f agent_forge/sandbox/Dockerfile .
+	docker build -t agent-forge-sandbox:latest $(call dockerfile_label,agent_forge/sandbox/Dockerfile) -f agent_forge/sandbox/Dockerfile agent_forge/sandbox
 
 build-sandbox-node:        ## Build the Node-focused sandbox image
-	docker build -t agent-forge-sandbox:node -f agent_forge/sandbox/Dockerfile.node .
+	docker build -t agent-forge-sandbox:node $(call dockerfile_label,agent_forge/sandbox/Dockerfile.node) -f agent_forge/sandbox/Dockerfile.node agent_forge/sandbox
 
 build-sandbox-go:          ## Build the Go-focused sandbox image
-	docker build -t agent-forge-sandbox:go -f agent_forge/sandbox/Dockerfile.go .
+	docker build -t agent-forge-sandbox:go $(call dockerfile_label,agent_forge/sandbox/Dockerfile.go) -f agent_forge/sandbox/Dockerfile.go agent_forge/sandbox
 
 build-sandbox-rust:        ## Build the Rust-focused sandbox image
-	docker build -t agent-forge-sandbox:rust -f agent_forge/sandbox/Dockerfile.rust .
+	docker build -t agent-forge-sandbox:rust $(call dockerfile_label,agent_forge/sandbox/Dockerfile.rust) -f agent_forge/sandbox/Dockerfile.rust agent_forge/sandbox
 
 build-sandbox-jvm:         ## Build the JVM-focused sandbox image
-	docker build -t agent-forge-sandbox:jvm -f agent_forge/sandbox/Dockerfile.jvm .
+	docker build -t agent-forge-sandbox:jvm $(call dockerfile_label,agent_forge/sandbox/Dockerfile.jvm) -f agent_forge/sandbox/Dockerfile.jvm agent_forge/sandbox
 
 build-sandbox-full:        ## Build the full Python+Node sandbox image
-	docker build -t agent-forge-sandbox:full -f agent_forge/sandbox/Dockerfile.full .
+	docker build -t agent-forge-sandbox:full $(call dockerfile_label,agent_forge/sandbox/Dockerfile.full) -f agent_forge/sandbox/Dockerfile.full agent_forge/sandbox
 
 build-sandbox-universal:   ## Build the universal mise-based sandbox image
-	docker build -t agent-forge-sandbox:universal -f agent_forge/sandbox/Dockerfile.universal .
+	docker build -t agent-forge-sandbox:universal $(call dockerfile_label,agent_forge/sandbox/Dockerfile.universal) -f agent_forge/sandbox/Dockerfile.universal agent_forge/sandbox
 
 test:                      ## Run all tests (excludes integration + e2e)
 	pytest --cov=agent_forge --cov-report=term-missing -m "not integration and not e2e"

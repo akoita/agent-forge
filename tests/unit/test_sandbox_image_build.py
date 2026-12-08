@@ -120,7 +120,7 @@ async def test_failed_build_reports_dockers_error() -> None:
 
 async def test_refuses_images_it_does_not_ship() -> None:
     builder = SandboxImageBuilder(client_factory=_FakeDocker)
-    with pytest.raises(ValueError, match="only build the images agent-forge ships"):
+    with pytest.raises(ValueError, match="only get the images agent-forge ships"):
         builder.start("acme/tools:latest")
 
 
@@ -157,3 +157,141 @@ def test_routes_need_auth_csrf_and_a_bundled_image(tmp_path: Path) -> None:
         ok = client.post("/settings/sandbox-image/build", json=query, headers=csrf)
         assert ok.status_code == 200
         assert ok.json()["state"] == "building"
+
+
+# --- Fresh images and pull-first (ADR-040) ------------------------------------
+
+from agent_forge.sandbox.image_build import (  # noqa: E402
+    DOCKERFILE_LABEL,
+    dockerfile_digest,
+    image_freshness,
+)
+
+_NODE = "agent-forge-sandbox:node"
+
+
+class _Labeled:
+    def __init__(self, labels: dict[str, str], tags: list[str] | None = None) -> None:
+        self.labels = labels
+        self.tags = tags if tags is not None else []
+
+    def tag(self, repository: str, tag: str) -> None:
+        self.tags.append(f"{repository}:{tag}")
+
+
+class _LabeledImages:
+    def __init__(self, images: dict[str, _Labeled]) -> None:
+        self.images = images
+
+    def get(self, image: str) -> _Labeled:
+        if image not in self.images:
+            raise LookupError(image)
+        return self.images[image]
+
+
+class _PullApi:
+    def __init__(self, client: _PullDocker) -> None:
+        self.client = client
+
+    def pull(self, repository: str, *, tag: str, stream: bool, decode: bool) -> Any:
+        self.client.pulls.append(f"{repository}:{tag}")
+        if self.client.pull_error:
+            raise RuntimeError("denied")
+        yield {"status": "Downloading"}
+        self.client.images.images[f"{repository}:{tag}"] = _Labeled(self.client.pulled_labels)
+
+    def build(self, **kwargs: Any) -> Any:
+        self.client.builds.append(kwargs)
+        yield {"stream": "Step 1/1 : FROM x\n"}
+        self.client.images.images[kwargs["tag"]] = _Labeled(kwargs["labels"])
+
+
+class _PullDocker:
+    def __init__(self, *, pulled_labels: dict[str, str], pull_error: bool = False) -> None:
+        self.images = _LabeledImages({})
+        self.api = _PullApi(self)
+        self.pulled_labels = pulled_labels
+        self.pull_error = pull_error
+        self.pulls: list[str] = []
+        self.builds: list[dict[str, Any]] = []
+
+
+def test_freshness_compares_the_dockerfile_label() -> None:
+    digest = dockerfile_digest(_NODE)
+    assert digest is not None and len(digest) == 64
+    client = _PullDocker(pulled_labels={})
+    assert image_freshness(client, _NODE) == "missing"
+    client.images.images[_NODE] = _Labeled({DOCKERFILE_LABEL: digest})
+    assert image_freshness(client, _NODE) == "fresh"
+    client.images.images[_NODE] = _Labeled({DOCKERFILE_LABEL: "0" * 64})
+    assert image_freshness(client, _NODE) == "stale"
+    client.images.images[_NODE] = _Labeled({})
+    assert image_freshness(client, _NODE) == "stale"
+    assert image_freshness(client, "acme/tools:1") == "custom"
+
+
+async def _finish(builder: SandboxImageBuilder, image: str) -> dict[str, Any]:
+    builder.start(image)
+    for _ in range(200):
+        status = builder.status(image)
+        if status["state"] != "building":
+            return status
+        await asyncio.sleep(0.01)
+    raise AssertionError("build did not finish")
+
+
+@pytest.mark.asyncio
+async def test_matching_published_image_is_pulled_and_tagged() -> None:
+    client = _PullDocker(pulled_labels={DOCKERFILE_LABEL: dockerfile_digest(_NODE) or ""})
+    builder = SandboxImageBuilder(lambda: client, registry="ghcr.io/akoita/")
+    status = await _finish(builder, _NODE)
+    remote = f"ghcr.io/akoita/agent-forge-sandbox:node-{(dockerfile_digest(_NODE) or '')[:12]}"
+    assert client.pulls == [remote]
+    assert client.builds == []
+    assert (status["state"], status["source"], status["stale"]) == ("done", "pull", False)
+    assert "agent-forge-sandbox:node" in client.images.images[remote].tags
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("labels", "error"), [({DOCKERFILE_LABEL: "old"}, False), ({}, True)])
+async def test_mismatched_or_failed_pull_builds_locally_with_the_label(
+    labels: dict[str, str], error: bool
+) -> None:
+    client = _PullDocker(pulled_labels=labels, pull_error=error)
+    builder = SandboxImageBuilder(lambda: client, registry="ghcr.io/akoita")
+    status = await _finish(builder, _NODE)
+    assert (status["state"], status["source"]) == ("done", "build")
+    assert client.builds[0]["labels"] == {DOCKERFILE_LABEL: dockerfile_digest(_NODE)}
+    assert image_freshness(client, _NODE) == "fresh"
+
+
+@pytest.mark.asyncio
+async def test_no_registry_always_builds() -> None:
+    client = _PullDocker(pulled_labels={})
+    status = await _finish(SandboxImageBuilder(lambda: client), _NODE)
+    assert client.pulls == []
+    assert status["source"] == "build"
+
+
+def test_stale_image_status_is_reported() -> None:
+    client = _PullDocker(pulled_labels={})
+    client.images.images[_NODE] = _Labeled({DOCKERFILE_LABEL: "old"})
+    status = SandboxImageBuilder(lambda: client).status(_NODE)
+    assert (status["present"], status["stale"]) == (True, True)
+
+
+@pytest.mark.asyncio
+async def test_docker_refuses_a_stale_bundled_image(tmp_path: Path) -> None:
+    from unittest.mock import MagicMock, patch
+
+    from agent_forge.llm.errors import SandboxStartupError
+    from agent_forge.sandbox.base import SandboxConfig
+    from agent_forge.sandbox.docker import DockerSandbox
+
+    client = MagicMock()
+    client.images.get.return_value = _Labeled({DOCKERFILE_LABEL: "old"})
+    with patch("agent_forge.sandbox.docker.docker") as mock_docker:
+        mock_docker.from_env.return_value = client
+        with pytest.raises(SandboxStartupError, match="is out of date"):
+            await DockerSandbox().start(str(tmp_path), SandboxConfig(image=_NODE))
+    client.containers.run.assert_not_called()

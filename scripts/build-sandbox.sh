@@ -43,10 +43,14 @@ case "$variant" in
     ;;
 esac
 
+# The label lets Agent Forge detect an image built from an older Dockerfile (ADR-040).
+digest="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$dockerfile")"
+
 echo "Building sandbox image $image_tag..."
 docker build \
     -t "$image_tag" \
+    --label "org.agent-forge.dockerfile-sha256=$digest" \
     -f "$dockerfile" \
-    "$PROJECT_ROOT"
+    "$PROJECT_ROOT/agent_forge/sandbox"
 
 echo "✅ Sandbox image built: $image_tag"

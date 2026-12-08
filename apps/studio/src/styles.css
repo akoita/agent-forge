@@ -3564,6 +3564,20 @@ button.verification-pill {
   color: var(--text-muted);
 }
 
+/* What a solved missing-image card collapses to once the image is ready. */
+.image-built-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1) 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.image-built-note svg {
+  color: var(--success);
+}
+
 .image-build-log pre {
   max-height: 160px;
   margin: 4px 0;

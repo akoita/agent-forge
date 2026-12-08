@@ -608,6 +608,10 @@ export interface SandboxImageStatus {
   present: boolean;
   /** True when agent-forge ships a Dockerfile for this image. */
   buildable: boolean;
+  /** True when the image was built from an older Dockerfile than this version ships. */
+  stale?: boolean;
+  /** How the last finished attempt got the image: pulled from the registry or built here. */
+  source?: "pull" | "build" | "";
   state: "idle" | "building" | "done" | "failed";
   step: number;
   totalSteps: number;

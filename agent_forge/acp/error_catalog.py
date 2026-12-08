@@ -172,6 +172,16 @@ def _docker_reason(message: str) -> str:
 def _classify_sandbox(
     lower: str, error_type: str, message: str
 ) -> tuple[str, str, str, list[str]] | None:
+    if _has(lower, "sandbox image") and _has(lower, "is out of date"):
+        image = _missing_image(message)
+        name = f"`{image}`" if image else "The sandbox image"
+        return (
+            "sandbox_image",
+            "The sandbox image is out of date",
+            f"{name} was built from an older Dockerfile than this version of Agent Forge "
+            "ships, so its toolchains may be behind. Studio can replace it for you.",
+            ["retry"],
+        )
     if _has(lower, *_MISSING_IMAGE) or (
         _has(lower, "sandbox image") and _has(lower, "not available", "not found")
     ):

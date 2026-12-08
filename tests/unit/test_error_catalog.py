@@ -237,3 +237,17 @@ def test_unknown_sandbox_failure_shows_dockers_reason() -> None:
     )
     assert info.code == "sandbox_start"
     assert "driver failed programming external connectivity" in info.cause
+
+
+def test_out_of_date_bundled_image_offers_the_build() -> None:
+    from agent_forge.acp.error_catalog import describe_error
+
+    info = describe_error(
+        "Sandbox image 'agent-forge-sandbox:go' is out of date: it was built from an older "
+        "Dockerfile than this agent-forge version ships.",
+        error_type="SandboxStartupError",
+    )
+    assert info.code == "sandbox_image"
+    assert info.title == "The sandbox image is out of date"
+    assert info.image == "agent-forge-sandbox:go"
+    assert info.actions[0] == "build_image"
