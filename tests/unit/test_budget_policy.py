@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 from typing import TYPE_CHECKING
@@ -10,7 +11,12 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from click.testing import CliRunner
 
-from agent_forge.agent.budget import BudgetPolicy, CancellationToken
+from agent_forge.agent.budget import (
+    BudgetPolicy,
+    CancellationToken,
+    StopRequested,
+    await_unless_stopped,
+)
 from agent_forge.agent.checkpoint import load_checkpoint, save_checkpoint
 from agent_forge.agent.core import react_loop
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
@@ -379,3 +385,89 @@ def test_cli_budget_flags_resume_and_cancel(
     assert resume_res.exit_code == 0, resume_res.stderr
     assert resumed_tokens == [5000]
     assert json.loads(resume_res.stdout)["state"] == "completed"
+
+
+class TestStopDuringModelCall:
+    """Stop must not wait for a hung model call to time out (#464)."""
+
+    @pytest.mark.asyncio
+    async def test_await_unless_stopped_returns_result(self) -> None:
+        async def quick() -> int:
+            return 7
+
+        assert await await_unless_stopped(quick(), CancellationToken()) == 7
+        assert await await_unless_stopped(quick(), None) == 7
+
+    @pytest.mark.asyncio
+    async def test_await_unless_stopped_abandons_on_cancel(self) -> None:
+        token = CancellationToken()
+        abandoned = asyncio.Event()
+
+        async def hang() -> int:
+            try:
+                await asyncio.sleep(3600)
+            except asyncio.CancelledError:
+                abandoned.set()
+                raise
+            return 1
+
+        asyncio.get_running_loop().call_later(0.05, token.cancel, "Stop pressed")
+        with pytest.raises(StopRequested, match="Stop pressed"):
+            await asyncio.wait_for(await_unless_stopped(hang(), token), timeout=5)
+        assert abandoned.is_set()
+        assert token._listeners == []
+
+    @pytest.mark.asyncio
+    async def test_already_stopped_token_never_starts_the_step(self) -> None:
+        token = CancellationToken()
+        token.cancel("before")
+        started = False
+
+        async def step() -> None:
+            nonlocal started
+            started = True
+
+        with pytest.raises(StopRequested):
+            await await_unless_stopped(step(), token)
+        assert not started
+
+    @pytest.mark.asyncio
+    async def test_cancel_during_hung_llm_call_ends_run_promptly(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(
+            "agent_forge.agent.core.save_run", lambda r: save_run(r, base_dir=tmp_path / "runs")
+        )
+        monkeypatch.setattr(
+            "agent_forge.observability.cost.save_summary",
+            lambda *_args: tmp_path / "summary.json",
+        )
+
+        async def hang(**_kwargs: object) -> LLMResponse:
+            await asyncio.sleep(3600)
+            raise AssertionError("unreachable")
+
+        llm = AsyncMock()
+        llm.complete.side_effect = hang
+        token = CancellationToken()
+        run = AgentRun(
+            task="Solve task", repo_path=str(tmp_path), config=AgentConfig(max_iterations=5)
+        )
+        asyncio.get_running_loop().call_later(0.1, token.cancel, "Stopped at your request.")
+
+        result = await asyncio.wait_for(
+            react_loop(
+                run,
+                llm,
+                _tool_registry(),
+                _NoopSandbox(),
+                cancellation_token=token,
+                raise_on_cancel=False,
+            ),
+            timeout=5,
+        )
+
+        assert result.state == RunState.CANCELLED
+        assert result.error == "Stopped at your request."

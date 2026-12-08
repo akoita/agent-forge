@@ -39,7 +39,12 @@ from agent_forge.llm.errors import (
     is_quota_exhausted,
     retries_exhausted_message,
 )
-from agent_forge.llm.retry import retry_stream_error
+from agent_forge.llm.retry import (
+    post_reaching_provider,
+    raise_stream_transport_error,
+    request_timeout,
+    retry_stream_error,
+)
 from agent_forge.observability import get_logger
 
 logger = get_logger("anthropic")
@@ -156,7 +161,7 @@ class AnthropicProvider(LLMProvider):
                     "POST",
                     "/messages",
                     json=body,
-                    timeout=httpx.Timeout(cfg.timeout_seconds),
+                    timeout=request_timeout(cfg.timeout_seconds),
                 ) as response:
                     if response.status_code >= 400:
                         await retry_stream_error(
@@ -186,10 +191,13 @@ class AnthropicProvider(LLMProvider):
                             yield LLMResponse(content=text, model=cfg.model, finish_reason="")
                     yield assembler.final(self._map_finish_reason)
                     return
-        except httpx.TimeoutException as exc:
-            raise LLMTimeoutError(
-                f"Anthropic streaming request timed out after {cfg.timeout_seconds}s"
-            ) from exc
+        except httpx.TransportError as exc:
+            raise_stream_transport_error(
+                exc,
+                provider="Anthropic",
+                base_url=self._base_url,
+                timeout_seconds=cfg.timeout_seconds,
+            )
 
     # ------------------------------------------------------------------
     # Request Building
@@ -457,10 +465,14 @@ class AnthropicProvider(LLMProvider):
         max_retries = _MAX_RETRIES if config.max_retries is None else config.max_retries
         for attempt in range(max_retries + 1):
             try:
-                resp = await self._client.post(
+                resp = await post_reaching_provider(
+                    self._client,
                     url,
+                    provider="Anthropic",
+                    base_url=self._base_url,
+                    logger=logger,
                     json=body,
-                    timeout=httpx.Timeout(config.timeout_seconds),
+                    timeout=request_timeout(config.timeout_seconds),
                 )
                 if resp.status_code in _RETRYABLE_STATUS_CODES:
                     if attempt < max_retries and not is_quota_exhausted(resp):

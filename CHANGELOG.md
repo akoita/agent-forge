@@ -28,6 +28,10 @@ All notable changes to Agent Forge are documented in this file.
   - Control-plane execution responses add `simulated` and `outcome`. `agent-forge system run` prints `SIMULATED` and `agent-forge deploy run` prints a notice for simulated runs (`#283`).
 
 ### Fixed
+- **Failures explain themselves and Stop is instant (`agent_forge/llm/`, `agent_forge/agent/`, `agent_forge/acp/`):**
+  - An unreachable provider (refused, reset or dropped connection, DNS failure) now shows "The provider could not be reached" instead of "The turn failed". All providers retry it twice within three seconds and connect with a 15 s limit.
+  - Stop ends a turn within about a second while it waits on the model; before, it waited for the request to time out (up to 120 s) and then reported a network error.
+  - Studio tells "Docker is not running" apart from "The sandbox image is missing", and known failures no longer print a full traceback to the console.
 - **Self-contained README examples (`README.md`, `examples/new-buggy-app.sh`):** each use case now starts with `bash examples/new-buggy-app.sh`, which creates or resets the `/tmp/buggy-app` demo repository. Before, a section run on its own failed with `Directory '/tmp/buggy-app' does not exist`.
 - **ACP editor setup (`docs/acp-ide-interop.md`):** Zed, JetBrains and Neovim snippets install Agent Forge from GitHub with `uvx --from git+https://github.com/akoita/agent-forge`, since `agent-forge==0.8.0` is not on PyPI.
 - **Super-Agent no-change tickets (`agent_forge/orchestration/super_agent_dispatcher.py`):** a worker's empty patch no longer sends the ticket to the inbox when the base revision already passes the verify command. The ticket is integrated as `already_satisfied`. Before, two tickets on the same file left the second one `blocked_on_human`.

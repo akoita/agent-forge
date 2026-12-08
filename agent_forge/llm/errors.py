@@ -6,6 +6,7 @@ All exceptions inherit from :class:`AgentForgeError`.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 
@@ -40,6 +41,10 @@ class LLMTimeoutError(LLMError):
 
 class LLMResponseError(LLMError):
     """Malformed or unparseable response from the LLM."""
+
+
+class LLMConnectionError(LLMError):
+    """The provider could not be reached: refused, reset, DNS failure or a dropped stream."""
 
 
 # ---------------------------------------------------------------------------
@@ -153,3 +158,20 @@ def is_quota_exhausted(resp: Any) -> bool:
     except Exception:  # noqa: BLE001 — streamed body may be unread
         return False
     return any(marker in text for marker in _QUOTA_MARKERS)
+
+
+def connection_error_message(provider: str, base_url: str, exc: BaseException) -> str:
+    """Describe a transport failure without leaking request details.
+
+    Args:
+        provider: Provider display name, such as ``"Anthropic"``.
+        base_url: The endpoint the adapter called.
+        exc: The ``httpx`` transport error.
+
+    Returns:
+        One sentence naming the endpoint and the low-level reason.
+    """
+    reason = str(exc).strip() or type(exc).__name__
+    # Some providers (Gemini) pass the key as a query parameter: never echo one.
+    reason = re.sub(r"(?i)(key=)[^&\s]+", r"\1***", reason)
+    return f"Could not reach {provider} at {base_url}: {reason}"

@@ -15,6 +15,9 @@ Standard Agent Client Protocol (`stdio` and authenticated WebSocket) plus the bu
 - Sends the turn's usage and limits (tokens, cost, elapsed time, context fill) in the `_agentforge/usage` extension notification after each model call. Clients that do not know it ignore it.
 - Ends each `session/prompt` response of a turn that called a tool with a receipt in `_meta.agentForge.receipt`: files changed with line counts, commands, verification, tokens, cost and duration, all derived from the run journal.
 - Describes a run-ending error in `_meta.agentForge.error` of the `session/prompt` response, or in `data.agentForge.error` of the JSON-RPC error when the request itself fails: `code`, `title`, `cause`, recovery `actions` (`retry`, `switch_model`, `switch_provider`, `new_session`, `add_key`), `detail` without command-line flags, and the `runId` and journal entry (`journal.path`, `journal.seq`). The matching `agent_message_chunk` carries `_meta.agentForge.runError: true` so a client that shows the card can skip the text.
+- Names the failure in `code`: `missing_key`, `invalid_key`, `quota_exhausted`, `rate_limited`, `budget`, `context_overflow`, `docker_down`, `sandbox_image`, `sandbox_start`, `network` or `unknown`.
+- Retries an unreachable provider (refused, reset or dropped connection, DNS failure, no connection within 15 s) twice, one and two seconds apart, then ends the turn with `network`. A stream that drops midway is not retried, since part of the answer may already be shown.
+- Ends a turn within about a second of `session/cancel`, even while it waits on the model. A running tool command still finishes first.
 - Serves **Agent Forge Studio** (`apps/studio/`) with file tree, Monaco editor & diff review, integrated PTY terminal (`WS /ws/terminal`), repo memory editor, and the Super-Agent chat with worker threads.
 
 ## Where it runs

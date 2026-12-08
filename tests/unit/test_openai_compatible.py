@@ -22,7 +22,7 @@ from agent_forge.eval.benchmark import _RecordingLLM
 from agent_forge.llm import is_local_endpoint
 from agent_forge.llm.base import LLMConfig, Message, Role, ToolDefinition
 from agent_forge.llm.capabilities import resolve_capabilities
-from agent_forge.llm.errors import LLMResponseError
+from agent_forge.llm.errors import LLMConnectionError
 from agent_forge.llm.factory import create_provider, provider_names
 from agent_forge.llm.openai import OpenAIProvider
 from agent_forge.llm.qualification import probe_endpoint_capabilities, probe_model
@@ -216,13 +216,13 @@ class TestKeylessAndWireHardening:
 
     @respx.mock
     @pytest.mark.asyncio
-    async def test_connect_error_translates_to_llm_response_error(self) -> None:
+    async def test_connect_error_translates_to_llm_connection_error(self) -> None:
         respx.post("http://localhost:11434/v1/chat/completions").mock(
             side_effect=httpx.ConnectError("Connection refused")
         )
         provider = OpenAIProvider("", base_url="http://localhost:11434/v1")
         with pytest.raises(
-            LLMResponseError, match="Could not connect to OpenAI-compatible endpoint"
+            LLMConnectionError, match="Could not reach OpenAI at http://localhost:11434/v1"
         ):
             await provider.complete(
                 [Message(role=Role.USER, content="hi")],

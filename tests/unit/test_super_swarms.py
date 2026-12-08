@@ -785,12 +785,14 @@ def test_swarm_routes_list_compare_choose_and_merge(
 
         sid = client.portal.call(_start)
         # Generous: a loaded CI runner can take seconds to settle the members.
-        for _ in range(1500):
+        # A wall-clock deadline, since each poll itself slows down under load.
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
             if client.get(f"/workspace/super/swarms/{sid}").json()["swarm"]["state"] == "selecting":
                 break
-            time.sleep(0.01)
+            time.sleep(0.02)
         full = client.get(f"/workspace/super/swarms/{sid}").json()
-        assert [c["title"] for c in full["candidates"]] == ["A", "B"]
+        assert [c["title"] for c in full["candidates"]] == ["A", "B"], full["swarm"]
         pick = full["candidates"][1]["thread_id"]
         assert (
             client.post(

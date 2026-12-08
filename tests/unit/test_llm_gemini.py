@@ -5,6 +5,7 @@ Uses respx to mock httpx requests to the Gemini REST API.
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx
@@ -188,6 +189,17 @@ class TestGeminiComplete:
 
 class TestGeminiErrors:
     """Tests for error handling and retry logic."""
+
+    @pytest.fixture(autouse=True)
+    def _instant_backoff(self, monkeypatch: pytest.MonkeyPatch) -> list[float]:
+        """Skip real backoff waits; retries took about a minute per test."""
+        waits: list[float] = []
+
+        async def _sleep(seconds: float) -> None:
+            waits.append(seconds)
+
+        monkeypatch.setattr(asyncio, "sleep", _sleep)
+        return waits
 
     @respx.mock
     @pytest.mark.asyncio
