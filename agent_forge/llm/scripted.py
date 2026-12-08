@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 TOUR_MODEL = "scripted-tour"
 
 #: The read-only command the tour runs.
-TOUR_COMMAND = "ls -la /workspace"
+TOUR_COMMAND = "ls -la ."
 
 _PREFERRED = ("readme.md", "readme", "readme.rst", "readme.txt")
 _TEXT_SUFFIXES = (".md", ".txt", ".py", ".js", ".ts", ".toml", ".json", ".yaml", ".yml")
@@ -80,7 +80,7 @@ class ScriptedTourProvider(LLMProvider):
         step = len(made)
         if step == 0:
             return self._response(
-                call=ToolCall(id="tour_1", name="list_directory", arguments={"path": "/workspace"})
+                call=ToolCall(id="tour_1", name="list_directory", arguments={"path": "."})
             )
         if "read_file" not in made and "run_shell" not in made:
             self._read_path = _pick_file(_last_tool_output(messages))

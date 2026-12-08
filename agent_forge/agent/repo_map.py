@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.instructions import _estimate_tokens
+from agent_forge.workspace_root import relative_to_root
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -65,7 +66,6 @@ _SUPPORTED_EXTENSIONS: frozenset[str] = frozenset(
 
 _IDENT_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]{2,})\b")
 _UPPER_CONST_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,}$")
-_WORKSPACE_PREFIX = "/workspace"
 
 _LANG_DEF_PATTERNS: dict[str, tuple[tuple[str, re.Pattern[str]], ...]] = {
     "js": (
@@ -665,8 +665,10 @@ def _build_dependency_graph(
 
 def _normalize_focus_path(raw: str) -> str:
     text = raw.strip().replace("\\", "/")
-    if text.startswith(_WORKSPACE_PREFIX + "/"):
-        return text[len(_WORKSPACE_PREFIX) + 1 :].lstrip("/")
+    if text.startswith("/"):
+        rel = relative_to_root(text)
+        if rel is not None:
+            return "" if rel == "." else rel
     return text.lstrip("./")
 
 

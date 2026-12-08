@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -10,6 +11,7 @@ import httpx
 
 from agent_forge.tools.base import Tool, ToolResult
 from agent_forge.tools.git_common import github_token, parse_github_repo, validate_ref_name
+from agent_forge.workspace_root import sandbox_root
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -80,7 +82,7 @@ class CreatePRTool(Tool):
             return repo
 
         remote_result = await sandbox.exec(
-            "git -C /workspace remote get-url origin",
+            f"git -C {shlex.quote(sandbox_root(sandbox))} remote get-url origin",
             timeout_seconds=30,
         )
         if remote_result.exit_code != 0:
@@ -198,7 +200,7 @@ class CreatePRTool(Tool):
             start=start,
             argument_key="head",
             field_name="head",
-            command="git -C /workspace rev-parse --abbrev-ref HEAD",
+            command=f"git -C {shlex.quote(sandbox_root(sandbox))} rev-parse --abbrev-ref HEAD",
             default_error="Unable to determine current branch",
         )
         if isinstance(head, ToolResult):
@@ -210,7 +212,10 @@ class CreatePRTool(Tool):
             start=start,
             argument_key="base",
             field_name="base",
-            command="git -C /workspace symbolic-ref --quiet --short refs/remotes/origin/HEAD",
+            command=(
+                f"git -C {shlex.quote(sandbox_root(sandbox))} "
+                "symbolic-ref --quiet --short refs/remotes/origin/HEAD"
+            ),
             default_error="Unable to determine default base branch",
             transform=lambda value: value.removeprefix("origin/"),
         )

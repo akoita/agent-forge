@@ -146,6 +146,7 @@ from agent_forge.tools.sandbox_permission import (
     is_session_grantable,
 )
 from agent_forge.tools.update_plan import UpdatePlanTool
+from agent_forge.workspace_root import sandbox_root
 
 #: Report a session's sandbox network, or turn it off (RFC-008).
 NETWORK_METHOD = "_agentforge/network"
@@ -335,7 +336,7 @@ class _ClientBufferReadFileTool(Tool):
         raw_path = str(arguments.get("path", "") or "").strip()
         if raw_path:
             try:
-                resolved_ws = validate_path(raw_path)
+                resolved_ws = validate_path(raw_path, sandbox_root(sandbox))
             except ValueError:
                 resolved_ws = ""
             if resolved_ws:

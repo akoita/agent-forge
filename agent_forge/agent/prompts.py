@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from agent_forge.sandbox.base import parse_published_port
+from agent_forge.workspace_root import DEFAULT_WORKSPACE_ROOT, normalize_root, workspace_root
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -27,7 +28,7 @@ precondition-checked edits; do not rewrite entire files unnecessarily.
 4. If you encounter an error, analyze it and try a different approach.
 5. When the task is complete, provide a summary of what you changed and why.
 6. {network_rule}
-7. Stay within the /workspace directory.
+7. Stay within the {workspace_root} directory.
 
 ## Sandbox
 - Backend: {sandbox_backend}
@@ -76,6 +77,18 @@ def _format_network_rule(network_enabled: bool, network_egress: str = "") -> tup
     )
 
 
+def _workspace_fact(root: str) -> str:
+    where = (
+        f"{root} is a live mount of the task's folder on the host, not a copy."
+        if root == DEFAULT_WORKSPACE_ROOT
+        else f"{root} is the task's folder on the host itself, not a copy."
+    )
+    return (
+        f"- {where} Your edits land there immediately, and the user's editor reads the "
+        "same files. There is nothing to sync, push or pull for the user to see them."
+    )
+
+
 def _format_workspace_facts(
     sandbox_backend: str,
     network_enabled: bool,
@@ -83,13 +96,12 @@ def _format_workspace_facts(
     *,
     sandbox_persists: bool = False,
     sandbox_preview: bool = False,
+    workspace_dir: str | None = None,
 ) -> str:
     """Describe where edits land and what the user can reach, so the agent never guesses."""
     lines = [
         "## Where Your Work Lands",
-        "- /workspace is a live mount of the task's folder on the host, not a copy. "
-        "Your edits land there immediately, and the user's editor reads the same files. "
-        "There is nothing to sync, push or pull for the user to see them.",
+        _workspace_fact(workspace_dir or workspace_root()),
         f"- Your commands run inside the {sandbox_backend} sandbox, not on the user's machine. "
         "The user can run commands in their own terminal.",
     ]
@@ -171,12 +183,14 @@ def render_system_prompt(
     scoped_instructions: str | None = None,
     prompt_scope: str | None = None,
     extension_prompts: list[str] | None = None,
+    workspace_dir: str | None = None,
     sandbox_persists: bool = False,
     sandbox_preview: bool = False,
     **template_vars: object,
 ) -> str:
     """Render a system prompt template with runtime context and extensions."""
     network_rule, network_status = _format_network_rule(network_enabled, network_egress)
+    root = normalize_root(workspace_dir or workspace_root())
     format_vars: dict[str, object] = {
         "tool_descriptions": _format_tool_descriptions(tool_definitions),
         "sandbox_backend": sandbox_backend,
@@ -186,6 +200,7 @@ def render_system_prompt(
         "command_timeout_seconds": command_timeout_seconds,
         "repo_context": _format_repo_context(repo_instructions, repo_map, repo_memory),
         "task_description": task,
+        "workspace_root": root,
         **template_vars,
     }
     if "{workspace_facts}" in template:
@@ -195,6 +210,7 @@ def render_system_prompt(
             published_ports,
             sandbox_persists=sandbox_persists,
             sandbox_preview=sandbox_preview,
+            workspace_dir=root,
         )
     if "{published_ports_section}" in template:
         ports_list = [p.strip() for p in (published_ports or ()) if p and p.strip()]
@@ -234,6 +250,7 @@ def build_system_prompt(
     scoped_instructions: str | None = None,
     prompt_scope: str | None = None,
     extension_prompts: list[str] | None = None,
+    workspace_dir: str | None = None,
     sandbox_persists: bool = False,
     sandbox_preview: bool = False,
 ) -> str:
@@ -254,6 +271,7 @@ def build_system_prompt(
         scoped_instructions=scoped_instructions,
         prompt_scope=prompt_scope,
         extension_prompts=extension_prompts,
+        workspace_dir=workspace_dir,
         sandbox_persists=sandbox_persists,
         sandbox_preview=sandbox_preview,
     )
@@ -286,7 +304,7 @@ extension instructions below.
 2. Make small, focused changes. Do not rewrite entire files unnecessarily.
 3. Follow all scope and modification constraints specified in the task or profile.
 4. {network_rule}
-5. Stay within the /workspace directory.
+5. Stay within the {workspace_root} directory.
 6. Your FINAL action before stopping MUST be writing .agent-forge/report.json.
 
 ## Sandbox
@@ -316,6 +334,7 @@ def build_hosted_system_prompt(
     scoped_instructions: str | None = None,
     prompt_scope: str | None = None,
     extension_prompts: list[str] | None = None,
+    workspace_dir: str | None = None,
 ) -> str:
     """Render the hosted system prompt with structured report emission."""
     return render_system_prompt(
@@ -334,5 +353,6 @@ def build_hosted_system_prompt(
         scoped_instructions=scoped_instructions,
         prompt_scope=prompt_scope,
         extension_prompts=extension_prompts,
+        workspace_dir=workspace_dir,
         report_schema=report_schema,
     )

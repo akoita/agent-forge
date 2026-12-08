@@ -7,6 +7,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.tools.base import Tool, ToolResult
+from agent_forge.workspace_root import sandbox_root
 
 if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
@@ -49,7 +50,9 @@ class GitCommitTool(Tool):
             )
 
         start = time.monotonic()
-        status = await sandbox.exec("git -C /workspace diff --cached --quiet", timeout_seconds=30)
+        status = await sandbox.exec(
+            f"git -C {shlex.quote(sandbox_root(sandbox))} diff --cached --quiet", timeout_seconds=30
+        )
         if status.exit_code == 0:
             elapsed_ms = int((time.monotonic() - start) * 1000)
             return ToolResult(
@@ -68,7 +71,7 @@ class GitCommitTool(Tool):
             )
 
         result = await sandbox.exec(
-            f"git -C /workspace commit -m {shlex.quote(message)}",
+            f"git -C {shlex.quote(sandbox_root(sandbox))} commit -m {shlex.quote(message)}",
             timeout_seconds=30,
         )
         elapsed_ms = int((time.monotonic() - start) * 1000)

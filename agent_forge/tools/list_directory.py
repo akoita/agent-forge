@@ -7,6 +7,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.tools.base import Tool, ToolResult, validate_path
+from agent_forge.workspace_root import sandbox_root
 
 if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
@@ -34,8 +35,7 @@ class ListDirectoryTool(Tool):
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "Path to list (default: /workspace)",
-                    "default": "/workspace",
+                    "description": "Path to list (default: the workspace root)",
                 },
                 "recursive": {
                     "type": "boolean",
@@ -52,12 +52,12 @@ class ListDirectoryTool(Tool):
 
     async def execute(self, arguments: dict[str, Any], sandbox: Sandbox) -> ToolResult:
         """List directory contents using find."""
-        path = arguments.get("path", "/workspace")
+        path = arguments.get("path") or sandbox_root(sandbox)
         recursive = arguments.get("recursive", False)
         max_depth = arguments.get("max_depth", 3)
 
         try:
-            resolved = validate_path(path)
+            resolved = validate_path(path, sandbox_root(sandbox))
         except ValueError as exc:
             return ToolResult(output="", error=str(exc), exit_code=1)
 

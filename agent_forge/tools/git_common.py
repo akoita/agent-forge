@@ -13,12 +13,12 @@ _BRANCH_NAME_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
 _REVISION_RE = re.compile(r"^[A-Za-z0-9._/@~^:-]+$")
 
 
-def resolve_git_path(path: str) -> str:
+def resolve_git_path(path: str, root: str = WORKSPACE_ROOT) -> str:
     """Validate a workspace path and convert it to a git-relative pathspec."""
-    resolved = validate_path(path)
-    if resolved == WORKSPACE_ROOT:
+    resolved = validate_path(path, root)
+    if resolved == root:
         return "."
-    return posixpath.relpath(resolved, WORKSPACE_ROOT)
+    return posixpath.relpath(resolved, root)
 
 
 def validate_ref_name(ref: str, *, field_name: str) -> str:

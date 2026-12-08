@@ -18,6 +18,7 @@ from agent_forge.agent.instructions import (
 from agent_forge.agent.memory import DEFAULT_MEMORY_PATH, RenderedMemory, RepoMemoryStore
 from agent_forge.agent.repo_map import RepoMap, build_repo_map
 from agent_forge.llm.base import Message, Role, ToolCall, ToolDefinition
+from agent_forge.workspace_root import relative_to_root
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -25,7 +26,6 @@ if TYPE_CHECKING:
     from agent_forge.agent.models import AgentRun, ToolInvocation
     from agent_forge.config import ContextSettings
 
-_WORKSPACE_PREFIX = "/workspace"
 _SUMMARY_HEADER_PREFIX = "[CONTEXT SUMMARY"
 _VERIFY_CMD_RE = re.compile(
     r"\b(pytest|unittest|ruff|mypy|flake8|npm\s+test|cargo\s+test|go\s+test|make\s+test)\b",
@@ -61,10 +61,10 @@ def estimate_messages_tokens(messages: Sequence[Message]) -> int:
 def normalize_workspace_path(raw_path: str) -> str:
     """Normalize a sandbox ``/workspace/...`` or relative path for consistent tracking."""
     text = raw_path.strip().replace("\\", "/")
-    if text == _WORKSPACE_PREFIX:
-        return "."
-    if text.startswith(_WORKSPACE_PREFIX + "/"):
-        return text[len(_WORKSPACE_PREFIX) + 1 :].lstrip("/") or "."
+    if text.startswith("/"):
+        rel = relative_to_root(text)
+        if rel is not None:
+            return rel
     return text.lstrip("./") or "."
 
 

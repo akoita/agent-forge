@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.llm.base import TokenUsage
 from agent_forge.observability.cost import _estimate_cost
+from agent_forge.workspace_root import relative_to_root
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -21,13 +22,14 @@ if TYPE_CHECKING:
 #: Tools whose ``command`` argument is a shell command the receipt lists.
 _COMMAND_TOOLS = frozenset({"run_shell", "shell_start"})
 _MAX_COMMAND_CHARS = 200
-_SANDBOX_ROOT = "/workspace/"
 
 
 def _relative(path: str, root: str | None) -> str:
     """Show a path relative to the sandbox mount or the workspace *root*."""
-    if path.startswith(_SANDBOX_ROOT):
-        return path[len(_SANDBOX_ROOT) :]
+    if path.startswith("/"):
+        rel = relative_to_root(path)
+        if rel is not None and rel != ".":
+            return rel
     if root:
         prefix = root.rstrip("/") + "/"
         if path.startswith(prefix):
