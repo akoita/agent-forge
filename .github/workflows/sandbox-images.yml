@@ -1,0 +1,74 @@
+name: Sandbox images
+
+# Build every bundled sandbox image, so a broken Dockerfile or a base image
+# change shows up here instead of on a user's machine. Runs when a Dockerfile
+# changes, and weekly to catch upstream base image drift.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "agent_forge/sandbox/Dockerfile*"
+      - "Makefile"
+      - ".github/workflows/sandbox-images.yml"
+  push:
+    branches: [main]
+    paths:
+      - "agent_forge/sandbox/Dockerfile*"
+      - "Makefile"
+      - ".github/workflows/sandbox-images.yml"
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: build-sandbox
+            image: agent-forge-sandbox:latest
+            check: "git --version && python --version && ruff --version"
+          - target: build-sandbox-node
+            image: agent-forge-sandbox:node
+            check: "git --version && node --version && pnpm --version && yarn --version"
+          - target: build-sandbox-go
+            image: agent-forge-sandbox:go
+            check: "git --version && go version"
+          - target: build-sandbox-rust
+            image: agent-forge-sandbox:rust
+            check: "git --version && cargo --version"
+          - target: build-sandbox-jvm
+            image: agent-forge-sandbox:jvm
+            check: "git --version && java -version"
+          - target: build-sandbox-full
+            image: agent-forge-sandbox:full
+            check: "git --version && python --version && node --version && pnpm --version && yarn --version"
+          - target: build-sandbox-universal
+            image: agent-forge-sandbox:universal
+            check: "git --version && mise --version"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Build the image
+        run: make "${TARGET}"
+        env:
+          TARGET: ${{ matrix.target }}
+
+      - name: Check its tools run as the sandbox user
+        run: docker run --rm --network none "${IMAGE}" bash -c "${CHECK}"
+        env:
+          IMAGE: ${{ matrix.image }}
+          CHECK: ${{ matrix.check }}
