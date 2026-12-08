@@ -3,7 +3,8 @@
 
 Subcommands::
 
-    # On a branch: bump the version and turn [Unreleased] into a dated section.
+    # On a branch: bump the version (pyproject, __init__, agent.json) and
+    # turn [Unreleased] into a dated section.
     python scripts/milestone_release.py prepare 0.9.0
 
     # Print the CHANGELOG section of a version (used for the release notes).
@@ -33,10 +34,13 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 _PYPROJECT = _REPO_ROOT / "pyproject.toml"
 _INIT = _REPO_ROOT / "agent_forge" / "__init__.py"
 _CHANGELOG = _REPO_ROOT / "CHANGELOG.md"
+_AGENT_JSON = _REPO_ROOT / "agent.json"
 
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 _PYPROJECT_VERSION_RE = re.compile(r'^(version\s*=\s*")([^"]+)(")', re.MULTILINE)
 _INIT_VERSION_RE = re.compile(r'^(__version__\s*=\s*")([^"]+)(")', re.MULTILINE)
+_MANIFEST_VERSION_RE = re.compile(r'^(\s*"version":\s*")([^"]+)(")', re.MULTILINE)
+_MANIFEST_PIN_RE = re.compile(r'("agent-forge==)([^"]+)(")')
 _UNRELEASED = "## [Unreleased]"
 _SKIP_MARKER = re.compile(r"^\s*release:\s*none\s*$", re.IGNORECASE | re.MULTILINE)
 
@@ -59,6 +63,7 @@ def prepare(
     pyproject: Path = _PYPROJECT,
     init: Path = _INIT,
     changelog: Path = _CHANGELOG,
+    agent_json: Path = _AGENT_JSON,
 ) -> None:
     """Bump the package version and date the CHANGELOG's [Unreleased] section.
 
@@ -68,6 +73,7 @@ def prepare(
         pyproject: Path to ``pyproject.toml``.
         init: Path to ``agent_forge/__init__.py``.
         changelog: Path to ``CHANGELOG.md``.
+        agent_json: Path to the ACP registry manifest ``agent.json``.
 
     Raises:
         ReleaseError: When the version is malformed or a file lacks the expected line.
@@ -90,6 +96,10 @@ def prepare(
         _replace_version(init.read_text(encoding="utf-8"), _INIT_VERSION_RE, version, str(init)),
         encoding="utf-8",
     )
+    manifest = agent_json.read_text(encoding="utf-8")
+    manifest = _replace_version(manifest, _MANIFEST_VERSION_RE, version, str(agent_json))
+    manifest = _replace_version(manifest, _MANIFEST_PIN_RE, version, str(agent_json))
+    agent_json.write_text(manifest, encoding="utf-8")
     changelog.write_text(log, encoding="utf-8")
 
 

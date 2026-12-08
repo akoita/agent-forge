@@ -48,7 +48,12 @@ def repo(tmp_path: Path) -> dict[str, Path]:
         "pyproject": tmp_path / "pyproject.toml",
         "init": tmp_path / "__init__.py",
         "changelog": tmp_path / "CHANGELOG.md",
+        "agent_json": tmp_path / "agent.json",
     }
+    files["agent_json"].write_text(
+        '{\n  "id": "agent-forge",\n  "version": "0.8.0",\n'
+        '  "distribution": {"uvx": {"package": "agent-forge==0.8.0"}}\n}\n'
+    )
     files["pyproject"].write_text(
         '[project]\nname = "agent-forge"\nversion = "0.8.0"\n\n'
         '[tool.ruff]\ntarget-version = "py311"\n'
@@ -64,6 +69,9 @@ def test_prepare_bumps_versions_and_dates_changelog(repo: dict[str, Path]) -> No
     assert 'version = "0.9.0"' in repo["pyproject"].read_text()
     assert 'target-version = "py311"' in repo["pyproject"].read_text()
     assert '__version__ = "0.9.0"' in repo["init"].read_text()
+    manifest = repo["agent_json"].read_text()
+    assert '"version": "0.9.0"' in manifest
+    assert "agent-forge==0.9.0" in manifest
     log = repo["changelog"].read_text()
     assert "## [Unreleased]\n\n## [0.9.0] - 2026-12-08\n\n### Added\n- New thing." in log
     assert mr.release_notes("0.9.0", repo["changelog"]) == "### Added\n- New thing.\n"

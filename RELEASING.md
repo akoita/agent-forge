@@ -38,7 +38,7 @@ Nothing is published to PyPI. Never push release commits directly to `main`, nev
    python3 scripts/milestone_release.py prepare <X.Y.Z>
    ```
 
-   This bumps `pyproject.toml` and `agent_forge/__init__.py`, and turns `## [Unreleased]` in `CHANGELOG.md` into `## [<X.Y.Z>] - <today>`.
+   This bumps `pyproject.toml`, `agent_forge/__init__.py` and the ACP manifest `agent.json`, and turns `## [Unreleased]` in `CHANGELOG.md` into `## [<X.Y.Z>] - <today>`.
 3. Edit the new CHANGELOG section so it leads with what the milestone delivered for users. Check the notes render as expected:
 
    ```bash
