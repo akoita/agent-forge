@@ -339,6 +339,8 @@ class SandboxConfig:
     build_args: dict[str, str] = field(default_factory=dict)
     build_target: str | None = None
     setup_command: str = ""
+    toolchain_pins: list[str] = field(default_factory=list)
+    """``tool@version`` specs installed with mise before the session (#478)."""
     setup_timeout_seconds: int = 300
     workspace_path: str = "/workspace"
     cpu_limit: float = 1.0

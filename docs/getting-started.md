@@ -53,17 +53,15 @@ Run `agent-forge doctor` to see which sandbox works on your machine. To force on
 
 The OS sandbox uses your machine's own toolchains, read-only, so the project's own versions apply and no image is needed.
 
-With Docker, each project type gets its own sandbox image, picked from the project's top-level files:
+With Docker, a project that pins a toolchain version runs on the universal image (`agent-forge-sandbox:universal`), and Agent Forge installs the pinned versions before the session starts. It reads them from `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version`, `go.mod` and `rust-toolchain.toml`, and handles Node, Python, Go and Rust ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)). Other projects still get a language image:
 
-| Project has | Image | Build it with |
+| Project has, without a pin | Image | Build it with |
 | --- | --- | --- |
 | `pyproject.toml`, `requirements.txt` or nothing | `agent-forge-sandbox:latest` | `make build-sandbox` |
 | `package.json` or `tsconfig.json` | `agent-forge-sandbox:node` | `make build-sandbox-node` |
 | Python and Node markers | `agent-forge-sandbox:full` | `make build-sandbox-full` |
-| `go.mod` | `agent-forge-sandbox:go` | `make build-sandbox-go` |
 | `Cargo.toml` | `agent-forge-sandbox:rust` | `make build-sandbox-rust` |
 | `pom.xml` or `build.gradle` | `agent-forge-sandbox:jvm` | `make build-sandbox-jvm` |
-| `mise.toml` or `.tool-versions` | `agent-forge-sandbox:universal` | `make build-sandbox-universal` |
 
 You don't need to build them all ahead of time. When a project needs an image Docker does not have, Studio's error card offers **Build the sandbox image** and shows the build's progress. The CLI names the `make` target to run.
 

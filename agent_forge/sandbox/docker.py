@@ -52,6 +52,7 @@ from agent_forge.sandbox.ports import (
     parse_listening_ports,
     relay_env,
 )
+from agent_forge.sandbox.project_toolchains import ToolchainPlan, plan_from_specs
 from agent_forge.sandbox.sessions import SessionLimits, SessionSnapshot
 
 if TYPE_CHECKING:
@@ -159,26 +160,52 @@ class DockerSandbox(Sandbox):
         return await asyncio.to_thread(ensure_dockerfile_image, self._client, spec)
 
     async def _run_setup_phase(self, repo_path: str, image: str, cfg: SandboxConfig) -> str:
+        """Install pinned toolchains, then run ``setup_command``, in a throwaway container.
+
+        Each step gets its own egress policy (#478). The toolchain step runs no
+        project code and may reach the registries plus the toolchain download
+        hosts. ``setup_command`` runs project code, so it gets the session's
+        policy, or the read-only registries when the session network is off.
+        Neither step ever uses the unproxied bridge network unless the user
+        chose the legacy open network.
+        """
         cache_dir = create_setup_cache_dir()
+        plan = plan_from_specs(cfg.toolchain_pins)
+        opened_for_setup = False
+        session_policy = self._egress_policy if self._egress_proxy is not None else None
         setup_container: Container | None = None
-        run_kwargs = self._build_container_run_kwargs(
-            image=image,
-            cfg=cfg,
-            repo_path=repo_path,
-            network_enabled=True,
-            published_ports={},
-            setup_cache_dir=cache_dir,
-        )
         try:
+            if not self._legacy_open():
+                first = self._setup_policy(repo_path, plan, session_policy)
+                opened_for_setup = await self._apply_setup_policy(first)
+            run_kwargs = self._build_container_run_kwargs(
+                image=image,
+                cfg=cfg,
+                repo_path=repo_path,
+                network_enabled=True,
+                published_ports={},
+                setup_cache_dir=cache_dir,
+            )
             setup_container = await asyncio.to_thread(
                 lambda: self._client.containers.run(**run_kwargs)
             )
             assert setup_container is not None  # noqa: S101
-            result, _ = await self._exec_container_with_fallback(
-                setup_container,
-                cfg.setup_command,
-                timeout_seconds=cfg.setup_timeout_seconds,
-            )
+            if plan.pins:
+                await self._install_toolchains(setup_container, plan, cfg)
+            if cfg.setup_command.strip():
+                if not self._legacy_open():
+                    await self._apply_setup_policy(
+                        self._setup_policy(repo_path, None, session_policy)
+                    )
+                result, _ = await self._exec_container_with_fallback(
+                    setup_container,
+                    cfg.setup_command,
+                    timeout_seconds=cfg.setup_timeout_seconds,
+                )
+                if result.exit_code != 0:
+                    detail = (result.stderr or result.stdout).strip()
+                    msg = f"Sandbox setup_command failed (exit {result.exit_code}): {detail}"
+                    raise SandboxStartupError(msg)
         except Exception as exc:
             shutil.rmtree(cache_dir, ignore_errors=True)
             if isinstance(exc, SandboxStartupError):
@@ -188,13 +215,75 @@ class DockerSandbox(Sandbox):
         finally:
             if setup_container is not None:
                 await self._stop_container_instance(setup_container)
-
-        if result.exit_code != 0:
-            shutil.rmtree(cache_dir, ignore_errors=True)
-            detail = (result.stderr or result.stdout).strip()
-            msg = f"Sandbox setup_command failed (exit {result.exit_code}): {detail}"
-            raise SandboxStartupError(msg)
+            await self._restore_session_policy(session_policy, opened_for_setup=opened_for_setup)
         return cache_dir
+
+    @staticmethod
+    def _setup_policy(
+        repo_path: str,
+        plan: ToolchainPlan | None,
+        session_policy: EgressPolicy | None,
+    ) -> EgressPolicy:
+        """The egress one setup step may use; see :meth:`_run_setup_phase`."""
+        if session_policy is not None and session_policy.allow_any_public:
+            return session_policy
+        base = session_policy or resolve_egress_policy(
+            "registries",
+            network_enabled=False,
+            allowed_egress_domains=[],
+            repo_path=repo_path,
+        )
+        assert base is not None  # noqa: S101 - registries always yields a policy
+        if plan is None or not plan.pins:
+            return base
+        domains = tuple(dict.fromkeys((*base.domains, *plan.egress_domains())))
+        return EgressPolicy(mode=base.mode, domains=domains, http_methods=base.http_methods)
+
+    async def _apply_setup_policy(self, policy: EgressPolicy) -> bool:
+        """Enforce *policy* for setup; return whether a proxy was opened for it."""
+        if self._egress_proxy is not None:
+            self._egress_proxy.update_policy(
+                policy.domains,
+                allow_any_public=policy.allow_any_public,
+                allowed_ports=policy.ports,
+                http_methods=policy.http_methods,
+            )
+            self._egress_policy = policy
+            return False
+        await self._open_egress(policy)
+        return True
+
+    async def _restore_session_policy(
+        self, session_policy: EgressPolicy | None, *, opened_for_setup: bool
+    ) -> None:
+        if opened_for_setup:
+            await self._stop_egress_proxy()
+            self._egress_policy = None
+        elif session_policy is not None and self._egress_proxy is not None:
+            await self._apply_setup_policy(session_policy)
+
+    async def _install_toolchains(
+        self, container: Container, plan: ToolchainPlan, cfg: SandboxConfig
+    ) -> None:
+        """Install the project's pinned versions with mise (no project code runs)."""
+        pins = ", ".join(f"{pin.spec} from {pin.source}" for pin in plan.pins)
+        probe, _ = await self._exec_container_with_fallback(
+            container, "command -v mise", timeout_seconds=30
+        )
+        if probe.exit_code != 0:
+            msg = (
+                f"The project pins {pins}, but the image {cfg.image} has no mise to install "
+                'them. Use the universal sandbox image (toolchain = "auto") or a devcontainer.'
+            )
+            raise SandboxStartupError(msg)
+        logger.info("sandbox_toolchain_install", pins=pins)
+        result, _ = await self._exec_container_with_fallback(
+            container, plan.install_command(), timeout_seconds=cfg.setup_timeout_seconds
+        )
+        if result.exit_code != 0:
+            detail = (result.stderr or result.stdout).strip()[-800:]
+            msg = f"Could not install the pinned toolchains ({pins}): {detail}"
+            raise SandboxStartupError(msg)
 
     async def start(self, repo_path: str, config: SandboxConfig | None = None) -> None:
         """Create and start the sandbox container.
@@ -218,7 +307,7 @@ class DockerSandbox(Sandbox):
             image = await self._prepare_image(cfg, repo_path)
             self._setup_cache_dir = (
                 await self._run_setup_phase(repo_path, image, cfg)
-                if cfg.setup_command.strip()
+                if cfg.setup_command.strip() or cfg.toolchain_pins
                 else None
             )
         except BaseException:

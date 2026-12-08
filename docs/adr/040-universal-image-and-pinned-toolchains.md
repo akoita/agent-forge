@@ -1,0 +1,49 @@
+# ADR-040: One Universal Docker Image with Project-Pinned Toolchains
+
+- **Status:** Accepted
+- **Date:** 2026-12-08
+- **Issues:** [#478](https://github.com/akoita/agent-forge/issues/478) · Epic [#474](https://github.com/akoita/agent-forge/issues/474)
+- **Deciders:** `@akoita`
+- **Builds on:** [ADR-018](018-devcontainer-universal-mise-and-two-phase-setup.md), [ADR-039](039-os-native-sandbox-default.md), [RFC-008](../rfcs/008-sandbox-permissions-for-coding-sessions.md)
+
+## Context
+
+Docker sandboxes picked one image per language. Fixed images fall behind the versions projects pin. For example, the Go image ships Go 1.23, a project with `go 1.26` in `go.mod` fails, and the official `golang` base image sets `GOTOOLCHAIN=local`, so Go cannot fetch the newer release itself. A per-language image cannot cover dozens of languages and their versions.
+
+Frontier cloud agents use one image instead:
+
+- **Codex cloud** runs `codex-universal`, picks versions in settings, and runs setup scripts with internet access while the agent phase is offline by default ([docs](https://learn.chatgpt.com/docs/environments/cloud-environment.md)).
+- **Claude Code cloud sessions** ship one image with Python, Node 20–22, Ruby, PHP, Java, Go and Rust, and install anything else in a setup script under the environment's network policy ([docs](https://code.claude.com/docs/en/cloud-environments)).
+
+## Decision
+
+1. **One universal image.** Docker sandboxes converge on `agent-forge-sandbox:universal`. It will be published to GHCR and pulled, with a local build as the fallback. Per-language images remain explicit opt-in presets until then.
+2. **Pins are read, never executed.** `agent_forge.sandbox.project_toolchains` parses `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version`, `go.mod` and `rust-toolchain(.toml)` on the host. Versions must match a strict pattern. Only Node, Python, Go and Rust are installed automatically; other tools are reported as skipped.
+3. **A pinned project uses the universal image.** With `toolchain = "auto"` and the stock image, a project that pins a version runs on the universal image, and `mise use --global tool@version` installs the pins from `/tmp`. mise never loads the project's own config during setup, so a hostile `mise.toml` cannot run hooks or plugins.
+4. **Setup egress is per step and always proxied.**
+
+   | Step | Runs project code | May reach |
+   | --- | --- | --- |
+   | Toolchain install | No | Read-only registries, the mise version index, and the toolchain's official download hosts |
+   | `setup_command` | Yes | The session's network mode, or the read-only registries when the session network is off |
+   | Agent session | Yes | The session's network mode (off by default) |
+
+   Only the legacy `network_enabled = true` setting (no mode) keeps the unproxied network, because the user chose it. bwrap setup with the network off also gets the registries now, instead of `open`.
+5. **devcontainer.json and repository Dockerfiles still win** (ADR-018).
+
+```mermaid
+flowchart LR
+    R[Project files] -->|parsed on host| P{Pins?}
+    P -->|no| L[Language image, until the universal image ships runtimes]
+    P -->|yes| U[Universal image]
+    U --> T[Toolchain step: mise use --global, toolchain hosts]
+    T --> S[setup_command: registries]
+    S --> A[Session: network off]
+```
+
+## Consequences
+
+- Go, Node, Python and Rust projects get the version they pin with no manual step.
+- Each session downloads its pinned toolchains again until a per-project cache lands (#478).
+- The toolchain step can reach `github.com`, because mise and Python builds download from GitHub releases. No project code runs during that step.
+- Docker `setup_command` with the network off no longer uses the open bridge network. It gets the read-only registries.

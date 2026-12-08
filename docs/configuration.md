@@ -428,6 +428,8 @@ Repositories with `.devcontainer/devcontainer.json` or `.devcontainer.json` reso
 - `agent-forge-sandbox:full`: Python + Node for mixed-language repos
 - `agent-forge-sandbox:universal`: `debian:bookworm-slim` with `build-essential` and `mise`
 
+A project that pins Node, Python, Go or Rust runs on the universal image, and the pinned versions are installed with `mise` before the session starts ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)).
+
 Build images with `./scripts/build-sandbox.sh <python|node|go|rust|jvm|full|universal>`.
 
 ### Sandbox Backends
@@ -474,7 +476,7 @@ Rules that hold in every proxied mode:
 - **Docker needs a Linux engine on the same machine,** because the proxy binds the network's gateway. Docker Desktop fails to start with a clear error instead of opening the network.
 - **bwrap serves the proxy inside the sandbox's own network namespace,** which has only loopback. The legacy `network_enabled = true` becomes `open` through the proxy; the host network is never shared.
 - **No `published_ports` on Docker.** They need the open bridge network. Use the Studio preview tunnel, which works without network. bwrap relays published ports from the host's `127.0.0.1` into its namespace in every mode.
-- **`setup_command` runs in the same mode.** On bwrap, setup with the network `off` gets `open` through the proxy so it can install dependencies.
+- **Setup runs through the proxy too.** Installing pinned toolchains may reach the registries plus the toolchain download hosts. `setup_command` gets the session's mode, or the read-only registries when the network is `off` ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)).
 - **The agent prompt names the mode and the reachable hosts.**
 
 HTTPS is tunnelled, so the proxy checks the host and port but cannot see the method. `registry.npmjs.org` also accepts `npm publish`; so a prompt-injected command with a token planted by an attacker could publish data there. Keep Node projects in `off` mode when that matters. Auto never opens `registries` by itself when the folder has an `.npmrc` or `.yarnrc` with an auth token; it asks instead. Cursor's default registry list and Codex's domain rules share this limit.

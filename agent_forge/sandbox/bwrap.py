@@ -325,13 +325,16 @@ class BwrapSandbox(Sandbox):
         """Run ``setup_command`` with a writable cache, through the egress proxy.
 
         Setup uses the session's network mode; with the network off it gets
-        the proxied ``open`` mode so it can install dependencies. Either way
-        it never reaches the host's loopback, LAN or cloud metadata.
+        the read-only package registries, as Docker setup does (#478). Either
+        way it never reaches the host's loopback, LAN or cloud metadata.
         """
         assert self._repo_path is not None  # noqa: S101
         self._setup_cache_dir = create_setup_cache_dir()
         setup_policy = self._startup_policy(cfg, self._repo_path) or resolve_egress_policy(
-            "open", network_enabled=False, allowed_egress_domains=[], repo_path=self._repo_path
+            "registries",
+            network_enabled=False,
+            allowed_egress_domains=[],
+            repo_path=self._repo_path,
         )
         assert setup_policy is not None  # noqa: S101
         await self._open_egress(setup_policy)
