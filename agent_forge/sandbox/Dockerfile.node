@@ -12,7 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tree \
     && rm -rf /var/lib/apt/lists/*
 
-RUN npm install -g pnpm yarn
+# The node image already ships Yarn 1; installing it again fails with EEXIST.
+RUN npm install -g pnpm
 
 WORKDIR /workspace
 
