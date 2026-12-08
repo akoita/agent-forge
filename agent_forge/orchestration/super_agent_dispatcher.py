@@ -37,7 +37,7 @@ from agent_forge.orchestration.super_agent import (
 from agent_forge.orchestration.super_agent_store import keep_ticket_change
 from agent_forge.orchestration.worktree import IntegrationResult, WorktreeManager
 from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
-from agent_forge.sandbox.factory import create_sandbox
+from agent_forge.sandbox.factory import create_sandbox, workspace_dir_for
 from agent_forge.tools.base import ToolRegistry
 
 if TYPE_CHECKING:
@@ -330,6 +330,7 @@ class SubagentTicketWorker:
             network_enabled=False,
             command_timeout_seconds=child_sb_cfg.timeout_seconds,
             prompt_scope=scope_text,
+            workspace_dir=workspace_dir_for(child_sb_cfg.backend, str(ctx.worktree_path)),
         )
         effective_approval = "auto" if is_read_only else ctx.approval_gate.mode
         # The ticket's budget is the explicit bound for its worker; the parent

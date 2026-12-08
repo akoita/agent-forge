@@ -47,11 +47,12 @@ The agent runs its commands in a sandbox. By default Agent Forge uses your opera
 | Your machine | Do this once | Pass on each command |
 | --- | --- | --- |
 | Linux or WSL2 | `sudo apt install bubblewrap` (or your distro's package) | Nothing: the OS sandbox is the default |
-| macOS, Windows without WSL2 | Start Docker, then run `make build-sandbox-universal` from the clone (on Debian and Ubuntu, `sudo apt install make` first) | Nothing: Docker is used when the OS sandbox is not available |
+| macOS | Nothing: Seatbelt ships with macOS | Nothing: the OS sandbox is the default |
+| Windows without WSL2 | Start Docker, then run `make build-sandbox-universal` from the clone | Nothing: Docker is used when the OS sandbox is not available |
 
 Run `agent-forge doctor` to see which sandbox works on your machine. To force one, set `AGENT_FORGE_SANDBOX_BACKEND` to `native` or `docker`. If neither works, a run refuses to start and names the fix. It never runs commands unsandboxed.
 
-The OS sandbox uses your machine's own toolchains, read-only, so the project's own versions apply and no image is needed.
+The OS sandbox uses your machine's own toolchains, read-only, so the project's own versions apply and no image is needed. On macOS the agent works on the project's real path instead of `/workspace`, because macOS cannot remount folders.
 
 With Docker, every project runs on one universal image (`agent-forge-sandbox:universal`), like the cloud environments of Codex and Claude Code ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)):
 

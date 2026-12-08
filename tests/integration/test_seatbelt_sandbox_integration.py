@@ -1,0 +1,119 @@
+"""SeatbeltSandbox on a real Mac (#480). Runs in the macOS sandbox workflow."""
+
+from __future__ import annotations
+
+import asyncio
+import platform
+from pathlib import Path
+
+import pytest
+
+from agent_forge.sandbox.base import SandboxConfig
+from agent_forge.sandbox.preflight import check_seatbelt
+from agent_forge.sandbox.seatbelt import SeatbeltSandbox
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        platform.system() != "Darwin" or not check_seatbelt().ok, reason="needs macOS Seatbelt"
+    ),
+]
+
+
+def _repo(tmp: Path) -> Path:
+    home_tmp = Path.home() / ".af-sb-test"
+    home_tmp.mkdir(exist_ok=True)
+    repo = Path(home_tmp, tmp.name, "proj")
+    (repo / ".git").mkdir(parents=True)
+    (repo / "README.md").write_text("# hi\n", encoding="utf-8")
+    return repo.resolve()
+
+
+def _run(coro_factory: object) -> object:
+    return asyncio.run(coro_factory())  # type: ignore[operator]
+
+
+def test_workspace_is_the_real_path_and_writable(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+
+    async def go() -> None:
+        sb = SeatbeltSandbox()
+        await sb.start(str(repo), SandboxConfig(backend="seatbelt"))
+        try:
+            assert sb.workspace_root == str(repo)
+            pwd = await sb.exec("pwd")
+            assert pwd.stdout.strip() == str(repo)
+            await sb.write_file(f"{repo}/src/a.txt", "hello")
+            assert await sb.read_file(f"{repo}/src/a.txt") == "hello"
+            git = await sb.exec("git --version")
+            assert git.exit_code == 0, git.stderr
+        finally:
+            await sb.stop()
+
+    _run(go)
+
+
+def test_writes_outside_and_into_protected_paths_are_denied(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    outside = repo.parent / "outside.txt"
+
+    async def go() -> None:
+        sb = SeatbeltSandbox()
+        await sb.start(str(repo))
+        try:
+            assert (await sb.exec(f"echo x > {outside}")).exit_code != 0
+            hook = await sb.exec("mkdir -p .git/hooks && echo x > .git/hooks/pre-commit")
+            assert hook.exit_code != 0
+            cfg = await sb.exec("echo '[core]' >> .git/config")
+            assert cfg.exit_code != 0
+            secret = await sb.exec(f"ls {Path.home()}")
+            assert secret.exit_code != 0
+        finally:
+            await sb.stop()
+
+    _run(go)
+    assert not outside.exists()
+    assert not (repo / ".git" / "hooks" / "pre-commit").exists()
+    assert not (repo / ".git" / "config").exists()
+
+
+def test_network_off_then_registries_through_the_proxy(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    curl = "curl -sS -o /dev/null -w '%{http_code}' --max-time 15"
+
+    async def go() -> None:
+        sb = SeatbeltSandbox()
+        await sb.start(str(repo), SandboxConfig(backend="seatbelt", network_mode="off"))
+        try:
+            off = await sb.exec(f"{curl} https://pypi.org/simple/", timeout_seconds=30)
+            assert off.stdout.strip() in ("", "000"), off.stdout
+            await sb.set_network_mode("registries")
+            ok = await sb.exec(f"{curl} https://pypi.org/simple/", timeout_seconds=30)
+            assert ok.stdout.strip() == "200", (ok.stdout, ok.stderr)
+            blocked = await sb.exec(f"{curl} https://example.com/", timeout_seconds=30)
+            assert blocked.stdout.strip() != "200", blocked.stdout
+            direct = await sb.exec(
+                f"{curl} --noproxy '*' https://pypi.org/simple/", timeout_seconds=30
+            )
+            assert direct.stdout.strip() in ("", "000"), direct.stdout
+        finally:
+            await sb.stop()
+
+    _run(go)
+
+
+def test_background_session_runs_under_the_sandbox(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+
+    async def go() -> None:
+        sb = SeatbeltSandbox()
+        await sb.start(str(repo))
+        try:
+            snap = await sb.start_session("echo session-ok; sleep 1", pty=False, wait_seconds=2)
+            if "session-ok" not in snap.page.text:
+                snap = await sb.poll_session(snap.session_id, wait_seconds=2)
+            assert "session-ok" in snap.page.text
+        finally:
+            await sb.stop()
+
+    _run(go)

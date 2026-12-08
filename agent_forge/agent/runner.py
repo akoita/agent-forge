@@ -23,6 +23,7 @@ from agent_forge.sandbox.devcontainer import (
     discover_devcontainer,
     resolve_dockerfile_spec,
 )
+from agent_forge.sandbox.factory import workspace_dir_for
 from agent_forge.sandbox.network_policy import describe_egress
 from agent_forge.sandbox.project_toolchains import detect_tool_pins
 from agent_forge.sandbox.toolchain import (
@@ -351,6 +352,9 @@ def render_task_system_prompt(
             scoped_instructions=scoped_instructions,
             prompt_scope=prompt_scope,
             extension_prompts=extension_prompts,
+            workspace_dir=workspace_dir_for(
+                sandbox_config.backend, str(repo_path) if repo_path else None
+            ),
         )
     return build_system_prompt(
         task,
@@ -369,6 +373,9 @@ def render_task_system_prompt(
         extension_prompts=extension_prompts,
         sandbox_persists=sandbox_persists,
         sandbox_preview=sandbox_preview,
+        workspace_dir=workspace_dir_for(
+            sandbox_config.backend, str(repo_path) if repo_path else None
+        ),
     )
 
 
