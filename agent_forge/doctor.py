@@ -1,0 +1,155 @@
+"""``agent-forge doctor``: check what a first run needs on this machine.
+
+Each check reports what it found and, when something is missing, the one
+command or step that fixes it. Checks only read state: nothing is installed or
+changed.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
+
+from agent_forge.llm.credentials import resolve_api_key
+from agent_forge.sandbox.preflight import PreflightResult, check_bwrap, check_docker
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from agent_forge.config import ForgeConfig
+
+Status = Literal["ok", "missing", "optional"]
+MIN_PYTHON = (3, 11)
+MIN_NODE_MAJOR = 22
+
+
+@dataclass(frozen=True)
+class DoctorCheck:
+    """One line of the doctor report.
+
+    ``missing`` blocks real runs; ``optional`` only affects one feature.
+    """
+
+    name: str
+    status: Status
+    detail: str
+    hint: str = ""
+
+
+def run_checks(cfg: ForgeConfig, *, studio_app: Path | None = None) -> list[DoctorCheck]:
+    """Return every check, in the order a new user sets things up."""
+    checks = [_check_python(), _check_git(), _check_sandbox(cfg), _check_model_key(cfg)]
+    if studio_app is not None and (studio_app / "package.json").is_file():
+        checks.append(_check_studio(studio_app))
+    return checks
+
+
+def _check_python() -> DoctorCheck:
+    version = ".".join(str(part) for part in sys.version_info[:3])
+    if sys.version_info[:2] >= MIN_PYTHON:
+        return DoctorCheck("Python", "ok", f"Python {version}")
+    return DoctorCheck(
+        "Python", "missing", f"Python {version} is too old", "Install Python 3.11 or newer."
+    )
+
+
+def _check_git() -> DoctorCheck:
+    git = shutil.which("git")
+    if git is None:
+        return DoctorCheck("Git", "missing", "git is not installed", "Install Git.")
+    return DoctorCheck("Git", "ok", git)
+
+
+def _from_preflight(name: str, result: PreflightResult) -> DoctorCheck:
+    return DoctorCheck(name, "ok" if result.ok else "missing", result.detail, result.hint)
+
+
+def _check_sandbox(cfg: ForgeConfig) -> DoctorCheck:
+    backend = cfg.sandbox.backend
+    if backend == "bwrap":
+        return _from_preflight("Sandbox (bwrap)", check_bwrap())
+    docker = check_docker(cfg.sandbox.image)
+    if backend == "docker":
+        check = _from_preflight("Sandbox (docker)", docker)
+        if not docker.ok and check_bwrap().ok:
+            hint = (
+                f"{check.hint} Or use Bubblewrap, which works here: "
+                "export AGENT_FORGE_SANDBOX_BACKEND=bwrap"
+            )
+            return DoctorCheck(check.name, check.status, check.detail, hint.strip())
+        return check
+    if docker.ok:
+        return _from_preflight("Sandbox (auto: docker)", docker)
+    bwrap = check_bwrap()
+    if bwrap.ok:
+        return _from_preflight("Sandbox (auto: bwrap)", bwrap)
+    return DoctorCheck(
+        "Sandbox (auto)",
+        "missing",
+        f"Docker: {docker.detail}. Bubblewrap: {bwrap.detail}.",
+        docker.hint or bwrap.hint,
+    )
+
+
+def _check_model_key(cfg: ForgeConfig) -> DoctorCheck:
+    provider = cfg.agent.default_provider
+    model = cfg.agent.default_model
+    name = "Model key"
+    settings = cfg.providers.get(provider)
+    if settings is None:
+        return DoctorCheck(name, "missing", f"unknown provider '{provider}'")
+    if not settings.api_key_env:
+        return DoctorCheck(name, "ok", f"{provider}/{model} needs no key")
+    resolved = resolve_api_key(settings.api_key_env)
+    if resolved.value:
+        where = "environment" if resolved.source == "env" else "Studio key file"
+        return DoctorCheck(
+            name, "ok", f"{provider}/{model} uses {settings.api_key_env} (from the {where})"
+        )
+    return DoctorCheck(
+        name,
+        "missing",
+        f"no key for {provider}/{model}",
+        "Export one key: GEMINI_API_KEY (free tier works), ANTHROPIC_API_KEY, "
+        "OPENAI_API_KEY or OPENROUTER_API_KEY. Agent Forge picks the model from it.",
+    )
+
+
+def _node_major(node: str) -> int | None:
+    try:
+        out = subprocess.run(  # noqa: S603 — fixed argv, no shell
+            [node, "--version"], capture_output=True, text=True, timeout=10, check=False
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    match = re.match(r"v(\d+)", out.strip())
+    return int(match.group(1)) if match else None
+
+
+def _check_studio(app_root: Path) -> DoctorCheck:
+    name = "Studio (optional)"
+    node = shutil.which("node")
+    built = (app_root / "dist" / "index.html").is_file()
+    if node is None or shutil.which("npm") is None:
+        if built:
+            return DoctorCheck(name, "ok", "UI is built; Node.js is needed only to rebuild it")
+        return DoctorCheck(
+            name,
+            "optional",
+            "Node.js is not installed, so Studio cannot build its UI",
+            f"Install Node.js {MIN_NODE_MAJOR} or newer (https://nodejs.org).",
+        )
+    major = _node_major(node)
+    if major is None or major < MIN_NODE_MAJOR:
+        return DoctorCheck(
+            name,
+            "optional",
+            f"Node.js {major or 'unknown'} is too old for Studio",
+            f"Install Node.js {MIN_NODE_MAJOR} or newer (https://nodejs.org).",
+        )
+    state = "UI built" if built else "UI builds on first `agent-forge studio`"
+    return DoctorCheck(name, "ok", f"Node.js {major}, {state}")

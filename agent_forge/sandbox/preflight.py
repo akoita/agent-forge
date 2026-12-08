@@ -1,0 +1,117 @@
+"""Quick checks that a sandbox backend can start on this machine.
+
+``agent-forge doctor`` uses them to tell a new user what is missing before a
+first run fails. They only read state or start a throwaway process: they never
+change the host.
+"""
+
+from __future__ import annotations
+
+import platform
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+_APPARMOR_USERNS_SYSCTL = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+_PROBE_TIMEOUT_SECONDS = 10
+
+
+@dataclass(frozen=True)
+class PreflightResult:
+    """Outcome of one backend check. ``hint`` says how to fix a failure."""
+
+    ok: bool
+    detail: str
+    hint: str = ""
+
+
+def check_bwrap() -> PreflightResult:
+    """Check that bubblewrap is installed and can create a sandbox here.
+
+    The probe starts ``true`` with the same namespaces a sandbox uses. Ubuntu
+    23.10 and later block this by default through AppArmor, which shows up
+    only when the probe runs, not when ``bwrap`` is merely installed.
+    """
+    if platform.system() != "Linux":
+        return PreflightResult(False, "Bubblewrap runs on Linux only", "Use Docker instead.")
+    bwrap = shutil.which("bwrap")
+    if bwrap is None:
+        return PreflightResult(
+            False,
+            "bwrap is not installed",
+            "Install it: sudo apt install bubblewrap (or your distro's package).",
+        )
+    argv = [
+        bwrap,
+        "--unshare-pid",
+        "--unshare-net",
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "true",
+    ]
+    try:
+        result = subprocess.run(  # noqa: S603 — fixed argv, no shell
+            argv, capture_output=True, text=True, timeout=_PROBE_TIMEOUT_SECONDS, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return PreflightResult(False, f"bwrap could not start: {exc}", "")
+    if result.returncode == 0:
+        return PreflightResult(True, f"bwrap works ({bwrap})")
+    error = (result.stderr or result.stdout).strip().splitlines()
+    detail = f"bwrap is installed but cannot create a sandbox: {error[-1] if error else ''}"
+    if _apparmor_blocks_userns():
+        hint = (
+            "AppArmor blocks unprivileged user namespaces on this machine (Ubuntu 23.10+). "
+            "Use Docker, or allow bwrap with an AppArmor profile: see "
+            "docs/getting-started.md#bubblewrap-fails-on-ubuntu."
+        )
+    else:
+        hint = "Check that unprivileged user namespaces are enabled, or use Docker."
+    return PreflightResult(False, detail.rstrip(": "), hint)
+
+
+def _apparmor_blocks_userns() -> bool:
+    try:
+        return _APPARMOR_USERNS_SYSCTL.read_text().strip() == "1"
+    except OSError:
+        return False
+
+
+def check_docker(image: str) -> PreflightResult:
+    """Check that the Docker daemon answers and that *image* is present."""
+    try:
+        import docker
+        from docker.errors import ImageNotFound
+    except ImportError:  # pragma: no cover - docker is a core dependency
+        return PreflightResult(False, "the docker Python package is missing", "")
+    try:
+        client = docker.from_env()
+    except Exception:  # noqa: BLE001 — any failure means no reachable daemon
+        return PreflightResult(
+            False,
+            "Docker is not running or not installed",
+            "Start Docker (Docker Desktop on macOS and Windows), or use Bubblewrap on Linux.",
+        )
+    try:
+        client.ping()
+        try:
+            client.images.get(image)
+        except ImageNotFound:
+            return PreflightResult(
+                False,
+                f"Docker works, but the sandbox image {image} is not built",
+                "Build it once from your clone: make build-sandbox",
+            )
+    except Exception as exc:  # noqa: BLE001
+        return PreflightResult(False, f"Docker did not answer: {exc}", "Start Docker.")
+    finally:
+        close = getattr(client, "close", None)
+        if callable(close):
+            close()
+    return PreflightResult(True, f"Docker works and {image} is built")

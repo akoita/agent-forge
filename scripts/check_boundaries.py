@@ -203,8 +203,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if exit_code == 0:
         print(
-            f"boundary check OK: scanned {len(files)} files, "
-            f"baseline size {len(baseline_entries)}"
+            f"boundary check OK: scanned {len(files)} files, baseline size {len(baseline_entries)}"
         )
 
     return exit_code

@@ -108,6 +108,43 @@ jobs:
       - name: Run quality checks
         run: make quality
 
+  quickstart:
+    name: README quick start (fresh Ubuntu)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Use the runner's system Python on purpose, as a new user would.
+      - name: Install what the README asks for
+        run: sudo apt-get update -q && sudo apt-get install -yq python3-venv git bubblewrap
+
+      - name: Set up Node.js (Studio)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      # The fix in docs/getting-started.md#bubblewrap-fails-on-ubuntu, applied as written.
+      - name: Allow bwrap under AppArmor when the system restricts user namespaces
+        run: |
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ]; then
+            sudo tee /etc/apparmor.d/bwrap > /dev/null <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+            include if exists <local/bwrap>
+          }
+          PROFILE
+            sudo systemctl reload apparmor
+          fi
+
+      - name: Run the README quick start as written
+        env:
+          AGENT_FORGE_SANDBOX_BACKEND: bwrap
+        run: /usr/bin/python3 scripts/quickstart_smoke.py
+
   studio:
     name: Studio (Web UI)
     runs-on: ubuntu-latest

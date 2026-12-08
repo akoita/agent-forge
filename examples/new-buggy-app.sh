@@ -31,4 +31,4 @@ touch "$target/$marker"
 git -C "$target" init -q
 git -C "$target" add .
 git -C "$target" -c user.name=demo -c user.email=demo@example.com commit -qm "initial"
-echo "Created $target (one failing test: python -m unittest)."
+echo "Created $target (one failing test: python3 -m unittest)."

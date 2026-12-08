@@ -1,8 +1,10 @@
 [agent]
 max_iterations = 25
 max_tokens_per_run = 200_000
-default_provider = "gemini"
-default_model = "gemini-4-hydrogen"
+# default_provider and default_model are unset on purpose: Agent Forge uses
+# Gemini (gemini-4-hydrogen) when GEMINI_API_KEY is set, otherwise the first
+# of Anthropic (claude-haiku-5-5), OpenAI (gpt-6-luna) or OpenRouter whose key
+# is set. Set both here, or pass --provider and --model, to choose yourself.
 temperature = 0.0
 system_prompt_path = ""          # Optional custom system prompt file
 approval_mode = "auto"           # "auto", "prompt", or "deny"

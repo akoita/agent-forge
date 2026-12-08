@@ -36,7 +36,9 @@ def pytest_configure(config: pytest.Config) -> None:
 def _isolated_credentials_file(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Keep keys a developer saved from Studio out of every test."""
+    """Keep keys a developer saved from Studio or exported out of every test."""
+    for env_name in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(env_name, raising=False)
     path = tmp_path_factory.mktemp("credentials") / "credentials.json"
     monkeypatch.setenv("AGENT_FORGE_CREDENTIALS_FILE", str(path))
     monkeypatch.setenv("AGENT_FORGE_STUDIO_LAYOUT_FILE", str(path.parent / "studio-layout.json"))

@@ -14,7 +14,9 @@ Configuration is resolved in layers (highest priority first):
 
 ## Config File Format
 
-Both project and user configs use TOML:
+Both project and user configs use TOML.
+
+When no layer sets `default_provider` or `default_model`, Agent Forge picks the model from the keys you have: Gemini (`gemini-4-hydrogen`) when `GEMINI_API_KEY` is set, otherwise `claude-haiku-5-5`, `gpt-6-luna` or OpenRouter's default, in that order, for the first key it finds. A key saved in Studio counts too. Set either field, or pass `--provider` or `--model`, to choose yourself. `agent-forge doctor` prints the result.
 
 ```toml
 [agent]

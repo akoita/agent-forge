@@ -625,4 +625,45 @@ def load_config(
         cli_data = _flatten_cli_overrides(cli_overrides)
         merged = _deep_merge(merged, cli_data)
 
-    return ForgeConfig(**merged)
+    config = ForgeConfig(**merged)
+    agent_data = merged.get("agent")
+    model_chosen = isinstance(agent_data, dict) and any(
+        agent_data.get(field) for field in ("default_provider", "default_model")
+    )
+    if not model_chosen:
+        _pick_provider_with_key(config)
+    return config
+
+
+# Model used when the provider is picked because only its key is set: the
+# cheapest current model, so a first run costs little. "" keeps the provider's
+# own default model.
+KEY_FALLBACK_MODELS: dict[str, str] = {
+    "anthropic": "claude-haiku-5-5",
+    "openai": "gpt-6-luna",
+    "openrouter": "",
+}
+
+
+def _pick_provider_with_key(config: ForgeConfig) -> None:
+    """Switch to a provider whose key is set when the default one has none.
+
+    Applies only when no config layer or flag chose a provider or model. The
+    built-in default stays when its key is set, or when no listed provider has
+    a key, so the missing-key error still names the default provider.
+    """
+    from agent_forge.llm.credentials import resolve_api_key
+
+    def has_key(name: str) -> bool:
+        settings = config.providers.get(name)
+        if settings is None or not settings.api_key_env:
+            return False
+        return bool(resolve_api_key(settings.api_key_env).value)
+
+    if has_key(config.agent.default_provider):
+        return
+    for name, model in KEY_FALLBACK_MODELS.items():
+        if has_key(name):
+            config.agent.default_provider = name
+            config.agent.default_model = model or config.providers[name].default_model
+            return

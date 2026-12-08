@@ -309,3 +309,57 @@ class TestPrecedence:
         assert cfg.agent.max_iterations == 5  # CLI
         assert cfg.agent.temperature == 0.8  # project TOML
         assert cfg.agent.default_provider == "gemini"  # default
+
+
+class TestProviderFromKey:
+    """With no provider chosen, use the provider whose key is set."""
+
+    def _load(self, tmp_path: Path, **kwargs: object) -> ForgeConfig:
+        return load_config(
+            project_path=tmp_path / "none.toml", user_path=tmp_path / "none-user.toml", **kwargs
+        )
+
+    def test_only_anthropic_key_picks_haiku(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+        cfg = self._load(tmp_path)
+        assert (cfg.agent.default_provider, cfg.agent.default_model) == (
+            "anthropic",
+            "claude-haiku-5-5",
+        )
+
+    def test_only_openai_key_picks_luna(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        cfg = self._load(tmp_path)
+        assert (cfg.agent.default_provider, cfg.agent.default_model) == ("openai", "gpt-6-luna")
+
+    def test_gemini_key_keeps_default(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("GEMINI_API_KEY", "g")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
+        assert self._load(tmp_path).agent.default_provider == "gemini"
+
+    def test_no_key_keeps_default(self, tmp_path: Path) -> None:
+        assert self._load(tmp_path).agent.default_provider == "gemini"
+
+    def test_explicit_provider_wins(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
+        cfg = self._load(tmp_path, cli_overrides={"agent.default_provider": "gemini"})
+        assert cfg.agent.default_provider == "gemini"
+
+    def test_configured_model_wins(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
+        project = tmp_path / "agent-forge.toml"
+        project.write_text('[agent]\ndefault_model = "gemini-4-carbon"\n')
+        cfg = load_config(project_path=project, user_path=tmp_path / "none-user.toml")
+        assert cfg.agent.default_provider == "gemini"
+
+    def test_stored_key_counts(self, tmp_path: Path) -> None:
+        from agent_forge.llm.credentials import CredentialStore
+
+        CredentialStore().set("ANTHROPIC_API_KEY", "sk-ant-test-key-1234")
+        assert self._load(tmp_path).agent.default_provider == "anthropic"
