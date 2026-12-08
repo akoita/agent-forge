@@ -187,7 +187,7 @@ class TestBwrapHostToolchainsAndSecurity:
                     extra_ro_binds=[str(extra_sdk)],
                 ),
             )
-            argv = sandbox._build_bwrap_argv("cargo --version")
+            argv = sandbox._build_bwrap_argv("cargo --version", seccomp_fd=9)
             env_vars = sandbox._build_env_vars()
 
         ro_binds = [argv[i + 1] for i, tok in enumerate(argv) if tok == "--ro-bind"]
@@ -209,7 +209,7 @@ class TestBwrapHostToolchainsAndSecurity:
                 str(repo),
                 SandboxConfig(backend="bwrap", mount_host_toolchains=False),
             )
-            minimal_argv = minimal._build_bwrap_argv("echo hi")
+            minimal_argv = minimal._build_bwrap_argv("echo hi", seccomp_fd=9)
         minimal_ro = [
             minimal_argv[i + 1] for i, tok in enumerate(minimal_argv) if tok == "--ro-bind"
         ]
@@ -304,7 +304,7 @@ class TestLinkedWorktreeGitDir:
             await sandbox.start(
                 str(wt), SandboxConfig(backend="bwrap", mount_host_toolchains=False)
             )
-            argv = sandbox._build_bwrap_argv("git status")
+            argv = sandbox._build_bwrap_argv("git status", seccomp_fd=9)
         ro_binds = [argv[i + 1] for i, tok in enumerate(argv) if tok == "--ro-bind"]
         assert git_dir in ro_binds
 

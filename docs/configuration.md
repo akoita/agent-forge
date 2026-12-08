@@ -439,6 +439,19 @@ Build images with `./scripts/build-sandbox.sh <python|node|go|rust|jvm|full|univ
 | `native` | the operating system's own sandbox: bubblewrap on Linux and WSL2 ([ADR-039](adr/039-os-native-sandbox-default.md)) | refuses to start and names the fix |
 | `auto` | Docker when the daemon answers, else the native sandbox | refuses to start and names the fix |
 
+What the bwrap sandbox enforces for every command:
+
+| Control | How |
+| --- | --- |
+| Filesystem | read-only root, writable workspace and `/tmp`, home not mounted, host toolchains read-only, protected paths read-only |
+| Network | one network namespace per sandbox with only loopback; the egress proxy listens inside it and is the only way out |
+| Privileges | own user, PID, IPC and UTS namespaces; all capabilities dropped; no nested user namespaces (`--disable-userns`) |
+| System calls | seccomp filter (`agent_forge/sandbox/seccomp.py`): no namespace creation, mounts, kernel keyring, BPF, perf events, modules or reboot |
+| Limits | a cgroup v2 scope per command through `systemd-run --user` with `cpu_limit`, `memory_limit` and 256 processes; without a user systemd manager, `prlimit` caps each process's memory and the process count, CPU is not limited, and the log says so |
+| Environment | cleared; API keys removed |
+
+It needs `bwrap`, `nsenter` (util-linux) and an x86-64 or Arm64 CPU, and refuses to start without them.
+
 `native` and `auto` run a preflight first: a throwaway sandbox with the same namespaces a session uses. No value falls back to running commands unsandboxed. Run `agent-forge doctor` to see which backends work on your machine.
 
 ### Network Modes
@@ -458,9 +471,10 @@ Rules that hold in every proxied mode:
 
 - **Private, loopback, link-local and metadata addresses are blocked** after DNS resolution.
 - **A process cannot opt out.** Tools that ignore `HTTP_PROXY` get "network unreachable". `pip`, `npm`, `cargo`, `go` and `curl` honour it.
-- **Docker only, on a Linux engine on the same machine,** because the proxy binds the network's gateway. Docker Desktop and bwrap fail to start with a clear error instead of opening the network.
-- **No `published_ports`.** They need the open bridge network. Use the Studio preview tunnel, which works without network.
-- **`setup_command` runs in the same mode.**
+- **Docker needs a Linux engine on the same machine,** because the proxy binds the network's gateway. Docker Desktop fails to start with a clear error instead of opening the network.
+- **bwrap serves the proxy inside the sandbox's own network namespace,** which has only loopback. The legacy `network_enabled = true` becomes `open` through the proxy; the host network is never shared.
+- **No `published_ports` on Docker.** They need the open bridge network. Use the Studio preview tunnel, which works without network. bwrap relays published ports from the host's `127.0.0.1` into its namespace in every mode.
+- **`setup_command` runs in the same mode.** On bwrap, setup with the network `off` gets `open` through the proxy so it can install dependencies.
 - **The agent prompt names the mode and the reachable hosts.**
 
 HTTPS is tunnelled, so the proxy checks the host and port but cannot see the method. `registry.npmjs.org` also accepts `npm publish`; so a prompt-injected command with a token planted by an attacker could publish data there. Keep Node projects in `off` mode when that matters. Auto never opens `registries` by itself when the folder has an `.npmrc` or `.yarnrc` with an auth token; it asks instead. Cursor's default registry list and Codex's domain rules share this limit.

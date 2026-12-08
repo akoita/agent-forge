@@ -28,18 +28,19 @@ def test_prompt_lists_published_ports_as_user_urls() -> None:
     assert "No sandbox port is reachable" not in prompt
 
 
-def test_prompt_says_bwrap_with_network_shares_host_ports() -> None:
-    prompt = _prompt(sandbox_backend="bwrap", network_enabled=True)
-    assert "shares the host network" in prompt
+def test_prompt_never_says_bwrap_shares_the_host_network() -> None:
+    prompt = _prompt(sandbox_backend="bwrap", network_enabled=True, sandbox_preview=True)
+    assert "shares the host network" not in prompt
+    assert "opens in a preview pane beside the code" in prompt
 
 
 def test_prompt_points_to_the_studio_preview_when_the_sandbox_is_previewable() -> None:
     prompt = _prompt(sandbox_backend="docker", network_enabled=False, sandbox_preview=True)
     assert "opens in a preview pane beside the code" in prompt
     assert "No sandbox port is reachable" not in prompt
-    # bwrap without network cannot relay a port, so the preview does not apply.
+    # bwrap relays ports through its own namespace, so the preview applies there too.
     bwrap = _prompt(sandbox_backend="bwrap", network_enabled=False, sandbox_preview=True)
-    assert "No sandbox port is reachable" in bwrap
+    assert "opens in a preview pane beside the code" in bwrap
 
 
 def test_bridge_pool_marks_its_sandboxes_previewable() -> None:

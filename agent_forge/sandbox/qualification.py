@@ -263,8 +263,10 @@ async def _check_resource_limits(backend: str, *, image: str) -> QualificationCh
                 name="resource_limits",
                 passed=False,
                 summary=(
-                    "bubblewrap isolates namespaces/FS but lacks cgroup CPU/RAM/PID bounds "
-                    "and /tmp noexec; not qualified for shared multi-tenant execution"
+                    "bubblewrap isolates namespaces, filesystem, network and syscalls, but "
+                    "shares the host kernel, has no /tmp noexec, and applies cgroup limits only "
+                    "through a user systemd manager; not qualified for shared multi-tenant "
+                    "execution (hosted runs use Docker)"
                 ),
                 details={"tmp_exec_rc": tmp_exec.exit_code},
             )

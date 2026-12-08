@@ -69,7 +69,7 @@ stateDiagram-v2
 - The idle timer starts when a turn ends. The default is 30 minutes; set `sandbox.session_idle_timeout_seconds` (`0` keeps it until shutdown).
 - Background sessions in this sandbox are not cut off by `sandbox.timeout_seconds`. They stop with the sandbox.
 - Reloading the browser keeps the sandbox: the bridge owns it, not the browser connection. `agent-forge acp` over stdio stops its sandboxes when the editor disconnects.
-- With bwrap and the network off, each command runs in its own network namespace, so other commands cannot reach a server the agent started. Use Docker, or turn the network on.
+- All commands of a sandbox share one network namespace, on Docker and bwrap alike, so a later command can reach a server an earlier one started.
 
 ### Opening an app the agent started
 
@@ -102,7 +102,7 @@ sequenceDiagram
     S-->>B: the app
 ```
 
-- Works with the network off: Docker relays each connection through `docker exec`. bwrap needs the network on, which shares the host network.
+- Works with the network off: Docker relays each connection through `docker exec`; bwrap connects inside the sandbox's own network namespace.
 - Each forwarded port gets its own loopback origin, so the app runs at `/` and cannot read Studio's session or call the bridge. The pane frames it in a sandboxed `iframe`; Studio's CSP allows frames only from `http://127.0.0.1:*`.
 - The bridge forwards only ports a server in a running session sandbox listens on. Other ports return `404`.
 - Like `--publish-port`, the listener is reachable by any local process on this machine. It closes when the sandbox stops.
@@ -135,7 +135,7 @@ pytest tests/unit/test_model_check_and_dry_run.py -v
 ## Limits
 
 - Drafts and queued follow-ups live in the page. A reload keeps the conversation but drops them.
-- bwrap forwards ports only with the sandbox network on. It can stop a server only when a `shell_start` command owns it.
+- bwrap can stop a server only when a `shell_start` command owns it.
 - The tray does not yet say which turn started a command.
 - A forwarded port is reachable by any local process, like `--publish-port`.
 - The path box shows the path you asked for. Links clicked inside the page are cross-origin, so Studio cannot read where they lead.

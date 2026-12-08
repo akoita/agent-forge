@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import platform
+import shlex
 import shutil
 import tempfile
 from pathlib import Path
@@ -10,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from agent_forge.sandbox.base import SandboxConfig
-from agent_forge.sandbox.bwrap import BwrapSandbox
+from agent_forge.sandbox.bwrap import _USER_TOOLCHAIN_SUBDIRS, BwrapSandbox
 
 pytestmark = pytest.mark.integration
 
@@ -38,3 +40,160 @@ class TestBwrapSandboxIntegration:
         await sandbox.write_file("/workspace/new.txt", "ok\n")
         new_content = await sandbox.read_file("/workspace/new.txt")
         assert new_content == "ok\n"
+
+
+async def _start(repo: Path, **kwargs: object) -> BwrapSandbox:
+    if platform.system() != "Linux" or shutil.which("bwrap") is None:
+        pytest.skip("bubblewrap is not available")
+    sb = BwrapSandbox()
+    await sb.start(str(repo), SandboxConfig(backend="bwrap", timeout_seconds=60, **kwargs))
+    return sb
+
+
+def _py(code: str) -> str:
+    return f"python3 -c {shlex.quote(code)}"
+
+
+class TestBwrapHardening:
+    """The guarantees ADR-039 requires before bwrap can be the default (#476)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "import os; os.unshare(os.CLONE_NEWUSER)",
+            "import os; os.unshare(os.CLONE_NEWNS)",
+            "import os; os.unshare(os.CLONE_NEWNET)",
+            "import ctypes; libc = ctypes.CDLL(None, use_errno=True); "
+            "assert libc.mount(b'none', b'/tmp', b'tmpfs', 0, None) == 0, ctypes.get_errno()",
+        ],
+    )
+    async def test_namespace_and_mount_escapes_fail(self, sandbox: BwrapSandbox, code: str) -> None:
+        result = await sandbox.exec(_py(code))
+        assert result.exit_code != 0
+        assert "Operation not permitted" in result.stderr or "AssertionError" in result.stderr
+
+    @pytest.mark.asyncio
+    async def test_unshare_tool_cannot_create_a_user_namespace(self, sandbox: BwrapSandbox) -> None:
+        result = await sandbox.exec("unshare --user --map-root-user true")
+        assert result.exit_code != 0
+
+    @pytest.mark.asyncio
+    async def test_no_capabilities(self, sandbox: BwrapSandbox) -> None:
+        result = await sandbox.exec("grep CapEff /proc/self/status")
+        assert result.exit_code == 0
+        assert result.stdout.split()[-1] == "0000000000000000"
+
+    @pytest.mark.asyncio
+    async def test_root_is_read_only_and_home_is_not_mounted(self, sandbox: BwrapSandbox) -> None:
+        result = await sandbox.exec("touch /etc/agent-forge-escape")
+        assert result.exit_code != 0
+        # Only toolchain folders from home are mounted, never the rest of it.
+        home = shlex.quote(str(Path.home()))
+        result = await sandbox.exec(f"ls -A {home} 2>/dev/null")
+        allowed = {sub.split("/")[0] for sub in _USER_TOOLCHAIN_SUBDIRS}
+        assert set(result.stdout.split()) <= allowed
+
+    @pytest.mark.asyncio
+    async def test_ordinary_work_still_runs(self, sandbox: BwrapSandbox) -> None:
+        result = await sandbox.exec(
+            _py(
+                "import subprocess, threading; "
+                "t = threading.Thread(target=print, args=('thread',)); t.start(); t.join(); "
+                "print(subprocess.run(['true']).returncode)"
+            )
+        )
+        assert result.exit_code == 0, result.stderr
+        assert result.stdout.split() == ["thread", "0"]
+
+
+class TestBwrapNetwork:
+    """One loopback-only namespace per sandbox; the proxy is the only way out (#477)."""
+
+    @pytest.mark.asyncio
+    async def test_network_off_has_only_loopback(self, sandbox: BwrapSandbox) -> None:
+        result = await sandbox.exec("cat /proc/net/dev")
+        interfaces = [
+            line.split(":")[0].strip() for line in result.stdout.splitlines() if ":" in line
+        ]
+        assert interfaces == ["lo"]
+        result = await sandbox.exec(
+            _py("import socket; socket.create_connection(('1.1.1.1', 443), timeout=3)")
+        )
+        assert result.exit_code != 0
+
+    @pytest.mark.asyncio
+    async def test_host_loopback_services_are_unreachable(self, tmp_path: Path) -> None:
+        async def _reply(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            writer.write(b"host-secret")
+            await writer.drain()
+            writer.close()
+
+        server = await asyncio.start_server(_reply, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        sb = await _start(tmp_path, network_mode="open")
+        try:
+            result = await sb.exec(
+                _py(
+                    "import socket; "
+                    f"s = socket.create_connection(('127.0.0.1', {port}), timeout=3); "
+                    "print(s.recv(20))"
+                )
+            )
+            assert "host-secret" not in result.stdout
+        finally:
+            await sb.stop()
+            server.close()
+
+    @pytest.mark.asyncio
+    async def test_commands_share_one_namespace_and_preview_reaches_it(
+        self, sandbox: BwrapSandbox
+    ) -> None:
+        await sandbox.start_session(
+            "python3 -m http.server 8765 --bind 127.0.0.1", pty=False, wait_seconds=1.5
+        )
+        for _ in range(20):
+            if 8765 in await sandbox.listening_ports():
+                break
+            await asyncio.sleep(0.25)
+        result = await sandbox.exec(
+            _py(
+                "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8765').status)"
+            )
+        )
+        assert result.stdout.strip() == "200", result.stderr
+        stream = await sandbox.open_port(8765)
+        await stream.write(b"GET / HTTP/1.0\r\n\r\n")
+        assert (await stream.read()).startswith(b"HTTP/1.0 200")
+        await stream.close()
+
+    @pytest.mark.asyncio
+    async def test_proxied_mode_blocks_direct_connections_and_other_hosts(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "requirements.txt").write_text("requests\n", encoding="utf-8")
+        sb = await _start(tmp_path, network_mode="registries")
+        try:
+            env = await sb.exec("printenv HTTPS_PROXY")
+            assert "@127.0.0.1:" in env.stdout
+            direct = await sb.exec(
+                _py("import socket; socket.create_connection(('1.1.1.1', 443), timeout=3)")
+            )
+            assert direct.exit_code != 0
+            # A host outside the registries is refused by the proxy, not reached.
+            other = await sb.exec("curl -s -m 5 -o /dev/null https://example.com; echo rc=$?")
+            assert "rc=0" not in other.stdout
+            assert "example.com" in sb.network_status()["blocked"]
+        finally:
+            await sb.stop()
+
+    @pytest.mark.asyncio
+    async def test_switching_network_off_removes_the_proxy(self, tmp_path: Path) -> None:
+        sb = await _start(tmp_path, network_mode="open")
+        try:
+            assert sb.network_mode == "open"
+            await sb.set_network_mode("off")
+            result = await sb.exec("printenv HTTPS_PROXY || echo none")
+            assert result.stdout.strip() == "none"
+        finally:
+            await sb.stop()

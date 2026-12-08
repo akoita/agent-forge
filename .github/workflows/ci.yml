@@ -85,6 +85,23 @@ jobs:
       - name: Build sandbox Docker image
         run: make build-sandbox
 
+      - name: Install bubblewrap for the native sandbox tests
+        run: sudo apt-get update -q && sudo apt-get install -yq bubblewrap
+
+      - name: Allow bwrap under AppArmor when the system restricts user namespaces
+        run: |
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ]; then
+            sudo tee /etc/apparmor.d/bwrap > /dev/null <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+            include if exists <local/bwrap>
+          }
+          PROFILE
+            sudo systemctl reload apparmor
+          fi
+
       - name: Run integration tests
         run: make test-integration
 

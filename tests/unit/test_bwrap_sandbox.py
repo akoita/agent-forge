@@ -122,7 +122,19 @@ class TestBwrapSandboxExec:
             await sandbox.exec("echo ok")
 
         argv = mock_exec.await_args.args
-        assert "--unshare-net" in argv
+        # Commands join the sandbox's own network namespace, which has only loopback.
+        assert argv[:6] == (
+            "/usr/bin/nsenter",
+            "--target=4242",
+            "--user",
+            "--net",
+            "--preserve-credentials",
+            "--",
+        )
+        for flag in ("--unshare-user", "--disable-userns", "--cap-drop", "--seccomp"):
+            assert flag in argv
+        assert "HTTPS_PROXY" not in argv
+        assert mock_exec.await_args.kwargs["pass_fds"]
 
     @pytest.mark.asyncio
     async def test_git_hooks_and_config_are_read_only(self, tmp_path: Path) -> None:

@@ -367,8 +367,12 @@ class LocalPtySessionManager:
         max_duration_seconds: int | None = None,
         initial_wait_seconds: float = 0.5,
         max_bytes: int | None = None,
+        pass_fds: tuple[int, ...] = (),
     ) -> SessionSnapshot:
-        """Spawn a new PTY or pipe session and return initial output."""
+        """Spawn a new PTY or pipe session and return initial output.
+
+        ``pass_fds`` are inherited by the child, for example a seccomp filter.
+        """
         check_session_capacity(self._sessions, self._limits, self._refresh_session)
         session_id = f"sess-{uuid.uuid4().hex[:8]}"
         duration = max_duration_seconds or self._limits.default_max_duration_seconds
@@ -384,7 +388,9 @@ class LocalPtySessionManager:
             started_at=time.monotonic(),
             max_duration_seconds=max(1, duration),
         )
-        self._spawn_subprocess(session, argv, cwd=cwd, env=env, stop_event=stop_event)
+        self._spawn_subprocess(
+            session, argv, cwd=cwd, env=env, stop_event=stop_event, pass_fds=pass_fds
+        )
         self._sessions[session_id] = session
         schedule_session_timeout(session, self._cancel_for_timeout)
 
@@ -409,6 +415,7 @@ class LocalPtySessionManager:
         cwd: str | None,
         env: dict[str, str] | None,
         stop_event: threading.Event,
+        pass_fds: tuple[int, ...] = (),
     ) -> None:
         proc_env = {} if env is None else env
         if session.pty:
@@ -423,6 +430,7 @@ class LocalPtySessionManager:
                     stderr=slave_fd,
                     start_new_session=True,
                     close_fds=True,
+                    pass_fds=pass_fds,
                 )
             except BaseException:
                 os.close(master_fd)
@@ -442,6 +450,7 @@ class LocalPtySessionManager:
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
                 close_fds=True,
+                pass_fds=pass_fds,
             )
             assert proc.stdout is not None  # noqa: S101
             session.process = proc
