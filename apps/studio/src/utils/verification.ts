@@ -1,4 +1,6 @@
 import type { ToolCallEntry } from "../components/ToolCallCard";
+import type { TurnReceipt } from "../types/acp";
+import type { VerificationSummary } from "../types/workspace";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 
 /** The command the verification panel shows and reruns, with its last result. */
@@ -132,4 +134,26 @@ export function fixPrompt(run: VerificationRun): string {
   const log = run.output.length > FIX_PROMPT_LOG_CHARS ? `…${run.output.slice(-FIX_PROMPT_LOG_CHARS)}` : run.output;
   const status = run.exitCode === null ? "failed" : `failed with exit code ${run.exitCode}`;
   return `\`${run.command}\` ${status}:\n\n\`\`\`\n${log.trimEnd()}\n\`\`\`\n\nFind the cause, fix it, and run \`${run.command}\` again to confirm.`;
+}
+
+/**
+ * The status bar's Verify state after a turn (#453). Only the turn's own check
+ * passes or fails it; a turn that ran no check is "unchecked", whatever its
+ * commands returned. A run error or a turn that did not end normally fails it.
+ */
+export function turnVerification(
+  receipt: Pick<TurnReceipt, "verification"> | null,
+  runErrorTitle: string | null,
+  stopReason: string,
+): VerificationSummary {
+  if (runErrorTitle) return { status: "failed", detail: runErrorTitle };
+  if (stopReason !== "end_turn") return { status: "failed", detail: `Turn ended (${stopReason})` };
+  const check = receipt?.verification;
+  if (check) {
+    const what = check.command ? `${check.command} ` : "The check ";
+    return check.passed
+      ? { status: "passed", detail: `${what}passed` }
+      : { status: "failed", detail: `${what}failed${check.reason ? `: ${check.reason}` : ""}` };
+  }
+  return { status: "unchecked", detail: "The turn finished, but no check ran" };
 }

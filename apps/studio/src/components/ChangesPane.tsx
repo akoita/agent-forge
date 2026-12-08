@@ -285,7 +285,7 @@ export function ChangesPane({
             <p>
               {staged
                 ? "Nothing staged. The agent's next changes wait here before they reach your folder."
-                : "Every change the agent made has been reviewed."}
+                : "No changes from this session wait for review."}
             </p>
           </div>
         ) : null}

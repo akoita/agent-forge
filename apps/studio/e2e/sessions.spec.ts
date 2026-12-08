@@ -50,6 +50,25 @@ for (const theme of ["dark", "light"] as const) {
   });
 }
 
+test("a reload reopens the newest session instead of starting an empty one", async ({ page }) => {
+  const created: AcpRequest["params"][] = [];
+  const loads: AcpRequest["params"][] = [];
+  await mockBridge(page, { layout: LAYOUT }, (msg, reply) => {
+    if (msg.method === "session/list") reply({ sessions: sessionList({}) });
+    else if (msg.method === "session/new") {
+      created.push(msg.params);
+      reply({ sessionId: "s-new", configOptions: [] });
+    } else if (msg.method === "session/load") {
+      loads.push(msg.params);
+      reply({ configOptions: [] });
+    } else return false;
+    return true;
+  });
+  await connect(page);
+  await expect.poll(() => loads.map((p) => p?.sessionId)).toEqual(["s1"]);
+  expect(created).toEqual([]);
+});
+
 test("search, rename and switch sessions from the sidebar", async ({ page }) => {
   const titles: Record<string, string> = {};
   const loads: AcpRequest["params"][] = [];
