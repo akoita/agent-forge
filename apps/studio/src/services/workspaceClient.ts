@@ -4,6 +4,7 @@ import type {
   PreviewPort,
   ProcessLog,
   ProviderKeyResult,
+  ProjectsResponse,
   ProviderKeysResponse,
   RerunResult,
   SandboxActivity,
@@ -28,6 +29,22 @@ import type {
 import type { WebSocketConstructor, WebSocketLike } from "./acpClient";
 
 const WATCH_RECONNECT_MS = 1000;
+
+/** The browser session one Studio tab holds, shared by all its project clients. */
+interface SharedAuth {
+  csrfToken: string;
+  resuming: Promise<boolean> | null;
+}
+
+interface ProjectScope {
+  auth: SharedAuth;
+  project: string;
+}
+
+/** Query parameter that names the project a request works in. */
+export const PROJECT_QUERY_KEY = "project";
+/** Header that names the project a request works in. */
+export const PROJECT_HEADER = "X-Agent-Forge-Project";
 
 interface SessionResponse {
   csrfToken: string;
@@ -54,14 +71,20 @@ async function parseErrorDetail(resp: Response): Promise<string> {
  */
 export class HttpWorkspaceClient implements WorkspaceTransport {
   private readonly baseUrl: string;
-  private csrfToken = "";
+  /** Sign-in shared by the base client and every project client made from it. */
+  private readonly auth: SharedAuth;
+  /** The project this client works in, or "" for the base client. */
+  private readonly project: string;
   private workspaceRoot = "";
   private suggestedWorkspace = "";
 
   private readonly createSocket: WebSocketConstructor | undefined;
 
-  constructor(baseUrl = "", webSocketFactory?: WebSocketConstructor) {
+  constructor(baseUrl = "", webSocketFactory?: WebSocketConstructor, scope?: ProjectScope) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.auth = scope?.auth ?? { csrfToken: "", resuming: null };
+    this.project = scope?.project ?? "";
+    this.workspaceRoot = this.project;
     this.createSocket =
       webSocketFactory ?? (globalThis.WebSocket as unknown as WebSocketConstructor | undefined);
   }
@@ -78,10 +101,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     let stopped = false;
     let socket: WebSocketLike | null = null;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const url = this.baseUrl
-      ? `${this.baseUrl.replace(/^http/, "ws")}/ws/workspace/watch`
-      : `${proto}//${window.location.host}/ws/workspace/watch`;
+    const url = this.wsUrl("/ws/workspace/watch");
 
     const open = (): void => {
       if (stopped) {
@@ -120,7 +140,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   hasActiveCsrfToken(): boolean {
-    return this.csrfToken.length > 0;
+    return this.auth.csrfToken.length > 0;
   }
 
   getWorkspaceRoot(): string {
@@ -133,6 +153,35 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   private url(path: string): string {
     return `${this.baseUrl}${path}`;
+  }
+
+  /** Add this client's project to `path`, for URLs that cannot carry a header. */
+  private scoped(path: string): string {
+    if (!this.project) return path;
+    const sep = path.includes("?") ? "&" : "?";
+    return `${path}${sep}${PROJECT_QUERY_KEY}=${encodeURIComponent(this.project)}`;
+  }
+
+  /** A client that works in the open project `root` and shares this client's sign-in. */
+  forProject(root: string): HttpWorkspaceClient {
+    return new HttpWorkspaceClient(this.baseUrl, this.createSocket, { auth: this.auth, project: root });
+  }
+
+  /** The project this client works in, or "" for a client that is not tied to one. */
+  getProject(): string {
+    return this.project;
+  }
+
+  /** WebSocket URL of this project's terminal. */
+  terminalUrl(): string {
+    return this.wsUrl("/ws/terminal");
+  }
+
+  private wsUrl(path: string): string {
+    if (this.baseUrl) return `${this.baseUrl.replace(/^http/, "ws")}${this.scoped(path)}`;
+    const proto = typeof window !== "undefined" && window.location.protocol === "https:" ? "wss:" : "ws:";
+    const host = typeof window !== "undefined" ? window.location.host : "127.0.0.1:8765";
+    return `${proto}//${host}${this.scoped(path)}`;
   }
 
   async connectWithToken(bearerToken: string): Promise<void> {
@@ -153,8 +202,20 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     this.applySession((await resp.json()) as SessionResponse);
   }
 
-  /** Reconnect with the bridge's HttpOnly session cookie; false when there is none. */
+  /**
+   * Reconnect with the bridge's HttpOnly session cookie; false when there is none.
+   *
+   * A project client reuses the tab's sign-in when it has one: resuming rotates
+   * the cookie, which would strand the other projects' CSRF token.
+   */
   async resumeSession(): Promise<boolean> {
+    if (this.project && this.auth.csrfToken) {
+      return true;
+    }
+    return this.rotateSession();
+  }
+
+  private async rotateSession(): Promise<boolean> {
     const resp = await fetch(this.url("/auth/session/resume"), {
       method: "POST",
       credentials: "include",
@@ -169,8 +230,6 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return true;
   }
 
-  private resuming: Promise<boolean> | null = null;
-
   /**
    * Fetch, and recover once from a stale CSRF token.
    *
@@ -179,7 +238,8 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
    * the old one, so every write fails with 403. Resuming the session with the
    * current cookie gets a matching token; the write is then sent again.
    */
-  private async send(url: string, init: RequestInit): Promise<Response> {
+  private async send(url: string, rawInit: RequestInit): Promise<Response> {
+    const init = this.withProject(rawInit);
     const resp = await fetch(url, init);
     if (resp.status !== 403 || (init.method ?? "GET").toUpperCase() === "GET") {
       return resp;
@@ -188,23 +248,33 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     if (!/csrf/i.test(detail)) {
       return resp;
     }
-    this.resuming ??= this.resumeSession().finally(() => {
-      this.resuming = null;
+    const auth = this.auth;
+    auth.resuming ??= this.rotateSession().finally(() => {
+      auth.resuming = null;
     });
-    const resumed = await this.resuming.catch(() => false);
+    const resumed = await auth.resuming.catch(() => false);
     if (!resumed) {
       return resp;
     }
     const headers = new Headers(init.headers);
-    headers.set("X-CSRF-Token", this.csrfToken);
+    headers.set("X-CSRF-Token", this.auth.csrfToken);
     return fetch(url, { ...init, headers });
+  }
+
+  /** Name this client's project on a request, so the bridge serves that project. */
+  private withProject(init: RequestInit): RequestInit {
+    if (!this.project) return init;
+    const headers = new Headers(init.headers);
+    headers.set(PROJECT_HEADER, encodeURIComponent(this.project));
+    return { ...init, headers };
   }
 
   private applySession(data: SessionResponse): void {
     if (!data.csrfToken) {
       throw new Error("Server response did not include a CSRF token.");
     }
-    this.csrfToken = data.csrfToken;
+    this.auth.csrfToken = data.csrfToken;
+    if (this.project) return;
     this.workspaceRoot = typeof data.workspaceRoot === "string" ? data.workspaceRoot : "";
     this.suggestedWorkspace =
       typeof data.suggestedWorkspace === "string" ? data.suggestedWorkspace : "";
@@ -242,11 +312,32 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return data.workspaceRoot;
   }
 
+  async listProjects(): Promise<ProjectsResponse> {
+    const resp = await this.send(this.url("/workspace/projects"), { method: "GET", credentials: "include" });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ProjectsResponse;
+  }
+
+  async closeProject(root: string): Promise<ProjectsResponse> {
+    const resp = await this.send(`${this.baseUrl}/workspace/projects/close`, {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify({ path: root }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ProjectsResponse;
+  }
+
   async logout(): Promise<void> {
     try {
       const headers: Record<string, string> = {};
-      if (this.csrfToken) {
-        headers["X-CSRF-Token"] = this.csrfToken;
+      if (this.auth.csrfToken) {
+        headers["X-CSRF-Token"] = this.auth.csrfToken;
       }
       await fetch(this.url("/auth/logout"), {
         method: "POST",
@@ -254,8 +345,8 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
         headers,
       });
     } finally {
-      this.csrfToken = "";
-      this.workspaceRoot = "";
+      this.auth.csrfToken = "";
+      this.workspaceRoot = this.project;
       this.suggestedWorkspace = "";
     }
   }
@@ -278,7 +369,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   async listSymbols(): Promise<{ symbols: WorkspaceSymbol[]; truncated: boolean }> {
-    const resp = await fetch(this.url("/workspace/symbols"), { method: "GET", credentials: "include" });
+    const resp = await this.send(this.url("/workspace/symbols"), { method: "GET", credentials: "include" });
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));
     }
@@ -298,7 +389,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   imageUrl(path: string): string {
-    return this.url(`/workspace/image?${new URLSearchParams({ path }).toString()}`);
+    return `${this.baseUrl}${this.scoped(`/workspace/image?${new URLSearchParams({ path }).toString()}`)}`;
   }
 
   async writeFile(
@@ -308,8 +399,8 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (this.csrfToken) {
-      headers["X-CSRF-Token"] = this.csrfToken;
+    if (this.auth.csrfToken) {
+      headers["X-CSRF-Token"] = this.auth.csrfToken;
     }
     const resp = await this.send(this.url("/workspace/file"), {
       method: "POST",
@@ -353,8 +444,8 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (this.csrfToken) {
-      headers["X-CSRF-Token"] = this.csrfToken;
+    if (this.auth.csrfToken) {
+      headers["X-CSRF-Token"] = this.auth.csrfToken;
     }
     return headers;
   }

@@ -59,7 +59,7 @@ flowchart LR
 
 - The picker starts in the directory where you ran `agent-forge studio` and lists its visible subfolders.
 - **Open** accepts any absolute path, including `~/...`. **Create and open** makes the folder first.
-- Switching folders closes open tabs and the terminal, and starts a new agent session in the new folder.
+- Opening another folder adds it as a project tab and keeps the first one open, with its agents running. See [Several projects in Studio](studio-projects.md).
 
 ### Setting API keys
 
@@ -140,7 +140,8 @@ pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py te
 | Workspace images | `GET /workspace/image?path=` | Serve a workspace image to the Markdown preview. `400` for non-images or paths outside the workspace. |
 | API keys | `GET /settings/provider-keys`, `POST /settings/provider-keys/save`, `/test`, `/remove` | Show masked key status per provider; save, test or delete a key in the local key file. Writes need the CSRF header. |
 | Studio layout | `GET /settings/layout`, `POST /settings/layout` | Read or save pane sizes, focus mode and theme for the open folder. Out-of-range values return `422`. Writes need the CSRF header. |
-| Workspace selection | `GET /workspace/current`, `GET /workspace/browse`, `POST /workspace/open` | Show, browse, open or create the Studio folder. Other `/workspace/*` routes return `409` until a folder is open. |
+| Workspace selection | `GET /workspace/current`, `GET /workspace/browse`, `POST /workspace/open` | Show, browse, open or create a Studio folder. Other `/workspace/*` routes return `409` until a folder is open. |
+| Projects | `GET /workspace/projects`, `POST /workspace/projects/close`, header `X-Agent-Forge-Project` | List, close and address the open projects. See [Several projects in Studio](studio-projects.md). |
 | Registry manifest | [`agent.json`](../../agent.json) | ACP Registry metadata |
 
 ## Limits

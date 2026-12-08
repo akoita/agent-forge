@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { ConnectBar } from "./components/ConnectBar";
 import { StudioDialogs, StudioFooter } from "./components/workbench/StudioChrome";
 import { Workbench } from "./components/workbench/Workbench";
@@ -10,6 +10,7 @@ import { useUiUpdateCheck } from "./hooks/useUiUpdateCheck";
 import { StudioProvider } from "./state/StudioContext";
 import { useStudioCommands } from "./state/useStudioCommands";
 import { useStudioStore } from "./state/useStudioStore";
+import { useProjectShell, type ProjectHost } from "./state/projects";
 import type { ACPTransport } from "./types/acp";
 import type { EditorDiagnostic, WorkspaceTransport } from "./types/workspace";
 
@@ -22,6 +23,10 @@ export interface StudioAppProps {
   editorRenderer?: EditorRenderer;
   diffRenderer?: DiffRenderer;
   terminalWsFactory?: WebSocketConstructor;
+  /** The multi-project shell; set by `StudioRoot`. */
+  host?: ProjectHost;
+  /** False while this project is open in the background. */
+  active?: boolean;
 }
 
 const NO_DIAGNOSTICS: EditorDiagnostic[] = [];
@@ -38,6 +43,8 @@ export function StudioApp({
   editorRenderer,
   diffRenderer,
   terminalWsFactory,
+  host,
+  active = true,
 }: StudioAppProps) {
   const client = useMemo(() => transport ?? new HttpWorkspaceClient(), [transport]);
   const acpClient = useMemo(() => acpTransport ?? new WebSocketACPClient(), [acpTransport]);
@@ -46,7 +53,15 @@ export function StudioApp({
     () => superAcpTransport ?? acpTransport ?? new WebSocketACPClient(),
     [superAcpTransport, acpTransport],
   );
-  const store = useStudioStore({ client, acpClient, superAcpClient, diagnostics: initialDiagnostics });
+  // A closed project's view unmounts: drop the connections it opened itself.
+  useEffect(
+    () => () => {
+      if (!acpTransport) acpClient.disconnect();
+      if (!superAcpTransport && !acpTransport) superAcpClient.disconnect();
+    },
+    [acpClient, acpTransport, superAcpClient, superAcpTransport],
+  );
+  const store = useStudioStore({ client, acpClient, superAcpClient, diagnostics: initialDiagnostics, host, active });
   const { actions, history, pickHistory } = useStudioCommands(store);
   const renderers = useMemo(
     () => ({ editorRenderer, diffRenderer, terminalWsFactory }),
@@ -65,6 +80,7 @@ export function StudioApp({
           onOpenFile={(path) => void store.editor.openFile(path)}
           onRefreshGit={() => void tree.refreshGit().catch(() => undefined)}
           workspaceRoot={conn.workspaceRoot}
+          host={store.project ? host : undefined}
           onOpenFolder={
             conn.canOpenFolder ? () => viewDispatch({ type: "set", patch: { folderPicker: true } }) : undefined
           }
@@ -98,4 +114,29 @@ export function StudioApp({
   );
 }
 
-export default StudioApp;
+/**
+ * Studio with several projects open at once. Each open project keeps its own
+ * view, mounted while another one is on screen, so its sessions and running
+ * agents carry on. A bridge that cannot scope requests gets one plain view.
+ */
+export function StudioRoot(props: StudioAppProps) {
+  const base = useMemo(() => props.transport ?? new HttpWorkspaceClient(), [props.transport]);
+  const shell = useProjectShell(base);
+  if (!shell) return <StudioApp {...props} transport={base} />;
+  const { host, clientFor } = shell;
+  if (host.projects.length === 0) {
+    // Signs in and asks for the first folder.
+    return <StudioApp key="launcher" {...props} transport={base} host={host} />;
+  }
+  return (
+    <>
+      {host.projects.map((p) => (
+        <div key={p.root} className="studio-project-frame" hidden={p.root !== host.active}>
+          <StudioApp {...props} transport={clientFor(p.root)} host={host} active={p.root === host.active} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+export default StudioRoot;

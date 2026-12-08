@@ -96,6 +96,23 @@ class LayoutStore:
         except ValidationError:
             return None
 
+    def recent_workspaces(self) -> list[str]:
+        """Folders with a saved layout, most recently used first."""
+        layouts, _ = self._read()
+        return list(reversed(layouts))
+
+    def touch(self, workspace: str) -> None:
+        """Mark *workspace* as just used, keeping its saved layout."""
+        layouts, shared = self._read()
+        entry = layouts.get(workspace)
+        merged = dict(entry) if isinstance(entry, dict) else {}
+        merged.update(shared)
+        try:
+            layout = StudioLayout.model_validate(merged)
+        except ValidationError:
+            layout = StudioLayout()
+        self.set(workspace, layout)
+
     def set(self, workspace: str, layout: StudioLayout) -> None:
         """Save *layout* for *workspace*, keeping the most recent folders only.
 

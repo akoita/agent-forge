@@ -3,6 +3,8 @@ import { formatChord } from "../utils/actions";
 import { useState, type FormEvent } from "react";
 import type { GitStatusResponse } from "../types/workspace";
 import { GitRepoChip } from "./GitRepoChip";
+import { ProjectTabs } from "./ProjectTabs";
+import type { ProjectHost } from "../state/projects";
 
 interface ConnectBarProps {
   connected: boolean;
@@ -17,6 +19,8 @@ interface ConnectBarProps {
   onOpenFolder?: () => void;
   onConnect: (token: string) => Promise<void>;
   onDisconnect: () => Promise<void>;
+  /** Open projects, shown as tabs instead of the folder name. */
+  host?: ProjectHost;
 }
 
 export function ConnectBar({
@@ -29,6 +33,7 @@ export function ConnectBar({
   onOpenFolder,
   onConnect,
   onDisconnect,
+  host,
 }: ConnectBarProps) {
   const [tokenInput, setTokenInput] = useState("");
   const folderName = workspaceRoot.split(/[\\/]/).filter(Boolean).pop() ?? "";
@@ -48,7 +53,14 @@ export function ConnectBar({
           <SquareTerminal className="studio-brand-icon" size={18} aria-hidden="true" />
           <span className="studio-brand-title">Agent Forge Studio</span>
         </span>
-        {folderName ? (
+        {host && connected ? (
+          <>
+            <span className="studio-brand-sep" aria-hidden="true">
+              /
+            </span>
+            <ProjectTabs host={host} onOpenFolder={onOpenFolder} />
+          </>
+        ) : folderName ? (
           <>
             <span className="studio-brand-sep" aria-hidden="true">
               /

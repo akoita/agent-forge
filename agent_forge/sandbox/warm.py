@@ -221,6 +221,13 @@ class WarmSandboxPool:
                 continue
             await self.close_session(session_id, reason="workspace changed")
 
+    async def close_workspace(self, repo_path: str) -> None:
+        """Stop idle sandboxes that mount *repo_path*; busy ones finish first."""
+        for session_id, lease in list(self._leases.items()):
+            if lease.in_use or lease.repo_path != repo_path:
+                continue
+            await self.close_session(session_id, reason="project closed")
+
     async def close_all(self) -> None:
         """Stop every sandbox in the pool."""
         for session_id in list(self._leases):

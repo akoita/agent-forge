@@ -219,6 +219,7 @@ export function EditorColumn({ visible }: { visible: boolean }) {
       <TerminalPanel
         open={views.terminal}
         connected={conn.connected}
+        wsUrl={store.client.terminalUrl?.()}
         webSocketFactory={renderers.terminalWsFactory}
         onClose={() => viewDispatch({ type: "set", patch: { terminal: false } })}
         onReadText={store.setTerminalReader}
