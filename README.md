@@ -17,15 +17,13 @@
   <img src="https://img.shields.io/badge/status-alpha-f59e0b?style=flat-square" alt="Status: alpha" />
 </p>
 
-[Quick start](#quick-start) &middot; [Guides](docs/getting-started.md) &middot; [How it works](#how-a-verified-run-works) &middot; [Status](#project-status) &middot; [Docs](#documentation)
+[Quick start](#quick-start) &middot; [Features](#features) &middot; [Guides](docs/getting-started.md) &middot; [How it works](#how-a-verified-run-works) &middot; [Status](#project-status) &middot; [Docs](#documentation)
 
 </div>
 
 ---
 
 Agent Forge hands a coding task to an AI model, lets it work in an isolated sandbox, and then checks the patch on a clean copy of your code. A run succeeds only when your own check command, such as your test suite, passes on that copy.
-
-You can drive it from a terminal, a web editor, your IDE, or an HTTP API. It works with Gemini, Claude, GPT, OpenRouter, or a local model, and runs on your laptop, in CI, or on your own server.
 
 > [!IMPORTANT]
 > **Alpha software.** The harness is built and tested, but there is no current live-model benchmark. The [status page](docs/status.md) says what is measured, what is only tested, and what is planned.
@@ -50,7 +48,34 @@ agent-forge run --repo /tmp/buggy-app \
   --verify-command "python -m unittest"
 ```
 
-The [getting started guide](docs/getting-started.md) covers sandbox setup, every model provider, and each way to use it: terminal chat, the Studio web editor, your IDE over ACP, an HTTP API, CI, the Super-Agent, and extensions.
+Step-by-step guides for every provider and every way to use it are in [getting started](docs/getting-started.md).
+
+## Features
+
+**Ways to use it**
+
+- **Verified runs** from the terminal or CI: the run passes only when your check command passes. [Guide](docs/features/verified-coding-runs.md)
+- **Terminal chat** with `/diff`, `/undo`, resumable sessions and repo memory. [Guide](docs/features/interactive-chat-and-sessions.md)
+- **Studio**, a local web editor with a file tree, Monaco editor, terminal and agent panel. [Guide](docs/features/acp-and-studio.md)
+- **Your IDE** (Zed, JetBrains, Neovim) over the Agent Client Protocol. [Guide](docs/acp-ide-interop.md)
+- **HTTP API** with authenticated clients, quotas and event streams. [Guide](docs/features/hosted-service.md)
+
+**Studio**
+
+- Live turn timeline with inline approvals, a cost and time meter, and a receipt per turn. [Guide](docs/features/studio-turn-timeline.md)
+- Editable plans, `@` context chips, inline edits and a command palette. [Plans](docs/features/studio-plans.md) &middot; [Context](docs/features/studio-context.md) &middot; [Palette](docs/features/studio-command-palette.md)
+- Checkpoints, rewind, and hunk-by-hunk review of the agent's changes. [Guide](docs/features/studio-rewind.md)
+- Parallel sessions on their own Git worktrees, with fork, compare and merge. [Guide](docs/features/studio-sessions.md)
+- App preview for servers the agent starts, Git status, themes and layouts. [Preview](docs/features/studio-agent-workflow.md) &middot; [Git](docs/features/studio-git.md) &middot; [Layout](docs/features/studio-layout.md)
+
+**Control and extension**
+
+- Any model: Gemini, Claude, GPT, OpenRouter or a local model. [Configuration](docs/configuration.md)
+- Sandboxed tools, cost and time budgets, and approval rules. [Threat model](docs/security/threat-model.md)
+- MCP servers, your own tools and profiles, and model qualification probes. [Guide](docs/features/extensions-and-mcp.md)
+- Experimental Super-Agent that splits a job across parallel agents, with swarms and a judge. [Guide](docs/features/super-agent-and-systems.md) &middot; [Swarms](docs/features/super-agent-swarms.md)
+
+All features and their status are in the [feature catalog](docs/features/README.md).
 
 ## How a verified run works
 
@@ -60,11 +85,7 @@ The [getting started guide](docs/getting-started.md) covers sandbox setup, every
   <img alt="Verified run: pin HEAD, work in the sandbox, export the patch, verify on a clean checkout, report the result" src="assets/workflow-light.svg" width="100%" />
 </picture>
 
-- **Verified patches.** The agent works against a pinned Git revision. Its patch is applied to a clean checkout and graded by your `--verify-command`, so a run cannot pass because the agent says it is done.
-- **Sandboxed tools.** Tools run in Docker with no network and CPU, memory and process limits, or in Linux Bubblewrap.
-- **Budgets and approvals.** Hard caps on cost, tokens and time, and `auto`, `prompt` or `deny` rules for risky actions.
-- **A record of every run.** An event journal you can follow live, resume from a checkpoint, or replay.
-- **A small, generic core.** Domain features live in plugins, and a CI check keeps domain code out of the core.
+The agent works against a pinned Git revision in a sandbox. Its patch is applied to a clean checkout and graded by your `--verify-command`, so a run cannot pass just because the agent says it is done. Every run leaves an event journal you can follow live, resume or replay.
 
 <details>
 <summary>Watch a scripted replay of a run</summary>
