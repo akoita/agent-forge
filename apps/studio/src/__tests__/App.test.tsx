@@ -293,14 +293,14 @@ describe("StudioApp web code editor shell", () => {
     expect(screen.getByRole("button", { name: /main\.py/i })).toHaveTextContent("M");
     expect(screen.getByRole("button", { name: /helper\.py/i })).toHaveTextContent("U");
 
-    // Agent Panel connected and responds to a prompt with diff + passed verification
+    // Agent Panel connected and responds to a prompt with a diff; no check ran, so it is unchecked (#453)
     const composer = await screen.findByLabelText("Agent prompt");
     await waitFor(() => expect(composer).toBeEnabled());
     await user.type(composer, "Explain main.py{Enter}");
     expect(await screen.findByText("Reply to: Explain main.py")).toBeInTheDocument();
-    expect(screen.getByText("Verify: passed")).toBeInTheDocument();
+    expect(screen.getByText("Verify: unchecked")).toBeInTheDocument();
     // The pill opens the verification panel; Escape closes it.
-    await user.click(screen.getByRole("button", { name: "Verify: passed" }));
+    await user.click(screen.getByRole("button", { name: "Verify: unchecked" }));
     expect(screen.getByRole("region", { name: "Verification" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("region", { name: "Verification" })).not.toBeInTheDocument();

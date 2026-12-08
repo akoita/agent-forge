@@ -1254,6 +1254,8 @@ body.is-resizing .studio-editor-column {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: var(--space-3) var(--space-4);
+  /* Contains the floated prompt actions. */
+  display: flow-root;
 }
 
 .timeline-assistant {
@@ -2064,8 +2066,17 @@ body.is-resizing .studio-editor-column {
   font-size: 12px;
 }
 
+/* A fixed width keeps the grid 2x2 whether or not the dry-run hint shows (#461). */
+.starter-prompts {
+  width: min(100%, 560px);
+}
+
 .starter-prompts p {
   margin: 0 0 10px;
+}
+
+.starter-prompts .model-health-dry {
+  margin: var(--space-3) 0 0;
 }
 
 .starter-grid {
@@ -2278,6 +2289,13 @@ body.is-resizing .studio-editor-column {
 .verification-running {
   color: var(--status-pending);
   border-color: var(--status-pending);
+}
+
+/* The turn finished but nothing checked it: worth a look, not an error (#453). */
+.verification-unchecked {
+  color: var(--warning-text);
+  border-color: var(--warning-border);
+  background: var(--warning-soft-bg);
 }
 
 .studio-super-slot {
@@ -6014,8 +6032,14 @@ a.super-btn {
   white-space: nowrap;
 }
 
-.timeline-user {
-  padding-right: 96px;
+/* The prompt's actions float so its text wraps around them, at any width (#455). */
+.timeline-user > .timeline-role {
+  position: static;
+  float: right;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: -2px -4px var(--space-1) var(--space-3);
 }
 
 .approval-badge-icon {

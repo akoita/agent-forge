@@ -33,6 +33,7 @@ import { genericAgentError, parseAgentError } from "../utils/agentError";
 import { contextBlocks } from "../utils/mentions";
 import { parseNetwork } from "../utils/network";
 import { parseReceipt } from "../utils/receipt";
+import { turnVerification } from "../utils/verification";
 import type { PendingDiffItem, VerificationSummary } from "../types/workspace";
 
 /** How a turn sent with `submitPrompt` ended; `null` when it could not run. */
@@ -118,6 +119,8 @@ export function useAcpSession({
     status: "idle",
     detail: "No verification run yet",
   });
+  /** Each tool call's title and kind, so a diff it produces can be labelled. */
+  const toolTitlesRef = useRef<Map<string, { title: string; kind: string }>>(new Map());
   const [permissionQueue, setPermissionQueue] = useState<PermissionRequest[]>([]);
   const [usage, setUsage] = useState<UsageReport | null>(null);
   const [network, setNetwork] = useState<NetworkStatus | null>(null);
@@ -136,8 +139,6 @@ export function useAcpSession({
   const reconnectAttemptRef = useRef(0);
   const entryCounterRef = useRef(0);
   const workspaceRootRef = useRef("");
-  const turnFailedExecuteRef = useRef(false);
-  const toolTitlesRef = useRef<Map<string, { title: string; kind: string }>>(new Map());
 
   useEffect(() => {
     activeSessionRef.current = activeSessionId;
@@ -264,13 +265,6 @@ export function useAcpSession({
             break;
           }
           const meta = toolTitlesRef.current.get(update.toolCallId);
-          if (isActive && meta?.kind === "execute" && update.status === "failed") {
-            turnFailedExecuteRef.current = true;
-            setVerification({
-              status: "failed",
-              detail: `${meta.title} failed`,
-            });
-          }
           const incomingDiffs = (update.content ?? []).filter(
             (block): block is Extract<typeof block, { type: "diff" }> => block.type === "diff",
           );
@@ -449,13 +443,22 @@ export function useAcpSession({
       const listResp = await acp.listSessions(workspaceRoot || undefined);
       setSessions(ofRole(listResp.sessions));
 
-      const resume = role === "supervisor" ? ofRole(listResp.sessions)[0] : undefined;
+      // Reopen the newest session for this folder, so a reload keeps the
+      // conversation instead of starting another empty one (#452).
+      const resume = ofRole(listResp.sessions)[0];
       if (workspaceRoot && resume) {
         activeSessionRef.current = resume.sessionId;
         setActiveSessionId(resume.sessionId);
         const loaded = await acp.loadSession(resume.sessionId, workspaceRoot);
         remember(resume.sessionId, loaded);
         setConfigOptions(loaded.configOptions);
+        if (acp.getPlan) {
+          const resumedId = resume.sessionId;
+          void acp
+            .getPlan(resumedId)
+            .then((stored) => setPlans((all) => ({ ...all, [resumedId]: stored.plan })))
+            .catch(() => undefined);
+        }
       } else if (workspaceRoot) {
         const created = await openSession(workspaceRoot);
         activeSessionRef.current = created.sessionId;
@@ -555,7 +558,6 @@ export function useAcpSession({
       }
       const sentImages = images.map(({ mimeType, data }) => ({ mimeType, data }));
       setAgentError("");
-      turnFailedExecuteRef.current = false;
       setVerification({ status: "running", detail: "Running agent turn" });
       updateTimeline(sessionId, (prev) => [
         ...prev,
@@ -594,20 +596,8 @@ export function useAcpSession({
             ...(runError ? [{ kind: "error" as const, id: nextId("err"), error: runError, prompt: trimmed }] : []),
           ]);
         }
-        const shown = activeSessionRef.current === sessionId;
-        if (runError && shown) {
-          turnFailedExecuteRef.current = true;
-          setVerification({ status: "failed", detail: runError.title });
-        }
-        if (shown && !turnFailedExecuteRef.current) {
-          if (res.stopReason === "end_turn") {
-            setVerification({ status: "passed", detail: "Turn completed cleanly" });
-          } else {
-            setVerification({
-              status: "failed",
-              detail: `Turn ended (${res.stopReason})`,
-            });
-          }
+        if (activeSessionRef.current === sessionId) {
+          setVerification(turnVerification(receipt, runError?.title ?? null, res.stopReason));
         }
         if (workspaceRootRef.current) {
           const listResp = await acp.listSessions(workspaceRootRef.current);
@@ -853,7 +843,6 @@ export function useAcpSession({
     workspaceRootRef.current = "";
     activeSessionRef.current = null;
     toolTitlesRef.current.clear();
-    turnFailedExecuteRef.current = false;
     setActiveSessionId(null);
     setSessions([]);
     setConfigOptions([]);

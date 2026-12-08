@@ -90,7 +90,17 @@ Every turn that called a tool ends with a receipt. Its header shows a check or a
 
 ## Checking a failed command
 
-Click the **Verify** pill in the status bar to open the verification panel for the latest turn. It shows the turn's last failed command, or its last command when none failed:
+The **Verify** pill in the status bar shows how the latest turn was checked:
+
+| Pill | Meaning |
+| --- | --- |
+| Passed | The turn's verify command passed. |
+| Failed | The verify command failed, the run hit an error, or the turn did not end normally. |
+| Unchecked | The turn finished, but no verify command ran. Read the receipt before you trust the change. |
+
+A failed command in the middle of a turn does not fail the pill: agents often probe with commands that are expected to fail.
+
+Click the pill to open the verification panel for the latest turn. It shows the turn's last failed command, or its last command when none failed:
 
 - The command, its status and duration, and the full log.
 - Failing tests (pytest, Jest, Vitest, Go) and file locations from the log. Click a location to open the file at that line. Paths in installed packages are left out.

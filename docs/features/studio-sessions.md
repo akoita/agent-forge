@@ -5,6 +5,7 @@ Find, rename and fork your agent sessions, run several at once on their own git 
 ## What it does
 
 - **Sessions** in the activity bar (`Ctrl/Cmd+Shift+S`) opens a list of the folder's sessions beside the agent, newest first.
+- Opening or reloading Studio reopens the folder's newest session. Studio starts a new session only when the folder has none; **New** starts one any time.
 - Each row shows the title, a status, the number of turns and the last activity, such as `Verified · 3 turns · 5 min ago`.
 - **Search** filters by title. **Rename** (double-click, `F2` or the pencil) saves the new title on the bridge.
 - **Fork** on a turn starts a new session that keeps that turn and the ones before it. A forked row shows a fork icon; hover it to see where it came from.

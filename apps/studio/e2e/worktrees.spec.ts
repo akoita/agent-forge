@@ -38,6 +38,8 @@ test("a worktree session runs beside another and merges from Changes", async ({ 
           : { sessionId: "s1", configOptions: [] },
       );
     } else if (msg.method === "session/list") {
+      // Only sessions Studio created exist: on connect it reopens the newest one (#452).
+      const ids = new Set(created.map((c) => ((c._meta as { agentForge?: unknown } | undefined)?.agentForge ? "sess_wt" : "s1")));
       reply({
         sessions: [
           {
@@ -48,7 +50,7 @@ test("a worktree session runs beside another and merges from Changes", async ({ 
             _meta: { turnCount: 0, worktreeBranch: merged ? null : BRANCH },
           },
           { sessionId: "s1", cwd: "/tmp/e2e-repo", title: "Explain the repo", updatedAt: new Date().toISOString() },
-        ],
+        ].filter((s) => ids.has(s.sessionId)),
       });
     } else if (msg.method === "session/prompt" && p.sessionId === "s1") {
       // The first session's turn stays open until the test lets it finish.

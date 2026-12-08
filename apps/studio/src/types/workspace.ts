@@ -126,7 +126,7 @@ export interface MemoryResponse {
   cleared?: number;
 }
 
-export type VerificationStatus = "idle" | "running" | "passed" | "failed";
+export type VerificationStatus = "idle" | "running" | "passed" | "failed" | "unchecked";
 
 export interface VerificationSummary {
   status: VerificationStatus;

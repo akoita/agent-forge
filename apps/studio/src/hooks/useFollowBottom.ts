@@ -1,0 +1,57 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+
+/** How close to the bottom, in pixels, still counts as "reading the newest output". */
+const NEAR_BOTTOM_PX = 80;
+
+/**
+ * Keep a scroll box at its newest content while the reader is at the bottom (#454).
+ *
+ * New content scrolls into view only when the reader was already near the
+ * bottom, so scrolling up to read earlier output is never interrupted.
+ * `jumpKey` changes (a new session, a prompt just sent) always jump to the end.
+ *
+ * Returns an `onScroll` handler for the box.
+ */
+export function useFollowBottom(
+  ref: RefObject<HTMLElement | null>,
+  content: unknown,
+  jumpKey: unknown,
+): () => void {
+  const following = useRef(true);
+  const lastJumpKey = useRef(jumpKey);
+
+  const onScroll = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX;
+  }, [ref]);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (lastJumpKey.current !== jumpKey) {
+      lastJumpKey.current = jumpKey;
+      following.current = true;
+    }
+    if (following.current) el.scrollTop = el.scrollHeight;
+  }, [ref, content, jumpKey]);
+
+  // Cards that grow after they render (a receipt, streamed output, a markdown
+  // block) change the height without a new timeline entry: follow those too.
+  const observer = useRef<ResizeObserver | null>(null);
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    observer.current = new ResizeObserver(() => {
+      const el = ref.current;
+      if (el && following.current) el.scrollTop = el.scrollHeight;
+    });
+    return () => observer.current?.disconnect();
+  }, [ref]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !observer.current) return;
+    for (const child of Array.from(el.children)) observer.current.observe(child);
+  }, [ref, content]);
+
+  return onScroll;
+}

@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useRef, type ReactNode, type Ref } from "react";
+import { useFollowBottom } from "../hooks/useFollowBottom";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import type {
   ACPConnectionState,
@@ -250,6 +251,15 @@ export function AgentPanel({
   planSlot,
 }: AgentPanelProps) {
   const localComposerRef = useRef<ComposerHandle>(null);
+  const timelineRef = useRef<HTMLDivElement>(null);
+  // The latest prompt you sent: sending one, or opening another session, jumps to the end.
+  const lastPromptId = useMemo(() => {
+    for (let i = timeline.length - 1; i >= 0; i -= 1) {
+      if (timeline[i].kind === "user") return timeline[i].id;
+    }
+    return null;
+  }, [timeline]);
+  const onTimelineScroll = useFollowBottom(timelineRef, timeline, `${activeSessionId ?? ""}:${lastPromptId ?? ""}`);
   const composer = composerRef ?? localComposerRef;
   const composerEnabled = connected && Boolean(activeSessionId);
   const currentProvider = configOptions.find((opt) => opt.id === "provider")?.currentValue ?? "";
@@ -393,7 +403,7 @@ export function AgentPanel({
         </div>
       ) : null}
 
-      <div className="agent-timeline">
+      <div className="agent-timeline" ref={timelineRef} onScroll={onTimelineScroll}>
         {timeline.length === 0 ? (
           <div className="empty-hint">
             {composerEnabled ? (
@@ -431,7 +441,7 @@ export function AgentPanel({
                     New here?{" "}
                     <button type="button" className="link-button" onClick={onDryRun}>
                       Try a dry run
-                    </button>{" "}
+                    </button>
                     : a scripted model lists this folder, reads a file and runs one command. No key,
                     no cost, nothing changed.
                   </p>
