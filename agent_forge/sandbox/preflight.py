@@ -93,23 +93,48 @@ def check_bwrap() -> PreflightResult:
 def check_native() -> PreflightResult:
     """Check that the operating system's own sandbox can run here (ADR-039).
 
-    Linux and WSL2 use bubblewrap. Other platforms have no native backend
-    yet, so the check fails and the caller refuses to start (fail closed).
+    Linux and WSL2 use bubblewrap, macOS uses Seatbelt. Other platforms have
+    no native backend, so the check fails and the caller refuses to start
+    (fail closed).
     """
     system = platform.system()
     if system == "Linux":
         return check_bwrap()
     if system == "Darwin":
-        return PreflightResult(
-            False,
-            "the macOS native sandbox (Seatbelt) is not available yet",
-            "Use Docker: set AGENT_FORGE_SANDBOX_BACKEND=docker.",
-        )
+        return check_seatbelt()
     return PreflightResult(
         False,
         f"no native sandbox exists for {system or 'this platform'}",
         "Run Agent Forge inside WSL2, or use Docker.",
     )
+
+
+def check_seatbelt() -> PreflightResult:
+    """Check that ``sandbox-exec`` exists and can apply a profile here (#480).
+
+    It fails inside another sandbox, because Seatbelt profiles cannot nest.
+    """
+    exe = "/usr/bin/sandbox-exec"
+    if not Path(exe).exists():
+        return PreflightResult(False, "sandbox-exec is missing", "Use Docker.")
+    try:
+        probe = subprocess.run(  # noqa: S603 - fixed argv
+            [exe, "-p", "(version 1)(allow default)", "/usr/bin/true"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return PreflightResult(False, f"sandbox-exec did not run: {exc}", "Use Docker.")
+    if probe.returncode != 0:
+        detail = (probe.stderr or "").strip() or f"exit {probe.returncode}"
+        return PreflightResult(
+            False,
+            f"sandbox-exec cannot apply a profile here: {detail}",
+            "Seatbelt cannot run inside another sandbox. Use Docker.",
+        )
+    return PreflightResult(True, "Seatbelt (sandbox-exec) works")
 
 
 def _apparmor_blocks_userns() -> bool:

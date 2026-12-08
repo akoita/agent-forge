@@ -442,7 +442,8 @@ Build images with `./scripts/build-sandbox.sh <python|node|go|rust|jvm|full|univ
 | --- | --- | --- |
 | `docker` | a Docker container from the sandbox image | fails with the Docker error |
 | `bwrap` | Linux bubblewrap directly | the first command fails |
-| `native` | the operating system's own sandbox: bubblewrap on Linux and WSL2 ([ADR-039](adr/039-os-native-sandbox-default.md)) | refuses to start and names the fix |
+| `seatbelt` | macOS Seatbelt (`sandbox-exec`) directly | refuses to start |
+| `native` | the operating system's own sandbox: bubblewrap on Linux and WSL2, Seatbelt on macOS ([ADR-039](adr/039-os-native-sandbox-default.md)) | refuses to start and names the fix |
 | `auto` (default) | the native sandbox when its preflight passes, else Docker | refuses to start and names the fix |
 
 What the bwrap sandbox enforces for every command:
@@ -457,6 +458,18 @@ What the bwrap sandbox enforces for every command:
 | Environment | cleared; API keys removed |
 
 It needs `bwrap`, `nsenter` (util-linux) and an x86-64 or Arm64 CPU, and refuses to start without them.
+
+What the Seatbelt sandbox enforces on macOS, with a profile generated per command from `(deny default)`:
+
+| Control | How |
+| --- | --- |
+| Workspace path | the project's real path, because macOS cannot remount it at `/workspace`; the agent's prompt names that path |
+| Filesystem | reads limited to system paths, toolchain folders, the project and a per-session temp folder; home not readable; writes only to the project and the temp folder; protected paths read-only, and `.git/hooks` and `.git/config` cannot be created |
+| Network | none, or only the egress proxy's loopback port, so every network mode goes through the proxy |
+| Limits | `ulimit -u` allows 256 new processes per command and core dumps are off; memory is not capped, because macOS ignores `RLIMIT_AS` |
+| Environment | cleared; `HOME` and `TMPDIR` point at the temp folder; API keys removed |
+
+Published ports are not supported yet: a server the agent starts listens on your Mac's loopback directly. Seatbelt cannot run inside another sandbox, so the preflight fails there and `auto` uses Docker.
 
 `native` and `auto` run a preflight first: a throwaway sandbox with the same namespaces a session uses. No value falls back to running commands unsandboxed. Run `agent-forge doctor` to see which backends work on your machine.
 

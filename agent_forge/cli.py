@@ -229,7 +229,7 @@ def _grade_model_fix(
 @click.option(
     "--sandbox-backend",
     default=None,
-    help="Override sandbox backend (docker, bwrap, native, auto).",
+    help="Override sandbox backend (docker, bwrap, seatbelt, native, auto).",
 )
 @click.option("--max-iterations", default=8, type=int, help="Max iterations per task attempt.")
 @click.option("--max-tokens", default=40_000, type=int, help="Max token budget per attempt.")
@@ -534,7 +534,7 @@ def model_capabilities(profile: str | None, output_format: str, probe: bool) -> 
 @click.option(
     "--sandbox-backend",
     default=None,
-    type=click.Choice(["docker", "bwrap", "native", "auto"], case_sensitive=False),
+    type=click.Choice(["docker", "bwrap", "seatbelt", "native", "auto"], case_sensitive=False),
     help="Sandbox backend to use",
 )
 @click.option(
@@ -1653,7 +1653,7 @@ def events(
 @click.option(
     "--sandbox-backend",
     default=None,
-    type=click.Choice(["docker", "bwrap", "native", "auto"], case_sensitive=False),
+    type=click.Choice(["docker", "bwrap", "seatbelt", "native", "auto"], case_sensitive=False),
     help="Sandbox backend to use when resuming.",
 )
 @click.option(
@@ -3145,7 +3145,7 @@ def _create_chat_runtime(
 @click.option(
     "--sandbox-backend",
     default=None,
-    type=click.Choice(["docker", "bwrap", "native", "auto"], case_sensitive=False),
+    type=click.Choice(["docker", "bwrap", "seatbelt", "native", "auto"], case_sensitive=False),
     help="Sandbox backend override.",
 )
 @click.option("--sandbox-image", default=None, help="Docker image override for the sandbox.")

@@ -20,6 +20,7 @@ from agent_forge.sandbox.preflight import (
     check_bwrap,
     check_docker,
     check_native,
+    check_seatbelt,
 )
 from agent_forge.sandbox.toolchain import resolve_sandbox_image
 
@@ -89,6 +90,8 @@ def _check_sandbox(cfg: ForgeConfig) -> DoctorCheck:
     backend = cfg.sandbox.backend
     if backend == "bwrap":
         return _from_preflight("Sandbox (bwrap)", check_bwrap())
+    if backend == "seatbelt":
+        return _from_preflight("Sandbox (seatbelt)", check_seatbelt())
     if backend == "native":
         return _from_preflight("Sandbox (native)", check_native())
     if backend == "docker":

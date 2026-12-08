@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import platform
+from pathlib import Path
 from typing import Final
 
 import docker
@@ -11,16 +13,21 @@ from agent_forge.sandbox.base import Sandbox, SandboxConfig
 from agent_forge.sandbox.bwrap import BwrapSandbox
 from agent_forge.sandbox.docker import DockerSandbox
 from agent_forge.sandbox.preflight import check_native
+from agent_forge.sandbox.seatbelt import SeatbeltSandbox
 
-_VALID_BACKENDS: Final[set[str]] = {"auto", "bwrap", "docker", "native"}
-_BACKENDS: Final[dict[str, type[Sandbox]]] = {"docker": DockerSandbox, "bwrap": BwrapSandbox}
+_VALID_BACKENDS: Final[set[str]] = {"auto", "bwrap", "docker", "native", "seatbelt"}
+_BACKENDS: Final[dict[str, type[Sandbox]]] = {
+    "docker": DockerSandbox,
+    "bwrap": BwrapSandbox,
+    "seatbelt": SeatbeltSandbox,
+}
 
 
 def create_sandbox(config: SandboxConfig | None = None) -> Sandbox:
     """Create the configured sandbox backend.
 
     ``native`` picks the operating system's own sandbox (bubblewrap on Linux
-    and WSL2) after a preflight, and refuses to start when it cannot work.
+    and WSL2, Seatbelt on macOS) after a preflight, and refuses to start when it cannot work.
     ``auto``, the default, uses the native sandbox when its preflight passes
     and Docker otherwise, and refuses to start when neither works (ADR-039).
     No value ever falls back to running commands unsandboxed.
@@ -31,7 +38,7 @@ def create_sandbox(config: SandboxConfig | None = None) -> Sandbox:
 
 
 def resolve_backend(backend: str) -> str:
-    """Return the concrete backend (``docker`` or ``bwrap``) *backend* selects.
+    """Return the concrete backend (``docker``, ``bwrap`` or ``seatbelt``) *backend* selects.
 
     Raises:
         SandboxStartupError: For an unknown value, or when no sandbox can run.
@@ -39,11 +46,11 @@ def resolve_backend(backend: str) -> str:
     if backend not in _VALID_BACKENDS:
         msg = f"Unknown sandbox backend: {backend}"
         raise SandboxStartupError(msg)
-    if backend in {"docker", "bwrap"}:
+    if backend in {"docker", "bwrap", "seatbelt"}:
         return backend
     native = check_native()
     if native.ok:
-        return "bwrap"
+        return _native_backend()
     if backend == "native":
         msg = f"The native sandbox cannot run here: {native.detail}. {native.hint}".strip()
         raise SandboxStartupError(msg)
@@ -69,3 +76,26 @@ def _docker_available() -> bool:
     except Exception:  # noqa: BLE001
         return False
     return True
+
+
+def _native_backend() -> str:
+    return "seatbelt" if platform.system() == "Darwin" else "bwrap"
+
+
+def workspace_dir_for(backend: str, repo_path: str | None) -> str | None:
+    """The folder the agent sees as its workspace, when it is not ``/workspace``.
+
+    Seatbelt cannot remount the project, so the agent works on its real path
+    (#480). Every other backend mounts it at ``/workspace`` and gets ``None``.
+    """
+    if not repo_path:
+        return None
+    if backend != "seatbelt" and (
+        platform.system() != "Darwin" or backend not in {"auto", "native"}
+    ):
+        return None
+    try:
+        concrete = resolve_backend(backend)
+    except SandboxStartupError:
+        return None
+    return str(Path(repo_path).resolve()) if concrete == "seatbelt" else None

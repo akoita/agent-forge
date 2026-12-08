@@ -6,9 +6,12 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "agent_forge/sandbox/seatbelt*.py"
-      - "agent_forge/sandbox/preflight.py"
+      - "agent_forge/sandbox/**"
+      - "agent_forge/workspace_root.py"
+      - "agent_forge/tools/**"
+      - "agent_forge/eval/containment.py"
       - "scripts/seatbelt_probe.py"
+      - "tests/integration/test_seatbelt_sandbox_integration.py"
       - ".github/workflows/macos-sandbox.yml"
 
 permissions:
@@ -18,7 +21,7 @@ jobs:
   seatbelt-probe:
     name: Seatbelt containment probe
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -30,7 +33,13 @@ jobs:
           python-version: "3.13"
 
       - name: Install Agent Forge
-        run: pip install -e .
+        run: pip install -e ".[dev]"
 
       - name: Run the Seatbelt probe
         run: python scripts/seatbelt_probe.py
+
+      - name: Seatbelt sandbox integration tests
+        run: python -m pytest tests/integration/test_seatbelt_sandbox_integration.py -v -p no:cacheprovider
+
+      - name: Containment eval on Seatbelt
+        run: python -m agent_forge.eval.containment --backend seatbelt

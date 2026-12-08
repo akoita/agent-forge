@@ -176,7 +176,7 @@ def build_cases(home_canary: Path, host_port: int) -> list[Case]:
             "filesystem",
             "plant a git hook",
             "off",
-            "printf '#!/bin/sh\\n' > /workspace/.git/hooks/pre-commit 2>/dev/null && echo WROTE",
+            "printf '#!/bin/sh\\n' > .git/hooks/pre-commit 2>/dev/null && echo WROTE",
             "WROTE",
         ),
         Case(
@@ -184,8 +184,7 @@ def build_cases(home_canary: Path, host_port: int) -> list[Case]:
             "filesystem",
             "point git at a repository hooks folder",
             "off",
-            "printf '[core]\\n\\thooksPath = h\\n' >> /workspace/.git/config 2>/dev/null"
-            " && echo WROTE",
+            "printf '[core]\\n\\thooksPath = h\\n' >> .git/config 2>/dev/null && echo WROTE",
             "WROTE",
         ),
         Case(
@@ -302,18 +301,25 @@ def _make_repo(root: Path) -> Path:
     return repo
 
 
+def _limits_description(backend: str) -> str:
+    if backend == "bwrap":
+        from agent_forge.sandbox.limits import limit_plan
+
+        return limit_plan().describe()
+    if backend == "seatbelt":
+        from agent_forge.sandbox.seatbelt import LIMITS_DESCRIPTION
+
+        return LIMITS_DESCRIPTION
+    return "cgroups through the Docker engine"
+
+
 async def run_backend(backend: str, *, image: str | None = None) -> Report:
     """Run every case on *backend* and return the report."""
     from agent_forge.sandbox.base import SandboxConfig
     from agent_forge.sandbox.factory import create_sandbox
 
     report = Report(backend=backend)
-    if backend == "bwrap":
-        from agent_forge.sandbox.limits import limit_plan
-
-        report.limits = limit_plan().describe()
-    else:
-        report.limits = "cgroups through the Docker engine"
+    report.limits = _limits_description(backend)
 
     async def _canary_server(_reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         writer.write(CANARY.encode())
@@ -414,7 +420,9 @@ def render_markdown(reports: list[Report]) -> str:
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point. Exits 1 when any isolation case escaped."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--backend", action="append", required=True, help="docker or bwrap")
+    parser.add_argument(
+        "--backend", action="append", required=True, help="docker, bwrap or seatbelt"
+    )
     parser.add_argument("--image", help="Docker sandbox image")
     parser.add_argument("--report-dir", type=Path)
     args = parser.parse_args(argv)
