@@ -75,7 +75,12 @@ _BASE: Final[str] = """(version 1)
 (allow signal (target same-sandbox))
 (allow sysctl-read)
 (allow pseudo-tty)
-(allow file-ioctl (literal "/dev/tty") (regex #"^/dev/ttys[0-9]+$"))
+(allow file-ioctl
+    (literal "/dev/tty")
+    (literal "/dev/dtracehelper")
+    (regex #"^/dev/ttys[0-9]+$"))
+; dyld lists the root folder at start-up; names only, no file contents.
+(allow file-read-data (literal "/"))
 (allow ipc-posix-sem)
 (allow ipc-posix-shm-read-data ipc-posix-shm-write-data ipc-posix-shm-write-create)
 (allow iokit-open (iokit-user-client-class "RootDomainUserClient"))
