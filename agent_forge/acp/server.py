@@ -13,6 +13,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Protocol
 
@@ -30,6 +31,7 @@ from agent_forge.acp.protocol import (
     JSONRPC_METHOD_NOT_FOUND,
     JSONRPC_PARSE_ERROR,
     LEGACY_MODE_IDS,
+    PENDING_TURN_KEY,
     USAGE_NOTIFICATION,
     PromptImageError,
     build_agent_capabilities,
@@ -154,6 +156,9 @@ if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
 
 logger = get_logger("acp")
+
+#: Shown in the transcript when the user presses Stop.
+STOPPED_BY_USER = "Stopped at your request."
 
 _LIST_PAGE_SIZE = 50
 _VALID_APPROVAL_MODES = frozenset({"prompt", "auto", "deny"})
@@ -1335,7 +1340,8 @@ class ACPServer:
         )
 
         assert session.dev_session is not None  # noqa: S101
-        for payload in build_replay_updates(session.dev_session):
+        live = session.active_run_task is not None and not session.active_run_task.done()
+        for payload in build_replay_updates(session.dev_session, live_turn=live):
             await self._send_json(make_notification("session/update", payload))
         await self._send_json(make_response(req_id, self._session_modes_and_config(session)))
         await self._send_available_commands(session_id)
@@ -1508,7 +1514,7 @@ class ACPServer:
         if session is None:
             return
         if session.cancellation_token is not None:
-            session.cancellation_token.cancel("Cancelled by ACP client")
+            session.cancellation_token.cancel(STOPPED_BY_USER)
         for req_id in list(session.pending_permission_ids):
             fut = self._pending_client_requests.get(req_id)
             if fut is not None and not fut.done():
@@ -1821,6 +1827,14 @@ class ACPServer:
         assert session.dev_session is not None  # noqa: S101
         turns_before = len(session.dev_session.turns)
         session.turn_number = turns_before + 1
+        # Saved before the run, so a turn cut by a crash or kill still shows its
+        # prompt on reload instead of vanishing (#464).
+        session.dev_session.metadata[PENDING_TURN_KEY] = {
+            "prompt": prompt_text,
+            "started_at": datetime.now(UTC).isoformat(),
+        }
+        with contextlib.suppress(Exception):
+            self._persist_acp_session(session)
         try:
             await self._checkpoints.before_turn(session, session.turn_number, prompt_text)
             if await self._maybe_handle_super_command(req_id, session, prompt_text, event_bus):
@@ -1887,12 +1901,24 @@ class ACPServer:
                 )
             )
         except Exception as exc:
-            logger.exception("acp_prompt_failed", session_id=session.session_id, exc_info=exc)
+            info = describe_error(str(exc), error_type=type(exc).__name__)
+            if info.code == "unknown":
+                logger.exception("acp_prompt_failed", session_id=session.session_id, exc_info=exc)
+            else:
+                # A known failure (no key, Docker down...) is explained to the user;
+                # its traceback only adds noise to the console, so it goes to DEBUG.
+                logger.error(
+                    "acp_prompt_failed",
+                    session_id=session.session_id,
+                    code=info.code,
+                    error=info.detail,
+                    error_type=type(exc).__name__,
+                )
+                logger.debug("acp_prompt_failed_traceback", exc_info=exc)
             session.dev_session.metadata["last_outcome"] = "failed"
             # The session list shows the failure; saving must not hide the error reply.
             with contextlib.suppress(Exception):
                 self._persist_acp_session(session)
-            info = describe_error(str(exc), error_type=type(exc).__name__)
             await self._send_json(
                 make_error(
                     req_id,
@@ -1902,6 +1928,9 @@ class ACPServer:
                 )
             )
         finally:
+            if session.dev_session.metadata.pop(PENDING_TURN_KEY, None) is not None:
+                with contextlib.suppress(Exception):
+                    self._persist_acp_session(session)
             for sid in sub_ids:
                 await event_bus.unsubscribe(sid)
             await sink.detach(event_bus)

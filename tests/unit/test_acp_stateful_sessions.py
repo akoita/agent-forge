@@ -147,6 +147,93 @@ class TestACPReplayAndStatefulSessions:
         assert replayed[2]["update"]["status"] == "completed"
         assert replayed[3]["update"]["content"]["text"] == "Done reading foo.py"
 
+    @pytest.mark.parametrize(
+        ("state", "note"),
+        [
+            ("cancelled", "This turn was stopped before the agent answered."),
+            ("failed", "This turn failed before the agent answered."),
+        ],
+    )
+    def test_replay_ends_a_cut_off_turn_instead_of_spinning(
+        self, tmp_path: Path, state: str, note: str
+    ) -> None:
+        """A step that never reported back replays as unfinished, not running (#464)."""
+        dev_session = DevSession(
+            repo_path=str(tmp_path),
+            id="sess_replay_cut",
+            messages=[
+                Message(role=Role.USER, content="Run the slow command"),
+                Message(
+                    role=Role.ASSISTANT,
+                    content="",
+                    tool_calls=[ToolCall(id="call-1", name="shell", arguments={"cmd": "sleep 25"})],
+                ),
+            ],
+            turns=[
+                SessionTurn(
+                    turn_index=0,
+                    prompt="Run the slow command",
+                    state=state,
+                    message_start_index=0,
+                    message_end_index=2,
+                )
+            ],
+        )
+
+        updates = [item["update"] for item in build_replay_updates(dev_session)]
+
+        assert [u["sessionUpdate"] for u in updates] == [
+            "user_message_chunk",
+            "tool_call",
+            "tool_call_update",
+            "agent_message_chunk",
+        ]
+        assert updates[2]["status"] == "failed"
+        assert "Did not finish" in updates[2]["content"][0]["content"]["text"]
+        assert updates[3]["content"]["text"] == note
+
+    def test_replay_keeps_the_prompt_of_a_turn_cut_by_a_crash(self, tmp_path: Path) -> None:
+        """A kill mid-turn leaves only the pending prompt; replay shows it with a note (#464)."""
+        dev_session = DevSession(
+            repo_path=str(tmp_path),
+            id="sess_replay_pending",
+            metadata={"pending_turn": {"prompt": "Run the slow command", "started_at": "x"}},
+        )
+
+        updates = [item["update"] for item in build_replay_updates(dev_session)]
+        assert [u["sessionUpdate"] for u in updates] == [
+            "user_message_chunk",
+            "agent_message_chunk",
+        ]
+        assert updates[0]["content"]["text"] == "Run the slow command"
+        assert "cut off" in updates[1]["content"]["text"]
+        # The same session while its turn really is running replays nothing extra.
+        assert build_replay_updates(dev_session, live_turn=True) == []
+
+    def test_replay_leaves_completed_turns_untouched(self, tmp_path: Path) -> None:
+        dev_session = DevSession(
+            repo_path=str(tmp_path),
+            id="sess_replay_ok",
+            messages=[
+                Message(role=Role.USER, content="hi"),
+                Message(role=Role.ASSISTANT, content="hello"),
+            ],
+            turns=[
+                SessionTurn(
+                    turn_index=0,
+                    prompt="hi",
+                    response="hello",
+                    message_start_index=0,
+                    message_end_index=2,
+                )
+            ],
+        )
+        updates = [item["update"] for item in build_replay_updates(dev_session)]
+        assert [u["sessionUpdate"] for u in updates] == [
+            "user_message_chunk",
+            "agent_message_chunk",
+        ]
+
     @pytest.mark.asyncio
     async def test_two_turns_and_server_restart_reload_with_replay(self, tmp_path: Path) -> None:
         repo = tmp_path / "repo"

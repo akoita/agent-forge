@@ -4,6 +4,21 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-08
+
+Closes Milestone 24, Agent Swarms (experimental, #389). The swarm runtime shipped in 0.9.0, and the v0.9.0 tag already contains the two changes below; this release records them and the milestone. See `docs/eval/swarms-2026-12.md` for the swarm eval.
+
+### Added
+- **Release on milestone close (`.github/workflows/milestone-release.yml`, `scripts/milestone_release.py`):** closing a milestone tags `main` and publishes the GitHub release, with the CHANGELOG section as its notes. `milestone_release.py prepare` makes the release PR. See `RELEASING.md`.
+
+### Fixed
+- **Studio survives a bridge restart (`apps/studio/`, `agent_forge/acp/`, `agent_forge/sandbox/`, #464):**
+  - Studio signs in again on its own when the bridge comes back with the same token, and shows the token bar when it came back with a new one. Before, it stayed disconnected until a reload.
+  - A dropped connection ends the running turn on screen instead of leaving a spinner and a ticking timer. Stale "not connected" banners clear once it reconnects.
+  - A turn cut off by a crash keeps its prompt on reload, with a note. Steps that never reported back show as unfinished, not running.
+  - Sandbox containers left by a killed bridge are stopped by the next sandbox start. Before, they kept running with the folder mounted writable.
+- **Split swarm checks (`agent_forge/orchestration/`, #448):** each split part runs its own `check_command` instead of the folder's whole check, so a part no longer fails while another part's tests still fail. The whole-goal check on the swarm branch stays the gate.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added
@@ -42,6 +57,10 @@ All notable changes to Agent Forge are documented in this file.
   - Control-plane execution responses add `simulated` and `outcome`. `agent-forge system run` prints `SIMULATED` and `agent-forge deploy run` prints a notice for simulated runs (`#283`).
 
 ### Fixed
+- **Failures explain themselves and Stop is instant (`agent_forge/llm/`, `agent_forge/agent/`, `agent_forge/acp/`):**
+  - An unreachable provider (refused, reset or dropped connection, DNS failure) now shows "The provider could not be reached" instead of "The turn failed". All providers retry it twice within three seconds and connect with a 15 s limit.
+  - Stop ends a turn within about a second while it waits on the model; before, it waited for the request to time out (up to 120 s) and then reported a network error.
+  - Studio tells "Docker is not running" apart from "The sandbox image is missing", and known failures no longer print a full traceback to the console.
 - **Self-contained README examples (`README.md`, `examples/new-buggy-app.sh`):** each use case now starts with `bash examples/new-buggy-app.sh`, which creates or resets the `/tmp/buggy-app` demo repository. Before, a section run on its own failed with `Directory '/tmp/buggy-app' does not exist`.
 - **ACP editor setup (`docs/acp-ide-interop.md`):** Zed, JetBrains and Neovim snippets install Agent Forge from GitHub with `uvx --from git+https://github.com/akoita/agent-forge`, since `agent-forge==0.8.0` is not on PyPI.
 - **Super-Agent no-change tickets (`agent_forge/orchestration/super_agent_dispatcher.py`):** a worker's empty patch no longer sends the ticket to the inbox when the base revision already passes the verify command. The ticket is integrated as `already_satisfied`. Before, two tickets on the same file left the second one `blocked_on_human`.

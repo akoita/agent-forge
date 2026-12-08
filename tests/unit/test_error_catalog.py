@@ -64,14 +64,33 @@ def _quota_message() -> str:
             "not be pulled. Build it with `make build-sandbox`, pass --sandbox-image, or use "
             "--sandbox-backend bwrap. Docker said: 404",
             "SandboxStartupError",
-            "sandbox_start",
+            "sandbox_image",
             ["retry"],
         ),
         (
             "Error while fetching server API version: ('Connection aborted.', "
             "ConnectionRefusedError(111, 'Connection refused'))",
             "",
+            "docker_down",
+            ["retry"],
+        ),
+        (
+            "Error while fetching server API version: ('Connection aborted.', "
+            "FileNotFoundError(2, 'No such file or directory'))",
+            "DockerException",
+            "docker_down",
+            ["retry"],
+        ),
+        (
+            "Docker container failed to start: exit 1",
+            "SandboxStartupError",
             "sandbox_start",
+            ["retry"],
+        ),
+        (
+            "Could not reach Anthropic at http://127.0.0.1:9/v1: All connection attempts failed",
+            "LLMConnectionError",
+            "network",
             ["retry"],
         ),
         ("prompt is too long: 210000 tokens > 200000", "LLMResponseError", "context_overflow", []),

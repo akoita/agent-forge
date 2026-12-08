@@ -914,10 +914,29 @@ def _map_thought_or_terminal_event(
     return []
 
 
+#: Session metadata key for the turn in flight, saved before the run starts.
+PENDING_TURN_KEY = "pending_turn"
+_CUT_OFF_TEXT = (
+    "This turn was cut off when Agent Forge Studio stopped. Its steps were not saved; "
+    "files it changed before that stay changed. Send a message to continue."
+)
+
+#: Replayed on a step whose turn ended before it reported back.
+UNFINISHED_STEP_TEXT = "Did not finish: the turn ended before this step returned."
+#: Replayed after a turn that ended without an answer, by its stored state.
+_ENDED_EARLY_TEXT = {
+    "cancelled": "This turn was stopped before the agent answered.",
+    "paused": "This turn paused before the agent answered. Send a message to continue.",
+    "failed": "This turn failed before the agent answered.",
+}
+
+
 def _replay_turn_tool_updates(
     dev_session: DevSession,
     start_idx: int,
     end_idx: int,
+    *,
+    interrupted: bool = False,
 ) -> list[dict[str, Any]]:
     updates: list[dict[str, Any]] = []
     turn_messages = dev_session.messages[start_idx:end_idx]
@@ -942,6 +961,27 @@ def _replay_turn_tool_updates(
             if locs:
                 start_upd["locations"] = locs
             updates.append(_update_payload(dev_session.id, start_upd))
+            if tc.id not in tool_outputs:
+                if not interrupted:
+                    continue
+                # The turn ended (Stop, restart) before this step reported back.
+                updates.append(
+                    _update_payload(
+                        dev_session.id,
+                        {
+                            "sessionUpdate": "tool_call_update",
+                            "toolCallId": tc.id,
+                            "status": "failed",
+                            "content": [
+                                {
+                                    "type": "content",
+                                    "content": {"type": "text", "text": UNFINISHED_STEP_TEXT},
+                                }
+                            ],
+                        },
+                    )
+                )
+                continue
             if tc.id in tool_outputs:
                 text = tool_outputs[tc.id]
                 is_err = text.startswith("[ERROR]") or "\n[ERROR] " in text
@@ -958,8 +998,16 @@ def _replay_turn_tool_updates(
     return updates
 
 
-def build_replay_updates(dev_session: DevSession) -> list[dict[str, Any]]:
-    """Build ordered ACP ``session/update`` payloads replaying stored turns on ``session/load``."""
+def build_replay_updates(
+    dev_session: DevSession, *, live_turn: bool = False
+) -> list[dict[str, Any]]:
+    """Build ordered ACP ``session/update`` payloads replaying stored turns on ``session/load``.
+
+    Args:
+        dev_session: The stored session.
+        live_turn: A turn of this session is running now, so a saved pending
+            turn is that turn and not one cut off by a crash.
+    """
     updates: list[dict[str, Any]] = []
     for turn in dev_session.turns:
         updates.append(
@@ -971,13 +1019,25 @@ def build_replay_updates(dev_session: DevSession) -> list[dict[str, Any]]:
                 },
             )
         )
+        ended_early = turn.state != "completed"
         updates.extend(
             _replay_turn_tool_updates(
                 dev_session,
                 turn.message_start_index,
                 turn.message_end_index,
+                interrupted=ended_early,
             )
         )
+        if not turn.response and turn.state in _ENDED_EARLY_TEXT:
+            updates.append(
+                _update_payload(
+                    dev_session.id,
+                    {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": _ENDED_EARLY_TEXT[turn.state]},
+                    },
+                )
+            )
         if turn.response:
             updates.append(
                 _update_payload(
@@ -986,6 +1046,18 @@ def build_replay_updates(dev_session: DevSession) -> list[dict[str, Any]]:
                         "sessionUpdate": "agent_message_chunk",
                         "content": {"type": "text", "text": turn.response},
                     },
+                )
+            )
+    pending = dev_session.metadata.get(PENDING_TURN_KEY)
+    if isinstance(pending, dict) and pending.get("prompt") and not live_turn:
+        for kind, text in (
+            ("user_message_chunk", str(pending["prompt"])),
+            ("agent_message_chunk", _CUT_OFF_TEXT),
+        ):
+            updates.append(
+                _update_payload(
+                    dev_session.id,
+                    {"sessionUpdate": kind, "content": {"type": "text", "text": text}},
                 )
             )
     return updates

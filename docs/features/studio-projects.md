@@ -41,7 +41,7 @@ flowchart LR
 3. Start a turn in `web`, then click the `api` tab. The `web` tab shows a pulsing dot while its agent works, and a check or alert when its check ends.
 4. Click the grid icon to see every project's state, reopen a recent folder, or close a project with its **×**.
 
-A reload keeps every open project. Restarting `agent-forge studio` opens only the `--workspace` folder; the others are under **Recent** in the Projects board.
+A reload keeps every open project. If the bridge restarts while the page stays open, each project opens again when the page signs back in. A new page after a restart opens only the `--workspace` folder; the others are under **Recent** in the Projects board.
 
 ## Bridge contract
 
@@ -67,7 +67,7 @@ pytest tests/unit/test_acp_ws_transport.py -k "projects" tests/unit/test_studio_
 
 ## Limits
 
-- The bridge does not remember open projects across a restart; they show under **Recent**.
+- The bridge does not save open projects to disk. A page that stays open through a restart reopens them; a new page finds them under **Recent**.
 - A project whose agents are working cannot be closed. Stop the turn first.
 - Every open project keeps its editor and connections in memory. Close projects you no longer need.
 - One project's file pane and agent show at a time; there is no side-by-side view of two projects.

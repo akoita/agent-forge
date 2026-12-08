@@ -352,14 +352,22 @@ class TestWorkerWorktreeExecution:
         await bus.subscribe(EventType.WORKTREE_CREATED, _record)
         await bus.subscribe(EventType.WORKTREE_CLEANED, _record)
 
+        three_active = asyncio.Event()
+
         async def runner(task: Task) -> AgentRun:
             nonlocal active, peak
             active += 1
             peak = max(peak, active)
+            if active >= 3:
+                three_active.set()
             try:
                 wt_path = Path(task.repo_path)
                 seen_paths[task.id] = wt_path
-                await asyncio.sleep(0.05)
+                # Wait for the others instead of sleeping a fixed time: creating a
+                # worktree is a git subprocess, slow on a loaded machine. A serial
+                # worker never reaches three, and the assertion below still fails.
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(three_active.wait(), timeout=10)
                 if task.id != "task-noop":
                     (wt_path / f"{task.id}.txt").write_text(
                         f"content-{task.id}\n",
@@ -390,7 +398,7 @@ class TestWorkerWorktreeExecution:
             )
 
         await worker.start()
-        for _ in range(100):
+        for _ in range(1000):
             statuses = [
                 await queue.get_status(t) for t in ("task-1", "task-2", "task-3", "task-noop")
             ]

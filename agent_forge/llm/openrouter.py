@@ -14,8 +14,8 @@ import httpx
 
 from agent_forge.llm.base import LLMConfig, LLMResponse, Message, Role, TokenUsage
 from agent_forge.llm.capabilities import ProviderCapabilities, resolve_capabilities
-from agent_forge.llm.errors import LLMResponseError, LLMTimeoutError
 from agent_forge.llm.openai import OpenAIProvider
+from agent_forge.llm.retry import raise_stream_transport_error, request_timeout
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
@@ -298,16 +298,15 @@ class OpenRouterProvider(OpenAIProvider):
                 "POST",
                 "/chat/completions",
                 json=body,
-                timeout=httpx.Timeout(cfg.timeout_seconds),
+                timeout=request_timeout(cfg.timeout_seconds),
             ) as response:
                 self._check_status(response)
                 async for parsed in self._iter_chat_stream(response, cfg.model):
                     yield parsed
-        except httpx.TimeoutException as exc:
-            raise LLMTimeoutError(
-                f"OpenRouter streaming request timed out after {cfg.timeout_seconds}s"
-            ) from exc
-        except httpx.ConnectError as exc:
-            raise LLMResponseError(
-                f"Could not connect to OpenRouter endpoint {self._base_url}: {exc}"
-            ) from exc
+        except httpx.TransportError as exc:
+            raise_stream_transport_error(
+                exc,
+                provider="OpenRouter",
+                base_url=self._base_url,
+                timeout_seconds=cfg.timeout_seconds,
+            )

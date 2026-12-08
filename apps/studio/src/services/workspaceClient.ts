@@ -25,6 +25,7 @@ import type {
   WorkspaceFile,
   WorkspaceTransport,
   StudioLayout,
+  ReauthResult,
 } from "../types/workspace";
 import type { WebSocketConstructor, WebSocketLike } from "./acpClient";
 
@@ -34,6 +35,12 @@ const WATCH_RECONNECT_MS = 1000;
 interface SharedAuth {
   csrfToken: string;
   resuming: Promise<boolean> | null;
+  /**
+   * The token this page connected with, in memory only (never storage), so a
+   * restarted bridge with the same token takes the page back without a reload.
+   */
+  bearerToken: string;
+  reauthing: Promise<ReauthResult> | null;
 }
 
 interface ProjectScope {
@@ -82,7 +89,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   constructor(baseUrl = "", webSocketFactory?: WebSocketConstructor, scope?: ProjectScope) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
-    this.auth = scope?.auth ?? { csrfToken: "", resuming: null };
+    this.auth = scope?.auth ?? { csrfToken: "", resuming: null, bearerToken: "", reauthing: null };
     this.project = scope?.project ?? "";
     this.workspaceRoot = this.project;
     this.createSocket =
@@ -200,6 +207,50 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       throw new Error(await parseErrorDetail(resp));
     }
     this.applySession((await resp.json()) as SessionResponse);
+    this.auth.bearerToken = trimmed;
+  }
+
+  /** {@inheritDoc WorkspaceTransport.reauthenticate} */
+  async reauthenticate(): Promise<ReauthResult> {
+    // Every project shares one sign-in, so one attempt serves them all.
+    this.auth.reauthing ??= this.signInAgain().finally(() => {
+      this.auth.reauthing = null;
+    });
+    const result = await this.auth.reauthing;
+    if (result === "ok" && this.project) {
+      // A restarted bridge has no open projects: open this one again.
+      await this.send(this.url("/workspace/open"), {
+        method: "POST",
+        credentials: "include",
+        headers: this.postHeaders(),
+        body: JSON.stringify({ path: this.project }),
+      }).catch(() => undefined);
+    }
+    return result;
+  }
+
+  private async signInAgain(): Promise<ReauthResult> {
+    const attempt = async (path: string, headers: Record<string, string>): Promise<number> => {
+      try {
+        const resp = await fetch(this.url(path), { method: "POST", credentials: "include", headers });
+        if (resp.ok) this.applySession((await resp.json()) as SessionResponse);
+        return resp.status;
+      } catch {
+        return 0; // The bridge is not answering yet.
+      }
+    };
+    const resumed = await attempt("/auth/session/resume", {});
+    if (resumed === 0) return "unreachable";
+    if (resumed >= 200 && resumed < 300) return "ok";
+    if (!this.auth.bearerToken) return "rejected";
+    const signed = await attempt("/auth/session", { Authorization: `Bearer ${this.auth.bearerToken}` });
+    if (signed === 0) return "unreachable";
+    if (signed >= 200 && signed < 300) return "ok";
+    if (signed === 401 || signed === 403) {
+      this.auth.bearerToken = "";
+      return "rejected";
+    }
+    return "unreachable";
   }
 
   /**
@@ -346,6 +397,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       });
     } finally {
       this.auth.csrfToken = "";
+      this.auth.bearerToken = "";
       this.workspaceRoot = this.project;
       this.suggestedWorkspace = "";
     }

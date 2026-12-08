@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, TypeVar
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+_T = TypeVar("_T")
 
 VALID_BUDGET_ACTIONS = frozenset({"timeout", "pause"})
 
@@ -102,6 +110,7 @@ class CancellationToken:
         self._cancelled = False
         self._interrupted = False
         self._reason = ""
+        self._listeners: list[Callable[[], None]] = []
 
     def cancel(
         self,
@@ -117,6 +126,18 @@ class CancellationToken:
         else:
             self._cancelled = True
             self._interrupted = False
+        for listener in list(self._listeners):
+            listener()
+
+    def add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call ``listener`` when a stop is requested; return a function that removes it."""
+        self._listeners.append(listener)
+
+        def remove() -> None:
+            with contextlib.suppress(ValueError):
+                self._listeners.remove(listener)
+
+        return remove
 
     def interrupt(self, reason: str = "Interrupted by operator") -> None:
         """Mark the token as a recoverable pause request."""
@@ -141,3 +162,60 @@ class CancellationToken:
     def reason(self) -> str:
         """Reason recorded when cancelled or interrupted."""
         return self._reason
+
+
+class StopRequested(Exception):  # noqa: N818 - a signal, not an error
+    """Raised by :func:`await_unless_stopped` when the token asked the run to stop."""
+
+
+async def await_unless_stopped(awaitable: Awaitable[_T], token: CancellationToken | None) -> _T:
+    """Await ``awaitable``, abandoning it as soon as ``token`` requests a stop.
+
+    Cooperative checks between loop steps cannot interrupt a step that waits on
+    the network: a hung model call would keep Stop pending until its timeout.
+    Use this only for steps that are safe to abandon midway, such as a model
+    call, which changes nothing outside the process.
+
+    Args:
+        awaitable: The step to run.
+        token: The run's cancellation token, or ``None`` to just await.
+
+    Returns:
+        The step's result.
+
+    Raises:
+        StopRequested: The token requested a stop before the step finished.
+    """
+    if token is None:
+        return await awaitable
+    if token.is_stop_requested:
+        if asyncio.iscoroutine(awaitable):
+            awaitable.close()
+        raise StopRequested(token.reason)
+    loop = asyncio.get_running_loop()
+    task = asyncio.ensure_future(awaitable)
+    stopped = loop.create_future()
+
+    def on_stop() -> None:
+        def settle() -> None:
+            if not stopped.done():
+                stopped.set_result(None)
+
+        loop.call_soon_threadsafe(settle)
+
+    remove = token.add_listener(on_stop)
+    try:
+        await asyncio.wait({task, stopped}, return_when=asyncio.FIRST_COMPLETED)
+    except asyncio.CancelledError:
+        task.cancel()
+        raise
+    finally:
+        remove()
+        if not stopped.done():
+            stopped.cancel()
+    if task.done():
+        return task.result()
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError, Exception):
+        await task
+    raise StopRequested(token.reason)

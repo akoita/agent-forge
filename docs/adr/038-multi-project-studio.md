@@ -23,5 +23,5 @@ Studio held one folder. Opening another replaced it and stopped the old folder's
 - Background agents keep running and an approval they need shows on their tab.
 - Single-project clients and the e2e mocks keep working through the default project.
 - Memory grows with open projects, since each keeps its editor and connections; the cap of 12 bounds it.
-- Open projects are not restored after a bridge restart. RFC-009 step 2 can persist them.
+- The bridge does not persist open projects. A page that stays open through a bridge restart reopens each project when it signs in again; a new page starts with the `--workspace` folder. RFC-009 step 2 can persist them.
 - The header name differs from RFC-009's draft `X-AF-Project`, to match the bridge's other names.

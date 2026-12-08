@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAcpSession } from "../hooks/useAcpSession";
 import type { ACPTransport } from "../types/acp";
 import type {
@@ -36,7 +36,8 @@ type ThreadAction = (threadId: string) => Promise<ThreadsResponse>;
 
 /** The Super-Agent chat, its worker threads, and the calls that steer them. */
 export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspaceRoot, reviewDiff }: SuperAgentDeps) {
-  const session = useAcpSession({ acp, onTurnCompleted: reloadWorkspace, role: "supervisor" });
+  const reauthenticate = useMemo(() => client.reauthenticate?.bind(client), [client]);
+  const session = useAcpSession({ acp, onTurnCompleted: reloadWorkspace, role: "supervisor", reauthenticate });
   const [threads, setThreads] = useState<ThreadsResponse | null>(null);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [detail, setDetail] = useState<SuperThreadDetail | null>(null);
