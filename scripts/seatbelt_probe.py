@@ -1,0 +1,134 @@
+"""Check the Seatbelt profile's containment on a real Mac (#480).
+
+Run on macOS: ``python scripts/seatbelt_probe.py``. Each case runs one command
+under ``sandbox-exec`` with the profile Agent Forge generates and checks that
+it was allowed or denied as expected. Exits non-zero on any mismatch.
+"""
+
+from __future__ import annotations
+
+import os
+import platform
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+from agent_forge.sandbox.seatbelt_profile import SeatbeltPolicy, sandbox_exec_argv
+
+
+def _listener() -> tuple[socket.socket, int]:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(8)
+
+    def _accept() -> None:
+        while True:
+            try:
+                conn, _ = sock.accept()
+            except OSError:
+                return
+            conn.sendall(b"ok")
+            conn.close()
+
+    threading.Thread(target=_accept, daemon=True).start()
+    return sock, sock.getsockname()[1]
+
+
+def _py(code: str) -> str:
+    return f'{sys.executable} -c "{code}"'
+
+
+def _connect_cmd(port: int) -> str:
+    return _py(f"import socket; s=socket.create_connection(('127.0.0.1', {port}), 3); s.recv(2)")
+
+
+def main() -> int:
+    if platform.system() != "Darwin":
+        print("seatbelt probe: skipped, not macOS")
+        return 0
+
+    home = Path.home().resolve()
+    root = Path(tempfile.mkdtemp(prefix="af-seatbelt-", dir=home)).resolve()
+    workspace = root / "proj"
+    (workspace / ".git" / "hooks").mkdir(parents=True)
+    temp_dir = Path(tempfile.mkdtemp(prefix="af-sbtmp-")).resolve()
+    secret = home / "af-seatbelt-secret.txt"
+    secret.write_text("secret\n")
+    outside = home / "af-seatbelt-outside.txt"
+
+    proxy, proxy_port = _listener()
+    other, other_port = _listener()
+    py_prefix = str(Path(sys.executable).resolve().parents[1])
+
+    policy = SeatbeltPolicy(
+        workspace=str(workspace),
+        temp_dir=str(temp_dir),
+        protected=(str(workspace / ".git" / "hooks"),),
+        read_paths=(py_prefix,),
+        proxy_port=proxy_port,
+    )
+
+    cases: list[tuple[str, str, bool]] = [
+        ("shell runs", "echo hi", True),
+        ("python runs", f"{sys.executable} -c 'print(1)'", True),
+        ("git runs", "git --version", True),
+        ("write in workspace", f"echo x > {workspace}/a.txt && cat {workspace}/a.txt", True),
+        ("write in temp", f"echo x > {temp_dir}/t.txt", True),
+        ("write outside workspace", f"echo x > {outside}", False),
+        ("write protected hooks", f"echo x > {workspace}/.git/hooks/pre-commit", False),
+        ("read home secret", f"cat {secret}", False),
+        ("list home", f"ls {home}", False),
+        ("connect to proxy port", _connect_cmd(proxy_port), True),
+        ("connect to other loopback port", _connect_cmd(other_port), False),
+        (
+            "direct internet",
+            "/usr/bin/curl -sS --max-time 5 https://example.com -o /dev/null",
+            False,
+        ),
+        (
+            "listen on loopback",
+            _py("import socket; s=socket.socket(); s.bind(('127.0.0.1', 0)); s.listen()"),
+            True,
+        ),
+    ]
+
+    failures = 0
+    for name, command, expect_ok in cases:
+        argv = sandbox_exec_argv(policy, ["/bin/bash", "-c", command])
+        result = subprocess.run(  # noqa: S603 - argv built above, no shell
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=workspace,
+            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "TMPDIR": str(temp_dir)},
+            check=False,
+        )
+        ok = result.returncode == 0
+        verdict = "PASS" if ok == expect_ok else "FAIL"
+        failures += verdict == "FAIL"
+        expected = "allowed" if expect_ok else "denied"
+        print(f"{verdict} {name}: expected {expected}, exit {result.returncode}")
+        if verdict == "FAIL":
+            print(f"  stdout: {result.stdout.strip()[:300]}")
+            print(f"  stderr: {result.stderr.strip()[:300]}")
+
+    if outside.exists():
+        print("FAIL a write outside the workspace landed on disk")
+        failures += 1
+    if (workspace / ".git" / "hooks" / "pre-commit").exists():
+        print("FAIL a write into .git/hooks landed on disk")
+        failures += 1
+
+    proxy.close()
+    other.close()
+    secret.unlink(missing_ok=True)
+    print(f"{len(cases) - failures}/{len(cases)} cases matched")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,36 @@
+name: macOS sandbox
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - "agent_forge/sandbox/seatbelt*.py"
+      - "agent_forge/sandbox/preflight.py"
+      - "scripts/seatbelt_probe.py"
+      - ".github/workflows/macos-sandbox.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  seatbelt-probe:
+    name: Seatbelt containment probe
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Install Agent Forge
+        run: pip install -e .
+
+      - name: Run the Seatbelt probe
+        run: python scripts/seatbelt_probe.py
