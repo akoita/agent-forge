@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_forge.workspace_root import sandbox_root, under_root
+
 if TYPE_CHECKING:
     from agent_forge.agent.models import AgentRun
     from agent_forge.agent.verification import VerificationResult
@@ -461,7 +463,7 @@ class JsonArtifactClause(ContractClause):
                 return candidate.read_text(encoding="utf-8", errors="replace")
 
         if context.sandbox is not None and await context.sandbox.is_alive():
-            sandbox_path = f"/workspace/{self.relative_path.lstrip('/')}"
+            sandbox_path = under_root(self.relative_path, sandbox_root(context.sandbox))
             try:
                 return await context.sandbox.read_file(sandbox_path)
             except (FileNotFoundError, OSError, RuntimeError, PermissionError):

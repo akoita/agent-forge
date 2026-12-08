@@ -21,6 +21,7 @@ from agent_forge.agent.journal import compute_tool_idempotency_key, is_side_effe
 from agent_forge.agent.models import ToolInvocation
 from agent_forge.orchestration.events import Event, EventType
 from agent_forge.tools.base import ToolRegistry, ToolResult
+from agent_forge.workspace_root import sandbox_root, under_root
 
 if TYPE_CHECKING:
     from agent_forge.agent.journal import RunJournal
@@ -552,7 +553,9 @@ class HostToolBridge:
                 )
             )
             rel_runner = shlex.quote(f"{rpc_dir_name}/runner.py")
-            ws_runner = shlex.quote(f"/workspace/{rpc_dir_name}/runner.py")
+            ws_runner = shlex.quote(
+                under_root(f"{rpc_dir_name}/runner.py", sandbox_root(self.sandbox))
+            )
             cmd = f"if [ -f {ws_runner} ]; then python3 {ws_runner}; else python3 {rel_runner}; fi"
             exec_res = await self.sandbox.exec(cmd, timeout_seconds=effective_timeout)
         finally:

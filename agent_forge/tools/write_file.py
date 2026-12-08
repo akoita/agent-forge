@@ -7,6 +7,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.tools.base import Tool, ToolResult, validate_path
+from agent_forge.workspace_root import sandbox_root
 
 if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
@@ -49,7 +50,7 @@ class WriteFileTool(Tool):
             return ToolResult(output="", error="Missing required argument: path", exit_code=1)
 
         try:
-            resolved = validate_path(path)
+            resolved = validate_path(path, sandbox_root(sandbox))
         except ValueError as exc:
             return ToolResult(output="", error=str(exc), exit_code=1)
 

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.tools.base import Tool, ToolResult
 from agent_forge.tools.git_common import validate_ref_name
+from agent_forge.workspace_root import sandbox_root
 
 if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
@@ -59,7 +60,7 @@ class GitCreateBranchTool(Tool):
             except ValueError as exc:
                 return ToolResult(output="", error=str(exc), exit_code=1)
 
-        cmd = f"git -C /workspace checkout -b {shlex.quote(branch_name)}"
+        cmd = f"git -C {shlex.quote(sandbox_root(sandbox))} checkout -b {shlex.quote(branch_name)}"
         if base_ref:
             cmd += f" {shlex.quote(base_ref)}"
 

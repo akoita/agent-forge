@@ -51,6 +51,7 @@ from agent_forge.observability import (
 from agent_forge.observability.cost import lookup_model_pricing
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.sandbox import output_stream
+from agent_forge.workspace_root import with_sandbox_workspace_root
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -213,6 +214,7 @@ def _log_unrecoverable(exc: Exception) -> None:
         logger.exception("unrecoverable_error", exc_info=exc)
 
 
+@with_sandbox_workspace_root
 async def react_loop(
     run: AgentRun,
     llm: LLMProvider,

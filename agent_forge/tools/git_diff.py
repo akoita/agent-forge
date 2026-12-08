@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.tools.base import Tool, ToolResult
 from agent_forge.tools.git_common import quote_pathspec, resolve_git_path, validate_revision
+from agent_forge.workspace_root import sandbox_root
 
 if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
@@ -71,23 +72,31 @@ class GitDiffTool(Tool):
         path_arg = arguments.get("path", "")
         if path_arg:
             try:
-                pathspec = resolve_git_path(str(path_arg))
+                pathspec = resolve_git_path(str(path_arg), sandbox_root(sandbox))
             except ValueError as exc:
                 return ToolResult(output="", error=str(exc), exit_code=1)
 
-        cmd_parts = ["git", "-C", "/workspace", "diff", "--no-ext-diff", "--"]
+        cmd_parts = ["git", "-C", shlex.quote(sandbox_root(sandbox)), "diff", "--no-ext-diff", "--"]
         if base_ref:
             cmd_parts = [
                 "git",
                 "-C",
-                "/workspace",
+                shlex.quote(sandbox_root(sandbox)),
                 "diff",
                 "--no-ext-diff",
                 shlex.quote(base_ref),
                 "--",
             ]
         elif staged:
-            cmd_parts = ["git", "-C", "/workspace", "diff", "--cached", "--no-ext-diff", "--"]
+            cmd_parts = [
+                "git",
+                "-C",
+                shlex.quote(sandbox_root(sandbox)),
+                "diff",
+                "--cached",
+                "--no-ext-diff",
+                "--",
+            ]
 
         if pathspec:
             cmd_parts.append(quote_pathspec(pathspec))

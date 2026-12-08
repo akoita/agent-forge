@@ -10,6 +10,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from agent_forge.workspace_root import relative_to_root
+
 VALID_APPROVAL_MODES = frozenset({"auto", "prompt", "deny"})
 _APPROVAL_STRICTNESS: dict[str, int] = {"auto": 0, "prompt": 1, "deny": 2}
 _MUTATING_MCP_NAME_RE = re.compile(
@@ -86,10 +88,10 @@ _PROTECTED_SHELL_RE = re.compile(r"(?:^|[\s'\"=/])(?:\.vscode|\.idea)(?:/|\s|$|[
 
 
 def protected_workspace_dir(path: str) -> str:
-    """The protected folder *path* falls in, relative to ``/workspace``, or ``""``."""
+    """The protected folder *path* falls in, relative to the workspace root, or ``""``."""
     rel = str(path).strip()
-    if rel.startswith("/workspace"):
-        rel = rel[len("/workspace") :]
+    if rel.startswith("/"):
+        rel = relative_to_root(rel) or rel
     rel = posixpath.normpath(rel.lstrip("/") or ".")
     top = rel.split("/", 1)[0]
     return top if top in _PROTECTED_DIRS else ""

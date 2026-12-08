@@ -9,6 +9,8 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.workspace_root import relative_to_root, under_root
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -82,15 +84,19 @@ def _to_sandbox_path(raw_path: str) -> str:
     cleaned = raw_path.strip().replace("\\", "/")
     if not cleaned:
         return ""
-    if cleaned.startswith("/workspace/"):
-        return posixpath.normpath(cleaned)
-    return posixpath.normpath(posixpath.join("/workspace", cleaned.lstrip("./")))
+    if cleaned.startswith("/"):
+        rel = relative_to_root(cleaned)
+        if rel is not None:
+            return under_root(rel)
+    return under_root(cleaned.lstrip("./"))
 
 
 def _to_rel_path(raw_path: str) -> str:
     cleaned = raw_path.strip().replace("\\", "/")
-    if cleaned.startswith("/workspace/"):
-        return cleaned[len("/workspace/") :].lstrip("/")
+    if cleaned.startswith("/"):
+        rel = relative_to_root(cleaned)
+        if rel is not None:
+            return "" if rel == "." else rel
     return cleaned.lstrip("./")
 
 

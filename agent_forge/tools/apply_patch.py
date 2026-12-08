@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.tools.base import Tool, ToolResult, validate_path
+from agent_forge.workspace_root import sandbox_root
 
 if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
@@ -66,6 +67,7 @@ def _failure_result(failure: _PatchFailure, started_at: float) -> ToolResult:
 def _validate_raw_operation(
     op: object,
     index: int,
+    root: str,
 ) -> tuple[str, str, str, dict[str, Any]] | _PatchFailure:
     if not isinstance(op, dict):
         return _PatchFailure(
@@ -83,7 +85,7 @@ def _validate_raw_operation(
         )
 
     try:
-        resolved = validate_path(path)
+        resolved = validate_path(path, root)
     except ValueError as exc:
         return _PatchFailure(file=path, code="invalid_path", message=str(exc))
 
@@ -311,7 +313,7 @@ async def _stage_operation(
     index: int,
     seen: set[str],
 ) -> _StagedChange | _PatchFailure:
-    parsed = _validate_raw_operation(raw_op, index)
+    parsed = _validate_raw_operation(raw_op, index, sandbox_root(sandbox))
     if isinstance(parsed, _PatchFailure):
         return parsed
 

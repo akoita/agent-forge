@@ -447,6 +447,17 @@ class Sandbox(ABC):
         """Return the resolved host-side path mounted at workspace_path, if any."""
         return None
 
+    @property
+    def workspace_root(self) -> str:
+        """Where the project folder appears to commands (``/workspace`` by default).
+
+        The macOS sandbox cannot remount folders, so it returns the project's
+        real path (#480).
+        """
+        config = getattr(self, "_config", None)
+        root = getattr(config, "workspace_path", None)
+        return root if isinstance(root, str) and root.startswith("/") else "/workspace"
+
     async def start_session(
         self,
         command: str,

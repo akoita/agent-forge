@@ -11,6 +11,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.llm.base import ToolDefinition
+from agent_forge.workspace_root import (
+    DEFAULT_WORKSPACE_ROOT,
+    is_under,
+    normalize_root,
+    under_root,
+    workspace_root,
+)
 
 if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
@@ -19,7 +26,8 @@ if TYPE_CHECKING:
 # Data Classes
 # ---------------------------------------------------------------------------
 
-WORKSPACE_ROOT = "/workspace"
+WORKSPACE_ROOT = DEFAULT_WORKSPACE_ROOT
+"""Default root; the root of the current run comes from :func:`workspace_root`."""
 
 
 @dataclass
@@ -38,35 +46,43 @@ class ToolResult:
 # ---------------------------------------------------------------------------
 
 
-def validate_path(path: str) -> str:
+def validate_path(path: str, root: str | None = None) -> str:
     """Validate and normalize a workspace-relative path.
 
     Rejects path traversal (``..``) and ensures the resolved path is
-    under ``/workspace``.
+    under the workspace root (``/workspace``, or the project's real path
+    in the macOS sandbox).
 
     Args:
         path: Relative or absolute path within the workspace.
+        root: Workspace root; defaults to the current run's root.
 
     Returns:
-        Normalized absolute path under ``/workspace``.
+        Normalized absolute path under the workspace root. A path under the
+        default ``/workspace`` is moved onto *root* when they differ.
 
     Raises:
         ValueError: If the path escapes the workspace root.
     """
+    base = normalize_root(root or workspace_root())
     # Reject obvious traversal
     if ".." in path.split("/"):
         msg = f"Path traversal detected: '{path}'"
         raise ValueError(msg)
 
     # Make absolute if relative
-    resolved = posixpath.join(WORKSPACE_ROOT, path) if not posixpath.isabs(path) else path
+    resolved = posixpath.join(base, path) if not posixpath.isabs(path) else path
 
     # Normalize (collapse //, resolve . etc.)
     resolved = posixpath.normpath(resolved)
 
-    # Must be under workspace
-    if not resolved.startswith(WORKSPACE_ROOT):
-        msg = f"Path must be within {WORKSPACE_ROOT}: '{path}'"
+    # A /workspace path from the prompt or an older transcript maps onto the root.
+    if base != WORKSPACE_ROOT and is_under(resolved, WORKSPACE_ROOT):
+        resolved = under_root(posixpath.relpath(resolved, WORKSPACE_ROOT), base)
+
+    # Must be under workspace (the root itself or below it, never a sibling prefix)
+    if not is_under(resolved, base):
+        msg = f"Path must be within {base}: '{path}'"
         raise ValueError(msg)
 
     return resolved

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.tools.base import Tool, ToolResult
+from agent_forge.workspace_root import sandbox_root
 
 if TYPE_CHECKING:
     from agent_forge.sandbox.base import ExecResult, Sandbox
@@ -37,6 +38,7 @@ def _search_host_workspace(
     pattern: str,
     file_glob: str,
     max_results: int,
+    workspace_root: str = "/workspace",
 ) -> tuple[int, list[dict[str, Any]], str]:
     try:
         regex = re.compile(pattern)
@@ -63,7 +65,7 @@ def _search_host_workspace(
                 if regex.search(line):
                     matches.append(
                         {
-                            "file": f"/workspace/{rel_posix}",
+                            "file": f"{workspace_root.rstrip('/')}/{rel_posix}",
                             "line": line_no,
                             "content": line.rstrip(),
                         }
@@ -82,7 +84,7 @@ async def _search_with_grep(
     parts = ["grep", "-rnE", "--exclude-dir=.git"]
     if file_glob:
         parts.append(f"--include={shlex.quote(file_glob)}")
-    parts.extend([shlex.quote(pattern), "/workspace"])
+    parts.extend([shlex.quote(pattern), shlex.quote(sandbox_root(sandbox))])
     result = await sandbox.exec(" ".join(parts), timeout_seconds=30)
     if result.exit_code == 1:
         return 0, [], ""
@@ -185,7 +187,7 @@ class SearchCodebaseTool(Tool):
         cmd = f"rg --json --max-count {max_results} -e {shlex.quote(pattern)}"
         if file_glob:
             cmd += f" --glob {shlex.quote(file_glob)}"
-        cmd += " /workspace"
+        cmd += f" {shlex.quote(sandbox_root(sandbox))}"
 
         result = await sandbox.exec(cmd, timeout_seconds=30)
 
@@ -193,7 +195,7 @@ class SearchCodebaseTool(Tool):
             host_ws = getattr(sandbox, "host_workspace_path", None)
             if isinstance(host_ws, str) and Path(host_ws).is_dir():
                 code, matches, err = _search_host_workspace(
-                    Path(host_ws), pattern, file_glob, max_results
+                    Path(host_ws), pattern, file_glob, max_results, sandbox_root(sandbox)
                 )
             else:
                 code, matches, err = await _search_with_grep(
