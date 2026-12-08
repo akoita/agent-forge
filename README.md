@@ -117,7 +117,7 @@ Agent Forge is **alpha**. The [status page](docs/status.md) has every capability
   <img alt="Agent Forge architecture: clients, agent core, LLM adapters, sandbox and tools, verification, extensions" src="assets/architecture-light.svg" width="100%" />
 </picture>
 
-Clients (CLI, Studio, ACP, HTTP API) drive one agent core. The core calls models through provider adapters, runs tools in the sandbox, and verifies patches on a clean checkout. Read the [architecture overview](docs/architecture.md) and the [ADRs](docs/adr).
+Clients (CLI, Studio, ACP, HTTP API) drive one agent core. The core calls models through provider adapters, runs tools in the sandbox, and verifies patches on a clean checkout. The [architecture overview](docs/architecture.md) explains how they fit, and each component has its own page: [agent loop](docs/architecture.md#react-loop-sequence), [model providers](docs/engineering/add-tool-or-provider.md), [sandbox and security](docs/security/threat-model.md), [Studio and ACP](docs/features/acp-and-studio.md), [hosted service](docs/hosted-service.md), [extensions](docs/extending.md). Design decisions are in the [ADRs](docs/adr).
 
 ## Documentation
 
