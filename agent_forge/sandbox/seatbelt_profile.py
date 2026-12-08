@@ -35,6 +35,7 @@ SYSTEM_READ_PATHS: Final[tuple[str, ...]] = (
     "/private/var/db/timezone",
     "/private/var/db/dyld",
     "/private/var/select",
+    "/private/preboot/Cryptexes",
     "/dev",
 )
 

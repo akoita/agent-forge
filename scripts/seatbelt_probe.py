@@ -45,6 +45,36 @@ def _connect_cmd(port: int) -> str:
     return _py(f"import socket; s=socket.create_connection(('127.0.0.1', {port}), 3); s.recv(2)")
 
 
+def _print_denials() -> None:
+    """Print recent Seatbelt denials, which name the rule a command needed."""
+    log = subprocess.run(
+        [
+            "/usr/bin/log",
+            "show",
+            "--last",
+            "3m",
+            "--style",
+            "compact",
+            "--predicate",
+            'sender == "Sandbox" OR eventMessage CONTAINS "Sandbox: "',
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    lines = [line for line in log.stdout.splitlines() if "deny" in line]
+    seen: set[str] = set()
+    print(f"--- {len(lines)} Seatbelt denials (unique, first 80) ---")
+    for line in lines:
+        key = line.split("deny", 1)[1].strip()
+        if key not in seen:
+            seen.add(key)
+            print("deny", key[:240])
+        if len(seen) >= 80:
+            break
+
+
 def main() -> int:
     if platform.system() != "Darwin":
         print("seatbelt probe: skipped, not macOS")
@@ -108,7 +138,9 @@ def main() -> int:
             check=False,
         )
         ok = result.returncode == 0
-        verdict = "PASS" if ok == expect_ok else "FAIL"
+        crashed = result.returncode < 0 or result.returncode > 128
+        # A crash is never a clean denial: the sandbox must deny, not break.
+        verdict = "PASS" if ok == expect_ok and not crashed else "FAIL"
         failures += verdict == "FAIL"
         expected = "allowed" if expect_ok else "denied"
         print(f"{verdict} {name}: expected {expected}, exit {result.returncode}")
@@ -122,6 +154,9 @@ def main() -> int:
     if (workspace / ".git" / "hooks" / "pre-commit").exists():
         print("FAIL a write into .git/hooks landed on disk")
         failures += 1
+
+    if failures:
+        _print_denials()
 
     proxy.close()
     other.close()
