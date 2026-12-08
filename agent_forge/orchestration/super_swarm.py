@@ -94,6 +94,9 @@ class SwarmMember(BaseModel):
     scope_globs: list[str] = Field(default_factory=list)
     depends_on: list[str] = Field(default_factory=list)
     """Titles of members whose change this one builds on (``split`` only)."""
+    check_command: str = ""
+    """``split`` only: the command that checks this part alone, such as its own test
+    file. Empty skips the part's own check; the whole-goal check still gates the swarm."""
     ticket_id: str = ""
     restarts: int = 0
     """Times this member was restarted on the swarm branch after a merge conflict."""

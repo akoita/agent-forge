@@ -128,10 +128,11 @@ function UsageMeter({ swarm }: { swarm: SuperSwarm }) {
   );
 }
 
-/** Split parts: what a part builds on, and whether it is on the swarm branch. */
+/** Split parts: what a part builds on, how it is checked, and whether it is on the swarm branch. */
 function laneNote(member: SwarmMemberRow): string {
   const notes: string[] = [];
   if (member.depends_on?.length) notes.push(`After ${member.depends_on.join(", ")}`);
+  if (member.check_command) notes.push(`Checked with ${member.check_command}`);
   if (member.merged) notes.push("On the swarm branch");
   if (member.restarts) notes.push("Restarted after a conflict");
   return notes.join(" · ");

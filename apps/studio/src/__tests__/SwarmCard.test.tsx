@@ -232,7 +232,7 @@ describe("SwarmView", () => {
       branch: "agent-forge/super/swm-aaaaaaaaaa",
       check: { status: "passed", summary: "Independent check passed: `pytest -q`" },
       members: [
-        member({ title: "Endpoint", status: "ready", merged: true }),
+        member({ title: "Endpoint", status: "ready", merged: true, check_command: "pytest tests/test_api.py" }),
         member({ title: "Readme", thread_id: "tkt-2222222222", status: "ready", merged: true, depends_on: ["Endpoint"], restarts: 1 }),
       ],
     });
@@ -241,6 +241,7 @@ describe("SwarmView", () => {
     expect(check).toHaveTextContent("Whole-goal check passed");
     expect(check).toHaveTextContent("agent-forge/super/swm-aaaaaaaaaa");
     expect(screen.getByText("After Endpoint · On the swarm branch · Restarted after a conflict")).toBeInTheDocument();
+    expect(screen.getByText("Checked with pytest tests/test_api.py · On the swarm branch")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Compare" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Merge all parts" }));
     expect(onIntegrate).toHaveBeenCalled();

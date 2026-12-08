@@ -42,6 +42,7 @@ from agent_forge.config import load_config
 from agent_forge.observability.cost import lookup_model_pricing
 from agent_forge.orchestration.events import Event, EventType
 from agent_forge.orchestration.super_agent import TicketKind, TicketState
+from agent_forge.orchestration.super_agent_dispatcher import CHECK_COMMAND_KEY
 from agent_forge.orchestration.super_swarm import (
     SWARM_PATTERNS,
     SWARM_SELECT_MODES,
@@ -249,6 +250,7 @@ class SwarmService:
                     "tokens": thread["tokens"] if thread else 0,
                     "cost_usd": thread["cost_usd"] if thread else 0.0,
                     "depends_on": list(member.depends_on),
+                    "check_command": member.check_command,
                     "lens": member.lens,
                     "hypothesis": member.hypothesis,
                     "merged": bool(member.merged_revision),
@@ -468,6 +470,11 @@ class SwarmService:
         }
         if start_from:
             metadata["resume_from"] = start_from
+        if swarm.pattern == "split":
+            # A part checks only itself: the folder's whole check would also run other
+            # parts' tests, which fail until those parts land. The whole-goal check on
+            # the swarm branch is the gate.
+            metadata[CHECK_COMMAND_KEY] = member.check_command.strip()
         instructions = member.instructions
         if member.role == "review":
             instructions = reviewer_instructions(swarm.goal, member.lens, member.instructions)
@@ -479,6 +486,14 @@ class SwarmService:
             instructions += (
                 "\n\nThis is one part of a larger goal; other parts run in parallel. "
                 f"Change only files matching: {', '.join(member.scope_globs)}."
+            )
+        if swarm.pattern == "split":
+            instructions += (
+                f"\n\nYour part is checked with `{member.check_command.strip()}`. Tests of "
+                "other parts may fail until those parts land; leave them alone."
+                if member.check_command.strip()
+                else "\n\nTests of other parts may fail until those parts land; leave them "
+                "alone. The whole goal is checked once every part is merged."
             )
         if note:
             instructions += f"\n\n{note}"
@@ -1537,6 +1552,8 @@ def _check_pattern_plan(pattern: str, planned: list[SwarmMember], caps: SwarmCap
             raise SwarmError(str(exc), status_code=400) from exc
     elif any(m.depends_on for m in planned):
         raise SwarmError("Only split members can depend on other members.", status_code=400)
+    if pattern != "split" and any(m.check_command.strip() for m in planned):
+        raise SwarmError("Only split members can have their own check_command.", status_code=400)
     if caps.stop_after_ready is not None and caps.stop_after_ready > len(planned):
         raise SwarmError("stop_after_ready is larger than the number of members.", status_code=400)
 

@@ -113,6 +113,18 @@ NO_VERIFIER_SUMMARY = "Not checked: no verify command is set. Review the diff be
 UNVERIFIED_REASON = "unverified"
 """``verification_reason`` metadata for a ticket that is ready but was never checked."""
 
+CHECK_COMMAND_KEY = "check_command"
+"""Ticket metadata that replaces the folder's verify command for this ticket's own check.
+
+An empty value skips the ticket's own check: the ticket ends ready, marked unchecked.
+A split swarm sets it on each part, because the folder's whole check would also run
+the tests of parts that have not landed yet."""
+
+PART_UNCHECKED_SUMMARY = (
+    "Not checked on its own: this part has no check command. "
+    "The whole goal is checked once every part is merged."
+)
+
 
 @dataclass(frozen=True)
 class TicketVerificationResult:
@@ -1089,18 +1101,33 @@ class SuperAgentDispatcher:
             ticket=ready, worker_result=worker_result, verification=verification
         )
 
+    def _ticket_check(self, ticket: Ticket) -> tuple[TicketVerifierFn | None, str]:
+        """The verifier and command that check *ticket*'s own change.
+
+        A ticket that carries ``check_command`` metadata is checked with that
+        command alone, in the sandbox, and never with the folder's verify command.
+        """
+        if CHECK_COMMAND_KEY in ticket.metadata:
+            return None, str(ticket.metadata.get(CHECK_COMMAND_KEY) or "")
+        return self._verifier_fn, self._verify_command
+
     async def _verify_candidate(
         self, verifying: Ticket, finalized: Any, run_id: str
     ) -> TicketVerificationResult:
         """Verify a non-empty candidate patch on a clean checkout, failing closed on errors."""
+        verifier_fn, command = self._ticket_check(verifying)
+        if verifier_fn is None and not command.strip() and CHECK_COMMAND_KEY in verifying.metadata:
+            return TicketVerificationResult(
+                passed=False, summary=PART_UNCHECKED_SUMMARY, reason="no_verifier"
+            )
         try:
             return await verify_patch_independently(
                 repo_root=self.repo_root,
                 base_revision=finalized.base_revision,
                 patch=finalized.patch,
                 ticket=verifying,
-                verifier_fn=self._verifier_fn,
-                verify_command=self._verify_command,
+                verifier_fn=verifier_fn,
+                verify_command=command,
                 sandbox_config=self._sandbox_config,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
@@ -1137,7 +1164,8 @@ class SuperAgentDispatcher:
             The outcome for an integrated ticket, or ``None`` when the base revision
             does not pass verification.
         """
-        if self._verifier_fn is None and not self._verify_command.strip():
+        verifier_fn, command = self._ticket_check(verifying)
+        if verifier_fn is None and not command.strip():
             return await self._complete_no_change(
                 verifying,
                 base_revision,
@@ -1155,8 +1183,8 @@ class SuperAgentDispatcher:
                 base_revision=base_revision,
                 patch="",
                 ticket=verifying,
-                verifier_fn=self._verifier_fn,
-                verify_command=self._verify_command,
+                verifier_fn=verifier_fn,
+                verify_command=command,
                 sandbox_config=self._sandbox_config,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
