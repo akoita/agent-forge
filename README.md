@@ -130,14 +130,7 @@ Clients (CLI, Studio, ACP, HTTP API) drive one agent core. The core calls models
 
 ## Contributing
 
-Contributions are welcome. Read the [contributing guide](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md), then:
-
-```bash
-pip install -e ".[dev]"
-make check   # lint, boundary, release and docs checks, unit tests
-```
-
-The [engineering guides](docs/engineering/README.md) cover adding a tool, a model provider, or an extension. Report vulnerabilities through the [security policy](SECURITY.md).
+Outside pull requests are not accepted for now. Issues, bug reports, feature ideas and discussions are welcome: open a [GitHub issue](https://github.com/akoita/agent-forge/issues). Report vulnerabilities through the [security policy](SECURITY.md). The [contributing guide](CONTRIBUTING.md) explains why and how to help.
 
 ## Acknowledgements
 

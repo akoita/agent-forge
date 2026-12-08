@@ -1,6 +1,17 @@
 # Contributing to Agent Forge
 
-Thank you for considering contributing to Agent Forge! This document provides guidelines and instructions for contributing.
+Thank you for your interest in Agent Forge.
+
+> [!IMPORTANT]
+> **Outside pull requests are not accepted for now.** Coding agents make pull requests cheap to open but costly to review, so the maintainer closes unsolicited ones without review.
+>
+> You can still help:
+>
+> - **Report a bug or ask for a feature** in a [GitHub issue](https://github.com/akoita/agent-forge/issues), with steps to reproduce.
+> - **Share feedback or questions** in an issue.
+> - **Report a vulnerability** privately through the [security policy](SECURITY.md).
+>
+> The rest of this guide describes how maintainers work, for reference.
 
 ## Table of Contents
 
