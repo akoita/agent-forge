@@ -190,7 +190,10 @@ Runners: `make test-unit`, `make test-integration`, `make test` (all + coverage)
 
 - Run `make check` before opening a PR (`make lint`,
   `scripts/check_boundaries.py`, `scripts/check_release.py`,
-  `scripts/docs_check.py`, and `make test-unit`).
+  `scripts/docs_check.py`, `scripts/check_readme.py`, and `make test-unit`).
+- **Keep `README.md` a short visitor page** (under 150 lines, checked in CI):
+  a pitch, a minimal quick start, and links. Put how-to steps in
+  `docs/getting-started.md` or `docs/features/`, not the README.
 - Run `make format` (`ruff format`) to auto-format.
 - Runtime pins: Python `3.13` (`.python-version`) and Node `22` (`.nvmrc` for `apps/studio/`).
 - All public functions and methods have **type hints**.

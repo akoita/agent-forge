@@ -55,14 +55,16 @@ quality:                   ## Run code quality checks (dead code + maintainabili
 	radon cc agent_forge/ -n C -s
 	radon mi agent_forge/ -n B -s
 
-docs-check:                ## Check documentation links, feature catalog, and engineering guides
+docs-check:                ## Check documentation links, feature catalog, engineering guides, and README length
 	python3 scripts/docs_check.py
+	python3 scripts/check_readme.py
 
 check:                     ## Run full local quality gate (lint, boundaries, release, docs, unit tests)
 	$(MAKE) lint
 	python3 scripts/check_boundaries.py
 	python3 scripts/check_release.py
 	python3 scripts/docs_check.py
+	python3 scripts/check_readme.py
 	$(MAKE) test-unit
 
 run:                       ## Run a demo task

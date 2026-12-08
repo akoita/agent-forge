@@ -38,6 +38,9 @@ jobs:
       - name: Check documentation links and catalog
         run: python scripts/docs_check.py
 
+      - name: Check README length
+        run: python scripts/check_readme.py
+
   test:
     name: Test (Python 3.13)
     runs-on: ubuntu-latest
