@@ -24,6 +24,7 @@ import type {
   WorkspaceFile,
   WorkspaceTransport,
   StudioLayout,
+  ReauthResult,
 } from "../types/workspace";
 import type { WebSocketConstructor, WebSocketLike } from "./acpClient";
 
@@ -55,6 +56,12 @@ async function parseErrorDetail(resp: Response): Promise<string> {
 export class HttpWorkspaceClient implements WorkspaceTransport {
   private readonly baseUrl: string;
   private csrfToken = "";
+  /**
+   * The token this page connected with, in memory only (never storage), so a
+   * restarted bridge with the same token takes the page back without a reload.
+   */
+  private bearerToken = "";
+  private reauthing: Promise<ReauthResult> | null = null;
   private workspaceRoot = "";
   private suggestedWorkspace = "";
 
@@ -151,6 +158,39 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       throw new Error(await parseErrorDetail(resp));
     }
     this.applySession((await resp.json()) as SessionResponse);
+    this.bearerToken = trimmed;
+  }
+
+  /** {@inheritDoc WorkspaceTransport.reauthenticate} */
+  reauthenticate(): Promise<ReauthResult> {
+    this.reauthing ??= this.signInAgain().finally(() => {
+      this.reauthing = null;
+    });
+    return this.reauthing;
+  }
+
+  private async signInAgain(): Promise<ReauthResult> {
+    const attempt = async (path: string, headers: Record<string, string>): Promise<number> => {
+      try {
+        const resp = await fetch(this.url(path), { method: "POST", credentials: "include", headers });
+        if (resp.ok) this.applySession((await resp.json()) as SessionResponse);
+        return resp.status;
+      } catch {
+        return 0; // The bridge is not answering yet.
+      }
+    };
+    const resumed = await attempt("/auth/session/resume", {});
+    if (resumed === 0) return "unreachable";
+    if (resumed >= 200 && resumed < 300) return "ok";
+    if (!this.bearerToken) return "rejected";
+    const signed = await attempt("/auth/session", { Authorization: `Bearer ${this.bearerToken}` });
+    if (signed === 0) return "unreachable";
+    if (signed >= 200 && signed < 300) return "ok";
+    if (signed === 401 || signed === 403) {
+      this.bearerToken = "";
+      return "rejected";
+    }
+    return "unreachable";
   }
 
   /** Reconnect with the bridge's HttpOnly session cookie; false when there is none. */
@@ -255,6 +295,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       });
     } finally {
       this.csrfToken = "";
+      this.bearerToken = "";
       this.workspaceRoot = "";
       this.suggestedWorkspace = "";
     }

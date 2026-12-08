@@ -610,10 +610,19 @@ export interface RerunResult {
   durationMs: number;
 }
 
+/** Outcome of signing in again after the bridge dropped. */
+export type ReauthResult = "ok" | "unreachable" | "rejected";
+
 export interface WorkspaceTransport {
   connectWithToken(bearerToken: string): Promise<void>;
   /** Reconnect with an existing session cookie; resolves false when there is none. */
   resumeSession?(): Promise<boolean>;
+  /**
+   * Sign in again after the bridge dropped: the session cookie first, then the
+   * token this page connected with (kept in memory only). "unreachable" means
+   * the bridge is still down; "rejected" means it restarted with another token.
+   */
+  reauthenticate?(): Promise<ReauthResult>;
   logout(): Promise<void>;
   /** Push file changes from disk until the returned function is called. */
   watchWorkspace?(onChange: (change: WorkspaceChange) => void): () => void;

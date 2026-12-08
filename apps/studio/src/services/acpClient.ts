@@ -59,6 +59,10 @@ const ACP_PROTOCOL_VERSION = 1;
 const DEFAULT_BATCH_INTERVAL_MS = 16;
 const FORBIDDEN_QUERY_KEY_PATTERN = /(^|[?&])(token|api_key|access_token|auth)=/i;
 
+
+/** Thrown by a call made while the socket is down; cleared once it reconnects. */
+export const NOT_CONNECTED_MESSAGE =
+  "Not connected to Agent Forge Studio. It reconnects on its own; try again in a moment.";
 export type WebSocketLike = {
   readyState: number;
   send(data: string): void;
@@ -323,7 +327,7 @@ export class WebSocketACPClient implements ACPTransport {
 
   private sendFrame(payload: Record<string, unknown>): void {
     if (!this.ws) {
-      throw new Error("ACP WebSocket is not connected.");
+      throw new Error(NOT_CONNECTED_MESSAGE);
     }
     this.ws.send(JSON.stringify(payload));
   }

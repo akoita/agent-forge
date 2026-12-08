@@ -18,6 +18,7 @@ Standard Agent Client Protocol (`stdio` and authenticated WebSocket) plus the bu
 - Names the failure in `code`: `missing_key`, `invalid_key`, `quota_exhausted`, `rate_limited`, `budget`, `context_overflow`, `docker_down`, `sandbox_image`, `sandbox_start`, `network` or `unknown`.
 - Retries an unreachable provider (refused, reset or dropped connection, DNS failure, no connection within 15 s) twice, one and two seconds apart, then ends the turn with `network`. A stream that drops midway is not retried, since part of the answer may already be shown.
 - Ends a turn within about a second of `session/cancel`, even while it waits on the model. A running tool command still finishes first.
+- Saves each turn's prompt before the run starts (`metadata.pending_turn`). If the bridge dies mid-turn, `session/load` replays that prompt with a note that the turn was cut off. Steps of a stopped or failed turn that never reported back replay as failed, not running.
 - Serves **Agent Forge Studio** (`apps/studio/`) with file tree, Monaco editor & diff review, integrated PTY terminal (`WS /ws/terminal`), repo memory editor, and the Super-Agent chat with worker threads.
 
 ## Where it runs
@@ -151,6 +152,18 @@ pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py te
 - `agent-forge acp --transport ws` and `agent-forge studio` require `agent-forge[service]` and bind to `127.0.0.1` by default.
 - Anyone holding the bridge token can open any folder the server user can read, the same reach the Studio terminal already has. Keep the bridge on loopback.
 - `agent-forge studio` generates a token per start unless `AGENT_FORGE_ACP_TOKEN` is set. It opens a private local page (mode `0600`, deleted on exit) that forwards to `http://127.0.0.1:8765/#token=...`, so the token stays out of process arguments and server logs. Studio removes the fragment after connecting. `POST /auth/session/resume` rotates a valid session cookie so a reload reconnects without the token.
+
+### When the bridge restarts
+
+| What happened | What Studio does |
+| --- | --- |
+| Connection drops (bridge restarted, laptop slept) | Ends the running turn on screen, says it is reconnecting, and retries with backoff. |
+| Bridge back with the same token (`AGENT_FORGE_ACP_TOKEN` set) | Signs in again with the token it connected with, then reopens the conversation. No reload needed. |
+| Bridge back with a new token (no `AGENT_FORGE_ACP_TOKEN`) | Stops retrying and shows the token bar: open the new link the bridge printed. |
+
+Studio keeps the token in page memory only, never in browser storage, and forgets it on **Disconnect**.
+
+A sandbox container outlives a bridge that was killed. Each container carries an `agent-forge.owner` label (`<host>:<pid>`); the next sandbox any agent-forge process starts stops the containers whose owner process is gone on this host.
 - Saved API keys are protected by file permissions, not encryption. Commands that run on the host in a trusted folder run as your user and could read the key file; sandboxed commands cannot, because `~/.agent-forge` is never mounted. OS keychain storage is not supported yet.
 - Token query parameters are rejected; callers must authenticate with `Authorization: Bearer` or `POST /auth/session` cookies + CSRF header.
 
