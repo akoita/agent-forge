@@ -1,0 +1,46 @@
+name: Milestone Release
+
+# Closing a milestone releases it: this workflow checks the milestone, tags
+# main with the version from the release PR, and starts release.yml on the
+# tag. See RELEASING.md.
+on:
+  milestone:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      milestone:
+        description: "Milestone number to release (it must be closed)"
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+concurrency:
+  group: milestone-release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Tag and start the release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release tag
+      actions: write # dispatch release.yml on the tag
+      issues: read # read the milestone
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Tag main and dispatch release.yml
+        run: python scripts/milestone_release.py publish --milestone "${MILESTONE}" | tee -a "${GITHUB_STEP_SUMMARY}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MILESTONE: ${{ github.event.milestone.number || inputs.milestone }}

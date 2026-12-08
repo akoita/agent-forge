@@ -4,7 +4,21 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
 ### Added
+- **Studio professional agent UX (Milestone 23, #322):**
+  - A resizable shell with an activity bar, command palette, saved layouts, and light, dark and high-contrast themes, restyled from a Google Stitch redesign (#323–#326, #434).
+  - Turns read as a grouped timeline with typed tool cards, live shell output, inline approvals and an end-of-turn receipt of changes, verification and cost (#329–#333).
+  - A run meter for context, tokens, cost and budget, and a verification panel with log, rerun and failing locations (#332, #334).
+  - A preview pane for sandbox ports with device widths, and a processes and ports tray (#335–#337).
+  - Per-turn checkpoints with rewind, per-hunk review, staged mode and agent attribution in the gutter (#338–#341, ADR-034).
+  - `@`-mentions for files, symbols, selection, terminal and diagnostics, and inline edit from an editor selection (#342, #343).
+  - A session sidebar, parallel sessions on git worktrees and plan documents with step checks (#344–#346, ADR-036, ADR-037).
+  - A welcome screen that checks provider keys and model health, an error catalog with recovery actions, and Markdown preview (#327, #328, #363).
+- **Super-Agent as a chat in Studio:** the Super-Agent runs worker threads on their own branches, shows them as tabs and lands their work by pull request, by merge or by applying it to your files.
+- **Sandbox permissions for coding sessions (RFC-008):** access levels with fixed Auto rules, enforced network modes (off, registries, allowlist, open) that the agent can ask to change, and protection for `.git`, git hooks and editor task files.
+- **Agent swarms, experimental (Milestone 24, #389):** best-of-N, split, review and hypothesis swarms in the Super-Agent, with a playbook skill, a Studio swarm card and an eval at matched cost (`docs/eval/swarms-2026-12.md`). No swarm pattern beat a single session at the same cost, so all stay experimental.
 - **Set provider API keys from Studio (`apps/studio/`, `agent_forge/llm/credentials.py`):**
   - An **API Keys** dialog adds, tests, replaces and removes keys for Anthropic, OpenAI, Gemini and OpenRouter. The prompt box offers **Add key** when the selected provider has none.
   - Keys are saved server-side in `~/.agent-forge/credentials.json` (mode `0600`, override with `AGENT_FORGE_CREDENTIALS_FILE`). Studio shows only the source and last four characters.
