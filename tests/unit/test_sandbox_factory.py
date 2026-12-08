@@ -26,21 +26,21 @@ class TestCreateSandbox:
         sandbox = create_sandbox(SandboxConfig(backend="bwrap"))
         assert isinstance(sandbox, BwrapSandbox)
 
-    def test_auto_prefers_docker(self) -> None:
+    def test_auto_prefers_the_native_sandbox(self) -> None:
         with (
             patch("agent_forge.sandbox.factory._docker_available", return_value=True),
             patch("agent_forge.sandbox.factory.check_native", return_value=_OK),
         ):
             sandbox = create_sandbox(SandboxConfig(backend="auto"))
-        assert isinstance(sandbox, DockerSandbox)
+        assert isinstance(sandbox, BwrapSandbox)
 
-    def test_auto_falls_back_to_bwrap(self) -> None:
+    def test_auto_falls_back_to_docker(self) -> None:
         with (
-            patch("agent_forge.sandbox.factory._docker_available", return_value=False),
-            patch("agent_forge.sandbox.factory.check_native", return_value=_OK),
+            patch("agent_forge.sandbox.factory._docker_available", return_value=True),
+            patch("agent_forge.sandbox.factory.check_native", return_value=_FAIL),
         ):
             sandbox = create_sandbox(SandboxConfig(backend="auto"))
-        assert isinstance(sandbox, BwrapSandbox)
+        assert isinstance(sandbox, DockerSandbox)
 
     def test_auto_raises_when_no_backend_available(self) -> None:
         with (
@@ -49,6 +49,11 @@ class TestCreateSandbox:
             pytest.raises(SandboxStartupError, match="No sandbox can run on this machine"),
         ):
             create_sandbox(SandboxConfig(backend="auto"))
+
+    def test_default_backend_is_auto(self) -> None:
+        from agent_forge.config import SandboxSettings
+
+        assert SandboxSettings().backend == "auto"
 
     def test_native_uses_bwrap_when_preflight_passes(self) -> None:
         with patch("agent_forge.sandbox.factory.check_native", return_value=_OK):
@@ -76,3 +81,13 @@ class TestCreateSandbox:
     def test_unknown_backend_is_refused(self) -> None:
         with pytest.raises(SandboxStartupError, match="Unknown sandbox backend"):
             create_sandbox(SandboxConfig(backend="host"))
+
+
+def test_hosted_service_runs_in_docker_by_default(tmp_path) -> None:
+    from agent_forge.config import ForgeConfig
+    from agent_forge.service.app import HostedRunService
+
+    service = HostedRunService(
+        service_root=tmp_path, runs_dir=tmp_path / "runs", config=ForgeConfig()
+    )
+    assert service._config.sandbox.backend == "docker"

@@ -6048,6 +6048,16 @@ a.super-btn {
   margin-top: var(--space-3);
 }
 
+/* Where the turn's commands ran: a quiet note, not a control. */
+.turn-receipt-sandbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-right: auto;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
 /* Who wrote a message is clear from its shape; the name stays for screen readers. */
 .timeline-msg {
   position: relative;

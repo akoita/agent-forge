@@ -138,6 +138,11 @@ class HostedRunService:
         persona: str | None = None,
     ) -> None:
         self._config = config or load_config()
+        if self._config.sandbox.backend in {"auto", "native"}:
+            # Hosted runs execute untrusted repositories for many users: they use
+            # Docker, never the local OS sandbox (ADR-005, ADR-039).
+            self._config = self._config.model_copy(deep=True)
+            self._config.sandbox.backend = "docker"
         base_root = service_root or Path(self._config.service.root_dir).expanduser()
         self._instance_id = instance_id
         self._persona_id = persona

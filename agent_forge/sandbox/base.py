@@ -528,6 +528,11 @@ class Sandbox(ABC):
         """The network mode in force; backends without live modes report ``off``."""
         return "off"
 
+    def describe(self) -> dict[str, str]:
+        """Where commands run, for clients to show: ``backend`` and a ``label``."""
+        name = type(self).__name__.removesuffix("Sandbox").lower()
+        return {"backend": name, "label": name}
+
     def network_status(self) -> dict[str, object]:
         """Network mode, reachable hosts and request counts, for clients to show."""
         return {"mode": self.network_mode, "hosts": [], "requests": 0, "blocked": []}

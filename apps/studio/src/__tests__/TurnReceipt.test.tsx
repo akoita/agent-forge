@@ -84,6 +84,18 @@ describe("turn receipt", () => {
     expect(alert).toHaveTextContent("Rewind this turn to undo them.");
   });
 
+  it("says where the turn's commands ran", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const where = { backend: "bwrap", label: "OS sandbox (bubblewrap)", limits: "cgroup v2 scope" };
+    const receipt = parseReceipt({ ...meta, agentForge: { ...meta.agentForge, sandbox: where } })!;
+    expect(receipt.sandbox).toBe("OS sandbox (bubblewrap)");
+    render(<TurnReceiptCard receipt={receipt} onOpenLocation={vi.fn()} />);
+    expect(screen.getByTitle("Where this turn's commands ran")).toHaveTextContent("OS sandbox (bubblewrap)");
+    await user.click(screen.getByRole("button", { name: "Copy as Markdown" }));
+    expect(writeText.mock.calls[0][0]).toContain("Commands ran in the OS sandbox (bubblewrap).");
+  });
+
   it("shows no warning for an ordinary turn", () => {
     render(<TurnReceiptCard receipt={parseReceipt(meta)!} onOpenLocation={vi.fn()} />);
     expect(screen.queryByRole("alert")).toBeNull();

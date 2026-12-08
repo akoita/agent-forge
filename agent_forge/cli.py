@@ -185,7 +185,7 @@ def _grade_model_fix(
             "reason": (
                 f"Coding probe could not run ({type(exc).__name__}: {exc}). "
                 f"Check the sandbox backend ({run_config.sandbox.backend}); "
-                "set AGENT_FORGE_SANDBOX_BACKEND=bwrap where Docker is unavailable."
+                "run agent-forge doctor to see which sandbox works here."
             ),
         }
 
@@ -797,6 +797,10 @@ def _apply_model_profile(config: Any, name: str | None) -> None:
                 provider_cfg.api_mode = selected.api_mode
             if selected.api_key_required is not None:
                 provider_cfg.api_key_required = selected.api_key_required
+            elif selected.api_key_env:
+                # A profile that names a key env needs that key unless its
+                # endpoint is local; don't let the provider default waive it.
+                provider_cfg.api_key_required = None
             if selected.capabilities:
                 provider_cfg.capabilities = {
                     **provider_cfg.capabilities,

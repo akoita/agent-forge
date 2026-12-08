@@ -42,14 +42,16 @@ Run `source .venv/bin/activate` again in each new terminal. If `python3 -m venv`
 
 ### Set up a sandbox
 
-The agent runs its commands in a sandbox, so a real run needs one of these:
+The agent runs its commands in a sandbox. By default Agent Forge uses your operating system's own sandbox and falls back to Docker ([ADR-039](adr/039-os-native-sandbox-default.md)):
 
 | Your machine | Do this once | Pass on each command |
 | --- | --- | --- |
-| Linux | `sudo apt install bubblewrap` (or your distro's package) | `--sandbox-backend bwrap` |
-| macOS, Windows, or Linux with Docker | Start Docker, then run `make build-sandbox` from the clone (on Debian and Ubuntu, `sudo apt install make` first) | Nothing, Docker is the default |
+| Linux or WSL2 | `sudo apt install bubblewrap` (or your distro's package) | Nothing: the OS sandbox is the default |
+| macOS, Windows without WSL2 | Start Docker, then run `make build-sandbox` from the clone (on Debian and Ubuntu, `sudo apt install make` first) | Nothing: Docker is used when the OS sandbox is not available |
 
-To make Bubblewrap the default for every command, run `export AGENT_FORGE_SANDBOX_BACKEND=bwrap`. The examples below assume you did this or use Docker.
+Run `agent-forge doctor` to see which sandbox works on your machine. To force one, set `AGENT_FORGE_SANDBOX_BACKEND` to `native` or `docker`. If neither works, a run refuses to start and names the fix. It never runs commands unsandboxed.
+
+The OS sandbox uses your machine's own toolchains, read-only, so the project's own versions apply and no image is needed.
 
 With Docker, each project type gets its own sandbox image, picked from the project's top-level files:
 
@@ -65,7 +67,7 @@ With Docker, each project type gets its own sandbox image, picked from the proje
 
 You don't need to build them all ahead of time. When a project needs an image Docker does not have, Studio's error card offers **Build the sandbox image** and shows the build's progress. The CLI names the `make` target to run.
 
-Bubblewrap runs the agent's commands with your machine's own tools, so the project's runtime, such as `python3` or `node`, must be installed on the host. A Docker sandbox brings its own.
+The OS sandbox runs the agent's commands with your machine's own tools, so the project's runtime, such as `python3` or `node`, must be installed on the host. A Docker sandbox brings its own.
 
 #### Bubblewrap fails on Ubuntu
 
@@ -193,7 +195,7 @@ Agent Forge speaks the [Agent Client Protocol](https://agentclientprotocol.com/g
 }
 ```
 
-If you installed from the clone, set `"command"` to the full path of `.venv/bin/agent-forge` and `"args"` to `["acp"]` instead. On Linux without Docker, also add `"AGENT_FORGE_SANDBOX_BACKEND": "bwrap"` to `env`. JetBrains and Neovim setup is in the [ACP and IDE guide](acp-ide-interop.md).
+If you installed from the clone, set `"command"` to the full path of `.venv/bin/agent-forge` and `"args"` to `["acp"]` instead. JetBrains and Neovim setup is in the [ACP and IDE guide](acp-ide-interop.md).
 
 ### 6. Deploy it as an HTTP service
 
@@ -215,7 +217,7 @@ max_runs_per_day = 25
 EOF
 ```
 
-**2. Start the server.** Keep your model key, and `AGENT_FORGE_SANDBOX_BACKEND` if you use Bubblewrap, exported in this shell.
+**2. Start the server.** Keep your model key exported in this shell.
 
 ```bash
 export AGENT_FORGE_LOCAL_CLIENT_KEY="pick-a-client-secret"

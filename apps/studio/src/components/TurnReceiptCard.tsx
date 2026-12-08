@@ -1,4 +1,4 @@
-import { CircleCheck, CircleDashed, CircleX, Receipt } from "lucide-react";
+import { CircleCheck, CircleDashed, CircleX, Receipt, ShieldCheck } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { PlanCheckResult, TurnReceipt } from "../types/acp";
 
@@ -132,6 +132,11 @@ export function TurnReceiptCard({ receipt, onOpenLocation, rewind }: TurnReceipt
       ) : null}
 
       <div className="turn-receipt-actions">
+        {receipt.sandbox ? (
+          <span className="turn-receipt-sandbox" title="Where this turn's commands ran">
+            <ShieldCheck size={12} aria-hidden="true" /> {receipt.sandbox}
+          </span>
+        ) : null}
         <button type="button" className="btn-secondary" onClick={() => void copy()}>
           {copied ? "Copied" : "Copy as Markdown"}
         </button>

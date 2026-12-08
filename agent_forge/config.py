@@ -76,7 +76,8 @@ class ContextSettings(BaseModel):
 class SandboxSettings(BaseModel):
     """Settings for the sandbox runtime."""
 
-    backend: str = "docker"
+    backend: str = "auto"
+    """``auto`` (native sandbox, else Docker), ``native``, ``bwrap`` or ``docker`` (ADR-039)."""
     image: str = DEFAULT_SANDBOX_IMAGE
     toolchain: Literal["auto", "python", "node", "go", "rust", "jvm", "full", "universal"] = "auto"
     dockerfile: str = ""

@@ -13,49 +13,47 @@ from agent_forge.sandbox.docker import DockerSandbox
 from agent_forge.sandbox.preflight import check_native
 
 _VALID_BACKENDS: Final[set[str]] = {"auto", "bwrap", "docker", "native"}
+_BACKENDS: Final[dict[str, type[Sandbox]]] = {"docker": DockerSandbox, "bwrap": BwrapSandbox}
 
 
 def create_sandbox(config: SandboxConfig | None = None) -> Sandbox:
     """Create the configured sandbox backend.
 
     ``native`` picks the operating system's own sandbox (bubblewrap on Linux
-    and WSL2) after a preflight, and refuses to start when it cannot work
-    (ADR-039). ``auto`` prefers Docker when the daemon is reachable and
-    otherwise uses the native sandbox under the same preflight. No value ever
-    falls back to running commands unsandboxed.
+    and WSL2) after a preflight, and refuses to start when it cannot work.
+    ``auto``, the default, uses the native sandbox when its preflight passes
+    and Docker otherwise, and refuses to start when neither works (ADR-039).
+    No value ever falls back to running commands unsandboxed.
     """
 
     cfg = config or SandboxConfig()
-    backend = cfg.backend
+    return _BACKENDS[resolve_backend(cfg.backend)]()
+
+
+def resolve_backend(backend: str) -> str:
+    """Return the concrete backend (``docker`` or ``bwrap``) *backend* selects.
+
+    Raises:
+        SandboxStartupError: For an unknown value, or when no sandbox can run.
+    """
     if backend not in _VALID_BACKENDS:
         msg = f"Unknown sandbox backend: {backend}"
         raise SandboxStartupError(msg)
-
-    if backend == "docker":
-        return DockerSandbox()
-    if backend == "bwrap":
-        return BwrapSandbox()
-    if backend == "native":
-        return _native_sandbox()
-    if _docker_available():
-        return DockerSandbox()
+    if backend in {"docker", "bwrap"}:
+        return backend
     native = check_native()
     if native.ok:
-        return BwrapSandbox()
-    msg = (
-        "No sandbox can run on this machine: Docker is not reachable and the native "
-        f"sandbox failed its check ({native.detail}). {native.hint}"
-    ).strip()
-    raise SandboxStartupError(msg)
-
-
-def _native_sandbox() -> Sandbox:
-    """Return the OS-native sandbox, or refuse with the fix (fail closed)."""
-    native = check_native()
-    if not native.ok:
+        return "bwrap"
+    if backend == "native":
         msg = f"The native sandbox cannot run here: {native.detail}. {native.hint}".strip()
         raise SandboxStartupError(msg)
-    return BwrapSandbox()
+    if _docker_available():
+        return "docker"
+    msg = (
+        "No sandbox can run on this machine: the native sandbox failed its check "
+        f"({native.detail}) and Docker is not reachable. {native.hint}"
+    ).strip()
+    raise SandboxStartupError(msg)
 
 
 def _docker_available() -> bool:
