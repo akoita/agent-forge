@@ -33,9 +33,7 @@ RUN mkdir -p /etc/apt/keyrings \
 # GOTOOLCHAIN stays "auto" so go.mod can still ask for a newer release.
 RUN arch="$(dpkg --print-architecture)" \
     && release="$(curl -fsSL 'https://go.dev/dl/?mode=json' \
-        | jq -r --arg arch "$arch" '[.[] | select(.stable)][0].files[]
-            | select(.os == "linux" and .arch == $arch and .kind == "archive")
-            | "\(.filename) \(.sha256)"')" \
+        | jq -r --arg arch "$arch" '[.[] | select(.stable)][0].files[] | select(.os == "linux" and .arch == $arch and .kind == "archive") | "\(.filename) \(.sha256)"')" \
     && file="${release% *}" && sum="${release#* }" \
     && curl -fsSL "https://dl.google.com/go/${file}" -o /tmp/go.tgz \
     && echo "${sum}  /tmp/go.tgz" | sha256sum -c - \
