@@ -33,7 +33,12 @@ from agent_forge.orchestration import (
     TicketVerificationResult,
     WorkerExecutionResult,
 )
-from agent_forge.orchestration.super_agent_dispatcher import NO_VERIFIER_SUMMARY, is_unverified
+from agent_forge.orchestration.super_agent_dispatcher import (
+    CHECK_COMMAND_KEY,
+    NO_VERIFIER_SUMMARY,
+    PART_UNCHECKED_SUMMARY,
+    is_unverified,
+)
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
 from agent_forge.tools.base import Tool, ToolRegistry, ToolResult
 
@@ -970,3 +975,77 @@ class TestSuperAgentDispatcher:
         assert cfg.super_agent.worktree_branch_prefix == "agent-forge/super"
         assert cfg.super_agent.auto_integrate is True
         assert cfg.super_agent.approval_mode == "prompt"
+
+
+# -- per-ticket check command (#448) -------------------------------------------
+
+
+async def _dispatch_one_with_metadata(
+    tmp_path: Path, metadata: dict[str, Any], sb: _RecordingSandbox, verifier: Any = None
+) -> Ticket:
+    repo = _init_repo(tmp_path / "repo")
+    ledger = TicketLedger(tmp_path / "ledger")
+
+    async def _planner(*_args: Any) -> list[TicketDraft]:
+        return [TicketDraft(title="Part", goal="Write x.py", metadata=metadata)]
+
+    router = SuperAgentRouter(repo_path=repo, ledger=ledger, planner_fn=_planner)
+    route = await router.route_input("Part of a split")
+
+    async def _worker(ctx: TicketExecutionContext) -> WorkerExecutionResult:
+        (ctx.worktree_path / "x.py").write_text("X = 1\n", encoding="utf-8")
+        return WorkerExecutionResult(success=True, summary="wrote x.py")
+
+    dispatcher = SuperAgentDispatcher(
+        repo_path=repo,
+        ledger=ledger,
+        worker_fn=_worker,
+        verifier_fn=verifier,
+        verify_command="python -m unittest discover -s tests",
+        sandbox_factory=lambda _cfg: sb,
+        worktree_root=tmp_path / "wts",
+        auto_integrate=False,
+    )
+    await dispatcher.run_until_idle(parent_input_id=route.project_input.input_id)
+    return ledger.list_tickets()[0]
+
+
+@pytest.mark.asyncio
+async def test_a_ticket_check_command_replaces_the_folder_check(tmp_path: Path) -> None:
+    sb = _RecordingSandbox(exit_code=0)
+    called: list[str] = []
+
+    async def _verifier(*_args: Any) -> TicketVerificationResult:
+        called.append("verifier")
+        return TicketVerificationResult(passed=False, summary="folder check", reason="x")
+
+    ticket = await _dispatch_one_with_metadata(
+        tmp_path, {CHECK_COMMAND_KEY: "python -m unittest tests.test_x"}, sb, _verifier
+    )
+    assert ticket.state == TicketState.READY_FOR_REVIEW
+    assert sb.exec_commands == ["python -m unittest tests.test_x"]
+    assert called == []
+    assert ticket.metadata["verification_reason"] == "verified"
+    # The part's check still runs isolated, like the folder's.
+    assert sb.started_configs[0].network_enabled is False
+
+
+@pytest.mark.asyncio
+async def test_an_empty_ticket_check_command_hands_the_part_over_unchecked(
+    tmp_path: Path,
+) -> None:
+    sb = _RecordingSandbox(exit_code=1)
+    ticket = await _dispatch_one_with_metadata(tmp_path, {CHECK_COMMAND_KEY: ""}, sb)
+    assert ticket.state == TicketState.READY_FOR_REVIEW
+    assert is_unverified(ticket)
+    assert ticket.verification_summary == PART_UNCHECKED_SUMMARY
+    assert sb.exec_commands == []
+    assert ticket.attempts == 1
+
+
+@pytest.mark.asyncio
+async def test_without_a_ticket_check_command_the_folder_check_runs(tmp_path: Path) -> None:
+    sb = _RecordingSandbox(exit_code=0)
+    ticket = await _dispatch_one_with_metadata(tmp_path, {}, sb)
+    assert ticket.state == TicketState.READY_FOR_REVIEW
+    assert sb.exec_commands == ["python -m unittest discover -s tests"]

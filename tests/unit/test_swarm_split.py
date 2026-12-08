@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import shlex
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -11,9 +14,17 @@ import pytest
 
 from agent_forge.acp.super_swarms import SwarmError, SwarmService
 from agent_forge.acp.super_threads import ThreadService
+from agent_forge.orchestration import (
+    SuperAgentDispatcher,
+    Ticket,
+    TicketExecutionContext,
+    WorkerExecutionResult,
+)
 from agent_forge.orchestration.super_agent import TicketState
+from agent_forge.orchestration.super_agent_dispatcher import verify_patch_independently
 from agent_forge.orchestration.super_agent_store import load_super_ledger
 from agent_forge.orchestration.super_swarm import SplitPlanError, SwarmMember, split_order
+from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
 from tests.unit.test_super_swarms import _branches, _config, _git, _init_repo
 
 if TYPE_CHECKING:
@@ -209,6 +220,14 @@ def test_create_refuses_split_plans_with_bad_caps_and_dependencies_elsewhere(rep
             goal="G",
             pattern="best_of_n",
             members=[_part("A", ["a.py"]), _part("B", ["b.py"], ["A"])],
+        )
+    with pytest.raises(SwarmError, match="own check_command"):
+        swarms.create(
+            repo,
+            title="T",
+            goal="G",
+            pattern="best_of_n",
+            members=[{"title": "A", "instructions": "x", "check_command": "pytest a"}],
         )
     with pytest.raises(SwarmError, match="same files") as caught:
         swarms.create(
@@ -425,3 +444,163 @@ def test_supervisor_runs_a_split_swarm_and_merges_it_once(repo: Path) -> None:
         assert (repo / "endpoint.txt").exists() and (repo / "readme.txt").exists()
 
     asyncio.run(scenario())
+
+
+# -- each part checks only itself (#448) ------------------------------------------
+
+_FOLDER_CHECK = f"{sys.executable} -m unittest discover -s tests"
+_BUGGY = {
+    "text.py": "def slug(text):\n    return text\n",
+    "money.py": "def cents(amount):\n    return 0\n",
+    "tests/__init__.py": "",
+    "tests/test_text.py": (
+        "import unittest\nfrom text import slug\n\n\nclass T(unittest.TestCase):\n"
+        "    def test_slug(self):\n        self.assertEqual(slug('A B'), 'a-b')\n"
+    ),
+    "tests/test_money.py": (
+        "import unittest\nfrom money import cents\n\n\nclass M(unittest.TestCase):\n"
+        "    def test_cents(self):\n        self.assertEqual(cents('1.10'), 110)\n"
+    ),
+}
+_FIXES = {
+    "Fix slug": {"text.py": "def slug(text):\n    return '-'.join(text.lower().split())\n"},
+    "Fix cents": {"money.py": "def cents(amount):\n    return round(float(amount) * 100)\n"},
+}
+
+
+class _LocalSandbox(Sandbox):
+    """Runs the check on the verify checkout with a local process, for unit tests only."""
+
+    def __init__(self, ran: list[str]) -> None:
+        self.ran = ran
+        self.path = ""
+
+    async def start(self, repo_path: str, config: SandboxConfig | None = None) -> None:
+        del config
+        self.path = repo_path
+
+    async def stop(self) -> None:
+        return None
+
+    async def is_alive(self) -> bool:
+        return bool(self.path)
+
+    async def read_file(self, path: str) -> str:
+        return (Path(self.path) / path).read_text(encoding="utf-8")
+
+    async def write_file(self, path: str, content: str) -> None:
+        (Path(self.path) / path).write_text(content, encoding="utf-8")
+
+    async def exec(self, command: str, *, timeout_seconds: int = 30) -> ExecResult:
+        self.ran.append(command)
+        proc = await asyncio.to_thread(
+            subprocess.run,
+            shlex.split(command),
+            cwd=self.path,
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            check=False,
+        )
+        return ExecResult(exit_code=proc.returncode, stdout=proc.stdout, stderr=proc.stderr)
+
+
+class _RealDispatch:
+    """The real dispatcher and its checks, with a worker that writes each part's fix."""
+
+    def __init__(self, ran: list[str]) -> None:
+        self.ran = ran
+
+    async def __call__(self, request: DispatchRequest) -> DispatchResult:
+        ledger, _ = load_super_ledger(request.root)
+
+        async def _worker(ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            for name, text in _FIXES[ctx.ticket.title].items():
+                (ctx.worktree_path / name).write_text(text, encoding="utf-8")
+            return WorkerExecutionResult(success=True, summary="fixed my part")
+
+        dispatcher = SuperAgentDispatcher(
+            repo_path=request.root,
+            ledger=ledger,
+            worker_fn=_worker,
+            verify_command=_FOLDER_CHECK,
+            sandbox_factory=lambda _cfg: _LocalSandbox(self.ran),
+            auto_integrate=False,
+            max_verification_retries=0,
+        )
+        batch = await dispatcher.run_until_idle(parent_input_id=request.parent_input_id)
+        return {
+            "ready_for_review": list(batch.ready_for_review_ids),
+            "integrated": list(batch.integrated_ids),
+            "blocked": list(batch.blocked_ids),
+            "failed": list(batch.failed_ids),
+        }
+
+
+def _two_bug_repo(repo: Path) -> None:
+    for name, text in _BUGGY.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "two bugs")
+
+
+def _real_services(ran: list[str]) -> SwarmService:
+    config = _config()
+    threads = ThreadService(dispatch_fn=_RealDispatch(ran), config_loader=lambda: config)
+
+    async def _goal_check(root: Path, base: str, patch: str) -> dict[str, Any]:
+        result = await verify_patch_independently(
+            repo_root=root,
+            base_revision=base,
+            patch=patch,
+            ticket=Ticket(parent_input_id="goal", title="Whole goal", goal="check"),
+            verify_command=_FOLDER_CHECK,
+            sandbox_factory=lambda _cfg: _LocalSandbox(ran),
+        )
+        return {"status": "passed" if result.passed else "failed", "summary": result.summary}
+
+    return SwarmService(
+        threads,
+        config_loader=lambda: config,
+        poll_seconds=0.01,
+        judge_policy=lambda _cfg: None,
+        goal_check=_goal_check,
+    )
+
+
+@pytest.mark.parametrize("own_checks", [True, False])
+def test_parts_whose_tests_fail_until_they_land_end_ready(repo: Path, own_checks: bool) -> None:
+    """Each part's tests fail until that part lands; the folder's check fails for both parts."""
+    _two_bug_repo(repo)
+    ran: list[str] = []
+    swarms = _real_services(ran)
+    check = {
+        "Fix slug": f"{sys.executable} -m unittest tests.test_text",
+        "Fix cents": f"{sys.executable} -m unittest tests.test_money",
+    }
+    members = [
+        {
+            "title": title,
+            "instructions": f"{title}.",
+            "scope_globs": list(_FIXES[title]),
+            "check_command": check[title] if own_checks else "",
+        }
+        for title in _FIXES
+    ]
+
+    async def scenario() -> dict[str, Any]:
+        return await _run(swarms, repo, members)
+
+    item = asyncio.run(scenario())
+    assert item["state"] == "ready", item["detail"]
+    assert item["check"]["status"] == "passed"
+    assert item["detail"] == "All 2 parts merged and the whole-goal check passed."
+    # Parts never ran the folder's whole check; only the swarm branch did, once.
+    assert ran.count(_FOLDER_CHECK) == 1
+    assert ran[-1] == _FOLDER_CHECK
+    if own_checks:
+        assert sorted(ran[:-1]) == sorted(check.values())
+        assert {m["status"] for m in item["members"]} == {"ready"}
+    else:
+        assert ran == [_FOLDER_CHECK]

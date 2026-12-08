@@ -624,6 +624,8 @@ class _SwarmActions:
                 line += f", changes {', '.join(map(str, m['scope_globs']))}"
             if m.get("depends_on"):
                 line += f", after {', '.join(map(str, m['depends_on']))}"
+            if m.get("check_command"):
+                line += f", checked with `{m['check_command']}`"
             lines.append(line)
         if _str_arg(args, "select") == "auto":
             least = args.get("min_confidence") or defaults["auto_min_confidence"]
@@ -793,6 +795,12 @@ def _register_swarm_tools(registry: ToolRegistry, acts: _SwarmActions) -> None:
                                     "type": "array",
                                     "items": {"type": "string"},
                                     "description": "split: titles of parts this one builds on.",
+                                },
+                                "check_command": {
+                                    "type": "string",
+                                    "description": "split: command that checks this part "
+                                    "alone, such as its own test file. Without it the part "
+                                    "is unchecked until the whole-goal check.",
                                 },
                             },
                             "required": ["title", "instructions"],

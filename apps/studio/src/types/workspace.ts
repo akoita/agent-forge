@@ -395,6 +395,8 @@ export interface SwarmMemberRow {
   merged?: boolean;
   /** Split swarms: restarts on the swarm branch after a merge conflict. */
   restarts?: number;
+  /** Split swarms: the command that checks this part alone; empty means unchecked until the whole goal. */
+  check_command?: string;
 }
 
 /** A group of threads on one goal, under one cost and time cap. */

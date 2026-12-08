@@ -43,7 +43,8 @@ flowchart LR
   plan["Plan: parts with scopes"] --> valid{"Valid?"}
   valid -- "overlap without depends_on,<br/>or one long chain" --> refused["Refused: fix the plan<br/>or use one thread"]
   valid -- yes --> run["Parts without depends_on<br/>start at once"]
-  run --> merge["Each ready part merges onto<br/>the swarm branch, in order"]
+  run --> partcheck["Each part runs its own<br/>check_command, if any"]
+  partcheck --> merge["Each ready part merges onto<br/>the swarm branch, in order"]
   merge -- conflict --> restart["Restart that part once<br/>from the swarm branch"]
   restart --> merge
   merge --> dependents["Dependent parts start<br/>from the swarm branch"]
@@ -54,6 +55,7 @@ flowchart LR
 ```
 
 - **Plan checks:** every part needs a scope. Two parts whose scopes can touch the same files must be ordered with `depends_on`. A plan where every part depends on the previous one is refused: run it as one thread. `stop_after_ready` is refused, since every part is needed.
+- **Part checks:** a part never runs the folder's whole check, because other parts' tests fail until those parts land ([#448](https://github.com/akoita/agent-forge/issues/448)). Give a part a `check_command`, such as `python -m pytest tests/test_text.py`, to check it alone in a sandbox. Without one, the part is ready but marked unchecked, and the whole-goal check is its only gate.
 - **Swarm branch:** `agent-forge/super/<swarm id>`. Parts merge onto it in a temporary checkout, so your checkout is untouched until you merge.
 - **Conflicts:** a part that conflicts with the merged parts restarts once from the swarm branch, with a note naming the files. A second conflict stops the swarm.
 - **Whole-goal check:** the folder's check command runs on the swarm branch's whole change, in a sandbox. With no command, the swarm is ready but marked unchecked. When the check fails, the swarm fails and keeps its branch for review.

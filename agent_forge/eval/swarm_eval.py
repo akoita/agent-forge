@@ -64,8 +64,8 @@ class SplitTask:
     """A multi-part task: a benchmark task plus the disjoint parts a split swarm gets."""
 
     task: BenchmarkTask
-    parts: tuple[tuple[str, str, tuple[str, ...]], ...]
-    """``(title, instructions, scope_globs)`` per part."""
+    parts: tuple[tuple[str, str, tuple[str, ...], str], ...]
+    """``(title, instructions, scope_globs, check_command)`` per part."""
 
 
 def _two_part_task() -> SplitTask:
@@ -124,8 +124,18 @@ def _two_part_task() -> SplitTask:
         },
     )
     parts = (
-        ("Fix slugify", "Fix slugify() in text.py: " + task.prompt, ("text.py",)),
-        ("Fix cents", "Fix cents() in money.py: " + task.prompt, ("money.py",)),
+        (
+            "Fix slugify",
+            "Fix slugify() in text.py: " + task.prompt,
+            ("text.py",),
+            "python3 -m unittest tests.test_text -v",
+        ),
+        (
+            "Fix cents",
+            "Fix cents() in money.py: " + task.prompt,
+            ("money.py",),
+            "python3 -m unittest tests.test_money -v",
+        ),
     )
     return SplitTask(task=task, parts=parts)
 
@@ -362,7 +372,8 @@ class SwarmEval:
         self, swarms: SwarmService, repo: Path, split: SplitTask, result: RunResult
     ) -> None:
         members = [
-            self._member(title, text, scope_globs=list(scope)) for title, text, scope in split.parts
+            self._member(title, text, scope_globs=list(scope), check_command=check)
+            for title, text, scope, check in split.parts
         ]
         item = await self._swarm(swarms, repo, split.task, pattern="split", members=members)
         result.cost_usd = float(item["usage"]["cost_usd"])
