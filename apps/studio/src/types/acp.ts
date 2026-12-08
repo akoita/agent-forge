@@ -383,6 +383,8 @@ export interface AgentErrorInfo {
   detail: string;
   runId?: string;
   journal?: { path: string; seq: number };
+  /** The sandbox image a `sandbox_image` error names. */
+  image?: string;
 }
 
 export interface TextContent {

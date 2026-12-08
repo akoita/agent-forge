@@ -168,3 +168,82 @@ describe("missing key", () => {
     expect(screen.queryByRole("button", { name: "Add an API key" })).not.toBeInTheDocument();
   });
 });
+
+describe("missing sandbox image", () => {
+  const missing = {
+    agentForge: {
+      error: {
+        code: "sandbox_image",
+        title: "The sandbox image is missing",
+        cause: "This project needs `agent-forge-sandbox:node`, and Docker does not have it.",
+        actions: [
+          { id: "build_image", label: "Build the sandbox image" },
+          { id: "retry", label: "Try again" },
+        ],
+        detail: "No such image: agent-forge-sandbox:node",
+        image: "agent-forge-sandbox:node",
+      },
+    },
+  };
+  const base = {
+    image: "agent-forge-sandbox:node",
+    present: false,
+    buildable: true,
+    error: "",
+    log: [] as string[],
+    elapsedSeconds: 1,
+  };
+
+  it("hides the build button when the bridge cannot build", () => {
+    render(
+      <ErrorCard
+        error={parseAgentError(missing)!}
+        configOptions={[]}
+        onRetry={vi.fn()}
+        onNewSession={vi.fn()}
+        onChangeConfig={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Build the sandbox image" })).toBeNull();
+  });
+
+  it("builds the image, shows progress, then tries the turn again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const onRetry = vi.fn();
+    const statuses = [
+      { ...base, state: "idle", step: 0, totalSteps: 0, current: "" },
+      { ...base, state: "building", step: 2, totalSteps: 5, current: "RUN apt-get update" },
+      { ...base, state: "done", present: true, step: 5, totalSteps: 5, current: "USER agent", elapsedSeconds: 84 },
+    ];
+    const client = {
+      getSandboxImage: vi.fn(async () => statuses.shift()!),
+      buildSandboxImage: vi.fn(async () => ({ ...base, state: "building" as const, step: 0, totalSteps: 0, current: "" })),
+    };
+    render(
+      <ErrorCard
+        error={parseAgentError(missing)!}
+        configOptions={[]}
+        onRetry={onRetry}
+        onNewSession={vi.fn()}
+        onChangeConfig={vi.fn()}
+        sandboxImages={client as never}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Build the sandbox image" }));
+    expect(client.buildSandboxImage).toHaveBeenCalledWith("agent-forge-sandbox:node");
+    expect(screen.queryByRole("button", { name: "Build the sandbox image" })).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+    expect(screen.getByText(/step 2 of 5/)).toBeTruthy();
+    expect(screen.getByText("RUN apt-get update")).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+    expect(screen.getByText(/in 84 s/)).toBeTruthy();
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+});

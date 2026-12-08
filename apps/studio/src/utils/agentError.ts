@@ -34,6 +34,7 @@ export function parseAgentError(container: unknown): AgentErrorInfo | null {
     ...(journal && typeof journal.path === "string" && typeof journal.seq === "number"
       ? { journal: { path: journal.path, seq: journal.seq } }
       : {}),
+    ...(text(r, "image") ? { image: text(r, "image") } : {}),
   };
 }
 

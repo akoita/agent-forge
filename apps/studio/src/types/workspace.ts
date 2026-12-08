@@ -602,6 +602,29 @@ export interface ProviderKeyResult {
   check: ProviderKeyCheck | null;
 }
 
+/** Whether Docker has a sandbox image, and how Studio's build of it is going. */
+export interface SandboxImageStatus {
+  image: string;
+  present: boolean;
+  /** True when agent-forge ships a Dockerfile for this image. */
+  buildable: boolean;
+  state: "idle" | "building" | "done" | "failed";
+  step: number;
+  totalSteps: number;
+  /** The build step running now, such as "RUN apt-get update". */
+  current: string;
+  error: string;
+  /** The last lines of build output. */
+  log: string[];
+  elapsedSeconds: number | null;
+}
+
+/** Report and build the sandbox images agent-forge ships. */
+export interface SandboxImageClient {
+  getSandboxImage(image: string): Promise<SandboxImageStatus>;
+  buildSandboxImage(image: string): Promise<SandboxImageStatus>;
+}
+
 /** A command run again from the verification panel. */
 export interface RerunResult {
   command: string;
@@ -740,6 +763,10 @@ export interface WorkspaceTransport {
   testProviderKey?(provider: string): Promise<ProviderKeyResult>;
   /** Delete the saved key; an environment variable still applies. */
   removeProviderKey?(provider: string): Promise<ProviderKeyResult>;
+  /** Whether Docker has a bundled sandbox image, and its build progress. */
+  getSandboxImage?(image: string): Promise<SandboxImageStatus>;
+  /** Build a bundled sandbox image on the bridge host. */
+  buildSandboxImage?(image: string): Promise<SandboxImageStatus>;
   /** Run a command again in the session's sandbox and return its output. */
   rerunCommand?(sessionId: string, command: string): Promise<RerunResult>;
 }

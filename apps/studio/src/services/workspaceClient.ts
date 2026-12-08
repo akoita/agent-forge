@@ -7,6 +7,7 @@ import type {
   ProjectsResponse,
   ProviderKeysResponse,
   RerunResult,
+  SandboxImageStatus,
   SandboxActivity,
   GitDiffResponse,
   GitStatusResponse,
@@ -608,6 +609,31 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   async removeProviderKey(provider: string): Promise<ProviderKeyResult> {
     const data = await this.postProviderKey("/settings/provider-keys/remove", { provider });
     return { status: data.status, check: null };
+  }
+
+  async getSandboxImage(image: string): Promise<SandboxImageStatus> {
+    const query = new URLSearchParams({ image }).toString();
+    const resp = await this.send(this.url(`/settings/sandbox-image?${query}`), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SandboxImageStatus;
+  }
+
+  async buildSandboxImage(image: string): Promise<SandboxImageStatus> {
+    const resp = await this.send(this.url("/settings/sandbox-image/build"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify({ image }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SandboxImageStatus;
   }
 
   async getLayout(): Promise<StudioLayout | null> {

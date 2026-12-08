@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { AgentErrorInfo, SessionConfigOption } from "../types/acp";
+import type { SandboxImageClient } from "../types/workspace";
+import { SandboxImageBuild } from "./SandboxImageBuild";
 
 interface ErrorCardProps {
   error: AgentErrorInfo;
@@ -9,6 +11,8 @@ interface ErrorCardProps {
   onChangeConfig: (configId: string, value: string) => void;
   /** Opens the API keys dialog for the session's provider; absent when Studio cannot store keys. */
   onAddKey?: () => void;
+  /** Builds a missing bundled sandbox image; absent when the bridge cannot. */
+  sandboxImages?: SandboxImageClient;
 }
 
 const PICKERS: Record<string, string> = { switch_model: "model", switch_provider: "provider" };
@@ -24,8 +28,11 @@ export function ErrorCard({
   onNewSession,
   onChangeConfig,
   onAddKey,
+  sandboxImages,
 }: ErrorCardProps) {
   const [picker, setPicker] = useState<string | null>(null);
+  const [building, setBuilding] = useState(false);
+  const canBuild = Boolean(sandboxImages && error.image);
   const [copied, setCopied] = useState(false);
   const pickerOption = picker ? configOptions.find((opt) => opt.id === picker) : undefined;
 
@@ -38,6 +45,8 @@ export function ErrorCard({
       onNewSession();
     } else if (id === "add_key") {
       onAddKey?.();
+    } else if (id === "build_image") {
+      setBuilding(true);
     }
   };
 
@@ -46,6 +55,7 @@ export function ErrorCard({
       (a.id === "retry" && onRetry) ||
       a.id === "new_session" ||
       (a.id === "add_key" && onAddKey) ||
+      (a.id === "build_image" && canBuild && !building) ||
       (PICKERS[a.id] && configOptions.some((opt) => opt.id === PICKERS[a.id])),
   );
 
@@ -79,6 +89,10 @@ export function ErrorCard({
             </button>
           ))}
         </div>
+      ) : null}
+
+      {canBuild ? (
+        <SandboxImageBuild image={error.image!} client={sandboxImages!} onBuilt={onRetry} start={building} />
       ) : null}
 
       {pickerOption ? (

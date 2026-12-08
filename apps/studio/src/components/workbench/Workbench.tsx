@@ -1,7 +1,7 @@
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { useStudio } from "../../state/StudioContext";
 import { EDITOR_WIDTH_MAX } from "../../state/useStudioCommands";
-import { DEFAULT_LAYOUT } from "../../types/workspace";
+import { DEFAULT_LAYOUT, type SandboxImageClient } from "../../types/workspace";
 import { ActivityBar } from "../ActivityBar";
 import { PlanPanel } from "../PlanPanel";
 import { AgentPanel } from "../AgentPanel";
@@ -22,6 +22,14 @@ export function Workbench() {
   const { views, viewDispatch, layout, updateLayout, agent, conn, editor, tree, memory, superAgent, sandbox, client } =
     store;
   const mainRowRef = useRef<HTMLDivElement>(null);
+  const sandboxImages = useMemo<SandboxImageClient | undefined>(() => {
+    const { getSandboxImage, buildSandboxImage } = client;
+    if (!getSandboxImage || !buildSandboxImage) return undefined;
+    return {
+      getSandboxImage: (image) => getSandboxImage.call(client, image),
+      buildSandboxImage: (image) => buildSandboxImage.call(client, image),
+    };
+  }, [client]);
 
   // With the agent open, the file pane shows only when it has something in it.
   // Editor focus keeps the file pane open, with the welcome screen when it is empty.
@@ -245,6 +253,7 @@ export function Workbench() {
             composerRef={store.composerRef}
             missingKey={store.missingKey}
             onAddKey={store.openApiKeys}
+            sandboxImages={sandboxImages}
             onRewindTurn={agent.canRewind ? (turn, scope) => void store.rewindTurn(turn, scope) : undefined}
             onForkTurn={agent.canFork ? (turn, code) => void store.forkTurn(turn, code) : undefined}
             headerExtra={

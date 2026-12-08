@@ -15,7 +15,7 @@ import type {
   SessionInfo,
   UsageReport,
 } from "../types/acp";
-import type { TreeEntry } from "../types/workspace";
+import type { SandboxImageClient, TreeEntry } from "../types/workspace";
 import { ApprovalDialog } from "./ApprovalDialog";
 import { NetworkStatusLine } from "./NetworkStatusLine";
 import { RunMeter } from "./RunMeter";
@@ -149,6 +149,8 @@ export interface AgentPanelProps {
   /** Set when the selected provider has no API key; the prompt box then offers "Add key". */
   missingKey?: { provider: string; label: string; envVar: string } | null;
   onAddKey?: (provider: string) => void;
+  /** Builds a missing bundled sandbox image from an error card. */
+  sandboxImages?: SandboxImageClient;
   /** Whether the session's model answered a minimal request. */
   modelHealth?: ModelHealth;
   onRecheckModel?: () => void;
@@ -227,6 +229,7 @@ export function AgentPanel({
   mentions,
   missingKey = null,
   onAddKey,
+  sandboxImages,
   draftStore,
   composerRef,
   modelHealth = { status: "unknown" },
@@ -540,6 +543,7 @@ export function AgentPanel({
                     onNewSession={onNewSession}
                     onChangeConfig={onChangeConfig}
                     onAddKey={onAddKey ? () => onAddKey(currentProvider) : undefined}
+                    sandboxImages={sandboxImages}
                   />
                 </div>
               );

@@ -40,6 +40,7 @@ from agent_forge.sandbox.egress_proxy import (
     EgressProxyServer,
     build_proxy_env_vars,
 )
+from agent_forge.sandbox.image_build import BUNDLED_DOCKERFILES
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.orphans import OWNER_LABEL, owner_label, reap_orphaned_sandboxes_once
 from agent_forge.sandbox.output_stream import OutputSink, current_sink, threadsafe_sink
@@ -280,8 +281,7 @@ class DockerSandbox(Sandbox):
         if last_exc is not None and _is_missing_image_error(last_exc):
             msg = (
                 f"Sandbox image {image!r} is not available locally and could not be pulled. "
-                "Build it with `make build-sandbox`, pass --sandbox-image, or use "
-                f"--sandbox-backend bwrap. Docker said: {last_exc}"
+                f"{_build_hint(image)} Docker said: {last_exc}"
             )
             raise SandboxStartupError(msg) from last_exc
         msg = (
@@ -975,6 +975,18 @@ def _stream_exec(
                     push(text)
     exit_code = api.exec_inspect(exec_id).get("ExitCode")
     return exit_code, (b"".join(stdout), b"".join(stderr))
+
+
+def _build_hint(image: str) -> str:
+    """How to get *image*: its ``make`` target when agent-forge ships it."""
+    name = BUNDLED_DOCKERFILES.get(image)
+    if name is None:
+        return "Build or pull it, pass --sandbox-image, or use --sandbox-backend bwrap."
+    target = "build-sandbox" + ("" if name == "Dockerfile" else "-" + name.split(".", 1)[1])
+    return (
+        f"Build it with `make {target}` in the agent-forge checkout (Studio offers to build "
+        "it for you), pass --sandbox-image, or use --sandbox-backend bwrap."
+    )
 
 
 def _is_missing_image_error(exc: BaseException) -> bool:

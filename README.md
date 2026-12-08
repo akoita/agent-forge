@@ -39,7 +39,7 @@ pip install -e ".[service]"
 python -m agent_forge.eval --suite smoke   # no key needed: replays scripted fixes through the verifier
 ```
 
-For real runs, set up a sandbox once: run `make build-sandbox` with Docker, or `export AGENT_FORGE_SANDBOX_BACKEND=bwrap` with Bubblewrap. Then export one model key, such as `GEMINI_API_KEY` (a free-tier key works) or `ANTHROPIC_API_KEY`, and fix a real bug:
+For real runs, set up a sandbox once: run `make build-sandbox` with Docker (Node, Go, Rust and JVM projects use [their own image](docs/getting-started.md#install-once), which Studio offers to build), or `export AGENT_FORGE_SANDBOX_BACKEND=bwrap` with Bubblewrap. Then export one model key, such as `GEMINI_API_KEY` (a free-tier key works) or `ANTHROPIC_API_KEY`, and fix a real bug:
 
 ```bash
 bash examples/new-buggy-app.sh   # demo repo with one failing test, in /tmp/buggy-app
