@@ -60,6 +60,7 @@ while True:
 """
 
 _START_TIMEOUT_SECONDS: Final = 10
+_HOLDER_DEVICES: Final[tuple[str, ...]] = ("/dev/null", "/dev/random", "/dev/urandom")
 
 
 class NamespaceHolder:
@@ -102,26 +103,10 @@ class NamespaceHolder:
 
     def _start_blocking(self) -> None:
         parent, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
-        argv = [
+        argv = holder_argv(
             self._bwrap_path,
-            "--unshare-user",
-            "--unshare-net",
-            "--unshare-ipc",
-            "--unshare-uts",
-            "--die-with-parent",
-            "--new-session",
-            # No --dev here: with it, bwrap leaves the network namespace owned by
-            # a namespace nsenter cannot join as an unprivileged user.
-            "--ro-bind",
-            "/",
-            "/",
-            "--",
-            sys.executable,
-            "-I",
-            "-c",
-            _HOLDER_SCRIPT,
-            str(child.fileno()),
-        ]
+            [sys.executable, "-I", "-c", _HOLDER_SCRIPT, str(child.fileno())],
+        )
         try:
             process = subprocess.Popen(  # noqa: S603 - fixed argv, trusted script
                 argv,
@@ -192,6 +177,33 @@ class NamespaceHolder:
             process.kill()
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(process.wait, 5)
+
+
+def holder_argv(bwrap_path: str, command: list[str]) -> list[str]:
+    """bwrap argv that runs *command* as the namespace holder.
+
+    No ``--dev`` here: with it, bwrap leaves the network namespace owned by a
+    namespace nsenter cannot join as an unprivileged user. The read-only ``/``
+    bind cannot open device nodes, so the few devices Python needs are bound
+    one by one. Without ``/dev/urandom``, Python aborts at start-up wherever
+    ``getrandom`` is not ready yet, as on some WSL2 kernels.
+    """
+    argv = [
+        bwrap_path,
+        "--unshare-user",
+        "--unshare-net",
+        "--unshare-ipc",
+        "--unshare-uts",
+        "--die-with-parent",
+        "--new-session",
+        "--ro-bind",
+        "/",
+        "/",
+    ]
+    for device in _HOLDER_DEVICES:
+        if os.path.exists(device):
+            argv.extend(["--dev-bind", device, device])
+    return [*argv, "--", *command]
 
 
 def nsenter_path() -> str | None:
