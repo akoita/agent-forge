@@ -17,9 +17,9 @@ Frontier cloud agents use one image instead:
 
 ## Decision
 
-1. **One universal image.** Docker sandboxes converge on `agent-forge-sandbox:universal`. Per-language images remain until the universal image ships default runtimes.
+1. **One universal image.** With `toolchain = "auto"` and the stock image, every project folder runs on `agent-forge-sandbox:universal`. It ships default runtimes (Python 3.13, Node 22, the latest stable Go, stable Rust) and `mise`. Go and Rust installers are verified against their published SHA-256 sums at build time. Per-language images remain only as explicit presets.
 2. **Pins are read, never executed.** `agent_forge.sandbox.project_toolchains` parses `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version`, `go.mod` and `rust-toolchain(.toml)` on the host. Tool names and versions must match a strict pattern. Any tool mise knows is installed, through the backends that download release binaries (`core`, `aqua`, `ubi`, `github`, enforced with `MISE_ENABLE_BACKENDS`). Backends that run third-party scripts or package installs (`asdf`, `vfox`, `npm`, `pipx`, `cargo`, `go`, `gem`) are refused, and those pins are reported as skipped.
-3. **A pinned project uses the universal image.** With `toolchain = "auto"` and the stock image, a project that pins a version runs on the universal image, and `mise use --global tool@version` installs the pins from `/tmp`. mise never loads the project's own config during setup, so a hostile `mise.toml` cannot run hooks or plugins.
+3. **Pins install on top of the defaults.** `mise use --global tool@version` installs the pins from `/tmp`, and mise shims come first on `PATH`, so a pin wins over the default runtime. mise never loads the project's own config during setup, so a hostile `mise.toml` cannot run hooks or plugins.
 4. **Setup egress is per step and always proxied.**
 
    | Step | Runs project code | May reach |
@@ -34,10 +34,10 @@ Frontier cloud agents use one image instead:
 
 ```mermaid
 flowchart LR
-    R[Project files] -->|parsed on host| P{Pins?}
-    P -->|no| L[Language image, until the universal image ships runtimes]
-    P -->|yes| U[Universal image]
-    U --> T[Toolchain step: mise use --global, toolchain hosts]
+    R[Project files] --> U[Universal image with default runtimes]
+    U -->|parsed on host| P{Pins?}
+    P -->|no| S
+    P -->|yes| T[Toolchain step: mise use --global, toolchain hosts]
     T --> S[setup_command: registries]
     S --> A[Session: network off]
 ```

@@ -88,6 +88,9 @@ async def test_warm_docker_sandbox_preserves_files_pty_and_restarts_on_idle(
     cfg = ForgeConfig()
     cfg.sandbox.backend = "docker"
     cfg.sandbox.image = "agent-forge-sandbox:latest"
+    # Pin the Python preset: project folders default to the universal image
+    # (ADR-040), which this job does not build.
+    cfg.sandbox.toolchain = "python"
     cfg.sandbox.timeout_seconds = 60
 
     session = DevSession(

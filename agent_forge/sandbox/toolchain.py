@@ -81,7 +81,8 @@ def resolve_sandbox_image(
         return TOOLCHAIN_IMAGES[normalized], normalized
 
     if repo_path is not None:
-        detected = detect_toolchain(repo_path)
-        return TOOLCHAIN_IMAGES[detected], detected
+        # One universal image for every project (ADR-040); pinned versions
+        # are installed on top of its default runtimes at setup.
+        return TOOLCHAIN_IMAGES["universal"], "universal"
 
     return image or DEFAULT_SANDBOX_IMAGE, "auto"

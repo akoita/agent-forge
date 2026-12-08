@@ -421,15 +421,18 @@ Repositories with `.devcontainer/devcontainer.json` or `.devcontainer.json` reso
 
 ### Sandbox Images & Toolchains
 
-- `agent-forge-sandbox:latest`: Python-focused base image (default & empty greenfield dirs)
+With `toolchain = "auto"` (the default) and the default `image`, every project folder runs on `agent-forge-sandbox:universal` ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)). It ships Python 3.13, Node 22 (pnpm, yarn), the latest stable Go, stable Rust (rustfmt, clippy), `build-essential`, `git` and `mise`.
+
+A project that pins tool versions gets them installed by `mise` before the session starts. Any tool mise can fetch as a release binary works; plugin and package backends such as `asdf` and `npm:` are refused during setup.
+
+The language presets stay available as an explicit opt-in with `toolchain = "<name>"` or `--toolchain <name>`:
+
+- `agent-forge-sandbox:latest` (`python`): Python-focused base image, also used with no project folder
 - `agent-forge-sandbox:node`: `node`, `npm`, `pnpm`, `yarn`
 - `agent-forge-sandbox:go`: Go 1.23 (`go`, `git`, `ripgrep`)
 - `agent-forge-sandbox:rust`: Rust 1.85 (`rustc`, `cargo`, `rustfmt`, `clippy`)
 - `agent-forge-sandbox:jvm`: JDK 21 (`java`, `javac`, `maven`, `gradle`)
 - `agent-forge-sandbox:full`: Python + Node for mixed-language repos
-- `agent-forge-sandbox:universal`: `debian:bookworm-slim` with `build-essential` and `mise`
-
-A project that pins tool versions runs on the universal image, and `mise` installs them before the session starts. Any tool mise can fetch as a release binary works; plugin and package backends such as `asdf` and `npm:` are refused during setup ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)).
 
 Build images with `./scripts/build-sandbox.sh <python|node|go|rust|jvm|full|universal>`.
 

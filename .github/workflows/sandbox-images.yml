@@ -67,7 +67,7 @@ jobs:
             check: "git --version && python --version && node --version && pnpm --version && yarn --version"
           - target: build-sandbox-universal
             image: agent-forge-sandbox:universal
-            check: "git --version && mise --version"
+            check: "git --version && mise --version && python --version && node --version && pnpm --version && go version && cargo --version && rustc --version"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

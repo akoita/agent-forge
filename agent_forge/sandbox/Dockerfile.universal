@@ -1,4 +1,6 @@
-FROM debian:bookworm-slim
+# The one Docker sandbox image (ADR-040): common runtimes preinstalled, and
+# mise for the versions a project pins, installed at session setup.
+FROM python:3.13-slim-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash \
@@ -16,12 +18,49 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zip \
     && rm -rf /var/lib/apt/lists/*
 
+# Node.js LTS from NodeSource's signed apt repository, plus pnpm and yarn.
+RUN mkdir -p /etc/apt/keyrings \
+    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+        | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
+    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" \
+        > /etc/apt/sources.list.d/nodesource.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm install -g pnpm yarn
+
+# Go: the latest stable release, checked against the SHA-256 go.dev publishes.
+# GOTOOLCHAIN stays "auto" so go.mod can still ask for a newer release.
+RUN arch="$(dpkg --print-architecture)" \
+    && release="$(curl -fsSL 'https://go.dev/dl/?mode=json' \
+        | jq -r --arg arch "$arch" '[.[] | select(.stable)][0].files[] | select(.os == "linux" and .arch == $arch and .kind == "archive") | "\(.filename) \(.sha256)"')" \
+    && file="${release% *}" && sum="${release#* }" \
+    && curl -fsSL "https://dl.google.com/go/${file}" -o /tmp/go.tgz \
+    && echo "${sum}  /tmp/go.tgz" | sha256sum -c - \
+    && tar -C /usr/local -xzf /tmp/go.tgz \
+    && rm /tmp/go.tgz
+
+# Rust stable (minimal profile) through rustup-init, checked against its published SHA-256.
+ENV RUSTUP_HOME=/opt/rustup
+RUN triple="$(uname -m)-unknown-linux-gnu" \
+    && url="https://static.rust-lang.org/rustup/dist/${triple}/rustup-init" \
+    && curl -fsSL "$url" -o /tmp/rustup-init \
+    && echo "$(curl -fsSL "${url}.sha256" | cut -d' ' -f1)  /tmp/rustup-init" | sha256sum -c - \
+    && chmod +x /tmp/rustup-init \
+    && CARGO_HOME=/opt/cargo /tmp/rustup-init -y --no-modify-path --profile minimal \
+        --default-toolchain stable --component rustfmt,clippy \
+    && rm /tmp/rustup-init \
+    && chmod -R a+rX /opt/rustup /opt/cargo
+
+RUN pip install --no-cache-dir mypy pytest ruff uv
+
 RUN curl -fsSL https://mise.run | MISE_INSTALL_PATH=/usr/local/bin/mise sh
 
+# Pinned versions installed at setup land in /cache/mise and win over the defaults.
 ENV MISE_DATA_DIR=/cache/mise \
     MISE_CACHE_DIR=/cache/mise-cache \
     MISE_CONFIG_DIR=/cache/mise-config \
-    PATH="/cache/mise/shims:/cache/home/.local/bin:/tmp/home/.local/share/mise/shims:/usr/local/bin:$PATH"
+    PATH="/cache/mise/shims:/cache/home/.local/bin:/usr/local/go/bin:/opt/cargo/bin:/usr/local/bin:$PATH"
 
 WORKDIR /workspace
 

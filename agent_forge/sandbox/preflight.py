@@ -119,6 +119,14 @@ def _apparmor_blocks_userns() -> bool:
         return False
 
 
+def _make_target(image: str) -> str:
+    """The ``make`` target that builds a bundled image, by its tag."""
+    tag = image.rsplit(":", 1)[-1] if ":" in image else "latest"
+    if not image.startswith("agent-forge-sandbox") or tag == "latest":
+        return "build-sandbox"
+    return f"build-sandbox-{tag}"
+
+
 def check_docker(image: str) -> PreflightResult:
     """Check that the Docker daemon answers and that *image* is present."""
     try:
@@ -142,7 +150,7 @@ def check_docker(image: str) -> PreflightResult:
             return PreflightResult(
                 False,
                 f"Docker works, but the sandbox image {image} is not built",
-                "Build it once from your clone: make build-sandbox",
+                f"Build it once from your clone: make {_make_target(image)}",
             )
     except Exception as exc:  # noqa: BLE001
         return PreflightResult(False, f"Docker did not answer: {exc}", "Start Docker.")
