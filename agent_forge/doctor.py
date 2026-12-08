@@ -15,7 +15,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from agent_forge.llm.credentials import resolve_api_key
-from agent_forge.sandbox.preflight import PreflightResult, check_bwrap, check_docker
+from agent_forge.sandbox.preflight import (
+    PreflightResult,
+    check_bwrap,
+    check_docker,
+    check_native,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -72,6 +77,8 @@ def _check_sandbox(cfg: ForgeConfig) -> DoctorCheck:
     backend = cfg.sandbox.backend
     if backend == "bwrap":
         return _from_preflight("Sandbox (bwrap)", check_bwrap())
+    if backend == "native":
+        return _from_preflight("Sandbox (native)", check_native())
     docker = check_docker(cfg.sandbox.image)
     if backend == "docker":
         check = _from_preflight("Sandbox (docker)", docker)

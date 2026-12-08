@@ -117,12 +117,12 @@ def _format_workspace_facts(
                 + "; ".join(urls)
                 + ". A server must listen on 0.0.0.0 to be reachable."
             )
-    elif network_enabled and sandbox_backend == "bwrap":
+    elif network_enabled and sandbox_backend in {"bwrap", "native"}:
         lines.append(
             "- This sandbox shares the host network, so a server you start is reachable "
             "at http://localhost:<port> on the user's machine."
         )
-    elif sandbox_preview and (network_enabled or sandbox_backend != "bwrap"):
+    elif sandbox_preview and (network_enabled or sandbox_backend not in {"bwrap", "native"}):
         lines.append(
             "- The user can open any server you start here in Studio: its port appears "
             "in the status bar and opens in a preview pane beside the code. Bind to "

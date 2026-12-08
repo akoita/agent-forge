@@ -226,7 +226,11 @@ def _grade_model_fix(
     help="Select built-in task suite tier (smoke or full).",
 )
 @click.option("--attempts", default=1, type=int, help="Attempts per task for each profile.")
-@click.option("--sandbox-backend", default=None, help="Override sandbox backend (docker, bwrap).")
+@click.option(
+    "--sandbox-backend",
+    default=None,
+    help="Override sandbox backend (docker, bwrap, native, auto).",
+)
 @click.option("--max-iterations", default=8, type=int, help="Max iterations per task attempt.")
 @click.option("--max-tokens", default=40_000, type=int, help="Max token budget per attempt.")
 @click.option(
@@ -530,7 +534,7 @@ def model_capabilities(profile: str | None, output_format: str, probe: bool) -> 
 @click.option(
     "--sandbox-backend",
     default=None,
-    type=click.Choice(["docker", "bwrap", "auto"], case_sensitive=False),
+    type=click.Choice(["docker", "bwrap", "native", "auto"], case_sensitive=False),
     help="Sandbox backend to use",
 )
 @click.option(
@@ -1645,7 +1649,7 @@ def events(
 @click.option(
     "--sandbox-backend",
     default=None,
-    type=click.Choice(["docker", "bwrap", "auto"], case_sensitive=False),
+    type=click.Choice(["docker", "bwrap", "native", "auto"], case_sensitive=False),
     help="Sandbox backend to use when resuming.",
 )
 @click.option(
@@ -3137,7 +3141,7 @@ def _create_chat_runtime(
 @click.option(
     "--sandbox-backend",
     default=None,
-    type=click.Choice(["docker", "bwrap", "auto"], case_sensitive=False),
+    type=click.Choice(["docker", "bwrap", "native", "auto"], case_sensitive=False),
     help="Sandbox backend override.",
 )
 @click.option("--sandbox-image", default=None, help="Docker image override for the sandbox.")
