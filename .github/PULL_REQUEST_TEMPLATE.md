@@ -1,4 +1,7 @@
 <!--
+Outside pull requests are not accepted for now: unsolicited PRs are closed
+without review. Open an issue instead. See CONTRIBUTING.md.
+
 Agent Forge is a harness-first project. Every PR must show evidence, not
 intent. Fill in each section below — do not delete headings. Use "N/A" with a
 one-line reason where a section genuinely does not apply.
