@@ -20,6 +20,7 @@ from agent_forge.acp.checkout_git import (
     unstage_checkout,
 )
 from agent_forge.acp.super_threads import ThreadError, ThreadService
+from agent_forge.acp.supervisor_files import workspace_read_tools
 from agent_forge.acp.swarm_plans import (
     PLAN_DIR,
     SwarmPlanError,
@@ -55,13 +56,16 @@ user's current branch, and "pull_request" opens a pull request for it. The \
 user's own uncommitted changes are never stashed or rewritten. The thread's \
 diff and conversation stay in the thread afterwards.
 
-You cannot read files, edit files, or run commands yourself. Your tools \
-start, read, steer, stop, and land threads. Three git tools act on the user's \
+You can read the user's files with read_file, list_directory and search_code, \
+but you cannot edit files or run commands yourself. Your other tools start, \
+read, steer, stop, and land threads. Three git tools act on the user's \
 own checkout: git_status reads it, and git_commit and git_unstage change it \
 only when the user asks you to, with the user's approval each time.
 
 ## How to work
-- Answer questions and small talk directly. Do not start a thread just to answer.
+- Answer questions and small talk directly. For a question about the code, read \
+the files yourself. Do not start a thread just to answer. Start one for changes, \
+or for work that needs commands, such as running the tests.
 - For a change request, start one thread per independent piece of work, \
 usually one to three. Give each a short title and complete instructions. The \
 worker sees only its instructions and the repository, never this chat, so \
@@ -71,7 +75,8 @@ include every detail it needs: files, behavior, and how to check it.
 each thread's live status under your reply and announces when it finishes, so \
 never ask the user to tell you when to check. If the user asks for the outcome, \
 call wait_for_threads, then read_thread for each finished thread, and report \
-what changed, whether checks passed, whether it merged, and what needs the user.
+what changed, whether checks passed, whether it merged, and what needs the user, \
+including any problems the thread reported.
 - Steer a thread with message_thread only to change or extend that same \
 thread's goal. A new, unrelated ask gets its own thread with start_thread, even \
 when an earlier thread touched the same files. Never pass along goals from \
@@ -937,6 +942,8 @@ def create_supervisor_registry(
     """
     acts = _Actions(service, Path(root).resolve(), provider, model)
     registry = ToolRegistry()
+    for tool in workspace_read_tools(root):
+        registry.register(tool)
     if swarms is not None and swarms.defaults()["enabled"]:
         _register_swarm_tools(
             registry, _SwarmActions(swarms, Path(root).resolve(), provider, model)

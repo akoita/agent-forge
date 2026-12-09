@@ -180,6 +180,7 @@ Built-in tools, each implementing the `Tool` ABC:
 | `git_commit`      | Commit staged changes           |
 | `git_create_branch` | Create and check out a branch |
 | `create_pr`       | Open a GitHub pull request      |
+| `report_problem`  | Report a task or environment problem; shown in the run receipt |
 
 Tools are registered in `ToolRegistry` and their schemas are passed to the LLM
 as function declarations. External tools can be loaded via **entry points** in

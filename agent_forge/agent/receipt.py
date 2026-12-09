@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.llm.base import TokenUsage
 from agent_forge.observability.cost import _estimate_cost
+from agent_forge.tools.report_problem import problems_from_journal
 from agent_forge.workspace_root import relative_to_root
 
 if TYPE_CHECKING:
@@ -126,8 +127,10 @@ def build_turn_receipt(
 
     Returns:
         A JSON-ready dict with ``files``, ``commands``, ``verification``,
-        ``tokens``, ``cost_usd``, ``duration_seconds``, ``tool_calls`` and ``state``.
+        ``tokens``, ``cost_usd``, ``duration_seconds``, ``tool_calls``, ``state`` and
+        ``problems`` (reports from the ``report_problem`` tool).
     """
+    entries_list = list(entries)
     files: dict[str, dict[str, Any]] = {}
     commands: list[dict[str, Any]] = []
     verification: dict[str, Any] | None = None
@@ -138,7 +141,7 @@ def build_turn_receipt(
     first: datetime | None = None
     last: datetime | None = None
 
-    for entry in entries:
+    for entry in entries_list:
         stamp = _parse_time(entry.timestamp)
         if stamp is not None:
             first = first or stamp
@@ -199,4 +202,5 @@ def build_turn_receipt(
         "duration_seconds": round(duration, 3),
         "tool_calls": tool_calls,
         "state": state,
+        "problems": problems_from_journal(entries_list),
     }

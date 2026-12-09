@@ -881,14 +881,21 @@ def test_non_verified_run_checkpoints_and_resumes(
 def test_builtin_tools_side_effecting_classification() -> None:
     """Read-only inspection tools opt out while mutating/execution tools default to True."""
     registry = create_default_registry(load_plugins=False)
-    expected_readonly = {"read_file", "list_directory", "search_codebase", "git_diff", "shell_poll"}
+    expected_readonly = {
+        "read_file",
+        "list_directory",
+        "search_codebase",
+        "git_diff",
+        "shell_poll",
+        "report_problem",
+    }
     actual_readonly = {
         defn.name
         for defn in registry.list_definitions()
         if not registry.get(defn.name).side_effecting
     }
     assert actual_readonly == expected_readonly
-    assert len(registry.list_definitions()) == 16
+    assert len(registry.list_definitions()) == 17
 
 
 def test_sigterm_pauses_cleanly_with_resume_hint(tmp_path: Path) -> None:

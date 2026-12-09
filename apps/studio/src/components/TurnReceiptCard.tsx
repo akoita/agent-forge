@@ -1,4 +1,4 @@
-import { CircleCheck, CircleDashed, CircleX, Receipt, ShieldCheck } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleDashed, CircleX, Receipt, ShieldCheck } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { PlanCheckResult, TurnReceipt } from "../types/acp";
 
@@ -59,6 +59,21 @@ export function TurnReceiptCard({ receipt, onOpenLocation, rewind }: TurnReceipt
             ))}
           </ul>
           {rewind ? "Rewind this turn to undo them." : null}
+        </div>
+      ) : null}
+
+      {receipt.problems?.length ? (
+        <div className="turn-receipt-problems" role="note" aria-label="Problems reported">
+          <div className="turn-receipt-label">The agent reported a problem</div>
+          <ul>
+            {receipt.problems.map((problem, idx) => (
+              <li key={`${idx}-${problem.kind}`}>
+                <CircleAlert size={12} aria-hidden="true" />
+                <span className="receipt-problem-kind">{problem.kind}</span>
+                <span>{problem.detail}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
 

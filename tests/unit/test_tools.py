@@ -107,6 +107,7 @@ class TestToolRegistry:
             "run_shell",
             "shell_cancel",
             "shell_poll",
+            "report_problem",
             "shell_start",
             "shell_write",
             "search_codebase",
@@ -115,7 +116,7 @@ class TestToolRegistry:
             "git_create_branch",
             "git_push",
         }
-        assert len(registry) == 16
+        assert len(registry) == 17
 
     def test_to_definition(self) -> None:
         tool = ReadFileTool()

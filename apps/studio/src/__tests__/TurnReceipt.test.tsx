@@ -42,6 +42,26 @@ describe("turn receipt", () => {
     expect(parseReceipt(undefined)).toBeNull();
   });
 
+  it("shows the problems the agent reported (#506)", () => {
+    const withProblem = {
+      ...meta,
+      agentForge: {
+        receipt: {
+          ...meta.agentForge.receipt,
+          problems: [{ kind: "environment", detail: "pytest is not installed in the sandbox." }, { detail: "" }],
+        },
+      },
+    };
+    const receipt = parseReceipt(withProblem)!;
+    expect(receipt.problems).toEqual([{ kind: "environment", detail: "pytest is not installed in the sandbox." }]);
+    expect(receiptSummary(receipt)).toContain("1 problem reported");
+    expect(receiptMarkdown(receipt)).toContain("## Problems reported\n\n- environment: pytest is not installed");
+    render(<TurnReceiptCard receipt={receipt} onOpenLocation={vi.fn()} />);
+    expect(screen.getByRole("note", { name: "Problems reported" })).toHaveTextContent(
+      "environmentpytest is not installed in the sandbox.",
+    );
+  });
+
   it("sums up the turn in one line", () => {
     expect(receiptSummary(parseReceipt(meta)!)).toBe(
       "2 files +4 −3 · 2 commands (1 failed) · verified · $0.012 · 12s",

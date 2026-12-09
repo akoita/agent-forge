@@ -3393,6 +3393,41 @@ code.processes-main {
   padding-left: 18px;
 }
 
+.turn-receipt-problems {
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-md, 13px);
+  line-height: 1.45;
+}
+
+.turn-receipt-problems ul {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.turn-receipt-problems li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.turn-receipt-problems svg {
+  flex-shrink: 0;
+  color: var(--warning);
+}
+
+.receipt-problem-kind {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
 .turn-receipt-header button {
   flex-shrink: 0;
   white-space: nowrap;

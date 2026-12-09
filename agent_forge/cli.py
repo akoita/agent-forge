@@ -1312,6 +1312,30 @@ def _saved_run_cost(run_id: str) -> float | None:
     return float(cost) if isinstance(cost, (int, float)) else None
 
 
+def _reported_problems(run: Any) -> list[dict[str, str]]:
+    """Problems the agent reported with ``report_problem`` during *run* (#506)."""
+    from agent_forge.tools.report_problem import REPORT_PROBLEM_TOOL
+
+    problems: list[dict[str, str]] = []
+    for invocation in getattr(run, "tool_invocations", None) or []:
+        meta = invocation.result.metadata
+        if invocation.tool_name == REPORT_PROBLEM_TOOL and isinstance(meta, dict):
+            problem = meta.get("problem")
+            if isinstance(problem, dict):
+                problems.append(
+                    {"kind": str(problem.get("kind")), "detail": str(problem.get("detail"))}
+                )
+    return problems
+
+
+def _print_reported_problems(run: Any) -> None:
+    for problem in _reported_problems(run):
+        console.print(
+            f"[yellow]Problem reported ({problem['kind']}):[/yellow] {problem['detail']}",
+            soft_wrap=True,
+        )
+
+
 def _tool_call_counts(run: Any) -> str:
     """Summarize tool calls as ``name xN`` pairs in first-use order."""
     counts: dict[str, int] = {}
@@ -1373,6 +1397,7 @@ def _display_run_summary(run: Any) -> None:
             )
 
     console.print(Panel(table, title="[bold]Agent Run Complete", border_style=state_color))
+    _print_reported_problems(run)
     if run.verification is not None and run.verification.patch:
         # Print outside the table so the path is never truncated and stays copy-pasteable.
         patch_path = USER_CONFIG_DIR / "runs" / run.id / "change.patch"

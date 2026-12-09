@@ -64,6 +64,9 @@ export function parseReceipt(
       unproven: row.unproven === true,
     })),
     sandbox: sandboxLabel(meta?.agentForge?.sandbox),
+    problems: list(r, "problems")
+      .map((p) => ({ kind: text(p, "kind") || "other", detail: text(p, "detail") }))
+      .filter((p) => p.detail),
   };
 }
 
@@ -100,6 +103,9 @@ export function receiptSummary(receipt: TurnReceipt): string {
   }
   if (receipt.verification) {
     parts.push(receipt.verification.passed ? "verified" : "verification failed");
+  }
+  if (receipt.problems?.length) {
+    parts.push(plural(receipt.problems.length, "problem") + " reported");
   }
   parts.push(formatReceiptCost(receipt.costUsd), formatDuration(receipt.durationSeconds * 1000));
   return parts.join(" · ");
@@ -140,6 +146,13 @@ export function receiptMarkdown(receipt: TurnReceipt): string {
     for (const row of planChecks) {
       const label = row.result === "met" ? "met" : row.result === "failed" ? "not met" : "not run";
       lines.push(`- ${row.title}: ${code(row.check)} ${label}${row.unproven ? " (marked done without proof)" : ""}`);
+    }
+  }
+  const problems = receipt.problems ?? [];
+  if (problems.length) {
+    lines.push("", "## Problems reported", "");
+    for (const p of problems) {
+      lines.push(`- ${p.kind}: ${p.detail}`);
     }
   }
   const tokens = receipt.tokens.total.toLocaleString("en-US");
