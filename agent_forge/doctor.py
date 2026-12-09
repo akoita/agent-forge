@@ -97,6 +97,8 @@ def _check_sandbox(cfg: ForgeConfig) -> DoctorCheck:
         return _from_preflight("Sandbox (seatbelt)", check_seatbelt())
     if backend == "native":
         return _from_preflight("Sandbox (native)", check_native())
+    if backend == "remote":
+        return _check_remote_sandbox(cfg)
     if backend == "docker":
         docker = check_docker(_session_image(cfg))
         check = _from_preflight("Sandbox (docker)", docker)
@@ -133,6 +135,21 @@ def _check_runtime_sandbox(cfg: ForgeConfig, backend: str, runtime: str) -> Doct
             "Set sandbox.backend to 'docker' or 'auto', or clear sandbox.runtime.",
         )
     return _from_preflight(name, check_docker(_session_image(cfg), runtime=runtime))
+
+
+def _check_remote_sandbox(cfg: ForgeConfig) -> DoctorCheck:
+    from agent_forge.llm.errors import SandboxStartupError
+    from agent_forge.sandbox.remote import load_remote_provider
+
+    name = "Sandbox (remote)"
+    try:
+        provider = load_remote_provider(cfg.sandbox.remote_provider)
+    except SandboxStartupError as exc:
+        return DoctorCheck(name, "missing", str(exc), "See docs/features/remote-sandbox.md.")
+    problem = provider.problem()
+    if problem:
+        return DoctorCheck(name, "missing", problem, "See docs/features/remote-sandbox.md.")
+    return DoctorCheck(name, "ok", provider.label or provider.name)
 
 
 def _check_model_key(cfg: ForgeConfig) -> DoctorCheck:

@@ -134,7 +134,9 @@ def _create_chat_runtime(
 @click.option(
     "--sandbox-backend",
     default=None,
-    type=click.Choice(["docker", "bwrap", "seatbelt", "native", "auto"], case_sensitive=False),
+    type=click.Choice(
+        ["docker", "bwrap", "seatbelt", "native", "auto", "remote"], case_sensitive=False
+    ),
     help="Sandbox backend override.",
 )
 @click.option("--sandbox-image", default=None, help="Docker image override for the sandbox.")
