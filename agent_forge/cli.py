@@ -856,6 +856,7 @@ async def _run_agent(
     from agent_forge.agent.runner import (
         _attach_mcp_tools,
         _resolve_context_engine_for_config,
+        attach_skill_tool,
         attach_subagent_tool,
         render_task_system_prompt,
     )
@@ -874,6 +875,7 @@ async def _run_agent(
 
     event_bus = EventBus()
     tools = create_default_registry()
+    attach_skill_tool(cfg, tools, repo)
     mcp_manager = await _attach_mcp_tools(cfg, tools)
     try:
         run_holder: list[AgentRun] = []
