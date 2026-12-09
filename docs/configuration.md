@@ -185,6 +185,7 @@ An environment variable always wins. When it is unset or empty, Agent Forge fall
 | `AGENT_FORGE_ACP_PREFERENCES_FILE` | `~/.agent-forge/acp-preferences.json` | Where Studio and other ACP clients remember the last picked provider and model, so new sessions start with it. |
 | `AGENT_FORGE_STUDIO_LAYOUT_FILE` | `~/.agent-forge/studio-layout.json` | Where Studio saves pane sizes and focus mode for each folder, and the theme and activity bar labels. |
 | `AGENT_FORGE_STAGING_DIR` | `~/.agent-forge/staging` | Where staged mode keeps the scratch copy the agent works in until you accept its changes ([ADR-034](adr/034-checkpoints-rewind-and-staged-mode.md)). |
+| `AGENT_FORGE_MCP_SERVE_TOKEN` | generated per start | Bearer token HTTP clients send to `agent-forge mcp serve --transport http`; required for a non-loopback `--host` ([ADR-045](adr/045-mcp-server-for-verified-runs.md)). |
 | `AGENT_FORGE_CHECKPOINT_DIR` | `~/.agent-forge/checkpoints` | Where the bridge keeps folder checkpoints for rewind, one private git store per folder ([ADR-034](adr/034-checkpoints-rewind-and-staged-mode.md)). |
 
 ### Config Overrides

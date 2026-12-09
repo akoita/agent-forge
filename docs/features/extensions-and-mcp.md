@@ -6,6 +6,7 @@ Runtime extension discovery, external MCP tool integration, isolated Git worktre
 
 - **Extensions SDK (`agent_forge.extensions`):** Discovers Python entry points (`agent_forge.extensions`, `profiles`, `tools`, `prompts`, `workflows`) and scaffolds new extension packages via `init-extension`.
 - **MCP client (`agent_forge.tools.mcp`):** Connects to `stdio` and Streamable `http` MCP servers, registers `mcp__<server>__<tool>` definitions, and guards calls with `ApprovalGate` and circuit breakers. It speaks MCP `2026-07-28` and falls back to `2025-11-25`, `2025-06-18` or `2025-03-26` for older servers (see [MCP protocol versions](#mcp-protocol-versions)).
+- **MCP server (`agent_forge.mcp_server`):** `agent-forge mcp serve` exposes verified runs as four MCP tools over stdio or Streamable HTTP (see [Serving verified runs over MCP](#serving-verified-runs-over-mcp)).
 - **MCP OAuth (`agent_forge.mcp_oauth`):** `agent-forge auth mcp <server>` authorizes an HTTP MCP server with OAuth 2.1 in your browser. The token stays on the host (see [Authorizing an HTTP MCP server](#authorizing-an-http-mcp-server)).
 - **Model qualification (`agent_forge.llm`):** Probes capabilities, validates live API connectivity and coding fixes, and benchmarks profiles in sandboxes.
 - **Worktrees & Host Auth:** Manages run branches (`agent-forge worktrees`) and stores host-only service tokens (`~/.agent-forge/credentials.json`, mode `0600`) for host-brokered `git_push` and MCP auth.
@@ -75,6 +76,33 @@ What the client does, per the [MCP authorization spec](https://modelcontextproto
 **Where the token lives:** `~/.agent-forge/mcp-oauth.json`, mode `0600`. Only the host's MCP client sends it, and only to the server it was issued for. It is never put in a sandbox, a child process environment or a tool result.
 
 **If it fails:** `needs authorization` means no token is stored; run `agent-forge auth mcp <server>`. An HTTP 403 means a missing scope; add it with `--scope`. `agent-forge auth mcp <server> --logout` forgets the token.
+
+## Serving verified runs over MCP
+
+`agent-forge mcp serve` lets another agent or IDE delegate a coding task and get back a verified patch ([ADR-045](../adr/045-mcp-server-for-verified-runs.md)). Install the extra first: `pip install 'agent-forge[mcp]'`.
+
+| Tool | What it does |
+| --- | --- |
+| `start_verified_run` | Starts `task` on a Git repository at `revision` (default `HEAD`) and returns a `run_id`. `verify_command` is required. |
+| `get_run_status` | State, elapsed time and token use; `done` is true once the run ended. |
+| `get_run_result` | Verified patch, verification report and final message. |
+| `cancel_run` | Stops a running run. |
+
+```bash
+# stdio: add this command to your client's MCP config
+agent-forge mcp serve --allow-repo ~/code
+
+# Streamable HTTP on loopback, with a token you choose
+AGENT_FORGE_MCP_SERVE_TOKEN=$(openssl rand -hex 32) \
+  agent-forge mcp serve --transport http --port 8765 --allow-repo ~/code
+```
+
+Clients connect to `http://127.0.0.1:8765/mcp` with `Authorization: Bearer <token>`. Without the env var, a loopback server prints a fresh token to stderr. A non-loopback `--host` refuses to start without one.
+
+- **Runs** use your config's model, sandbox, hooks and budgets, like `agent-forge run`. The agent works on a copy, so your repository is not modified.
+- **Limits:** only repositories under `--allow-repo` (default: the current folder); a caller's `max_cost_usd` can lower your configured cap, never raise it; `--max-concurrent` (default 2) queues the rest.
+- **Approvals:** no one is there to answer, so `approval_mode = "prompt"` becomes `deny`.
+- **Lifetime:** run state lives in memory and ends with the server.
 
 ## How to test it
 
