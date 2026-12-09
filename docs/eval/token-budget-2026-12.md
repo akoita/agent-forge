@@ -50,7 +50,7 @@ The 12 short benchmark tasks in the [harness ablation](harness-ablation-2026-12.
 
 ## Follow-up
 
-Only the 7,248-token system prompt and tool prefix was cached. The conversation history was sent uncached on every step, so most prompt tokens were billed at the full rate. Caching the history too would cut the input cost of long runs. It is tracked as a separate issue.
+Only the 7,248-token system prompt and tool prefix was cached. The conversation history was sent uncached on every step, so most prompt tokens were billed at the full rate. Caching the history too would cut the input cost of long runs. It is tracked in [#521](https://github.com/akoita/agent-forge/issues/521).
 
 ## Reproduce
 
