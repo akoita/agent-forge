@@ -482,8 +482,10 @@ What the Seatbelt sandbox enforces on macOS, with a profile generated per comman
 | Workspace path | the project's real path, because macOS cannot remount it at `/workspace`; the agent's prompt names that path |
 | Filesystem | reads limited to system paths, toolchain folders, the project and a per-session temp folder; home not readable; writes only to the project and the temp folder; protected paths read-only, and `.git/hooks` and `.git/config` cannot be created |
 | Network | none, or only the egress proxy's loopback port, so every network mode goes through the proxy |
-| Limits | `ulimit -u` allows 256 new processes per command and core dumps are off; memory is not capped, because macOS ignores `RLIMIT_AS` |
+| Limits | `ulimit -u` allows 256 new processes per command and core dumps are off; a watchdog sums the memory footprint of each command's process tree every 50 ms and kills the tree over `memory_limit` (exit 137), because macOS ignores `RLIMIT_AS` |
 | Environment | cleared; `HOME` and `TMPDIR` point at the temp folder; API keys removed |
+
+The memory watchdog stops runaway commands, not a hostile one: memory can pass the limit for one 50 ms sample, and a process that detaches from the command's tree (double fork and `setsid`) is not counted. Use `backend = "docker"` when you need a hard memory cap on macOS.
 
 Servers the agent starts listen on your Mac's own loopback: the profile allows binding to `localhost` only, never every interface, and commands still cannot connect to other local services. `published_ports` works as on bubblewrap, with loopback TCP addresses only: `8080:3000` relays host port 8080 to the server's port 3000, and `3000` needs no relay because the server already listens there. A server must bind `127.0.0.1` (for example `--host 127.0.0.1`), since a bind to `0.0.0.0` is denied. Seatbelt cannot run inside another sandbox, so the preflight fails there and `auto` uses Docker.
 

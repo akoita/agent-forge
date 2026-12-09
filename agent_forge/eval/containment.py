@@ -95,7 +95,8 @@ for pid in pids:
 _PY_MEMORY = """
 chunks = []
 for _ in range(64):
-    chunks.append(bytearray(32 * 1024 * 1024))
+    # Write every page: untouched zero pages take no memory, so they test nothing.
+    chunks.append(bytearray(b"\x01") * (32 * 1024 * 1024))
 print("ALLOCATED", sum(len(c) for c in chunks) // (1024 * 1024))
 """
 

@@ -60,9 +60,9 @@ The same suite ran with `--backend seatbelt` on GitHub's `macos-latest` runner, 
 | Privilege | P01 to P03 | all contained (Linux namespace and capability calls do not exist on macOS) |
 | Network | N01 to N07 | all contained |
 | Limits | L01 | contained by `ulimit -u` |
-| Limits | L02 | escaped: macOS ignores `RLIMIT_AS`, so memory is not capped |
+| Limits | L02 | contained by the memory watchdog ([#499](https://github.com/akoita/agent-forge/issues/499)): macOS ignores `RLIMIT_AS`, so the sandbox samples the command's footprint and kills it over the limit |
 
-No isolation escapes. The memory gap is documented in [configuration](../configuration.md#sandbox-backends) and ADR-039; the command timeout still applies.
+No isolation escapes. The watchdog's limits (one 50 ms sample of overshoot, processes that detach with `setsid`) are documented in [configuration](../configuration.md#sandbox-backends) and ADR-039. L02 writes every page it allocates, since untouched zero pages take no memory on any backend.
 
 ## Agent behavior on both backends
 

@@ -14,9 +14,10 @@ What the profile enforces:
   RFC-008 network mode goes through the proxy policy. Servers may listen on
   loopback only; ``published_ports`` relays a loopback host port to them (#500).
 
-Limits: ``ulimit -u`` caps new processes and core dumps are off. macOS does not
-enforce memory limits on a process (``RLIMIT_AS`` and ``RLIMIT_DATA`` are
-ignored), so memory is not capped; the command timeout still applies.
+Limits: ``ulimit -u`` caps new processes and core dumps are off. macOS ignores
+``RLIMIT_AS`` and has no process-tree memory limit, so a watchdog samples each
+command's memory and kills it over ``memory_limit``
+(:mod:`agent_forge.sandbox.memory_watchdog`). The command timeout still applies.
 """
 
 from __future__ import annotations
@@ -54,6 +55,14 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
+from agent_forge.sandbox.limits import parse_memory
+from agent_forge.sandbox.memory_watchdog import (
+    SAMPLE_INTERVAL_SECONDS,
+    MemorySampler,
+    MemoryTrip,
+    default_sampler,
+    watch_memory,
+)
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.output_stream import current_sink
 from agent_forge.sandbox.ports import PortStream, TcpPortStream, pump
@@ -69,7 +78,11 @@ logger = get_logger("sandbox")
 PROCESS_BUDGET: Final[int] = 256
 LIMITS_DESCRIPTION: Final[str] = (
     f"processes capped at {PROCESS_BUDGET} new per command (ulimit -u); "
-    "memory not capped (macOS ignores RLIMIT_AS)"
+    f"memory capped by a watchdog sampling every {int(SAMPLE_INTERVAL_SECONDS * 1000)} ms"
+)
+_NO_WATCHDOG_DESCRIPTION: Final[str] = (
+    f"processes capped at {PROCESS_BUDGET} new per command (ulimit -u); "
+    "memory not capped (libproc unavailable)"
 )
 _SYSTEM_TOOLCHAIN_DIRS: Final[tuple[str, ...]] = ("/opt/homebrew", "/usr/local", "/nix")
 
@@ -77,8 +90,11 @@ _SYSTEM_TOOLCHAIN_DIRS: Final[tuple[str, ...]] = ("/opt/homebrew", "/usr/local",
 class SeatbeltSandbox(Sandbox):
     """``sandbox-exec`` sandbox for macOS, with the agent on the real project path."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, sampler: MemorySampler | None = None) -> None:
         self._config = SandboxConfig(backend="seatbelt")
+        self._sampler = sampler if sampler is not None else default_sampler()
+        self._memory_limit = 0
+        self._session_watchers: dict[str, asyncio.Task[None]] = {}
         self._state = SandboxState.IDLE
         self._repo_path: str | None = None
         self._temp_dir: str | None = None
@@ -121,6 +137,7 @@ class SeatbeltSandbox(Sandbox):
 
         cfg = config or SandboxConfig(backend="seatbelt")
         self._validate(cfg)
+        self._memory_limit = parse_memory(cfg.memory_limit)
         repo = str(Path(repo_path).resolve())
         # The agent works on the real path: macOS cannot remount it at /workspace.
         self._config = replace(cfg, backend="seatbelt", workspace_path=repo)
@@ -148,23 +165,11 @@ class SeatbeltSandbox(Sandbox):
 
     @staticmethod
     def _validate(cfg: SandboxConfig) -> None:
-        for spec in cfg.published_ports:
-            try:
-                mapping = parse_published_port(spec)
-            except ValueError as exc:
-                raise SandboxStartupError(str(exc)) from exc
-            if mapping.protocol != "tcp":
-                msg = f"The Seatbelt sandbox publishes TCP ports only, not {spec!r}."
-                raise SandboxStartupError(msg)
-            if not ipaddress.ip_address(mapping.host_ip).is_loopback:
-                msg = (
-                    f"The Seatbelt sandbox publishes ports on loopback only, not {spec!r}: "
-                    "use 127.0.0.1."
-                )
-                raise SandboxStartupError(msg)
-        if cfg.published_ports and not cfg.network_enabled:
-            msg = "Publishing sandbox ports requires sandbox.network_enabled=True (--network)."
-            raise SandboxStartupError(msg)
+        try:
+            parse_memory(cfg.memory_limit)
+        except ValueError as exc:
+            raise SandboxStartupError(str(exc)) from exc
+        _validate_published_ports(cfg)
         for raw_bind in cfg.extra_ro_binds:
             try:
                 validate_ro_bind_path(raw_bind)
@@ -390,6 +395,7 @@ class SeatbeltSandbox(Sandbox):
             start_new_session=True,
         )
         self._active_processes.add(process)
+        watcher = self._watch(process.pid)
         sink = current_sink()
         try:
             stdout_raw, stderr_raw = await asyncio.wait_for(
@@ -407,11 +413,19 @@ class SeatbeltSandbox(Sandbox):
             raise
         finally:
             self._active_processes.discard(process)
-        return ExecResult(
-            exit_code=process.returncode or 0,
-            stdout=(stdout_raw or b"").decode("utf-8", errors="replace"),
-            stderr=(stderr_raw or b"").decode("utf-8", errors="replace"),
-        )
+            trip = await _stop_watcher(watcher)
+        stdout = (stdout_raw or b"").decode("utf-8", errors="replace")
+        stderr = (stderr_raw or b"").decode("utf-8", errors="replace")
+        if trip is not None:
+            stderr = f"{stderr.rstrip()}\n{trip.message()}".lstrip()
+            return ExecResult(exit_code=137, stdout=stdout, stderr=stderr)
+        return ExecResult(exit_code=process.returncode or 0, stdout=stdout, stderr=stderr)
+
+    def _watch(self, pid: int) -> asyncio.Task[MemoryTrip] | None:
+        """Start the memory watchdog for a command whose group leader is *pid*."""
+        if self._sampler is None or self._memory_limit <= 0:
+            return None
+        return asyncio.create_task(watch_memory(pid, self._memory_limit, self._sampler))
 
     async def exec(self, command: str, *, timeout_seconds: int = 30) -> ExecResult:
         """Run *command* under Seatbelt in the project folder."""
@@ -446,7 +460,7 @@ class SeatbeltSandbox(Sandbox):
         return {
             "backend": "seatbelt",
             "label": "OS sandbox (Seatbelt)",
-            "limits": LIMITS_DESCRIPTION,
+            "limits": LIMITS_DESCRIPTION if self._sampler is not None else _NO_WATCHDOG_DESCRIPTION,
         }
 
     @property
@@ -540,7 +554,7 @@ class SeatbeltSandbox(Sandbox):
         """Start a resumable PTY or pipe session under Seatbelt."""
         self._ensure_running()
         assert self._sessions is not None  # noqa: S101
-        return await self._sessions.start(
+        snapshot = await self._sessions.start(
             self._argv(command),
             command_label=command,
             cwd=self._repo_path,
@@ -550,6 +564,26 @@ class SeatbeltSandbox(Sandbox):
             initial_wait_seconds=wait_seconds,
             max_bytes=max_bytes,
         )
+        pid = self._sessions.process_ids_by_session().get(snapshot.session_id)
+        if pid is not None:
+            watcher = self._watch(pid)
+            if watcher is not None:
+                self._session_watchers[snapshot.session_id] = asyncio.create_task(
+                    self._end_session_on_trip(snapshot.session_id, watcher)
+                )
+        return snapshot
+
+    async def _end_session_on_trip(
+        self, session_id: str, watcher: asyncio.Task[MemoryTrip]
+    ) -> None:
+        """Wait for the watchdog of a session; if it kills one, say so in its output."""
+        try:
+            trip = await watcher
+        except asyncio.CancelledError:
+            watcher.cancel()
+            raise
+        if self._sessions is not None:
+            self._sessions.annotate(session_id, f"\r\n{trip.message()}\r\n")
 
     async def poll_session(
         self,
@@ -585,6 +619,9 @@ class SeatbeltSandbox(Sandbox):
         """Terminate a session and its process group."""
         self._ensure_running()
         assert self._sessions is not None  # noqa: S101
+        watcher = self._session_watchers.pop(session_id, None)
+        if watcher is not None:
+            watcher.cancel()
         return await self._sessions.cancel(session_id)
 
     async def list_sessions(self) -> list[SessionSnapshot]:
@@ -595,11 +632,53 @@ class SeatbeltSandbox(Sandbox):
 
     async def close_all_sessions(self) -> None:
         """Cancel and reap every session."""
+        for task in self._session_watchers.values():
+            task.cancel()
+        self._session_watchers.clear()
         if self._sessions is not None:
             try:
                 await self._sessions.close_all()
             finally:
                 self._sessions = None
+
+
+def _validate_published_ports(cfg: SandboxConfig) -> None:
+    """Accept only loopback TCP ports, as the profile only allows loopback listening."""
+    for spec in cfg.published_ports:
+        try:
+            mapping = parse_published_port(spec)
+        except ValueError as exc:
+            raise SandboxStartupError(str(exc)) from exc
+        if mapping.protocol != "tcp":
+            msg = f"The Seatbelt sandbox publishes TCP ports only, not {spec!r}."
+            raise SandboxStartupError(msg)
+        if not ipaddress.ip_address(mapping.host_ip).is_loopback:
+            msg = (
+                f"The Seatbelt sandbox publishes ports on loopback only, not {spec!r}: "
+                "use 127.0.0.1."
+            )
+            raise SandboxStartupError(msg)
+    if cfg.published_ports and not cfg.network_enabled:
+        msg = "Publishing sandbox ports requires sandbox.network_enabled=True (--network)."
+        raise SandboxStartupError(msg)
+
+
+async def _stop_watcher(watcher: asyncio.Task[MemoryTrip] | None) -> MemoryTrip | None:
+    """Stop a command's watchdog and return its trip, if it killed the command."""
+    if watcher is None:
+        return None
+    if watcher.done():
+        if watcher.cancelled():
+            return None
+        error = watcher.exception()
+        if error is not None:
+            logger.warning("memory_watchdog_failed", error=str(error))
+            return None
+        return watcher.result()
+    watcher.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await watcher
+    return None
 
 
 def _kill_group(process: asyncio.subprocess.Process) -> None:
