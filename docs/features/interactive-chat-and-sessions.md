@@ -50,7 +50,7 @@ pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_co
 
 ## Related
 
-- [Technical specification: Orchestration & Observability](../spec/orchestration-and-observability.md)
+- [Architecture](../architecture.md)
 - [Configuration: Interactive Chat & Session Management](../configuration.md#interactive-chat--session-management-agent-forge-chat--session)
 - [ADR-022: Interactive CLI Chat](../adr/022-interactive-cli-chat-and-warm-session-sandbox.md)
 - [ADR-029: Deterministic Repo Memory](../adr/029-deterministic-repo-memory.md)

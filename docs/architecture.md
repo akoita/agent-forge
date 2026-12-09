@@ -266,4 +266,4 @@ stateDiagram-v2
     RUNNING --> CANCELLED : user cancel
 ```
 
-For the full technical specification, see [spec.md](spec.md).
+The original design specification is [archived](archive/spec.md); this page and the [feature catalog](features/README.md) describe the system as it is now.

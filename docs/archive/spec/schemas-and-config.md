@@ -1,5 +1,7 @@
 # Technical Specification: Data Models, Schemas & Configuration
 
+> **Archived (December 2026).** This specification describes the system as first designed and is no longer maintained. For the current system read [Architecture](../../architecture.md), the [feature catalog](../../features/README.md) and [Configuration](../../configuration.md). Run API schemas are served by the hosted service at `/openapi.json`.
+
 > Part of the [Agent Forge Technical Specification](../spec.md).
 
 ## 5. Data Models & Schemas
@@ -215,7 +217,7 @@ Configuration is resolved in order (highest priority first):
 
 ### 6.2 Environment Variable Mapping
 
-Format: `AGENT_FORGE_{SECTION}_{KEY}` (uppercase, underscored). See [Configuration](../configuration.md) for full details.
+Format: `AGENT_FORGE_{SECTION}_{KEY}` (uppercase, underscored). See [Configuration](../../configuration.md) for full details.
 
 | Env Var                            | Config Path            |
 | ---------------------------------- | ---------------------- |

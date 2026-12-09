@@ -2,7 +2,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-03-08  
-**Context:** [Issue #86](https://github.com/akoita/agent-forge/issues/86), [spec.md § 4.3](../spec.md)
+**Context:** [Issue #86](https://github.com/akoita/agent-forge/issues/86), [spec.md § 4.3](../archive/spec/sandbox-and-agent.md) (archived)
 
 ---
 

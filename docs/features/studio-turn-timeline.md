@@ -133,11 +133,9 @@ A key error names the variable, such as `ANTHROPIC_API_KEY`. **Add an API key** 
 
 ```bash
 pytest tests/unit/test_live_tool_output.py tests/unit/test_acp_conformance.py tests/unit/test_acp_inline_approvals.py tests/unit/test_run_meter.py tests/unit/test_turn_receipt.py tests/unit/test_verification_rerun.py tests/unit/test_error_catalog.py -v
-pytest tests/integration/test_tools_integration.py -k Streaming -v   # needs Docker
+pytest tests/integration/test_tools_integration.py -k Streaming -v  # needs Docker
 (cd apps/studio && npx vitest run src/__tests__/TurnTimeline.test.tsx src/__tests__/ApprovalDialog.test.tsx src/__tests__/RunMeter.test.tsx src/__tests__/TurnReceipt.test.tsx src/__tests__/VerificationPanel.test.tsx src/__tests__/ErrorCard.test.tsx)
 ```
-
-The ACP test holds a command open until Studio has received its first line, so it fails if output only arrives at the end.
 
 ## Limits
 
@@ -149,4 +147,3 @@ The ACP test holds a command open until Studio has received its first line, so i
 
 - [Working with the agent in Studio](studio-agent-workflow.md)
 - [ACP IDE interop and Studio](acp-and-studio.md)
-- [Studio README](../../apps/studio/README.md)

@@ -1,5 +1,7 @@
 # Technical Specification: Orchestration & Observability
 
+> **Archived (December 2026).** This specification describes the system as first designed and is no longer maintained. For the current system read [Architecture](../../architecture.md), the [feature catalog](../../features/README.md) and [Configuration](../../configuration.md). Run API schemas are served by the hosted service at `/openapi.json`.
+
 > Part of the [Agent Forge Technical Specification](../spec.md).
 
 ## 4.5 Orchestration Layer

@@ -52,4 +52,4 @@ pytest tests/unit/test_service_app.py tests/unit/test_service_client.py tests/un
 
 - [Hosted service guide](../hosted-service.md)
 - [Threat model](../security/threat-model.md)
-- [Technical specification: Schemas & Configuration](../spec/schemas-and-config.md)
+- Run API schemas: the service serves them at `/openapi.json`

@@ -72,6 +72,25 @@ sequenceDiagram
     B->>A: prompt text with "[Attached file: src/app.py]" and fenced captured text
 ```
 
+
+## Attaching images to a prompt
+
+Paste a screenshot into the prompt box, drop an image file on it, or click the paperclip (**Attach image**). Thumbnails appear above the box; click **×** to remove one. Send works with images alone.
+
+```mermaid
+flowchart LR
+    A[Paste, drop, or Attach image] --> B[Downscale to 1568 px, preview]
+    B --> C[session/prompt with image + text blocks]
+    C --> D{Model declares vision?}
+    D -->|yes| E[Images sent with the user message]
+    D -->|no| F[Turn fails with a clear error]
+```
+
+- Formats: PNG, JPEG, GIF, and WebP. At most 8 images per message and 5 MB per image.
+- Claude 5.5+, GPT 6.x on the OpenAI API, Gemini 4, and OpenRouter models are treated as vision-capable.
+- `openai-compatible` endpoints are not, by default. If your local model reads images, add `vision = true` to its `capabilities`; see [Configuration](../configuration.md).
+- Images stay in the session history, so follow-up turns still see them. Reloading a session shows its text only.
+
 ## How to test it
 
 ```bash

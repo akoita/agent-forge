@@ -64,7 +64,7 @@ make eval
 ## Related
 
 - [Architecture](../architecture.md)
-- [Technical specification: Sandbox & Agent Core](../spec/sandbox-and-agent.md)
+- [Architecture](../architecture.md)
 - [Configuration](../configuration.md)
 - [Paired baseline v0.8.0](../eval/baseline-v0.8.0.md)
 

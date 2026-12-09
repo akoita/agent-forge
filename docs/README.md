@@ -1,45 +1,50 @@
 # Documentation
 
-Documentation for Agent Forge covers four audiences: CLI users running verified coding tasks, IDE and Studio users driving ACP sessions, operators running the hosted service, and contributors extending the core harness.
+Find the one page that answers your question. Feature pages say what a capability does and how to use it; guides walk through a task; references list every setting.
 
-## Start here
+## Find your page
 
-| Need | Document |
+| I want to… | Read |
 | --- | --- |
-| Get started quickly | [README](../README.md) · [Getting started guide](getting-started.md) |
+| Install Agent Forge and run a first verified fix | [Getting started](getting-started.md) |
 | See what is measured live, tested deterministically, or planned | [Status and evidence](status.md) |
-| Browse product features and agent surfaces | [Feature catalog](features/README.md) |
-| Understand components and data flow | [Architecture](architecture.md) |
-| Read module contracts and schemas | [Technical specification](spec.md) |
-| Configure TOML, env vars, and CLI flags | [Configuration](configuration.md) |
-| Connect Zed, JetBrains, Neovim, or Studio via ACP | [ACP IDE interop](acp-ide-interop.md) |
-| Define declarative multi-agent topologies | [System spec (`system.yaml`)](system-spec.md) |
-| Deploy and isolate multi-agent systems | [Control plane](control-plane.md) |
-| Run and secure the hosted FastAPI service | [Hosted service guide](hosted-service.md) |
+| Browse what Agent Forge can do | [Feature catalog](features/README.md) |
+| Set a config key, environment variable or CLI flag | [Configuration](configuration.md) |
+| Copy a setup for a provider, local model, editor or sandbox | [Configuration recipes](configuration-recipes.md) |
+| Connect Zed, JetBrains or Neovim over ACP | [ACP IDE interop](acp-ide-interop.md) |
+| Call Agent Forge from Python or another agent | [Python SDK](features/python-sdk.md) · [MCP server](features/extensions-and-mcp.md#serving-verified-runs-over-mcp) |
+| Write a `system.yaml` multi-agent system | [System spec](system-spec.md) |
+| Deploy systems with the control plane | [Control plane](control-plane.md) |
+| Deploy and operate the hosted HTTP service | [Hosted service guide](hosted-service.md) |
+| Understand how the components fit together | [Architecture](architecture.md) |
 | Review trust boundaries and abuse paths | [Threat model](security/threat-model.md) |
-| Add tools, providers, extensions, or ship changes | [Engineering guides](engineering/README.md) |
-| Run unit, integration, eval, and Studio suites | [Testing guide](testing.md) |
-| Cut and verify a tagged release | [Release runbook](../RELEASING.md) |
-| Track product direction and milestones | [Vision](vision.md) · [Strategy](strategy.md) · [Roadmap](roadmap.md) · [Delivery plan](delivery-plan.md) |
+| Add a tool, provider, extension or profile | [Extending](extending.md) · [Engineering guides](engineering/README.md) |
+| Run the unit, integration, eval and Studio suites | [Testing guide](testing.md) |
+| Ship a change or cut a release | [Verify and ship a change](engineering/verify-and-ship-change.md) · [Release runbook](../RELEASING.md) |
+| Follow product direction | [Vision](vision.md) · [Strategy](strategy.md) · [Roadmap](roadmap.md) · [Delivery plan](delivery-plan.md) |
 
 ## Document types
 
-| Directory / File | Purpose |
+| Location | Holds |
 | --- | --- |
-| `docs/features/` | Current user-facing capabilities, runtime surfaces, limits, and tests. |
-| `docs/architecture.md`, `docs/spec.md`, `docs/spec/` | Current-state architecture and interface contracts. |
-| `docs/engineering/` | Step-by-step contributor recipes for recurring changes. |
-| `docs/security/` | Repository-grounded threat model and trust-boundary analysis. |
-| `docs/adr/` | Accepted and proposed Architecture Decision Records (`001`–`032`). |
-| `docs/rfcs/` | Design proposals comparing alternatives before implementation (`001`–`009`). |
-| `docs/eval/` | Reproducible benchmark reports and paired evaluation baselines. |
-| `docs/documentation-format.md` | Page selection and formatting conventions. |
+| `docs/features/` | One page per capability: what it does, where it runs, how to use and test it, limits. |
+| `docs/*.md` guides | Tasks that span features: getting started, configuration, hosting, extending, testing. |
+| `docs/architecture.md` | Current components, data flow and package layout. |
+| `docs/engineering/` | Contributor recipes for recurring changes. |
+| `docs/security/` | Threat model and trust boundaries. |
+| `docs/adr/` | Accepted architecture decisions (`001`–`045`). |
+| `docs/rfcs/` | Design proposals that compare options before a decision (`001`–`010`). |
+| `docs/eval/` | Reproducible benchmark and evaluation reports. |
+| `docs/archive/` | Superseded documents kept for history, such as the original technical specification. Not maintained. |
+| `docs/documentation-format.md` | How to choose and format a page. |
 
 ## Maintenance
 
-Update documentation in the same branch as behavior changes. Before opening a PR, run the link/catalog check or the full quality gate:
+Update documentation in the same branch as behavior changes, and describe what is true now. Before opening a PR, run the link and catalog check or the full quality gate:
 
 ```bash
 python3 scripts/docs_check.py
 make check
 ```
+
+Expected: `0 errors`. A broken link or a feature page missing from the catalog is an error; fix it and rerun.

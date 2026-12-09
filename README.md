@@ -133,7 +133,7 @@ Clients (CLI, Studio, ACP, HTTP API) drive one agent core. The core calls models
 | Using it | [Getting started](docs/getting-started.md) |
 | Every feature | [Feature catalog](docs/features/README.md) &middot; [Documentation map](docs/README.md) &middot; [Status](docs/status.md) |
 | Running it | [Configuration](docs/configuration.md) &middot; [Hosted service](docs/hosted-service.md) &middot; [ACP and IDEs](docs/acp-ide-interop.md) &middot; [Extending](docs/extending.md) |
-| Design | [Architecture](docs/architecture.md) &middot; [Technical spec](docs/spec.md) &middot; [Threat model](docs/security/threat-model.md) |
+| Design | [Architecture](docs/architecture.md) &middot; [Threat model](docs/security/threat-model.md) |
 | Direction | [Vision](docs/vision.md) &middot; [Strategy](docs/strategy.md) &middot; [Roadmap](docs/roadmap.md) |
 
 ## Contributing

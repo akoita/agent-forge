@@ -83,8 +83,8 @@ values in source.
   redeclare config per file.
 - **Never commit secrets.** Keys, tokens, and credentials come from the
   environment. `.env` is gitignored.
-- **Document new env vars** in [docs/configuration.md](docs/configuration.md) and
-  [docs/spec/schemas-and-config.md](docs/spec/schemas-and-config.md) alongside the `agent-forge.toml` defaults.
+- **Document new env vars** in [docs/configuration.md](docs/configuration.md)
+  alongside the `agent-forge.toml` defaults.
 
 | Prefix              | Purpose                              | Example                            |
 | ------------------- | ------------------------------------ | ---------------------------------- |

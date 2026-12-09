@@ -128,9 +128,8 @@ Click **Processes** in the status bar (it shows how many commands run). The tray
 ## How to test it
 
 ```bash
-pytest tests/unit/test_warm_sandbox.py tests/unit/test_preview_ports.py -v
+pytest tests/unit/test_warm_sandbox.py tests/unit/test_preview_ports.py tests/unit/test_model_check_and_dry_run.py -v
 pytest tests/integration/test_warm_sandbox_integration.py -v   # needs Docker or bwrap; covers stop freeing the port
-pytest tests/unit/test_model_check_and_dry_run.py -v
 (cd apps/studio && npx vitest run src/__tests__/Welcome.test.tsx src/__tests__/PromptComposer.test.tsx src/__tests__/PreviewPane.test.tsx src/__tests__/ProcessesTray.test.tsx)
 ```
 
@@ -149,4 +148,3 @@ pytest tests/unit/test_model_check_and_dry_run.py -v
 - [Following the agent's turn](studio-turn-timeline.md)
 - [ACP IDE interop and Studio](acp-and-studio.md)
 - [ADR-033: Execution targets for interactive sessions](../adr/033-execution-targets-for-interactive-sessions.md)
-- [Studio README](../../apps/studio/README.md)

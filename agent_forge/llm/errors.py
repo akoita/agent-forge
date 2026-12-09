@@ -1,6 +1,6 @@
 """Agent Forge exception hierarchy.
 
-Follows the error taxonomy from spec.md § 7.1.
+Follows the error taxonomy in docs/archive/spec/reliability-testing-and-deployment.md § 7.1.
 All exceptions inherit from :class:`AgentForgeError`.
 """
 
