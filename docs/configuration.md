@@ -66,6 +66,10 @@ matcher = "run_shell"           # tool names (a|b), "*" for all, or a regex
 command = "python3 ~/.agent-forge/hooks/check.py"  # or entry_point = "pkg.mod:func"
 timeout_seconds = 30
 
+[telemetry]                     # OpenTelemetry GenAI spans (features/opentelemetry.md, ADR-043)
+otel_enabled = false            # export each run's trace over OTLP/HTTP; needs pip install "agent-forge[otel]"
+capture_content = false         # add model output and tool payloads to spans (may hold secrets)
+
 [subagents]
 enabled = false                 # opt-in spawn_subagent delegation (or --subagents)
 max_depth = 1                   # recursion guard (1..3)

@@ -54,6 +54,10 @@ class AgentConfig:
     base_url: str | None = None  # OpenAI-compatible endpoint, kept so resume reuses it
     hooks: list[dict[str, Any]] = field(default_factory=list)
     """Lifecycle hook specs (``agent_forge.agent.hooks``), kept so resume reuses them."""
+    otel_enabled: bool = False
+    """Export the run's OpenTelemetry GenAI spans when it ends (#288)."""
+    otel_capture_content: bool = False
+    """Add model output and tool payloads to exported spans."""
 
 
 @dataclass

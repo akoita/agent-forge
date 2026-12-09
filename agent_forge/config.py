@@ -415,6 +415,18 @@ class HooksSettings(BaseModel):
         return out
 
 
+class TelemetrySettings(BaseModel):
+    """OpenTelemetry GenAI span export (#288).
+
+    Off by default. Needs the ``otel`` extra. The standard ``OTEL_EXPORTER_OTLP_*``
+    variables choose the collector; ``TRACEPARENT`` places runs under a caller's span.
+    """
+
+    otel_enabled: bool = False
+    capture_content: bool = False
+    """Add model output, tool arguments and tool results to spans. They may hold secrets."""
+
+
 class SubagentSettings(BaseModel):
     """Settings governing bounded hierarchical subagent delegation."""
 
@@ -436,6 +448,7 @@ class ForgeConfig(BaseModel):
     mcp: MCPSettings = Field(default_factory=MCPSettings)
     skills: SkillsSettings = Field(default_factory=SkillsSettings)
     hooks: HooksSettings = Field(default_factory=HooksSettings)
+    telemetry: TelemetrySettings = Field(default_factory=TelemetrySettings)
     sandbox: SandboxSettings = Field(default_factory=SandboxSettings)
     queue: QueueSettings = Field(default_factory=QueueSettings)
     subagents: SubagentSettings = Field(default_factory=SubagentSettings)
@@ -494,6 +507,9 @@ _SECTION_MODELS: dict[str, type[BaseModel]] = {
     "context": ContextSettings,
     "routing": RoutingSettings,
     "mcp": MCPSettings,
+    "skills": SkillsSettings,
+    "hooks": HooksSettings,
+    "telemetry": TelemetrySettings,
     "sandbox": SandboxSettings,
     "queue": QueueSettings,
     "subagents": SubagentSettings,
