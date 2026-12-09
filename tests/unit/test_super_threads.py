@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastapi.testclient import TestClient
 
-from agent_forge.acp.server import ACPServer, _requested_role
+from agent_forge.acp.server import ACPServer
+from agent_forge.acp.server_state import _requested_role
 from agent_forge.acp.super_threads import ThreadError, ThreadService, describe_tool_call
 from agent_forge.acp.supervisor import (
     SUPERVISOR_ROLE,

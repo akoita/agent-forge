@@ -33,7 +33,7 @@ from agent_forge.acp.staging import STAGED_DIR_KEY, StagingError, create_copy, r
 from agent_forge.observability import get_logger
 
 if TYPE_CHECKING:
-    from agent_forge.acp.server import ACPSession
+    from agent_forge.acp.server_state import ACPSession
 
 logger = get_logger("acp.checkpoints")
 

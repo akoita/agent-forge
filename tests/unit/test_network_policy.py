@@ -289,7 +289,7 @@ class TestRequestSandboxPermission:
         assert unattended is not None and not unattended.approved
 
     def test_only_registries_can_be_granted_for_the_session(self) -> None:
-        from agent_forge.acp.server import _permission_options
+        from agent_forge.acp.server_state import _permission_options
         from agent_forge.agent.approvals import classify_destructive_tool_call
         from agent_forge.tools.sandbox_permission import RequestSandboxPermissionTool
 
