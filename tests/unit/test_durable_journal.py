@@ -198,12 +198,14 @@ def test_kill9_mid_run_and_cli_resume_no_duplicate_side_effects(tmp_path: Path) 
                 async def close(self) -> None:
                     return None
 
-            import agent_forge.cli as cli_mod
+            import agent_forge.cli.run_support as cli_mod
+            import agent_forge.cli.runs as runs_mod
             import agent_forge.config as cfg_mod
             import agent_forge.agent.persistence as persist_mod
             import agent_forge.agent.core as core_mod
 
             cli_mod.USER_CONFIG_DIR = config_dir
+            runs_mod.USER_CONFIG_DIR = config_dir
             cfg_mod.USER_CONFIG_DIR = config_dir
             persist_mod.USER_CONFIG_DIR = config_dir
             os.environ["GEMINI_API_KEY"] = "test-key"
@@ -931,12 +933,14 @@ def test_sigterm_pauses_cleanly_with_resume_hint(tmp_path: Path) -> None:
                 async def close(self) -> None:
                     return None
 
-            import agent_forge.cli as cli_mod
+            import agent_forge.cli.run_support as cli_mod
+            import agent_forge.cli.runs as runs_mod
             import agent_forge.config as cfg_mod
             import agent_forge.agent.persistence as persist_mod
             import agent_forge.agent.core as core_mod
 
             cli_mod.USER_CONFIG_DIR = config_dir
+            runs_mod.USER_CONFIG_DIR = config_dir
             cfg_mod.USER_CONFIG_DIR = config_dir
             persist_mod.USER_CONFIG_DIR = config_dir
             os.environ["GEMINI_API_KEY"] = "test-key"
