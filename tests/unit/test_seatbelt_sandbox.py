@@ -87,3 +87,44 @@ def test_workspace_root_is_the_project_path(tmp_path: Path) -> None:
     sandbox = SeatbeltSandbox()
     sandbox._config = SandboxConfig(backend="seatbelt", workspace_path=str(tmp_path))
     assert sandbox.workspace_root == str(tmp_path)
+
+
+def _subagent_prompt(backend: str, repo: Path, mode: str) -> str:
+    from agent_forge.agent.models import AgentConfig
+    from agent_forge.agent.subagent import SubagentRunner
+    from agent_forge.tools.base import ToolRegistry
+
+    runner = SubagentRunner(
+        repo,
+        AgentConfig(context_enabled=False),
+        SandboxConfig(backend=backend),
+        lambda: None,  # type: ignore[arg-type,return-value]
+        lambda _cfg: None,  # type: ignore[arg-type,return-value]
+        ToolRegistry(),
+    )
+    config = runner._build_child_config(
+        mode=mode,  # type: ignore[arg-type]
+        child_tools=ToolRegistry(),
+        task="Read the README",
+        max_iterations=None,
+        work_repo=str(repo),
+    )
+    return config.system_prompt
+
+
+@pytest.mark.parametrize("mode", ["research", "worker"])
+def test_subagent_prompt_names_the_real_path_on_seatbelt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str
+) -> None:
+    """#501: a subagent on macOS is told the project's real path, not /workspace."""
+    monkeypatch.setattr(factory.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(factory, "check_native", lambda: PreflightResult(True, "ok"))
+    prompt = _subagent_prompt("seatbelt", tmp_path, mode)
+    assert str(tmp_path.resolve()) in prompt
+    assert "/workspace" not in prompt
+
+
+def test_subagent_prompt_keeps_workspace_on_docker(tmp_path: Path) -> None:
+    prompt = _subagent_prompt("docker", tmp_path, "research")
+    assert "/workspace" in prompt
+    assert str(tmp_path) not in prompt
