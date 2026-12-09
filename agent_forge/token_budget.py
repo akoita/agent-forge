@@ -1,0 +1,38 @@
+"""Default token budgets, sized from the step limit.
+
+``max_tokens_per_run`` counts every token of every model call: the whole
+prompt is sent again on each step, so a run's total grows faster than its
+step count. Live runs on Claude Haiku 5.5 (December 2026, see
+``docs/eval/token-budget-2026-12.md``) used 24k to 27k tokens per step on
+average and up to 38k per step late in an 18-step run. A budget of 200,000
+tokens stopped those runs at step 9 or 10, well before the 25-step limit.
+
+Defaults therefore allow :data:`TOKENS_PER_STEP` tokens for each step, so the
+step limit, not the token budget, ends a normal run. The token budget stays a
+guard against runaway prompts, and ``max_cost_usd`` remains the spend limit.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+TOKENS_PER_STEP: Final[int] = 40_000
+"""Tokens a default budget allows per step (one model reply)."""
+
+
+def tokens_for_steps(steps: int) -> int:
+    """The default token budget for a run of at most *steps* steps."""
+    return max(1, steps) * TOKENS_PER_STEP
+
+
+DEFAULT_RUN_STEPS: Final[int] = 25
+DEFAULT_RUN_TOKENS: Final[int] = tokens_for_steps(DEFAULT_RUN_STEPS)  # 1,000,000
+DEFAULT_SUBAGENT_STEPS: Final[int] = 10
+DEFAULT_SUBAGENT_TOKENS: Final[int] = tokens_for_steps(DEFAULT_SUBAGENT_STEPS)  # 400,000
+DEFAULT_TICKET_STEPS: Final[int] = 12
+DEFAULT_TICKET_TOKENS: Final[int] = tokens_for_steps(DEFAULT_TICKET_STEPS)  # 480,000
+DEFAULT_THREAD_STEPS: Final[int] = 40
+DEFAULT_THREAD_TOKENS: Final[int] = tokens_for_steps(DEFAULT_THREAD_STEPS)  # 1,600,000
+DEFAULT_MAX_TICKETS: Final[int] = 12
+DEFAULT_SUPER_AGENT_TOKENS: Final[int] = 6_000_000
+"""Total for one Super-Agent run: room for 12 tickets at the default budget."""

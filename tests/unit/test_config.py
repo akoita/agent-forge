@@ -181,7 +181,7 @@ class TestDefaults:
         )
         assert isinstance(cfg, ForgeConfig)
         assert cfg.agent.max_iterations == 25
-        assert cfg.agent.max_tokens_per_run == 200_000
+        assert cfg.agent.max_tokens_per_run == 1_000_000
         assert cfg.agent.default_provider == "gemini"
         assert cfg.agent.default_model == "gemini-4-hydrogen"
         assert cfg.agent.temperature == 0.0

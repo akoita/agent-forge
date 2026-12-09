@@ -311,7 +311,7 @@ class TestSuperAgentRouterEndToEnd:
         router = SuperAgentRouter(
             repo_path=tmp_path,
             ledger=ledger,
-            admission=AdmissionPolicy(mode="guarded", max_total_tokens=400_000),
+            admission=AdmissionPolicy(mode="guarded", max_total_tokens=6_000_000),
             attention_budget=AttentionBudget(max_active_interrupts=2),
             event_bus=bus,
         )
@@ -365,4 +365,4 @@ class TestSuperAgentRouterEndToEnd:
 
         repo_cfg = load_config()
         assert repo_cfg.super_agent.max_concurrent_workers == 3
-        assert repo_cfg.super_agent.max_total_tokens == 4_000_000
+        assert repo_cfg.super_agent.max_total_tokens == 6_000_000

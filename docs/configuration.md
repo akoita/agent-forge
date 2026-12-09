@@ -21,7 +21,7 @@ When no layer sets `default_provider` or `default_model`, Agent Forge picks the 
 ```toml
 [agent]
 max_iterations = 25
-max_tokens_per_run = 200000
+max_tokens_per_run = 1000000   # every model call counts; 40,000 per step
 default_provider = "gemini"
 default_model = "gemini-4-hydrogen"
 temperature = 0.0
@@ -56,7 +56,7 @@ enabled = false                 # opt-in spawn_subagent delegation (or --subagen
 max_depth = 1                   # recursion guard (1..3)
 max_subagents_per_run = 8       # per-run delegation budget (1..32)
 max_iterations = 10             # per-child step cap (1..50)
-max_tokens = 60000              # per-child token cap
+max_tokens = 400000             # per-child token cap (40,000 per step)
 max_result_chars = 8000         # bounded parent tool response length
 branch_prefix = "agent-forge/subagent"
 worktree_root = ""              # empty defaults to ~/.agent-forge/worktrees/<repo>
@@ -72,10 +72,10 @@ max_tickets_per_input = 12
 max_active_interrupts = 3
 interrupt_window_seconds = 300.0
 max_interrupts_per_window = 5
-max_total_tokens = 4000000
+max_total_tokens = 6000000
 default_ticket_max_iterations = 12
-default_ticket_max_tokens = 80000
-thread_max_tokens = 500000         # Studio threads: per-run token budget (agent-forge's own limit)
+default_ticket_max_tokens = 480000
+thread_max_tokens = 1600000        # Studio threads: per-run token budget (agent-forge's own limit)
 thread_max_iterations = 40        # Studio threads: per-run step limit
 ledger_dir = ""
 verify_command = ""

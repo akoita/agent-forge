@@ -161,7 +161,7 @@ Implement the **Reasoning + Acting** loop: the agent iteratively calls the LLM, 
 @dataclass
 class AgentConfig:
     max_iterations: int = 25          # Safety guard
-    max_tokens_per_run: int = 200_000 # Budget guard
+    max_tokens_per_run: int = 1_000_000 # Budget guard, 40k per step
     model: str = "gemini-4-hydrogen"
     provider: str = "gemini"          # "gemini" | "openai" | "anthropic" | "openrouter" | "openai-compatible"
     temperature: float = 0.0

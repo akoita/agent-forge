@@ -1,6 +1,6 @@
 [agent]
 max_iterations = 25
-max_tokens_per_run = 200_000
+max_tokens_per_run = 1_000_000    # 40,000 per step; counts every model call, see docs/eval/token-budget-2026-12.md
 # default_provider and default_model are unset on purpose: Agent Forge uses
 # Gemini (gemini-4-hydrogen) when GEMINI_API_KEY is set, otherwise the first
 # of Anthropic (claude-haiku-5-5), OpenAI (gpt-6-luna) or OpenRouter whose key
@@ -55,7 +55,7 @@ enabled = false
 max_depth = 1
 max_subagents_per_run = 8
 max_iterations = 10
-max_tokens = 60000
+max_tokens = 400000
 max_result_chars = 8000
 branch_prefix = "agent-forge/subagent"
 
@@ -67,10 +67,10 @@ max_tickets_per_input = 12
 max_active_interrupts = 3
 interrupt_window_seconds = 300.0
 max_interrupts_per_window = 5
-max_total_tokens = 4000000
+max_total_tokens = 6000000
 default_ticket_max_iterations = 12
-default_ticket_max_tokens = 80000
-thread_max_tokens = 500000         # Studio threads: per-run token budget (agent-forge's own limit)
+default_ticket_max_tokens = 480000
+thread_max_tokens = 1600000        # Studio threads: per-run token budget (agent-forge's own limit)
 thread_max_iterations = 40        # Studio threads: per-run step limit
 ledger_dir = ""
 verify_command = ""
