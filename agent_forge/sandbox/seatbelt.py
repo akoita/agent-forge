@@ -11,8 +11,10 @@ What the profile enforces:
   folder; the rest of the home folder is not readable;
 - writes: the project, minus protected paths, and the temp folder;
 - network: none, or only the host egress proxy's loopback port, so every
-  RFC-008 network mode goes through the proxy policy. Servers may listen on
-  loopback only; ``published_ports`` relays a loopback host port to them (#500).
+  RFC-008 network mode goes through the proxy policy;
+- listening: off, except on ``published_ports`` or after the user allows local
+  servers (#500). Seatbelt cannot keep a server on loopback, so a server that
+  binds ``0.0.0.0`` would be reachable from the network.
 
 Limits: ``ulimit -u`` caps new processes and core dumps are off. macOS ignores
 ``RLIMIT_AS`` and has no process-tree memory limit, so a watchdog samples each
@@ -339,6 +341,10 @@ class SeatbeltSandbox(Sandbox):
             protected=tuple(protected),
             read_paths=tuple(self._read_paths()),
             proxy_port=proxy.bound_port if proxy is not None else None,
+            allow_loopback_listen=self._config.allow_local_servers,
+            listen_ports=tuple(
+                parse_published_port(spec).container_port for spec in self._config.published_ports
+            ),
         )
 
     def _read_paths(self) -> list[str]:
@@ -531,6 +537,16 @@ class SeatbeltSandbox(Sandbox):
             network_enabled=False,
         )
         return policy
+
+    @property
+    def local_servers_allowed(self) -> bool:
+        """Whether servers may listen on any port (the user allowed local servers)."""
+        return self._config.allow_local_servers
+
+    def allow_local_servers(self) -> None:
+        """Let new commands listen on any port, after the user agreed (#500)."""
+        self._config = replace(self._config, allow_local_servers=True)
+        logger.info("sandbox_local_servers_allowed", backend="seatbelt")
 
     async def open_port(self, port: int) -> PortStream:
         """Connect to a server the sandbox runs on the Mac's loopback."""

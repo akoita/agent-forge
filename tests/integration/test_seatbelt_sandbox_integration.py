@@ -128,7 +128,7 @@ def _free_port() -> int:
 
 
 def test_published_ports_reach_a_loopback_server(tmp_path: Path) -> None:
-    """#500: a host port relays to the sandbox's server; every-interface binds are denied."""
+    """#500: a host port relays to the sandbox's server; other ports cannot listen."""
     import urllib.request
 
     repo = _repo(tmp_path)
@@ -146,11 +146,13 @@ def test_published_ports_reach_a_loopback_server(tmp_path: Path) -> None:
             ),
         )
         try:
-            wide = await sb.exec(
-                "python3 -c 'import socket; s = socket.socket(); "
-                f's.bind(("0.0.0.0", {_free_port()})); print("BOUND")\''
-            )
-            assert "BOUND" not in wide.stdout, "binding every interface must stay denied"
+            unpublished = _free_port()
+            for host in ("0.0.0.0", "127.0.0.1"):  # noqa: S104 - must be denied
+                other = await sb.exec(
+                    "python3 -c 'import socket; s = socket.socket(); "
+                    f's.bind(("{host}", {unpublished})); print("BOUND")\''
+                )
+                assert "BOUND" not in other.stdout, f"{host}:{unpublished} is not published"
             await sb.start_session(
                 f"python3 -m http.server {server_port} --bind 127.0.0.1",
                 pty=False,
@@ -230,6 +232,30 @@ def test_memory_watchdog_kills_a_background_session(tmp_path: Path) -> None:
             assert not snap.running
             assert "ALLOCATED" not in seen
             assert "256 MiB limit" in seen
+        finally:
+            await sb.stop()
+
+    _run(go)
+
+
+def test_local_servers_listen_only_after_the_user_allows_them(tmp_path: Path) -> None:
+    """#500: listening is off by default, since Seatbelt cannot keep it on loopback."""
+    repo = _repo(tmp_path)
+    port = _free_port()
+    bind = (
+        "python3 -c 'import socket; s = socket.socket(); "
+        f's.bind(("127.0.0.1", {port})); s.listen(); print("BOUND")\''
+    )
+
+    async def go() -> None:
+        sb = SeatbeltSandbox()
+        await sb.start(str(repo), SandboxConfig(backend="seatbelt"))
+        try:
+            before = await sb.exec(bind)
+            assert "BOUND" not in before.stdout
+            sb.allow_local_servers()
+            after = await sb.exec(bind)
+            assert "BOUND" in after.stdout, after.stderr
         finally:
             await sb.stop()
 

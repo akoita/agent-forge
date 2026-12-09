@@ -1,4 +1,7 @@
-"""Let the agent ask the user to open the sandbox network (RFC-008 phase 2)."""
+"""Let the agent ask the user to open the sandbox network (RFC-008 phase 2).
+
+Mode ``local_servers`` asks to let servers listen in the macOS sandbox (#500).
+"""
 
 from __future__ import annotations
 
@@ -10,7 +13,9 @@ from agent_forge.tools.base import Tool, ToolResult
 if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
 
-_MODES = ("registries", "allowlist", "open", "off")
+_MODES = ("registries", "allowlist", "open", "off", "local_servers")
+_LOCAL_SERVERS = "local_servers"
+LOCAL_SERVERS_CATEGORY = "sandbox_local_servers"
 _CATEGORY_PREFIX = "sandbox_network_"
 _MAX_HOSTS = 20
 
@@ -52,7 +57,9 @@ class RequestSandboxPermissionTool(Tool):
             "(package registries only) for installs; use 'allowlist' with hosts for a "
             "specific API, and 'open' only when nothing narrower works. The user approves "
             "or declines; after approval, retry the command. Do not ask again after a "
-            "decline unless the user tells you to."
+            "decline unless the user tells you to. Use mode 'local_servers' when starting a "
+            "server fails with 'Operation not permitted' while binding a port: the macOS "
+            "sandbox lets servers listen only after the user agrees."
         )
 
     @property
@@ -63,7 +70,10 @@ class RequestSandboxPermissionTool(Tool):
                 "mode": {
                     "type": "string",
                     "enum": list(_MODES),
-                    "description": "Network mode to switch to; 'off' closes the network.",
+                    "description": (
+                        "Network mode to switch to; 'off' closes the network; "
+                        "'local_servers' lets servers listen (macOS)."
+                    ),
                 },
                 "hosts": {
                     "type": "array",
@@ -89,6 +99,10 @@ class RequestSandboxPermissionTool(Tool):
     def approval_category_for(self, arguments: dict[str, Any]) -> str:
         """Category of this request, so a session grant for one mode never covers another."""
         mode = str(arguments.get("mode", "")).strip().lower()
+        if mode == _LOCAL_SERVERS:
+            # Not a network category: no access level grants it without asking,
+            # because a listening server can be reachable from the user's LAN.
+            return LOCAL_SERVERS_CATEGORY
         return network_category(mode if mode in _MODES else "unknown")
 
     def approval_summary(self, arguments: dict[str, Any]) -> str:
@@ -100,6 +114,10 @@ class RequestSandboxPermissionTool(Tool):
             "allowlist": f"Allow these hosts plus package registries: {', '.join(hosts)}.",
             "open": "Allow any public host. Your LAN and cloud metadata stay blocked.",
             "off": "Turn the sandbox network off.",
+            _LOCAL_SERVERS: (
+                "Let servers in the sandbox listen on any port. On macOS a server that "
+                "listens on all interfaces can be reached from your network."
+            ),
         }.get(mode, f"Change the sandbox network to {mode!r}.")
         return f"{what} {reason}".strip()
 
@@ -114,6 +132,8 @@ class RequestSandboxPermissionTool(Tool):
             hosts = [validate_egress_domain(host) for host in _hosts(arguments)]
         except ValueError as exc:
             return ToolResult(output="", error=str(exc), exit_code=1)
+        if mode == _LOCAL_SERVERS:
+            return _allow_local_servers(sandbox)
         if mode == "allowlist" and not hosts:
             return ToolResult(output="", error="Mode 'allowlist' needs hosts", exit_code=1)
         if not getattr(sandbox, "supports_network_modes", False):
@@ -145,3 +165,18 @@ def _hosts(arguments: dict[str, Any]) -> list[str]:
     if not isinstance(raw, list):
         return []
     return [str(item).strip() for item in raw[:_MAX_HOSTS] if str(item).strip()]
+
+
+def _allow_local_servers(sandbox: Sandbox) -> ToolResult:
+    """Let servers listen; only the macOS sandbox blocks them by default."""
+    allow = getattr(sandbox, "allow_local_servers", None)
+    if not callable(allow):
+        return ToolResult(
+            output="Servers can already listen in this sandbox; retry the command.",
+            exit_code=0,
+        )
+    allow()
+    return ToolResult(
+        output="Servers may now listen on any port. Retry the command that failed.",
+        exit_code=0,
+    )

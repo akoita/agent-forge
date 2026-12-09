@@ -247,6 +247,7 @@ def build_sandbox_config(
         allowed_egress_domains=allowed_egress_domains,
         network_mode=network_mode,
         published_ports=published_ports,
+        allow_local_servers=bool(getattr(cfg.sandbox, "allow_local_servers", False)),
         env_vars=env_vars,
     )
 

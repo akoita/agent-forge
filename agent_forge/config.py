@@ -99,6 +99,8 @@ class SandboxSettings(BaseModel):
     """``off``, ``registries``, ``allowlist`` or ``open``; empty derives the mode from
     ``network_enabled`` and ``allowed_egress_domains``."""
     published_ports: list[str] = Field(default_factory=list)
+    allow_local_servers: bool = False
+    """macOS sandbox only: let servers in the sandbox listen on any port."""
     session_idle_timeout_seconds: float = Field(default=1800.0, ge=0)
     """Idle seconds before an interactive session's warm sandbox stops (0 = never)."""
 
@@ -666,6 +668,19 @@ def _drop_untrusted_project_hooks(
         )
 
 
+def _drop_project_local_servers(project_data: dict[str, Any], path: Path) -> None:
+    """A repository cannot let its own servers listen on the user's network (#500)."""
+    sandbox = project_data.get("sandbox")
+    if isinstance(sandbox, dict) and sandbox.pop("allow_local_servers", None) is not None:
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "Ignoring sandbox.allow_local_servers in %s: set it in your user config, "
+            "or approve the agent's request in the session.",
+            path,
+        )
+
+
 def load_config(
     cli_overrides: dict[str, Any] | None = None,
     *,
@@ -706,6 +721,7 @@ def load_config(
     project_data = _load_toml(_project_path)
     env_data = _collect_env_overrides()
     _drop_untrusted_project_hooks(project_data, [merged, env_data], _project_path)
+    _drop_project_local_servers(project_data, _project_path)
     merged = _deep_merge(merged, project_data)
 
     # Layer 2: Environment variables

@@ -133,9 +133,14 @@ def _format_workspace_facts(
     workspace_dir: str | None = None,
 ) -> str:
     """Describe where edits land and what the user can reach, so the agent never guesses."""
+    root = workspace_dir or workspace_root()
+    # Only the macOS sandbox works on the real folder path, and only it blocks
+    # listening until the port is published or the user allows servers (#500).
+    on_macos = sandbox_backend == "seatbelt" or root != DEFAULT_WORKSPACE_ROOT
+    bind_to = "127.0.0.1" if on_macos else "0.0.0.0"  # noqa: S104 - prompt text
     lines = [
         "## Where Your Work Lands",
-        _workspace_fact(workspace_dir or workspace_root()),
+        _workspace_fact(root),
         f"- Your commands run inside the {sandbox_backend} sandbox, not on the user's machine. "
         "The user can run commands in their own terminal.",
     ]
@@ -161,16 +166,24 @@ def _format_workspace_facts(
             lines.append(
                 "- The user can reach these ports from their machine: "
                 + "; ".join(urls)
-                + ". A server must listen on 0.0.0.0 to be reachable."
+                + f". A server must listen on {bind_to} to be reachable."
             )
     elif sandbox_preview:
         lines.append(
             "- The user can open any server you start here in Studio: its port appears "
             "in the status bar and opens in a preview pane beside the code. Bind to "
-            "0.0.0.0 or 127.0.0.1 inside the sandbox, tell the user the port, and do not "
+            f"{'127.0.0.1' if on_macos else '0.0.0.0 or 127.0.0.1'} inside the sandbox, "
+            "tell the user the port, and do not "
             "tell them to run the server themselves. Start servers with shell_start, not "
             "nohup or '&', so the user can read their logs and stop them from Studio."
         )
+        if on_macos:
+            lines.append(
+                "- This macOS sandbox lets servers listen only after the user agrees. If "
+                "binding a port fails with 'Operation not permitted', call "
+                "request_sandbox_permission with mode 'local_servers', then retry. Never "
+                "bind 0.0.0.0, so the server stays off the user's network."
+            )
     else:
         lines.append(
             "- No sandbox port is reachable from the user's machine. A server you start "

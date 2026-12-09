@@ -326,6 +326,37 @@ class TestRequestSandboxPermission:
         unsupported = await tool.execute({"mode": "open", "reason": "r"}, object())  # type: ignore[arg-type]
         assert unsupported.exit_code == 1 and "Docker" in unsupported.error
 
+    @pytest.mark.asyncio
+    async def test_local_servers_always_asks_and_flips_the_sandbox(self) -> None:
+        """#500: no access level allows listening on macOS without the user."""
+        from agent_forge.agent.approvals import ApprovalGate
+        from agent_forge.agent.permission_levels import decide_by_level
+        from agent_forge.tools.sandbox_permission import (
+            LOCAL_SERVERS_CATEGORY,
+            RequestSandboxPermissionTool,
+        )
+
+        tool = RequestSandboxPermissionTool()
+        args = {"mode": "local_servers", "reason": "Start the dev server for the preview."}
+        assert tool.approval_category_for(args) == LOCAL_SERVERS_CATEGORY
+        assert "reached from your network" in tool.approval_summary(args)
+        for level in ("review", "boundary", "auto", "full"):
+            assert decide_by_level(level, LOCAL_SERVERS_CATEGORY, None) is None
+        _, unattended = await ApprovalGate("auto").evaluate(tool.name, args, tool=tool)
+        assert unattended is not None and not unattended.approved
+
+        class _Seatbelt:
+            allowed = False
+
+            def allow_local_servers(self) -> None:
+                self.allowed = True
+
+        mac = _Seatbelt()
+        ok = await tool.execute(args, mac)  # type: ignore[arg-type]
+        assert ok.exit_code == 0 and mac.allowed
+        other = await tool.execute(args, object())  # type: ignore[arg-type]
+        assert other.exit_code == 0 and "already listen" in other.output
+
 
 class TestLiveSwitch:
     @pytest.mark.asyncio

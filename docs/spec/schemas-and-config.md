@@ -80,6 +80,7 @@ memory_limit = "512m"
 timeout_seconds = 300
 network_enabled = false
 network_mode = ""  # off | registries | allowlist | open (RFC-008); "" derives from legacy fields
+allow_local_servers = false      # macOS: let servers listen on any port; user config only (#500)
 
 [queue]
 backend = "memory"               # "memory" or "redis"
@@ -233,6 +234,7 @@ Format: `AGENT_FORGE_{SECTION}_{KEY}` (uppercase, underscored). See [Configurati
 | `AGENT_FORGE_PROVIDERS_OPENROUTER_ZDR` | `providers["openrouter"].zdr` |
 | `AGENT_FORGE_PROVIDERS_OPENROUTER_DATA_COLLECTION` | `providers["openrouter"].data_collection` |
 | `AGENT_FORGE_SANDBOX_MEMORY_LIMIT` | `sandbox.memory_limit` |
+| `AGENT_FORGE_SANDBOX_ALLOW_LOCAL_SERVERS` | `sandbox.allow_local_servers` (macOS sandbox; ignored in a project's `agent-forge.toml`) |
 | `AGENT_FORGE_QUEUE_BACKEND`        | `queue.backend`        |
 | `AGENT_FORGE_QUEUE_WORKTREE_ISOLATION` | `queue.worktree_isolation` |
 | `AGENT_FORGE_QUEUE_WORKTREE_ROOT`  | `queue.worktree_root`  |

@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 from agent_forge.sandbox.seatbelt_profile import (
@@ -48,6 +49,19 @@ def _py(code: str) -> str:
 
 def _connect_cmd(port: int) -> str:
     return _py(f"import socket; s=socket.create_connection(('127.0.0.1', {port}), 3); s.recv(2)")
+
+
+_ANY = "0.0.0.0"  # noqa: S104 - the probe checks the sandbox denies this bind
+
+
+def _listen_cmd(host: str, port: int) -> str:
+    return _py(f"import socket; s=socket.socket(); s.bind(('{host}', {port})); s.listen()")
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
 def _baseline(policy: SeatbeltPolicy, workspace: Path, temp_dir: Path) -> None:
@@ -148,18 +162,29 @@ def main() -> int:
             "/usr/bin/curl -sS --max-time 5 https://example.com -o /dev/null",
             False,
         ),
-        (
-            "listen on loopback",
-            _py("import socket; s=socket.socket(); s.bind(('127.0.0.1', 0)); s.listen()"),
-            True,
-        ),
+        # #500: Seatbelt's localhost filter also admits 0.0.0.0, so listening
+        # is off unless the port is published or the user allows local servers.
+        ("listen on loopback by default", _listen_cmd("127.0.0.1", 0), False),
+        ("listen on every interface by default", _listen_cmd(_ANY, 0), False),
     ]
+    published = _free_port()
+    other = _free_port()
+    with_ports = replace(policy, listen_ports=(published,))
+    allowed = replace(policy, allow_loopback_listen=True)
+    policy_cases: list[tuple[str, SeatbeltPolicy, str, bool]] = [
+        ("listen on a published port", with_ports, _listen_cmd("127.0.0.1", published), True),
+        ("listen on an unpublished port", with_ports, _listen_cmd("127.0.0.1", other), False),
+        ("listen after local servers allowed", allowed, _listen_cmd("127.0.0.1", 0), True),
+        # The documented caveat: once allowed, a 0.0.0.0 bind works too.
+        ("every interface after local servers allowed", allowed, _listen_cmd(_ANY, 0), True),
+    ]
+    all_cases = [(name, policy, cmd, ok) for name, cmd, ok in cases] + policy_cases
 
     _baseline(policy, workspace, temp_dir)
 
     failures = 0
-    for name, command, expect_ok in cases:
-        argv = sandbox_exec_argv(policy, ["/bin/bash", "-c", command])
+    for name, case_policy, command, expect_ok in all_cases:
+        argv = sandbox_exec_argv(case_policy, ["/bin/bash", "-c", command])
         result = subprocess.run(  # noqa: S603 - argv built above, no shell
             argv,
             capture_output=True,
@@ -193,7 +218,7 @@ def main() -> int:
     proxy.close()
     other.close()
     secret.unlink(missing_ok=True)
-    print(f"{len(cases) - failures}/{len(cases)} cases matched")
+    print(f"{len(all_cases) - failures}/{len(all_cases)} cases matched")
     return 1 if failures else 0
 
 

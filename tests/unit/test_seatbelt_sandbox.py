@@ -192,3 +192,21 @@ async def test_published_port_relays_host_port_to_the_server(tmp_path: Path) -> 
         await sb._stop_port_relays()
         server.close()
     assert sb._port_servers == []
+
+
+def test_servers_listen_only_on_published_ports_until_allowed(tmp_path: Path) -> None:
+    """#500: listening is off by default; the user's grant opens every port."""
+    sandbox = SeatbeltSandbox()
+    sandbox._repo_path = str(tmp_path)
+    sandbox._temp_dir = str(tmp_path / "t")
+    sandbox._config = SandboxConfig(
+        backend="seatbelt", published_ports=["8080:3000", "5173"], network_enabled=True
+    )
+    policy = sandbox._policy()
+    assert policy.listen_ports == (3000, 5173)
+    assert not policy.allow_loopback_listen
+    assert not sandbox.local_servers_allowed
+
+    sandbox.allow_local_servers()
+    assert sandbox.local_servers_allowed
+    assert sandbox._policy().allow_loopback_listen
