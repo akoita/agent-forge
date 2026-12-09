@@ -319,6 +319,7 @@ api_key_env = "OPENROUTER_API_KEY"
 
 [mcp]
 enabled = true
+oauth_client_metadata_url = ""  # HTTPS Client ID Metadata Document used as the OAuth client id
 
 [mcp.servers.filesystem]
 transport = "stdio"
@@ -335,6 +336,15 @@ url = "https://mcp.example.com/mcp"
 auth_env = "MCP_API_TOKEN"
 allow_tools = ["search_docs", "get_issue"]
 deny_tools = ["delete_issue"]
+
+[mcp.servers.tracker]            # OAuth 2.1: run `agent-forge auth mcp tracker` once
+transport = "http"
+url = "https://tracker.example.com/mcp"
+oauth = true
+oauth_client_id = ""             # pre-registered client; empty uses a metadata document or DCR
+oauth_issuer = ""                # issuer oauth_client_id belongs to; a different one is refused
+oauth_scopes = []                # extra scopes beyond the server's challenge
+oauth_redirect_port = 0          # loopback port for the redirect; 0 picks a free one
 ```
 
 ```bash

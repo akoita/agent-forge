@@ -158,6 +158,7 @@ fallback_models = []
 
 [mcp]
 enabled = true
+oauth_client_metadata_url = ""     # HTTPS Client ID Metadata Document (OAuth client id)
 
 [mcp.servers.filesystem]
 transport = "stdio"                # "stdio" or "http"
@@ -170,6 +171,13 @@ startup_timeout_seconds = 15.0
 failure_threshold = 3
 recovery_timeout_seconds = 30.0
 max_output_chars = 32768
+# HTTP servers only: OAuth 2.1 via `agent-forge auth mcp <name>` (#289)
+oauth = false
+oauth_client_id = ""
+oauth_client_secret_env = ""
+oauth_issuer = ""
+oauth_scopes = []
+oauth_redirect_port = 0
 ```
 
 ### 5.3 Run Persistence

@@ -55,6 +55,7 @@ otel = [
     "opentelemetry-exporter-otlp-proto-http>=1.30",
 ]
 dev = [
+    "mcp>=2.3",  # official SDK, the 2026-07-28 reference server in tests
     "opentelemetry-sdk>=1.30",
     "opentelemetry-exporter-otlp-proto-http>=1.30",
     "pytest>=8.0",
