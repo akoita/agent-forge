@@ -768,8 +768,12 @@ async def run_agent_task(
     task_images: list[ImageContent] | None = None,
     warm_sandbox: WarmSandbox | None = None,
     system_prompt: str | None = None,
+    journal_factory: Callable[[str], Any] | None = None,
 ) -> AgentRun:
     """Compose dependencies and execute an agent task via :func:`execute_agent_run`.
+
+    Pass *journal_factory* to choose where the run's journal lives: it gets the
+    run id and returns a :class:`RunJournal` (the public ``SessionStore`` seam).
 
     Pass *warm_sandbox* from an interactive session to reuse one sandbox across
     turns: the turn borrows it instead of starting and stopping its own.
@@ -885,6 +889,7 @@ async def run_agent_task(
             react_loop_fn=react_loop_fn,
             stream_tokens=stream_tokens,
             manage_sandbox=warm_sandbox is None,
+            journal=journal_factory(agent_run.id) if journal_factory is not None else None,
         )
         if dev_session is not None:
             dev_session.record_turn(
