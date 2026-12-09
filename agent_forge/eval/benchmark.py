@@ -9,7 +9,7 @@ import statistics
 import subprocess
 import tempfile
 import time
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -70,6 +70,24 @@ if TYPE_CHECKING:
 
     from agent_forge.config import ForgeConfig, ModelProfileSettings
     from agent_forge.llm.base import LLMConfig, LLMResponse, Message, ToolDefinition
+
+
+@dataclass(frozen=True)
+class HarnessVariant:
+    """A harness change to measure against the default (#507, #508).
+
+    Attributes:
+        name: Label added to the profile name in the report.
+        drop_tools: Built-in tools removed from the agent's tool set.
+        verify_rule: Keep the system prompt's "verify your changes" instruction.
+    """
+
+    name: str = "default"
+    drop_tools: frozenset[str] = frozenset()
+    verify_rule: bool = True
+
+
+DEFAULT_VARIANT = HarnessVariant()
 
 
 class TaskAttemptResult(BaseModel):
@@ -549,11 +567,14 @@ async def _run_single_attempt(
     max_tokens_per_run: int,
     timeout_seconds: int,
     trajectory_dir: Path | None = None,
+    variant: HarnessVariant = DEFAULT_VARIANT,
 ) -> TaskAttemptResult:
     temperature = (
         profile.temperature if profile.temperature is not None else config.agent.temperature
     )
     tools = create_default_registry(load_plugins=False)
+    for name in variant.drop_tools:
+        tools.unregister(name)
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix=f"bench-{task.id}-") as tmp_dir:
         repo_path = materialize_task_repo(task, Path(tmp_dir) / "repo")
@@ -589,6 +610,7 @@ async def _run_single_attempt(
                 repo_instructions=repo_instructions,
                 repo_map=repo_map_text,
                 scoped_instructions=scoped_instructions,
+                verify_rule=variant.verify_rule,
             ),
         )
         run = AgentRun(task=task.prompt, repo_path=str(repo_path), config=agent_cfg)
@@ -810,6 +832,7 @@ async def _run_profile_attempts(
     timeout_seconds: int,
     trajectory_dir: Path | None,
     max_concurrency: int,
+    variant: HarnessVariant = DEFAULT_VARIANT,
 ) -> list[TaskAttemptResult]:
     semaphore = asyncio.Semaphore(max_concurrency)
 
@@ -828,6 +851,7 @@ async def _run_profile_attempts(
                 max_tokens_per_run=max_tokens_per_run,
                 timeout_seconds=timeout_seconds,
                 trajectory_dir=trajectory_dir,
+                variant=variant,
             )
 
     if max_concurrency == 1:
@@ -854,8 +878,13 @@ async def run_benchmark(
     timeout_seconds: int = 180,
     trajectory_dir: Path | None = None,
     max_concurrency: int = 1,
+    variant: HarnessVariant = DEFAULT_VARIANT,
 ) -> BenchmarkReport:
-    """Run pinned coding benchmark tasks across selected model profiles."""
+    """Run pinned coding benchmark tasks across selected model profiles.
+
+    A non-default *variant* changes the harness (tools, prompt rules) and is
+    named in each profile's summary as ``<profile>@<variant>``.
+    """
     if attempts < 1:
         msg = "attempts must be >= 1"
         raise ValueError(msg)
@@ -916,10 +945,11 @@ async def run_benchmark(
             timeout_seconds=timeout_seconds,
             trajectory_dir=trajectory_dir,
             max_concurrency=max_concurrency,
+            variant=variant,
         )
         summaries.append(
             summarize_profile(
-                name,
+                name if variant == DEFAULT_VARIANT else f"{name}@{variant.name}",
                 profile,
                 results,
                 temperature=temperature,

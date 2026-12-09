@@ -1,0 +1,65 @@
+{
+  "meta": {
+    "model": "claude-haiku-5-5",
+    "tasks": 12,
+    "attempts": 5,
+    "max_iterations": 15,
+    "max_usd": 2.0,
+    "spent_usd": 0.279737
+  },
+  "rows": [
+    {
+      "variant": "default",
+      "runs": 60,
+      "verified": 53,
+      "ci_low": 0.778,
+      "ci_high": 0.942,
+      "mean_cost_usd": 0.00156,
+      "total_cost_usd": 0.093602,
+      "mean_tokens": 26878,
+      "mean_steps": 3.72,
+      "mean_tool_calls": 5.38,
+      "tool_errors": 61,
+      "mean_latency_seconds": 9.4,
+      "failed_tasks": [
+        "fix-env-template-expander",
+        "fix-lru-cache-eviction"
+      ]
+    },
+    {
+      "variant": "trimmed_tools",
+      "runs": 60,
+      "verified": 55,
+      "ci_low": 0.819,
+      "ci_high": 0.964,
+      "mean_cost_usd": 0.001452,
+      "total_cost_usd": 0.087102,
+      "mean_tokens": 21236,
+      "mean_steps": 3.42,
+      "mean_tool_calls": 5.27,
+      "tool_errors": 64,
+      "mean_latency_seconds": 9.4,
+      "failed_tasks": [
+        "fix-lru-cache-eviction"
+      ]
+    },
+    {
+      "variant": "no_verify_rule",
+      "runs": 60,
+      "verified": 54,
+      "ci_low": 0.799,
+      "ci_high": 0.953,
+      "mean_cost_usd": 0.001651,
+      "total_cost_usd": 0.099033,
+      "mean_tokens": 27438,
+      "mean_steps": 3.8,
+      "mean_tool_calls": 5.52,
+      "tool_errors": 88,
+      "mean_latency_seconds": 10.2,
+      "failed_tasks": [
+        "fix-env-template-expander",
+        "fix-lru-cache-eviction"
+      ]
+    }
+  ]
+}
