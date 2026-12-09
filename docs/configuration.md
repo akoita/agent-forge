@@ -51,6 +51,12 @@ redis_url = "redis://localhost:6379/0"
 max_concurrent_runs = 4
 worktree_isolation = true       # isolate parallel queued runs in git worktrees
 
+[skills]
+enabled = true                  # Agent Skills (SKILL.md) discovery; see features/agent-skills.md
+project = true                  # load skills from the workspace's .agent-forge/.agents/.claude skills
+user = true                     # load skills from the same folders under your home directory
+extra_dirs = []                 # more folders that hold skill subfolders (lowest precedence)
+
 [subagents]
 enabled = false                 # opt-in spawn_subagent delegation (or --subagents)
 max_depth = 1                   # recursion guard (1..3)
@@ -564,4 +570,4 @@ agent-forge session compact <session-id> --keep-recent 2
 agent-forge session delete <session-id>
 ```
 
-Inside `agent-forge chat`, use `/diff [--stat]`, `/undo [--force]`, `/subagents`, `/apply <branch> [--strategy merge|rebase]`, `/sessions [--all] [N]`, `/resume <id|latest>`, `/compact [keep_recent]`, `/context`, `/model [spec]`, `/clear [--sandbox]`, `/help`, or `/exit`. Enter multiline prompts via trailing `\` or `"""..."""` blocks.
+Inside `agent-forge chat`, use `/diff [--stat]`, `/undo [--force]`, `/subagents`, `/apply <branch> [--strategy merge|rebase]`, `/sessions [--all] [N]`, `/resume <id|latest>`, `/compact [keep_recent]`, `/context`, `/model [spec]`, `/skills`, `/skill <name> [request]`, `/clear [--sandbox]`, `/help`, or `/exit`. Enter multiline prompts via trailing `\` or `"""..."""` blocks.

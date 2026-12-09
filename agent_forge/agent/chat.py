@@ -22,6 +22,7 @@ from agent_forge.agent.runner import (
     _create_provider_from_config,
     _prepare_agent_run_for_task,
     _sync_context_engine_window,
+    attach_skill_tool,
     attach_subagent_tool,
     build_sandbox_config,
     execute_agent_run,
@@ -63,6 +64,8 @@ _HELP_TEXT = """Available slash commands:
   /memory [add|remove|clear]
                           Inspect or update persistent repo memory (.agent-forge/memory.md)
   /model [spec]           Show or switch active model (model, provider/model, or profile)
+  /skills                 List the Agent Skills found for this repository
+  /skill <name> [request] Load a skill's instructions and run [request] with them
   /clear [--sandbox]      Reset conversation history and optionally restart the warm sandbox
   /help                   Show this help message
   /exit, /quit            Save session state, stop the warm sandbox, and exit"""
@@ -217,6 +220,7 @@ class ChatSessionRuntime:
             tools.register(RequestSandboxPermissionTool())
         else:
             tools = self._tools_factory()
+        attach_skill_tool(self.cfg, tools, self.session.repo_path)
         self._mcp_manager = await _attach_mcp_tools(self.cfg, tools)
         self._tools = tools
         return tools
@@ -920,6 +924,60 @@ class ChatSessionRuntime:
             output="Usage: /memory [list | add <text> | remove <id> | clear]",
         )
 
+    def _skill_catalog(self) -> Any:
+        from agent_forge.config import SkillsSettings
+        from agent_forge.skills.loader import discover_skills
+
+        raw = getattr(self.cfg, "skills", None)
+        settings = raw if isinstance(raw, SkillsSettings) else SkillsSettings()
+        if not settings.enabled:
+            return None
+        return discover_skills(
+            self.session.repo_path,
+            include_project=settings.project,
+            include_user=settings.user,
+            extra_dirs=settings.extra_dirs,
+        )
+
+    async def _handle_skills_command(self) -> SlashCommandResult:
+        catalog = self._skill_catalog()
+        if catalog is None:
+            return SlashCommandResult(
+                handled=True, output="Skills are turned off ([skills] enabled)."
+            )
+        if not len(catalog):
+            return SlashCommandResult(handled=True, output="No skills found.")
+        lines = ["Skills:"]
+        for skill in sorted(catalog.skills.values(), key=lambda s: s.name):
+            flag = "" if skill.model_invocable else " (only via /skill)"
+            lines.append(f"  {skill.name} [{skill.scope}]{flag}: {skill.description[:100]}")
+        lines.extend(f"  ! {note}" for note in catalog.diagnostics)
+        return SlashCommandResult(handled=True, output="\n".join(lines))
+
+    async def _handle_skill_command(self, args: list[str]) -> SlashCommandResult:
+        from agent_forge.tools.activate_skill import ActivateSkillTool
+
+        if not args:
+            return SlashCommandResult(handled=True, output="Usage: /skill <name> [request]")
+        catalog = self._skill_catalog()
+        skill = catalog.get(args[0]) if catalog is not None else None
+        if skill is None:
+            return SlashCommandResult(
+                handled=True, output=f"Unknown skill: {args[0]}. Type /skills to list them."
+            )
+        loaded = await ActivateSkillTool(catalog, self.session.repo_path).render_activation(
+            skill, None
+        )
+        if loaded.error:
+            return SlashCommandResult(handled=True, output=loaded.error)
+        request = " ".join(args[1:]).strip() or f"Apply the {skill.name} skill to this repository."
+        prompt = f"{loaded.output}\n\nFollow the skill above for this request:\n{request}"
+        return SlashCommandResult(
+            handled=True,
+            output=f"Loaded skill {skill.name}.",
+            payload={"prompt": prompt, "skill": skill.name},
+        )
+
     async def handle_slash_command(self, line: str) -> SlashCommandResult:
         """Dispatch a ``/...`` slash command locally without invoking the model."""
         stripped = line.strip()
@@ -961,6 +1019,8 @@ class ChatSessionRuntime:
             "/resume": lambda: self._handle_resume_command(args),
             "/memory": lambda: self._handle_memory_command(args),
             "/model": lambda: self._handle_model_command(args),
+            "/skills": self._handle_skills_command,
+            "/skill": lambda: self._handle_skill_command(args),
         }
         handler = handlers.get(cmd)
         if handler is not None:
@@ -1378,6 +1438,11 @@ async def run_chat_repl(
                     coordinator.emit_output(cmd_res.output)
                 if cmd_res.should_exit:
                     break
+                skill_prompt = cmd_res.payload.get("prompt")
+                if isinstance(skill_prompt, str) and skill_prompt:
+                    await _run_repl_turn(
+                        runtime, skill_prompt, coordinator, stream_tokens=stream_tokens
+                    )
                 continue
             await _run_repl_turn(runtime, stripped, coordinator, stream_tokens=stream_tokens)
     finally:

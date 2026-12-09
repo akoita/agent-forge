@@ -1,9 +1,9 @@
 """Skills bundled with Agent Forge, in the Agent Skills ``SKILL.md`` format.
 
 Each skill lives in ``agent_forge/skills/<name>/SKILL.md``: YAML front matter
-with ``name`` and ``description``, then the instructions. Until the general
-skill loader (#285) discovers them, code reads a bundled skill's body with
-:func:`bundled_skill_body`.
+with ``name`` and ``description``, then the instructions. Code reads a bundled
+skill's body with :func:`bundled_skill_body`. Skills in a project or the user's
+home are discovered by :mod:`agent_forge.skills.loader` (#285).
 """
 
 from __future__ import annotations

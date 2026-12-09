@@ -57,6 +57,14 @@ def _format_rules(
         else _CHECK_STATUS
     )
     rules = [
+        *(
+            [
+                "Before anything else, check the skills listed under activate_skill. "
+                "If one matches the task, load it and follow it."
+            ]
+            if "activate_skill" in tool_names
+            else []
+        ),
         "Always read relevant files before making changes.",
         edit_rule,
         check_rule,

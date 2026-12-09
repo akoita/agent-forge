@@ -871,6 +871,9 @@ class ContextEngine:
                     continue
                 call_info = call_lookup.get(msg.tool_call_id or "")
                 tc = call_info[1] if call_info is not None else None
+                if tc is not None and tc.name == "activate_skill":
+                    # Skill instructions are durable guidance; keep them whole (#285).
+                    continue
                 superseded = False
                 if tc is not None and tc.name == "read_file":
                     path = normalize_workspace_path(str(tc.arguments.get("path", "")))

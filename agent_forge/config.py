@@ -365,6 +365,18 @@ def _default_providers() -> dict[str, ProviderSettings]:
     }
 
 
+class SkillsSettings(BaseModel):
+    """Agent Skills discovery (``SKILL.md`` folders, #285)."""
+
+    enabled: bool = True
+    project: bool = True
+    """Load skills from the workspace's ``.agent-forge``, ``.agents`` and ``.claude`` skills."""
+    user: bool = True
+    """Load skills from the same folders under the user's home directory."""
+    extra_dirs: list[str] = Field(default_factory=list)
+    """Further folders that hold skill subfolders, lowest precedence."""
+
+
 class SubagentSettings(BaseModel):
     """Settings governing bounded hierarchical subagent delegation."""
 
@@ -384,6 +396,7 @@ class ForgeConfig(BaseModel):
     context: ContextSettings = Field(default_factory=ContextSettings)
     routing: RoutingSettings = Field(default_factory=RoutingSettings)
     mcp: MCPSettings = Field(default_factory=MCPSettings)
+    skills: SkillsSettings = Field(default_factory=SkillsSettings)
     sandbox: SandboxSettings = Field(default_factory=SandboxSettings)
     queue: QueueSettings = Field(default_factory=QueueSettings)
     subagents: SubagentSettings = Field(default_factory=SubagentSettings)

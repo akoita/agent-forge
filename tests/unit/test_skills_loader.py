@@ -1,0 +1,223 @@
+"""Agent Skills discovery, progressive disclosure and activation (#285)."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from agent_forge.agent.prompts import build_system_prompt
+from agent_forge.agent.runner import attach_skill_tool
+from agent_forge.config import ForgeConfig, SkillsSettings
+from agent_forge.skills.loader import discover_skills, parse_skill
+from agent_forge.tools import create_default_registry
+from agent_forge.tools.activate_skill import ActivateSkillTool
+
+BODY_MARKER = "UNIQUE-BODY-MARKER-7f3a"
+
+
+def _write_skill(
+    root: Path, name: str, description: str, *, extra: str = "", body: str = ""
+) -> Path:
+    folder = root / name
+    folder.mkdir(parents=True, exist_ok=True)
+    text = (
+        f"---\nname: {name}\ndescription: {description}\n{extra}---\n\n"
+        f"# {name}\n\n{body or BODY_MARKER}\n"
+    )
+    (folder / "SKILL.md").write_text(text, encoding="utf-8")
+    return folder
+
+
+@pytest.fixture
+def dirs(tmp_path: Path) -> tuple[Path, Path]:
+    repo = tmp_path / "repo"
+    home = tmp_path / "home"
+    repo.mkdir()
+    home.mkdir()
+    return repo, home
+
+
+def test_discovers_project_and_user_scopes(dirs: tuple[Path, Path]) -> None:
+    repo, home = dirs
+    _write_skill(repo / ".agents/skills", "lint-fix", "Fix lint errors. Use when lint fails.")
+    _write_skill(home / ".claude/skills", "release-notes", "Write release notes.")
+    catalog = discover_skills(repo, home=home)
+    assert set(catalog.skills) == {"lint-fix", "release-notes"}
+    assert catalog.skills["lint-fix"].scope == "project"
+    assert catalog.skills["release-notes"].scope == "user"
+
+
+def test_project_overrides_user_and_records_shadowing(dirs: tuple[Path, Path]) -> None:
+    repo, home = dirs
+    _write_skill(repo / ".agents/skills", "review", "Project review.")
+    _write_skill(home / ".agents/skills", "review", "User review.")
+    catalog = discover_skills(repo, home=home)
+    assert catalog.skills["review"].description == "Project review."
+    assert any("shadowed" in note for note in catalog.diagnostics)
+
+
+def test_client_folder_wins_within_a_scope(dirs: tuple[Path, Path]) -> None:
+    repo, home = dirs
+    _write_skill(repo / ".agent-forge/skills", "deploy", "Native.")
+    _write_skill(repo / ".claude/skills", "deploy", "Claude folder.")
+    assert discover_skills(repo, home=home).skills["deploy"].description == "Native."
+
+
+def test_lenient_parsing(tmp_path: Path) -> None:
+    folder = tmp_path / "Bad_Name"
+    folder.mkdir()
+    (folder / "SKILL.md").write_text(
+        "---\nname: Bad_Name\ndescription: Use this skill when: the user asks\n---\nbody\n",
+        encoding="utf-8",
+    )
+    skill, notes = parse_skill(folder / "SKILL.md", "project")
+    assert skill is not None
+    assert skill.description == "Use this skill when: the user asks"
+    assert any("naming rules" in n for n in notes)
+
+    (folder / "SKILL.md").write_text("---\nname: x\n---\nbody\n", encoding="utf-8")
+    skill, notes = parse_skill(folder / "SKILL.md", "project")
+    assert skill is None
+    assert "description is missing" in notes[0]
+
+
+def test_disable_model_invocation_hides_from_catalog(dirs: tuple[Path, Path]) -> None:
+    repo, home = dirs
+    _write_skill(
+        repo / ".agents/skills", "manual", "Manual only.", extra="disable-model-invocation: true\n"
+    )
+    catalog = discover_skills(repo, home=home)
+    assert catalog.get("manual") is not None
+    assert catalog.model_visible() == []
+
+
+def test_bodies_add_no_tokens_to_first_request(dirs: tuple[Path, Path]) -> None:
+    """Undisclosed skill bodies stay out of the first request (acceptance criterion)."""
+    repo, home = dirs
+    _write_skill(repo / ".agents/skills", "alpha", "Alpha skill.", body=BODY_MARKER * 200)
+    catalog = discover_skills(repo, home=home)
+    tool = ActivateSkillTool(catalog, repo)
+    registry = create_default_registry(load_plugins=False)
+    baseline = build_system_prompt("task", registry.list_definitions())
+    registry.register(tool)
+    with_skill = build_system_prompt("task", registry.list_definitions())
+    request = with_skill + str(tool.parameters)
+    assert BODY_MARKER not in request
+    assert "<name>alpha</name>" in request
+    # The catalog costs a short, fixed amount whatever the body size.
+    assert len(with_skill) - len(baseline) < 1_200
+
+
+def test_activation_returns_wrapped_body_and_resources(dirs: tuple[Path, Path]) -> None:
+    repo, home = dirs
+    folder = _write_skill(repo / ".agents/skills", "docs", "Write docs.")
+    (folder / "references").mkdir()
+    (folder / "references/guide.md").write_text("guide text", encoding="utf-8")
+    tool = ActivateSkillTool(discover_skills(repo, home=home), repo)
+    result = asyncio.run(tool.execute({"name": "docs"}, sandbox=None))  # type: ignore[arg-type]
+    assert result.exit_code == 0
+    assert result.output.startswith('<skill_content name="docs">')
+    assert BODY_MARKER in result.output
+    assert "<file>references/guide.md</file>" in result.output
+    assert "/.agents/skills/docs" in result.output  # project skill runs in place
+
+    ref = asyncio.run(tool.execute({"name": "docs", "file": "references/guide.md"}, sandbox=None))  # type: ignore[arg-type]
+    assert "guide text" in ref.output
+    escape = asyncio.run(
+        tool.execute({"name": "docs", "file": "../../../etc/passwd"}, sandbox=None)
+    )  # type: ignore[arg-type]
+    assert escape.exit_code == 1
+
+
+def test_unknown_skill_is_an_error(dirs: tuple[Path, Path]) -> None:
+    repo, home = dirs
+    _write_skill(repo / ".agents/skills", "docs", "Write docs.")
+    tool = ActivateSkillTool(discover_skills(repo, home=home), repo)
+    result = asyncio.run(tool.execute({"name": "nope"}, sandbox=None))  # type: ignore[arg-type]
+    assert result.exit_code == 1
+    assert "docs" in (result.error or "")
+
+
+class _ShellSandbox:
+    """Runs commands with a local shell; stands in for a sandbox in this test."""
+
+    def __init__(self, tmpdir: Path) -> None:
+        self.tmpdir = tmpdir
+        self.commands: list[str] = []
+
+    async def exec(self, command: str, *, timeout_seconds: int = 30) -> SimpleNamespace:
+        self.commands.append(command)
+        env = {**os.environ, "TMPDIR": str(self.tmpdir)}
+        proc = subprocess.run(  # noqa: S603
+            ["bash", "-c", command],  # noqa: S607
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=timeout_seconds,
+            check=False,
+        )
+        return SimpleNamespace(exit_code=proc.returncode, stdout=proc.stdout, stderr=proc.stderr)
+
+
+def test_user_skill_scripts_are_staged_into_the_sandbox(
+    dirs: tuple[Path, Path], tmp_path: Path
+) -> None:
+    repo, home = dirs
+    folder = _write_skill(home / ".agents/skills", "tooling", "Has a script.")
+    (folder / "scripts").mkdir()
+    (folder / "scripts/run.py").write_text("print('hi')\n" + "#" * 300_000, encoding="utf-8")
+    sandbox_tmp = tmp_path / "sandbox-tmp"
+    sandbox_tmp.mkdir()
+    sandbox = _ShellSandbox(sandbox_tmp)
+    tool = ActivateSkillTool(discover_skills(repo, home=home), repo)
+    result = asyncio.run(tool.execute({"name": "tooling"}, sandbox=sandbox))  # type: ignore[arg-type]
+    staged = sandbox_tmp / "agent-forge-skills/tooling"
+    assert (staged / "scripts/run.py").is_file()
+    assert f"Skill folder in the sandbox: {staged}" in result.output
+    assert all(len(c) < 128 * 1024 for c in sandbox.commands)
+
+
+def test_attach_skill_tool_registers_only_when_skills_exist(
+    dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, home = dirs
+    monkeypatch.setattr(Path, "home", classmethod(lambda _cls: home))
+    cfg = ForgeConfig()
+    registry = create_default_registry(load_plugins=False)
+    assert attach_skill_tool(cfg, registry, repo) == 0
+    assert not registry.has("activate_skill")
+
+    _write_skill(repo / ".agents/skills", "docs", "Write docs.")
+    assert attach_skill_tool(cfg, registry, repo) == 1
+    assert registry.has("activate_skill")
+
+    off = ForgeConfig(skills=SkillsSettings(enabled=False))
+    fresh = create_default_registry(load_plugins=False)
+    assert attach_skill_tool(off, fresh, repo) == 0
+
+
+def test_agent_toolkit_skill_parses_unmodified(tmp_path: Path) -> None:
+    """A skill in the agent-toolkit layout (folded description, extra folders) loads."""
+    text = (
+        "---\nname: plan-milestone\ndescription: >-\n  Plan an executable project milestone by\n"
+        "  discovering repository guidance.\n---\n\n# Plan milestone\n"
+    )
+    (tmp_path / "plan-milestone/agents").mkdir(parents=True)
+    (tmp_path / "plan-milestone/SKILL.md").write_text(text, encoding="utf-8")
+    skill, notes = parse_skill(tmp_path / "plan-milestone/SKILL.md", "extra")
+    assert skill is not None and notes == []
+    assert skill.description.startswith("Plan an executable project milestone")
+
+
+def test_prompt_points_at_skills_only_when_the_tool_exists(dirs: tuple[Path, Path]) -> None:
+    repo, home = dirs
+    registry = create_default_registry(load_plugins=False)
+    assert "check the skills" not in build_system_prompt("t", registry.list_definitions())
+    _write_skill(repo / ".agents/skills", "docs", "Write docs.")
+    registry.register(ActivateSkillTool(discover_skills(repo, home=home), repo))
+    assert "check the skills" in build_system_prompt("t", registry.list_definitions())
