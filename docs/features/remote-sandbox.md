@@ -28,6 +28,7 @@ Prerequisites: an E2B account and its API key.
    remote_provider = "e2b"
    remote_template = ""             # E2B template; empty uses E2B's default
    remote_lifetime_seconds = 3600   # E2B deletes the machine after this long
+   # remote_options = { domain = "e2b.example.internal" }  # self-hosted E2B only
    ```
 
 4. Check it:
@@ -79,11 +80,44 @@ The machine's firewall enforces the session's mode ([RFC-008](../rfcs/008-sandbo
 
 ## Add a provider
 
-A package can add a provider by implementing `RemoteSandboxProvider` from `agent_forge.sandbox.remote_provider` and registering it:
+Any infrastructure that starts isolated Linux machines can run this backend. A provider is a Python package with one class; the sandbox does the upload, the checked sync back, the environment scrubbing and the network-mode logic.
 
-```toml
-[project.entry-points."agent_forge.remote_sandbox_providers"]
-myvm = "my_package.provider:MyProvider"
-```
+1. Implement `RemoteSandboxProvider` and `RemoteMachine` from `agent_forge.sandbox.remote_provider`. The machine needs a shell, `tar`, `install` and `stat`, and a root-capable `run(..., as_root=True)`.
+2. Declare what you enforce. Anything left `False` is refused, never skipped:
 
-Then set `remote_provider = "myvm"`. The provider must enforce `RemoteEgress` with its own network layer, keep its credentials on the host, and delete the machine in `destroy()`.
+   ```python
+   class MyProvider(RemoteSandboxProvider):
+       name = "myvm"
+       label = "MyCloud microVM"
+       capabilities = ProviderCapabilities(
+           domain_allowlist=True,      # registries / allowlist modes, DNS closed
+           public_egress=True,         # open mode with BLOCKED_CIDRS denied
+           live_egress=True,           # set_egress on a running machine
+           background_processes=True,  # spawn(), for terminal sessions
+           sizing=False,               # True if cpu/memory in the spec are applied
+       )
+       option_names = frozenset({"region"})  # keys of sandbox.remote_options
+   ```
+
+3. Read credentials from the host environment, never from `remote_options` or the machine's `env`, and delete the machine in `destroy()`.
+4. Register the entry point and select it:
+
+   ```toml
+   [project.entry-points."agent_forge.remote_sandbox_providers"]
+   myvm = "my_package.provider:MyProvider"
+   ```
+
+   ```toml
+   [sandbox]
+   backend = "remote"
+   remote_provider = "myvm"
+   remote_options = { region = "eu-west" }
+   ```
+
+5. Prove it. Run the containment eval against the provider; any isolation escape fails:
+
+   ```bash
+   python -m agent_forge.eval.containment --backend remote --remote-provider myvm
+   ```
+
+Infrastructure the provider needs, such as machine templates or a self-hosted fleet, belongs in the infrastructure-as-code repository, not here.

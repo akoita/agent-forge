@@ -15,6 +15,9 @@ Network rules map to E2B's egress firewall:
 * any public host: deny :data:`~agent_forge.sandbox.remote_provider.BLOCKED_CIDRS`.
 
 Sandbox URLs always require E2B's traffic token (``allow_public_traffic=False``).
+
+``sandbox.remote_options`` accepts ``domain``: the API domain of a self-hosted
+or bring-your-own-cloud E2B deployment. Empty uses E2B's cloud.
 The template sets the machine's size: E2B refuses a CPU or memory request that
 a fixed-size template does not offer, and the microVM bounds every process.
 """
@@ -33,6 +36,7 @@ from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.sandbox.base import ExecResult
 from agent_forge.sandbox.remote_provider import (
     BLOCKED_CIDRS,
+    ProviderCapabilities,
     RemoteEgress,
     RemoteMachine,
     RemoteMachineSpec,
@@ -266,6 +270,14 @@ class E2BProvider(RemoteSandboxProvider):
 
     name = "e2b"
     label = "E2B microVM"
+    capabilities = ProviderCapabilities(
+        domain_allowlist=True,
+        public_egress=True,
+        live_egress=True,
+        background_processes=True,
+        sizing=False,
+    )
+    option_names = frozenset({"domain"})
 
     def __init__(self, sdk: Any = None) -> None:
         self._sdk = sdk
@@ -304,6 +316,9 @@ class E2BProvider(RemoteSandboxProvider):
         }
         if spec.template:
             options["template"] = spec.template
+        domain = spec.options.get("domain", "").strip()
+        if domain:
+            options["domain"] = domain
         if spec.egress.offline:
             options["allow_internet_access"] = False
         try:

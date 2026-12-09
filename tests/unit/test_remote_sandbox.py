@@ -22,6 +22,7 @@ from agent_forge.sandbox.remote import (
 )
 from agent_forge.sandbox.remote_provider import (
     BLOCKED_CIDRS,
+    ProviderCapabilities,
     RemoteEgress,
     RemoteMachine,
     RemoteMachineSpec,
@@ -140,6 +141,14 @@ class _LocalMachine(RemoteMachine):
 class _LocalProvider(RemoteSandboxProvider):
     name = "local"
     label = "Local test machine"
+    capabilities = ProviderCapabilities(
+        domain_allowlist=True,
+        public_egress=True,
+        live_egress=True,
+        background_processes=True,
+        sizing=True,
+    )
+    option_names = frozenset({"region"})
 
     def __init__(self) -> None:
         self.machines: list[_LocalMachine] = []
@@ -455,3 +464,131 @@ async def test_e2b_set_egress_updates_firewall_and_pins(monkeypatch: pytest.Monk
     assert "example.com" not in raw.runs[-1]["command"]
     await machine.set_egress(RemoteEgress())
     assert raw.network_updates[-1]["allow_internet_access"] is False
+
+
+# -- capabilities and options (#539) ----------------------------------------
+
+
+class _OfflineOnlyProvider(_LocalProvider):
+    """A provider that declares nothing: offline machines only."""
+
+    name = "bare"
+    capabilities = ProviderCapabilities()
+    option_names = frozenset()
+
+
+@pytest.mark.parametrize(
+    ("overrides", "missing"),
+    [
+        ({"network_mode": "open"}, "open network access"),
+        ({"network_mode": "allowlist", "allowed_egress_domains": ["api.example.com"]}, "allowlist"),
+        ({"network_mode": "registries"}, "allowlist"),
+    ],
+)
+async def test_provider_without_capability_refuses_before_starting(
+    repo: Path, tmp_path: Path, overrides: dict[str, Any], missing: str
+) -> None:
+    provider = _OfflineOnlyProvider()
+    with pytest.raises(SandboxStartupError, match=missing):
+        await RemoteSandbox(provider).start(str(repo), _config(tmp_path, **overrides))
+    assert provider.machines == []
+
+
+async def test_offline_only_provider_runs_offline_and_refuses_changes(
+    repo: Path, tmp_path: Path
+) -> None:
+    provider = _OfflineOnlyProvider()
+    sandbox = RemoteSandbox(provider)
+    # setup_command gets no registries: the provider cannot narrow or reopen the network.
+    await sandbox.start(str(repo), _config(tmp_path, setup_command="true"))
+    try:
+        assert all(e.offline for e in provider.machines[0].egress_history)
+        assert not sandbox.supports_network_modes
+        with pytest.raises(NotImplementedError, match="cannot change"):
+            await sandbox.set_network_mode("open")
+        with pytest.raises(NotImplementedError, match="terminal sessions"):
+            await sandbox.start_session("sleep 1")
+        assert sandbox.describe()["limits"].startswith("machine size")
+    finally:
+        await sandbox.stop()
+
+
+async def test_live_change_refuses_a_rule_the_provider_cannot_enforce(
+    repo: Path, tmp_path: Path
+) -> None:
+    class _NoPublic(_LocalProvider):
+        capabilities = ProviderCapabilities(live_egress=True, domain_allowlist=True)
+
+    provider = _NoPublic()
+    sandbox = RemoteSandbox(provider)
+    await sandbox.start(str(repo), _config(tmp_path))
+    try:
+        assert sandbox.supports_network_modes
+        with pytest.raises(ValueError, match="open network access"):
+            await sandbox.set_network_mode("open")
+        assert provider.machines[0].egress_history[-1].offline
+        await sandbox.set_network_mode("allowlist", extra_domains=["api.example.com"])
+    finally:
+        await sandbox.stop()
+
+
+async def test_remote_options_reach_the_provider_and_unknown_keys_fail(
+    repo: Path, tmp_path: Path
+) -> None:
+    provider = _LocalProvider()
+    sandbox = RemoteSandbox(provider)
+    await sandbox.start(str(repo), _config(tmp_path, remote_options={"region": "eu"}))
+    await sandbox.stop()
+    assert provider.machines[0].spec.options == {"region": "eu"}
+
+    other = _LocalProvider()
+    with pytest.raises(SandboxStartupError, match=r"remote_options token \(accepted: region\)"):
+        await RemoteSandbox(other).start(
+            str(repo), _config(tmp_path, remote_options={"token": "x"})
+        )
+    assert other.machines == []
+
+
+def test_capabilities_default_to_offline_only() -> None:
+    caps = ProviderCapabilities()
+    assert caps.refuses(RemoteEgress()) == ""
+    assert caps.refuses(RemoteEgress(allow_public=True))
+    assert caps.refuses(RemoteEgress(domains=("pypi.org",)))
+    assert RemoteSandboxProvider.capabilities == caps
+    assert RemoteSandboxProvider.option_names == frozenset()
+
+
+async def test_e2b_declares_capabilities_and_passes_domain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    caps = e2b.E2BProvider.capabilities
+    assert caps.domain_allowlist and caps.public_egress and caps.live_egress
+    assert caps.background_processes and not caps.sizing
+    assert e2b.E2BProvider.option_names == frozenset({"domain"})
+
+    sdk = _fake_sdk()
+    monkeypatch.setenv("E2B_API_KEY", "e2b_test_key")
+    provider = e2b.E2BProvider(sdk=sdk)
+    machine = await provider.create(RemoteMachineSpec(options={"domain": "e2b.internal.test"}))
+    assert sdk.created[0].options["domain"] == "e2b.internal.test"
+    await machine.destroy()
+    plain = await provider.create(RemoteMachineSpec())
+    assert "domain" not in sdk.created[1].options
+    await plain.destroy()
+
+
+def test_runner_passes_remote_options() -> None:
+    from agent_forge.agent.runner import _remote_fields
+
+    settings = SimpleNamespace(
+        remote_provider="e2b",
+        remote_template="",
+        remote_lifetime_seconds=600,
+        remote_options={"domain": "e2b.internal.test"},
+    )
+    assert _remote_fields(settings) == {
+        "remote_provider": "e2b",
+        "remote_lifetime_seconds": 600,
+        "remote_options": {"domain": "e2b.internal.test"},
+    }
+    assert "remote_options" not in _remote_fields(SimpleNamespace())

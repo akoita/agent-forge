@@ -44,6 +44,7 @@ runtime = ""                    # "runsc" runs Docker sandboxes under gVisor; se
 remote_provider = ""            # "e2b" with backend = "remote"
 remote_template = ""            # provider template; "" uses its default
 remote_lifetime_seconds = 3600  # the provider deletes the machine after this long
+remote_options = {}             # provider settings, e.g. { domain = "..." } for E2B; never secrets
 image_registry = "ghcr.io/akoita"  # Prebuilt bundled images; "" always builds locally
 cpu_limit = 1.0
 memory_limit = "512m"

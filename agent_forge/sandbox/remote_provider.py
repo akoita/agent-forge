@@ -56,8 +56,46 @@ class RemoteEgress:
 
 
 @dataclass(frozen=True)
+class ProviderCapabilities:
+    """What a provider can enforce. Anything left ``False`` is refused, never skipped.
+
+    A provider that declares nothing runs machines with no network and no
+    background processes. :class:`~agent_forge.sandbox.remote.RemoteSandbox`
+    checks these before it starts a machine or changes its network, so a
+    provider is never asked for a rule it would silently ignore.
+
+    Attributes:
+        domain_allowlist: Can limit egress to named domains (``registries`` and
+            ``allowlist`` modes), with DNS unable to carry data out.
+        public_egress: Can allow public addresses while blocking
+            :data:`BLOCKED_CIDRS` (``open`` mode).
+        live_egress: Can change a running machine's network rules. Needed for
+            ``set_network_mode`` and for a ``setup_command`` that needs more
+            network than the session.
+        background_processes: Implements :meth:`RemoteMachine.spawn`, for
+            terminal sessions.
+        sizing: Applies the spec's CPU and memory. When ``False`` the template
+            sets the size.
+    """
+
+    domain_allowlist: bool = False
+    public_egress: bool = False
+    live_egress: bool = False
+    background_processes: bool = False
+    sizing: bool = False
+
+    def refuses(self, egress: RemoteEgress) -> str:
+        """Why *egress* cannot be enforced, else ``""``."""
+        if egress.allow_public and not self.public_egress:
+            return "open network access with private ranges blocked"
+        if not egress.allow_public and egress.domains and not self.domain_allowlist:
+            return "a domain allowlist"
+        return ""
+
+
+@dataclass(frozen=True)
 class RemoteMachineSpec:
-    """What to start: size, lifetime, environment and network."""
+    """What to start: size, lifetime, environment, network and provider options."""
 
     template: str = ""
     cpu_count: int = 1
@@ -66,6 +104,9 @@ class RemoteMachineSpec:
     env: dict[str, str] = field(default_factory=dict)
     egress: RemoteEgress = field(default_factory=RemoteEgress)
     labels: dict[str, str] = field(default_factory=dict)
+    #: Provider-specific settings from ``sandbox.remote_options``, already
+    #: checked against :attr:`RemoteSandboxProvider.option_names`.
+    options: dict[str, str] = field(default_factory=dict)
 
 
 class RemoteProcess(ABC):
@@ -150,6 +191,11 @@ class RemoteSandboxProvider(ABC):
     name: str = ""
     #: What the machine is, for people: ``E2B microVM``.
     label: str = ""
+    #: What the provider can enforce; the default allows only offline machines.
+    capabilities: ProviderCapabilities = ProviderCapabilities()
+    #: Keys accepted in ``sandbox.remote_options``. Never secrets: a provider
+    #: reads its credentials from the host environment.
+    option_names: frozenset[str] = frozenset()
 
     def problem(self) -> str:
         """Why the provider cannot start a machine here (missing SDK or key), else ``""``."""

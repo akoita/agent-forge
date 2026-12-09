@@ -118,6 +118,37 @@ def load_remote_provider(name: str) -> RemoteSandboxProvider:
     return provider
 
 
+def check_provider_options(provider: RemoteSandboxProvider, options: dict[str, str]) -> None:
+    """Refuse ``sandbox.remote_options`` keys the provider does not declare.
+
+    Raises:
+        SandboxStartupError: A key is unknown to the provider.
+    """
+    unknown = sorted(set(options) - provider.option_names)
+    if unknown:
+        accepted = ", ".join(sorted(provider.option_names)) or "none"
+        msg = (
+            f"The {provider.name} provider does not accept sandbox.remote_options "
+            f"{', '.join(unknown)} (accepted: {accepted})."
+        )
+        raise SandboxStartupError(msg)
+
+
+def require_egress(provider: RemoteSandboxProvider, egress: RemoteEgress) -> None:
+    """Refuse network rules the provider cannot enforce, before any machine starts.
+
+    Raises:
+        SandboxStartupError: The provider lacks the capability.
+    """
+    missing = provider.capabilities.refuses(egress)
+    if missing:
+        msg = (
+            f"The {provider.name} remote sandbox provider cannot enforce {missing}; "
+            'use network_mode = "off" or another provider.'
+        )
+        raise SandboxStartupError(msg)
+
+
 def egress_for(policy: EgressPolicy | None) -> RemoteEgress:
     """The provider network rules that implement *policy*; ``None`` is no network."""
     if policy is None:
@@ -157,12 +188,20 @@ class RemoteSandbox(Sandbox):
         memory_bytes = self._validate(cfg)
         policy = self._startup_policy(cfg, repo)
         provider = self._provider or load_remote_provider(cfg.remote_provider)
+        check_provider_options(provider, cfg.remote_options)
         # setup_command may install dependencies: registries unless the session allows more.
         setup_policy = policy
-        if cfg.setup_command.strip() and policy is None:
+        if (
+            cfg.setup_command.strip()
+            and policy is None
+            and provider.capabilities.live_egress
+            and provider.capabilities.domain_allowlist
+        ):
             setup_policy = resolve_egress_policy(
                 "registries", network_enabled=False, allowed_egress_domains=[], repo_path=repo
             )
+        require_egress(provider, egress_for(policy))
+        require_egress(provider, egress_for(setup_policy))
         spec = RemoteMachineSpec(
             template=cfg.remote_template,
             cpu_count=max(1, math.ceil(cfg.cpu_limit)),
@@ -171,6 +210,7 @@ class RemoteSandbox(Sandbox):
             env=sanitize_sandbox_env(cfg.env_vars),
             egress=egress_for(setup_policy),
             labels={"agent-forge": "sandbox"},
+            options=dict(cfg.remote_options),
         )
         archive = pack_workspace(repo)
         machine = await provider.create(spec)
@@ -376,6 +416,11 @@ class RemoteSandbox(Sandbox):
 
     def _require_sessions(self) -> RemoteSessionManager:
         self._require_machine()
+        provider = self._provider
+        if provider is None or not provider.capabilities.background_processes:
+            name = provider.name if provider is not None else "remote"
+            msg = f"The {name} provider does not support background terminal sessions."
+            raise NotImplementedError(msg)
         assert self._sessions is not None  # noqa: S101
         return self._sessions
 
@@ -445,6 +490,8 @@ class RemoteSandbox(Sandbox):
         info = {"backend": "remote", "label": label or "Remote sandbox"}
         if provider is not None:
             info["provider"] = provider.name
+            if not provider.capabilities.sizing:
+                info["limits"] = "machine size set by the provider's template"
         if self._machine is not None:
             info["machine"] = self._machine.machine_id
         return info
@@ -469,8 +516,9 @@ class RemoteSandbox(Sandbox):
 
     @property
     def supports_network_modes(self) -> bool:
-        """The provider changes the machine's network rules while it runs."""
-        return True
+        """Whether the provider changes a running machine's network rules."""
+        provider = self._provider
+        return provider is not None and provider.capabilities.live_egress
 
     async def set_network_mode(
         self, mode: str, *, extra_domains: Sequence[str] = ()
@@ -483,13 +531,22 @@ class RemoteSandbox(Sandbox):
         """
         machine = self._require_machine()
         assert self._repo_path is not None  # noqa: S101
+        assert self._provider is not None  # noqa: S101
+        if not self._provider.capabilities.live_egress:
+            msg = f"The {self._provider.name} provider cannot change a running machine's network."
+            raise NotImplementedError(msg)
         policy = resolve_egress_policy(
             mode,
             network_enabled=False,
             allowed_egress_domains=list(extra_domains),
             repo_path=self._repo_path,
         )
-        await machine.set_egress(egress_for(policy))
+        egress = egress_for(policy)
+        missing = self._provider.capabilities.refuses(egress)
+        if missing:
+            msg = f"The {self._provider.name} provider cannot enforce {missing}."
+            raise ValueError(msg)
+        await machine.set_egress(egress)
         self._egress_policy = policy
         self._config = replace(
             self._config,

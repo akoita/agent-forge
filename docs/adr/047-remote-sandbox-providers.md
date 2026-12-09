@@ -29,6 +29,8 @@ Agent Forge should not run a VM fleet. It needs one seam that any provider can i
 
    A refused archive changes nothing on the host, and the machine is deleted anyway.
 8. **Fail closed on what a remote machine cannot do.** Published ports, extra read-only host binds and a container `runtime` are refused at start.
+9. **Providers declare what they can enforce (#539).** `RemoteSandboxProvider.capabilities` lists domain allowlists, public egress with private ranges blocked, live network changes, background processes and sizing. Anything undeclared is unsupported: `RemoteSandbox` refuses a network mode the provider cannot enforce before any machine starts, never asks it to ignore a rule, and runs `setup_command` offline when the provider cannot reopen and narrow the network. A new provider therefore starts offline-only and gains modes only by declaring them.
+10. **Provider settings without core settings (#539).** `sandbox.remote_options` is a string table passed to the provider, which declares the keys it accepts in `option_names`; unknown keys are refused. Credentials never go there. E2B accepts `domain`, for a self-hosted or bring-your-own-cloud deployment.
 
 ```mermaid
 sequenceDiagram
@@ -56,6 +58,7 @@ sequenceDiagram
 - Domain allowlists on E2B are enforced by name on ports 80 and 443; the `GET`-only rule of `registries` mode applies to plain HTTP on local backends and is not enforced remotely.
 - The template sets the machine's size. CPU and memory settings do not resize an E2B machine.
 - Ports cannot be published to the user's machine yet; Studio's port preview does not work with this backend.
+- Infrastructure for a provider (templates, self-hosted fleets) lives outside this repository, in the infrastructure-as-code project; this repository holds only the provider adapter.
 
 ## Alternatives considered
 
