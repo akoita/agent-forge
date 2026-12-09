@@ -51,6 +51,21 @@ redis_url = "redis://localhost:6379/0"
 max_concurrent_runs = 4
 worktree_isolation = true       # isolate parallel queued runs in git worktrees
 
+[skills]
+enabled = true                  # Agent Skills (SKILL.md) discovery; see features/agent-skills.md
+project = true                  # load skills from the workspace's .agent-forge/.agents/.claude skills
+user = true                     # load skills from the same folders under your home directory
+extra_dirs = []                 # more folders that hold skill subfolders (lowest precedence)
+
+[hooks]                         # lifecycle hooks (features/lifecycle-hooks.md, ADR-041)
+enabled = true
+allow_project = false           # user config only: run [hooks] from a project's agent-forge.toml
+
+[[hooks.pre_tool]]              # also session_start, post_tool, stop, session_end
+matcher = "run_shell"           # tool names (a|b), "*" for all, or a regex
+command = "python3 ~/.agent-forge/hooks/check.py"  # or entry_point = "pkg.mod:func"
+timeout_seconds = 30
+
 [subagents]
 enabled = false                 # opt-in spawn_subagent delegation (or --subagents)
 max_depth = 1                   # recursion guard (1..3)
@@ -564,4 +579,4 @@ agent-forge session compact <session-id> --keep-recent 2
 agent-forge session delete <session-id>
 ```
 
-Inside `agent-forge chat`, use `/diff [--stat]`, `/undo [--force]`, `/subagents`, `/apply <branch> [--strategy merge|rebase]`, `/sessions [--all] [N]`, `/resume <id|latest>`, `/compact [keep_recent]`, `/context`, `/model [spec]`, `/clear [--sandbox]`, `/help`, or `/exit`. Enter multiline prompts via trailing `\` or `"""..."""` blocks.
+Inside `agent-forge chat`, use `/diff [--stat]`, `/undo [--force]`, `/subagents`, `/apply <branch> [--strategy merge|rebase]`, `/sessions [--all] [N]`, `/resume <id|latest>`, `/compact [keep_recent]`, `/context`, `/model [spec]`, `/skills`, `/skill <name> [request]`, `/clear [--sandbox]`, `/help`, or `/exit`. Enter multiline prompts via trailing `\` or `"""..."""` blocks.

@@ -600,7 +600,10 @@ async def _run_single_attempt(
             max_tokens_per_run=max_tokens_per_run,
             temperature=temperature,
             context_enabled=policy.enabled,
-            system_prompt=build_system_prompt(
+        )
+
+        def _system_prompt(workspace_dir: str | None) -> str:
+            return build_system_prompt(
                 task.prompt,
                 tools.list_definitions(),
                 sandbox_backend=sandbox_config.backend,
@@ -611,8 +614,10 @@ async def _run_single_attempt(
                 repo_map=repo_map_text,
                 scoped_instructions=scoped_instructions,
                 verify_rule=variant.verify_rule,
-            ),
-        )
+                workspace_dir=workspace_dir,
+            )
+
+        agent_cfg.system_prompt = _system_prompt(None)
         run = AgentRun(task=task.prompt, repo_path=str(repo_path), config=agent_cfg)
         journal: RunJournal | None = None
         if trajectory_dir is not None:
@@ -630,6 +635,8 @@ async def _run_single_attempt(
                 extra_verifier_files=task.hidden_tests,
             ) as workspace:
                 await sandbox.start(repo_path=str(workspace.workspace), config=sandbox_config)
+                # The macOS sandbox works on the copy's real path, not /workspace (#501).
+                run.config.system_prompt = _system_prompt(sandbox.workspace_root)
 
                 async def _verify() -> Any:
                     return await workspace.verify(sandbox_config, sandbox)

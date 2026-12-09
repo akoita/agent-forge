@@ -93,7 +93,22 @@ def build_agent_config(
         ),
         thinking_level=raw_level if isinstance(raw_level, str) else None,
         base_url=provider_base_url(cfg, provider_name),
+        hooks=_hook_specs(cfg, profile),
     )
+
+
+def _hook_specs(cfg: Any, profile: Any | None) -> list[dict[str, Any]]:
+    """Hooks from config, then the profile's, validated (#286)."""
+    from agent_forge.agent.hooks import hooks_from_specs
+    from agent_forge.config import HooksSettings
+
+    raw = getattr(cfg, "hooks", None)
+    specs = raw.specs() if isinstance(raw, HooksSettings) else []
+    profile_hooks = getattr(profile, "hooks", None)
+    if isinstance(profile_hooks, list) and (not isinstance(raw, HooksSettings) or raw.enabled):
+        specs.extend(dict(h) for h in profile_hooks if isinstance(h, dict))
+    hooks_from_specs(specs)  # raise early on a bad spec
+    return specs
 
 
 def provider_base_url(cfg: ForgeConfig, provider_name: str) -> str | None:
@@ -601,6 +616,39 @@ def attach_subagent_tool(
     return runner
 
 
+def attach_skill_tool(cfg: Any, tools: ToolRegistry, repo_path: str | Path | None) -> int:
+    """Discover Agent Skills and register ``activate_skill`` when any exist (#285).
+
+    Returns:
+        The number of skills the model can see. With none, no tool is added,
+        so the first request carries no skill catalog at all.
+    """
+    from agent_forge.config import SkillsSettings
+    from agent_forge.skills.loader import discover_skills
+    from agent_forge.tools.activate_skill import ActivateSkillTool
+
+    raw = getattr(cfg, "skills", None)
+    settings = raw if isinstance(raw, SkillsSettings) else SkillsSettings()
+    if not settings.enabled:
+        return 0
+    catalog = discover_skills(
+        repo_path,
+        include_project=settings.project,
+        include_user=settings.user,
+        extra_dirs=settings.extra_dirs,
+    )
+    if catalog.diagnostics:
+        from agent_forge.observability.logger import get_logger
+
+        log = get_logger("agent_forge.skills")
+        for note in catalog.diagnostics:
+            log.warning("skill_discovery", detail=note)
+    if not catalog.model_visible():
+        return 0
+    tools.register(ActivateSkillTool(catalog, repo_path), replace=True)
+    return len(catalog.model_visible())
+
+
 async def _attach_mcp_tools(cfg: Any, tools: ToolRegistry) -> Any:
     """Connect configured MCP servers and register their tools into *tools*."""
     from agent_forge.config import MCPSettings
@@ -742,6 +790,7 @@ async def run_agent_task(
     else:
         tools = tools_factory()
 
+    attach_skill_tool(cfg, tools, repo_path)
     mcp_manager = await _attach_mcp_tools(cfg, tools)
     borrowed_sandbox = False
     try:

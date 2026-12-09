@@ -19,6 +19,7 @@ from agent_forge.orchestration.worktree import (
     WorktreeManager,
     is_git_repo,
 )
+from agent_forge.sandbox.factory import workspace_dir_for
 from agent_forge.token_budget import DEFAULT_SUBAGENT_STEPS, DEFAULT_SUBAGENT_TOKENS
 from agent_forge.tools.base import ToolRegistry
 from agent_forge.tools.list_directory import ListDirectoryTool
@@ -227,6 +228,7 @@ class SubagentRunner:
         child_tools: ToolRegistry,
         task: str,
         max_iterations: int | None,
+        work_repo: str,
     ) -> AgentConfig:
         cap = max(1, self.limits.max_iterations)
         chosen_iters = min(max_iterations, cap) if max_iterations and max_iterations > 0 else cap
@@ -248,6 +250,7 @@ class SubagentRunner:
             network_enabled=self.sandbox_config.network_enabled,
             command_timeout_seconds=self.sandbox_config.timeout_seconds,
             prompt_scope=scope,
+            workspace_dir=workspace_dir_for(self.sandbox_config.backend, work_repo),
         )
         return replace(
             self.parent_config,
@@ -404,6 +407,7 @@ class SubagentRunner:
             child_tools=child_tools,
             task=task,
             max_iterations=max_iterations,
+            work_repo=self.repo_path,
         )
         own_sandbox = parent_sandbox is None
         sandbox = (
@@ -457,14 +461,15 @@ class SubagentRunner:
         lease: WorktreeLease | None = None
         finalized_ok = False
         child_tools = build_worker_registry(self.parent_tools, allow_nested_subagents=False)
-        child_config = self._build_child_config(
-            mode="worker",
-            child_tools=child_tools,
-            task=task,
-            max_iterations=max_iterations,
-        )
         try:
             lease = await manager.create(subagent_id)
+            child_config = self._build_child_config(
+                mode="worker",
+                child_tools=child_tools,
+                task=task,
+                max_iterations=max_iterations,
+                work_repo=str(lease.worktree_path),
+            )
             child_sandbox = self._sandbox_factory(replace(self.sandbox_config))
             child_run = await self._run_child_loop(
                 subagent_id=subagent_id,
