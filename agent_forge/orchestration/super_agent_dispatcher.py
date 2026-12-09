@@ -4,30 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import os
-import subprocess
-import tempfile
-from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field, replace
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.approvals import ApprovalGate
-from agent_forge.agent.core import react_loop
-from agent_forge.agent.models import AgentConfig, RunState
-from agent_forge.agent.prompts import build_system_prompt
-from agent_forge.agent.session import DevSession, SessionStore
-from agent_forge.agent.subagent import (
-    _collect_modified_files,
-    _extract_last_assistant_text,
-    build_investigate_registry,
-    build_read_only_registry,
-    build_worker_registry,
-)
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.super_agent import (
     AttentionBudget,
-    InboxItem,
     Ticket,
     TicketKind,
     TicketLedger,
@@ -35,524 +17,62 @@ from agent_forge.orchestration.super_agent import (
     scopes_overlap,
 )
 from agent_forge.orchestration.super_agent_store import keep_ticket_change
+from agent_forge.orchestration.super_agent_work import (
+    _ANSWER_KINDS,
+    _MAX_WORKER_ANSWER,
+    _READ_ONLY_KINDS,
+    CHECK_COMMAND_KEY,
+    FOLLOW_UPS_KEY,
+    NO_CHANGE_SUMMARY,
+    NO_VERIFIER_SUMMARY,
+    PART_UNCHECKED_SUMMARY,
+    UNVERIFIED_REASON,
+    ConflictContext,
+    ConflictRemediatorFn,
+    DispatchBatchResult,
+    SubagentTicketWorker,
+    TicketDispatchOutcome,
+    TicketExecutionContext,
+    TicketVerificationResult,
+    TicketVerifierFn,
+    TicketWorkerFn,
+    WorkerExecutionResult,
+    _failure_detail,
+    _git_sync,
+    _review_bundle_summary,
+    is_unverified,
+    verify_patch_independently,
+    worker_session_id,
+)
 from agent_forge.orchestration.worktree import IntegrationResult, WorktreeManager
-from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
-from agent_forge.sandbox.factory import create_sandbox, workspace_dir_for
-from agent_forge.tools.base import ToolRegistry
 
 if TYPE_CHECKING:
-    from agent_forge.llm.base import LLMProvider
-    from agent_forge.sandbox.base import Sandbox
-
-_READ_ONLY_KINDS = frozenset({TicketKind.RESEARCH, TicketKind.REVIEW})
-_ANSWER_KINDS = _READ_ONLY_KINDS | {TicketKind.INVESTIGATE}
-"""Kinds whose result is an answer, never a change to merge."""
-
-_INVESTIGATE_SCOPE = (
-    "You are a Super-Agent investigator in a throwaway copy of the repository. Gather "
-    "evidence for the question you were given: read code, and run commands such as tests "
-    "in your sandbox (no network). Do not fix the code: anything you change is discarded "
-    "when you finish. Return a concise answer backed by what you ran and read."
-)
-
-FOLLOW_UPS_KEY = "follow_ups"
-"""Ticket metadata key holding instructions added after the ticket was created."""
-
-
-def worker_session_id(ticket_id: str, attempt: int) -> str:
-    """Return the stored session id of a ticket's worker for one attempt."""
-    return f"worker-{ticket_id}-a{attempt}"
-
-
-@dataclass(frozen=True)
-class ConflictContext:
-    """Context passed to a conflict remediator when target integration collides."""
-
-    target_branch: str
-    source_branch: str
-    conflicted_files: tuple[str, ...]
-    detail: str
-    source_patch: str = ""
-
-
-@dataclass(frozen=True)
-class TicketExecutionContext:
-    """Isolated execution environment provided to a ticket worker invocation."""
-
-    ticket: Ticket
-    worktree_path: Path
-    branch: str
-    base_revision: str
-    attempt: int
-    approval_gate: ApprovalGate
-    prior_verification_feedback: str = ""
-    conflict_context: ConflictContext | None = None
-
-
-@dataclass(frozen=True)
-class WorkerExecutionResult:
-    """Outcome produced by a single worker execution inside an isolated worktree."""
-
-    success: bool
-    summary: str = ""
-    error: str = ""
-    tokens_used: int = 0
-    iterations: int = 0
-    files_modified: tuple[str, ...] = ()
-    session_id: str = ""
-    metadata: dict[str, Any] = field(default_factory=dict)
-
-
-_MAX_WORKER_ANSWER = 20_000
-"""Characters of a read-only worker's final answer kept in ticket metadata."""
-
-NO_CHANGE_SUMMARY = "Nothing to change: the worker found the work already done."
-NO_VERIFIER_SUMMARY = "Not checked: no verify command is set. Review the diff before you merge it."
-"""Summary for a ticket whose change ran with no verifier or verify command."""
-
-UNVERIFIED_REASON = "unverified"
-"""``verification_reason`` metadata for a ticket that is ready but was never checked."""
-
-CHECK_COMMAND_KEY = "check_command"
-"""Ticket metadata that replaces the folder's verify command for this ticket's own check.
-
-An empty value skips the ticket's own check: the ticket ends ready, marked unchecked.
-A split swarm sets it on each part, because the folder's whole check would also run
-the tests of parts that have not landed yet."""
-
-PART_UNCHECKED_SUMMARY = (
-    "Not checked on its own: this part has no check command. "
-    "The whole goal is checked once every part is merged."
-)
-
-
-@dataclass(frozen=True)
-class TicketVerificationResult:
-    """Independent verification outcome on a clean detached candidate checkout."""
-
-    passed: bool
-    summary: str
-    command: str = ""
-    exit_code: int | None = None
-    stdout: str = ""
-    stderr: str = ""
-    reason: str = ""
-
-
-@dataclass(frozen=True)
-class TicketDispatchOutcome:
-    """Complete execution, verification, and integration outcome for one ticket."""
-
-    ticket: Ticket
-    worker_result: WorkerExecutionResult | None = None
-    verification: TicketVerificationResult | None = None
-    integration: IntegrationResult | None = None
-    remediation_attempts: int = 0
-
-
-@dataclass(frozen=True)
-class DispatchBatchResult:
-    """Aggregate summary returned when ``run_until_idle`` finishes."""
-
-    outcomes: tuple[TicketDispatchOutcome, ...]
-    integrated_ids: tuple[str, ...]
-    ready_for_review_ids: tuple[str, ...]
-    blocked_ids: tuple[str, ...]
-    failed_ids: tuple[str, ...]
-    inbox_items: tuple[InboxItem, ...]
-
-
-TicketWorkerFn = Callable[[TicketExecutionContext], Awaitable[WorkerExecutionResult]]
-TicketVerifierFn = Callable[["Ticket", "Path", str, str], Awaitable[TicketVerificationResult]]
-ConflictRemediatorFn = Callable[[TicketExecutionContext], Awaitable[WorkerExecutionResult]]
-
-
-def _git_sanitized_env() -> dict[str, str]:
-    return {
-        "PATH": os.environ.get("PATH", os.defpath),
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_TERMINAL_PROMPT": "0",
-    }
-
-
-def _git_sync(
-    cwd: Path,
-    *args: str,
-    input_bytes: bytes | None = None,
-    timeout: int = 30,
-) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(  # noqa: S603
-        ["git", "-c", f"core.hooksPath={os.devnull}", *args],  # noqa: S607
-        cwd=cwd,
-        input=input_bytes,
-        env=_git_sanitized_env(),
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
-
-
-def _isolated_sandbox_config(base: SandboxConfig | None) -> SandboxConfig:
-    cfg = replace(base) if base is not None else SandboxConfig()
-    return replace(
-        cfg,
-        network_enabled=False,
-        writable_cache_mounts=False,
-        published_ports=[],
-        allowed_egress_domains=[],
-        setup_command="",
-        env_vars=sanitize_sandbox_env(dict(cfg.env_vars)),
-    )
-
-
-#: The harness commits a ticket's work on its branch; the worker must not.
-_HARNESS_GIT_TOOLS = frozenset({"git_commit", "git_create_branch"})
-
-
-def _without_git_writes(tools: ToolRegistry) -> ToolRegistry:
-    """Drop the tools that commit or branch: the worktree's git data is read-only."""
-    kept = ToolRegistry()
-    for tool_def in tools.list_definitions():
-        if tool_def.name not in _HARNESS_GIT_TOOLS:
-            kept.register(tools.get(tool_def.name))
-    return kept
-
-
-def _format_ticket_prompt(ctx: TicketExecutionContext) -> str:
-    lines = [
-        f"Ticket: {ctx.ticket.title}",
-        f"Kind: {ctx.ticket.kind.value}",
-    ]
-    if ctx.ticket.scope_globs:
-        lines.append("Owned scope globs: " + ", ".join(ctx.ticket.scope_globs))
-    lines.extend(["", "Goal:", ctx.ticket.goal])
-    follow_ups = [
-        str(note).strip()
-        for note in ctx.ticket.metadata.get(FOLLOW_UPS_KEY) or []
-        if str(note).strip()
-    ]
-    if follow_ups:
-        lines.extend(["", "Follow-up instructions (newest last; they refine the goal):"])
-        lines.extend(f"- {note}" for note in follow_ups)
-    if ctx.prior_verification_feedback:
-        lines.extend(
-            [
-                "",
-                "Previous verification attempt failed. Address the failures below:",
-                ctx.prior_verification_feedback,
-            ]
-        )
-    if ctx.conflict_context is not None:
-        files_text = ", ".join(ctx.conflict_context.conflicted_files) or "(unspecified)"
-        target_branch = ctx.conflict_context.target_branch
-        lines.extend(
-            [
-                "",
-                f"Integration against target branch '{target_branch}' conflicted on: {files_text}",
-                f"Git conflict detail: {ctx.conflict_context.detail}",
-            ]
-        )
-        if ctx.conflict_context.source_patch:
-            lines.extend(
-                ["", "Original verified patch to port cleanly:", ctx.conflict_context.source_patch]
-            )
-    return "\n".join(lines)
-
-
-class SubagentTicketWorker:
-    """Execute bounded tickets using DevSession, filtered tools, and isolated sandboxes."""
-
-    def __init__(
-        self,
-        *,
-        parent_config: AgentConfig,
-        sandbox_config: SandboxConfig,
-        llm_factory: Callable[[], LLMProvider],
-        sandbox_factory: Callable[[SandboxConfig], Sandbox],
-        parent_tools: ToolRegistry,
-        react_loop_fn: Any = None,
-        event_bus: EventBus | None = None,
-        session_store: SessionStore | None = None,
-    ) -> None:
-        self._parent_config = parent_config
-        self._session_store = session_store
-        self._sandbox_config = sandbox_config
-        self._llm_factory = llm_factory
-        self._sandbox_factory = sandbox_factory
-        self._parent_tools = parent_tools
-        self._react_loop_fn = react_loop_fn or react_loop
-        self._event_bus = event_bus
-        self._active_sandboxes: set[Sandbox] = set()
-
-    async def cleanup_active_sandboxes(self) -> None:
-        """Stop any still-active sandboxes defensively after cancellation."""
-        for sb in list(self._active_sandboxes):
-            try:
-                await sb.stop()
-            finally:
-                self._active_sandboxes.discard(sb)
-
-    async def __call__(self, ctx: TicketExecutionContext) -> WorkerExecutionResult:
-        """Run one ticket turn inside its isolated worktree and sandbox."""
-        is_read_only = ctx.ticket.kind in _READ_ONLY_KINDS
-        is_investigation = ctx.ticket.kind == TicketKind.INVESTIGATE
-        if is_read_only:
-            child_tools = build_read_only_registry(self._parent_tools)
-        elif is_investigation:
-            child_tools = build_investigate_registry(self._parent_tools)
-        else:
-            child_tools = _without_git_writes(
-                build_worker_registry(self._parent_tools, allow_nested_subagents=False)
-            )
-        child_sb_cfg = _isolated_sandbox_config(self._sandbox_config)
-        prompt = _format_ticket_prompt(ctx)
-        scope_text = (
-            "You are a read-only Super-Agent research worker. Gather factual evidence and return "
-            "a concise summary without modifying workspace files."
-            if is_read_only
-            else _INVESTIGATE_SCOPE
-            if is_investigation
-            else (
-                "You are an isolated Super-Agent worker executing in your own Git worktree. "
-                "Complete only the assigned ticket goal within its scope; "
-                "never push branches or open PRs. Leave your changes uncommitted: the "
-                "harness commits them on this ticket's branch when you finish, so do not "
-                "run git add or git commit, and do not report a missing commit as a problem. "
-                "Read-only git commands such as git status and git diff work."
-            )
-        )
-        system_prompt = build_system_prompt(
-            prompt,
-            child_tools.list_definitions(),
-            sandbox_backend=child_sb_cfg.backend,
-            sandbox_image=child_sb_cfg.image,
-            network_enabled=False,
-            command_timeout_seconds=child_sb_cfg.timeout_seconds,
-            prompt_scope=scope_text,
-            workspace_dir=workspace_dir_for(child_sb_cfg.backend, str(ctx.worktree_path)),
-        )
-        effective_approval = "auto" if is_read_only else ctx.approval_gate.mode
-        # The ticket's budget is the explicit bound for its worker; the parent
-        # chat's own per-run limit is sized for one conversation turn instead.
-        child_cfg = replace(
-            self._parent_config,
-            max_iterations=ctx.ticket.budget.max_iterations,
-            max_tokens_per_run=ctx.ticket.budget.max_tokens,
-            system_prompt=system_prompt,
-            approval_mode=effective_approval,
-        )
-        session = DevSession(
-            repo_path=str(ctx.worktree_path),
-            id=worker_session_id(ctx.ticket.ticket_id, ctx.attempt),
-            title=ctx.ticket.title,
-            provider=child_cfg.provider,
-            model=child_cfg.model,
-            approval_mode=effective_approval,
-        )
-        run_id = f"{ctx.ticket.ticket_id}-a{ctx.attempt}"
-        run = session.prepare_next_run(prompt, config=child_cfg, run_id=run_id)
-        sandbox = self._sandbox_factory(child_sb_cfg)
-        llm = self._llm_factory()
-        started = False
-        try:
-            await sandbox.start(str(ctx.worktree_path), child_sb_cfg)
-            started = True
-            self._active_sandboxes.add(sandbox)
-            await self._react_loop_fn(
-                run,
-                llm,
-                child_tools,
-                sandbox,
-                event_bus=self._event_bus,
-                emit_lifecycle=False,
-                approval_gate=ApprovalGate(mode="auto") if is_read_only else ctx.approval_gate,
-                base_revision=ctx.base_revision,
-                raise_on_cancel=True,
-            )
-            session.record_turn(prompt=prompt, run=run)
-            success = run.state == RunState.COMPLETED
-            return WorkerExecutionResult(
-                success=success,
-                summary=_extract_last_assistant_text(run),
-                error=run.error or ("" if success else f"Run ended with state {run.state.value}"),
-                tokens_used=run.total_tokens.total_tokens,
-                iterations=run.iterations,
-                files_modified=tuple(_collect_modified_files(run)),
-                session_id=session.id,
-                # A token, cost, time or step limit stopped a healthy run: its work is kept.
-                metadata={"stopped_on_limit": run.state in (RunState.TIMEOUT, RunState.PAUSED)},
-            )
-        finally:
-            self._save_session(session, prompt, run)
-            try:
-                if started:
-                    await sandbox.stop()
-            finally:
-                self._active_sandboxes.discard(sandbox)
-                await llm.close()
-
-    def _save_session(self, session: DevSession, prompt: str, run: Any) -> None:
-        """Keep the worker's conversation so Studio can show it after the run."""
-        if self._session_store is None:
-            return
-        try:
-            if not session.turns:
-                session.record_turn(prompt=prompt, run=run)
-            self._session_store.save(session)
-        except Exception:  # noqa: BLE001 — a lost transcript must not fail the ticket
-            return
-
-
-async def verify_patch_independently(
-    *,
-    repo_root: Path,
-    base_revision: str,
-    patch: str,
-    ticket: Ticket,
-    verifier_fn: TicketVerifierFn | None = None,
-    verify_command: str = "",
-    sandbox_config: SandboxConfig | None = None,
-    sandbox_factory: Callable[[SandboxConfig], Sandbox] | None = None,
-    active_sandboxes: set[Sandbox] | None = None,
-    allow_empty: bool = False,
-) -> TicketVerificationResult:
-    """Apply *patch* to a clean detached checkout at *base_revision* and verify independently.
-
-    With ``allow_empty=True`` an empty *patch* verifies *base_revision* unchanged.
-    The dispatcher uses this to detect a ticket that earlier work already satisfied.
-    """
-    if not patch.strip() and not allow_empty:
-        return TicketVerificationResult(
-            passed=False,
-            summary="Worker produced no repository diff to verify.",
-            reason="empty_patch",
-        )
-
-    tmp_dir = tempfile.TemporaryDirectory(prefix="af-super-verify-")
-    verifier_dir = Path(tmp_dir.name) / "checkout"
-    sandbox: Sandbox | None = None
-    started = False
-    try:
-        clone_proc = await asyncio.to_thread(
-            _git_sync,
-            Path(tmp_dir.name),
-            "clone",
-            "--no-local",
-            "--no-checkout",
-            "--template=",
-            "--",
-            str(repo_root),
-            str(verifier_dir),
-        )
-        if clone_proc.returncode != 0:
-            detail = clone_proc.stderr.decode(errors="replace").strip()
-            return TicketVerificationResult(
-                passed=False,
-                summary="Failed to clone repository for independent verification.",
-                stderr=detail,
-                reason="verification_error",
-            )
-
-        checkout_proc = await asyncio.to_thread(
-            _git_sync, verifier_dir, "checkout", "--detach", base_revision
-        )
-        if checkout_proc.returncode != 0:
-            detail = checkout_proc.stderr.decode(errors="replace").strip()
-            return TicketVerificationResult(
-                passed=False,
-                summary=f"Failed to check out base revision {base_revision}.",
-                stderr=detail,
-                reason="verification_error",
-            )
-
-        apply_proc = (
-            await asyncio.to_thread(
-                _git_sync,
-                verifier_dir,
-                "apply",
-                "-",
-                input_bytes=patch.encode(errors="surrogateescape"),
-            )
-            if patch.strip()
-            else None
-        )
-        if apply_proc is not None and apply_proc.returncode != 0:
-            detail = apply_proc.stderr.decode(errors="replace").strip()
-            return TicketVerificationResult(
-                passed=False,
-                summary="Candidate patch failed to apply cleanly on independent checkout.",
-                stderr=detail,
-                reason="verification_error",
-            )
-
-        if verifier_fn is not None:
-            return await verifier_fn(ticket, verifier_dir, patch, base_revision)
-
-        cleaned_cmd = verify_command.strip()
-        if not cleaned_cmd:
-            return TicketVerificationResult(
-                passed=False,
-                summary=NO_VERIFIER_SUMMARY,
-                reason="no_verifier",
-            )
-
-        ver_sb_cfg = _isolated_sandbox_config(sandbox_config)
-        sandbox = (sandbox_factory or create_sandbox)(ver_sb_cfg)
-        if active_sandboxes is not None:
-            active_sandboxes.add(sandbox)
-        await sandbox.start(str(verifier_dir), ver_sb_cfg)
-        started = True
-        exec_result = await sandbox.exec(cleaned_cmd, timeout_seconds=ver_sb_cfg.timeout_seconds)
-        passed = exec_result.exit_code == 0
-        summary = (
-            f"Independent check passed: `{cleaned_cmd}`"
-            if passed
-            else f"Independent check failed (exit {exec_result.exit_code}): `{cleaned_cmd}`"
-        )
-        return TicketVerificationResult(
-            passed=passed,
-            summary=summary,
-            command=cleaned_cmd,
-            exit_code=exec_result.exit_code,
-            stdout=exec_result.stdout,
-            stderr=exec_result.stderr,
-            reason="verified" if passed else "check_failed",
-        )
-    finally:
-        try:
-            if sandbox is not None and started:
-                await sandbox.stop()
-        finally:
-            if sandbox is not None and active_sandboxes is not None:
-                active_sandboxes.discard(sandbox)
-            tmp_dir.cleanup()
-
-
-def is_unverified(ticket: Ticket) -> bool:
-    """Return True when *ticket* is ready for review but no verifier checked it."""
-    return ticket.metadata.get("verification_reason") == UNVERIFIED_REASON
-
-
-_FAILURE_OUTPUT_TAIL = 1500
-
-
-def _failure_detail(verification: TicketVerificationResult) -> str:
-    """Summary plus the end of the check output, which usually names what failed."""
-    output = "\n".join(part.strip() for part in (verification.stdout, verification.stderr) if part)
-    if not output.strip():
-        return verification.summary
-    tail = output.strip()[-_FAILURE_OUTPUT_TAIL:]
-    return f"{verification.summary}\n\n{tail}"
-
-
-def _review_bundle_summary(ready_tickets: Sequence[Ticket]) -> str:
-    unchecked = sum(1 for t in ready_tickets if is_unverified(t))
-    total = len(ready_tickets)
-    text = f"{total} ticket{'s' if total != 1 else ''} ready for review"
-    if unchecked:
-        text += f" ({unchecked} not checked)"
-    return text
+    from collections.abc import Callable, Sequence
+    from pathlib import Path
+
+    from agent_forge.sandbox.base import Sandbox, SandboxConfig
+__all__ = [
+    "CHECK_COMMAND_KEY",
+    "FOLLOW_UPS_KEY",
+    "NO_CHANGE_SUMMARY",
+    "NO_VERIFIER_SUMMARY",
+    "PART_UNCHECKED_SUMMARY",
+    "UNVERIFIED_REASON",
+    "ConflictContext",
+    "ConflictRemediatorFn",
+    "DispatchBatchResult",
+    "SubagentTicketWorker",
+    "SuperAgentDispatcher",
+    "TicketDispatchOutcome",
+    "TicketExecutionContext",
+    "TicketVerificationResult",
+    "TicketVerifierFn",
+    "TicketWorkerFn",
+    "WorkerExecutionResult",
+    "is_unverified",
+    "verify_patch_independently",
+    "worker_session_id",
+]
 
 
 class SuperAgentDispatcher:

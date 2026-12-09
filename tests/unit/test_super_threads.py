@@ -818,7 +818,7 @@ def test_retry_runs_a_failed_thread_again_on_the_picked_model(repo: Path) -> Non
 
 
 def test_ticket_workers_cannot_commit_or_branch() -> None:
-    from agent_forge.orchestration.super_agent_dispatcher import _without_git_writes
+    from agent_forge.orchestration.super_agent_work import _without_git_writes
     from agent_forge.tools import create_default_registry
 
     names = {d.name for d in _without_git_writes(create_default_registry()).list_definitions()}
