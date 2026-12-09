@@ -241,6 +241,10 @@ Format: `AGENT_FORGE_{SECTION}_{KEY}` (uppercase, underscored). See [Configurati
 | `AGENT_FORGE_SKILLS_ENABLED` | `skills.enabled` |
 | `AGENT_FORGE_SKILLS_PROJECT` | `skills.project` |
 | `AGENT_FORGE_SKILLS_USER` | `skills.user` |
+| `AGENT_FORGE_TELEMETRY_OTEL_ENABLED` | `telemetry.otel_enabled` |
+| `AGENT_FORGE_TELEMETRY_CAPTURE_CONTENT` | `telemetry.capture_content` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` (and other `OTEL_EXPORTER_OTLP_*`) | OTLP/HTTP collector for exported spans (OpenTelemetry standard) |
+| `TRACEPARENT` | W3C parent span for a run started by an outside caller |
 | `AGENT_FORGE_SUBAGENTS_ENABLED` | `subagents.enabled` |
 | `AGENT_FORGE_SUBAGENTS_MAX_DEPTH` | `subagents.max_depth` |
 | `AGENT_FORGE_SUBAGENTS_MAX_SUBAGENTS_PER_RUN` | `subagents.max_subagents_per_run` |

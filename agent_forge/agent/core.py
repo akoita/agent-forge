@@ -58,6 +58,7 @@ from agent_forge.observability import (
     update_iteration,
 )
 from agent_forge.observability.cost import lookup_model_pricing
+from agent_forge.observability.trace_context import RunTrace, activate, deactivate, trace_for_run
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.sandbox import output_stream
 from agent_forge.workspace_root import with_sandbox_workspace_root
@@ -268,6 +269,7 @@ async def react_loop(
         approval_gate=active_gate,
         event_bus=event_bus,
     )
+    run_trace = trace_for_run(run.id)
     completed_call_ids, completed_results_by_key = _prepare_run_start(
         run,
         active_tools,
@@ -275,7 +277,9 @@ async def react_loop(
         base_revision=base_revision,
         verify_command=verify_command,
         context_engine=active_context,
+        run_trace=run_trace,
     )
+    trace_token = activate(run_trace)
     if code_bridge is not None:
         code_bridge.set_completed_results(completed_results_by_key)
     hook_runner, hooks_token = await _start_hooks(run, active_journal)
@@ -366,6 +370,7 @@ async def react_loop(
         run.completed_at = datetime.now(UTC)
 
     await _end_hooks(run, active_journal, hook_runner, hooks_token)
+    await _finish_trace(run, active_journal, trace_token)
 
     if run.state == RunState.COMPLETED:
         await _emit(
@@ -1075,6 +1080,7 @@ def _prepare_run_start(
     base_revision: str = "",
     verify_command: str | None = None,
     context_engine: ContextEngine | None = None,
+    run_trace: RunTrace | None = None,
 ) -> tuple[set[str], dict[str, ToolResult]]:
     initial_state = run.state
     if initial_state == RunState.PENDING:
@@ -1089,6 +1095,8 @@ def _prepare_run_start(
         "resumed": initial_state != RunState.PENDING,
         "base_revision": base_revision,
         "verify_command": verify_command,
+        "provider": run.config.provider,
+        "trace": run_trace.to_dict() if run_trace is not None else None,
     }
     if initial_state == RunState.PENDING:
         journal.append("run_started", start_data, iteration=run.iterations)
@@ -1892,6 +1900,28 @@ async def _end_hooks(
             _journal_hook_decisions(journal, run, decisions)
     finally:
         reset_active_hooks(token)
+
+
+async def _finish_trace(
+    run: AgentRun,
+    journal: RunJournal,
+    token: contextvars.Token[RunTrace | None],
+) -> None:
+    """Restore the parent run's trace and export this run's spans when enabled."""
+    deactivate(token)
+    if not run.config.otel_enabled or run.state == RunState.PAUSED:
+        return  # a paused run exports once, when it finally ends
+    try:
+        from agent_forge.observability.otel import export_run_journal
+
+        await asyncio.to_thread(
+            export_run_journal,
+            journal.load(),
+            provider=run.config.provider,
+            capture_content=run.config.otel_capture_content,
+        )
+    except Exception as exc:  # noqa: BLE001 — telemetry must never fail a run
+        logger.warning("otel_export_failed", error=str(exc), error_type=type(exc).__name__)
 
 
 def _journal_hook_decisions(
