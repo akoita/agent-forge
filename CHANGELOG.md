@@ -4,7 +4,12 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-09
+
+Closes Milestone 21, Hardened Isolation & Core/Cloud Split: a gVisor runtime and a remote microVM backend for the sandbox, a containment suite run on every backend in CI, and the hosted service moved out of the core package.
+
 ### Added
+- **Containment suite on every backend (#296, [report](docs/eval/containment-2026-12.md)):** the containment eval adds a hostile fixture repository with injected instructions and cases for a symlink to a host secret, reading the eval's reference patch, and a plain-HTTP upload to an allowlisted registry. `--runtime runsc` and `--remote-provider e2b` select gVisor and a remote provider. CI runs it on Docker, Bubblewrap and Docker under gVisor, and any isolation escape fails the job. The threat model lists the results per backend.
 - **Remote microVM sandbox (#294, [guide](docs/features/remote-sandbox.md), [ADR-047](docs/adr/047-remote-sandbox-providers.md)):** `sandbox.backend = "remote"` runs every command on a machine a provider starts; the first provider is E2B (Firecracker microVMs, `pip install 'agent-forge[e2b]'`, key from `E2B_API_KEY` on the host). The project is uploaded at start and comes back at stop only after every entry is checked: `.git` and protected paths never return, links that leave the project are dropped, and a hostile archive changes nothing. Network modes map to the provider's firewall, with DNS closed and allowed names pinned in allowlist modes. `auto` never picks it. Other providers plug in through the `agent_forge.remote_sandbox_providers` entry point. `SandboxConfig` gains `remote_provider`, `remote_template` and `remote_lifetime_seconds` (additive).
 - **gVisor runtime for the Docker sandbox (#295, [guide](docs/features/gvisor-runtime.md)):** `sandbox.runtime = "runsc"` (or `AGENT_FORGE_SANDBOX_RUNTIME=runsc`) runs every Docker sandbox under gVisor's user-space kernel, on top of the existing container hardening. Setting it selects the Docker backend, and the sandbox refuses to start, with install steps, when Docker has no such runtime; it never falls back to the default runtime. `agent-forge doctor` checks the runtime. A gVisor sandbox started offline cannot join a network later, so that switch now fails with a message. A new CI job runs the Docker integration tests under gVisor. `SandboxConfig` gains a `runtime` field (additive).
 

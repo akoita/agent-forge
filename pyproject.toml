@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-forge"
-version = "0.12.0"
+version = "0.13.0"
 description = "Open, model-agnostic, self-hostable coding agent harness with sandboxed runs and independently verified patches (alpha)"
 readme = "README.md"
 license = "MIT"
