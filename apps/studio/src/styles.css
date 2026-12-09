@@ -445,7 +445,8 @@ button:disabled {
  */
 .studio-agent-slot {
   flex: 1 1 0;
-  min-width: 380px;
+  /* Side panels never squeeze the conversation below this (#457). */
+  min-width: 460px;
   background: var(--bg-root);
   display: flex;
   flex-direction: column;
@@ -623,7 +624,7 @@ body.is-resizing .studio-editor-column {
 
 .studio-editor-column.is-secondary {
   flex: 0 1 40%;
-  min-width: 280px;
+  min-width: 260px;
   background: var(--bg-panel);
 }
 
@@ -1995,9 +1996,12 @@ body.is-resizing .studio-editor-column {
   border-radius: var(--radius-md);
 }
 
+/* Hints that do not fit wrap onto a hidden second line, so none is cut mid-word (#457). */
 .composer-hints {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  max-height: 18px;
+  line-height: 18px;
   overflow: hidden;
   white-space: nowrap;
   gap: var(--space-3);
@@ -2188,65 +2192,116 @@ body.is-resizing .studio-editor-column {
   overflow: hidden;
 }
 
+/* Repo memory (#460): same frame as the Sessions panel, a light add form, readable cards. */
 .studio-memory-slot {
-  width: 300px;
-  background: var(--bg-panel);
-  border-left: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
+  width: 264px;
 }
 
-.memory-toolbar,
-.memory-add-form,
-.memory-search-wrap {
-  padding: 8px 10px;
+.memory-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg-panel));
+  font-size: var(--font-size-sm);
+}
+
+.memory-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.memory-intro {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
 }
 
 .memory-add-form {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-bottom: 1px solid var(--border);
 }
 
-.memory-search-wrap .token-input {
+.memory-text-input {
   width: 100%;
+  resize: vertical;
+  min-height: 52px;
+  font-family: inherit;
+  line-height: 1.4;
+}
+
+.memory-add-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.memory-category-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.memory-list .empty-hint {
+  padding: var(--space-4) var(--space-2);
+  text-align: center;
 }
 
 .memory-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 8px 10px;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .memory-card {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 8px;
+  padding: var(--space-2) var(--space-3);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .memory-card-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
-.memory-card-id {
-  font-size: 11px;
+.memory-category {
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-label);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   color: var(--text-muted);
 }
 
+@media (hover: hover) {
+  .memory-remove-btn {
+    opacity: 0;
+  }
+
+  .memory-card:hover .memory-remove-btn,
+  .memory-card:focus-within .memory-remove-btn {
+    opacity: 1;
+  }
+}
+
 .memory-card-text {
-  font-size: 12px;
+  font-size: var(--font-size-md);
+  line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
 }

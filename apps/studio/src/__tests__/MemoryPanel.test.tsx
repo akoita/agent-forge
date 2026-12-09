@@ -55,12 +55,12 @@ describe("MemoryPanel", () => {
     await user.click(screen.getByRole("button", { name: "Remove mem-11112222" }));
     expect(onRemove).toHaveBeenCalledWith("mem-11112222");
 
-    await user.click(screen.getByRole("button", { name: "Clear All" }));
+    await user.click(screen.getByRole("button", { name: "Clear all learnings" }));
     expect(onClear).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Confirm Clear" }));
+    await user.click(screen.getByRole("button", { name: "Remove all" }));
     expect(onClear).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole("button", { name: "Open File" }));
+    await user.click(screen.getByRole("button", { name: "Open memory file" }));
     expect(onOpenRawFile).toHaveBeenCalledWith(".agent-forge/memory.md");
   });
 });

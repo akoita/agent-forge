@@ -1,3 +1,4 @@
+import { FileText, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import type { MemoryEntry } from "../types/workspace";
 
@@ -16,6 +17,7 @@ interface MemoryPanelProps {
 }
 
 const CATEGORIES = ["general", "architecture", "testing", "conventions", "security"];
+const DEFAULT_PATH = ".agent-forge/memory.md";
 
 export function MemoryPanel({
   open,
@@ -60,144 +62,168 @@ export function MemoryPanel({
     await onAdd(cleaned, categoryInput);
   }
 
+  const canEdit = connected && !loading;
+
   return (
-    <aside className="studio-memory-slot" aria-label="Repository Memory Panel">
-      <div className="agent-panel-header">
-        <span>Repo Memory</span>
-        <button type="button" className="btn-secondary" onClick={onClose}>
-          Close
-        </button>
+    <aside className="studio-sidebar studio-memory-slot" aria-label="Repository Memory Panel">
+      <div className="panel-header session-sidebar-head">
+        <span>Repo memory</span>
+        <span className="session-sidebar-tools">
+          <button
+            type="button"
+            className="btn-ghost session-icon-btn"
+            aria-label="Reload memory"
+            title="Reload the memory file"
+            disabled={!canEdit}
+            onClick={() => void onRefresh()}
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="btn-ghost session-icon-btn"
+            aria-label="Open memory file"
+            title={`Open ${memoryPath || DEFAULT_PATH} in the editor`}
+            disabled={!connected}
+            onClick={() => onOpenRawFile(memoryPath || DEFAULT_PATH)}
+          >
+            <FileText size={14} aria-hidden="true" />
+          </button>
+          {entries.length > 0 && !confirmClear ? (
+            <button
+              type="button"
+              className="btn-ghost session-icon-btn"
+              aria-label="Clear all learnings"
+              title="Remove every learning"
+              disabled={!canEdit}
+              onClick={() => setConfirmClear(true)}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="btn-ghost session-icon-btn"
+            aria-label="Close repo memory"
+            title="Close repo memory"
+            onClick={onClose}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </span>
       </div>
 
-      <div className="memory-toolbar">
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={!connected || loading}
-          onClick={() => void onRefresh()}
-        >
-          Refresh
-        </button>
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={!connected}
-          onClick={() => onOpenRawFile(memoryPath || ".agent-forge/memory.md")}
-        >
-          Open File
-        </button>
-        {entries.length > 0 ? (
-          confirmClear ? (
-            <>
-              <button
-                type="button"
-                className="btn-danger"
-                disabled={loading}
-                onClick={() => {
-                  setConfirmClear(false);
-                  void onClear();
-                }}
-              >
-                Confirm Clear
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setConfirmClear(false)}
-              >
-                Cancel
-              </button>
-            </>
-          ) : (
+      {confirmClear && entries.length > 0 ? (
+        <div className="memory-confirm" role="alert">
+          <span>
+            Remove all {entries.length} learning{entries.length === 1 ? "" : "s"}? The agent stops seeing them.
+          </span>
+          <span className="memory-confirm-actions">
+            <button type="button" className="btn-secondary" onClick={() => setConfirmClear(false)}>
+              Cancel
+            </button>
             <button
               type="button"
               className="btn-danger"
-              disabled={!connected || loading}
-              onClick={() => setConfirmClear(true)}
+              disabled={loading}
+              onClick={() => {
+                setConfirmClear(false);
+                void onClear();
+              }}
             >
-              Clear All
+              Remove all
             </button>
-          )
-        ) : null}
-      </div>
+          </span>
+        </div>
+      ) : null}
+
+      <p className="memory-intro">
+        Notes the agent reads at the start of every session in this folder.
+      </p>
 
       <form className="memory-add-form" onSubmit={(ev) => void handleSubmit(ev)}>
-        <label htmlFor="memory-category-select" className="sr-only">
-          Memory category
-        </label>
-        <select
-          id="memory-category-select"
-          className="agent-select"
-          value={categoryInput}
-          disabled={!connected || loading}
-          onChange={(ev) => setCategoryInput(ev.target.value)}
-        >
-          {CATEGORIES.map((cat) => (
-            <option key={cat} value={cat}>
-              {cat}
-            </option>
-          ))}
-        </select>
-
         <label htmlFor="memory-text-input" className="sr-only">
           Memory learning note
         </label>
-        <input
+        <textarea
           id="memory-text-input"
-          type="text"
-          className="token-input"
-          placeholder="Add repo memory note..."
+          className="token-input memory-text-input"
+          placeholder="Add a note, e.g. Run pytest -q before committing"
+          rows={2}
           value={textInput}
-          disabled={!connected || loading}
+          disabled={!canEdit}
           onChange={(ev) => setTextInput(ev.target.value)}
+          onKeyDown={(ev) => {
+            if (ev.key === "Enter" && !ev.shiftKey) {
+              ev.preventDefault();
+              ev.currentTarget.form?.requestSubmit();
+            }
+          }}
         />
-        <button
-          type="submit"
-          className="btn-primary"
-          disabled={!connected || loading || !textInput.trim()}
-        >
-          Add
-        </button>
+        <div className="memory-add-row">
+          <label htmlFor="memory-category-select" className="sr-only">
+            Memory category
+          </label>
+          <select
+            id="memory-category-select"
+            className="agent-select memory-category-select"
+            value={categoryInput}
+            disabled={!canEdit}
+            onChange={(ev) => setCategoryInput(ev.target.value)}
+          >
+            {CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="btn-primary" disabled={!canEdit || !textInput.trim()}>
+            Add
+          </button>
+        </div>
       </form>
 
-      <div className="memory-search-wrap">
-        <label htmlFor="memory-search-input" className="sr-only">
-          Filter repository memory
-        </label>
-        <input
-          id="memory-search-input"
-          type="search"
-          className="token-input"
-          placeholder="Filter learnings..."
-          value={query}
-          onChange={(ev) => setQuery(ev.target.value)}
-        />
-      </div>
+      {entries.length > 0 ? (
+        <div className="session-search">
+          <Search size={14} aria-hidden="true" className="session-search-icon" />
+          <input
+            id="memory-search-input"
+            type="search"
+            className="token-input session-search-input"
+            placeholder="Filter learnings"
+            aria-label="Filter repository memory"
+            value={query}
+            onChange={(ev) => setQuery(ev.target.value)}
+          />
+        </div>
+      ) : null}
 
-      <div className="memory-list">
-        {filtered.length === 0 ? (
-          <div className="empty-hint">No learnings stored in {memoryPath}.</div>
+      <ul className="memory-list">
+        {entries.length === 0 ? (
+          <li className="empty-hint">No learnings yet. They are saved in {memoryPath || DEFAULT_PATH}.</li>
+        ) : filtered.length === 0 ? (
+          <li className="empty-hint">No learning matches “{query.trim()}”.</li>
         ) : (
           filtered.map((entry) => (
-            <div key={entry.id} className="memory-card">
+            <li key={entry.id} className="memory-card">
               <div className="memory-card-top">
-                <span className="tool-feature-badge">{entry.category}</span>
-                <span className="memory-card-id">{entry.id}</span>
+                <span className="memory-category">{entry.category}</span>
                 <button
                   type="button"
-                  className="btn-secondary memory-remove-btn"
+                  className="btn-ghost session-icon-btn memory-remove-btn"
                   disabled={loading}
                   aria-label={`Remove ${entry.id}`}
+                  title="Remove this learning"
                   onClick={() => void onRemove(entry.id)}
                 >
-                  Remove
+                  <X size={14} aria-hidden="true" />
                 </button>
               </div>
               <div className="memory-card-text">{entry.text}</div>
-            </div>
+            </li>
           ))
         )}
-      </div>
+      </ul>
     </aside>
   );
 }

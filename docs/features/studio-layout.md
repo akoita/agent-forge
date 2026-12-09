@@ -8,6 +8,7 @@ Arrange Studio's panes around the agent conversation, pick a light, dark or high
 - Each icon runs the same action as the command palette, with the same title, shortcut and enabled state. Open views show as pressed, and counts show as badges.
 - **Show labels** at the bottom of the bar widens it to show each view's name beside its icon. **Hide labels** goes back to icons only.
 - The agent conversation stays the main surface. Files and the editor sit beside it. The Super-Agent chat takes the same place, with the same resizable split.
+- The conversation never gets narrower than 460 px. **Sessions** and **Memory** share one side panel beside it, so opening one closes the other.
 - Drag the handle between panes, or focus it and press the arrow keys, to resize the files pane or the editor.
 - **Focus mode** (`Ctrl+Shift+E`) gives the editor most of the width. Press it again to give the room back to the agent.
 - **Themes:** Dark, Light and High contrast. **System** (the default) follows the OS light and contrast settings. The editor and terminal follow the theme too.
