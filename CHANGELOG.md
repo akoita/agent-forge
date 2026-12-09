@@ -4,6 +4,33 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-09
+
+Closes Milestone 26, OS-native sandbox default (#474). Studio, ACP, `chat` and local `run` now sandbox commands with the operating system's own sandbox: bubblewrap on Linux and WSL2, Seatbelt on macOS. Docker is the fallback and stays the hosted backend. See [ADR-039](docs/adr/039-os-native-sandbox-default.md) and the [containment report](docs/eval/containment-2026-12.md).
+
+### Added
+- **OS-native sandbox by default (`agent_forge/sandbox/`, #475, #479):**
+  - The default backend is `auto`: the native sandbox when its preflight passes, else Docker. With neither, a session refuses to start; it never runs commands unsandboxed.
+  - The new `native` value picks bubblewrap or Seatbelt. `agent-forge doctor` checks the same order.
+  - A containment eval (`python -m agent_forge.eval.containment`) runs hostile filesystem, privilege, network and limit cases on each backend. Docker, bubblewrap and Seatbelt showed no isolation escapes.
+- **Hardened bubblewrap (#476, #477):** one network namespace per sandbox with only loopback, and the egress proxy as the only way out. Also a seccomp filter, no capabilities, no nested user namespaces, and CPU, memory and process limits through a systemd scope, falling back to `prlimit`.
+- **macOS Seatbelt backend (#480):** each command runs under `sandbox-exec` with a deny-by-default profile.
+  - The agent may read only system, toolchain and project paths, and write only the project and a temp folder.
+  - It reaches the network only through the egress proxy.
+  - It works on the project's real path, because macOS cannot remount folders. Tools and prompts read each sandbox's workspace root.
+  - macOS cannot cap memory; processes are capped with `ulimit -u`.
+- **One universal Docker image (#478):**
+  - Every Docker project runs on `agent-forge-sandbox:universal`, with Python 3.13, Node 22, the latest Go and stable Rust.
+  - Versions a project pins in `mise.toml`, `.tool-versions`, `.nvmrc`, `.python-version`, `go.mod` or `rust-toolchain.toml` are installed at setup through a proxied, read-only network. Per-language images remain as explicit presets.
+- **Prebuilt sandbox images (#478):** CI publishes bundled images to `ghcr.io/akoita/agent-forge-sandbox`. Studio downloads the image that matches its Dockerfile and builds locally only as a fallback. An image built from an older Dockerfile counts as stale and is replaced in one click.
+- **Several projects open in Studio (#468):** projects stay open side by side, and each one's conversations continue where they left off.
+
+### Fixed
+- **Sandbox start on WSL2 (#494):** the native sandbox failed with `_Py_HashRandomization_Init` where `getrandom` was not ready. The namespace holder now has `/dev/urandom`.
+- **Clear sandbox failures (#481):** Studio names the exact sandbox failure, and builds a missing image in one click. Native sandbox errors no longer say "Docker reported".
+- **README quick start works first try (#482):** checked on a fresh Ubuntu container in CI.
+- **Node sandbox image builds again (#473):** CI builds every bundled image.
+
 ## [0.10.0] - 2026-12-08
 
 Closes Milestone 24, Agent Swarms (experimental, #389). The swarm runtime shipped in 0.9.0, and the v0.9.0 tag already contains the two changes below; this release records them and the milestone. See `docs/eval/swarms-2026-12.md` for the swarm eval.
