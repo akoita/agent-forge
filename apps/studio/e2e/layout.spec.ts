@@ -112,3 +112,23 @@ test("side panels never squeeze the agent: sessions and repo memory replace each
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: "test-results/side-panels.png" });
 });
+
+for (const width of [1280, 1920]) {
+  test(`the starter prompts sit 2x2 with the dry-run hint below them at ${width}px`, async ({ page }) => {
+    const saved: { layout: unknown } = { layout: null };
+    await page.setViewportSize({ width, height: 900 });
+    await mockBridge(page, saved);
+    await connect(page);
+
+    const cards = page.locator(".starter-card");
+    await expect(cards).toHaveCount(4);
+    const boxes = await Promise.all([0, 1, 2, 3].map(async (i) => (await cards.nth(i).boundingBox())!));
+    expect(new Set(boxes.map((b) => Math.round(b.x))).size).toBe(2);
+    expect(new Set(boxes.map((b) => Math.round(b.y))).size).toBe(2);
+
+    const hint = page.locator(".starter-prompts .model-health-dry");
+    await expect(hint).toContainText("Try a dry run: a scripted model");
+    const hintTop = (await hint.boundingBox())!.y;
+    expect(hintTop - Math.max(...boxes.map((b) => b.y + b.height))).toBeGreaterThanOrEqual(8);
+  });
+}
