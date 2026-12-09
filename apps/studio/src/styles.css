@@ -4259,9 +4259,9 @@ button.verification-pill {
   color: var(--text-main);
 }
 
+/* Details are prose (the thread's step or result), so they use the body font (#459). */
 .thread-card-sub {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;

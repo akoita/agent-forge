@@ -2,7 +2,13 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentPanelProps } from "../components/AgentPanel";
-import { SuperAgentPanel, formatElapsed, threadIdOf, updateSentence } from "../components/SuperAgentPanel";
+import {
+  SuperAgentPanel,
+  cardsAfterReply,
+  formatElapsed,
+  threadIdOf,
+  updateSentence,
+} from "../components/SuperAgentPanel";
 import type { ToolCallEntry } from "../components/ToolCallCard";
 import type { SuperThread, SuperThreadDetail } from "../types/workspace";
 
@@ -373,6 +379,31 @@ describe("SuperAgentPanel", () => {
     expect(handlers.onSelectThread).toHaveBeenCalledWith(ready.id);
   });
 
+  it("puts the Super-Agent's reply above the thread cards it started (#459)", () => {
+    const started: ToolCallEntry = {
+      kind: "tool",
+      id: "t1",
+      toolCallId: "call-1",
+      title: "start_thread",
+      toolKind: "other",
+      status: "completed",
+      rawInput: { title: "Add health route" },
+      content: [{ type: "content", content: { type: "text", text: "Started thread: `tkt-aaaaaaaaaa` | queued | Add health route" } }],
+      locations: [],
+    };
+    renderWithTimeline(
+      [
+        { kind: "user", id: "u1", text: "Add a health route" },
+        started,
+        { kind: "assistant", id: "a1", text: "I started one thread for the health route." },
+      ],
+      [thread()],
+    );
+    const reply = screen.getByText("I started one thread for the health route.");
+    const card = screen.getByLabelText("Thread card Add health route");
+    expect(reply.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("disables Merge with the reason while your own changes block it, and keeps Open PR", async () => {
     const user = userEvent.setup();
     const ready = thread({
@@ -491,6 +522,41 @@ describe("SuperAgentPanel", () => {
     expect(formatElapsed(0, null, 185)).toBe("");
     expect(formatElapsed(10, null, 200)).toBe("3m");
     expect(formatElapsed(1, 3_901, 0)).toBe("1h 5m");
+  });
+});
+
+describe("cardsAfterReply", () => {
+  const tool = (id: string, title: string): ToolCallEntry => ({
+    kind: "tool",
+    id,
+    toolCallId: id,
+    title,
+    toolKind: "other",
+    status: "completed",
+    rawInput: {},
+    content: [],
+    locations: [],
+  });
+  const isCard = (entry: ToolCallEntry) => entry.title === "start_thread";
+
+  it("moves cards below the last reply of their own turn only", () => {
+    const card1 = tool("c1", "start_thread");
+    const read = tool("r1", "read_file");
+    const card2 = tool("c2", "start_thread");
+    const timeline = [
+      { kind: "user" as const, id: "u1", text: "go" },
+      card1,
+      read,
+      { kind: "assistant" as const, id: "a1", text: "Started one." },
+      { kind: "user" as const, id: "u2", text: "again" },
+      card2,
+    ];
+    expect(cardsAfterReply(timeline, isCard).map((e) => e.id)).toEqual(["u1", "r1", "a1", "c1", "u2", "c2"]);
+  });
+
+  it("returns the same array when nothing moves", () => {
+    const timeline = [{ kind: "user" as const, id: "u1", text: "hi" }, { kind: "assistant" as const, id: "a1", text: "hello" }];
+    expect(cardsAfterReply(timeline, isCard)).toBe(timeline);
   });
 });
 
