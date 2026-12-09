@@ -12,6 +12,7 @@ from urllib.parse import unquote
 from agent_forge import __version__
 from agent_forge.agent.models import RunState
 from agent_forge.agent.permission_levels import DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_INFO
+from agent_forge.agent.run_limits import strip_note
 from agent_forge.config import ForgeConfig, MCPServerSettings, provider_models
 from agent_forge.llm.base import ImageContent, Role
 
@@ -194,6 +195,15 @@ def _model_select_options(
     return options
 
 
+EFFORT_LEVELS: dict[str, tuple[str, str]] = {
+    "default": ("Default", "The model's own default, or agent.reasoning_effort when set"),
+    "low": ("Low", "Fast and cheap, for simple edits and questions"),
+    "medium": ("Medium", "Balanced"),
+    "high": ("High", "More reasoning for hard or unfamiliar tasks"),
+}
+"""Effort levels offered in Studio, sent as ``reasoning_effort`` (issue #504)."""
+
+
 def build_session_config_options(
     *,
     mode_id: str,
@@ -202,6 +212,7 @@ def build_session_config_options(
     execution_mode: str,
     config: ForgeConfig,
     permission_level: str = DEFAULT_PERMISSION_LEVEL,
+    reasoning_effort: str = "",
 ) -> list[dict[str, Any]]:
     """Build ACP ``SessionConfigOption`` descriptors reflecting current session settings."""
     provider_options = [{"value": name, "name": name} for name in config.providers]
@@ -244,6 +255,18 @@ def build_session_config_options(
             "type": "select",
             "currentValue": model,
             "options": _model_select_options(config, model, provider),
+        },
+        {
+            "id": "effort",
+            "name": "Effort",
+            "description": "How much the model reasons before it acts. Raise it for hard tasks.",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": reasoning_effort if reasoning_effort in EFFORT_LEVELS else "default",
+            "options": [
+                {"value": value, "name": name, "description": description}
+                for value, (name, description) in EFFORT_LEVELS.items()
+            ],
         },
         {
             "id": "provider",
@@ -941,7 +964,7 @@ def _replay_turn_tool_updates(
     updates: list[dict[str, Any]] = []
     turn_messages = dev_session.messages[start_idx:end_idx]
     tool_outputs: dict[str, str] = {
-        msg.tool_call_id: msg.content
+        msg.tool_call_id: strip_note(msg.content)
         for msg in turn_messages
         if msg.role == Role.TOOL and msg.tool_call_id
     }

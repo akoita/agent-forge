@@ -53,9 +53,11 @@ def _calls_made(messages: list[Message]) -> list[str]:
 
 
 def _last_tool_output(messages: list[Message]) -> str:
+    from agent_forge.agent.run_limits import strip_note  # a top-level import is circular
+
     for message in reversed(messages):
         if message.role is Role.TOOL:
-            return message.content
+            return strip_note(message.content)
     return ""
 
 

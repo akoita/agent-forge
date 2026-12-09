@@ -35,6 +35,7 @@ from agent_forge.agent.journal import (
 from agent_forge.agent.models import AgentRun, RunState, ToolInvocation
 from agent_forge.agent.persistence import save_run
 from agent_forge.agent.prompts import build_system_prompt
+from agent_forge.agent.run_limits import append_note, limits_note, status_line
 from agent_forge.agent.state import transition
 from agent_forge.llm.base import LLMConfig, LLMResponse, Message, Role, TokenUsage, ToolCall
 from agent_forge.llm.capabilities import ProviderCapabilities, query_provider_capabilities
@@ -865,6 +866,7 @@ async def _run_loop_iterations(
         )
         if stopped:
             return
+        _append_status_line(run, tracker, time.monotonic() - loop_started)
         consecutive_failures = _update_consecutive_failures(
             run,
             len(response.tool_calls),
@@ -887,6 +889,23 @@ async def _run_loop_iterations(
     )
     _transition_and_journal(run, RunState.TIMEOUT, journal, reason="Max iterations reached")
     run.error = "Max iterations reached"
+
+
+def _append_status_line(run: AgentRun, tracker: CostTracker, elapsed_seconds: float) -> None:
+    """End the step's last tool result with the run's usage against its limits (#503)."""
+    if not run.messages or run.messages[-1].role != Role.TOOL:
+        return
+    last = run.messages[-1]
+    last.content = append_note(
+        last.content,
+        status_line(
+            run.config,
+            step=run.iterations,
+            tokens=run.total_tokens.total_tokens,
+            cost_usd=tracker.total_cost(),
+            elapsed_seconds=elapsed_seconds,
+        ),
+    )
 
 
 async def _finish_run(
@@ -994,6 +1013,13 @@ def _build_initial_system_prompt(
     )
 
 
+def _add_limits_note(run: AgentRun) -> None:
+    """Keep this turn's limits at the end of a carried-over system prompt (#503)."""
+    first = run.messages[0] if run.messages else None
+    if first is not None and first.role == Role.SYSTEM:
+        first.content = append_note(first.content, limits_note(run.config))
+
+
 def _prepare_run_start(
     run: AgentRun,
     tools: ToolRegistry,
@@ -1057,12 +1083,20 @@ def _prepare_run_start(
         _transition_and_journal(run, RunState.RUNNING, journal, reason="invalid_transition")
 
     run.error = None
+    if run.messages and initial_state == RunState.PENDING:
+        _add_limits_note(run)
     if not run.messages:
-        system_content = _build_initial_system_prompt(run, tools, context_engine)
+        system_content = append_note(
+            _build_initial_system_prompt(run, tools, context_engine), limits_note(run.config)
+        )
         _record_message(run, Message(role=Role.SYSTEM, content=system_content), journal)
         _record_message(
             run,
-            Message(role=Role.USER, content=run.task, images=list(run.task_images) or None),
+            Message(
+                role=Role.USER,
+                content=run.task,
+                images=list(run.task_images) or None,
+            ),
             journal,
         )
     elif not prior_entries:

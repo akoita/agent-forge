@@ -29,6 +29,7 @@ from agent_forge.agent.journal import (
 )
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.persistence import load_run, save_run
+from agent_forge.agent.run_limits import strip_note
 from agent_forge.cli import main as cli_main
 from agent_forge.llm.base import LLMResponse, Message, Role, TokenUsage, ToolCall
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
@@ -570,7 +571,9 @@ async def test_explicit_idempotency_key_reuse_skips_side_effect_and_marks_reused
     res = await react_loop(run, llm, registry, sb, journal=journal)
     assert res.state == RunState.COMPLETED
     assert execute_calls == []
-    assert any(m.role == Role.TOOL and m.content == "cached write result" for m in res.messages)
+    assert any(
+        m.role == Role.TOOL and strip_note(m.content) == "cached write result" for m in res.messages
+    )
 
     replay = replay_journal(run.id, base_dir=runs_dir)
     assert replay.valid is True
