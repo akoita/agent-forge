@@ -270,6 +270,35 @@ class VerificationChecksPassedClause(ContractClause):
         )
 
 
+class ArtifactsProducedClause(ContractClause):
+    """Require every declared output to exist and reach the independent check."""
+
+    @property
+    def clause_id(self) -> str:
+        return "artifacts_produced"
+
+    @property
+    def description(self) -> str:
+        return "Declared output files exist and were checked independently"
+
+    async def evaluate(self, context: ContractContext) -> ClauseResult:
+        ver = context.verification
+        produced = ver is not None and bool(ver.artifacts)
+        if produced and ver is not None:
+            detail = "Outputs: " + ", ".join(sorted(ver.artifacts))
+        elif ver is not None:
+            detail = ver.stderr.strip() or f"No declared outputs were produced ({ver.reason})."
+        else:
+            detail = "Independent verification result missing."
+        return ClauseResult(
+            clause_id=self.clause_id,
+            description=self.description,
+            passed=produced,
+            detail=detail,
+            error_code=None if produced else getattr(ver, "reason", "missing_artifacts"),
+        )
+
+
 def _final_assistant_text(run: AgentRun) -> str:
     for msg in reversed(run.messages):
         if getattr(msg.role, "value", msg.role) == "assistant" and not msg.tool_calls:
@@ -555,6 +584,24 @@ def coding_fix_contract(
     )
 
 
+def artifact_task_contract(*, max_remediation_attempts: int = 0) -> CompletionContract:
+    """Return the contract for a task whose result is declared output files (#291).
+
+    The outputs must exist, the independent check must run on a clean copy of
+    the inputs plus those outputs, and it must pass.
+    """
+    return CompletionContract(
+        id="artifact-task-v1",
+        clauses=(
+            ArtifactsProducedClause(),
+            ChecksExecutedClause(),
+            VerificationChecksPassedClause(),
+            NoUnacknowledgedFailuresClause(allow_acknowledged=False),
+        ),
+        max_remediation_attempts=max_remediation_attempts,
+    )
+
+
 def artifact_report_contract(
     *,
     relative_path: str = ".agent-forge/report.json",
@@ -653,8 +700,13 @@ def resolve_completion_contract(
     has_verifier: bool = False,
     report_schema: str | None = None,
     extension_contracts: Mapping[str, Any] | None = None,
+    has_outputs: bool = False,
 ) -> CompletionContract | None:
-    """Resolve the active :class:`CompletionContract` for a run."""
+    """Resolve the active :class:`CompletionContract` for a run.
+
+    *has_outputs* marks a verified task whose result is declared output files;
+    in ``auto`` mode it gets :func:`artifact_task_contract`.
+    """
     if explicit_contract is not None:
         return explicit_contract
 
@@ -683,6 +735,16 @@ def resolve_completion_contract(
             report_schema=report_schema,
         )
 
+    return _default_contract(
+        has_verifier=has_verifier, has_outputs=has_outputs, report_schema=report_schema
+    )
+
+
+def _default_contract(
+    *, has_verifier: bool, has_outputs: bool, report_schema: str | None
+) -> CompletionContract | None:
+    if has_verifier and has_outputs:
+        return artifact_task_contract()
     if has_verifier:
         return coding_fix_contract(has_verifier=True)
     if report_schema is not None:

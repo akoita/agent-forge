@@ -21,6 +21,7 @@ from agent_forge.agent.context import ContextEngine, estimate_messages_tokens
 from agent_forge.agent.contracts import (
     CompletionContract,
     ContractContext,
+    artifact_task_contract,
     coding_fix_contract,
 )
 from agent_forge.agent.hooks import (
@@ -914,6 +915,15 @@ async def _complete_turn(
     return "done" if terminal else "remediate"
 
 
+def _default_contract(run: AgentRun, verify: Any) -> CompletionContract | None:
+    """The contract a verified run gets when none was given: by result kind."""
+    if verify is None:
+        return None
+    if run.verification is not None and run.verification.kind == "artifacts":
+        return artifact_task_contract()
+    return coding_fix_contract(has_verifier=True)
+
+
 async def _finish_run(
     run: AgentRun,
     verify: Callable[[], Awaitable[VerificationResult]] | None,
@@ -937,13 +947,13 @@ async def _finish_run(
                 "patch": run.verification.patch,
                 "stdout": run.verification.stdout,
                 "stderr": run.verification.stderr,
+                "kind": run.verification.kind,
+                "artifacts": run.verification.artifact_manifest(),
             },
             iteration=run.iterations,
         )
 
-    active_contract = completion_contract or (
-        coding_fix_contract(has_verifier=True) if verify is not None else None
-    )
+    active_contract = completion_contract or _default_contract(run, verify)
     if active_contract is None:
         _transition_and_journal(run, RunState.COMPLETED, journal, reason="completed")
         return True

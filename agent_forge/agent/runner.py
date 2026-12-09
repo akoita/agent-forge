@@ -98,6 +98,7 @@ def build_agent_config(
         otel_capture_content=bool(
             getattr(getattr(cfg, "telemetry", None), "capture_content", False)
         ),
+        web_tools="web" in (getattr(profile, "capabilities", None) or []),
     )
 
 
@@ -334,6 +335,7 @@ def render_task_system_prompt(
     discover_extensions: bool = True,
     sandbox_persists: bool = False,
     sandbox_preview: bool = False,
+    task_guidance: str | None = None,
 ) -> str:
     """Render either the hosted or local system prompt for a task."""
     extension_prompts = (
@@ -396,6 +398,7 @@ def render_task_system_prompt(
         workspace_dir=workspace_dir_for(
             sandbox_config.backend, str(repo_path) if repo_path else None
         ),
+        task_guidance=task_guidance,
     )
 
 
@@ -800,6 +803,9 @@ async def run_agent_task(
         tools = tools_factory()
 
     attach_skill_tool(cfg, tools, repo_path)
+    from agent_forge.tools.web import attach_web_tools
+
+    attach_web_tools(cfg, tools, enabled=agent_config.web_tools)
     mcp_manager = await _attach_mcp_tools(cfg, tools)
     borrowed_sandbox = False
     try:

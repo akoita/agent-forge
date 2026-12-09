@@ -60,6 +60,8 @@ class AgentConfig:
     """Export the run's OpenTelemetry GenAI spans when it ends (#288)."""
     otel_capture_content: bool = False
     """Add model output and tool payloads to exported spans."""
+    web_tools: bool = False
+    """Offer ``web_fetch``/``web_search``: set when the profile lists ``web`` (#291)."""
 
 
 @dataclass

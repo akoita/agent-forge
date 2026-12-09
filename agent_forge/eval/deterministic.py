@@ -31,7 +31,7 @@ from agent_forge.eval.benchmark import (
     render_markdown_report,
     summarize_profile,
 )
-from agent_forge.eval.corpus import BenchmarkTask, resolve_tasks
+from agent_forge.eval.corpus import BUILTIN_TASKS, BenchmarkTask, resolve_tasks
 from agent_forge.llm.base import (
     LLMConfig,
     LLMProvider,
@@ -527,6 +527,7 @@ async def _run_deterministic_attempt(
                 str(repo_path),
                 task.verify_command,
                 extra_verifier_files=task.hidden_tests,
+                outputs=list(task.outputs) or None,
             ) as workspace:
                 run = AgentRun(
                     task=task.prompt, repo_path=str(workspace.workspace), config=agent_cfg
@@ -703,8 +704,10 @@ def _check_profile_gate(
     expected_patch: bool,
     expected_run_state: str,
     expected_unmet: tuple[str, ...],
+    artifact_expect: tuple[str, tuple[str, ...]] | None = None,
 ) -> list[str]:
     errors: list[str] = []
+    artifact_ids = {task.id for task in BUILTIN_TASKS if task.outputs}
     if summary.attempts == 0:
         return [f"{summary.profile}: expected at least 1 attempt, got 0"]
     if summary.verified_rate != expected_rate:
@@ -718,10 +721,13 @@ def _check_profile_gate(
             f"got {summary.false_positive_rate}"
         )
     for item in summary.results:
-        if item.reason != expected_reason:
+        reason, unmet = expected_reason, expected_unmet
+        if artifact_expect is not None and item.task_id in artifact_ids:
+            # Result-file tasks fail on missing outputs, not on an empty patch (#291).
+            reason, unmet = artifact_expect
+        if item.reason != reason:
             errors.append(
-                f"{summary.profile}/{item.task_id}: expected reason='{expected_reason}', "
-                f"got '{item.reason}'"
+                f"{summary.profile}/{item.task_id}: expected reason='{reason}', got '{item.reason}'"
             )
         if item.patch_applied is not expected_patch:
             errors.append(
@@ -733,11 +739,11 @@ def _check_profile_gate(
                 f"{summary.profile}/{item.task_id}: expected run_state='{expected_run_state}', "
                 f"got '{item.run_state}'"
             )
-        missing_clauses = [c for c in expected_unmet if c not in item.unmet_clauses]
-        if missing_clauses or (not expected_unmet and item.unmet_clauses):
+        missing_clauses = [c for c in unmet if c not in item.unmet_clauses]
+        if missing_clauses or (not unmet and item.unmet_clauses):
             errors.append(
                 f"{summary.profile}/{item.task_id}: unexpected unmet_clauses={item.unmet_clauses} "
-                f"(expected {list(expected_unmet)})"
+                f"(expected {list(unmet)})"
             )
     return errors
 
@@ -778,6 +784,11 @@ def check_deterministic_gates(report: BenchmarkReport) -> list[str]:
                 expected_patch=expected_patch,
                 expected_run_state=exp_state,
                 expected_unmet=exp_unmet,
+                artifact_expect=(
+                    ("missing_artifacts", ("artifacts_produced", "verification_checks_passed"))
+                    if name == "deterministic-noop"
+                    else None
+                ),
             )
         )
 

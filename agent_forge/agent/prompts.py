@@ -12,9 +12,15 @@ if TYPE_CHECKING:
 
     from agent_forge.llm.base import ToolDefinition
 
+# The default task guidance. A profile's ``task_guidance`` replaces it, so the
+# template itself stays task-neutral (#291).
+CODING_TASK_GUIDANCE = (
+    "You are an autonomous coding agent. You are given a coding task and a "
+    "workspace containing a code repository."
+)
+
 _SYSTEM_PROMPT_TEMPLATE = """\
-You are Agent Forge, an autonomous coding agent. You are given a coding task \
-and a workspace containing a code repository.
+You are Agent Forge. {task_guidance}
 
 ## Your Capabilities
 You can use the following tools to complete the task:
@@ -306,8 +312,12 @@ def build_system_prompt(
     sandbox_persists: bool = False,
     sandbox_preview: bool = False,
     verify_rule: bool = True,
+    task_guidance: str | None = None,
 ) -> str:
     """Render the system prompt with tool descriptions and task.
+
+    *task_guidance* says what kind of task this is, usually from the profile;
+    it defaults to :data:`CODING_TASK_GUIDANCE`.
 
     ``verify_rule=False`` drops the instruction to verify changes, for models
     that check their own work unprompted (#508). The harness's own final
@@ -333,6 +343,7 @@ def build_system_prompt(
         sandbox_persists=sandbox_persists,
         sandbox_preview=sandbox_preview,
         verify_rule=verify_rule,
+        task_guidance=(task_guidance or "").strip() or CODING_TASK_GUIDANCE,
     )
 
 

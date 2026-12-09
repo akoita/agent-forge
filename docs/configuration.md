@@ -47,6 +47,14 @@ network_enabled = false
 network_mode = ""               # "off", "registries", "allowlist" or "open"; see Network Modes
 allow_local_servers = false     # macOS: let servers listen on any port; user config only
 writable_cache_mounts = true
+# allowed_egress_domains = ["docs.python.org"]  # also the only hosts web tools may reach
+
+[web]                           # web_fetch / web_search; on only for profiles with the "web" capability
+search_provider = ""            # "", "brave" or "searxng"; "" leaves web_search out
+search_url = ""                 # SearXNG base URL, or a Brave endpoint override
+search_api_key_env = "BRAVE_SEARCH_API_KEY"  # variable that holds the search key
+max_fetch_bytes = 1000000       # larger responses are cut
+timeout_seconds = 20.0
 
 [queue]
 backend = "memory"              # "memory" or "redis"
@@ -195,6 +203,7 @@ fallback_models = []
 | `OPENAI_API_KEY`    | OpenAI        |
 | `ANTHROPIC_API_KEY` | Anthropic     |
 | `OPENROUTER_API_KEY` | OpenRouter gateway |
+| `BRAVE_SEARCH_API_KEY` | Brave Search for `web_search` (name set by `[web] search_api_key_env`) |
 
 An environment variable always wins. When it is unset or empty, Agent Forge falls back to a key saved from Studio's **API Keys** dialog.
 
@@ -257,6 +266,7 @@ agent-forge run \
   --command-timeout 480 \
   --output-format text \
   --report-file ./artifacts/run-result.json \
+  --output out/summary.json \
   --queue memory \
   --redis-url redis://localhost:6379/0 \
   --max-concurrent-runs 4

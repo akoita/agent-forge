@@ -42,10 +42,52 @@ The patch leaves out untracked test and tool caches, such as `__pycache__/`, `*.
 
 `agent-forge resume` reuses the provider, model and OpenAI-compatible `--base-url` saved with the run. Pass `--base-url` or `--sandbox-backend` to change them. A run paused by a budget pauses again unless you raise that budget, for example with `--max-duration`.
 
+## Tasks whose result is files
+
+Some tasks produce data, a document or a report instead of a code change. Declare the result files with `--output`; each takes a path or glob relative to the workspace.
+
+```bash
+agent-forge run \
+  --profile general \
+  --task "Summarize data/sales.csv into out/summary.json" \
+  --repo ./reports \
+  --output out/summary.json \
+  --verify-command "python3 check_summary.py"
+```
+
+- `--output` requires `--verify-command`, so every result is checked.
+- The folder does not need to be a Git repository.
+- The verifier starts from the original files, copies in only the declared outputs, and runs the verify command there. Other edits the agent made are not seen, so it cannot pass by changing the inputs or the check.
+- A missing output fails with `missing_artifacts`; outputs over 5 MiB in total fail with `artifacts_too_large`.
+- The run uses the `artifact-task-v1` completion contract, and the outputs are saved under `~/.agent-forge/runs/<run_id>/artifacts/`.
+- The `general` profile replaces the coding guidance in the system prompt with task-neutral guidance. A profile sets this with `task_guidance`.
+
+```mermaid
+flowchart LR
+    Agent["Agent works on a copy"] -->|"declared outputs only"| Verifier["Fresh copy of the original files"]
+    Verifier -->|"verify command"| Result{"pass?"}
+    Result -->|yes| Saved["run artifacts/ + completed"]
+    Result -->|no| Failed["verification_failed"]
+```
+
+## Web tools
+
+`web_fetch` reads a page as text and `web_search` queries a configured search service. Both are off by default ([ADR-046](../adr/046-result-files-and-gated-web-tools.md)).
+
+A run gets them only when both of these hold:
+
+1. Its profile lists the `web` capability (`capabilities: [web]`).
+2. The host is in `sandbox.allowed_egress_domains`.
+
+Every call also passes the approval gate (category `network`). Requests leave through the host-side egress proxy, on ports 80 and 443, with `GET` only. Each redirect is checked against the allowlist again. Fetched text is wrapped in `<untrusted-web-content>` markers, and the model is told to treat it as data.
+
+`web_search` needs `[web] search_provider` (`brave` or `searxng`) and the search host in the allowlist. See [Configuration](../configuration.md#agent-sandbox-and-queue).
+
 ## How to test it
 
 ```bash
 pytest tests/unit/test_agent_core.py tests/unit/test_verified_completion.py tests/unit/test_durable_journal.py -v
+pytest tests/unit/test_artifact_tasks.py tests/unit/test_web_tools.py -v
 make eval
 ```
 
@@ -60,6 +102,8 @@ make eval
 
 - Bubblewrap (`bwrap`) applies CPU and memory limits only where a user systemd manager can create cgroup scopes, and shares the host kernel. Hosted deployments use Docker.
 - Machine-readable `--output-format json` reports are emitted in direct mode, not queue mode.
+- `--output` runs in direct mode only, not with `--queue`.
+- Web tools are available to `agent-forge run` and hosted runs, not yet to `chat`, Studio or the Python SDK.
 
 ## Related
 

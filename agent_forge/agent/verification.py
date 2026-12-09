@@ -1,12 +1,22 @@
-"""Capture a coding patch and verify it from an independently prepared checkout."""
+"""Verify a run's result from an independently prepared checkout.
+
+Two result kinds share one verifier. A *patch* run is checked by applying its
+diff to a clean checkout of the base revision. An *artifacts* run declares
+output paths instead: only those files are copied into the clean checkout, so
+the check sees the original inputs plus the outputs and nothing else the agent
+changed (#291).
+"""
 
 from __future__ import annotations
 
+import base64
+import fnmatch
+import hashlib
 import os
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -32,6 +42,9 @@ _UNTRACKED_CACHE_PATTERNS = (
     ".nox/",
 )
 
+# Total bytes of declared outputs a run may return; larger results fail verification.
+MAX_ARTIFACT_BYTES = 5 * 1024 * 1024
+
 
 @dataclass
 class VerificationResult:
@@ -44,11 +57,79 @@ class VerificationResult:
     exit_code: int | None = None
     stdout: str = ""
     stderr: str = ""
+    kind: str = "patch"
+    artifacts: dict[str, str] = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:
         """Return whether the independent check succeeded."""
         return self.reason == "verified"
+
+    def artifact_manifest(self) -> dict[str, dict[str, object]]:
+        """Return each output's size and SHA-256, without its content."""
+        manifest: dict[str, dict[str, object]] = {}
+        for path, encoded in sorted(self.artifacts.items()):
+            data = base64.b64decode(encoded)
+            manifest[path] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        return manifest
+
+    def artifact_bytes(self) -> dict[str, bytes]:
+        """Return each output's content, keyed by its workspace-relative path."""
+        return {path: base64.b64decode(data) for path, data in self.artifacts.items()}
+
+
+def normalize_output_patterns(patterns: list[str] | tuple[str, ...] | None) -> list[str]:
+    """Validate declared output paths or globs, relative to the workspace root.
+
+    Raises:
+        ValueError: A pattern is absolute, empty, or climbs out of the workspace.
+    """
+    out: list[str] = []
+    for raw in patterns or ():
+        pattern = raw.strip().replace("\\", "/").removeprefix("./")
+        if not pattern or pattern.startswith("/") or ".." in Path(pattern).parts:
+            msg = f"Output path must be relative to the workspace: {raw!r}"
+            raise ValueError(msg)
+        if Path(pattern).parts[0] == ".git":
+            msg = f"Output path may not be inside .git: {raw!r}"
+            raise ValueError(msg)
+        out.append(pattern)
+    return out
+
+
+def describe_outputs(outputs: list[str] | None) -> str:
+    """Task text telling the model which files are its result; empty without outputs."""
+    if not outputs:
+        return ""
+    listed = "\n".join(f"- {path}" for path in outputs)
+    return (
+        "\n\nYour result is these output files, relative to the workspace root:\n"
+        f"{listed}\nOnly these files are kept and checked; other changes are discarded."
+    )
+
+
+def _collect_outputs(root: Path, patterns: list[str]) -> tuple[dict[str, bytes], list[str]]:
+    """Return matched regular files under *root* and the patterns that matched none."""
+    found: dict[str, bytes] = {}
+    missing: list[str] = []
+    resolved_root = root.resolve()
+    files = [
+        p
+        for p in sorted(root.rglob("*"))
+        if ".git" not in p.relative_to(root).parts and p.is_file() and not p.is_symlink()
+    ]
+    for pattern in patterns:
+        matched = False
+        for path in files:
+            rel = path.relative_to(root).as_posix()
+            if rel == pattern or fnmatch.fnmatchcase(rel, pattern):
+                if not path.resolve().is_relative_to(resolved_root):
+                    continue
+                found[rel] = path.read_bytes()
+                matched = True
+        if not matched:
+            missing.append(pattern)
+    return found, missing
 
 
 def _git(
@@ -111,10 +192,16 @@ class VerificationWorkspace:
         base_revision: str | None = None,
         initial_patch: str = "",
         extra_verifier_files: dict[str, str] | None = None,
+        outputs: list[str] | None = None,
     ) -> None:
-        """Select the repository and caller-supplied verification command."""
+        """Select the repository and caller-supplied verification command.
+
+        Pass *outputs* (paths or globs relative to the workspace) for a task
+        whose result is a set of files rather than a patch.
+        """
         self._repository = Path(repository).resolve()
         self._command = command
+        self._outputs = normalize_output_patterns(outputs)
         self._requested_base_revision = base_revision
         self._initial_patch = initial_patch
         self._extra_verifier_files = dict(extra_verifier_files or {})
@@ -127,6 +214,11 @@ class VerificationWorkspace:
     def command(self) -> str:
         """Return the verification command run in the clean checkout."""
         return self._command
+
+    @property
+    def outputs(self) -> list[str]:
+        """Return the declared output paths; empty for a patch task."""
+        return list(self._outputs)
 
     def _bootstrap_greenfield_repo(self, root: Path) -> tuple[Path, str]:
         bootstrap = root / "bootstrap"
@@ -270,6 +362,37 @@ class VerificationWorkspace:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
 
+    def _stage_outputs(self, result: VerificationResult) -> VerificationResult | None:
+        """Copy the declared outputs into the verifier checkout.
+
+        Returns a failed result when an output is missing or too large, else
+        ``None`` with ``result.artifacts`` filled in.
+        """
+        found, missing = _collect_outputs(self.workspace, self._outputs)
+        if missing:
+            return replace(
+                result,
+                reason="missing_artifacts",
+                stderr="No file matches the declared output(s): " + ", ".join(missing),
+            )
+        total = sum(len(data) for data in found.values())
+        if total > MAX_ARTIFACT_BYTES:
+            return replace(
+                result,
+                reason="artifacts_too_large",
+                stderr=f"Outputs total {total} bytes; the limit is {MAX_ARTIFACT_BYTES}.",
+            )
+        verifier_root = self._verifier.resolve()
+        for rel, data in found.items():
+            target = (verifier_root / rel).resolve()
+            if not target.is_relative_to(verifier_root):  # pragma: no cover - guarded above
+                msg = f"Output path escapes verifier checkout: {rel}"
+                raise ValueError(msg)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        result.artifacts = {rel: base64.b64encode(data).decode() for rel, data in found.items()}
+        return None
+
     async def verify(
         self,
         config: SandboxConfig,
@@ -278,15 +401,26 @@ class VerificationWorkspace:
         sandbox_factory: Callable[[SandboxConfig], Sandbox] | None = None,
     ) -> VerificationResult:
         """Apply the candidate patch in the verifier checkout and run the check."""
-        result = VerificationResult(self.base_revision, "", "verification_error", self._command)
+        result = VerificationResult(
+            self.base_revision,
+            "",
+            "verification_error",
+            self._command,
+            kind="artifacts" if self._outputs else "patch",
+        )
         try:
             await candidate.stop()
-            # Git operations are bounded. Complete each operation before removing the workspaces.
-            patch = self._capture_patch()
-            if not patch:
-                return replace(result, reason="empty_patch")
-            result.patch = patch.decode(errors="surrogateescape")
-            _git(self._verifier, "apply", "-", patch=patch)
+            if self._outputs:
+                staged = self._stage_outputs(result)
+                if staged is not None:
+                    return staged
+            else:
+                # Git operations are bounded. Complete each one before removing the workspaces.
+                patch = self._capture_patch()
+                if not patch:
+                    return replace(result, reason="empty_patch")
+                result.patch = patch.decode(errors="surrogateescape")
+                _git(self._verifier, "apply", "-", patch=patch)
             self._write_extra_verifier_files()
             verification_config = replace(
                 config,

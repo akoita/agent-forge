@@ -5,14 +5,14 @@
       "__init__": "(self, *, provider: 'str | None' = None, model: 'str | None' = None, api_key: 'str | None' = None, config: 'ForgeConfig | None' = None, max_iterations: 'int | None' = None, max_cost_usd: 'float | None' = None, approval_mode: 'str | None' = None, hooks: 'list[dict[str, Any]] | None' = None, sandbox_factory: 'Callable[[SandboxConfig], Sandbox] | None' = None, tools_factory: 'Callable[[], ToolRegistry] | None' = None, provider_factory: 'Callable[[str, str], LLMProvider] | None' = None, session_store: 'SessionStore | None' = None, react_loop_fn: 'Any' = None) -> 'None'",
       "model": "(self) -> 'str'",
       "provider": "(self) -> 'str'",
-      "run": "(self, task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, base_revision: 'str | None' = None, event_bus: 'EventBus | None' = None) -> 'RunResult'",
-      "run_sync": "(self, task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, base_revision: 'str | None' = None) -> 'RunResult'"
+      "run": "(self, task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, base_revision: 'str | None' = None, event_bus: 'EventBus | None' = None, outputs: 'list[str] | None' = None) -> 'RunResult'",
+      "run_sync": "(self, task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, base_revision: 'str | None' = None, outputs: 'list[str] | None' = None) -> 'RunResult'"
     }
   },
   "AgentConfig": {
     "kind": "class",
     "members": {
-      "__init__": "(self, max_iterations: 'int' = 25, max_tokens_per_run: 'int' = 1000000, model: 'str' = 'gemini-4-hydrogen', provider: 'str' = 'gemini', temperature: 'float' = 0.0, system_prompt: 'str | None' = None, profile_id: 'str | None' = None, approval_mode: 'str' = 'auto', execution_mode: 'str' = 'tool_calling', post_edit_diagnostics: 'bool' = False, max_cost_usd: 'float | None' = None, max_duration_seconds: 'float | None' = None, budget_action: 'str' = 'timeout', context_enabled: 'bool' = True, pricing_overrides: 'dict[str, dict[str, float]]' = <factory>, reasoning_effort: 'str | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None, base_url: 'str | None' = None, hooks: 'list[dict[str, Any]]' = <factory>, otel_enabled: 'bool' = False, otel_capture_content: 'bool' = False) -> None"
+      "__init__": "(self, max_iterations: 'int' = 25, max_tokens_per_run: 'int' = 1000000, model: 'str' = 'gemini-4-hydrogen', provider: 'str' = 'gemini', temperature: 'float' = 0.0, system_prompt: 'str | None' = None, profile_id: 'str | None' = None, approval_mode: 'str' = 'auto', execution_mode: 'str' = 'tool_calling', post_edit_diagnostics: 'bool' = False, max_cost_usd: 'float | None' = None, max_duration_seconds: 'float | None' = None, budget_action: 'str' = 'timeout', context_enabled: 'bool' = True, pricing_overrides: 'dict[str, dict[str, float]]' = <factory>, reasoning_effort: 'str | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None, base_url: 'str | None' = None, hooks: 'list[dict[str, Any]]' = <factory>, otel_enabled: 'bool' = False, otel_capture_content: 'bool' = False, web_tools: 'bool' = False) -> None"
     }
   },
   "AgentRun": {
@@ -128,7 +128,7 @@
   "RunResult": {
     "kind": "class",
     "members": {
-      "__init__": "(self, run_id: 'str', state: 'str', verified: 'bool', patch: 'str', message: 'str', error: 'str | None', iterations: 'int', total_tokens: 'int', run: 'AgentRun') -> None",
+      "__init__": "(self, run_id: 'str', state: 'str', verified: 'bool', patch: 'str', message: 'str', error: 'str | None', iterations: 'int', total_tokens: 'int', run: 'AgentRun', artifacts: 'dict[str, bytes]' = <factory>) -> None",
       "from_run": "(cls, run: 'AgentRun') -> 'RunResult'",
       "ok": "(self) -> 'bool'"
     }
@@ -248,6 +248,6 @@
   },
   "run": {
     "kind": "function",
-    "signature": "(task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, provider: 'str | None' = None, model: 'str | None' = None, **agent_options: 'Any') -> 'RunResult'"
+    "signature": "(task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, provider: 'str | None' = None, model: 'str | None' = None, outputs: 'list[str] | None' = None, **agent_options: 'Any') -> 'RunResult'"
   }
 }

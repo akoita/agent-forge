@@ -363,8 +363,8 @@ class TestBenchmarkAggregationAndRunner:
     ) -> None:
         all_tasks = resolve_tasks()
         smoke_tasks = resolve_tasks(suite="smoke")
-        assert len(BUILTIN_TASKS) == 12
-        assert len(all_tasks) == 12
+        assert len(BUILTIN_TASKS) == 14
+        assert len(all_tasks) == 14
         assert [t.id for t in smoke_tasks] == [
             "fix-health-status",
             "fix-pagination-offset",
