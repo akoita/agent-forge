@@ -24,6 +24,32 @@ _BLOCKLIST: list[re.Pattern[str]] = [
 ]
 
 
+# A command that prints its own status (`...; echo "EXIT: ${PIPESTATUS[0]}"`)
+# exits 0 whatever the status was. Its last reported status is the real one.
+_REPORTS_STATUS = re.compile(r"\$\?|\$\{?PIPESTATUS")
+_STATUS_LINE = re.compile(
+    r"^\s*(?:exit(?:[ _]?code)?|status|rc|return code)\s*[:=]\s*(\d{1,3})\s*$",
+    re.IGNORECASE,
+)
+
+
+def reported_exit_code(command: str, output: str) -> int | None:
+    """Return the status a command printed about itself, or None.
+
+    Models often run checks as ``pytest | tail; echo "EXIT: $?"``, which makes
+    the shell exit 0 even when the tests failed. When the command echoes
+    ``$?`` or ``PIPESTATUS`` and the last non-empty output line is a status
+    line such as ``EXIT: 1``, that number is the command's real status.
+    """
+    if not _REPORTS_STATUS.search(command):
+        return None
+    for line in reversed(output.splitlines()):
+        if line.strip():
+            match = _STATUS_LINE.match(line)
+            return int(match.group(1)) if match else None
+    return None
+
+
 def check_shell_blocklist(command: str) -> str | None:
     """Return a refusal message if ``command`` matches a dangerous pattern."""
     for pattern in _BLOCKLIST:
@@ -119,10 +145,17 @@ class RunShellTool(Tool):
                 f"{bytes_elided} bytes elided). {hint}]"
             )
 
+        exit_code = result.exit_code
+        reported = reported_exit_code(command, result.stdout) if exit_code == 0 else None
+        if reported:
+            # The shell's 0 came from the trailing echo, not from the check.
+            exit_code = reported
+            metadata["masked_exit_code"] = reported
+
         return ToolResult(
             output=output,
             error=stderr,
-            exit_code=result.exit_code,
+            exit_code=exit_code,
             execution_time_ms=elapsed_ms,
             metadata=metadata,
         )
