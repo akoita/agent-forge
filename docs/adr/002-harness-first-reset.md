@@ -2,7 +2,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-07-11  
-**Context:** [Strategic Reset plan](../../.agents/plans/strategic-reset-2026-07.md), [roadmap.md](../roadmap.md), [spec.md § 12](../spec.md#12-roadmap)
+**Context:** [Strategic Reset plan](../../.agents/plans/strategic-reset-2026-07.md), [roadmap.md](../roadmap.md), [spec.md § 12](../archive/spec.md#12-roadmap) (archived)
 
 ---
 

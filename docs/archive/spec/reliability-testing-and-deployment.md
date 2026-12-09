@@ -1,5 +1,7 @@
 # Technical Specification: Reliability, Security, Testing & Deployment
 
+> **Archived (December 2026).** This specification describes the system as first designed and is no longer maintained. For the current system read [Architecture](../../architecture.md), the [feature catalog](../../features/README.md) and [Configuration](../../configuration.md). Run API schemas are served by the hosted service at `/openapi.json`.
+
 > Part of the [Agent Forge Technical Specification](../spec.md).
 
 ## 7. Error Handling & Reliability
@@ -67,7 +69,7 @@ class InvalidStateTransitionError(AgentForgeError):
 
 ### 8.1 Threat Model Summary
 
-See [Threat Model](../security/threat-model.md) for the full trust-boundary analysis, assets, entry points, and ranked abuse paths.
+See [Threat Model](../../security/threat-model.md) for the full trust-boundary analysis, assets, entry points, and ranked abuse paths.
 
 | Threat                       | Mitigation                                                      |
 | ---------------------------- | --------------------------------------------------------------- |
@@ -100,7 +102,7 @@ See [Threat Model](../security/threat-model.md) for the full trust-boundary anal
 | **Integration** | `pytest`  | Module interactions, Docker     | Key flows     |
 | **End-to-end**  | `pytest`  | Full agent run on sample repo   | 3+ scenarios  |
 
-See [Testing Guide](../testing.md) for all runners (`make test-unit`, `make test-integration`, `make eval`, `make test-e2e`, and Studio Vitest/Playwright suites).
+See [Testing Guide](../../testing.md) for all runners (`make test-unit`, `make test-integration`, `make eval`, `make test-e2e`, and Studio Vitest/Playwright suites).
 
 ---
 
@@ -155,4 +157,4 @@ agent-forge/
 - **Environment secrets (`dev`):** `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_SERVICE_ACCOUNT`
 - **Environment variables (`dev`):** `DEV_GCP_PROJECT`, `DEV_GCP_ZONE`, `DEV_GCP_VM_NAME`, `DEV_DEPLOY_SCRIPT_PATH`, `DEV_DEPLOY_HEALTHCHECK_URL`
 
-See [Hosted Service Guide](../hosted-service.md) for deployment prerequisites and verification steps.
+See [Hosted Service Guide](../../hosted-service.md) for deployment prerequisites and verification steps.

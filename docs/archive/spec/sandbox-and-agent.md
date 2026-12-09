@@ -1,5 +1,7 @@
 # Technical Specification: Sandbox Runtime & Agent Core
 
+> **Archived (December 2026).** This specification describes the system as first designed and is no longer maintained. For the current system read [Architecture](../../architecture.md), the [feature catalog](../../features/README.md) and [Configuration](../../configuration.md). Run API schemas are served by the hosted service at `/openapi.json`.
+
 > Part of the [Agent Forge Technical Specification](../spec.md).
 
 ## 4.3 Sandbox Runtime
@@ -145,7 +147,7 @@ Sandbox capabilities are configured through `SandboxConfig` and CLI flags. Each 
 | **Tmpfs for temp**    | `--tmpfs /tmp:rw,noexec,nosuid,size=64m`                 |
 | **Auto-remove**       | `--rm`, `stop()` force-remove fallback, plus cancel/run cleanup |
 
-See [ADR 005](../adr/005-hosted-sandbox-backend.md) for hosted qualification results across Docker and Bubblewrap. `--privileged` and `no-new-privileges` are **hard constraints** that cannot be relaxed.
+See [ADR 005](../../adr/005-hosted-sandbox-backend.md) for hosted qualification results across Docker and Bubblewrap. `--privileged` and `no-new-privileges` are **hard constraints** that cannot be relaxed.
 
 ---
 

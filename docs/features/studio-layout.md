@@ -58,6 +58,22 @@ Saved values and their ranges:
 
 The bridge refuses values outside these ranges with `422`. A damaged file falls back to the defaults.
 
+
+## Previewing Markdown
+
+A `.md` tab opens rendered. Switch views with the **Edit**, **Split** and **Preview** buttons beside **Save**, or press `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) to flip between source and preview. The view applies to every Markdown tab.
+
+- **Split** shows the source beside a live preview that follows your typing and the editor's scroll position.
+- The preview renders GitHub Flavored Markdown: tables, fenced code with a **Copy** button, task lists, strikethrough, footnotes and autolinks.
+- A relative link opens that workspace file in a tab. A `#heading` link scrolls the preview. `http(s)` and `mailto` links open in a new browser tab.
+- Relative images load through `GET /workspace/image` (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO and SVG, up to 10 MB).
+
+Safety rules:
+
+- Raw HTML in the file is dropped, never injected, and `javascript:` or other unknown link schemes render as plain text.
+- Remote images are not fetched, so a README cannot track who opens it and Studio's CSP stays strict. They show as an **[image: alt]** link instead.
+- Paths that leave the workspace are not resolved. The image route serves files with a sandboxing CSP and `nosniff`, so an SVG opened directly cannot run script.
+
 ## How to test it
 
 ```bash

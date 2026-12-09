@@ -9,7 +9,7 @@ Start with the question a contributor, CLI user, or service operator needs to an
 | How do I get started? | [README](../README.md) | Prerequisites, a first run, its expected result, and a link to the next task. |
 | How do I perform a task? | [Testing](testing.md), [extensions](extending.md), or [hosted service](hosted-service.md) | Starting conditions, ordered steps, verification, and recovery. Include rollback instructions for deployment changes. |
 | How do I configure a setting? | [Configuration](configuration.md) | Exact name, type, units, default, precedence, and a minimal example. Link to the definition when its details matter. |
-| How does the system work? | [Architecture](architecture.md) or [technical specification](spec.md) | Component responsibilities, public contracts, execution flow, and failure behavior. Verify claims against the relevant entry point. |
+| How does the system work? | [Architecture](architecture.md) | Component responsibilities, public contracts, execution flow, and failure behavior. Verify claims against the relevant entry point. |
 | Why did we choose this design? | [Architecture decisions](adr/) | Context, status, decision, alternatives, and consequences. Link a superseding decision when the choice changes. |
 | What will ship next? | [Roadmap](roadmap.md) and the tracking issue | User outcome, dependencies, and observable exit criteria. Label proposed behavior explicitly. |
 

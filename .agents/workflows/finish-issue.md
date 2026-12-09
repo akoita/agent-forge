@@ -48,7 +48,7 @@ When the user says "finish issue", "wrap up", or indicates the work is done, fol
 
 - Review **all** documentation for relevance to the change:
   - `README.md` — usage examples, feature list, project structure
-  - `spec.md` — technical specification, interface contracts
+  - `docs/architecture.md` and `docs/features/` — component layout and feature pages
   - `docs/` — architecture, configuration, extending, testing guides
   - Inline docstrings in changed modules
 - For each doc, decide whether it needs to be **updated**, **created**, or **removed**:

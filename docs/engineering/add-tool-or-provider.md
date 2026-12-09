@@ -41,4 +41,4 @@ Expected: `boundary check OK`, targeted unit tests pass, and `make check` exits 
 ## Related
 
 - [Extending Agent Forge](../extending.md)
-- [Technical specification: LLM & Tools](../spec/llm-and-tools.md)
+- [Architecture](../architecture.md)

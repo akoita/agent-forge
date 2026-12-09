@@ -300,4 +300,4 @@ USER agent
 CMD ["sleep", "infinity"]
 ```
 
-For backend selection (`docker`, `bwrap`, `auto`), polyglot toolchains, `.devcontainer` support, and per-project `agent-forge.toml` `[sandbox]` settings, see [Configuration](configuration.md#sandbox-tuning). For full interface contracts, see [LLM and Tools](spec/llm-and-tools.md) and [Sandbox and Agent Core](spec/sandbox-and-agent.md).
+For backend selection (`docker`, `bwrap`, `auto`), polyglot toolchains, `.devcontainer` support, and per-project `agent-forge.toml` `[sandbox]` settings, see [Configuration](configuration-recipes.md#sandbox-tuning). The interface contracts are the abstract base classes in `agent_forge/llm/base.py`, `agent_forge/tools/base.py` and `agent_forge/sandbox/base.py`.

@@ -1,5 +1,7 @@
 # Technical Specification: LLM Client Layer & Tool System
 
+> **Archived (December 2026).** This specification describes the system as first designed and is no longer maintained. For the current system read [Architecture](../../architecture.md), the [feature catalog](../../features/README.md) and [Configuration](../../configuration.md). Run API schemas are served by the hosted service at `/openapi.json`.
+
 > Part of the [Agent Forge Technical Specification](../spec.md).
 
 ## 4.1 LLM Client Layer
@@ -201,7 +203,7 @@ class Tool(ABC):
 
 ### Built-in Tools
 
-The default coding set leaves out `apply_patch`, `list_directory` and `search_codebase`: the shell and the file tools cover them. The [December 2026 harness eval](../eval/harness-ablation-2026-12.md) found no loss without them and about a fifth fewer tokens per run. Read-only roles, which have no shell, still get `list_directory` and `search_codebase`. Code that needs all three calls `create_default_registry(overlapping_tools=True)`.
+The default coding set leaves out `apply_patch`, `list_directory` and `search_codebase`: the shell and the file tools cover them. The [December 2026 harness eval](../../eval/harness-ablation-2026-12.md) found no loss without them and about a fifth fewer tokens per run. Read-only roles, which have no shell, still get `list_directory` and `search_codebase`. Code that needs all three calls `create_default_registry(overlapping_tools=True)`.
 
 #### `read_file`
 

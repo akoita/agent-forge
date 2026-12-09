@@ -1,5 +1,7 @@
 # Agent Forge — Technical Specification
 
+> **Archived (December 2026).** This specification describes the system as first designed and is no longer maintained. For the current system read [Architecture](../architecture.md), the [feature catalog](../features/README.md) and [Configuration](../configuration.md). Run API schemas are served by the hosted service at `/openapi.json`.
+
 > Technical contracts and module architecture for the Agent Forge runtime and hosted service.
 
 ## Chapters
@@ -113,5 +115,5 @@ User ──▶ CLI/API
 
 ## 12. Roadmap
 
-The [canonical roadmap](roadmap.md) lists the current local and hosted milestones.
-The [delivery plan](delivery-plan.md) records their issue order and exit criteria.
+The [canonical roadmap](../roadmap.md) lists the current local and hosted milestones.
+The [delivery plan](../delivery-plan.md) records their issue order and exit criteria.
