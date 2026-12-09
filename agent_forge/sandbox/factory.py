@@ -34,11 +34,15 @@ def create_sandbox(config: SandboxConfig | None = None) -> Sandbox:
     """
 
     cfg = config or SandboxConfig()
-    return _BACKENDS[resolve_backend(cfg.backend)]()
+    return _BACKENDS[resolve_backend(cfg.backend, runtime=cfg.runtime)]()
 
 
-def resolve_backend(backend: str) -> str:
+def resolve_backend(backend: str, *, runtime: str = "") -> str:
     """Return the concrete backend (``docker``, ``bwrap`` or ``seatbelt``) *backend* selects.
+
+    A container *runtime* such as gVisor's ``runsc`` is a Docker option, so it
+    makes ``auto`` choose Docker, and it is refused with a backend that cannot
+    honor it rather than silently ignored (#295).
 
     Raises:
         SandboxStartupError: For an unknown value, or when no sandbox can run.
@@ -46,6 +50,8 @@ def resolve_backend(backend: str) -> str:
     if backend not in _VALID_BACKENDS:
         msg = f"Unknown sandbox backend: {backend}"
         raise SandboxStartupError(msg)
+    if runtime:
+        return _backend_for_runtime(backend, runtime)
     if backend in {"docker", "bwrap", "seatbelt"}:
         return backend
     native = check_native()
@@ -61,6 +67,23 @@ def resolve_backend(backend: str) -> str:
         f"({native.detail}) and Docker is not reachable. {native.hint}"
     ).strip()
     raise SandboxStartupError(msg)
+
+
+def _backend_for_runtime(backend: str, runtime: str) -> str:
+    """Docker, when *backend* allows it; the runtime applies to Docker containers only."""
+    if backend not in {"auto", "docker"}:
+        msg = (
+            f"sandbox.runtime = {runtime!r} needs the Docker backend, but sandbox.backend is "
+            f"{backend!r}. Set sandbox.backend to 'docker' or 'auto', or clear sandbox.runtime."
+        )
+        raise SandboxStartupError(msg)
+    if backend == "auto" and not _docker_available():
+        msg = (
+            f"sandbox.runtime = {runtime!r} runs sandboxes in Docker, and Docker is not "
+            "reachable. Start Docker, or clear sandbox.runtime to use the native sandbox."
+        )
+        raise SandboxStartupError(msg)
+    return "docker"
 
 
 def _docker_available() -> bool:
@@ -82,14 +105,14 @@ def _native_backend() -> str:
     return "seatbelt" if platform.system() == "Darwin" else "bwrap"
 
 
-def workspace_dir_for(backend: str, repo_path: str | None) -> str | None:
+def workspace_dir_for(backend: str, repo_path: str | None, *, runtime: str = "") -> str | None:
     """The folder the agent sees as its workspace, when it is not ``/workspace``.
 
     Seatbelt cannot remount the project, so the agent works on its real path
     (#480). Every other backend mounts it at ``/workspace`` and gets ``None``.
     """
-    if not repo_path:
-        return None
+    if not repo_path or runtime:
+        return None  # a container runtime means Docker, which mounts /workspace
     if backend != "seatbelt" and (
         platform.system() != "Darwin" or backend not in {"auto", "native"}
     ):

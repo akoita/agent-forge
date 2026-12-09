@@ -325,7 +325,9 @@ class SubagentTicketWorker:
             network_enabled=False,
             command_timeout_seconds=child_sb_cfg.timeout_seconds,
             prompt_scope=scope_text,
-            workspace_dir=workspace_dir_for(child_sb_cfg.backend, str(ctx.worktree_path)),
+            workspace_dir=workspace_dir_for(
+                child_sb_cfg.backend, str(ctx.worktree_path), runtime=child_sb_cfg.runtime
+            ),
         )
         effective_approval = "auto" if is_read_only else ctx.approval_gate.mode
         # The ticket's budget is the explicit bound for its worker; the parent

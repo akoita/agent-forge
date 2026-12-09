@@ -88,6 +88,9 @@ def _session_image(cfg: ForgeConfig) -> str:
 
 def _check_sandbox(cfg: ForgeConfig) -> DoctorCheck:
     backend = cfg.sandbox.backend
+    runtime = getattr(cfg.sandbox, "runtime", "")
+    if runtime:
+        return _check_runtime_sandbox(cfg, backend, runtime)
     if backend == "bwrap":
         return _from_preflight("Sandbox (bwrap)", check_bwrap())
     if backend == "seatbelt":
@@ -117,6 +120,19 @@ def _check_sandbox(cfg: ForgeConfig) -> DoctorCheck:
         f"OS sandbox: {native.detail}. Docker: {docker.detail}.",
         native.hint or docker.hint,
     )
+
+
+def _check_runtime_sandbox(cfg: ForgeConfig, backend: str, runtime: str) -> DoctorCheck:
+    """A container runtime such as gVisor means Docker, as ``resolve_backend`` decides."""
+    name = f"Sandbox (docker, {runtime})"
+    if backend not in {"auto", "docker"}:
+        return DoctorCheck(
+            name,
+            "missing",
+            f"sandbox.runtime = {runtime!r} needs Docker, but sandbox.backend is {backend!r}",
+            "Set sandbox.backend to 'docker' or 'auto', or clear sandbox.runtime.",
+        )
+    return _from_preflight(name, check_docker(_session_image(cfg), runtime=runtime))
 
 
 def _check_model_key(cfg: ForgeConfig) -> DoctorCheck:

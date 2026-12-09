@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from agent_forge.orchestration.event_stream import StreamEventPage  # noqa: TC001 - FastAPI reads route annotations at runtime
+from agent_forge.orchestration.event_stream import (
+    StreamEventPage,  # noqa: TC001 - FastAPI reads route annotations at runtime
+)
 from agent_forge.service.models import (
     ErrorResponse,
     LogsResponse,

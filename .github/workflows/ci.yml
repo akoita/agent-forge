@@ -108,6 +108,41 @@ jobs:
       - name: Run integration tests
         run: make test-integration
 
+  integration-gvisor:
+    name: Integration Tests (gVisor)
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install -e ".[dev,service,gcs]"
+
+      - name: Install gVisor and register runsc with Docker
+        # Steps from https://gvisor.dev/docs/user_guide/install (apt repository).
+        run: |
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
+          sudo apt-get update -q && sudo apt-get install -yq runsc
+          sudo runsc install
+          sudo systemctl restart docker
+          docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
+
+      - name: Build sandbox Docker image
+        run: make build-sandbox
+
+      - name: Run the Docker integration tests under gVisor
+        env:
+          AGENT_FORGE_SANDBOX_RUNTIME: runsc
+        run: pytest tests/integration -m integration -k "not bwrap and not seatbelt" -v
+
   quality:
     name: Code Quality
     runs-on: ubuntu-latest
@@ -272,7 +307,7 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-latest
-    needs: [lint, test, integration, quality, studio, secrets, workflow-security, baseline]
+    needs: [lint, test, integration, integration-gvisor, quality, studio, secrets, workflow-security, baseline]
     if: always()
     steps:
       - name: Check upstream job results
@@ -280,6 +315,7 @@ jobs:
           if [[ "${{ needs.lint.result }}" != "success" ||
                 "${{ needs.test.result }}" != "success" ||
                 "${{ needs.integration.result }}" != "success" ||
+                "${{ needs.integration-gvisor.result }}" != "success" ||
                 "${{ needs.quality.result }}" != "success" ||
                 "${{ needs.studio.result }}" != "success" ||
                 "${{ needs.secrets.result }}" != "success" ||
@@ -289,6 +325,7 @@ jobs:
             echo "  lint:        ${{ needs.lint.result }}"
             echo "  test:        ${{ needs.test.result }}"
             echo "  integration: ${{ needs.integration.result }}"
+            echo "  integration-gvisor: ${{ needs.integration-gvisor.result }}"
             echo "  quality:     ${{ needs.quality.result }}"
             echo "  studio:      ${{ needs.studio.result }}"
             echo "  secrets:     ${{ needs.secrets.result }}"

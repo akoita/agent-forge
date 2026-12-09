@@ -23,6 +23,7 @@ from docker.errors import APIError, ImageNotFound, NotFound
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
 from agent_forge.sandbox.base import (
+    GVISOR_RUNTIME,
     ExecResult,
     Sandbox,
     SandboxConfig,
@@ -316,6 +317,7 @@ class DockerSandbox(Sandbox):
         self._exec_env = {}
         self._shell = "bash"
 
+        await asyncio.to_thread(self._require_runtime, cfg.runtime)
         await asyncio.to_thread(reap_orphaned_sandboxes_once, self._client)
         published_ports = self._resolve_published_ports(cfg)
         await self._start_egress_proxy(cfg, repo_path)
@@ -461,8 +463,42 @@ class DockerSandbox(Sandbox):
         logger.info("sandbox_egress_policy", policy=policy.describe())
 
     def describe(self) -> dict[str, str]:
-        """The Docker container and its image."""
-        return {"backend": "docker", "label": "Docker container", "image": self._config.image}
+        """The Docker container, its image, and its runtime when one is set."""
+        info = {"backend": "docker", "label": "Docker container", "image": self._config.image}
+        if self._config.runtime:
+            info["runtime"] = self._config.runtime
+            if self._config.runtime.startswith(GVISOR_RUNTIME):
+                info["label"] = "Docker container (gVisor)"
+        return info
+
+    def _require_runtime(self, runtime: str) -> None:
+        """Fail closed when the requested container runtime is not registered with Docker.
+
+        Docker would also reject an unknown runtime, but only after the egress
+        proxy and setup phase start, and with a terse error. Checking first gives
+        the user the fix and never falls back to the default runtime (#295).
+        """
+        if not runtime:
+            return
+        try:
+            runtimes = self._client.info().get("Runtimes") or {}
+        except Exception as exc:
+            msg = f"Could not ask Docker which container runtimes it has: {exc}"
+            raise SandboxStartupError(msg) from exc
+        if runtime in runtimes:
+            return
+        known = ", ".join(sorted(runtimes)) or "none"
+        hint = (
+            " Install gVisor and register it with `sudo runsc install`, then reload Docker. "
+            "See docs/features/gvisor-runtime.md."
+            if runtime.startswith(GVISOR_RUNTIME)
+            else ""
+        )
+        msg = (
+            f"Docker has no {runtime!r} container runtime (it has: {known}), so the sandbox "
+            f"will not start.{hint}"
+        )
+        raise SandboxStartupError(msg)
 
     @property
     def egress_policy(self) -> EgressPolicy | None:
@@ -550,6 +586,16 @@ class DockerSandbox(Sandbox):
             self._egress_policy = policy
             self._exec_env = build_proxy_env_vars(self._egress_proxy.proxy_url)
         else:
+            if self._config.runtime.startswith(GVISOR_RUNTIME):
+                # gVisor sets up its network stack when the sandbox starts and does not
+                # take network interfaces added later, so the switch would silently do
+                # nothing. Fail loudly instead; the sandbox stays offline (#295).
+                msg = (
+                    "This sandbox runs under gVisor, which cannot join a network after it "
+                    f"starts. Start a new session with sandbox.network_mode = {policy.mode!r} "
+                    "to use this network."
+                )
+                raise ValueError(msg)
             try:
                 await self._open_egress(policy)
             except SandboxStartupError as exc:
@@ -999,6 +1045,8 @@ class DockerSandbox(Sandbox):
             # Lets a later process stop this container if this one dies.
             "labels": {OWNER_LABEL: owner_label()},
         }
+        if cfg.runtime:
+            run_kwargs["runtime"] = cfg.runtime
         if proxy_active and self._egress_network is not None:
             # Enforced allowlist: the internal network's only reachable host is the proxy.
             run_kwargs["network"] = self._egress_network.name

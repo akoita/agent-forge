@@ -7,6 +7,8 @@ plus SandboxConfig and SandboxState.
 from __future__ import annotations
 
 import ipaddress
+import os
+import re
 import tempfile
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -327,12 +329,42 @@ def parse_published_ports(specs: Sequence[str]) -> dict[str, tuple[str, int]]:
     return bindings
 
 
+#: Environment variable that sets the Docker container runtime (``runsc`` for gVisor).
+RUNTIME_ENV_VAR = "AGENT_FORGE_SANDBOX_RUNTIME"
+#: The gVisor runtime name ``runsc install`` registers with Docker.
+GVISOR_RUNTIME = "runsc"
+_RUNTIME_NAME = re.compile(r"^(runc|runsc(-[a-z0-9]+)*)$")
+
+
+def validate_container_runtime(value: str) -> str:
+    """Return *value* stripped, or raise ``ValueError`` for an unsupported runtime.
+
+    Empty keeps Docker's default runtime. ``runc`` names it explicitly.
+    ``runsc``, or a ``runsc-<variant>`` name such as ``runsc-kvm``, selects gVisor.
+    """
+    cleaned = value.strip()
+    if cleaned and not _RUNTIME_NAME.match(cleaned):
+        msg = (
+            f"Unsupported sandbox runtime {cleaned!r}: use an empty value (Docker's default), "
+            "'runc', or 'runsc' (gVisor)."
+        )
+        raise ValueError(msg)
+    return cleaned
+
+
+def default_container_runtime() -> str:
+    """The runtime from ``AGENT_FORGE_SANDBOX_RUNTIME``, so every sandbox honors it."""
+    return validate_container_runtime(os.environ.get(RUNTIME_ENV_VAR, ""))
+
+
 @dataclass
 class SandboxConfig:
     """Configuration for a sandbox container."""
 
     backend: str = "docker"
     image: str = "agent-forge-sandbox:latest"
+    runtime: str = field(default_factory=default_container_runtime)
+    """Docker container runtime; ``runsc`` runs the container under gVisor (#295)."""
     toolchain: str = "auto"
     dockerfile: str = ""
     build_context: str = ""

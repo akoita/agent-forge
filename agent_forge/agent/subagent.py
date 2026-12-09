@@ -250,7 +250,9 @@ class SubagentRunner:
             network_enabled=self.sandbox_config.network_enabled,
             command_timeout_seconds=self.sandbox_config.timeout_seconds,
             prompt_scope=scope,
-            workspace_dir=workspace_dir_for(self.sandbox_config.backend, work_repo),
+            workspace_dir=workspace_dir_for(
+                self.sandbox_config.backend, work_repo, runtime=self.sandbox_config.runtime
+            ),
         )
         return replace(
             self.parent_config,

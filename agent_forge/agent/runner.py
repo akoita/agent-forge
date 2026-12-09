@@ -17,7 +17,11 @@ from agent_forge.agent.prompts import build_hosted_system_prompt, build_system_p
 from agent_forge.config import ContextSettings
 from agent_forge.extensions.discovery import discover_extension_prompt_fragments
 from agent_forge.llm.capabilities import query_provider_capabilities
-from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
+from agent_forge.sandbox.base import (
+    SandboxConfig,
+    default_container_runtime,
+    sanitize_sandbox_env,
+)
 from agent_forge.sandbox.devcontainer import (
     compute_dockerfile_image_tag,
     discover_devcontainer,
@@ -234,6 +238,7 @@ def build_sandbox_config(
     return SandboxConfig(
         backend=cfg.sandbox.backend,
         image=resolved_image,
+        runtime=_configured_runtime(cfg.sandbox),
         toolchain=resolved_toolchain,
         toolchain_pins=toolchain_pins,
         dockerfile=resolved_dockerfile,
@@ -255,6 +260,12 @@ def build_sandbox_config(
         allow_local_servers=getattr(cfg.sandbox, "allow_local_servers", False) is True,
         env_vars=env_vars,
     )
+
+
+def _configured_runtime(sandbox_settings: Any) -> str:
+    """The configured container runtime, or the ``AGENT_FORGE_SANDBOX_RUNTIME`` default."""
+    runtime = getattr(sandbox_settings, "runtime", "")
+    return runtime if isinstance(runtime, str) and runtime else default_container_runtime()
 
 
 def _sync_context_engine_window(
@@ -375,7 +386,9 @@ def render_task_system_prompt(
             prompt_scope=prompt_scope,
             extension_prompts=extension_prompts,
             workspace_dir=workspace_dir_for(
-                sandbox_config.backend, str(repo_path) if repo_path else None
+                sandbox_config.backend,
+                str(repo_path) if repo_path else None,
+                runtime=sandbox_config.runtime,
             ),
         )
     return build_system_prompt(
@@ -396,7 +409,9 @@ def render_task_system_prompt(
         sandbox_persists=sandbox_persists,
         sandbox_preview=sandbox_preview,
         workspace_dir=workspace_dir_for(
-            sandbox_config.backend, str(repo_path) if repo_path else None
+            sandbox_config.backend,
+            str(repo_path) if repo_path else None,
+            runtime=sandbox_config.runtime,
         ),
         task_guidance=task_guidance,
     )

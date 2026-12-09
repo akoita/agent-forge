@@ -92,6 +92,9 @@ class SandboxSettings(BaseModel):
     """``auto`` (native sandbox, else Docker), ``native``, ``bwrap``, ``seatbelt`` or
     ``docker`` (ADR-039)."""
     image: str = DEFAULT_SANDBOX_IMAGE
+    runtime: str = ""
+    """Docker container runtime: empty for Docker's default, ``runsc`` for gVisor (#295).
+    Setting it selects the Docker backend and fails closed when the runtime is missing."""
     image_registry: str = "ghcr.io/akoita"
     """Registry namespace Studio pulls prebuilt bundled images from before building
     one locally; empty always builds (ADR-040)."""
@@ -133,6 +136,13 @@ class SandboxSettings(BaseModel):
 
             return [validate_ro_bind_path(item) for item in value]
         return value
+
+    @field_validator("runtime")
+    @classmethod
+    def _validate_runtime(cls, value: str) -> str:
+        from agent_forge.sandbox.base import validate_container_runtime
+
+        return validate_container_runtime(value)
 
     @field_validator("network_mode")
     @classmethod
