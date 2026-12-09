@@ -168,12 +168,12 @@ def main() -> int:
         ("listen on every interface by default", _listen_cmd(_ANY, 0), False),
     ]
     published = _free_port()
-    other = _free_port()
+    unpublished = _free_port()
     with_ports = replace(policy, listen_ports=(published,))
     allowed = replace(policy, allow_loopback_listen=True)
     policy_cases: list[tuple[str, SeatbeltPolicy, str, bool]] = [
         ("listen on a published port", with_ports, _listen_cmd("127.0.0.1", published), True),
-        ("listen on an unpublished port", with_ports, _listen_cmd("127.0.0.1", other), False),
+        ("listen on an unpublished port", with_ports, _listen_cmd("127.0.0.1", unpublished), False),
         ("listen after local servers allowed", allowed, _listen_cmd("127.0.0.1", 0), True),
         # The documented caveat: once allowed, a 0.0.0.0 bind works too.
         ("every interface after local servers allowed", allowed, _listen_cmd(_ANY, 0), True),
