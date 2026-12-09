@@ -70,6 +70,17 @@ describe("viewsReducer", () => {
     expect(viewsReducer(superOpen, { type: "toggle", view: "superAgent" })).toMatchObject({ agent: true, superAgent: false });
   });
 
+  it("keeps one side panel beside the chat: sessions and repo memory replace each other", () => {
+    const sessions = viewsReducer({ ...INITIAL_VIEWS, agent: true }, { type: "set", patch: { sessions: true } });
+    const memory = viewsReducer(sessions, { type: "toggle", view: "memory" });
+    expect(memory).toMatchObject({ memory: true, sessions: false, agent: true });
+    expect(viewsReducer(memory, { type: "set", patch: { sessions: true, agent: true } })).toMatchObject({
+      memory: false,
+      sessions: true,
+    });
+    expect(viewsReducer(memory, { type: "toggle", view: "memory" })).toMatchObject({ memory: false, sessions: false });
+  });
+
   it("shows files again after a diff review or preview", () => {
     const state = viewsReducer(INITIAL_VIEWS, { type: "set", patch: { reviewingDiff: true, previewOpen: true } });
     expect(viewsReducer(state, { type: "showFiles" })).toMatchObject({ reviewingDiff: false, previewOpen: false });

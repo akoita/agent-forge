@@ -204,6 +204,20 @@ export function Workbench() {
           />
         ) : null}
 
+        <MemoryPanel
+          open={views.memory}
+          connected={conn.connected}
+          memoryPath={memory.path}
+          entries={memory.entries}
+          loading={memory.loading}
+          onAdd={memory.add}
+          onRemove={memory.remove}
+          onClear={memory.clear}
+          onRefresh={memory.load}
+          onOpenRawFile={(path) => store.showFile(path)}
+          onClose={() => viewDispatch({ type: "set", patch: { memory: false } })}
+        />
+
         {views.superAgent ? null : views.agent ? (
           <AgentPanel
             connected={conn.connected}
@@ -294,21 +308,6 @@ export function Workbench() {
         ) : null}
 
         <EditorColumn visible={editorVisible} />
-
-        <MemoryPanel
-          open={views.memory}
-          connected={conn.connected}
-          memoryPath={memory.path}
-          entries={memory.entries}
-          loading={memory.loading}
-          onAdd={memory.add}
-          onRemove={memory.remove}
-          onClear={memory.clear}
-          onRefresh={memory.load}
-          onOpenRawFile={(path) => store.showFile(path)}
-          onClose={() => viewDispatch({ type: "set", patch: { memory: false } })}
-        />
-
       </div>
     </div>
   );

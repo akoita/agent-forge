@@ -41,7 +41,8 @@ for (const width of [1280, 1920]) {
 
 test("the Super-Agent chat and the editor share a resizable split", async ({ page }) => {
   const saved: { layout: unknown } = { layout: null };
-  await page.setViewportSize({ width: 1280, height: 900 });
+  // Wide enough that the chat keeps its minimum width (#457) while the file pane grows.
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.route("**/workspace/file**", (route) =>
     route.fulfill({
       status: 200,
@@ -83,4 +84,31 @@ test("the activity bar expands to show labels and remembers it", async ({ page }
   await expect(bar.getByRole("button", { name: "Hide labels" })).toBeVisible();
   await bar.getByRole("button", { name: "Hide labels" }).click();
   await expect(bar.getByText("Terminal", { exact: true })).toHaveCount(0);
+});
+
+test("side panels never squeeze the agent: sessions and repo memory replace each other", async ({ page }) => {
+  const saved: { layout: unknown } = { layout: null };
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.route("**/workspace/file**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ path: "main.py", content: "print('hi')\n", size: 12, mtime_ns: 1 }),
+    }),
+  );
+  await mockBridge(page, saved);
+  await connect(page);
+
+  await page.getByRole("button", { name: "Sessions", exact: true }).click();
+  await expect(page.getByRole("complementary", { name: "Sessions" })).toBeVisible();
+  await page.getByRole("button", { name: "Memory" }).click();
+  await expect(page.getByRole("complementary", { name: "Repository Memory Panel" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Sessions" })).toBeHidden();
+  await page.getByRole("complementary", { name: "Workspace Explorer" }).getByText("main.py").click();
+  await expect(page.locator(".studio-editor-column")).toBeVisible();
+
+  const agentWidth = (await page.locator(".studio-agent-slot").boundingBox())!.width;
+  expect(agentWidth).toBeGreaterThanOrEqual(460);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: "test-results/side-panels.png" });
 });

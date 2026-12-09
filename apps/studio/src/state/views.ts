@@ -72,13 +72,24 @@ function oneChat(next: ViewState, changed: Partial<ViewState>): ViewState {
   return next;
 }
 
+/**
+ * Sessions and Repo memory share one side-panel slot beside the chat, so
+ * opening one closes the other and the conversation keeps its width (#457).
+ */
+function oneSidePanel(next: ViewState, changed: Partial<ViewState>): ViewState {
+  if (changed.sessions === true && changed.memory === undefined) return { ...next, memory: false };
+  if (changed.memory === true && changed.sessions === undefined) return { ...next, sessions: false };
+  return next;
+}
+
 export function viewsReducer(state: ViewState, action: ViewAction): ViewState {
   switch (action.type) {
     case "set":
-      return oneChat({ ...state, ...action.patch }, action.patch);
+      return oneSidePanel(oneChat({ ...state, ...action.patch }, action.patch), action.patch);
     case "toggle": {
       const value = !state[action.view];
-      return oneChat({ ...state, [action.view]: value }, { [action.view]: value });
+      const changed = { [action.view]: value };
+      return oneSidePanel(oneChat({ ...state, ...changed }, changed), changed);
     }
     case "toggleTray": {
       const other = action.tray === "verification" ? "processes" : "verification";
