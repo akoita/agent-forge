@@ -152,8 +152,8 @@ def _make_target(image: str) -> str:
     return f"build-sandbox-{tag}"
 
 
-def check_docker(image: str) -> PreflightResult:
-    """Check that the Docker daemon answers and that *image* is present."""
+def check_docker(image: str, *, runtime: str = "") -> PreflightResult:
+    """Check that the Docker daemon answers, has *runtime* if one is set, and has *image*."""
     try:
         import docker
         from docker.errors import ImageNotFound
@@ -169,6 +169,13 @@ def check_docker(image: str) -> PreflightResult:
         )
     try:
         client.ping()
+        if runtime and runtime not in (client.info().get("Runtimes") or {}):
+            return PreflightResult(
+                False,
+                f"Docker works, but it has no {runtime!r} container runtime",
+                "Install gVisor and run `sudo runsc install`, then reload Docker. "
+                "See docs/features/gvisor-runtime.md.",
+            )
         try:
             client.images.get(image)
         except ImageNotFound:
@@ -183,4 +190,5 @@ def check_docker(image: str) -> PreflightResult:
         close = getattr(client, "close", None)
         if callable(close):
             close()
-    return PreflightResult(True, f"Docker works and {image} is built")
+    via = f" and runs it under {runtime}" if runtime else ""
+    return PreflightResult(True, f"Docker works{via}, and {image} is built")

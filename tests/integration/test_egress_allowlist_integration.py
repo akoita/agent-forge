@@ -207,6 +207,18 @@ async def test_live_switch_from_off_to_registries_and_back(tmp_path: Path) -> No
         before = _parse(
             (await sandbox.exec("python3 /workspace/probe.py", timeout_seconds=60)).stdout
         )
+        if sandbox.describe().get("runtime", "").startswith("runsc"):
+            # gVisor cannot join a network after start: the switch fails loudly and
+            # the sandbox stays offline (#295).
+            with pytest.raises(ValueError, match="gVisor"):
+                await sandbox.set_network_mode("registries")
+            still_off = _parse(
+                (await sandbox.exec("python3 /workspace/probe.py", timeout_seconds=60)).stdout
+            )
+            assert still_off["direct_public"].startswith("blocked"), still_off
+            assert still_off["registry_get"].startswith("error"), still_off
+            assert sandbox._egress_proxy is None
+            return
         policy = await sandbox.set_network_mode("registries")
         assert policy is not None
         during = _parse(

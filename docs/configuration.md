@@ -39,6 +39,7 @@ budget_action = "timeout"       # "timeout" or "pause"
 [sandbox]
 backend = "auto"                # native sandbox (bubblewrap), else Docker
 image = "agent-forge-sandbox:latest"
+runtime = ""                    # "runsc" runs Docker sandboxes under gVisor; see features/gvisor-runtime.md
 image_registry = "ghcr.io/akoita"  # Prebuilt bundled images; "" always builds locally
 cpu_limit = 1.0
 memory_limit = "512m"
@@ -229,6 +230,7 @@ export AGENT_FORGE_AGENT_APPROVAL_MODE=prompt
 export AGENT_FORGE_SANDBOX_MEMORY_LIMIT=1g
 export AGENT_FORGE_SANDBOX_BACKEND=auto
 export AGENT_FORGE_SANDBOX_IMAGE=agent-forge-sandbox:full
+export AGENT_FORGE_SANDBOX_RUNTIME=runsc   # gVisor; also applies to sandboxes built without the config
 export AGENT_FORGE_LOGGING_LEVEL=DEBUG
 export AGENT_FORGE_SERVICE_AUTH_ENABLED=true
 export AGENT_FORGE_SERVICE_PORT=8000
