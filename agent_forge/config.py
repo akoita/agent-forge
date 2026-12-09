@@ -89,8 +89,8 @@ class SandboxSettings(BaseModel):
     """Settings for the sandbox runtime."""
 
     backend: str = "auto"
-    """``auto`` (native sandbox, else Docker), ``native``, ``bwrap``, ``seatbelt`` or
-    ``docker`` (ADR-039)."""
+    """``auto`` (native sandbox, else Docker), ``native``, ``bwrap``, ``seatbelt``,
+    ``docker`` (ADR-039) or ``remote`` (ADR-047; never chosen by ``auto``)."""
     image: str = DEFAULT_SANDBOX_IMAGE
     runtime: str = ""
     """Docker container runtime: empty for Docker's default, ``runsc`` for gVisor (#295).
@@ -116,6 +116,12 @@ class SandboxSettings(BaseModel):
     published_ports: list[str] = Field(default_factory=list)
     allow_local_servers: bool = False
     """macOS sandbox only: let servers in the sandbox listen on any port."""
+    remote_provider: str = ""
+    """``remote`` backend only: the provider that starts the machine, such as ``e2b``."""
+    remote_template: str = ""
+    """``remote`` backend only: the provider's template; empty uses its default."""
+    remote_lifetime_seconds: int = Field(default=3600, gt=0)
+    """``remote`` backend only: the provider deletes the machine after this long."""
     session_idle_timeout_seconds: float = Field(default=1800.0, ge=0)
     """Idle seconds before an interactive session's warm sandbox stops (0 = never)."""
 
