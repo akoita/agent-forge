@@ -355,12 +355,12 @@ class SandboxConfig:
     """``off``, ``registries``, ``allowlist`` or ``open`` (RFC-008); ``""`` derives it
     from ``network_enabled`` and ``allowed_egress_domains``."""
     published_ports: list[str] = field(default_factory=list)
-    allow_local_servers: bool = False
-    """macOS Seatbelt only: let servers listen on any port (#500). Other backends
-    keep servers in the sandbox's own network namespace."""
     env_vars: dict[str, str] = field(default_factory=dict)
     session_max_duration_seconds: int = 0
     """Lifetime cap for background terminal sessions; 0 means ``timeout_seconds``."""
+    allow_local_servers: bool = False
+    """macOS Seatbelt only: let servers listen on any port (#500). Other backends
+    keep servers in the sandbox's own network namespace."""
 
     @property
     def session_duration_cap_seconds(self) -> int:

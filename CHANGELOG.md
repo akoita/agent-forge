@@ -14,6 +14,9 @@ All notable changes to Agent Forge are documented in this file.
 ### Fixed
 - `AGENT_FORGE_SKILLS_*`, `AGENT_FORGE_HOOKS_ENABLED` and `AGENT_FORGE_HOOKS_ALLOW_PROJECT` environment variables now take effect; they were documented but ignored.
 
+### Security
+- **macOS sandbox servers cannot listen by default (#500):** Seatbelt's `localhost` filter also admits a bind to `0.0.0.0`, so a server the agent started could be reached from your network. Servers now listen only on `published_ports`, which relay a loopback host port as on bubblewrap, or after you approve `request_sandbox_permission` mode `local_servers` (never granted by an access level). `sandbox.allow_local_servers` sets it in user config; a project's `agent-forge.toml` cannot.
+
 ## [0.11.1] - 2026-12-09
 
 Closes Milestone 25, Studio polish: the last fixes from the December 2026 Studio walkthrough.
