@@ -153,3 +153,40 @@ def test_term_matcher_boundaries() -> None:
     poa = patterns["poa"]
     assert poa.search("emit POA now") is not None
     assert poa.search("poang") is None
+
+
+# ---------------------------------------------------------------------------
+# Import direction (ADR-048)
+# ---------------------------------------------------------------------------
+
+
+def test_core_importing_cloud_package_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pkg = _make_pkg(tmp_path)
+    _write(pkg, "mod.py", "from agent_forge_cloud.service import create_app\n")
+    assert _run(pkg, _baseline(tmp_path)) == 1
+    assert "agent_forge_cloud.service" in capsys.readouterr().err
+
+
+def test_lazy_and_dynamic_cloud_imports_fail(tmp_path: Path) -> None:
+    pkg = _make_pkg(tmp_path)
+    _write(
+        pkg,
+        "mod.py",
+        "import importlib\n"
+        "def f():\n"
+        "    import agent_forge_cloud\n"
+        "    return importlib.import_module('agent_forge_cloud.systems')\n",
+    )
+    assert [m for _, m in cb._scan_imports(pkg / "mod.py")] == [
+        "agent_forge_cloud",
+        "agent_forge_cloud.systems",
+    ]
+    assert _run(pkg, _baseline(tmp_path)) == 1
+
+
+def test_similar_names_are_not_cloud_imports(tmp_path: Path) -> None:
+    pkg = _make_pkg(tmp_path)
+    _write(pkg, "mod.py", "import agent_forge_cloudy\nfrom agent_forge import cloud\n")
+    assert _run(pkg, _baseline(tmp_path)) == 0

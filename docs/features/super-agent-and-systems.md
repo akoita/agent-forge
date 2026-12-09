@@ -8,11 +8,11 @@ Project-level Router–Worker ticket orchestration (`agent-forge super`) and dec
 - **No-change tickets:** When a worker returns an empty patch, the Super-Agent runs the verify command on the unchanged base revision. If it passes, the ticket is marked `integrated` with `verification_reason: already_satisfied`, because earlier work already did the job. Otherwise the ticket retries, then goes to the inbox. With no verify command, nothing can check the base, so the ticket ends at once as `integrated` with `verification_reason: no_change`; Studio shows it as **Nothing to change**.
 - **No verify command:** When neither a verify command nor a verifier is set, a changed ticket goes straight to `ready_for_review` with `verification_reason: unverified`. It does not retry or wait in the inbox. Automatic and bulk integration skip it; you integrate it by name after you review the diff.
 - **Studio Super-Agent chat:** A conversational supervisor that starts worker threads, follows them, steers or stops them. A finished thread merges into your branch on its own; its diff and conversation stay in the thread. See [Use it in Studio](#use-it-in-studio).
-- **Declarative `system.yaml` (`agent_forge.systems`):** Validates `agent-forge.io/v1alpha1` multi-agent graphs (cycles, reachability, secrets, egress rules, budgets), computes topological execution stages, and runs local dry-run simulations.
+- **Declarative `system.yaml` (`agent_forge_cloud.systems`):** Validates `agent-forge.io/v1alpha1` multi-agent graphs (cycles, reachability, secrets, egress rules, budgets), computes topological execution stages, and runs local dry-run simulations.
 
 ## Where it runs
 
-- **Available locally:** `agent-forge super`, `agent-forge system`, Studio Super-Agent chat (`/workspace/super/*`), Python `SystemBuilder` (`agent_forge.systems`), and TypeScript `SystemBuilder` (`apps/studio/src/sdk/systemSdk.ts`).
+- **Available locally:** `agent-forge super`, `agent-forge system`, Studio Super-Agent chat (`/workspace/super/*`), Python `SystemBuilder` (`agent_forge_cloud.systems`; `agent-forge system` and the Python SDK need `pip install -e packages/agent-forge-cloud`), and TypeScript `SystemBuilder` (`apps/studio/src/sdk/systemSdk.ts`).
 - **Planned:** Managed multi-tenant cloud control plane and observability/kill-switch Admin Console (Milestone 18 issues `#253`–`#254`).
 
 ## How to use it

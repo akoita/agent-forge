@@ -47,7 +47,7 @@ agent-forge system run examples/systems/single-agent.yaml \
 
 ## Python & TypeScript SDKs
 
-- **Python SDK (`agent_forge.systems`):** `SystemBuilder`, `single_agent_system`, `load_system_spec`, `parse_system_yaml`, `validate_system`, `build_execution_plan`, `simulate_system`.
+- **Python SDK (`agent_forge_cloud.systems`):** `SystemBuilder`, `single_agent_system`, `load_system_spec`, `parse_system_yaml`, `validate_system`, `build_execution_plan`, `simulate_system`.
 - **TypeScript SDK (`apps/studio/src/sdk/systemSdk.ts`):** `SystemBuilder`, `singleAgentSystem`, `validateSystemSpec`, `serializeSystemJson`.
 
 ## Static Validation Rules

@@ -289,19 +289,6 @@ class TestListCommand:
         assert result.output.index("newer task") < result.output.index("older task")
 
 
-class TestSystemRunLive:
-    """`system run --live` must not pretend to run a real system."""
-
-    def test_live_flag_exits_with_explanation(self, tmp_path: Path) -> None:
-        spec = tmp_path / "system.yaml"
-        spec.write_text("name: x\n")
-        result = _runner().invoke(
-            main, ["system", "run", str(spec), "--goal", "g", "--repo", str(tmp_path), "--live"]
-        )
-        assert result.exit_code == 2
-        assert "not available yet" in result.output
-
-
 class TestResumeConfig:
     """Resume must reuse the endpoint the run started with."""
 
@@ -342,21 +329,6 @@ class TestConfigCommand:
         result = runner.invoke(main, ["config"])
         assert result.exit_code == 0
         assert "max_iterations" in result.output
-
-
-class TestServeCommand:
-    """Tests for the hosted service entrypoint."""
-
-    def test_serve_invokes_uvicorn(self) -> None:
-        runner = _runner()
-        with patch("uvicorn.run") as uvicorn_run:
-            result = runner.invoke(main, ["serve", "--host", "127.0.0.1", "--port", "8123"])
-
-        assert result.exit_code == 0
-        uvicorn_run.assert_called_once()
-        call = uvicorn_run.call_args
-        assert call.kwargs["host"] == "127.0.0.1"
-        assert call.kwargs["port"] == 8123
 
 
 class TestMainGroup:
@@ -453,3 +425,36 @@ def test_missing_docker_image_is_detected() -> None:
     assert _is_missing_image_error(ImageNotFound("gone"))
     assert _is_missing_image_error(RuntimeError("pull access denied for agent-forge-sandbox"))
     assert not _is_missing_image_error(RuntimeError("daemon not reachable"))
+
+
+class TestOptionalPackageCommands:
+    """Commands of an optional package explain how to get it when it is missing (ADR-048)."""
+
+    def test_missing_cloud_command_explains_install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import agent_forge.cli as cli
+
+        monkeypatch.setattr(cli, "_plugin_commands", dict)
+        result = _runner().invoke(main, ["serve", "--port", "1"])
+        assert result.exit_code == 1
+        assert "pip install agent-forge-cloud" in result.output
+        listing = _runner().invoke(main, ["--help"])
+        assert "deploy" in listing.output
+        assert "agent-forge-cloud" in listing.output
+
+    def test_installed_package_registers_commands(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import click
+
+        import agent_forge.cli as cli
+
+        @click.command("hello")
+        def hello() -> None:
+            click.echo("hi from a package")
+
+        import types
+
+        module = types.ModuleType("af_test_cli_plugin")
+        module.hello = hello  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "af_test_cli_plugin", module)
+        monkeypatch.setattr(cli, "_plugin_commands", lambda: {"hello": "af_test_cli_plugin:hello"})
+        result = _runner().invoke(main, ["hello"])
+        assert result.output.strip() == "hi from a package"

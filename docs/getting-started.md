@@ -196,6 +196,8 @@ If you installed from the clone, set `"command"` to the full path of `.venv/bin/
 
 `agent-forge serve` runs a single-tenant API. Clients submit a task with `POST /v1/runs`, then poll it or stream its events, and fetch the verified patch.
 
+The server lives in the optional `agent-forge-cloud` package. Install it first: `pip install -e packages/agent-forge-cloud`.
+
 **1. Register a client.** This writes `~/.agent-forge/service/clients.toml`:
 
 ```bash
@@ -302,6 +304,7 @@ It must run from the clone, where `agent-forge.toml` defines the profiles, and n
 Describe agents, tools and budgets in a `system.yaml`, then validate it, draw it, and dry-run it. No model is called.
 
 ```bash
+pip install -e packages/agent-forge-cloud          # system specs live in this optional package
 bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/buggy-app
 agent-forge system validate examples/systems/multi-agent-coding.yaml
 agent-forge system plan examples/systems/multi-agent-coding.yaml --output-format mermaid

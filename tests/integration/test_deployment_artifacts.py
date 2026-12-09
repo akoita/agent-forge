@@ -113,6 +113,10 @@ def test_extension_image_discovers_installed_extension_inside_container(tmp_path
         _copy_file(REPO_ROOT / filename, build_context / filename)
 
     _copy_tree(REPO_ROOT / "agent_forge", build_context / "agent_forge")
+    _copy_tree(
+        REPO_ROOT / "packages" / "agent-forge-cloud",
+        build_context / "packages" / "agent-forge-cloud",
+    )
     _copy_tree(REPO_ROOT / "examples", build_context / "examples")
     _copy_tree(extension_project, examples_dir / "smoke-ext")
 

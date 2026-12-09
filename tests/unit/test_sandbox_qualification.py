@@ -15,12 +15,12 @@ from agent_forge.config import ForgeConfig, ProviderSettings, ServiceSettings
 from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
 from agent_forge.sandbox.bwrap import BwrapSandbox
 from agent_forge.sandbox.docker import DockerSandbox
-from agent_forge.service import HostedServiceClient, HostedServiceClientError, create_app
+from tests.unit._cloud import requires_cloud
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from agent_forge.service.app import HostedRunService
+    from agent_forge_cloud.service.app import HostedRunService
 
 
 def test_sanitize_sandbox_env_strips_credentials() -> None:
@@ -164,12 +164,15 @@ allow_local_path = true
     )
 
 
+@requires_cloud
 @pytest.mark.asyncio
 async def test_hosted_service_cancel_queued_and_active_runs_and_cleans_workspace(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """POST /v1/runs/{run_id}/cancel stops tasks, enforces auth, and cleans workspace."""
+    from agent_forge_cloud.service import HostedServiceClient, HostedServiceClientError, create_app
+
     repo = tmp_path / "source-repo"
     repo.mkdir()
     (repo / "app.py").write_text("x = 1\n", encoding="utf-8")
@@ -220,7 +223,9 @@ async def test_hosted_service_cancel_queued_and_active_runs_and_cleans_workspace
     app = create_app(config=cfg)
     service: HostedRunService = app.state.service
 
-    with patch("agent_forge.service.execution.run_agent_task", side_effect=fake_run_agent_task):
+    with patch(
+        "agent_forge_cloud.service.execution.run_agent_task", side_effect=fake_run_agent_task
+    ):
         async with (
             app.router.lifespan_context(app),
             httpx.AsyncClient(

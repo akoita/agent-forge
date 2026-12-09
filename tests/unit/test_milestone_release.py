@@ -49,7 +49,14 @@ def repo(tmp_path: Path) -> dict[str, Path]:
         "init": tmp_path / "__init__.py",
         "changelog": tmp_path / "CHANGELOG.md",
         "agent_json": tmp_path / "agent.json",
+        "cloud_pyproject": tmp_path / "cloud-pyproject.toml",
+        "cloud_init": tmp_path / "cloud_init.py",
     }
+    files["cloud_pyproject"].write_text(
+        '[project]\nname = "agent-forge-cloud"\nversion = "0.8.0"\n'
+        'dependencies = [\n    "agent-forge==0.8.0",\n    "fastapi>=0.115",\n]\n'
+    )
+    files["cloud_init"].write_text('"""Cloud."""\n\n__version__ = "0.8.0"\n')
     files["agent_json"].write_text(
         '{\n  "id": "agent-forge",\n  "version": "0.8.0",\n'
         '  "distribution": {"uvx": {"package": "agent-forge==0.8.0"}}\n}\n'
@@ -72,6 +79,11 @@ def test_prepare_bumps_versions_and_dates_changelog(repo: dict[str, Path]) -> No
     manifest = repo["agent_json"].read_text()
     assert '"version": "0.9.0"' in manifest
     assert "agent-forge==0.9.0" in manifest
+    cloud = repo["cloud_pyproject"].read_text()
+    assert 'version = "0.9.0"' in cloud
+    assert '"agent-forge==0.9.0"' in cloud
+    assert '"fastapi>=0.115"' in cloud
+    assert '__version__ = "0.9.0"' in repo["cloud_init"].read_text()
     log = repo["changelog"].read_text()
     assert "## [Unreleased]\n\n## [0.9.0] - 2026-12-08\n\n### Added\n- New thing." in log
     assert mr.release_notes("0.9.0", repo["changelog"]) == "### Added\n- New thing.\n"

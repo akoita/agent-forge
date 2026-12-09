@@ -124,6 +124,9 @@ runtime-evaluated-base-classes = ["pydantic.BaseModel"]
 "tests/**" = ["S101", "S108", "ARG001", "ARG002", "PT018", "RUF015"]
 "tests/fixtures/**" = ["S201"]  # sample Flask app uses debug=True by design
 
+[tool.ruff.lint.isort]
+known-first-party = ["agent_forge", "agent_forge_cloud"]
+
 [tool.mypy]
 python_version = "3.11"
 strict = true
@@ -137,7 +140,7 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests/unit", "tests/integration", "tests/e2e"]
+testpaths = ["tests/unit", "tests/cloud", "tests/integration", "tests/e2e"]
 markers = [
     "integration: marks tests requiring Docker (deselect with '-m \"not integration\"')",
     "e2e: marks end-to-end tests (deselect with '-m \"not e2e\"')",

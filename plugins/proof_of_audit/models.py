@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_forge.service.models import ReportProvenance, ReportTarget
+from agent_forge_cloud.service.models import ReportProvenance, ReportTarget
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

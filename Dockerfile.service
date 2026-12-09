@@ -8,8 +8,9 @@ WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY agent-forge.toml ./agent-forge.toml
 COPY agent_forge ./agent_forge
+COPY packages/agent-forge-cloud ./packages/agent-forge-cloud
 
-RUN pip install --no-cache-dir ".[service,gcs,redis]"
+RUN pip install --no-cache-dir ".[service,gcs,redis]" "./packages/agent-forge-cloud[gcs,redis]"
 
 EXPOSE 8000
 

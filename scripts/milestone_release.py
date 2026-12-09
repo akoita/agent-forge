@@ -35,6 +35,9 @@ _PYPROJECT = _REPO_ROOT / "pyproject.toml"
 _INIT = _REPO_ROOT / "agent_forge" / "__init__.py"
 _CHANGELOG = _REPO_ROOT / "CHANGELOG.md"
 _AGENT_JSON = _REPO_ROOT / "agent.json"
+_CLOUD_DIR = _REPO_ROOT / "packages" / "agent-forge-cloud"
+_CLOUD_PYPROJECT = _CLOUD_DIR / "pyproject.toml"
+_CLOUD_INIT = _CLOUD_DIR / "agent_forge_cloud" / "__init__.py"
 
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 _PYPROJECT_VERSION_RE = re.compile(r'^(version\s*=\s*")([^"]+)(")', re.MULTILINE)
@@ -64,6 +67,8 @@ def prepare(
     init: Path = _INIT,
     changelog: Path = _CHANGELOG,
     agent_json: Path = _AGENT_JSON,
+    cloud_pyproject: Path = _CLOUD_PYPROJECT,
+    cloud_init: Path = _CLOUD_INIT,
 ) -> None:
     """Bump the package version and date the CHANGELOG's [Unreleased] section.
 
@@ -74,6 +79,9 @@ def prepare(
         init: Path to ``agent_forge/__init__.py``.
         changelog: Path to ``CHANGELOG.md``.
         agent_json: Path to the ACP registry manifest ``agent.json``.
+        cloud_pyproject: The ``agent-forge-cloud`` package's ``pyproject.toml``; its
+            version and its ``agent-forge==`` pin move with the core (ADR-048).
+        cloud_init: ``agent_forge_cloud/__init__.py``.
 
     Raises:
         ReleaseError: When the version is malformed or a file lacks the expected line.
@@ -99,7 +107,15 @@ def prepare(
     manifest = agent_json.read_text(encoding="utf-8")
     manifest = _replace_version(manifest, _MANIFEST_VERSION_RE, version, str(agent_json))
     manifest = _replace_version(manifest, _MANIFEST_PIN_RE, version, str(agent_json))
+    cloud = cloud_pyproject.read_text(encoding="utf-8")
+    cloud = _replace_version(cloud, _PYPROJECT_VERSION_RE, version, str(cloud_pyproject))
+    cloud = _replace_version(cloud, _MANIFEST_PIN_RE, version, str(cloud_pyproject))
+    cloud_version = _replace_version(
+        cloud_init.read_text(encoding="utf-8"), _INIT_VERSION_RE, version, str(cloud_init)
+    )
     agent_json.write_text(manifest, encoding="utf-8")
+    cloud_pyproject.write_text(cloud, encoding="utf-8")
+    cloud_init.write_text(cloud_version, encoding="utf-8")
     changelog.write_text(log, encoding="utf-8")
 
 

@@ -12,6 +12,8 @@ if TYPE_CHECKING:
 import pytest
 from click.testing import CliRunner
 
+pytest.importorskip("agent_forge_cloud", reason="the Proof-of-Audit plugin uses the cloud package")
+
 from plugins.proof_of_audit.challenge import compare_reports, llm_enhanced_compare
 from plugins.proof_of_audit.cli import poa_cli
 from plugins.proof_of_audit.models import (

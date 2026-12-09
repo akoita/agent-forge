@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import pytest
+
 from agent_forge.agent.prompts import (
     build_hosted_system_prompt,
     build_system_prompt,
 )
+
+pytest.importorskip("agent_forge_cloud", reason="the Proof-of-Audit plugin uses the cloud package")
+
 from plugins.proof_of_audit.prompts import build_hosted_poa_system_prompt
 
 # ---------------------------------------------------------------------------

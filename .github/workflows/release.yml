@@ -38,7 +38,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: pip install -e ".[dev,service,gcs]"
+        run: pip install -e ".[dev,service,gcs]" -e packages/agent-forge-cloud
 
       - name: Run linters
         if: matrix.python-version == '3.13'
@@ -84,7 +84,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
-        run: pip install -e ".[dev,service,gcs]"
+        run: pip install -e ".[dev,service,gcs]" -e packages/agent-forge-cloud
 
       - name: Build sandbox Docker image
         run: make build-sandbox
@@ -117,12 +117,15 @@ jobs:
         run: |
           pip install build
           python -m build --outdir dist
+          python -m build --outdir dist packages/agent-forge-cloud
 
       - name: Smoke-test built wheel
         run: |
           python -m venv /tmp/release-smoke
-          /tmp/release-smoke/bin/pip install dist/*.whl
+          /tmp/release-smoke/bin/pip install dist/agent_forge-*.whl
           /tmp/release-smoke/bin/agent-forge --version | grep -F "${GITHUB_REF_NAME#v}"
+          /tmp/release-smoke/bin/pip install dist/agent_forge_cloud-*.whl
+          /tmp/release-smoke/bin/agent-forge system --help
 
       - name: Generate artifact checksums
         run: cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS.txt

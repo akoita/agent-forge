@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from agent_forge.service.client import BaseHostedServiceClient
-from agent_forge.service.models import (
+from agent_forge_cloud.service.client import BaseHostedServiceClient
+from agent_forge_cloud.service.models import (
     ArtifactPolicy,
     ClientRef,
     ProfileRef,
