@@ -34,6 +34,35 @@ class TestRunShell:
         sandbox.exec.assert_called_once_with("echo hello", timeout_seconds=30)
 
     @pytest.mark.asyncio
+    async def test_echoed_status_unmasks_a_failed_check(self) -> None:
+        """`pytest | tail; echo "EXIT: ${PIPESTATUS[0]}"` exits 0; the echoed 1 wins (#458)."""
+        sandbox = AsyncMock()
+        sandbox.exec.return_value = ExecResult(
+            exit_code=0, stdout="FAILED test_app.py::test_add\n1 failed\nEXIT: 1\n", stderr=""
+        )
+        command = 'python -m pytest 2>&1 | tail -n 100; echo "EXIT: ${PIPESTATUS[0]}"'
+        result = await RunShellTool().execute({"command": command}, sandbox)
+        assert result.exit_code == 1
+        assert result.metadata["masked_exit_code"] == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("command", "stdout"),
+        [
+            ('pytest; echo "exit code: $?"', "1 passed\nexit code: 0\n"),
+            ("echo EXIT: 3", "EXIT: 3\n"),
+            ('pytest; echo "EXIT: $?"; echo done', "EXIT: 2\ndone\n"),
+        ],
+    )
+    async def test_status_lines_left_alone(self, command: str, stdout: str) -> None:
+        """A 0 report, a literal line without $?, or a status that is not last keeps exit 0."""
+        sandbox = AsyncMock()
+        sandbox.exec.return_value = ExecResult(exit_code=0, stdout=stdout, stderr="")
+        result = await RunShellTool().execute({"command": command}, sandbox)
+        assert result.exit_code == 0
+        assert "masked_exit_code" not in result.metadata
+
+    @pytest.mark.asyncio
     async def test_missing_command(self) -> None:
         sandbox = AsyncMock()
         tool = RunShellTool()

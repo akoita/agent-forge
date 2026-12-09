@@ -29,6 +29,7 @@ Click a folded line to see its steps.
 - A command card opens by itself while it runs and shows the elapsed time. A failed step stays open, and the folded line counts failures.
 - A reasoning note is one dim line. Click it for the full text.
 - A single step between messages shows as a plain card.
+- A command that prints its own status, such as `pytest | tail; echo "EXIT: $?"`, exits 0 whatever happened. When the command echoes `$?` or `PIPESTATUS` and its last output line is `EXIT: N` (or `exit code: N`), that N is its exit code, so a failed check shows as failed.
 
 ```mermaid
 sequenceDiagram
