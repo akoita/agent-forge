@@ -13,7 +13,7 @@ from agent_forge.agent.session import SessionStore
 from agent_forge.config import ForgeConfig
 from agent_forge.llm.base import LLMConfig, LLMProvider, LLMResponse, Message, Role, ToolCall
 from agent_forge.llm.errors import LLMAuthError
-from agent_forge.llm.scripted import TOUR_COMMAND, ScriptedTourProvider
+from agent_forge.llm.scripted import LIST_COMMAND, TOUR_COMMAND, ScriptedTourProvider
 from agent_forge.tools import ListDirectoryTool, ReadFileTool, RunShellTool, ToolRegistry
 
 if TYPE_CHECKING:
@@ -64,7 +64,8 @@ async def test_tour_lists_reads_runs_then_summarizes() -> None:
     history = [Message(role=Role.USER, content="show me")]
 
     first = await llm.complete(history)
-    assert first.tool_calls[0].name == "list_directory"
+    assert first.tool_calls[0].name == "run_shell"
+    assert first.tool_calls[0].arguments == {"command": LIST_COMMAND}
     history += [_assistant(first.tool_calls[0]), _tool("/workspace\n/workspace/README.md\n", "t1")]
 
     second = await llm.complete(history)
@@ -263,9 +264,8 @@ async def test_dry_run_completes_a_turn_without_a_key(
     ]
     assert any("dry run" in t for t in texts)
     assert TOUR_COMMAND in sandbox.commands
-    assert resp["result"]["_meta"]["agentForge"]["receipt"]["commands"][0]["command"] == (
-        TOUR_COMMAND
-    )
+    receipt_commands = resp["result"]["_meta"]["agentForge"]["receipt"]["commands"]
+    assert [c["command"] for c in receipt_commands] == [LIST_COMMAND, TOUR_COMMAND]
 
 
 async def test_check_model_request_answers_with_an_error_card(tmp_path: Path) -> None:

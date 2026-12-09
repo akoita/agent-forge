@@ -165,7 +165,10 @@ instantiating adapters by name. New providers are registered in the
 
 ### Tool System (`agent_forge/tools/`)
 
-Built-in tools, each implementing the `Tool` ABC:
+Built-in tools, each implementing the `Tool` ABC. The default coding set
+leaves out `apply_patch`, `list_directory` and `search_codebase`; read-only
+roles without a shell get the last two
+([why](eval/harness-ablation-2026-12.md)):
 
 | Tool              | Description                     |
 | ----------------- | ------------------------------- |

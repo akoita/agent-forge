@@ -880,7 +880,7 @@ def test_non_verified_run_checkpoints_and_resumes(
 
 def test_builtin_tools_side_effecting_classification() -> None:
     """Read-only inspection tools opt out while mutating/execution tools default to True."""
-    registry = create_default_registry(load_plugins=False)
+    registry = create_default_registry(load_plugins=False, overlapping_tools=True)
     expected_readonly = {
         "read_file",
         "list_directory",
