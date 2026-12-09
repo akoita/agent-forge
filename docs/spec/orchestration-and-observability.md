@@ -159,7 +159,7 @@ Before executing a tool call, `ApprovalGate` classifies destructive actions (`ap
 
 - **`research` mode (read-only):** Runs over `build_read_only_registry()` (`read_file`, `list_directory`, `search_codebase`, `git_diff`), reuses the parent's active sandbox without closing it, and supports concurrent fan-out when multiple `spawn_subagent(mode="research")` calls appear in one assistant turn (`_can_execute_batch_in_parallel`).
 - **`worker` mode (worktree-isolated):** Requires a Git repository, leases an isolated `WorktreeManager` worktree and `<branch_prefix>/<subagent_id>` branch with a dedicated sandbox, excludes `git_push`/`create_pr`/`spawn_subagent`, commits diffs to the temporary branch, returns a bounded patch preview and branch reference, and removes temporary checkouts synchronously (aborting branches on failure).
-- **Resource limits & telemetry:** Enforces `max_depth` (`1`), `max_subagents_per_run` (`8`), `max_iterations` (`10`), `max_tokens` (`60,000`), and `max_result_chars` (`8,000`), emits `subagent.started` / `subagent.completed` events on `EventBus`, and accumulates child tokens into the parent run total.
+- **Resource limits & telemetry:** Enforces `max_depth` (`1`), `max_subagents_per_run` (`8`), `max_iterations` (`10`), `max_tokens` (`400,000`), and `max_result_chars` (`8,000`), emits `subagent.started` / `subagent.completed` events on `EventBus`, and accumulates child tokens into the parent run total.
 
 ### Code Mode Programmatic Tool Execution
 

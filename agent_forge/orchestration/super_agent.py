@@ -27,6 +27,11 @@ from agent_forge.orchestration.super_swarm import (
     SwarmState,
     check_swarm_transition,
 )
+from agent_forge.token_budget import (
+    DEFAULT_SUPER_AGENT_TOKENS,
+    DEFAULT_TICKET_STEPS,
+    DEFAULT_TICKET_TOKENS,
+)
 
 _IGNORED_REPO_DIRS = frozenset(
     {
@@ -158,8 +163,8 @@ class TicketBudget(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    max_iterations: int = Field(default=12, ge=1)
-    max_tokens: int = Field(default=80_000, ge=1)
+    max_iterations: int = Field(default=DEFAULT_TICKET_STEPS, ge=1)
+    max_tokens: int = Field(default=DEFAULT_TICKET_TOKENS, ge=1)
     max_cost_usd: float | None = Field(default=None, ge=0.0)
     max_duration_seconds: float | None = Field(default=None, gt=0.0)
 
@@ -526,8 +531,8 @@ async def heuristic_repartition(
     context: ProjectContextSnapshot,
     max_tickets: int = 12,
     *,
-    default_max_iterations: int = 12,
-    default_max_tokens: int = 80_000,
+    default_max_iterations: int = DEFAULT_TICKET_STEPS,
+    default_max_tokens: int = DEFAULT_TICKET_TOKENS,
 ) -> list[TicketDraft]:
     """Deterministically repartition multi-part text into bounded ``TicketDraft`` items."""
     segments = _split_input_segments(project_input.raw_text)[: max(1, max_tickets)]
@@ -897,7 +902,7 @@ class AdmissionPolicy:
         self,
         *,
         mode: Literal["guarded", "strict", "auto"] = "guarded",
-        max_total_tokens: int = 400_000,
+        max_total_tokens: int = DEFAULT_SUPER_AGENT_TOKENS,
         auto_approve_categories: Sequence[str] = (),
     ) -> None:
         self.mode = mode
@@ -1090,8 +1095,8 @@ class SuperAgentRouter:
         planner_fn: TicketPlannerFn | None = None,
         event_bus: EventBus | None = None,
         max_tickets_per_input: int = 12,
-        default_ticket_max_iterations: int = 12,
-        default_ticket_max_tokens: int = 80_000,
+        default_ticket_max_iterations: int = DEFAULT_TICKET_STEPS,
+        default_ticket_max_tokens: int = DEFAULT_TICKET_TOKENS,
     ) -> None:
         self.repo_path = Path(repo_path).resolve()
         self.ledger = ledger or TicketLedger()

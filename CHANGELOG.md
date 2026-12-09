@@ -11,6 +11,9 @@ All notable changes to Agent Forge are documented in this file.
 - **Lifecycle hooks (#286, [ADR-041](docs/adr/041-lifecycle-hooks.md)):** `session_start`, `pre_tool`, `post_tool`, `stop` and `session_end` hooks run a command or a Python entry point with a JSON event. They can deny or rewrite a tool call, add context to its result, or keep the agent working. Claude Code hook scripts work unchanged. The approval policy runs as the last `pre_tool` step, decisions are journaled, and a project's own `agent-forge.toml` cannot add hooks. See [Lifecycle hooks](docs/features/lifecycle-hooks.md).
 - **Agent Skills (#285):** runs, `chat` and ACP sessions discover `SKILL.md` skills in the project, home and extra folders (`.agent-forge/skills`, `.agents/skills`, `.claude/skills`). The model sees only names and descriptions through the new `activate_skill` tool and loads a body when it picks the skill. Scripts run only in the sandbox. Chat adds `/skills` and `/skill <name>`. See [Agent Skills](docs/features/agent-skills.md).
 
+### Changed
+- **Token budgets sized from the step limit:** `max_tokens_per_run` counts every model call, prompt included, so the 200,000 default stopped long runs at about step 10 of 25. Defaults now allow 40,000 tokens per step: 1,000,000 per run, 400,000 per subagent, 480,000 per Super-Agent ticket, 1,600,000 per Studio thread and 6,000,000 per Super-Agent run. Settings you set yourself are unchanged. See [token budget eval](docs/eval/token-budget-2026-12.md).
+
 ### Fixed
 - `AGENT_FORGE_SKILLS_*`, `AGENT_FORGE_HOOKS_ENABLED` and `AGENT_FORGE_HOOKS_ALLOW_PROJECT` environment variables now take effect; they were documented but ignored.
 

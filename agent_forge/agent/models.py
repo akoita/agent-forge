@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.token_budget import DEFAULT_RUN_STEPS, DEFAULT_RUN_TOKENS
+
 if TYPE_CHECKING:
     from agent_forge.agent.contracts import ContractEvaluation
     from agent_forge.agent.verification import VerificationResult
@@ -32,8 +34,8 @@ class RunState(Enum):
 class AgentConfig:
     """Configuration for a single agent run."""
 
-    max_iterations: int = 25
-    max_tokens_per_run: int = 200_000
+    max_iterations: int = DEFAULT_RUN_STEPS
+    max_tokens_per_run: int = DEFAULT_RUN_TOKENS
     model: str = "gemini-4-hydrogen"
     provider: str = "gemini"  # "gemini" | "openai" | "anthropic"
     temperature: float = 0.0

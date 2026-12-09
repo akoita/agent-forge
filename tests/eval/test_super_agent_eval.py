@@ -390,7 +390,7 @@ class TestSuperAgentMultiTicketEval:
         router = SuperAgentRouter(
             repo_path=repo,
             ledger=ledger,
-            admission=AdmissionPolicy(mode="guarded", max_total_tokens=800_000),
+            admission=AdmissionPolicy(mode="guarded", max_total_tokens=6_000_000),
             attention_budget=AttentionBudget(max_active_interrupts=2, max_interrupts_per_window=2),
         )
         route = await router.route_input(raw_input)
