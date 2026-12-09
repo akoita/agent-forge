@@ -4,6 +4,17 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-09
+
+Closes Milestone 25, Studio polish: the last fixes from the December 2026 Studio walkthrough.
+
+### Fixed
+- **The agent stays the main surface (#457):** the conversation keeps at least 460 px. Sessions and Repo memory share one side panel, so opening one closes the other. Composer key hints that do not fit drop whole instead of being cut.
+- **Repo memory panel restyled (#460):** the same frame as Sessions, with icon buttons, a lighter add form, an inline clear confirmation and readable cards.
+- **Stable starter prompts (#461):** the four starters stay 2x2 at every width instead of reflowing to three columns plus one.
+- **Super-Agent reply first (#459):** the reply now reads above the thread and swarm cards it started. Card details use the body font.
+- **Masked exit codes (#458):** a command such as `pytest | tail; echo "EXIT: $?"` exits 0 even when tests fail. `run_shell` now takes the status the command printed about itself, so Studio shows the run as failed. The system prompt also asks the model not to mask a check's exit status.
+
 ## [0.11.0] - 2026-12-09
 
 Closes Milestone 26, OS-native sandbox default (#474). Studio, ACP, `chat` and local `run` now sandbox commands with the operating system's own sandbox: bubblewrap on Linux and WSL2, Seatbelt on macOS. Docker is the fallback and stays the hosted backend. See [ADR-039](docs/adr/039-os-native-sandbox-default.md) and the [containment report](docs/eval/containment-2026-12.md).
