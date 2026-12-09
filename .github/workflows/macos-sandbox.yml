@@ -39,7 +39,7 @@ jobs:
         run: python scripts/seatbelt_probe.py
 
       - name: Seatbelt sandbox integration tests
-        run: python -m pytest tests/integration/test_seatbelt_sandbox_integration.py -v -p no:cacheprovider
+        run: python -m pytest tests/integration/test_seatbelt_sandbox_integration.py tests/integration/test_zz_seatbelt_bind_diag.py -v -p no:cacheprovider
 
       - name: Containment eval on Seatbelt
         run: python -m agent_forge.eval.containment --backend seatbelt
