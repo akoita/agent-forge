@@ -1282,6 +1282,11 @@ class HostedRunService:
             max_tokens_per_run=task.config.max_tokens_per_run,
             temperature=task.config.temperature,
             profile_id=resolved_profile.id if resolved_profile else None,
+            reasoning_effort=(
+                resolved_profile.reasoning_effort
+                if resolved_profile and resolved_profile.reasoning_effort
+                else self._config.agent.reasoning_effort
+            ),
         )
 
         completion_contract = self._build_run_completion_contract(record, resolved_profile)

@@ -124,6 +124,16 @@ class TestLoadProfiles:
         assert "thorough" in registry
         assert len(registry) >= 3
 
+    def test_thorough_profile_uses_effort_not_prompt_text(self):
+        """Effort comes from the effort setting, not scripted-reasoning text (#504)."""
+        thorough = load_profiles()["thorough"]
+        assert thorough.reasoning_effort == "high"
+        assert "reasoning" not in thorough.prompt_scope.lower()
+
+    def test_invalid_reasoning_effort_is_rejected(self):
+        with pytest.raises(ValidationError):
+            AgentProfile(id="x", name="X", reasoning_effort="turbo")
+
     def test_builtin_profiles_have_correct_shape(self):
         registry = load_profiles()
         for profile in registry.values():

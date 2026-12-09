@@ -32,6 +32,7 @@ post_edit_diagnostics = false   # run lightweight post-edit syntax/compiler chec
 budget_action = "timeout"       # "timeout" or "pause"
 # max_cost_usd = 1.00           # optional estimated USD limit per run
 # max_duration_seconds = 300.0  # optional wall-clock limit per run
+# reasoning_effort = "high"     # optional default effort; Studio's Effort chip and profiles override it
 
 [sandbox]
 backend = "auto"                # native sandbox (bubblewrap), else Docker

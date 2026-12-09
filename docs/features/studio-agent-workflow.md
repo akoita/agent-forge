@@ -38,6 +38,8 @@ flowchart LR
 
 The prompt box sits at the bottom of the agent panel. The model and mode pickers sit as chips right under it; **N more** shows the other session settings, and hovering a chip shows its full value. Each model is listed with the provider that serves it, such as `claude-haiku-5-5 · anthropic`. Picking a model also switches to its provider, and new sessions start with the model you picked last, also after a restart. The list holds every supported model of each provider; set `models` under `[providers.<name>]` in `agent-forge.toml` to change it.
 
+The **Effort** chip, under **N more**, sets how much the model reasons before it acts: **Default**, **Low**, **Medium** or **High**. Raise it for hard tasks instead of asking for care in the prompt. **Default** uses `reasoning_effort` from `agent-forge.toml`, or the model's own default. The choice is saved with the conversation.
+
 | Key or action | What it does |
 | --- | --- |
 | `Enter` / `Shift+Enter` | Send / new line. The box grows with the text. |

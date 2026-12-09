@@ -24,6 +24,7 @@ from agent_forge.acp.protocol import (
     ACP_MODE_IDS,
     ACP_PROTOCOL_VERSION,
     AGENT_INFO,
+    EFFORT_LEVELS,
     IMAGE_ONLY_PROMPT_TEXT,
     JSONRPC_INTERNAL_ERROR,
     JSONRPC_INVALID_PARAMS,
@@ -231,6 +232,8 @@ class ACPSession:
     mode_id: str = "code"
     #: Access level from the composer picker (RFC-008); set only by the client.
     permission_level: str = DEFAULT_PERMISSION_LEVEL
+    #: Effort from the composer picker; empty uses ``agent.reasoning_effort``.
+    reasoning_effort: str = ""
     #: Requests the access level allowed without asking, for the turn receipt.
     auto_grants: list[dict[str, str]] = field(default_factory=list)
     #: Protected workspace files at turn start, to report what the turn changed there.
@@ -278,6 +281,12 @@ class ACPSession:
         if isinstance(staged, str) and staged and Path(staged).is_dir():
             return staged
         return self.home_dir
+
+
+def _saved_effort(acp_meta: Any) -> str:
+    """The effort a restored session had picked, or empty for the configured default."""
+    raw = acp_meta.get("reasoning_effort") if isinstance(acp_meta, dict) else None
+    return raw if isinstance(raw, str) and raw in EFFORT_LEVELS and raw != "default" else ""
 
 
 RunExecutor = Callable[
@@ -876,6 +885,10 @@ class ACPServer:
             max_duration_seconds=cfg.agent.max_duration_seconds,
             budget_action=cfg.agent.budget_action,
             context_enabled=cfg.context.enabled,
+            reasoning_effort=session.reasoning_effort or cfg.agent.reasoning_effort,
+            thinking_mode=cfg.agent.thinking_mode,
+            thinking_budget_tokens=cfg.agent.thinking_budget_tokens,
+            thinking_level=cfg.agent.thinking_level,
         )
         return cfg, agent_cfg
 
@@ -894,6 +907,7 @@ class ACPServer:
                 execution_mode=execution_mode,
                 config=self._config,
                 permission_level=session.permission_level,
+                reasoning_effort=session.reasoning_effort,
             ),
             "_meta": {"agentForge": {"worktree": _worktree_meta(session)}},
         }
@@ -1091,6 +1105,7 @@ class ACPServer:
             "execution_mode": session.execution_mode,
             "mode_id": session.mode_id,
             "permission_level": session.permission_level,
+            "reasoning_effort": session.reasoning_effort,
             "mcp_servers": {
                 name: srv.model_dump(mode="json") for name, srv in session.mcp_servers.items()
             },
@@ -1176,6 +1191,7 @@ class ACPServer:
             permission_level=_saved_level(
                 acp_meta, dev_session.approval_mode or self._approval_mode
             ),
+            reasoning_effort=_saved_effort(acp_meta),
             dev_session=dev_session,
             role=SUPERVISOR_ROLE
             if dev_session.metadata.get("role") == SUPERVISOR_ROLE
@@ -1397,6 +1413,12 @@ class ACPServer:
         _apply_access_level(session, level)
         return None
 
+    def _set_session_effort(self, session: ACPSession, value: str) -> str | None:
+        if value not in EFFORT_LEVELS:
+            return f"Unsupported effort: {value!r}"
+        session.reasoning_effort = "" if value == "default" else value
+        return None
+
     def _set_session_mode_value(self, session: ACPSession, value: str) -> str | None:
         if value not in ACP_MODE_IDS and value not in LEGACY_MODE_IDS:
             return f"Unsupported mode: {value!r}"
@@ -1434,6 +1456,7 @@ class ACPServer:
         handlers: dict[str, Callable[[ACPSession, str], str | None]] = {
             "mode": self._set_session_mode_value,
             "access": self._set_session_access,
+            "effort": self._set_session_effort,
             "provider": self._set_session_provider,
             "approval_mode": self._set_session_approval,
             "execution_mode": self._set_session_execution,

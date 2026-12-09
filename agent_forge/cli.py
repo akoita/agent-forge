@@ -671,6 +671,8 @@ def run(
             model = resolved_profile.llm_model
         if max_iterations is None and resolved_profile.max_iterations:
             max_iterations = resolved_profile.max_iterations
+        if reasoning_effort is None and resolved_profile.reasoning_effort:
+            reasoning_effort = resolved_profile.reasoning_effort
 
     cfg = load_config(
         cli_overrides=_build_cli_overrides(

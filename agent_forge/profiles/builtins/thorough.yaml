@@ -1,8 +1,5 @@
 id: thorough
 name: Thorough Analysis
-description: "Extended iteration count with a deep analysis prompt scope."
-prompt_scope: |
-  Perform an especially thorough analysis. Spend extra iterations to
-  explore edge cases, verify assumptions, and produce detailed reasoning
-  before concluding.
+description: "More steps and high reasoning effort for hard tasks."
+reasoning_effort: high
 max_iterations: 50
