@@ -802,7 +802,7 @@ class TestStudioWithoutWorkspace:
         assert missing.status_code == 404
 
     def test_open_projects_are_capped(self, tmp_path: Path) -> None:
-        from agent_forge.acp.ws_transport import MAX_OPEN_PROJECTS, WorkspaceHolder
+        from agent_forge.acp.ws_workspace import MAX_OPEN_PROJECTS, WorkspaceHolder
 
         holder = WorkspaceHolder(None, browse_start=tmp_path)
         for index in range(MAX_OPEN_PROJECTS):
