@@ -45,6 +45,10 @@ dev = [
 gcs = [
     { name = "google-cloud-storage" },
 ]
+mcp = [
+    { name = "mcp" },
+    { name = "uvicorn" },
+]
 otel = [
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
@@ -68,6 +72,7 @@ requires-dist = [
     { name = "hiredis", marker = "extra == 'redis'", specifier = ">=3.0" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "mcp", marker = "extra == 'dev'", specifier = ">=2.3" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.10" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'dev'", specifier = ">=1.30" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otel'", specifier = ">=1.30" },
@@ -88,11 +93,12 @@ requires-dist = [
     { name = "tree-sitter-language-pack", marker = "extra == 'code-intel'", specifier = ">=0.7" },
     { name = "types-docker", marker = "extra == 'dev'", specifier = ">=7.0" },
     { name = "types-pyyaml", marker = "extra == 'dev'", specifier = ">=6.0" },
+    { name = "uvicorn", marker = "extra == 'mcp'", specifier = ">=0.34" },
     { name = "uvicorn", marker = "extra == 'service'", specifier = ">=0.34" },
     { name = "vulture", marker = "extra == 'dev'", specifier = ">=2.11" },
     { name = "websockets", marker = "extra == 'service'", specifier = ">=13.0" },
 ]
-provides-extras = ["service", "gcs", "redis", "code-intel", "otel", "dev"]
+provides-extras = ["service", "gcs", "redis", "code-intel", "otel", "mcp", "dev"]
 
 [[package]]
 name = "annotated-doc"

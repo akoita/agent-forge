@@ -267,6 +267,7 @@ Format: `AGENT_FORGE_{SECTION}_{KEY}` (uppercase, underscored). See [Configurati
 | `AGENT_FORGE_SERVICE_AUTH_ENABLED` | `service.auth_enabled` |
 | `AGENT_FORGE_SERVICE_PORT`         | `service.port`         |
 | `AGENT_FORGE_ACP_TOKEN`            | Default bearer token env for `agent-forge acp --transport ws` |
+| `AGENT_FORGE_MCP_SERVE_TOKEN`      | Bearer token HTTP clients send to `agent-forge mcp serve --transport http` (`--token-env` names another variable) |
 | `AGENT_FORGE_CONTROL_PLANE_URL`    | Default control-plane URL for `agent-forge deploy` (`http://127.0.0.1:8000`) |
 | `AGENT_FORGE_API_KEY`              | API key env for remote `agent-forge deploy` and hosted requests |
 | `GEMINI_API_KEY`                   | (direct, not prefixed) |

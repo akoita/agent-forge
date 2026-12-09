@@ -2498,6 +2498,94 @@ def mcp_inspect(server_name: str | None, output_format: str) -> None:
             )
 
 
+@mcp.command("serve")
+@click.option(
+    "--transport",
+    type=click.Choice(["stdio", "http"], case_sensitive=False),
+    default="stdio",
+    show_default=True,
+)
+@click.option("--host", default="127.0.0.1", show_default=True, help="HTTP bind address.")
+@click.option("--port", default=8765, show_default=True, type=int, help="HTTP port.")
+@click.option(
+    "--token-env",
+    default="AGENT_FORGE_MCP_SERVE_TOKEN",
+    show_default=True,
+    help="Env var holding the bearer token HTTP clients must send.",
+)
+@click.option(
+    "--allow-repo",
+    "allow_repos",
+    multiple=True,
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="Folder whose repositories callers may use (repeatable; default: current folder).",
+)
+@click.option("--max-concurrent", default=2, show_default=True, type=click.IntRange(1, 16))
+@click.option("--provider", default=None, help="LLM provider for runs (default: config).")
+@click.option("--model", default=None, help="Model for runs (default: config).")
+def mcp_serve(
+    transport: str,
+    host: str,
+    port: int,
+    token_env: str,
+    allow_repos: tuple[Path, ...],
+    max_concurrent: int,
+    provider: str | None,
+    model: str | None,
+) -> None:
+    """Expose verified runs as MCP tools for other agents and IDEs.
+
+    Tools: start_verified_run, get_run_status, get_run_result, cancel_run.
+    HTTP binds to loopback and requires a bearer token; stdio inherits the
+    caller's trust. Runs use your config's budgets and approval policy, with
+    "prompt" treated as "deny" because no one is there to answer.
+    """
+    import secrets as _secrets
+
+    from agent_forge.config import load_config
+    from agent_forge.mcp_server import RunRegistry, bearer_guard, build_server, is_loopback
+    from agent_forge.sdk import Agent
+
+    cfg = load_config()
+    approval = "deny" if cfg.agent.approval_mode == "prompt" else cfg.agent.approval_mode
+
+    ceiling = cfg.agent.max_cost_usd
+
+    def _agent(options: dict[str, Any]) -> Agent:
+        # A caller may lower the spend cap, never raise it above the server's.
+        if ceiling is not None and options.get("max_cost_usd", ceiling) > ceiling:
+            options["max_cost_usd"] = ceiling
+        return Agent(provider=provider, model=model, config=cfg, approval_mode=approval, **options)
+
+    roots = list(allow_repos) or [Path.cwd()]
+    registry = RunRegistry(_agent, allowed_roots=roots, max_concurrent=max_concurrent)
+    try:
+        server = build_server(registry)
+    except ImportError as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        sys.exit(1)
+
+    if transport.lower() == "stdio":
+        asyncio.run(server.run_stdio_async())
+        return
+
+    token = os.environ.get(token_env, "").strip()
+    if not is_loopback(host) and not token:
+        err_console.print(f"[red]Binding {host} needs a token you choose: set {token_env}.[/red]")
+        sys.exit(1)
+    if not token:
+        token = _secrets.token_urlsafe(32)
+        err_console.print(f"Bearer token for this session (set {token_env} to choose one):")
+        err_console.print(token, markup=False)
+    import uvicorn
+
+    app = bearer_guard(server.streamable_http_app(host=host), token)
+    err_console.print(
+        f"Serving MCP on http://{host}:{port}/mcp (roots: {', '.join(map(str, roots))})"
+    )
+    uvicorn.run(app, host=host, port=port, log_level="warning")
+
+
 # ---------------------------------------------------------------------------
 # acp
 # ---------------------------------------------------------------------------
