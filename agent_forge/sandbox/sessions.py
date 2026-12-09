@@ -348,6 +348,12 @@ class LocalPtySessionManager:
             if session.process is not None and session.process.poll() is None
         }
 
+    def annotate(self, session_id: str, text: str) -> None:
+        """Append a note from the sandbox to a session's output."""
+        session = self._sessions.get(session_id)
+        if session is not None:
+            session.spool.append(text.encode("utf-8"))
+
     def process_ids(self) -> list[int]:
         """Host PIDs of the sessions that are still running."""
         return [
