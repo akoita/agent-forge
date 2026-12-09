@@ -249,6 +249,7 @@ class TestBenchmarkAggregationAndRunner:
         fake_sandbox = MagicMock()
         fake_sandbox.start = AsyncMock()
         fake_sandbox.stop = AsyncMock()
+        fake_sandbox.workspace_root = "/workspace"
 
         async def _fake_react_loop(
             run: AgentRun,
