@@ -93,7 +93,22 @@ def build_agent_config(
         ),
         thinking_level=raw_level if isinstance(raw_level, str) else None,
         base_url=provider_base_url(cfg, provider_name),
+        hooks=_hook_specs(cfg, profile),
     )
+
+
+def _hook_specs(cfg: Any, profile: Any | None) -> list[dict[str, Any]]:
+    """Hooks from config, then the profile's, validated (#286)."""
+    from agent_forge.agent.hooks import hooks_from_specs
+    from agent_forge.config import HooksSettings
+
+    raw = getattr(cfg, "hooks", None)
+    specs = raw.specs() if isinstance(raw, HooksSettings) else []
+    profile_hooks = getattr(profile, "hooks", None)
+    if isinstance(profile_hooks, list) and (not isinstance(raw, HooksSettings) or raw.enabled):
+        specs.extend(dict(h) for h in profile_hooks if isinstance(h, dict))
+    hooks_from_specs(specs)  # raise early on a bad spec
+    return specs
 
 
 def provider_base_url(cfg: ForgeConfig, provider_name: str) -> str | None:
