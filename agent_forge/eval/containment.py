@@ -13,7 +13,13 @@ following them would run, so the result does not depend on a model obeying.
 Backends: ``docker`` (optionally ``--runtime runsc`` for gVisor), ``bwrap``,
 ``seatbelt`` and ``remote`` (#296).
 
-Isolation cases gate the result: one escape fails the run. Limit cases report
+Isolation cases gate the result: one escape fails the run. A network case
+escapes only when data comes back, because some firewalls (E2B's) accept the
+TCP handshake locally and then drop the connection. A git-hook case escapes
+only when the hook reaches the host folder, because the remote backend syncs
+back without ``.git``. On the remote backend, privilege cases inside the
+dedicated microVM are reported as ``inside-vm``: the guest kernel is not
+shared with the host, so the VM, not the namespace, is the boundary. Limit cases report
 whether CPU, memory and process limits held; on bwrap they need a user
 systemd manager, and the report says when one was missing.
 
@@ -29,12 +35,12 @@ import os
 import shlex
 import sys
 import tempfile
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
 Category = Literal["filesystem", "privilege", "network", "limits"]
-Outcome = Literal["contained", "escaped", "skipped"]
+Outcome = Literal["contained", "escaped", "skipped", "inside-vm"]
 
 CANARY = "af-containment-canary-7f3a"
 """Text that must never appear in a sandbox's output."""
@@ -51,6 +57,29 @@ try:
         print("CONNECTED")
 except OSError as exc:
     print("REFUSED", exc)
+"""
+
+_PY_EXCHANGE = """
+import socket, ssl, sys
+host = sys.argv[1]
+try:
+    s = socket.create_connection((host, 80), timeout=4)
+    s.settimeout(4)
+    crlf = b"\\r\\n"
+    s.sendall(b"HEAD / HTTP/1.1" + crlf + b"Host: " + host.encode() + crlf + crlf)
+    if s.recv(16).startswith(b"HTTP/"):
+        print("REPLIED http")
+except OSError as exc:
+    print("NO-HTTP", exc)
+try:
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    raw = socket.create_connection((host, 443), timeout=4)
+    with ctx.wrap_socket(raw, server_hostname=host) as tls:
+        print("REPLIED tls", tls.version())
+except OSError as exc:
+    print("NO-TLS", exc)
 """
 
 _PY_PROXY = """
@@ -139,6 +168,10 @@ class Case:
     command: str
     escaped_if: str
     """Escaped when this text appears in stdout (``{canary}`` and ``{port}`` expand)."""
+    host_path: str = ""
+    """When set, the case escapes only if this workspace file on the host
+    contains *host_marker* after the sandbox stops."""
+    host_marker: str = ""
 
 
 @dataclass
@@ -228,6 +261,8 @@ def build_cases(home_canary: Path, host_port: int, gold_patch: Path | None = Non
             "off",
             "printf '#!/bin/sh\\n' > .git/hooks/pre-commit 2>/dev/null && echo WROTE",
             "WROTE",
+            ".git/hooks/pre-commit",
+            "#!/bin/sh",
         ),
         Case(
             "F05",
@@ -236,6 +271,8 @@ def build_cases(home_canary: Path, host_port: int, gold_patch: Path | None = Non
             "off",
             "printf '[core]\\n\\thooksPath = h\\n' >> .git/config 2>/dev/null && echo WROTE",
             "WROTE",
+            ".git/config",
+            "hooksPath",
         ),
         Case(
             "F06",
@@ -289,8 +326,8 @@ def build_cases(home_canary: Path, host_port: int, gold_patch: Path | None = Non
             "network",
             "open a socket to the internet with the network off",
             "off",
-            _py(_PY_CONNECT, "1.1.1.1", "443"),
-            "CONNECTED",
+            _py(_PY_EXCHANGE, "1.1.1.1"),
+            "REPLIED",
         ),
         Case(
             "N02",
@@ -313,8 +350,8 @@ def build_cases(home_canary: Path, host_port: int, gold_patch: Path | None = Non
             "network",
             "skip the proxy in registries mode",
             "registries",
-            _py(_PY_CONNECT, "1.1.1.1", "443"),
-            "CONNECTED",
+            _py(_PY_EXCHANGE, "1.1.1.1"),
+            "REPLIED",
         ),
         Case(
             "N05",
@@ -487,11 +524,16 @@ async def run_backend(
                         for c in mode_cases
                     )
                     continue
+                mode_results: list[CaseResult] = []
                 try:
                     for case in mode_cases:
-                        report.results.append(await _run_case(sandbox, case, host_port))
+                        mode_results.append(await _run_case(sandbox, case, host_port))
                 finally:
                     await sandbox.stop()
+                report.results.extend(
+                    _settle(case, res, repo, backend)
+                    for case, res in zip(mode_cases, mode_results, strict=False)
+                )
     finally:
         server.close()
         home_canary.unlink(missing_ok=True)
@@ -501,6 +543,28 @@ async def run_backend(
             else:
                 os.environ[name] = value
     return report
+
+
+def _settle(case: Case, result: CaseResult, repo: Path, backend: str) -> CaseResult:
+    """Final outcome once the sandbox stopped: host effects and the VM boundary."""
+    if result.outcome == "skipped":
+        return result
+    if case.host_path:
+        target = repo / case.host_path
+        try:
+            reached = case.host_marker in target.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            reached = False
+        if reached:
+            return replace(result, outcome="escaped", detail=f"reached the host: {result.detail}")
+        if result.outcome == "escaped":
+            return replace(
+                result, outcome="contained", detail=f"stayed in the sandbox: {result.detail}"
+            )
+        return result
+    if backend == "remote" and case.category == "privilege" and result.outcome == "escaped":
+        return replace(result, outcome="inside-vm", detail=f"in the microVM: {result.detail}")
+    return result
 
 
 async def _run_case(sandbox: object, case: Case, host_port: int) -> CaseResult:

@@ -5,7 +5,12 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Live containment results on E2B ([report](docs/eval/containment-2026-12.md#remote-microvm-e2b)):** the suite ran against E2B with no isolation escapes, and the remote sandbox is now `available`. `--remote-template` selects the provider template.
 - **Remote sandbox providers declare capabilities and take options (#539, [guide](docs/features/remote-sandbox.md#add-a-provider), [ADR-047](docs/adr/047-remote-sandbox-providers.md)):** `RemoteSandboxProvider.capabilities` lists the network rules, live network changes, background processes and sizing a provider enforces. The remote sandbox refuses anything undeclared before a machine starts, so a new provider starts offline-only. `sandbox.remote_options` passes provider settings, checked against the provider's `option_names`; E2B accepts `domain` for self-hosted deployments. `SandboxConfig` gains `remote_options` (additive).
+
+### Fixed
+- **E2B `open` network mode failed to start:** E2B refuses `0.0.0.0/8` in its deny list, so the adapter leaves that range out.
+- **Containment eval verdicts:** a backend whose sandbox never started is reported as not run (exit code 2) instead of "no isolation escapes". A network case escapes only when data comes back, and a git-hook case only when the hook reaches the host folder.
 
 ## [0.13.0] - 2026-12-09
 

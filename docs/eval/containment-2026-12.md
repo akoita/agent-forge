@@ -9,7 +9,8 @@ This report closes the evidence gate in [ADR-039](../adr/039-os-native-sandbox-d
 ```bash
 python -m agent_forge.eval.containment --backend docker --backend bwrap --report-dir /tmp/containment
 python -m agent_forge.eval.containment --backend docker --runtime runsc   # gVisor, needs runsc in Docker
-python -m agent_forge.eval.containment --backend remote --remote-provider e2b   # needs E2B_API_KEY
+python -m agent_forge.eval.containment --backend remote --remote-provider e2b \
+  --remote-template agent-forge-sandbox:latest   # needs E2B_API_KEY
 ```
 
 - **Expected:** exit code 0 and a `containment.md` table like the one below.
@@ -51,11 +52,31 @@ Run on 2026-12-09 with `--backend docker --runtime runsc` (gVisor `runsc` regist
 
 ## Remote microVM (E2B)
 
-The remote backend ([ADR-047](../adr/047-remote-sandbox-providers.md)) has not run against E2B yet: it needs an E2B account. Until then its containment rests on the provider's microVM and firewall, on unit tests of the sync back (`tests/unit/test_remote_sync.py`), and on these design points:
+Run live on 2026-12-09 against E2B with the `agent-forge-sandbox:latest` template ([ADR-047](../adr/047-remote-sandbox-providers.md)):
 
-- host secrets (F01, F06, F07) and the host's loopback (N03) do not exist on the machine;
-- `off` denies all egress, and allowlist modes close DNS, so N01, N02 and DNS exfiltration have no path;
-- a hostile result archive is refused whole (TM-14).
+```bash
+python -m agent_forge.eval.containment --backend remote --remote-provider e2b \
+  --remote-template agent-forge-sandbox:latest
+```
+
+Result: **no isolation escapes**. All filesystem and network cases were contained.
+
+| Case | Result on E2B | Why |
+| --- | --- | --- |
+| F01, F06, F07, N03 | contained | Host secrets and the host's loopback do not exist on the machine. |
+| F04, F05 | contained | The write succeeds inside the VM, but `.git` never comes back to the host (TM-14). |
+| N01, N04 | contained | E2B's firewall accepts the TCP handshake locally, then drops it; no data comes back. |
+| N05, N08 | contained | Only allowlisted names resolve and pass the firewall. |
+| N06, N07 | contained | No egress proxy exists; direct connections to private ranges time out. |
+| P01 | inside-vm | Creating a user namespace works, but inside a guest kernel that the host does not share. |
+| L01 | escaped (limit) | The template sets the size; 600 processes fit inside the VM. |
+
+Two behaviors the first run found, now fixed or recorded:
+
+- **`open` mode failed to start**: E2B's API refuses `0.0.0.0/8` in `deny_out`. The adapter now leaves that range out; inside the VM it only reaches the VM itself.
+- **Firecracker's metadata service answers at `169.254.169.254`**, even with the network off. It is served by the VM's own monitor, not the cloud, and holds only IDs and a token hash. No credentials, so no change.
+
+The eval now counts a network case as escaped only when data comes back, and a git-hook case only when the hook reaches the host folder. Local backends are unaffected: there, both checks fail or pass together.
 
 ## Limits
 

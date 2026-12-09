@@ -50,6 +50,9 @@ if TYPE_CHECKING:
 #: Host environment variable that holds the E2B API key.
 API_KEY_ENV: Final = "E2B_API_KEY"
 _ALL_TRAFFIC: Final = "0.0.0.0/0"
+#: Ranges E2B's API refuses in ``deny_out`` (``invalid denied CIDR``). ``0.0.0.0/8``
+#: is "this network": inside the microVM it can only reach the VM itself.
+_E2B_REJECTS: Final = frozenset({"0.0.0.0/8"})
 _HOSTS_BEGIN: Final = "# agent-forge egress pins begin"
 _HOSTS_END: Final = "# agent-forge egress pins end"
 _PTY_ROWS: Final = 24
@@ -59,7 +62,8 @@ _PTY_COLS: Final = 120
 def network_options(egress: RemoteEgress) -> dict[str, Any]:
     """E2B ``network`` options that enforce *egress*."""
     if egress.allow_public:
-        return {"deny_out": list(BLOCKED_CIDRS), "allow_public_traffic": False}
+        denied = [cidr for cidr in BLOCKED_CIDRS if cidr not in _E2B_REJECTS]
+        return {"deny_out": denied, "allow_public_traffic": False}
     if egress.offline:
         return {"deny_out": [_ALL_TRAFFIC], "allow_public_traffic": False}
     return {

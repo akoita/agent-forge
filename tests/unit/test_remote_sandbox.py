@@ -396,7 +396,7 @@ def test_e2b_network_options() -> None:
     assert domains["deny_out"] == ["0.0.0.0/0"]
     assert domains["dns_servers"] == []  # no DNS channel out of the machine
     public = e2b.network_options(RemoteEgress(allow_public=True))
-    assert public["deny_out"] == list(BLOCKED_CIDRS)
+    assert public["deny_out"] == [c for c in BLOCKED_CIDRS if c != "0.0.0.0/8"]
     assert "169.254.0.0/16" in public["deny_out"]
     assert "allow_out" not in public
 
