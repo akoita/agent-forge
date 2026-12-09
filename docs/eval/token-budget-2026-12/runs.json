@@ -1,0 +1,222 @@
+{
+ "model": "claude-haiku-5-5",
+ "date": "2026-12-09",
+ "max_iterations": 25,
+ "max_tokens_per_run": 5000000,
+ "runs": [
+  {
+   "task": "run1-bump-and-max-satisfying",
+   "state": "completed",
+   "steps": 18,
+   "total_tokens": 487055,
+   "estimated_cost_usd": 0.0439,
+   "calls": [
+    {
+     "step": 1,
+     "prompt_tokens": 7545,
+     "cached_prompt_tokens": 0,
+     "completion_tokens": 162,
+     "cumulative_tokens": 7707
+    },
+    {
+     "step": 2,
+     "prompt_tokens": 9690,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 136,
+     "cumulative_tokens": 17533
+    },
+    {
+     "step": 3,
+     "prompt_tokens": 14013,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 241,
+     "cumulative_tokens": 31787
+    },
+    {
+     "step": 4,
+     "prompt_tokens": 15132,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 131,
+     "cumulative_tokens": 47050
+    },
+    {
+     "step": 5,
+     "prompt_tokens": 18734,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 1780,
+     "cumulative_tokens": 67564
+    },
+    {
+     "step": 6,
+     "prompt_tokens": 21085,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 928,
+     "cumulative_tokens": 89577
+    },
+    {
+     "step": 7,
+     "prompt_tokens": 22090,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 1198,
+     "cumulative_tokens": 112865
+    },
+    {
+     "step": 8,
+     "prompt_tokens": 23368,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 3321,
+     "cumulative_tokens": 139554
+    },
+    {
+     "step": 9,
+     "prompt_tokens": 26776,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 3907,
+     "cumulative_tokens": 170237
+    },
+    {
+     "step": 10,
+     "prompt_tokens": 30776,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 275,
+     "cumulative_tokens": 201288
+    },
+    {
+     "step": 11,
+     "prompt_tokens": 32924,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 668,
+     "cumulative_tokens": 234880
+    },
+    {
+     "step": 12,
+     "prompt_tokens": 33676,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 292,
+     "cumulative_tokens": 268848
+    },
+    {
+     "step": 13,
+     "prompt_tokens": 34055,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 220,
+     "cumulative_tokens": 303123
+    },
+    {
+     "step": 14,
+     "prompt_tokens": 34362,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 147,
+     "cumulative_tokens": 337632
+    },
+    {
+     "step": 15,
+     "prompt_tokens": 35094,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 1041,
+     "cumulative_tokens": 373767
+    },
+    {
+     "step": 16,
+     "prompt_tokens": 36217,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 339,
+     "cumulative_tokens": 410323
+    },
+    {
+     "step": 17,
+     "prompt_tokens": 37719,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 178,
+     "cumulative_tokens": 448220
+    },
+    {
+     "step": 18,
+     "prompt_tokens": 38092,
+     "cached_prompt_tokens": 7248,
+     "completion_tokens": 743,
+     "cumulative_tokens": 487055
+    }
+   ]
+  },
+  {
+   "task": "run2-requirements-file-parser",
+   "state": "completed",
+   "steps": 10,
+   "total_tokens": 244906,
+   "estimated_cost_usd": 0.0241,
+   "calls": [
+    {
+     "step": 1,
+     "prompt_tokens": 7537,
+     "cached_prompt_tokens": 2843,
+     "completion_tokens": 221,
+     "cumulative_tokens": 7758
+    },
+    {
+     "step": 2,
+     "prompt_tokens": 18048,
+     "cached_prompt_tokens": 7244,
+     "completion_tokens": 529,
+     "cumulative_tokens": 26335
+    },
+    {
+     "step": 3,
+     "prompt_tokens": 19149,
+     "cached_prompt_tokens": 7244,
+     "completion_tokens": 3766,
+     "cumulative_tokens": 49250
+    },
+    {
+     "step": 4,
+     "prompt_tokens": 23004,
+     "cached_prompt_tokens": 7244,
+     "completion_tokens": 652,
+     "cumulative_tokens": 72906
+    },
+    {
+     "step": 5,
+     "prompt_tokens": 23736,
+     "cached_prompt_tokens": 7244,
+     "completion_tokens": 4096,
+     "cumulative_tokens": 100738
+    },
+    {
+     "step": 6,
+     "prompt_tokens": 24328,
+     "cached_prompt_tokens": 7244,
+     "completion_tokens": 3643,
+     "cumulative_tokens": 128709
+    },
+    {
+     "step": 7,
+     "prompt_tokens": 28058,
+     "cached_prompt_tokens": 7244,
+     "completion_tokens": 84,
+     "cumulative_tokens": 156851
+    },
+    {
+     "step": 8,
+     "prompt_tokens": 28219,
+     "cached_prompt_tokens": 7244,
+     "completion_tokens": 591,
+     "cumulative_tokens": 185661
+    },
+    {
+     "step": 9,
+     "prompt_tokens": 29109,
+     "cached_prompt_tokens": 7244,
+     "completion_tokens": 126,
+     "cumulative_tokens": 214896
+    },
+    {
+     "step": 10,
+     "prompt_tokens": 29337,
+     "cached_prompt_tokens": 7244,
+     "completion_tokens": 673,
+     "cumulative_tokens": 244906
+    }
+   ]
+  }
+ ]
+}

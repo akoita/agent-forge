@@ -69,6 +69,7 @@ from agent_forge.orchestration.super_agent_store import (
     validate_ticket_id,
 )
 from agent_forge.orchestration.worktree import WorktreeManager
+from agent_forge.token_budget import DEFAULT_THREAD_STEPS, DEFAULT_THREAD_TOKENS
 from agent_forge.tools.report_problem import REPORT_PROBLEM_TOOL
 
 if TYPE_CHECKING:
@@ -755,7 +756,7 @@ class ThreadService:
                 max_iterations=cfg.super_agent.thread_max_iterations,
             )
             if cfg is not None
-            else TicketBudget(max_tokens=500_000, max_iterations=40)
+            else TicketBudget(max_tokens=DEFAULT_THREAD_TOKENS, max_iterations=DEFAULT_THREAD_STEPS)
         )
 
         async def _planner(_inp: Any, _ctx: Any, _limit: int) -> list[TicketDraft]:

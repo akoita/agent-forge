@@ -18,6 +18,18 @@ from typing import Any, Literal, Union, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from agent_forge.token_budget import (
+    DEFAULT_RUN_STEPS,
+    DEFAULT_RUN_TOKENS,
+    DEFAULT_SUBAGENT_STEPS,
+    DEFAULT_SUBAGENT_TOKENS,
+    DEFAULT_SUPER_AGENT_TOKENS,
+    DEFAULT_THREAD_STEPS,
+    DEFAULT_THREAD_TOKENS,
+    DEFAULT_TICKET_STEPS,
+    DEFAULT_TICKET_TOKENS,
+)
+
 # ---------------------------------------------------------------------------
 # Config Section Models
 # ---------------------------------------------------------------------------
@@ -32,8 +44,8 @@ DEFAULT_SANDBOX_IMAGE = "agent-forge-sandbox:latest"
 class AgentSettings(BaseModel):
     """Settings for the agent core (ReAct loop)."""
 
-    max_iterations: int = 25
-    max_tokens_per_run: int = 200_000
+    max_iterations: int = DEFAULT_RUN_STEPS
+    max_tokens_per_run: int = DEFAULT_RUN_TOKENS
     default_provider: str = "gemini"
     default_model: str = "gemini-4-hydrogen"
     temperature: float = 0.0
@@ -243,12 +255,12 @@ class SuperAgentSettings(BaseModel):
     max_active_interrupts: int = Field(default=3, ge=1, le=20)
     interrupt_window_seconds: float = Field(default=300.0, gt=0.0)
     max_interrupts_per_window: int = Field(default=5, ge=1, le=50)
-    max_total_tokens: int = Field(default=4_000_000, ge=10_000)
+    max_total_tokens: int = Field(default=DEFAULT_SUPER_AGENT_TOKENS, ge=10_000)
     max_total_cost_usd: float | None = Field(default=None, ge=0.0)
-    default_ticket_max_iterations: int = Field(default=12, ge=1, le=50)
-    default_ticket_max_tokens: int = Field(default=80_000, ge=1_000)
-    thread_max_tokens: int = Field(default=500_000, ge=10_000)
-    thread_max_iterations: int = Field(default=40, ge=1, le=200)
+    default_ticket_max_iterations: int = Field(default=DEFAULT_TICKET_STEPS, ge=1, le=50)
+    default_ticket_max_tokens: int = Field(default=DEFAULT_TICKET_TOKENS, ge=1_000)
+    thread_max_tokens: int = Field(default=DEFAULT_THREAD_TOKENS, ge=10_000)
+    thread_max_iterations: int = Field(default=DEFAULT_THREAD_STEPS, ge=1, le=200)
     ledger_dir: str = ""
     verify_command: str = ""
     max_verification_retries: int = Field(default=1, ge=0, le=5)
@@ -447,8 +459,8 @@ class SubagentSettings(BaseModel):
     enabled: bool = False
     max_depth: int = Field(default=1, ge=1, le=3)
     max_subagents_per_run: int = Field(default=8, ge=1, le=32)
-    max_iterations: int = Field(default=10, ge=1, le=50)
-    max_tokens: int = Field(default=60_000, ge=1_000)
+    max_iterations: int = Field(default=DEFAULT_SUBAGENT_STEPS, ge=1, le=50)
+    max_tokens: int = Field(default=DEFAULT_SUBAGENT_TOKENS, ge=1_000)
     max_result_chars: int = Field(default=8_000, ge=500)
     branch_prefix: str = "agent-forge/subagent"
 

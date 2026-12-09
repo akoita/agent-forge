@@ -20,6 +20,7 @@ from agent_forge.orchestration.worktree import (
     is_git_repo,
 )
 from agent_forge.sandbox.factory import workspace_dir_for
+from agent_forge.token_budget import DEFAULT_SUBAGENT_STEPS, DEFAULT_SUBAGENT_TOKENS
 from agent_forge.tools.base import ToolRegistry
 from agent_forge.tools.list_directory import ListDirectoryTool
 from agent_forge.tools.search_codebase import SearchCodebaseTool
@@ -44,8 +45,8 @@ class SubagentLimits:
 
     max_depth: int = 1
     max_subagents_per_run: int = 8
-    max_iterations: int = 10
-    max_tokens: int = 60_000
+    max_iterations: int = DEFAULT_SUBAGENT_STEPS
+    max_tokens: int = DEFAULT_SUBAGENT_TOKENS
     max_result_chars: int = 8_000
     branch_prefix: str = "agent-forge/subagent"
 
