@@ -1,0 +1,330 @@
+"""Super-Agent thread state, wording and helpers shared by the thread service and its mixins."""
+
+from __future__ import annotations
+
+import logging
+import re
+import subprocess
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal
+
+from agent_forge.acp.error_catalog import strip_cli_advice
+from agent_forge.orchestration.super_agent import (
+    TicketState,
+)
+from agent_forge.orchestration.worktree import WorktreeManager
+
+if TYPE_CHECKING:
+    import asyncio
+    from collections.abc import Awaitable, Callable
+    from pathlib import Path
+
+    from agent_forge.acp.super_dispatch import DispatchFn
+    from agent_forge.agent.session import SessionStore
+    from agent_forge.config import ForgeConfig
+    from agent_forge.orchestration.super_agent import Ticket, TicketLedger
+
+    #: Opens a pull request for a branch and returns its URL. Tests pass a fake.
+    PullRequestOpener = Callable[..., Awaitable[str]]
+
+_logger = logging.getLogger(__name__)
+
+
+ThreadStatus = Literal[
+    "queued",
+    "running",
+    "checking",
+    "needs_you",
+    "ready",
+    "conflict",
+    "merged",
+    "failed",
+    "cancelled",
+]
+
+_STATUS_BY_STATE: dict[TicketState, ThreadStatus] = {
+    TicketState.INTAKE: "queued",
+    TicketState.TRIAGED: "queued",
+    TicketState.ADMITTED: "queued",
+    TicketState.BLOCKED_ON_HUMAN: "needs_you",
+    TicketState.DISPATCHED: "running",
+    TicketState.VERIFYING: "checking",
+    TicketState.READY_FOR_REVIEW: "ready",
+    TicketState.CONFLICT: "conflict",
+    TicketState.INTEGRATED: "merged",
+    TicketState.FAILED: "failed",
+    TicketState.CANCELLED: "cancelled",
+}
+
+_QUEUED_STATES = frozenset({TicketState.INTAKE, TicketState.TRIAGED, TicketState.ADMITTED})
+_NOT_STARTED_DETAIL = "Not running. Choose Let it run to start it."
+_NO_CHANGE_DETAIL = "Nothing to change: the work was already done."
+_RESOLVE_NOTE = (
+    "The user's files changed the same lines as your work, so your change could not be "
+    "applied. Your worktree now has the user's current version merged into {files}, with "
+    "conflict markers where the lines clash: the 'your files' side is the user's version and "
+    "the 'thread' side is yours. A file you added or removed that the user also changed holds "
+    "the user's version; your version is in the previous commit. Resolve every clash so both "
+    "changes are kept, remove all conflict markers, make sure the code still works, and commit."
+)
+
+
+def _files_phrase(files: list[str]) -> str:
+    """``a, b, c`` with at most four names, then ``and N more``."""
+    shown = ", ".join(files[:4])
+    more = len(files) - 4
+    return f"{shown} and {more} more" if more > 0 else shown
+
+
+_APPLIED_DETAIL = (
+    "Applied to your files, not committed. Review the changes and commit them when ready."
+)
+_PR_MERGED_DETAIL = "Merged on GitHub. Pull to bring it into your branch."
+_PULLED_DETAIL = "Merged on GitHub and pulled into your branch."
+_FOLDER_TTL_SECONDS = 15.0
+_NOT_GIT_DETAIL = (
+    "This folder is not a git repository, so there is no branch to merge into or open a "
+    "pull request on. Use Apply to my files, or make the folder a git repository."
+)
+_RESUME_NOTE = (
+    "An earlier run of this task stopped at agent-forge's per-run limit ({reason}). "
+    "Its work so far is already in this checkout. Check what is done with git diff "
+    "HEAD~1 and the files themselves, finish the remaining work, and run the tests."
+)
+_RETRIED_DETAIL = "Retried as a new thread."
+_WORK_LOST_DETAIL = "Its earlier work is no longer in the repository. Choose Let it run to redo it."
+
+_ACTIVE_STATUSES = frozenset({"queued", "running", "checking"})
+_MAX_ACTIVITY = 200
+_MAX_ARG_CHARS = 90
+_THREAD_SOURCE_TAG = "super_thread"
+_STALE_DETAIL = "Stopped when Studio closed. Send it a message to run it again."
+
+
+class ThreadError(Exception):
+    """A thread action the current state does not allow, with a user-facing reason."""
+
+    def __init__(self, message: str, *, status_code: int = 409) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+@dataclass
+class _ActivityItem:
+    at: float
+    kind: Literal["step", "state", "error", "blocked"]
+    text: str
+
+    def to_json(self) -> dict[str, Any]:
+        return {"at": self.at, "kind": self.kind, "text": self.text}
+
+
+@dataclass
+class _ThreadRuntime:
+    """In-memory live state of one thread while Studio runs."""
+
+    activity: deque[_ActivityItem] = field(default_factory=lambda: deque(maxlen=_MAX_ACTIVITY))
+    task: asyncio.Task[None] | None = None
+    started_at: float | None = None
+    finished_at: float | None = None
+    current_step: str = ""
+    steps: int = 0
+    pending_notes: list[str] = field(default_factory=list)
+    error: str = ""
+    provider: str | None = None
+    model: str | None = None
+    #: Why the last merge did not happen, or a note about the merge, shown on the thread.
+    integration: dict[str, Any] | None = None
+    #: The finished run is merging into the current branch right now.
+    merging: bool = False
+    usage_by_run: dict[str, tuple[int, float]] = field(default_factory=dict)
+
+    @property
+    def tokens(self) -> int:
+        return sum(tokens for tokens, _cost in self.usage_by_run.values())
+
+    @property
+    def cost_usd(self) -> float:
+        return sum(cost for _tokens, cost in self.usage_by_run.values())
+
+    def add(self, kind: Literal["step", "state", "error", "blocked"], text: str) -> None:
+        last = self.activity[-1] if self.activity else None
+        if kind != "step" and last is not None and last.kind == kind and last.text == text:
+            # The same note again, such as a repeated blocked merge: refresh it, do not stack it.
+            last.at = time.time()
+            return
+        if (
+            kind == "state"
+            and last is not None
+            and last.kind == "error"
+            and text.endswith(last.text)
+        ):
+            # The run's outcome repeats the error just shown: say it once, as the outcome.
+            self.activity[-1] = _ActivityItem(at=time.time(), kind="error", text=text)
+            return
+        self.activity.append(_ActivityItem(at=time.time(), kind=kind, text=text))
+
+
+def _short(value: Any, limit: int = _MAX_ARG_CHARS) -> str:
+    text = " ".join(str(value).split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def describe_tool_call(name: str, arguments: dict[str, Any]) -> str:
+    """Render one worker tool call as a short, readable step."""
+    for key in ("command", "path", "pattern", "query", "url", "name"):
+        if arguments.get(key):
+            return f"{name} {_short(arguments[key])}"
+    return name
+
+
+OnReady = Literal["ask", "merge", "pull_request"]
+_ON_READY_VALUES: tuple[str, ...] = ("ask", "merge", "pull_request")
+_SETTINGS_FILE = "studio-thread-settings.json"
+
+
+@dataclass(frozen=True)
+class ThreadSettings:
+    """Per-workspace defaults for threads, set from Studio and kept across restarts."""
+
+    verify_command: str | None = None
+    provider: str | None = None
+    model: str | None = None
+    #: What to do with a thread's committed branch; None follows the config.
+    on_ready: str | None = None
+
+
+def _git_out(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603
+        ["git", *args],  # noqa: S607
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _landed_detail(ticket: Ticket, landed: str, *, pulled: bool) -> str:
+    """Say how a merged thread's work reached the user."""
+    if landed == "no_changes":
+        return ticket.verification_summary or _NO_CHANGE_DETAIL
+    if landed == "applied":
+        marked = [str(f) for f in ticket.metadata.get("marked_files") or []]
+        if marked:
+            return (
+                f"Applied to your files with conflict markers in {_files_phrase(marked)}. "
+                "Fix the marked lines, then commit."
+            )
+        return _APPLIED_DETAIL
+    if landed == "pr_merged":
+        return _PULLED_DETAIL if pulled else _PR_MERGED_DETAIL
+    return "Merged into your branch."
+
+
+def _merge_blocked_detail(detail: str, branch: str) -> str:
+    """Say why a merge waits and that the thread's work is safe on its branch."""
+    where = f" on {branch}" if branch else ""
+    return f"{detail} The work stays committed{where}; you can also open a pull request."
+
+
+def _merge_blocker(root: Path, branch: str) -> str:
+    """Why merging *branch* now would wait for the user's own changes, or ``""``."""
+    if not branch:
+        return ""
+    try:
+        found = WorktreeManager(root).merge_blocker(branch)
+    except Exception:  # noqa: BLE001 — the merge itself reports a real problem
+        return ""
+    return found[0] if found else ""
+
+
+def _outcome_text(ticket: Ticket) -> str:
+    status = _STATUS_BY_STATE.get(ticket.state, "queued")
+    if status == "ready":
+        reason = str(ticket.metadata.get("verification_reason") or "")
+        if reason == "unverified":
+            return "Done, unchecked: no check command is set."
+        return "Done, checks passed."
+    if status == "needs_you":
+        return f"Needs you: {ticket.blocked_reason or 'approval required'}"
+    if status == "failed":
+        if ticket.metadata.get("stopped_on_limit"):
+            return f"Stopped at agent-forge's per-run limit: {ticket.blocked_reason}"
+        return f"Failed: {strip_cli_advice(ticket.blocked_reason) or 'see steps'}"
+    if status == "cancelled":
+        return "Cancelled"
+    if status == "conflict":
+        return "Conflicts with your branch"
+    if status == "merged":
+        if ticket.metadata.get("integration_status") == "no_changes":
+            return "Nothing to change"
+        return "Merged"
+    return status.capitalize()
+
+
+_TICKET_ID_RE = re.compile(r"^tkt-[0-9a-f]+$")
+
+
+def looks_like_thread_id(value: str) -> bool:
+    """Whether *value* has the shape of a thread id."""
+    return bool(_TICKET_ID_RE.match(value.strip()))
+
+
+class _ThreadServiceState:
+    """State the thread service's mixins share (see ``ThreadService.__init__``)."""
+
+    _dispatch_fn: DispatchFn
+    _config_loader: Callable[[], ForgeConfig]
+    _session_store: SessionStore | None
+    _open_pr: PullRequestOpener
+    _pr_state: Callable[[str], Awaitable[dict[str, str]]]
+    _folder_cache: dict[str, tuple[float, dict[str, Any]]]
+    _last_root: Path | None
+    _runtime: dict[str, _ThreadRuntime]
+    _settings: dict[str, ThreadSettings]
+    _changed: asyncio.Event
+    _lock: asyncio.Lock
+    _integrate_lock: asyncio.Lock
+    _slots: asyncio.Semaphore | None
+    _recovery_checked: set[str]
+    _retried: set[str]
+
+    if TYPE_CHECKING:
+
+        def _config(self) -> ForgeConfig | None: ...
+
+        def _rt(self, ticket_id: str) -> _ThreadRuntime: ...
+
+        def _summary(self, ticket: Ticket) -> dict[str, Any]: ...
+
+        @staticmethod
+        def _is_thread(ticket: Ticket) -> bool: ...
+
+        def _load(self, root: Path) -> TicketLedger: ...
+
+        def _get(self, ledger: TicketLedger, ticket_id: str) -> Ticket: ...
+
+        async def start_thread(
+            self,
+            root: Path,
+            *,
+            title: str,
+            instructions: str,
+            kind: str = "implement",
+            scope: list[str] | None = None,
+            provider: str | None = None,
+            model: str | None = None,
+            source: str = "supervisor",
+            metadata: dict[str, Any] | None = None,
+        ) -> dict[str, Any]: ...
+
+        def _launch(
+            self,
+            root: Path,
+            ticket_id: str,
+            input_id: str,
+            provider: str | None,
+            model: str | None,
+        ) -> None: ...

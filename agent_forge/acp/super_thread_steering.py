@@ -1,0 +1,273 @@
+"""Steer running Super-Agent threads: message, retry, approve and cancel."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from typing import TYPE_CHECKING, Any
+
+from agent_forge.acp.protocol import model_providers
+from agent_forge.acp.super_thread_state import (
+    _QUEUED_STATES,
+    _RESUME_NOTE,
+    _STALE_DETAIL,
+    _STATUS_BY_STATE,
+    ThreadError,
+    _short,
+    _ThreadServiceState,
+)
+from agent_forge.orchestration.super_agent import (
+    AttentionBudget,
+    InvalidTicketTransitionError,
+    TicketLedger,
+    TicketState,
+)
+from agent_forge.orchestration.super_agent_dispatcher import (
+    FOLLOW_UPS_KEY,
+)
+from agent_forge.orchestration.super_agent_store import (
+    close_settled_inbox_items,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from agent_forge.orchestration.super_agent import Ticket
+
+
+_logger = logging.getLogger(__name__)
+
+
+class ThreadSteeringMixin(_ThreadServiceState):
+    """Steer running Super-Agent threads: message, retry, approve and cancel."""
+
+    # -- steering --------------------------------------------------------
+
+    async def message_thread(
+        self, root: Path, ticket_id: str, text: str, *, by_user: bool = True
+    ) -> dict[str, Any]:
+        """Give a thread a follow-up instruction.
+
+        A thread that has not run yet takes the note at once. A finished one runs
+        again with the note, from a fresh worktree. A running one queues it for
+        when its attempt ends. A failed, cancelled, or merged thread continues in
+        a new thread. A thread waiting for approval runs only when the user sends
+        the message (``by_user``); the supervisor's note waits for that approval.
+
+        Raises:
+            ThreadError: The text is empty or the thread does not exist.
+        """
+        note = text.strip()
+        if not note:
+            raise ThreadError("The message is empty.", status_code=400)
+        ledger = await asyncio.to_thread(self._load, root)
+        ticket = self._get(ledger, ticket_id)
+        rt = self._rt(ticket.ticket_id)
+        notes = [*list(ticket.metadata.get(FOLLOW_UPS_KEY) or []), note]
+
+        live = rt.task is not None and not rt.task.done()
+        if not live and ticket.state in (TicketState.DISPATCHED, TicketState.VERIFYING):
+            ticket = ledger.transition_ticket(
+                ticket.ticket_id, TicketState.FAILED, blocked_reason=_STALE_DETAIL
+            )
+        if live:
+            rt.pending_notes.append(note)
+            rt.add("state", f"Message queued: {_short(note)}")
+            self._changed.set()
+            return {**self._summary(ticket), "outcome": "queued"}
+
+        if ticket.state in (TicketState.FAILED, TicketState.CANCELLED, TicketState.INTEGRATED):
+            return await self._continue_ended(root, ticket, note)
+
+        update: dict[str, Any] = {FOLLOW_UPS_KEY: notes}
+        if ticket.state in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
+            # A plain re-run starts over, so an earlier resolution's start no longer holds.
+            update.update({"resume_from": "", "apply_base": ""})
+            ledger.transition_ticket(
+                ticket.ticket_id,
+                TicketState.BLOCKED_ON_HUMAN,
+                blocked_reason="Re-running with a follow-up instruction.",
+                metadata_update=update,
+            )
+            ticket = ledger.transition_ticket(
+                ticket.ticket_id, TicketState.ADMITTED, blocked_reason="", verification_summary=""
+            )
+        elif ticket.state == TicketState.BLOCKED_ON_HUMAN and not by_user:
+            rt.pending_notes.append(note)
+            rt.add("state", f"Note saved until you approve: {_short(note)}")
+            self._changed.set()
+            return {**self._summary(ticket), "outcome": "held"}
+        elif ticket.state == TicketState.BLOCKED_ON_HUMAN:
+            notes = [*notes[:-1], *rt.pending_notes, note]
+            rt.pending_notes.clear()
+            update = {FOLLOW_UPS_KEY: notes}
+            ledger.transition_ticket(
+                ticket.ticket_id, TicketState.ADMITTED, blocked_reason="", metadata_update=update
+            )
+            self._close_ticket_inbox(ledger, ticket.ticket_id, note)
+            ticket = ledger.get_ticket(ticket.ticket_id)
+        else:
+            ticket = self._annotate(ledger, ticket, update)
+        rt.add("state", f"Follow-up: {_short(note)}")
+        if ticket.state == TicketState.ADMITTED:
+            self._launch(root, ticket.ticket_id, ticket.parent_input_id, None, None)
+        self._changed.set()
+        return {**self._summary(ledger.get_ticket(ticket.ticket_id)), "outcome": "rerun"}
+
+    async def retry_thread(
+        self, root: Path, ticket_id: str, *, model: str | None = None, fresh: bool = False
+    ) -> dict[str, Any]:
+        """Run a failed or cancelled thread again, as a new thread with the same instructions.
+
+        A thread that a per-run limit stopped continues from its work so far,
+        with a fresh budget, unless *fresh* asks to start over.
+
+        Args:
+            root: The workspace folder.
+            ticket_id: The failed or cancelled thread.
+            model: A model to run on, such as one picked from the recovery card.
+                Without it, the run uses the model picked in Studio now.
+            fresh: Start from the current branch, dropping the stopped run's work.
+
+        Raises:
+            ThreadError: The thread did not fail or get cancelled, or the model
+                is not configured.
+        """
+        ledger = await asyncio.to_thread(self._load, root)
+        ticket = self._get(ledger, ticket_id)
+        if ticket.state not in (TicketState.FAILED, TicketState.CANCELLED):
+            raise ThreadError("Only a failed or cancelled thread can be retried.")
+        provider: str | None = None
+        if model:
+            cfg = self._config()
+            providers = model_providers(cfg).get(model, []) if cfg is not None else []
+            if not providers:
+                raise ThreadError(f"The model {model} is not set up in this Studio.")
+            provider = providers[0]
+        partial = str(ticket.metadata.get("partial_commit") or "")
+        resume = bool(ticket.metadata.get("stopped_on_limit")) and not fresh
+        instructions = ticket.goal
+        metadata: dict[str, Any] = {"retry_of": ticket.ticket_id}
+        if resume and partial:
+            metadata["resume_from"] = partial
+            instructions = (
+                f"{ticket.goal}\n\n{_RESUME_NOTE.format(reason=ticket.blocked_reason or 'a limit')}"
+            )
+        again = await self.start_thread(
+            root,
+            title=ticket.title,
+            instructions=instructions,
+            kind=ticket.kind.value,
+            scope=list(ticket.scope_globs),
+            provider=provider,
+            model=model if provider else None,
+            source="retry",
+            metadata=metadata,
+        )
+        self._retried.add(ticket.ticket_id)
+        self._rt(ticket.ticket_id).add(
+            "state",
+            "Continued as a new thread from its work so far"
+            if resume and partial
+            else "Retried as a new thread",
+        )
+        return {**again, "outcome": "new_thread", "continues": ticket.ticket_id}
+
+    async def _continue_ended(self, root: Path, ticket: Ticket, note: str) -> dict[str, Any]:
+        """Start a follow-up thread for an ended *ticket*, carrying its goal as context."""
+        context = (
+            f"Earlier thread '{ticket.title}' ({ticket.ticket_id}) had this goal:\n{ticket.goal}"
+        )
+        if ticket.blocked_reason:
+            context += f"\nIt ended with: {ticket.blocked_reason}"
+        if ticket.state == TicketState.INTEGRATED:
+            context += "\nIts changes are already merged."
+        follow = await self.start_thread(
+            root,
+            title=f"{ticket.title} (follow-up)",
+            instructions=f"{note}\n\n{context}",
+            kind=ticket.kind.value,
+            scope=list(ticket.scope_globs),
+            source="follow_up",
+        )
+        self._rt(ticket.ticket_id).add("state", f"Continued in thread {follow['id']}")
+        return {**follow, "outcome": "new_thread", "continues": ticket.ticket_id}
+
+    @staticmethod
+    def _annotate(ledger: TicketLedger, ticket: Ticket, update: dict[str, Any]) -> Ticket:
+        """Add follow-ups to a ticket that has not run yet, without a state change."""
+        if ticket.state == TicketState.ADMITTED:
+            ledger.transition_ticket(
+                ticket.ticket_id, TicketState.BLOCKED_ON_HUMAN, metadata_update=update
+            )
+            return ledger.transition_ticket(ticket.ticket_id, TicketState.ADMITTED)
+        return ticket
+
+    @staticmethod
+    def _close_ticket_inbox(ledger: TicketLedger, ticket_id: str, note: str) -> None:
+        budget = AttentionBudget()
+        for item in ledger.list_inbox(unresolved_only=True):
+            if ticket_id in item.ticket_ids:
+                with contextlib.suppress(KeyError):
+                    budget.resolve_item(ledger, item.item_id, "approve", resolution_note=note)
+
+    async def approve_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
+        """Let a thread that waits for approval run."""
+        ledger = await asyncio.to_thread(self._load, root)
+        ticket = self._get(ledger, ticket_id)
+        rt = self._rt(ticket.ticket_id)
+        idle_queued = ticket.state in _QUEUED_STATES and (rt.task is None or rt.task.done())
+        if ticket.state != TicketState.BLOCKED_ON_HUMAN and not idle_queued:
+            raise ThreadError("This thread is not waiting for approval.")
+        if ticket.state == TicketState.BLOCKED_ON_HUMAN:
+            notes = [*list(ticket.metadata.get(FOLLOW_UPS_KEY) or []), *rt.pending_notes]
+            rt.pending_notes.clear()
+            ticket = ledger.transition_ticket(
+                ticket.ticket_id,
+                TicketState.ADMITTED,
+                blocked_reason="",
+                metadata_update={FOLLOW_UPS_KEY: notes},
+            )
+        self._close_ticket_inbox(ledger, ticket.ticket_id, "approved")
+        rt.add("state", "Approved to run")
+        self._launch(root, ticket.ticket_id, ticket.parent_input_id, None, None)
+        self._changed.set()
+        return self._summary(ledger.get_ticket(ticket.ticket_id))
+
+    # -- stopping and integrating ---------------------------------------
+
+    async def cancel_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
+        """Stop a thread. A running worker is cancelled; its worktree is removed.
+
+        Raises:
+            ThreadError: The thread already finished for good.
+        """
+        ledger = await asyncio.to_thread(self._load, root)
+        ticket = self._get(ledger, ticket_id)
+        rt = self._rt(ticket.ticket_id)
+        rt.pending_notes.clear()
+        task = rt.task
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+            ledger = await asyncio.to_thread(self._load, root)
+            ticket = ledger.get_ticket(ticket.ticket_id)
+        if ticket.state not in (
+            TicketState.CANCELLED,
+            TicketState.INTEGRATED,
+            TicketState.FAILED,
+        ):
+            try:
+                ledger.transition_ticket(
+                    ticket.ticket_id, TicketState.CANCELLED, blocked_reason="Cancelled"
+                )
+            except InvalidTicketTransitionError as exc:
+                raise ThreadError(str(exc)) from exc
+        elif ticket.state != TicketState.CANCELLED and task is None:
+            raise ThreadError(f"This thread already ended ({_STATUS_BY_STATE[ticket.state]}).")
+        await asyncio.to_thread(close_settled_inbox_items, ledger)
+        rt.add("state", "Cancelled")
+        self._changed.set()
+        return self._summary(ledger.get_ticket(ticket.ticket_id))

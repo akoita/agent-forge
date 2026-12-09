@@ -1,7 +1,0 @@
-# Modules over the 1500-line limit when the check was added (#292).
-# They may only shrink: lower the count when you split one, delete the line when it fits.
-agent_forge/acp/server.py 2470
-agent_forge/acp/ws_transport.py 1906
-agent_forge/orchestration/super_agent_dispatcher.py 1763
-agent_forge/acp/super_threads.py 1692
-agent_forge/acp/super_swarms.py 1598

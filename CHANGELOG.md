@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Every core module under 1,500 lines (#529):** the last five oversized modules are split by concern, with no behavior change. `acp/server.py` keeps the dispatch loop; session state lives in `acp/server_state.py` and its handlers in `server_sessions.py` and `server_session_tools.py`. `acp/ws_transport.py` moves Super-Agent routes to `ws_super_routes.py` and the project holder to `ws_workspace.py`. Ticket work leaves `super_agent_dispatcher.py` for `super_agent_work.py`. `ThreadService` and `SwarmService` gain steering, landing and fan-in mixins. The module-size baseline is gone: `scripts/check_module_size.py` now fails any module over the cap. Import private helpers from their new module.
+
 ## [0.12.0] - 2026-12-09
 
 Closes Milestone 20, Open Runtime: Agent Forge now speaks the current standards and can be extended and embedded. Agent Skills, lifecycle hooks, a public Python SDK, OpenTelemetry traces, an MCP 2026-07-28 client with OAuth, an MCP server for verified runs, and verified tasks whose result is files instead of a patch.
