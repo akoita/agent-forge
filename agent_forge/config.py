@@ -375,6 +375,8 @@ class SkillsSettings(BaseModel):
     """Load skills from the same folders under the user's home directory."""
     extra_dirs: list[str] = Field(default_factory=list)
     """Further folders that hold skill subfolders, lowest precedence."""
+
+
 class HookSettings(BaseModel):
     """One lifecycle hook (see ``agent_forge.agent.hooks``)."""
 
