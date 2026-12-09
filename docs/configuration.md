@@ -485,7 +485,7 @@ What the Seatbelt sandbox enforces on macOS, with a profile generated per comman
 | Limits | `ulimit -u` allows 256 new processes per command and core dumps are off; memory is not capped, because macOS ignores `RLIMIT_AS` |
 | Environment | cleared; `HOME` and `TMPDIR` point at the temp folder; API keys removed |
 
-Published ports are not supported yet: a server the agent starts listens on your Mac's loopback directly. Seatbelt cannot run inside another sandbox, so the preflight fails there and `auto` uses Docker.
+Servers the agent starts listen on your Mac's own loopback: the profile allows binding to `localhost` only, never every interface, and commands still cannot connect to other local services. `published_ports` works as on bubblewrap, with loopback TCP addresses only: `8080:3000` relays host port 8080 to the server's port 3000, and `3000` needs no relay because the server already listens there. A server must bind `127.0.0.1` (for example `--host 127.0.0.1`), since a bind to `0.0.0.0` is denied. Seatbelt cannot run inside another sandbox, so the preflight fails there and `auto` uses Docker.
 
 `native` and `auto` run a preflight first: a throwaway sandbox with the same namespaces a session uses. No value falls back to running commands unsandboxed. Run `agent-forge doctor` to see which backends work on your machine.
 
@@ -508,7 +508,7 @@ Rules that hold in every proxied mode:
 - **A process cannot opt out.** Tools that ignore `HTTP_PROXY` get "network unreachable". `pip`, `npm`, `cargo`, `go` and `curl` honour it.
 - **Docker needs a Linux engine on the same machine,** because the proxy binds the network's gateway. Docker Desktop fails to start with a clear error instead of opening the network.
 - **bwrap serves the proxy inside the sandbox's own network namespace,** which has only loopback. The legacy `network_enabled = true` becomes `open` through the proxy; the host network is never shared.
-- **No `published_ports` on Docker.** They need the open bridge network. Use the Studio preview tunnel, which works without network. bwrap relays published ports from the host's `127.0.0.1` into its namespace in every mode.
+- **No `published_ports` on Docker.** They need the open bridge network. Use the Studio preview tunnel, which works without network. bwrap relays published ports from the host's `127.0.0.1` into its namespace in every mode, and Seatbelt relays them on the Mac's loopback.
 - **Setup runs through the proxy too.** Installing pinned toolchains may reach the registries plus the toolchain download hosts. `setup_command` gets the session's mode, or the read-only registries when the network is `off` ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)).
 - **The agent prompt names the mode and the reachable hosts.**
 

@@ -117,3 +117,70 @@ def test_background_session_runs_under_the_sandbox(tmp_path: Path) -> None:
             await sb.stop()
 
     _run(go)
+
+
+def _free_port() -> int:
+    import socket
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def test_published_ports_reach_a_loopback_server(tmp_path: Path) -> None:
+    """#500: a host port relays to the sandbox's server; every-interface binds are denied."""
+    import urllib.request
+
+    repo = _repo(tmp_path)
+    (repo / "index.html").write_text("published-ok\n", encoding="utf-8")
+    server_port, host_port = _free_port(), _free_port()
+
+    async def go() -> None:
+        sb = SeatbeltSandbox()
+        await sb.start(
+            str(repo),
+            SandboxConfig(
+                backend="seatbelt",
+                network_enabled=True,
+                published_ports=[f"{host_port}:{server_port}", str(server_port)],
+            ),
+        )
+        try:
+            wide = await sb.exec(
+                "python3 -c 'import socket; s = socket.socket(); "
+                f's.bind(("0.0.0.0", {_free_port()})); print("BOUND")\''
+            )
+            assert "BOUND" not in wide.stdout, "binding every interface must stay denied"
+            await sb.start_session(
+                f"python3 -m http.server {server_port} --bind 127.0.0.1",
+                pty=False,
+                wait_seconds=1,
+            )
+            body = ""
+            for _ in range(50):
+                try:
+                    body = await asyncio.to_thread(
+                        lambda: (
+                            urllib.request.urlopen(
+                                f"http://127.0.0.1:{host_port}/index.html", timeout=2
+                            )
+                            .read()
+                            .decode()
+                        )
+                    )
+                    break
+                except OSError:
+                    await asyncio.sleep(0.2)
+            assert body == "published-ok\n"
+            direct = await asyncio.to_thread(
+                lambda: (
+                    urllib.request.urlopen(f"http://127.0.0.1:{server_port}/index.html", timeout=2)
+                    .read()
+                    .decode()
+                )
+            )
+            assert direct == "published-ok\n"
+        finally:
+            await sb.stop()
+
+    _run(go)

@@ -128,3 +128,67 @@ def test_subagent_prompt_keeps_workspace_on_docker(tmp_path: Path) -> None:
     prompt = _subagent_prompt("docker", tmp_path, "research")
     assert "/workspace" in prompt
     assert str(tmp_path) not in prompt
+
+
+@pytest.mark.parametrize(
+    ("spec", "network", "error"),
+    [
+        ("0.0.0.0:8080:3000", True, "loopback only"),
+        ("192.168.1.5:8080:3000", True, "loopback only"),
+        ("8080:3000/udp", True, "TCP ports only"),
+        ("8080:3000", False, "network_enabled"),
+        ("not-a-port", True, "port"),
+    ],
+)
+def test_published_ports_stay_on_loopback_tcp(spec: str, network: bool, error: str) -> None:
+    """#500: only loopback TCP ports the user asked for, never every interface."""
+    cfg = SandboxConfig(backend="seatbelt", published_ports=[spec], network_enabled=network)
+    with pytest.raises(factory.SandboxStartupError, match=error):
+        SeatbeltSandbox._validate(cfg)
+
+
+def test_loopback_published_ports_are_accepted() -> None:
+    cfg = SandboxConfig(
+        backend="seatbelt",
+        published_ports=["3000", "8080:3000", "127.0.0.1:8081:3001/tcp", "[::1]:8082:3002"],
+        network_enabled=True,
+    )
+    SeatbeltSandbox._validate(cfg)
+
+
+def _free_port() -> int:
+    import socket
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+async def test_published_port_relays_host_port_to_the_server(tmp_path: Path) -> None:
+    import asyncio
+
+    async def _echo(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writer.write(b"pong:" + await reader.read(100))
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(_echo, "127.0.0.1", 0)
+    target = server.sockets[0].getsockname()[1]
+    host_port = _free_port()
+    sb = SeatbeltSandbox()
+    sb._repo_path = str(tmp_path)
+    cfg = SandboxConfig(
+        backend="seatbelt", published_ports=[f"{host_port}:{target}", "3999"], network_enabled=True
+    )
+    await sb._start_port_relays(cfg)
+    try:
+        assert len(sb._port_servers) == 1  # the same-port mapping needs no relay
+        reader, writer = await asyncio.open_connection("127.0.0.1", host_port)
+        writer.write(b"ping")
+        writer.write_eof()
+        assert await reader.read() == b"pong:ping"
+        writer.close()
+    finally:
+        await sb._stop_port_relays()
+        server.close()
+    assert sb._port_servers == []

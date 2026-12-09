@@ -45,6 +45,7 @@ flowchart LR
 - `auto` now prefers the native sandbox over Docker. Set `backend = "docker"` to keep Docker. The hosted service turns `auto` and `native` into `docker`.
 - Where no user systemd manager exists, bubblewrap caps memory per process instead of per sandbox, and does not cap CPU. Each turn's metadata records which limits apply.
 - On macOS, memory is not capped, because macOS ignores `RLIMIT_AS`; processes are capped with `ulimit -u`. The containment eval runs on a macOS CI runner and records the result.
+- Seatbelt has no network namespace, so servers in the sandbox listen on the Mac's own loopback. The profile allows bind and inbound on `localhost` only, never every interface, and outbound only to the egress proxy. `published_ports` relays a loopback host port to the server, loopback TCP only (#500).
 - `sandbox-exec` is marked deprecated by Apple but still ships, and Codex, Claude Code, Cursor and Gemini CLI depend on it. If Apple removes it, the preflight fails and `auto` falls back to Docker, so sessions stay sandboxed.
 
 ## Alternatives considered
