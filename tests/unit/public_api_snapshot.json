@@ -12,7 +12,7 @@
   "AgentConfig": {
     "kind": "class",
     "members": {
-      "__init__": "(self, max_iterations: 'int' = 25, max_tokens_per_run: 'int' = 200000, model: 'str' = 'gemini-4-hydrogen', provider: 'str' = 'gemini', temperature: 'float' = 0.0, system_prompt: 'str | None' = None, profile_id: 'str | None' = None, approval_mode: 'str' = 'auto', execution_mode: 'str' = 'tool_calling', post_edit_diagnostics: 'bool' = False, max_cost_usd: 'float | None' = None, max_duration_seconds: 'float | None' = None, budget_action: 'str' = 'timeout', context_enabled: 'bool' = True, pricing_overrides: 'dict[str, dict[str, float]]' = <factory>, reasoning_effort: 'str | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None, base_url: 'str | None' = None, hooks: 'list[dict[str, Any]]' = <factory>) -> None"
+      "__init__": "(self, max_iterations: 'int' = 25, max_tokens_per_run: 'int' = 1000000, model: 'str' = 'gemini-4-hydrogen', provider: 'str' = 'gemini', temperature: 'float' = 0.0, system_prompt: 'str | None' = None, profile_id: 'str | None' = None, approval_mode: 'str' = 'auto', execution_mode: 'str' = 'tool_calling', post_edit_diagnostics: 'bool' = False, max_cost_usd: 'float | None' = None, max_duration_seconds: 'float | None' = None, budget_action: 'str' = 'timeout', context_enabled: 'bool' = True, pricing_overrides: 'dict[str, dict[str, float]]' = <factory>, reasoning_effort: 'str | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None, base_url: 'str | None' = None, hooks: 'list[dict[str, Any]]' = <factory>) -> None"
     }
   },
   "AgentRun": {
