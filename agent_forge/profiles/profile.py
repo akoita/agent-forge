@@ -11,7 +11,7 @@ live in the extension layer (plugins/, --profiles-dir), not in core.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -63,6 +63,9 @@ class AgentProfile(BaseModel):
     """Effort setting sent to models that support one. Use it instead of prompt text."""
     capabilities: list[str] = Field(default_factory=list)
     completion_contract: CompletionContractConfig | None = None
+    hooks: list[dict[str, Any]] = Field(default_factory=list)
+    """Lifecycle hooks added for runs with this profile: dicts with ``event`` plus
+    the ``[hooks]`` fields (``command`` or ``entry_point``, ``matcher``...)."""
 
 
 # ---------------------------------------------------------------------------

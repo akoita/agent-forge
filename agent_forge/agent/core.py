@@ -7,7 +7,7 @@ import contextlib
 import inspect
 import logging
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -26,6 +26,14 @@ from agent_forge.agent.contracts import (
     coding_fix_contract,
 )
 from agent_forge.agent.diagnostics import maybe_attach_post_edit_diagnostics
+from agent_forge.agent.hooks import (
+    MAX_STOP_CONTINUATIONS,
+    HookDecision,
+    HookRunner,
+    active_hooks,
+    reset_active_hooks,
+    set_active_hooks,
+)
 from agent_forge.agent.journal import (
     RunJournal,
     compute_tool_idempotency_key,
@@ -55,6 +63,7 @@ from agent_forge.sandbox import output_stream
 from agent_forge.workspace_root import with_sandbox_workspace_root
 
 if TYPE_CHECKING:
+    import contextvars
     from collections.abc import AsyncIterator, Awaitable, Callable
 
     from agent_forge.agent.verification import VerificationResult
@@ -269,6 +278,7 @@ async def react_loop(
     )
     if code_bridge is not None:
         code_bridge.set_completed_results(completed_results_by_key)
+    hook_runner, hooks_token = await _start_hooks(run, active_journal)
     set_trace_context(run.id)
     tracker = CostTracker(run_id=run.id, pricing_overrides=dict(run.config.pricing_overrides))
     loop_started = time.monotonic()
@@ -354,6 +364,8 @@ async def react_loop(
 
     if run.state != RunState.PAUSED:
         run.completed_at = datetime.now(UTC)
+
+    await _end_hooks(run, active_journal, hook_runner, hooks_token)
 
     if run.state == RunState.COMPLETED:
         await _emit(
@@ -708,6 +720,7 @@ async def _run_loop_iterations(
     stream_tokens: bool = False,
 ) -> None:
     remediation_attempts = 0
+    stop_state = {"continuations": 0}
     consecutive_failures = 0
     last_response_id: str | None = None
     active_route: str | None = None
@@ -822,28 +835,20 @@ async def _run_loop_iterations(
 
         # 3. CHECK COMPLETION
         if response.finish_reason == "stop" and not response.tool_calls:
-            _record_message(
+            outcome = await _complete_turn(
                 run,
-                Message(
-                    role=Role.ASSISTANT,
-                    content=response.content or "",
-                    reasoning_blocks=response.reasoning_blocks or None,
-                    response_id=response.response_id,
-                ),
-                journal,
-            )
-            terminal = await _finish_run(
-                run,
+                response,
                 verify,
                 lifecycle_bus,
                 journal,
                 sandbox=sandbox,
                 completion_contract=completion_contract,
                 remediation_attempts=remediation_attempts,
+                stop_state=stop_state,
             )
-            if terminal:
+            if outcome == "done":
                 return
-            remediation_attempts += 1
+            remediation_attempts += int(outcome == "remediate")
             continue
 
         # 4. ACT — record message then execute tool calls with per-step journaling
@@ -906,6 +911,48 @@ def _append_status_line(run: AgentRun, tracker: CostTracker, elapsed_seconds: fl
             elapsed_seconds=elapsed_seconds,
         ),
     )
+
+
+async def _complete_turn(
+    run: AgentRun,
+    response: LLMResponse,
+    verify: Callable[[], Awaitable[VerificationResult]] | None,
+    event_bus: EventBus | None,
+    journal: RunJournal,
+    *,
+    sandbox: Sandbox,
+    completion_contract: CompletionContract | None,
+    remediation_attempts: int,
+    stop_state: dict[str, int],
+) -> str:
+    """Record the final answer, run ``stop`` hooks, then the completion contract.
+
+    Returns:
+        ``done`` when the run ended, ``hook`` when a stop hook sent the model back
+        to work, ``remediate`` when the contract asked for another attempt.
+    """
+    _record_message(
+        run,
+        Message(
+            role=Role.ASSISTANT,
+            content=response.content or "",
+            reasoning_blocks=response.reasoning_blocks or None,
+            response_id=response.response_id,
+        ),
+        journal,
+    )
+    if await _stop_hook_continues(run, response.content or "", journal, stop_state):
+        return "hook"
+    terminal = await _finish_run(
+        run,
+        verify,
+        event_bus,
+        journal,
+        sandbox=sandbox,
+        completion_contract=completion_contract,
+        remediation_attempts=remediation_attempts,
+    )
+    return "done" if terminal else "remediate"
 
 
 async def _finish_run(
@@ -1152,6 +1199,9 @@ def _can_execute_batch_in_parallel(
     if not allow_parallel_tools or len(pending) < 2 or len(pending) != len(indexed_calls):
         return False
     if approval_gate is not None and approval_gate.mode != "auto":
+        return False
+    hooks = active_hooks()
+    if hooks is not None and (hooks.has("pre_tool") or hooks.has("post_tool")):
         return False
     for _, tool_call, _ in pending:
         try:
@@ -1697,10 +1747,47 @@ async def _check_approval(
     side_effecting: bool,
     journal: RunJournal,
     tool: object = None,
-) -> bool:
-    """Evaluate destructive-operation approval; record denial if rejected."""
+) -> dict[str, Any] | None:
+    """Run the ``pre_tool`` chain: configured hooks, then the approval policy.
+
+    The approval gate is the chain's built-in last step (ADR-041), so hooks and
+    approvals share one enforcement path. A denial is recorded as the tool's
+    result, which the model reads as a tool error.
+
+    Returns:
+        The arguments to run the tool with (a hook may rewrite them), or
+        ``None`` when the call was denied.
+    """
     from agent_forge.agent.approvals import ApprovalGate as _ApprovalGate
     from agent_forge.tools.base import ToolResult
+
+    arguments = dict(tool_call.arguments)
+    hooks = active_hooks()
+    if hooks is not None and hooks.has("pre_tool"):
+        outcome = await hooks.run_pre_tool(tool_call.name, arguments)
+        _journal_hook_decisions(journal, run, outcome.decisions, tool_call_id=tool_call.id)
+        denial = outcome.denial
+        if denial is not None:
+            verb = "failed" if denial.decision == "error" else "denied this call"
+            hook_result = ToolResult(
+                output="",
+                error=f"Hook '{denial.hook}' {verb}: {denial.reason or 'no reason given'}",
+                exit_code=1,
+                metadata={"hook_denied": True, "hook": denial.hook},
+            )
+            await _record_tool_outcome(
+                run,
+                tool_call,
+                hook_result,
+                idempotency_key=idempotency_key,
+                side_effecting=side_effecting,
+                reused=False,
+                timestamp=datetime.now(UTC),
+                journal=journal,
+                event_bus=event_bus,
+            )
+            return None
+        arguments = outcome.arguments
 
     active_gate = approval_gate
     if active_gate is None:
@@ -1708,15 +1795,15 @@ async def _check_approval(
         if isinstance(tool_mode, str) and tool_mode.strip().lower() in ("prompt", "deny"):
             active_gate = _ApprovalGate(mode=tool_mode)
         else:
-            return True
+            return arguments
 
     request, decision = await active_gate.evaluate(
         tool_call.name,
-        dict(tool_call.arguments),
+        arguments,
         tool=tool,
     )
     if request is None or decision is None:
-        return True
+        return arguments
 
     await _emit(
         event_bus,
@@ -1743,7 +1830,7 @@ async def _check_approval(
         },
     )
     if decision.approved:
-        return True
+        return arguments
 
     denial_msg = f"Approval denied ({request.category}): {request.reason}" + (
         f" — {decision.reason}" if decision.reason else ""
@@ -1769,7 +1856,103 @@ async def _check_approval(
         journal=journal,
         event_bus=event_bus,
     )
-    return False
+    return None
+
+
+async def _start_hooks(
+    run: AgentRun, journal: RunJournal
+) -> tuple[HookRunner | None, contextvars.Token[HookRunner | None]]:
+    """Activate the run's hooks for this task and run ``session_start``."""
+    runner = (
+        HookRunner.from_specs(run.config.hooks, cwd=run.repo_path or None, run_id=run.id)
+        if run.config.hooks
+        else None
+    )
+    token = set_active_hooks(runner)
+    if runner is not None:
+        decisions = await runner.run_lifecycle(
+            "session_start", {"task": run.task, "model": run.config.model}
+        )
+        _journal_hook_decisions(journal, run, decisions)
+    return runner, token
+
+
+async def _end_hooks(
+    run: AgentRun,
+    journal: RunJournal,
+    runner: HookRunner | None,
+    token: contextvars.Token[HookRunner | None],
+) -> None:
+    """Run ``session_end`` and restore the previously active hooks."""
+    try:
+        if runner is not None:
+            decisions = await runner.run_lifecycle(
+                "session_end", {"state": run.state.value, "error": run.error or ""}
+            )
+            _journal_hook_decisions(journal, run, decisions)
+    finally:
+        reset_active_hooks(token)
+
+
+def _journal_hook_decisions(
+    journal: RunJournal,
+    run: AgentRun,
+    decisions: list[HookDecision],
+    *,
+    tool_call_id: str | None = None,
+) -> None:
+    for decision in decisions:
+        data = decision.to_journal()
+        if tool_call_id:
+            data["tool_call_id"] = tool_call_id
+        journal.append("hook_decision", data, iteration=run.iterations)
+        if decision.decision == "error":
+            logger.warning("hook_failed", hook=decision.hook, hook_event=decision.event)
+
+
+async def _apply_post_tool_hooks(
+    run: AgentRun, tool_call: ToolCall, result: ToolResult, journal: RunJournal
+) -> ToolResult:
+    """Append what ``post_tool`` hooks report to the result the model reads."""
+    hooks = active_hooks()
+    if hooks is None or not hooks.has("post_tool"):
+        return result
+    decisions = await hooks.run_post_tool(
+        tool_call.name, dict(tool_call.arguments), result.output, result.error
+    )
+    _journal_hook_decisions(journal, run, decisions, tool_call_id=tool_call.id)
+    notes = [f"[hook {d.hook}] {d.context}" for d in decisions if d.context]
+    if not notes:
+        return result
+    return replace(result, output="\n".join([result.output, *notes]).strip())
+
+
+async def _stop_hook_continues(
+    run: AgentRun, last_message: str, journal: RunJournal, state: dict[str, int]
+) -> bool:
+    """Run ``stop`` hooks; on a block, queue the reason and keep the loop going."""
+    hooks = active_hooks()
+    if hooks is None or not hooks.has("stop") or state["continuations"] >= MAX_STOP_CONTINUATIONS:
+        return False
+    if run.iterations >= run.config.max_iterations:
+        return False
+    decision = await hooks.run_stop(last_message, stop_hook_active=state["continuations"] > 0)
+    if decision is None:
+        return False
+    state["continuations"] += 1
+    _journal_hook_decisions(journal, run, [decision])
+    _record_message(
+        run,
+        Message(
+            role=Role.USER,
+            content=(
+                f"A stop check ({decision.hook}) did not pass, so the task is not done yet: "
+                f"{decision.reason or 'no reason given'}"
+            ),
+        ),
+        journal,
+    )
+    return True
 
 
 async def _execute_tool_call(
@@ -1850,7 +2033,7 @@ async def _execute_tool_call(
         iteration=run.iterations,
     )
 
-    if not await _check_approval(
+    approved_arguments = await _check_approval(
         run,
         tool_call,
         approval_gate,
@@ -1859,10 +2042,20 @@ async def _execute_tool_call(
         side_effecting=side_effecting,
         journal=journal,
         tool=tool,
-    ):
+    )
+    if approved_arguments is None:
         return
+    exec_call = tool_call
+    if approved_arguments != tool_call.arguments:
+        exec_call = ToolCall(
+            id=tool_call.id,
+            name=tool_call.name,
+            arguments=approved_arguments,
+            thought_signature=tool_call.thought_signature,
+        )
 
-    result = await _execute_with_retry(tool, tool_call, sandbox, run, event_bus)
+    result = await _execute_with_retry(tool, exec_call, sandbox, run, event_bus)
+    result = await _apply_post_tool_hooks(run, exec_call, result, journal)
     result = await maybe_attach_post_edit_diagnostics(
         run,
         tool_call.name,

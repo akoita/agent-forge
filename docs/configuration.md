@@ -57,6 +57,15 @@ project = true                  # load skills from the workspace's .agent-forge/
 user = true                     # load skills from the same folders under your home directory
 extra_dirs = []                 # more folders that hold skill subfolders (lowest precedence)
 
+[hooks]                         # lifecycle hooks (features/lifecycle-hooks.md, ADR-041)
+enabled = true
+allow_project = false           # user config only: run [hooks] from a project's agent-forge.toml
+
+[[hooks.pre_tool]]              # also session_start, post_tool, stop, session_end
+matcher = "run_shell"           # tool names (a|b), "*" for all, or a regex
+command = "python3 ~/.agent-forge/hooks/check.py"  # or entry_point = "pkg.mod:func"
+timeout_seconds = 30
+
 [subagents]
 enabled = false                 # opt-in spawn_subagent delegation (or --subagents)
 max_depth = 1                   # recursion guard (1..3)

@@ -236,6 +236,8 @@ Format: `AGENT_FORGE_{SECTION}_{KEY}` (uppercase, underscored). See [Configurati
 | `AGENT_FORGE_QUEUE_BACKEND`        | `queue.backend`        |
 | `AGENT_FORGE_QUEUE_WORKTREE_ISOLATION` | `queue.worktree_isolation` |
 | `AGENT_FORGE_QUEUE_WORKTREE_ROOT`  | `queue.worktree_root`  |
+| `AGENT_FORGE_HOOKS_ENABLED` | `hooks.enabled` |
+| `AGENT_FORGE_HOOKS_ALLOW_PROJECT` | `hooks.allow_project` |
 | `AGENT_FORGE_SKILLS_ENABLED` | `skills.enabled` |
 | `AGENT_FORGE_SKILLS_PROJECT` | `skills.project` |
 | `AGENT_FORGE_SKILLS_USER` | `skills.user` |

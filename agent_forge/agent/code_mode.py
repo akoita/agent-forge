@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.agent.diagnostics import maybe_attach_post_edit_diagnostics
+from agent_forge.agent.hooks import active_hooks
 from agent_forge.agent.journal import compute_tool_idempotency_key, is_side_effecting_tool
 from agent_forge.agent.models import ToolInvocation
 from agent_forge.orchestration.events import Event, EventType
@@ -246,6 +247,24 @@ class HostToolBridge:
         arguments: dict[str, Any],
         tool_obj: object,
     ) -> ToolResult | None:
+        hooks = active_hooks()
+        if hooks is not None and hooks.has("pre_tool"):
+            outcome = await hooks.run_pre_tool(tool_name, arguments)
+            for hook_decision in outcome.decisions:
+                self.journal.append(
+                    "hook_decision", hook_decision.to_journal(), iteration=self.run.iterations
+                )
+            denial = outcome.denial
+            if denial is not None:
+                return ToolResult(
+                    output="",
+                    error=f"Hook '{denial.hook}' denied this call: {denial.reason or 'no reason'}",
+                    exit_code=1,
+                    metadata={"hook_denied": True, "hook": denial.hook},
+                )
+            # The caller runs the tool with this same dict, so rewrite it in place.
+            arguments.clear()
+            arguments.update(outcome.arguments)
         active_gate = self.approval_gate
         if active_gate is None:
             tool_mode = getattr(tool_obj, "approval_mode", "inherit")

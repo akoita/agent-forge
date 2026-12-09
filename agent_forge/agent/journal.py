@@ -46,6 +46,7 @@ JournalEntryKind = Literal[
     "contract_evaluated",
     "run_interrupted",
     "attempt_result",
+    "hook_decision",
 ]
 
 
@@ -123,6 +124,7 @@ class ReplayResult(BaseModel):
     verification: dict[str, Any] | None = None
     contract_evaluation: dict[str, Any] | None = None
     attempt_result: dict[str, Any] | None = None
+    hook_decisions: list[dict[str, Any]] = Field(default_factory=list)
 
 
 def is_side_effecting_tool(tool_name: str, tool: Any = None) -> bool:
@@ -564,6 +566,7 @@ class _ReplayAccumulator:
     verification: dict[str, Any] | None = None
     contract_evaluation: dict[str, Any] | None = None
     attempt_result: dict[str, Any] | None = None
+    hook_decisions: list[dict[str, Any]] = field(default_factory=list)
     expected_seq: int = 0
 
 
@@ -675,7 +678,12 @@ def _apply_attempt_entry(acc: _ReplayAccumulator, entry: JournalEntry) -> None:
     acc.attempt_result = dict(entry.data)
 
 
+def _apply_hook_entry(acc: _ReplayAccumulator, entry: JournalEntry) -> None:
+    acc.hook_decisions.append(dict(entry.data))
+
+
 _REPLAY_HANDLERS: dict[str, Any] = {
+    "hook_decision": _apply_hook_entry,
     "state_transition": _apply_transition_entry,
     "llm_response": _apply_llm_response_entry,
     "action_requested": _apply_action_requested_entry,
@@ -781,4 +789,5 @@ def replay_journal(
         verification=acc.verification,
         contract_evaluation=acc.contract_evaluation,
         attempt_result=acc.attempt_result,
+        hook_decisions=acc.hook_decisions,
     )

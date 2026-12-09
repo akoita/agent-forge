@@ -375,6 +375,42 @@ class SkillsSettings(BaseModel):
     """Load skills from the same folders under the user's home directory."""
     extra_dirs: list[str] = Field(default_factory=list)
     """Further folders that hold skill subfolders, lowest precedence."""
+class HookSettings(BaseModel):
+    """One lifecycle hook (see ``agent_forge.agent.hooks``)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    command: str = ""
+    entry_point: str = ""
+    matcher: str = ""
+    timeout_seconds: float = Field(default=30.0, gt=0, le=600)
+    name: str = ""
+
+
+class HooksSettings(BaseModel):
+    """Lifecycle hooks per event (#286, ADR-041).
+
+    Hooks run commands on the host, so a project's own ``agent-forge.toml``
+    cannot add them unless the user config sets ``allow_project = true``.
+    """
+
+    enabled: bool = True
+    allow_project: bool = False
+    session_start: list[HookSettings] = Field(default_factory=list)
+    pre_tool: list[HookSettings] = Field(default_factory=list)
+    post_tool: list[HookSettings] = Field(default_factory=list)
+    stop: list[HookSettings] = Field(default_factory=list)
+    session_end: list[HookSettings] = Field(default_factory=list)
+
+    def specs(self) -> list[dict[str, Any]]:
+        """Flatten to the plain dicts ``AgentConfig.hooks`` stores, in event order."""
+        if not self.enabled:
+            return []
+        out: list[dict[str, Any]] = []
+        for event in ("session_start", "pre_tool", "post_tool", "stop", "session_end"):
+            for hook in getattr(self, event):
+                out.append({"event": event, **hook.model_dump()})
+        return out
 
 
 class SubagentSettings(BaseModel):
@@ -397,6 +433,7 @@ class ForgeConfig(BaseModel):
     routing: RoutingSettings = Field(default_factory=RoutingSettings)
     mcp: MCPSettings = Field(default_factory=MCPSettings)
     skills: SkillsSettings = Field(default_factory=SkillsSettings)
+    hooks: HooksSettings = Field(default_factory=HooksSettings)
     sandbox: SandboxSettings = Field(default_factory=SandboxSettings)
     queue: QueueSettings = Field(default_factory=QueueSettings)
     subagents: SubagentSettings = Field(default_factory=SubagentSettings)
@@ -594,6 +631,39 @@ def _flatten_cli_overrides(cli_overrides: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _drop_untrusted_project_hooks(
+    project_data: dict[str, Any], trusted_layers: list[dict[str, Any]], path: Path
+) -> None:
+    """Remove ``[hooks]`` from a project file unless a trusted layer allows it.
+
+    A repository cannot trust itself (ADR-033): hooks run commands on the host,
+    so only user config, environment or CLI may opt in with ``allow_project``.
+    """
+    hooks = project_data.get("hooks")
+    if not isinstance(hooks, dict):
+        return
+    allowed = False
+    for layer in trusted_layers:
+        value = layer.get("hooks", {}).get("allow_project") if isinstance(layer, dict) else None
+        if value is not None:
+            allowed = str(value).strip().lower() in ("1", "true", "yes", "on")
+    if allowed:
+        hooks.pop("allow_project", None)
+        return
+    project_data.pop("hooks")
+    if any(
+        hooks.get(event)
+        for event in ("session_start", "pre_tool", "post_tool", "stop", "session_end")
+    ):
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "Ignoring [hooks] in %s: set hooks.allow_project = true in your user config "
+            "to run a project's hooks.",
+            path,
+        )
+
+
 def load_config(
     cli_overrides: dict[str, Any] | None = None,
     *,
@@ -632,10 +702,11 @@ def load_config(
         project_path if project_path is not None else Path.cwd() / PROJECT_CONFIG_FILENAME
     )
     project_data = _load_toml(_project_path)
+    env_data = _collect_env_overrides()
+    _drop_untrusted_project_hooks(project_data, [merged, env_data], _project_path)
     merged = _deep_merge(merged, project_data)
 
     # Layer 2: Environment variables
-    env_data = _collect_env_overrides()
     merged = _deep_merge(merged, env_data)
 
     # Layer 1: CLI flags
