@@ -117,3 +117,53 @@ def test_background_session_runs_under_the_sandbox(tmp_path: Path) -> None:
             await sb.stop()
 
     _run(go)
+
+
+_TOUCH_1GIB = (
+    'python3 -c \'chunks = [bytearray(b"\\x01") * (32 * 1024 * 1024) for _ in range(32)]; '
+    'print("ALLOCATED")\''
+)
+
+
+def test_memory_watchdog_kills_a_command_over_the_limit(tmp_path: Path) -> None:
+    """#499: macOS ignores RLIMIT_AS, so the watchdog enforces memory_limit."""
+    repo = _repo(tmp_path)
+
+    async def go() -> None:
+        sb = SeatbeltSandbox()
+        await sb.start(str(repo), SandboxConfig(backend="seatbelt", memory_limit="256m"))
+        try:
+            small = await sb.exec("python3 -c 'print(len(bytearray(1024 * 1024)))'")
+            assert small.exit_code == 0, small.stderr
+            big = await sb.exec(_TOUCH_1GIB, timeout_seconds=60)
+            assert big.exit_code == 137, (big.stdout, big.stderr)
+            assert "ALLOCATED" not in big.stdout
+            assert "256 MiB limit" in big.stderr
+            assert "memory capped" in sb.describe()["limits"]
+        finally:
+            await sb.stop()
+
+    _run(go)
+
+
+def test_memory_watchdog_kills_a_background_session(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+
+    async def go() -> None:
+        sb = SeatbeltSandbox()
+        await sb.start(str(repo), SandboxConfig(backend="seatbelt", memory_limit="256m"))
+        try:
+            snap = await sb.start_session(f"{_TOUCH_1GIB}; sleep 30", pty=False, wait_seconds=0.1)
+            seen = snap.page.text
+            for _ in range(100):
+                snap = await sb.poll_session(snap.session_id, wait_seconds=0.1)
+                seen += snap.page.text
+                if not snap.running and "MiB limit" in seen:
+                    break
+            assert not snap.running
+            assert "ALLOCATED" not in seen
+            assert "256 MiB limit" in seen
+        finally:
+            await sb.stop()
+
+    _run(go)

@@ -5,6 +5,7 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Python SDK (#287, [ADR-042](docs/adr/042-public-python-api.md)):** `from agent_forge import Agent` runs a verified task from your own code and returns a `RunResult` with the verified patch. About thirty public names load lazily from `agent_forge`, guarded by a snapshot compatibility test. The sandbox, session store (`SessionStore`), model loop, model client and tools are replaceable. See [Python SDK](docs/features/python-sdk.md).
 - **Lifecycle hooks (#286, [ADR-041](docs/adr/041-lifecycle-hooks.md)):** `session_start`, `pre_tool`, `post_tool`, `stop` and `session_end` hooks run a command or a Python entry point with a JSON event. They can deny or rewrite a tool call, add context to its result, or keep the agent working. Claude Code hook scripts work unchanged. The approval policy runs as the last `pre_tool` step, decisions are journaled, and a project's own `agent-forge.toml` cannot add hooks. See [Lifecycle hooks](docs/features/lifecycle-hooks.md).
 - **Agent Skills (#285):** runs, `chat` and ACP sessions discover `SKILL.md` skills in the project, home and extra folders (`.agent-forge/skills`, `.agents/skills`, `.claude/skills`). The model sees only names and descriptions through the new `activate_skill` tool and loads a body when it picks the skill. Scripts run only in the sandbox. Chat adds `/skills` and `/skill <name>`. See [Agent Skills](docs/features/agent-skills.md).
 

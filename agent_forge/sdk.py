@@ -1,0 +1,316 @@
+"""Public Python API: run Agent Forge from your own code (#287).
+
+Everything a host needs is importable from the top-level package::
+
+    from agent_forge import Agent
+
+    result = Agent(provider="anthropic", model="claude-haiku-5-5").run_sync(
+        "Make the failing test pass", repo="path/to/repo", verify_command="pytest -q"
+    )
+    print(result.verified, result.patch)
+
+The API has three replaceable seams:
+
+- **Model loop** — :func:`agent_forge.react_loop`, or a ``react_loop_fn`` passed
+  to :class:`Agent` with the same signature.
+- **Execution sandbox** — any :class:`agent_forge.Sandbox` subclass, through
+  ``sandbox_factory``.
+- **Durable session log** — any :class:`agent_forge.SessionStore`, which opens a
+  :class:`agent_forge.RunJournal` per run.
+
+Names exported from ``agent_forge`` are covered by a compatibility test
+(``tests/unit/test_public_api.py``); changing one is a breaking change.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from agent_forge.agent.journal import RunJournal
+    from agent_forge.agent.models import AgentRun
+    from agent_forge.config import ForgeConfig
+    from agent_forge.llm.base import LLMProvider
+    from agent_forge.orchestration.events import EventBus
+    from agent_forge.sandbox.base import Sandbox, SandboxConfig
+    from agent_forge.tools.base import ToolRegistry
+
+
+class SessionStore(ABC):
+    """Where a run's durable, append-only journal lives.
+
+    Subclass it to keep journals somewhere other than local files, for example
+    a database. The journal is what makes a run resumable and replayable.
+    """
+
+    @abstractmethod
+    def open_journal(self, run_id: str) -> RunJournal:
+        """Return the journal for *run_id*, creating it if needed."""
+
+
+class FileSessionStore(SessionStore):
+    """Journals as JSON Lines files under a folder (``~/.agent-forge/runs`` by default)."""
+
+    def __init__(self, base_dir: str | Path | None = None) -> None:
+        """Keep journals under *base_dir*, or the default runs folder."""
+        self.base_dir = Path(base_dir).expanduser() if base_dir else None
+
+    def open_journal(self, run_id: str) -> RunJournal:
+        """Open ``<base_dir>/<run_id>/journal.jsonl``."""
+        from agent_forge.agent.journal import RunJournal
+
+        return RunJournal(run_id, base_dir=self.base_dir)
+
+
+@dataclass(frozen=True)
+class RunResult:
+    """Outcome of one run.
+
+    Attributes:
+        run_id: The run's identifier (also its journal folder name).
+        state: Final state: ``completed``, ``verification_failed``, ``failed``,
+            ``timeout``, ``paused`` or ``cancelled``.
+        verified: ``True`` when a verify command passed on a clean checkout.
+        patch: The change as a Git patch, when the run was verified.
+        message: The model's last reply.
+        error: Why the run did not complete, if it did not.
+        iterations: Loop steps used.
+        total_tokens: Tokens used across all model calls.
+        run: The full :class:`AgentRun`, for anything not summarized here.
+    """
+
+    run_id: str
+    state: str
+    verified: bool
+    patch: str
+    message: str
+    error: str | None
+    iterations: int
+    total_tokens: int
+    run: AgentRun = field(repr=False)
+
+    @property
+    def ok(self) -> bool:
+        """Whether the run completed (and passed verification when one was set)."""
+        return self.state == "completed"
+
+    @classmethod
+    def from_run(cls, run: AgentRun) -> RunResult:
+        """Summarize a finished :class:`AgentRun`."""
+        message = next(
+            (
+                m.content
+                for m in reversed(run.messages)
+                if m.role.value == "assistant" and m.content
+            ),
+            "",
+        )
+        verification = run.verification
+        return cls(
+            run_id=run.id,
+            state=run.state.value,
+            verified=bool(verification is not None and verification.passed),
+            patch=verification.patch if verification is not None else "",
+            message=message,
+            error=run.error,
+            iterations=run.iterations,
+            total_tokens=run.total_tokens.total_tokens,
+            run=run,
+        )
+
+
+class Agent:
+    """A configured coding agent. Reuse one instance for many runs."""
+
+    def __init__(
+        self,
+        *,
+        provider: str | None = None,
+        model: str | None = None,
+        api_key: str | None = None,
+        config: ForgeConfig | None = None,
+        max_iterations: int | None = None,
+        max_cost_usd: float | None = None,
+        approval_mode: str | None = None,
+        hooks: list[dict[str, Any]] | None = None,
+        sandbox_factory: Callable[[SandboxConfig], Sandbox] | None = None,
+        tools_factory: Callable[[], ToolRegistry] | None = None,
+        provider_factory: Callable[[str, str], LLMProvider] | None = None,
+        session_store: SessionStore | None = None,
+        react_loop_fn: Any = None,
+    ) -> None:
+        """Configure the agent.
+
+        Args:
+            provider: ``anthropic``, ``openai``, ``gemini``, ``openrouter`` or
+                ``openai-compatible``. Defaults to the configured provider.
+            model: Model id. Defaults to the provider's default model.
+            api_key: Provider key. Defaults to the provider's environment
+                variable or ``agent-forge auth`` key file.
+            config: Settings to start from. Defaults to :func:`load_config`
+                (user config, project ``agent-forge.toml``, environment).
+            max_iterations: Loop step limit.
+            max_cost_usd: Spend limit for one run.
+            approval_mode: ``auto``, ``prompt`` or ``deny``.
+            hooks: Lifecycle hook specs (see ``docs/features/lifecycle-hooks.md``),
+                added after any configured hooks.
+            sandbox_factory: Builds the sandbox from a :class:`SandboxConfig`.
+            tools_factory: Builds the tool registry for each run.
+            provider_factory: Builds the model client from ``(provider, api_key)``.
+            session_store: Where journals live. Defaults to local files.
+            react_loop_fn: Replacement for :func:`agent_forge.react_loop`.
+        """
+        from agent_forge.config import load_config
+
+        cfg = config.model_copy(deep=True) if config is not None else load_config()
+        if provider:
+            cfg.agent.default_provider = provider
+            if not model and provider in cfg.providers:
+                cfg.agent.default_model = cfg.providers[provider].default_model
+        if model:
+            cfg.agent.default_model = model
+        if max_iterations is not None:
+            cfg.agent.max_iterations = max_iterations
+        if max_cost_usd is not None:
+            cfg.agent.max_cost_usd = max_cost_usd
+        if approval_mode is not None:
+            cfg.agent.approval_mode = approval_mode  # type: ignore[assignment]
+        self.config = cfg
+        from agent_forge.observability.logger import setup_logging
+
+        # A no-op when the host (or the CLI) already configured logging.
+        setup_logging(
+            level=cfg.logging.level,
+            log_file=cfg.logging.log_file,
+            console_format=cfg.logging.format,
+        )
+        self._api_key = api_key
+        self._hooks = list(hooks or [])
+        self.sandbox_factory = sandbox_factory
+        self.tools_factory = tools_factory
+        self.provider_factory = provider_factory
+        self.session_store = session_store or FileSessionStore()
+        self.react_loop_fn = react_loop_fn
+
+    @property
+    def provider(self) -> str:
+        """The provider runs use."""
+        return self.config.agent.default_provider
+
+    @property
+    def model(self) -> str:
+        """The model runs use."""
+        return self.config.agent.default_model
+
+    def _resolve_api_key(self) -> str:
+        if self._api_key is not None:
+            return self._api_key
+        from agent_forge.llm.credentials import resolve_api_key
+
+        settings = self.config.providers.get(self.provider)
+        return resolve_api_key(settings.api_key_env).value if settings is not None else ""
+
+    async def run(
+        self,
+        task: str,
+        *,
+        repo: str | Path,
+        verify_command: str | None = None,
+        base_revision: str | None = None,
+        event_bus: EventBus | None = None,
+    ) -> RunResult:
+        """Run *task* on the repository at *repo* and return its result.
+
+        With *verify_command*, the agent works on a scratch copy and the
+        command runs on a clean checkout with the agent's patch applied; the
+        result's ``verified`` and ``patch`` report it. The repository at
+        *repo* is not modified. Without it, the agent edits *repo* in place.
+
+        Args:
+            task: What to do, in plain language.
+            repo: Path of the repository or folder.
+            verify_command: Shell command that must pass for the run to count.
+            base_revision: Revision to verify against (defaults to ``HEAD``).
+            event_bus: Receives lifecycle, tool and token events while running.
+        """
+        from agent_forge.agent.runner import build_agent_config, run_agent_task
+        from agent_forge.agent.verification import VerificationWorkspace
+
+        agent_config = build_agent_config(self.config, self.provider)
+        agent_config.model = self.model
+        agent_config.hooks = [*agent_config.hooks, *self._hooks]
+        repo_path = str(Path(repo).expanduser().resolve())
+        workspace_cm: Any = (
+            VerificationWorkspace(repo_path, verify_command, base_revision=base_revision)
+            if verify_command is not None
+            else contextlib.nullcontext()
+        )
+        holder: dict[str, RunJournal] = {}
+
+        def _journal_for(run_id: str) -> RunJournal:
+            holder[run_id] = self.session_store.open_journal(run_id)
+            return holder[run_id]
+
+        with workspace_cm as workspace:
+            run = await run_agent_task(
+                task,
+                str(workspace.workspace) if workspace is not None else repo_path,
+                self.config,
+                agent_config,
+                self.provider,
+                self._resolve_api_key(),
+                event_bus=event_bus,
+                tools_factory=self.tools_factory,
+                sandbox_factory=self.sandbox_factory,
+                provider_factory=self.provider_factory,
+                react_loop_fn=self.react_loop_fn,
+                verification=workspace,
+                journal_factory=_journal_for,
+            )
+        return RunResult.from_run(run)
+
+    def run_sync(
+        self,
+        task: str,
+        *,
+        repo: str | Path,
+        verify_command: str | None = None,
+        base_revision: str | None = None,
+    ) -> RunResult:
+        """Blocking form of :meth:`run`, for scripts without an event loop."""
+        return asyncio.run(
+            self.run(task, repo=repo, verify_command=verify_command, base_revision=base_revision)
+        )
+
+
+def run(
+    task: str,
+    *,
+    repo: str | Path,
+    verify_command: str | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    **agent_options: Any,
+) -> RunResult:
+    """Run one task with a one-off :class:`Agent` and block until it ends.
+
+    Args:
+        task: What to do.
+        repo: Repository or folder path.
+        verify_command: Command that must pass on a clean checkout.
+        provider: Model provider.
+        model: Model id.
+        **agent_options: Any other :class:`Agent` argument.
+    """
+    agent = Agent(provider=provider, model=model, **agent_options)
+    return agent.run_sync(task, repo=repo, verify_command=verify_command)
+
+
+__all__ = ["Agent", "FileSessionStore", "RunResult", "SessionStore", "run"]

@@ -1,0 +1,253 @@
+{
+  "Agent": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, *, provider: 'str | None' = None, model: 'str | None' = None, api_key: 'str | None' = None, config: 'ForgeConfig | None' = None, max_iterations: 'int | None' = None, max_cost_usd: 'float | None' = None, approval_mode: 'str | None' = None, hooks: 'list[dict[str, Any]] | None' = None, sandbox_factory: 'Callable[[SandboxConfig], Sandbox] | None' = None, tools_factory: 'Callable[[], ToolRegistry] | None' = None, provider_factory: 'Callable[[str, str], LLMProvider] | None' = None, session_store: 'SessionStore | None' = None, react_loop_fn: 'Any' = None) -> 'None'",
+      "model": "(self) -> 'str'",
+      "provider": "(self) -> 'str'",
+      "run": "(self, task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, base_revision: 'str | None' = None, event_bus: 'EventBus | None' = None) -> 'RunResult'",
+      "run_sync": "(self, task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, base_revision: 'str | None' = None) -> 'RunResult'"
+    }
+  },
+  "AgentConfig": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, max_iterations: 'int' = 25, max_tokens_per_run: 'int' = 200000, model: 'str' = 'gemini-4-hydrogen', provider: 'str' = 'gemini', temperature: 'float' = 0.0, system_prompt: 'str | None' = None, profile_id: 'str | None' = None, approval_mode: 'str' = 'auto', execution_mode: 'str' = 'tool_calling', post_edit_diagnostics: 'bool' = False, max_cost_usd: 'float | None' = None, max_duration_seconds: 'float | None' = None, budget_action: 'str' = 'timeout', context_enabled: 'bool' = True, pricing_overrides: 'dict[str, dict[str, float]]' = <factory>, reasoning_effort: 'str | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None, base_url: 'str | None' = None, hooks: 'list[dict[str, Any]]' = <factory>) -> None"
+    }
+  },
+  "AgentRun": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, task: 'str', repo_path: 'str', config: 'AgentConfig', id: 'str' = <factory>, state: 'RunState' = <RunState.PENDING: 'pending'>, messages: 'list[Message]' = <factory>, iterations: 'int' = 0, total_tokens: 'TokenUsage' = <factory>, tool_invocations: 'list[ToolInvocation]' = <factory>, created_at: 'datetime' = <factory>, completed_at: 'datetime | None' = None, error: 'str | None' = None, verification: 'VerificationResult | None' = None, contract_evaluation: 'ContractEvaluation | None' = None, context_stats: 'dict[str, Any]' = <factory>, task_images: 'list[ImageContent]' = <factory>) -> None"
+    }
+  },
+  "ApprovalGate": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, mode: 'str' = 'auto', callback: 'ApprovalCallback | None' = None, *, review_every_step: 'bool' = False) -> 'None'",
+      "evaluate": "(self, tool_name: 'str', arguments: 'dict[str, Any]', *, tool: 'Any' = None) -> 'tuple[ApprovalRequest | None, ApprovalDecision | None]'",
+      "mode": "(self) -> 'str'"
+    }
+  },
+  "EventBus": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self) -> 'None'",
+      "publish": "(self, event: 'Event') -> 'None'",
+      "subscribe": "(self, event_type: 'EventType', handler: 'EventHandler') -> 'str'",
+      "unsubscribe": "(self, subscription_id: 'str') -> 'None'"
+    }
+  },
+  "EventType": {
+    "kind": "class",
+    "members": {}
+  },
+  "ExecResult": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, exit_code: 'int', stdout: 'str', stderr: 'str') -> None"
+    }
+  },
+  "FileSessionStore": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, base_dir: 'str | Path | None' = None) -> 'None'",
+      "open_journal": "(self, run_id: 'str') -> 'RunJournal'"
+    }
+  },
+  "ForgeConfig": {
+    "kind": "class",
+    "members": {}
+  },
+  "Hook": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, event: 'HookEvent', command: 'str' = '', entry_point: 'str' = '', matcher: 'str' = '', timeout_seconds: 'float' = 30.0, name: 'str' = '') -> None",
+      "label": "(self) -> 'str'",
+      "matches": "(self, tool_name: 'str | None') -> 'bool'"
+    }
+  },
+  "HookRunner": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, hooks: 'list[Hook]', *, cwd: 'str | None' = None, run_id: 'str' = '') -> 'None'",
+      "for_event": "(self, event: 'HookEvent', tool_name: 'str | None' = None) -> 'list[Hook]'",
+      "from_specs": "(cls, specs: 'list[dict[str, Any]] | None', *, cwd: 'str | None' = None, run_id: 'str' = '') -> 'HookRunner'",
+      "has": "(self, event: 'HookEvent') -> 'bool'",
+      "run_lifecycle": "(self, event: 'HookEvent', extra: 'dict[str, Any]') -> 'list[HookDecision]'",
+      "run_post_tool": "(self, tool_name: 'str', arguments: 'dict[str, Any]', output: 'str', error: 'str | None') -> 'list[HookDecision]'",
+      "run_pre_tool": "(self, tool_name: 'str', arguments: 'dict[str, Any]') -> 'PreToolOutcome'",
+      "run_stop": "(self, last_message: 'str', *, stop_hook_active: 'bool') -> 'HookDecision | None'"
+    }
+  },
+  "LLMConfig": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, model: 'str' = 'gemini-4-hydrogen', temperature: 'float' = 0.0, max_tokens: 'int' = 4096, top_p: 'float' = 1.0, timeout_seconds: 'int' = 120, max_retries: 'int | None' = None, cache_key: 'str | None' = None, cache_breakpoint_index: 'int | None' = None, previous_response_id: 'str | None' = None, response_schema: 'dict[str, Any] | None' = None, reasoning_effort: 'str | None' = None, parallel_tool_calls: 'bool | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None) -> None"
+    }
+  },
+  "LLMProvider": {
+    "kind": "class",
+    "members": {
+      "capabilities": "(self, model: 'str | None' = None) -> 'ProviderCapabilities'",
+      "close": "(self) -> 'None'",
+      "complete": "(self, messages: 'list[Message]', tools: 'list[ToolDefinition] | None' = None, config: 'LLMConfig | None' = None) -> 'LLMResponse'",
+      "stream": "(self, messages: 'list[Message]', tools: 'list[ToolDefinition] | None' = None, config: 'LLMConfig | None' = None) -> 'AsyncIterator[LLMResponse]'"
+    }
+  },
+  "LLMResponse": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, content: 'str | None', tool_calls: 'list[ToolCall]' = <factory>, usage: 'TokenUsage' = <factory>, model: 'str' = '', finish_reason: 'str' = '', reported_model: 'str | None' = None, upstream_provider: 'str | None' = None, native_finish_reason: 'str | None' = None, response_id: 'str | None' = None, reasoning_blocks: 'list[dict[str, Any]]' = <factory>) -> None"
+    }
+  },
+  "Message": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, role: 'Role', content: 'str', tool_call_id: 'str | None' = None, tool_calls: 'list[ToolCall] | None' = None, reasoning_blocks: 'list[dict[str, Any]] | None' = None, response_id: 'str | None' = None, images: 'list[ImageContent] | None' = None) -> None"
+    }
+  },
+  "Role": {
+    "kind": "class",
+    "members": {}
+  },
+  "RunJournal": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', *, base_dir: 'Path | str | None' = None, path: 'Path | None' = None, fsync: 'bool' = True) -> 'None'",
+      "append": "(self, kind: 'JournalEntryKind', data: 'dict[str, Any] | None' = None, *, iteration: 'int' = 0) -> 'JournalEntry'",
+      "completed_action_results": "(self) -> 'tuple[dict[str, ToolResult], dict[str, ToolResult]]'",
+      "entry_count": "(self) -> 'int'",
+      "last_recorded_state": "(self) -> 'str | None'",
+      "load": "(self, *, allow_truncated_tail: 'bool' = True) -> 'list[JournalEntry]'",
+      "path": "(self) -> 'Path'",
+      "reset": "(self) -> 'None'",
+      "run_metadata": "(self) -> 'tuple[str, str | None]'"
+    }
+  },
+  "RunResult": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', state: 'str', verified: 'bool', patch: 'str', message: 'str', error: 'str | None', iterations: 'int', total_tokens: 'int', run: 'AgentRun') -> None",
+      "from_run": "(cls, run: 'AgentRun') -> 'RunResult'",
+      "ok": "(self) -> 'bool'"
+    }
+  },
+  "RunState": {
+    "kind": "class",
+    "members": {}
+  },
+  "Sandbox": {
+    "kind": "class",
+    "members": {
+      "cancel_session": "(self, session_id: 'str') -> 'SessionSnapshot'",
+      "close_all_sessions": "(self) -> 'None'",
+      "describe": "(self) -> 'dict[str, str]'",
+      "exec": "(self, command: 'str', *, timeout_seconds: 'int' = 30) -> 'ExecResult'",
+      "host_workspace_path": "(self) -> 'str | None'",
+      "is_alive": "(self) -> 'bool'",
+      "list_sessions": "(self) -> 'list[SessionSnapshot]'",
+      "listening_ports": "(self) -> 'set[int]'",
+      "network_mode": "(self) -> 'str'",
+      "network_status": "(self) -> 'dict[str, object]'",
+      "open_port": "(self, port: 'int') -> 'PortStream'",
+      "poll_session": "(self, session_id: 'str', *, wait_seconds: 'float' = 0.5, offset: 'int | None' = None, max_bytes: 'int' = 32768) -> 'SessionSnapshot'",
+      "read_file": "(self, path: 'str') -> 'str'",
+      "set_network_mode": "(self, mode: 'str', *, extra_domains: 'Sequence[str]' = ()) -> 'EgressPolicy | None'",
+      "start": "(self, repo_path: 'str', config: 'SandboxConfig | None' = None) -> 'None'",
+      "start_session": "(self, command: 'str', *, pty: 'bool' = True, max_duration_seconds: 'int | None' = None, wait_seconds: 'float' = 0.5, max_bytes: 'int' = 32768) -> 'SessionSnapshot'",
+      "stop": "(self) -> 'None'",
+      "stop_listener": "(self, port: 'int') -> 'bool'",
+      "supports_network_modes": "(self) -> 'bool'",
+      "workspace_root": "(self) -> 'str'",
+      "write_file": "(self, path: 'str', content: 'str') -> 'None'",
+      "write_session": "(self, session_id: 'str', data: 'str', *, wait_seconds: 'float' = 0.5, max_bytes: 'int' = 32768) -> 'SessionSnapshot'"
+    }
+  },
+  "SandboxConfig": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, backend: 'str' = 'docker', image: 'str' = 'agent-forge-sandbox:latest', toolchain: 'str' = 'auto', dockerfile: 'str' = '', build_context: 'str' = '', build_args: 'dict[str, str]' = <factory>, build_target: 'str | None' = None, setup_command: 'str' = '', toolchain_pins: 'list[str]' = <factory>, setup_timeout_seconds: 'int' = 300, workspace_path: 'str' = '/workspace', cpu_limit: 'float' = 1.0, memory_limit: 'str' = '512m', timeout_seconds: 'int' = 300, network_enabled: 'bool' = False, writable_cache_mounts: 'bool' = False, mount_host_toolchains: 'bool' = True, extra_ro_binds: 'list[str]' = <factory>, allowed_egress_domains: 'list[str]' = <factory>, network_mode: 'str' = '', published_ports: 'list[str]' = <factory>, env_vars: 'dict[str, str]' = <factory>, session_max_duration_seconds: 'int' = 0) -> None",
+      "session_duration_cap_seconds": "(self) -> 'int'"
+    }
+  },
+  "SessionStore": {
+    "kind": "class",
+    "members": {
+      "open_journal": "(self, run_id: 'str') -> 'RunJournal'"
+    }
+  },
+  "TokenUsage": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, prompt_tokens: 'int', completion_tokens: 'int', total_tokens: 'int', cached_prompt_tokens: 'int' = 0, reasoning_tokens: 'int' = 0, reported_cost_usd: 'float | None' = None) -> None"
+    }
+  },
+  "Tool": {
+    "kind": "class",
+    "members": {
+      "approval_category": "(self) -> 'str'",
+      "approval_summary": "(self, arguments: 'dict[str, Any]') -> 'str'",
+      "description": "(self) -> 'str'",
+      "execute": "(self, arguments: 'dict[str, Any]', sandbox: 'Sandbox') -> 'ToolResult'",
+      "name": "(self) -> 'str'",
+      "parameters": "(self) -> 'dict[str, Any]'",
+      "requires_approval": "(self) -> 'bool'",
+      "side_effecting": "(self) -> 'bool'",
+      "to_definition": "(self) -> 'ToolDefinition'"
+    }
+  },
+  "ToolCall": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, id: 'str', name: 'str', arguments: 'dict[str, object]', thought_signature: 'str | None' = None) -> None"
+    }
+  },
+  "ToolDefinition": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, name: 'str', description: 'str', parameters: 'dict[str, object]') -> None"
+    }
+  },
+  "ToolRegistry": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self) -> 'None'",
+      "get": "(self, name: 'str') -> 'Tool'",
+      "has": "(self, name: 'str') -> 'bool'",
+      "list_definitions": "(self) -> 'list[ToolDefinition]'",
+      "register": "(self, tool: 'Tool', *, replace: 'bool' = False) -> 'None'",
+      "unregister": "(self, name: 'str') -> 'None'"
+    }
+  },
+  "ToolResult": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, output: 'str', error: 'str | None' = None, exit_code: 'int' = 0, execution_time_ms: 'int' = 0, metadata: 'dict[str, Any]' = <factory>) -> None"
+    }
+  },
+  "create_default_registry": {
+    "kind": "function",
+    "signature": "(*, load_plugins: bool = True, entry_points_factory: collections.abc.Callable[[], collections.abc.Iterable[importlib.metadata.EntryPoint]] | None = None, overlapping_tools: bool = False) -> agent_forge.tools.base.ToolRegistry"
+  },
+  "create_sandbox": {
+    "kind": "function",
+    "signature": "(config: 'SandboxConfig | None' = None) -> 'Sandbox'"
+  },
+  "load_config": {
+    "kind": "function",
+    "signature": "(cli_overrides: 'dict[str, Any] | None' = None, *, project_path: 'Path | None' = None, user_path: 'Path | None' = None) -> 'ForgeConfig'"
+  },
+  "react_loop": {
+    "kind": "function",
+    "signature": "(run: 'AgentRun', llm: 'LLMProvider', tools: 'ToolRegistry', sandbox: 'Sandbox', *, event_bus: 'EventBus | None' = None, verify: 'Callable[[], Awaitable[VerificationResult]] | None' = None, emit_lifecycle: 'bool' = True, approval_gate: 'ApprovalGate | None' = None, on_checkpoint: 'Callable[[AgentRun], Awaitable[None]] | None' = None, cancellation_token: 'CancellationToken | None' = None, journal: 'RunJournal | None' = None, raise_on_cancel: 'bool' = True, base_revision: 'str' = '', verify_command: 'str | None' = None, completion_contract: 'CompletionContract | None' = None, context_engine: 'ContextEngine | None' = None, stream_tokens: 'bool' = False) -> 'AgentRun'"
+  },
+  "replay_journal": {
+    "kind": "function",
+    "signature": "(target: 'Path | str', *, base_dir: 'Path | str | None' = None) -> 'ReplayResult'"
+  },
+  "run": {
+    "kind": "function",
+    "signature": "(task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, provider: 'str | None' = None, model: 'str | None' = None, **agent_options: 'Any') -> 'RunResult'"
+  }
+}
