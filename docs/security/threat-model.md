@@ -70,6 +70,6 @@ The containment eval (`python -m agent_forge.eval.containment`, [report](../eval
 | Docker under gVisor (`runsc`) | all contained | contained | CI `Integration Tests (gVisor)` |
 | Bubblewrap | all contained | process cap needs a non-root user or user systemd (TM-08) | CI `Integration Tests` |
 | Seatbelt (macOS) | all contained | memory by watchdog | CI `macOS sandbox` |
-| Remote (E2B microVM) | not run yet: needs an E2B account | template size | manual, `--backend remote --remote-provider e2b` |
+| Remote (E2B microVM) | all contained; user namespace works inside the guest kernel | template size | manual, `--backend remote --remote-provider e2b` (2026-12-09) |
 
-Known gaps: data inside TLS to an allowlisted host is not inspected; the remote backend's results are by design until a live run.
+Known gaps: data inside TLS to an allowlisted host is not inspected. On E2B, Firecracker's metadata service at `169.254.169.254` answers even with the network off; it holds IDs and a token hash, no credentials.

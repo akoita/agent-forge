@@ -2,7 +2,7 @@
 
 For operators who want agents on untrusted repositories to run on a separate machine, with its own kernel, instead of on their own. Agent Forge starts a disposable microVM from a provider, runs every command there, and brings the project's changes back when the session ends. The design is in [ADR-047](../adr/047-remote-sandbox-providers.md).
 
-Status: partial. The only built-in provider is [E2B](https://e2b.dev/docs), whose sandboxes are Firecracker microVMs.
+Status: available. The containment suite passes on E2B (see the [report](../eval/containment-2026-12.md#remote-microvm-e2b)). The only built-in provider is [E2B](https://e2b.dev/docs), whose sandboxes are Firecracker microVMs.
 
 ## Set it up
 
