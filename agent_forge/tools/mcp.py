@@ -16,17 +16,19 @@ import httpx
 
 from agent_forge import __version__
 from agent_forge.observability import get_logger
+from agent_forge.tools import mcp_protocol as proto
 from agent_forge.tools.base import Tool, ToolRegistry, ToolResult
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
     from agent_forge.config import MCPServerSettings, MCPSettings
     from agent_forge.sandbox.base import Sandbox
 
 logger = get_logger("mcp")
 
-MCP_PROTOCOL_VERSION = "2025-03-26"
+MCP_PROTOCOL_VERSION = proto.MODERN_PROTOCOL_VERSION
+_PROBE_TIMEOUT_SECONDS = 5.0
 _CLIENT_INFO = {"name": "agent-forge", "version": __version__}
 _SAFE_CHILD_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP", "USER")
 _ENV_PLACEHOLDER_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -41,6 +43,27 @@ class MCPError(RuntimeError):
 
 class MCPTransportError(MCPError):
     """Raised when an MCP transport connection or RPC request fails."""
+
+
+class MCPProtocolError(MCPTransportError):
+    """A JSON-RPC error answer from the server."""
+
+    def __init__(
+        self, message: str, *, code: int, data: Any = None, http_status: int | None = None
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.data = data
+        self.http_status = http_status
+
+
+class MCPHTTPStatusError(MCPTransportError):
+    """An HTTP error status without a JSON-RPC error body."""
+
+    def __init__(self, message: str, *, status: int, www_authenticate: str = "") -> None:
+        super().__init__(message)
+        self.status = status
+        self.www_authenticate = www_authenticate
 
 
 class MCPTimeoutError(MCPTransportError):
@@ -87,6 +110,8 @@ class MCPToolDescriptor:
     description: str
     input_schema: dict[str, Any]
     annotations: MCPToolAnnotations = field(default_factory=MCPToolAnnotations)
+    header_paths: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """``x-mcp-header`` names and the argument paths they mirror (HTTP only)."""
 
 
 @dataclass
@@ -99,6 +124,7 @@ class MCPServerStatus:
     tool_count: int = 0
     circuit_state: str = "closed"
     error: str | None = None
+    protocol_version: str = ""
 
 
 def _sanitize_identifier(raw: str) -> str:
@@ -190,12 +216,13 @@ def _extract_jsonrpc_message(
     if "error" in raw_payload and raw_payload["error"] is not None:
         err = raw_payload["error"]
         if isinstance(err, dict):
-            code = err.get("code", -32000)
+            raw_code = err.get("code", -32000)
+            code = raw_code if isinstance(raw_code, int) else -32000
             message = err.get("message", "Unknown MCP JSON-RPC error")
             msg = f"MCP JSON-RPC error {code}: {message}"
-        else:
-            msg = f"MCP JSON-RPC error: {err}"
-        raise MCPTransportError(msg)
+            raise MCPProtocolError(msg, code=code, data=err.get("data"))
+        msg = f"MCP JSON-RPC error: {err}"
+        raise MCPProtocolError(msg, code=-32000)
     if raw_payload.get("id") not in (None, req_id):
         msg = f"Mismatched JSON-RPC response id {raw_payload.get('id')} (expected {req_id})"
         raise MCPTransportError(msg)
@@ -300,6 +327,9 @@ class MCPTransport(ABC):
     async def connect(self, *, timeout: float) -> None:
         """Open the underlying transport connection."""
 
+    legacy_version: str = ""
+    """Revision agreed through ``initialize``; empty for a modern server."""
+
     @abstractmethod
     async def request(
         self,
@@ -307,8 +337,12 @@ class MCPTransport(ABC):
         params: dict[str, Any] | None = None,
         *,
         timeout: float,
+        headers: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """Send a JSON-RPC request and await its result payload."""
+        """Send a JSON-RPC request and await its result payload.
+
+        *headers* are extra HTTP headers (``Mcp-Param-*``); stdio ignores them.
+        """
 
     @abstractmethod
     async def notify(self, method: str, params: dict[str, Any] | None = None) -> None:
@@ -412,8 +446,10 @@ class StdioMCPTransport(MCPTransport):
         params: dict[str, Any] | None = None,
         *,
         timeout: float,
+        headers: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Send one JSON-RPC request and await the matching response line."""
+        del headers  # stdio has no header layer
         async with self._lock:
             self._next_id += 1
             req_id = self._next_id
@@ -454,32 +490,48 @@ class StdioMCPTransport(MCPTransport):
 
 
 class HttpMCPTransport(MCPTransport):
-    """Streamable HTTP JSON-RPC 2.0 MCP client transport (JSON + SSE)."""
+    """Streamable HTTP JSON-RPC 2.0 MCP client transport (JSON + SSE responses).
+
+    Speaks both the stateless ``2026-07-28`` shape and the session-based legacy
+    shape (``Mcp-Session-Id``). The caller supplies the protocol headers.
+    """
 
     def __init__(
         self,
         settings: MCPServerSettings,
         *,
         http_client: httpx.AsyncClient | None = None,
+        token_provider: Callable[[], Awaitable[str | None]] | None = None,
     ) -> None:
         self._settings = settings
         self._external_client = http_client is not None
         self._client = http_client
         self._session_id: str | None = None
         self._next_id = 0
+        self._token_provider = token_provider
 
     def _ensure_client(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=self._settings.timeout_seconds)
+            # 307/308 keep the POST; httpx drops Authorization on cross-origin hops.
+            self._client = httpx.AsyncClient(
+                timeout=self._settings.timeout_seconds, follow_redirects=True
+            )
         return self._client
 
-    def _build_headers(self) -> dict[str, str]:
+    async def _build_headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
             **self._settings.headers,
+            **(extra or {}),
         }
-        if self._settings.auth_env:
+        token = ""
+        if self._token_provider is not None:
+            try:
+                token = (await self._token_provider()) or ""
+            except (RuntimeError, httpx.HTTPError) as exc:
+                raise MCPTransportError(str(exc)) from exc
+        elif self._settings.auth_env:
             token = os.environ.get(self._settings.auth_env, "").strip()
             if not token:
                 from agent_forge.auth import resolve_auth_env_fallback
@@ -488,8 +540,10 @@ class HttpMCPTransport(MCPTransport):
             if not token:
                 msg = f"Missing required auth env var '{self._settings.auth_env}' for MCP HTTP"
                 raise MCPTransportError(msg)
-            headers["Authorization"] = f"{self._settings.auth_scheme} {token}".strip()
-        if self._session_id:
+        if token:
+            scheme = "Bearer" if self._token_provider is not None else self._settings.auth_scheme
+            headers["Authorization"] = f"{scheme} {token}".strip()
+        if self._session_id:  # only legacy servers mint one
             headers["MCP-Session-Id"] = self._session_id
         return headers
 
@@ -501,25 +555,16 @@ class HttpMCPTransport(MCPTransport):
             raise MCPTransportError(msg)
         self._ensure_client()
 
-    async def request(
-        self,
-        method: str,
-        params: dict[str, Any] | None = None,
-        *,
-        timeout: float,
-    ) -> dict[str, Any]:
-        """POST a JSON-RPC request and decode a JSON or SSE response."""
-        self._next_id += 1
-        req_id = self._next_id
-        payload: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id, "method": method}
-        if params is not None:
-            payload["params"] = params
+    async def _post(
+        self, payload: dict[str, Any], headers: dict[str, str] | None, timeout: float
+    ) -> httpx.Response:
+        method = str(payload.get("method", ""))
         client = self._ensure_client()
         try:
-            response = await client.post(
+            return await client.post(
                 self._settings.url,
                 json=payload,
-                headers=self._build_headers(),
+                headers=await self._build_headers(headers),
                 timeout=timeout,
             )
         except httpx.TimeoutException as exc:
@@ -529,12 +574,47 @@ class HttpMCPTransport(MCPTransport):
             msg = f"HTTP MCP request '{method}' failed: {exc}"
             raise MCPTransportError(msg) from exc
 
+    def _raise_for_status(self, response: httpx.Response) -> None:
+        if response.status_code < 400:
+            return
+        body = _try_parse_json_dict(response.text.strip())
+        error = body.get("error") if body else None
+        if isinstance(error, dict) and isinstance(error.get("code"), int):
+            raise MCPProtocolError(
+                f"MCP JSON-RPC error {error['code']}: {error.get('message', '')}",
+                code=error["code"],
+                data=error.get("data"),
+                http_status=response.status_code,
+            )
+        msg = f"HTTP MCP server returned status {response.status_code}: {response.text[:300]}"
+        if response.status_code in {401, 403} and self._token_provider is not None:
+            msg += " (run `agent-forge auth mcp <server>` to authorize again"
+            msg += ", adding --scope for missing scopes)" if response.status_code == 403 else ")"
+        raise MCPHTTPStatusError(
+            msg,
+            status=response.status_code,
+            www_authenticate=response.headers.get("www-authenticate", ""),
+        )
+
+    async def request(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        timeout: float,
+        headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """POST a JSON-RPC request and decode a JSON or SSE response."""
+        self._next_id += 1
+        req_id = self._next_id
+        payload: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id, "method": method}
+        if params is not None:
+            payload["params"] = params
+        response = await self._post(payload, headers, timeout)
         sid = response.headers.get("mcp-session-id")
         if sid:
             self._session_id = sid
-        if response.status_code >= 400:
-            msg = f"HTTP MCP server returned status {response.status_code}: {response.text[:300]}"
-            raise MCPTransportError(msg)
+        self._raise_for_status(response)
         content_type = response.headers.get("content-type", "").lower()
         if "text/event-stream" in content_type:
             return _extract_jsonrpc_from_sse(response.text, req_id)
@@ -549,30 +629,20 @@ class HttpMCPTransport(MCPTransport):
         return _extract_jsonrpc_message(parsed, req_id)
 
     async def notify(self, method: str, params: dict[str, Any] | None = None) -> None:
-        """POST a JSON-RPC notification over HTTP."""
+        """POST a JSON-RPC notification over HTTP (legacy servers only)."""
         payload: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
         if params is not None:
             payload["params"] = params
-        client = self._ensure_client()
-        try:
-            response = await client.post(
-                self._settings.url,
-                json=payload,
-                headers=self._build_headers(),
-                timeout=self._settings.timeout_seconds,
-            )
-        except httpx.TimeoutException as exc:
-            msg = f"HTTP MCP notification '{method}' timed out"
-            raise MCPTimeoutError(msg) from exc
-        except httpx.HTTPError as exc:
-            msg = f"HTTP MCP notification '{method}' failed: {exc}"
-            raise MCPTransportError(msg) from exc
+        extra = {}
+        if self.legacy_version and self.legacy_version != "2025-03-26":
+            extra["MCP-Protocol-Version"] = self.legacy_version
+        response = await self._post(payload, extra, self._settings.timeout_seconds)
         if response.status_code >= 400:
             msg = f"HTTP MCP notification failed with status {response.status_code}"
             raise MCPTransportError(msg)
 
     async def close(self) -> None:
-        """Delete any active session and close the underlying HTTP client if owned."""
+        """Delete any legacy session and close the underlying HTTP client if owned."""
         client = self._client
         if client is None:
             return
@@ -580,7 +650,7 @@ class HttpMCPTransport(MCPTransport):
             with contextlib.suppress(httpx.HTTPError, MCPTransportError):
                 await client.delete(
                     self._settings.url,
-                    headers=self._build_headers(),
+                    headers=await self._build_headers(),
                     timeout=5.0,
                 )
             self._session_id = None
@@ -590,13 +660,27 @@ class HttpMCPTransport(MCPTransport):
 
 
 def _build_transport(
+    name: str,
     settings: MCPServerSettings,
     *,
     http_client: httpx.AsyncClient | None = None,
 ) -> MCPTransport:
     if settings.transport == "http":
-        return HttpMCPTransport(settings, http_client=http_client)
+        provider = None
+        if settings.oauth:
+            from agent_forge.mcp_oauth import TokenProvider
+
+            provider = TokenProvider(name, settings)
+        return HttpMCPTransport(settings, http_client=http_client, token_provider=provider)
     return StdioMCPTransport(settings)
+
+
+def _input_kinds(result: dict[str, Any]) -> str:
+    requests = result.get("inputRequests")
+    if isinstance(requests, dict):
+        requests = list(requests.values())
+    methods = {str(item.get("method", "?")) for item in requests or [] if isinstance(item, dict)}
+    return ", ".join(sorted(methods)) or "unspecified"
 
 
 class MCPServerClient:
@@ -613,7 +697,7 @@ class MCPServerClient:
     ) -> None:
         self.name = name
         self.settings = settings
-        self._transport = transport or _build_transport(settings, http_client=http_client)
+        self._transport = transport or _build_transport(name, settings, http_client=http_client)
         self._breaker = MCPCircuitBreaker(
             failure_threshold=settings.failure_threshold,
             recovery_timeout_seconds=settings.recovery_timeout_seconds,
@@ -622,6 +706,10 @@ class MCPServerClient:
         self._tools: list[MCPToolDescriptor] = []
         self._connected = False
         self._last_error: str | None = None
+        self._version = ""
+        self._modern = False
+        self.server_info: dict[str, Any] = {}
+        self.instructions = ""
 
     @property
     def tools(self) -> list[MCPToolDescriptor]:
@@ -638,6 +726,7 @@ class MCPServerClient:
             tool_count=len(self._tools),
             circuit_state=self._breaker.state,
             error=self._last_error,
+            protocol_version=self._version,
         )
 
     def _is_tool_allowed(self, remote_name: str) -> bool:
@@ -660,6 +749,15 @@ class MCPServerClient:
             desc = str(entry.get("description", "") or f"MCP tool '{remote_name}' on {self.name}")
             schema = _normalize_input_schema(entry.get("inputSchema"))
             annotations = MCPToolAnnotations.from_raw(entry.get("annotations"))
+            header_paths: dict[str, tuple[str, ...]] = {}
+            if self.settings.transport == "http" and self._modern:
+                try:
+                    header_paths = proto.x_mcp_header_paths(schema)
+                except ValueError as exc:
+                    logger.warning(
+                        "mcp_tool_rejected", server=self.name, tool=remote_name, reason=str(exc)
+                    )
+                    continue
             descriptors.append(
                 MCPToolDescriptor(
                     server_name=self.name,
@@ -668,6 +766,7 @@ class MCPServerClient:
                     description=f"[MCP:{self.name}] {desc}",
                     input_schema=schema,
                     annotations=annotations,
+                    header_paths=header_paths,
                 )
             )
         return descriptors
@@ -678,7 +777,7 @@ class MCPServerClient:
         timeout = self.settings.startup_timeout_seconds
         for _ in range(_MAX_LIST_PAGES):
             params = {"cursor": cursor} if cursor else {}
-            result = await self._transport.request("tools/list", params, timeout=timeout)
+            result = await self._request("tools/list", params, timeout=timeout)
             discovered.extend(self._parse_tool_descriptors(result.get("tools")))
             next_cursor = result.get("nextCursor")
             if not isinstance(next_cursor, str) or not next_cursor:
@@ -687,24 +786,22 @@ class MCPServerClient:
         return discovered
 
     async def connect(self) -> list[MCPToolDescriptor]:
-        """Perform MCP initialization handshake and ingest tool schemas."""
+        """Agree on a protocol revision with the server and ingest its tool schemas.
+
+        Tries the stateless ``2026-07-28`` revision with ``server/discover``. A
+        server that answers with anything but a modern result or error is
+        treated as legacy and gets the ``initialize`` handshake instead.
+        """
         timeout = self.settings.startup_timeout_seconds
         try:
             await self._transport.connect(timeout=timeout)
-            await self._transport.request(
-                "initialize",
-                {
-                    "protocolVersion": MCP_PROTOCOL_VERSION,
-                    "capabilities": {},
-                    "clientInfo": _CLIENT_INFO,
-                },
-                timeout=timeout,
-            )
-            await self._transport.notify("notifications/initialized")
+            if not await self._try_modern(timeout):
+                await self._initialize_legacy(timeout)
             self._tools = await self._fetch_all_tools()
             self._connected = True
             self._last_error = None
             self._breaker.record_success()
+            logger.info("mcp_connected", server=self.name, protocol_version=self._version)
             return self.tools
         except (MCPError, OSError) as exc:
             self._connected = False
@@ -713,6 +810,94 @@ class MCPServerClient:
             with contextlib.suppress(Exception):
                 await self._transport.close()
             raise MCPError(f"MCP server '{self.name}' failed to connect: {exc}") from exc
+
+    async def _try_modern(self, timeout: float) -> bool:
+        """Probe with ``server/discover``. Return False when the server is legacy."""
+        self._modern, self._version = True, proto.MODERN_PROTOCOL_VERSION
+        try:
+            result = await self._request(
+                "server/discover", {}, timeout=min(timeout, _PROBE_TIMEOUT_SECONDS)
+            )
+        except MCPProtocolError as exc:
+            if exc.code != proto.ERROR_UNSUPPORTED_PROTOCOL_VERSION:
+                if exc.code in proto.MODERN_ERROR_CODES:
+                    raise
+                return self._fall_back()
+            offered = exc.data.get("supported") if isinstance(exc.data, dict) else None
+            msg = (
+                f"server supports MCP versions {offered or 'unknown'}, "
+                f"none of which this client speaks ({', '.join(proto.MODERN_PROTOCOL_VERSIONS)})"
+            )
+            raise MCPError(msg) from exc
+        except MCPTimeoutError:
+            if self.settings.transport == "http":
+                raise
+            return self._fall_back()
+        except MCPHTTPStatusError as exc:
+            if exc.status in {400, 404, 405}:
+                return self._fall_back()
+            raise
+        offered = result.get("supportedVersions")
+        version = proto.pick_version(offered, proto.MODERN_PROTOCOL_VERSIONS)
+        if version is None:
+            return self._fall_back()
+        self._version = version
+        meta = result.get("_meta") if isinstance(result.get("_meta"), dict) else {}
+        info = meta.get(proto.META_SERVER_INFO) if meta else None
+        self.server_info = info if isinstance(info, dict) else {}
+        self.instructions = str(result.get("instructions") or "")
+        return True
+
+    def _fall_back(self) -> bool:
+        self._modern, self._version = False, ""
+        return False
+
+    async def _initialize_legacy(self, timeout: float) -> None:
+        """Run the ``initialize`` handshake of revisions up to ``2025-11-25``."""
+        result = await self._transport.request(
+            "initialize",
+            {
+                "protocolVersion": proto.LEGACY_PROTOCOL_VERSIONS[0],
+                "capabilities": {},
+                "clientInfo": _CLIENT_INFO,
+            },
+            timeout=timeout,
+        )
+        version = str(result.get("protocolVersion") or "")
+        if version not in proto.LEGACY_PROTOCOL_VERSIONS:
+            msg = f"server chose MCP version {version or 'none'}, which this client does not speak"
+            raise MCPError(msg)
+        self._version = version
+        self._transport.legacy_version = version
+        info = result.get("serverInfo")
+        self.server_info = info if isinstance(info, dict) else {}
+        self.instructions = str(result.get("instructions") or "")
+        await self._transport.notify("notifications/initialized")
+
+    async def _request(
+        self,
+        method: str,
+        params: dict[str, Any],
+        *,
+        timeout: float,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Send *method* in the agreed revision and return a complete result."""
+        headers: dict[str, str] = {}
+        if self._modern:
+            params = {**params, "_meta": proto.request_meta(self._version, _CLIENT_INFO)}
+            headers = proto.standard_headers(method, params, self._version)
+        elif self._version and self._version != "2025-03-26":
+            headers = {"MCP-Protocol-Version": self._version}
+        headers.update(extra_headers or {})
+        result = await self._transport.request(method, params, timeout=timeout, headers=headers)
+        if result.get("resultType") == "input_required":
+            msg = (
+                f"server asked for client input ({_input_kinds(result)}) that "
+                "agent-forge does not provide"
+            )
+            raise MCPError(msg)
+        return result
 
     async def call_tool(self, remote_name: str, arguments: dict[str, Any]) -> ToolResult:
         """Invoke a remote MCP tool with circuit breaking and bounded errors."""
@@ -733,10 +918,14 @@ class MCPServerClient:
                 },
             )
         try:
-            payload = await self._transport.request(
+            descriptor = next((t for t in self._tools if t.remote_name == remote_name), None)
+            payload = await self._request(
                 "tools/call",
                 {"name": remote_name, "arguments": arguments},
                 timeout=self.settings.timeout_seconds,
+                extra_headers=proto.param_headers(descriptor.header_paths, arguments)
+                if descriptor is not None and descriptor.header_paths
+                else None,
             )
         except (MCPError, OSError) as exc:
             self._breaker.record_failure()
