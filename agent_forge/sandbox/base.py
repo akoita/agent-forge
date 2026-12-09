@@ -399,6 +399,9 @@ class SandboxConfig:
     """Remote backend only: the provider's machine image or template; empty uses its default."""
     remote_lifetime_seconds: int = 3600
     """Remote backend only: the provider deletes the machine after this many seconds."""
+    remote_options: dict[str, str] = field(default_factory=dict)
+    """Remote backend only: provider-specific settings, checked against the
+    provider's declared option names (#539). Credentials stay in the host environment."""
 
     @property
     def session_duration_cap_seconds(self) -> int:

@@ -122,6 +122,8 @@ class SandboxSettings(BaseModel):
     """``remote`` backend only: the provider's template; empty uses its default."""
     remote_lifetime_seconds: int = Field(default=3600, gt=0)
     """``remote`` backend only: the provider deletes the machine after this long."""
+    remote_options: dict[str, str] = Field(default_factory=dict)
+    """``remote`` backend only: provider-specific settings such as a region; never secrets."""
     session_idle_timeout_seconds: float = Field(default=1800.0, ge=0)
     """Idle seconds before an interactive session's warm sandbox stops (0 = never)."""
 

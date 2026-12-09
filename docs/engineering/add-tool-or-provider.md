@@ -42,3 +42,4 @@ Expected: `boundary check OK`, targeted unit tests pass, and `make check` exits 
 
 - [Extending Agent Forge](../extending.md)
 - [Architecture](../architecture.md)
+- [Add a remote sandbox provider](../features/remote-sandbox.md#add-a-provider)

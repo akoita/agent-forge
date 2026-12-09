@@ -279,6 +279,9 @@ def _remote_fields(settings: Any) -> dict[str, Any]:
     lifetime = getattr(settings, "remote_lifetime_seconds", None)
     if isinstance(lifetime, int) and not isinstance(lifetime, bool) and lifetime > 0:
         fields["remote_lifetime_seconds"] = lifetime
+    options = getattr(settings, "remote_options", None)
+    if isinstance(options, dict) and options:
+        fields["remote_options"] = {str(k): str(v) for k, v in options.items()}
     return fields
 
 
