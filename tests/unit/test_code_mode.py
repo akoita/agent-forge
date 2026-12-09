@@ -223,7 +223,7 @@ def _build_large_registry() -> tuple[ToolRegistry, list[_SyntheticTool]]:
 
 def test_search_tool_definitions_ranks_and_excludes_wrapper_tools() -> None:
     reg, _ = _build_large_registry()
-    assert len(reg) >= 28
+    assert len(reg) >= 25
 
     hits = search_tool_definitions(reg, "service0 fetch", limit=5)
     assert hits

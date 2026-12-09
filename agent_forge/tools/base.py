@@ -173,6 +173,10 @@ class ToolRegistry:
             raise KeyError(msg)
         return self._tools[name]
 
+    def unregister(self, name: str) -> None:
+        """Remove the tool named *name*, if registered."""
+        self._tools.pop(name, None)
+
     def has(self, name: str) -> bool:
         """Return ``True`` if a tool named *name* is registered."""
         return name in self._tools

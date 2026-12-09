@@ -21,16 +21,7 @@ You can use the following tools to complete the task:
 {tool_descriptions}
 
 ## Rules
-1. Always read relevant files before making changes.
-2. Make small, focused changes. Prefer apply_patch for multi-file or \
-precondition-checked edits; do not rewrite entire files unnecessarily.
-3. After making changes, verify they work (e.g., run tests or linters). Run \
-each check so its own exit status is the command's status: do not pipe it into \
-tail or head, and do not append `; echo` after it.
-4. If you encounter an error, analyze it and try a different approach.
-5. When the task is complete, provide a summary of what you changed and why.
-6. {network_rule}
-7. Stay within the {workspace_root} directory.
+{rules}
 
 ## Sandbox
 - Backend: {sandbox_backend}
@@ -42,6 +33,39 @@ tail or head, and do not append `; echo` after it.
 
 ## Task
 {task_description}"""
+
+
+_CHECK_STATUS = (
+    "Run each check so its own exit status is the command's status: do not pipe it "
+    "into tail or head, and do not append `; echo` after it."
+)
+
+
+def _format_rules(
+    tool_names: set[str], network_rule: str, workspace_root: str, *, verify_rule: bool
+) -> str:
+    """Number the default prompt's rules, leaving out ones that do not apply."""
+    edit_rule = "Make small, focused changes. "
+    if "apply_patch" in tool_names:
+        edit_rule += "Prefer apply_patch for multi-file or precondition-checked edits; "
+        edit_rule += "do not rewrite entire files unnecessarily."
+    else:
+        edit_rule += "Do not rewrite entire files unnecessarily."
+    check_rule = (
+        f"After making changes, verify they work (e.g., run tests or linters). {_CHECK_STATUS}"
+        if verify_rule
+        else _CHECK_STATUS
+    )
+    rules = [
+        "Always read relevant files before making changes.",
+        edit_rule,
+        check_rule,
+        "If you encounter an error, analyze it and try a different approach.",
+        "When the task is complete, provide a summary of what you changed and why.",
+        network_rule,
+        f"Stay within the {workspace_root} directory.",
+    ]
+    return "\n".join(f"{i}. {rule}" for i, rule in enumerate(rules, start=1))
 
 
 def _format_tool_descriptions(tool_definitions: list[ToolDefinition]) -> str:
@@ -188,11 +212,16 @@ def render_system_prompt(
     workspace_dir: str | None = None,
     sandbox_persists: bool = False,
     sandbox_preview: bool = False,
+    verify_rule: bool = True,
     **template_vars: object,
 ) -> str:
     """Render a system prompt template with runtime context and extensions."""
     network_rule, network_status = _format_network_rule(network_enabled, network_egress)
     root = normalize_root(workspace_dir or workspace_root())
+    if "{rules}" in template:
+        template_vars["rules"] = _format_rules(
+            {td.name for td in tool_definitions}, network_rule, root, verify_rule=verify_rule
+        )
     format_vars: dict[str, object] = {
         "tool_descriptions": _format_tool_descriptions(tool_definitions),
         "sandbox_backend": sandbox_backend,
@@ -255,8 +284,14 @@ def build_system_prompt(
     workspace_dir: str | None = None,
     sandbox_persists: bool = False,
     sandbox_preview: bool = False,
+    verify_rule: bool = True,
 ) -> str:
-    """Render the system prompt with tool descriptions and task."""
+    """Render the system prompt with tool descriptions and task.
+
+    ``verify_rule=False`` drops the instruction to verify changes, for models
+    that check their own work unprompted (#508). The harness's own final
+    verification runs either way.
+    """
     return render_system_prompt(
         _SYSTEM_PROMPT_TEMPLATE,
         task,
@@ -276,6 +311,7 @@ def build_system_prompt(
         workspace_dir=workspace_dir,
         sandbox_persists=sandbox_persists,
         sandbox_preview=sandbox_preview,
+        verify_rule=verify_rule,
     )
 
 

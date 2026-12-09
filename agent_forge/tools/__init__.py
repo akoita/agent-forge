@@ -103,20 +103,30 @@ def create_default_registry(
     *,
     load_plugins: bool = True,
     entry_points_factory: Callable[[], Iterable[EntryPoint]] | None = None,
+    overlapping_tools: bool = False,
 ) -> ToolRegistry:
-    """Create a ToolRegistry with built-ins and optional external plugins."""
+    """Create a ToolRegistry with built-ins and optional external plugins.
+
+    The default set leaves out ``apply_patch``, ``list_directory`` and
+    ``search_codebase``: the shell and the file tools cover them, and the
+    #507 eval found no loss without them and about a fifth fewer tokens
+    (``docs/eval/harness-ablation-2026-12.md``). Roles without a shell, such
+    as read-only subagents, still get ``list_directory`` and
+    ``search_codebase``. Pass ``overlapping_tools=True`` to add all three.
+    """
     registry = ToolRegistry()
     registry.register(ReadFileTool())
     registry.register(WriteFileTool())
     registry.register(EditFileTool())
-    registry.register(ApplyPatchTool())
-    registry.register(ListDirectoryTool())
+    if overlapping_tools:
+        registry.register(ApplyPatchTool())
+        registry.register(ListDirectoryTool())
+        registry.register(SearchCodebaseTool())
     registry.register(RunShellTool())
     registry.register(ShellStartTool())
     registry.register(ShellPollTool())
     registry.register(ShellWriteTool())
     registry.register(ShellCancelTool())
-    registry.register(SearchCodebaseTool())
     registry.register(GitDiffTool())
     registry.register(GitCommitTool())
     registry.register(GitCreateBranchTool())

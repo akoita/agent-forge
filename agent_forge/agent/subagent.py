@@ -20,6 +20,8 @@ from agent_forge.orchestration.worktree import (
     is_git_repo,
 )
 from agent_forge.tools.base import ToolRegistry
+from agent_forge.tools.list_directory import ListDirectoryTool
+from agent_forge.tools.search_codebase import SearchCodebaseTool
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -102,11 +104,19 @@ class SubagentResult:
 
 
 def build_read_only_registry(parent_tools: ToolRegistry) -> ToolRegistry:
-    """Return a strictly read-only subset registry for ``research`` subagents."""
+    """Return a strictly read-only subset registry for ``research`` subagents.
+
+    The parent's read tools are reused, so wrappers such as unsaved-buffer
+    reads carry over. A read-only role has no shell, so ``list_directory``
+    and ``search_codebase`` are added when the parent's set leaves them out.
+    """
     child = ToolRegistry()
     for tool_def in parent_tools.list_definitions():
         if tool_def.name in _READ_ONLY_TOOLS:
             child.register(parent_tools.get(tool_def.name))
+    for fallback in (ListDirectoryTool(), SearchCodebaseTool()):
+        if not child.has(fallback.name):
+            child.register(fallback)
     return child
 
 

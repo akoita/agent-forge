@@ -371,18 +371,21 @@ class TestDefaultRegistry:
             "read_file",
             "write_file",
             "edit_file",
-            "apply_patch",
-            "list_directory",
             "run_shell",
             "shell_cancel",
             "shell_poll",
             "report_problem",
             "shell_start",
             "shell_write",
-            "search_codebase",
             "git_diff",
             "git_commit",
             "git_create_branch",
             "git_push",
         }
-        assert len(registry) == 17
+        assert len(registry) == 14
+        full = create_default_registry(load_plugins=False, overlapping_tools=True)
+        assert {d.name for d in full.list_definitions()} - names == {
+            "apply_patch",
+            "list_directory",
+            "search_codebase",
+        }

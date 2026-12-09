@@ -142,7 +142,7 @@ def test_investigator_gets_read_tools_and_run_shell_but_no_write_tools(tmp_path:
     )
     result = asyncio.run(worker(ctx))
     assert result.success
-    assert seen == [{"read_file", "search_codebase", "git_diff", "run_shell"}]
+    assert seen == [{"read_file", "list_directory", "search_codebase", "git_diff", "run_shell"}]
     assert sandboxes[0].started_configs[0].network_enabled is False
 
 

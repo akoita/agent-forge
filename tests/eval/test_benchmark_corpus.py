@@ -2831,7 +2831,7 @@ def _build_eval_25_tool_catalog():
     reg = create_default_registry(load_plugins=False)
     for i in range(10):
         reg.register(_ExtraMcpTool(i))
-    assert len(reg) >= 25
+    assert len(reg) >= 24
     return reg
 
 

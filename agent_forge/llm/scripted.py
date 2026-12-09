@@ -31,12 +31,15 @@ TOUR_MODEL = "scripted-tour"
 #: The read-only command the tour runs.
 TOUR_COMMAND = "ls -la ."
 
+#: How the tour lists the workspace to pick a file to read.
+LIST_COMMAND = "ls -p"
+
 _PREFERRED = ("readme.md", "readme", "readme.rst", "readme.txt")
 _TEXT_SUFFIXES = (".md", ".txt", ".py", ".js", ".ts", ".toml", ".json", ".yaml", ".yml")
 
 
 def _pick_file(listing: str) -> str | None:
-    """Choose a small text file from ``list_directory`` output."""
+    """Choose a small text file from ``ls -p`` output."""
     paths = [line.strip() for line in listing.splitlines() if line.strip()]
     for path in paths:
         if PurePosixPath(path).name.lower() in _PREFERRED:
@@ -82,9 +85,9 @@ class ScriptedTourProvider(LLMProvider):
         step = len(made)
         if step == 0:
             return self._response(
-                call=ToolCall(id="tour_1", name="list_directory", arguments={"path": "."})
+                call=ToolCall(id="tour_1", name="run_shell", arguments={"command": LIST_COMMAND})
             )
-        if "read_file" not in made and "run_shell" not in made:
+        if step == 1:
             self._read_path = _pick_file(_last_tool_output(messages))
             if self._read_path:
                 return self._response(
@@ -92,7 +95,7 @@ class ScriptedTourProvider(LLMProvider):
                         id="tour_2", name="read_file", arguments={"path": self._read_path}
                     )
                 )
-        if "run_shell" not in made:
+        if made.count("run_shell") < 2:
             return self._response(
                 call=ToolCall(id="tour_3", name="run_shell", arguments={"command": TOUR_COMMAND})
             )
