@@ -120,7 +120,7 @@ export interface PromptComposerProps {
 
 const MAX_MENU_ITEMS = 8;
 /** Config chips appear in this order; anything else follows. */
-const CHIP_ORDER = ["model", "access", "mode", "approval", "provider", "execution"];
+const CHIP_ORDER = ["model", "access", "effort", "mode", "approval", "provider", "execution"];
 /** Chips shown by default; the rest sit behind "More". */
 const PRIMARY_CHIPS = 2;
 

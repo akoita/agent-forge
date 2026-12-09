@@ -177,6 +177,7 @@ prompt_scope: |
 llm_provider: "gemini"          # optional override
 llm_model: "gemini-4-hydrogen"  # optional override
 max_iterations: 30              # optional override
+reasoning_effort: high          # optional: none, minimal, low, medium, high, xhigh, max
 ```
 
 | Field            | Type          | Description                                  |
@@ -188,6 +189,9 @@ max_iterations: 30              # optional override
 | `llm_provider`   | `str \| None` | Override the default LLM provider            |
 | `llm_model`      | `str \| None` | Override the default model                   |
 | `max_iterations` | `int \| None` | Override the maximum iteration count         |
+| `reasoning_effort` | `str \| None` | Effort sent to models that support one; `--reasoning-effort` wins |
+
+Ask for more effort with `reasoning_effort`, not with prompt text. Text such as "think step by step" or "be extra careful" adds cost, and some current models decline requests that ask them to write out their reasoning.
 
 ### Built-in & Custom Profiles
 

@@ -6,6 +6,7 @@ Autonomous single-task coding runs with sandbox isolation, durable journals, and
 
 - Runs the ReAct loop (`tool_calling`) or programmatic `execute_code` (`code_mode`) against a pinned Git revision (`HEAD`).
 - Enforces iteration, token, USD cost, and wall-clock budgets (`budget_action = "timeout" | "pause"`).
+- Shows the model those limits and its usage against them, so it can pace the work. See [What the model sees about its limits](#what-the-model-sees-about-its-limits).
 - Routes destructive operations through `ApprovalGate` (`auto`, `prompt`, or `deny`) and supports bounded `spawn_subagent` delegation.
 - Exports the candidate diff and grades it on an isolated clean checkout with `--verify-command`.
 - Appends `run-event-v1` (`stream.jsonl`) and `run-journal-v1` (`journal.jsonl`) logs under `~/.agent-forge/runs/<run_id>/`.
@@ -66,3 +67,15 @@ make eval
 - [Technical specification: Sandbox & Agent Core](../spec/sandbox-and-agent.md)
 - [Configuration](../configuration.md)
 - [Paired baseline v0.8.0](../eval/baseline-v0.8.0.md)
+
+## What the model sees about its limits
+
+A model plans better when it can see its limits, so every run shows them. The limits stay enforced either way.
+
+| Where | What the model reads |
+| --- | --- |
+| End of the system prompt | `[Run limits] This task may use up to 25 steps (one step is one model reply), 200,000 tokens across all model calls, ...` |
+| End of each step's last tool result | `[Run status] step 3 of 25 · 41,200 of 200,000 tokens · 1m 15s elapsed` |
+
+The notes list only the limits that are set: cost and time appear when `max_cost_usd` or `max_duration_seconds` is configured. Tokens count every model call, prompt included, so a long run uses its token budget faster than its context window suggests. Studio replays tool output without the status line.
+

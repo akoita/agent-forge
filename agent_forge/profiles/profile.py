@@ -57,6 +57,10 @@ class AgentProfile(BaseModel):
     llm_provider: str | None = None
     llm_model: str | None = None
     max_iterations: int | None = Field(default=None, ge=1)
+    reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"] | None = (
+        None
+    )
+    """Effort setting sent to models that support one. Use it instead of prompt text."""
     capabilities: list[str] = Field(default_factory=list)
     completion_contract: CompletionContractConfig | None = None
 

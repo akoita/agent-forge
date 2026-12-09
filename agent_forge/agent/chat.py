@@ -107,7 +107,9 @@ def _agent_config_from_runtime(
 ) -> AgentConfig:
     provider = session.provider or cfg.agent.default_provider
     model = session.model or cfg.agent.default_model
-    raw_effort = getattr(cfg.agent, "reasoning_effort", None)
+    raw_effort = getattr(profile, "reasoning_effort", None) or getattr(
+        cfg.agent, "reasoning_effort", None
+    )
     raw_mode = getattr(cfg.agent, "thinking_mode", None)
     raw_budget = getattr(cfg.agent, "thinking_budget_tokens", None)
     raw_level = getattr(cfg.agent, "thinking_level", None)
