@@ -315,7 +315,7 @@ def test_config_env_and_cli_approval_mode(
         )
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr("agent_forge.cli._run_agent", _fake_run_agent)
+    monkeypatch.setattr("agent_forge.cli.runs._run_agent", _fake_run_agent)
     runner = CliRunner()
     res = runner.invoke(
         cli_main,

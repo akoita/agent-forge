@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from agent_forge.acp.server import _ToolCallIds
-from agent_forge.agent import core
+from agent_forge.agent import tool_execution as core
 from agent_forge.orchestration.event_stream import JournalEventSink
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.sandbox import output_stream

@@ -224,9 +224,9 @@ class TestConfigCliAndPromptWiring:
         fake_cfg.providers = {"gemini": MagicMock(api_key_env="GEMINI_API_KEY")}
 
         with (
-            patch("agent_forge.cli.load_config", return_value=fake_cfg) as mock_load_config,
-            patch("agent_forge.cli._run_agent"),
-            patch("agent_forge.cli._emit_run_output"),
+            patch("agent_forge.cli.runs.load_config", return_value=fake_cfg) as mock_load_config,
+            patch("agent_forge.cli.runs._run_agent"),
+            patch("agent_forge.cli.runs._emit_run_output"),
         ):
             res = CliRunner().invoke(
                 main,

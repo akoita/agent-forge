@@ -443,7 +443,7 @@ class TestProfileExtensionAndLoopEnforcement:
 
 def test_cli_contract_flag_and_exit_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`agent-forge run --contract coding-fix` exits 1 and reports unmet clauses on no-op."""
-    monkeypatch.setattr("agent_forge.cli.USER_CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("agent_forge.cli.run_support.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr("agent_forge.agent.persistence.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr("agent_forge.config.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr(
@@ -465,7 +465,7 @@ def test_cli_contract_flag_and_exit_code(tmp_path: Path, monkeypatch: pytest.Mon
 
     with (
         patch("agent_forge.sandbox.factory.create_sandbox", return_value=sb),
-        patch("agent_forge.cli.create_provider", return_value=llm),
+        patch("agent_forge.cli.run_support.create_provider", return_value=llm),
     ):
         res_fail = runner.invoke(
             cli_main,

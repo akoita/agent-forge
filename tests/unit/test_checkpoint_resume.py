@@ -376,7 +376,7 @@ def test_cli_resume_command_json_and_completed_rejection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runs_dir = tmp_path / "runs"
-    monkeypatch.setattr("agent_forge.cli.USER_CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("agent_forge.cli.run_support.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr("agent_forge.agent.persistence.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr("agent_forge.config.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr(
@@ -450,7 +450,7 @@ def test_cli_resume_command_json_and_completed_rejection(
     with (
         patch("agent_forge.sandbox.factory.create_sandbox", return_value=sandbox),
         patch("agent_forge.agent.verification.create_sandbox", return_value=sandbox),
-        patch("agent_forge.cli.create_provider", return_value=llm),
+        patch("agent_forge.cli.run_support.create_provider", return_value=llm),
     ):
         res = runner.invoke(
             cli_main,

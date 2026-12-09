@@ -42,7 +42,7 @@ Read [AGENTS.md](../../AGENTS.md) (§ 1 Quality gates and § 2 Change delivery &
 make check
 ```
 
-Expected: formatting, `ruff`, `mypy`, `check_boundaries.py`, `check_release.py`, `docs_check.py`, and `tests/unit` all pass with exit code `0`.
+Expected: formatting, `ruff`, `mypy`, `check_boundaries.py`, `check_module_size.py`, `check_release.py`, `docs_check.py`, and `tests/unit` all pass with exit code `0`.
 
 ## Common mistakes
 

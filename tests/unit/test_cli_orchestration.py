@@ -72,7 +72,7 @@ class TestDirectModeEventBus:
         from agent_forge.cli import _run_agent
 
         with (
-            patch("agent_forge.cli.create_provider") as mock_llm_factory,
+            patch("agent_forge.cli.run_support.create_provider") as mock_llm_factory,
             patch("agent_forge.tools.create_default_registry") as mock_tools,
             patch("agent_forge.agent.core.react_loop", new_callable=AsyncMock) as mock_react,
             patch("agent_forge.sandbox.factory.create_sandbox") as mock_create_sandbox,
@@ -95,7 +95,7 @@ class TestDirectModeEventBus:
         from agent_forge.cli import _run_agent
 
         with (
-            patch("agent_forge.cli.create_provider") as mock_llm_factory,
+            patch("agent_forge.cli.run_support.create_provider") as mock_llm_factory,
             patch("agent_forge.tools.create_default_registry") as mock_tools,
             patch("agent_forge.agent.core.react_loop", new_callable=AsyncMock) as mock_react,
             patch("agent_forge.sandbox.factory.create_sandbox") as mock_create_sandbox,
@@ -128,7 +128,7 @@ class TestMemoryQueueMode:
         from agent_forge.cli import _run_agent_queued
 
         with (
-            patch("agent_forge.cli._make_task_runner") as mock_make_runner,
+            patch("agent_forge.cli.run_support._make_task_runner") as mock_make_runner,
             patch("agent_forge.orchestration.worker.Worker.start", new_callable=AsyncMock),
             patch("agent_forge.orchestration.worker.Worker.stop", new_callable=AsyncMock),
             patch(
@@ -169,7 +169,7 @@ class TestMemoryQueueMode:
         enqueue_calls: list[str] = []
 
         with (
-            patch("agent_forge.cli._make_task_runner") as mock_make_runner,
+            patch("agent_forge.cli.run_support._make_task_runner") as mock_make_runner,
             patch("agent_forge.orchestration.worker.Worker.start", new_callable=AsyncMock),
             patch(
                 "agent_forge.orchestration.worker.Worker.stop",
@@ -214,7 +214,7 @@ class TestMemoryQueueMode:
         from agent_forge.cli import _run_agent_queued
 
         with (
-            patch("agent_forge.cli._make_task_runner") as mock_make_runner,
+            patch("agent_forge.cli.run_support._make_task_runner") as mock_make_runner,
             patch("agent_forge.orchestration.worker.Worker.start", new_callable=AsyncMock),
             patch("agent_forge.orchestration.worker.Worker.stop", new_callable=AsyncMock),
             patch(
@@ -287,7 +287,7 @@ class TestRedisQueueMode:
         from agent_forge.cli import _run_agent_queued
 
         with (
-            patch("agent_forge.cli._make_task_runner") as mock_make_runner,
+            patch("agent_forge.cli.run_support._make_task_runner") as mock_make_runner,
             patch("agent_forge.orchestration.redis_queue.RedisQueue") as mock_redis_cls,
             patch("agent_forge.orchestration.worker.Worker.start", new_callable=AsyncMock),
             patch("agent_forge.orchestration.worker.Worker.stop", new_callable=AsyncMock),
@@ -326,7 +326,7 @@ class TestRedisQueueMode:
         from agent_forge.cli import _run_agent_queued
 
         with (
-            patch("agent_forge.cli._make_task_runner") as mock_make_runner,
+            patch("agent_forge.cli.run_support._make_task_runner") as mock_make_runner,
             patch("agent_forge.orchestration.redis_queue.RedisQueue") as mock_redis_cls,
             patch("agent_forge.orchestration.worker.Worker.start", new_callable=AsyncMock),
             patch("agent_forge.orchestration.worker.Worker.stop", new_callable=AsyncMock),
@@ -372,7 +372,7 @@ class TestQueueModeCleanup:
         from agent_forge.cli import _run_agent_queued
 
         with (
-            patch("agent_forge.cli._make_task_runner") as mock_make_runner,
+            patch("agent_forge.cli.run_support._make_task_runner") as mock_make_runner,
             patch("agent_forge.orchestration.worker.Worker.start", new_callable=AsyncMock),
             patch(
                 "agent_forge.orchestration.worker.Worker.stop",
@@ -416,7 +416,7 @@ class TestQueueModeCleanup:
         from agent_forge.cli import _run_agent_queued
 
         with (
-            patch("agent_forge.cli._make_task_runner") as mock_make_runner,
+            patch("agent_forge.cli.run_support._make_task_runner") as mock_make_runner,
             patch("agent_forge.orchestration.redis_queue.RedisQueue") as mock_redis_cls,
             patch(
                 "agent_forge.orchestration.worker.Worker.start",
@@ -468,7 +468,7 @@ class TestMakeTaskRunner:
         from agent_forge.cli import _make_task_runner
 
         with (
-            patch("agent_forge.cli.create_provider") as mock_llm_factory,
+            patch("agent_forge.cli.run_support.create_provider") as mock_llm_factory,
             patch("agent_forge.agent.core.react_loop", new_callable=AsyncMock) as mock_react,
             patch("agent_forge.sandbox.factory.create_sandbox") as mock_create_sandbox,
         ):
@@ -513,7 +513,7 @@ def test_run_uses_configured_adapter(
     with (
         patch("agent_forge.sandbox.factory.create_sandbox", return_value=AsyncMock()),
         patch("agent_forge.agent.core.react_loop", return_value=_mock_react_result()) as react,
-        patch("agent_forge.cli._emit_run_output"),
+        patch("agent_forge.cli.runs._emit_run_output"),
     ):
         result = CliRunner().invoke(
             main, ["run", "--task", "Check a fixture", "--repo", str(tmp_path), *queue_args]
@@ -550,7 +550,7 @@ async def test_worker_preserves_cli_agent_outcome(state: str) -> None:
     await queue.enqueue(task)
     result = AgentRun(task.task_description, task.repo_path, task.config, state=RunState(state))
     with (
-        patch("agent_forge.cli.create_provider", return_value=AsyncMock()),
+        patch("agent_forge.cli.run_support.create_provider", return_value=AsyncMock()),
         patch("agent_forge.sandbox.factory.create_sandbox", return_value=AsyncMock()),
         patch("agent_forge.agent.core.react_loop", return_value=result) as react,
     ):

@@ -332,9 +332,9 @@ class TestReasoningPayloadsAndCliProfileWiring:
         )
 
         with (
-            patch("agent_forge.cli.load_config", return_value=cfg) as mock_load,
-            patch("agent_forge.cli._run_agent"),
-            patch("agent_forge.cli._emit_run_output"),
+            patch("agent_forge.cli.runs.load_config", return_value=cfg) as mock_load,
+            patch("agent_forge.cli.runs._run_agent"),
+            patch("agent_forge.cli.runs._emit_run_output"),
         ):
             res = CliRunner().invoke(
                 main,

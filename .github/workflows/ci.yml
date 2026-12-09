@@ -32,6 +32,9 @@ jobs:
       - name: Check core boundaries
         run: python scripts/check_boundaries.py
 
+      - name: Check module size
+        run: python scripts/check_module_size.py
+
       - name: Check release version consistency
         run: python scripts/check_release.py
 

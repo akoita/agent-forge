@@ -525,7 +525,7 @@ class TestACPWebSocketLifecycleAndPTY:
         monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
         monkeypatch.setenv("CUSTOM_ACP_TOKEN", _TEST_TOKEN)
 
-        with patch("agent_forge.cli.load_config", return_value=ForgeConfig()):
+        with patch("agent_forge.cli.runs.load_config", return_value=ForgeConfig()):
             runner = CliRunner()
             result = runner.invoke(
                 main,
@@ -624,7 +624,7 @@ class TestACPWebSocketLifecycleAndPTY:
         monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
         monkeypatch.setenv("CUSTOM_STUDIO_TOKEN", _TEST_TOKEN)
 
-        with patch("agent_forge.cli.load_config", return_value=ForgeConfig()):
+        with patch("agent_forge.cli.runs.load_config", return_value=ForgeConfig()):
             runner = CliRunner()
             result = runner.invoke(
                 main,
@@ -828,7 +828,7 @@ class TestStudioWithoutWorkspace:
         monkeypatch.chdir(tmp_path)
 
         runner = CliRunner()
-        with patch("agent_forge.cli.load_config", return_value=ForgeConfig()):
+        with patch("agent_forge.cli.runs.load_config", return_value=ForgeConfig()):
             result = runner.invoke(main, ["studio", "--no-open", "--no-rebuild-ui"])
         assert result.exit_code == 0, result.output
         assert "pick one in Studio" in result.output
@@ -839,7 +839,7 @@ class TestStudioWithoutWorkspace:
         assert login.json()["suggestedWorkspace"] == str(tmp_path.resolve())
 
         called.clear()
-        with patch("agent_forge.cli.load_config", return_value=ForgeConfig()):
+        with patch("agent_forge.cli.runs.load_config", return_value=ForgeConfig()):
             missing = runner.invoke(
                 main, ["studio", "--workspace", str(tmp_path / "nope"), "--no-open"]
             )
@@ -900,7 +900,7 @@ class TestStudioAutoConnect:
         monkeypatch.delenv("AGENT_FORGE_ACP_TOKEN", raising=False)
         monkeypatch.chdir(tmp_path)
 
-        with patch("agent_forge.cli.load_config", return_value=ForgeConfig()):
+        with patch("agent_forge.cli.runs.load_config", return_value=ForgeConfig()):
             result = CliRunner().invoke(main, ["studio", "--no-rebuild-ui"])
         assert result.exit_code == 0, result.output
         assert called["opened"].startswith("file://")
