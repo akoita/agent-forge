@@ -14,6 +14,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Changed
 - **Token budgets sized from the step limit:** `max_tokens_per_run` counts every model call, prompt included, so the 200,000 default stopped long runs at about step 10 of 25. Defaults now allow 40,000 tokens per step: 1,000,000 per run, 400,000 per subagent, 480,000 per Super-Agent ticket, 1,600,000 per Studio thread and 6,000,000 per Super-Agent run. Settings you set yourself are unchanged. See [token budget eval](docs/eval/token-budget-2026-12.md).
+- **Smaller core modules (#292):** `agent_forge/cli.py` is now the `agent_forge/cli/` package, one module per command group, loaded only when its command runs. The hosted service moves its `/v1/runs` routes to `runs_router.py` and splits `HostedRunService` into access, source and execution modules. Tool execution leaves `agent/core.py` for `agent/tool_execution.py`. Behavior and `agent_forge.cli:main` are unchanged; patch private CLI helpers in their new module. A CI check (`scripts/check_module_size.py`) caps modules at 1,500 lines; five older modules over it may only shrink.
 
 ### Fixed
 - `AGENT_FORGE_SKILLS_*`, `AGENT_FORGE_HOOKS_ENABLED` and `AGENT_FORGE_HOOKS_ALLOW_PROJECT` environment variables now take effect; they were documented but ignored.

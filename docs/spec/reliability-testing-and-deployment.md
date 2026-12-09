@@ -119,7 +119,7 @@ agent-forge/
 │   ├── acp/                         # ACP server (stdio + WebSocket/Workspace/PTY bridge)
 │   ├── agent/                       # ReAct & Code Mode loop, subagents, DevSession, verification
 │   ├── auth.py                      # Host-side credential store
-│   ├── cli.py                       # Click CLI entrypoint
+│   ├── cli/                         # Click CLI, one module per command group
 │   ├── config.py                    # Layered configuration models
 │   ├── eval/                        # 12-task deterministic benchmark corpus
 │   ├── extensions/                  # Extension SDK & entry-point discovery

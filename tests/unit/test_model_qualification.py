@@ -206,7 +206,10 @@ def test_run_uses_named_model_profile(tmp_path: Path, monkeypatch: pytest.Monkey
     )
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OPENAI_API_KEY", "recorded-key")
-    with patch("agent_forge.cli._run_agent") as run, patch("agent_forge.cli._emit_run_output"):
+    with (
+        patch("agent_forge.cli.runs._run_agent") as run,
+        patch("agent_forge.cli.runs._emit_run_output"),
+    ):
         result = CliRunner().invoke(
             main, ["run", "--task", "Fix a fixture", "--repo", ".", "--model-profile", "candidate"]
         )
@@ -270,7 +273,7 @@ def test_qualification_reports_independent_fix(
     report = {"live_tool_exchange": {"status": "passed"}, "independent_fix": {"status": "not_run"}}
     with (
         patch("agent_forge.llm.qualification.qualification_report", return_value=report),
-        patch("agent_forge.cli._run_agent", return_value=run) as run_agent,
+        patch("agent_forge.cli.models._run_agent", return_value=run) as run_agent,
     ):
         result = CliRunner().invoke(
             main,

@@ -220,7 +220,7 @@ async def test_failed_dispatch_recovers_once_queue_returns(
         await hook(run, AsyncMock(), AsyncMock(), AsyncMock())
         return run
 
-    with patch("agent_forge.service.app.run_agent_task", side_effect=fake_run_agent_task):
+    with patch("agent_forge.service.execution.run_agent_task", side_effect=fake_run_agent_task):
         async with (
             app.router.lifespan_context(app),
             httpx.AsyncClient(
@@ -301,7 +301,7 @@ async def test_duplicate_delivery_executes_once(
         await kwargs["post_run_hook"](run, AsyncMock(), AsyncMock(), AsyncMock())
         return run
 
-    with patch("agent_forge.service.app.run_agent_task", side_effect=fake_run_agent_task):
+    with patch("agent_forge.service.execution.run_agent_task", side_effect=fake_run_agent_task):
         async with (
             app.router.lifespan_context(app),
             httpx.AsyncClient(
@@ -396,7 +396,7 @@ async def test_expired_lease_fences_stale_worker(
         await kwargs["post_run_hook"](run, AsyncMock(), AsyncMock(), AsyncMock())
         return run
 
-    with patch("agent_forge.service.app.run_agent_task", side_effect=fake_run):
+    with patch("agent_forge.service.execution.run_agent_task", side_effect=fake_run):
         svc_a._ensure_store_initialized()
         svc_a._client_policies = load_client_registry(clients_path)
         svc_b._client_policies = svc_a._client_policies
@@ -469,7 +469,7 @@ async def test_api_restart_preserves_completed_and_recovers_in_flight(
     # Service instance #1 completes run1, and leaves run2 queued/running across crash
     app1 = create_app(config=cfg)
     svc1: HostedRunService = app1.state.service
-    with patch("agent_forge.service.app.run_agent_task", side_effect=fake_run_agent_task):
+    with patch("agent_forge.service.execution.run_agent_task", side_effect=fake_run_agent_task):
         async with (
             app1.router.lifespan_context(app1),
             httpx.AsyncClient(
@@ -508,7 +508,7 @@ async def test_api_restart_preserves_completed_and_recovers_in_flight(
 
     # Service instance #2 starts fresh against same service_root
     app2 = create_app(config=cfg)
-    with patch("agent_forge.service.app.run_agent_task", side_effect=fake_run_agent_task):
+    with patch("agent_forge.service.execution.run_agent_task", side_effect=fake_run_agent_task):
         async with (
             app2.router.lifespan_context(app2),
             httpx.AsyncClient(

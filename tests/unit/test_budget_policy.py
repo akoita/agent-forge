@@ -297,7 +297,7 @@ def test_cli_budget_flags_resume_and_cancel(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runs_dir = tmp_path / "runs"
-    monkeypatch.setattr("agent_forge.cli.USER_CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("agent_forge.cli.run_support.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr("agent_forge.agent.persistence.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr("agent_forge.config.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
@@ -320,7 +320,7 @@ def test_cli_budget_flags_resume_and_cancel(
         {"mix_stderr": False} if "mix_stderr" in inspect.signature(CliRunner).parameters else {}
     )
     runner = CliRunner(**runner_options)
-    with patch("agent_forge.cli._run_agent", _fake_run_agent):
+    with patch("agent_forge.cli.runs._run_agent", _fake_run_agent):
         run_res = runner.invoke(
             cli_main,
             [
@@ -377,7 +377,7 @@ def test_cli_budget_flags_resume_and_cancel(
         agent_run.state = RunState.COMPLETED
         return agent_run
 
-    with patch("agent_forge.cli._execute_with_workspace", _fake_exec_ws):
+    with patch("agent_forge.cli.runs._execute_with_workspace", _fake_exec_ws):
         resume_res = runner.invoke(
             cli_main,
             ["resume", paused2.id, "--max-tokens", "5000", "--output-format", "json"],

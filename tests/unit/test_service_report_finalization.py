@@ -270,8 +270,11 @@ class TestReportRecoveryIntegration:
         llm.close = AsyncMock()
 
         with (
-            patch("agent_forge.service.app.create_sandbox", return_value=self._local_sandbox(repo)),
-            patch("agent_forge.service.app.create_provider", return_value=llm),
+            patch(
+                "agent_forge.service.execution.create_sandbox",
+                return_value=self._local_sandbox(repo),
+            ),
+            patch("agent_forge.service.execution.create_provider", return_value=llm),
         ):
             runner = service._make_task_runner()
             await runner(task)
@@ -324,8 +327,11 @@ class TestReportRecoveryIntegration:
         llm.close = AsyncMock()
 
         with (
-            patch("agent_forge.service.app.create_provider", return_value=llm),
-            patch("agent_forge.service.app.create_sandbox", return_value=self._local_sandbox(repo)),
+            patch("agent_forge.service.execution.create_provider", return_value=llm),
+            patch(
+                "agent_forge.service.execution.create_sandbox",
+                return_value=self._local_sandbox(repo),
+            ),
         ):
             runner = service._make_task_runner()
             with pytest.raises(RuntimeError, match="run completed without writing"):
@@ -391,8 +397,11 @@ class TestReportRecoveryIntegration:
         llm.close = AsyncMock()
 
         with (
-            patch("agent_forge.service.app.create_provider", return_value=llm),
-            patch("agent_forge.service.app.create_sandbox", return_value=self._local_sandbox(repo)),
+            patch("agent_forge.service.execution.create_provider", return_value=llm),
+            patch(
+                "agent_forge.service.execution.create_sandbox",
+                return_value=self._local_sandbox(repo),
+            ),
         ):
             runner = service._make_task_runner()
             await runner(task)

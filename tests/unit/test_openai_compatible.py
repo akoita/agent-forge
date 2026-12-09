@@ -657,8 +657,8 @@ class TestProbingAndCLI:
 
         # Keyless CLI run via --provider + --base-url AND via --model-profile succeeds
         with (
-            patch("agent_forge.cli._run_agent") as mock_run,
-            patch("agent_forge.cli._emit_run_output"),
+            patch("agent_forge.cli.runs._run_agent") as mock_run,
+            patch("agent_forge.cli.runs._emit_run_output"),
         ):
             r1 = runner.invoke(
                 main,

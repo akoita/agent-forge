@@ -1,0 +1,394 @@
+"""`agent-forge super`: Super-Agent tickets."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import click
+from rich.table import Table
+
+from agent_forge.config import ForgeConfig, load_config
+
+if TYPE_CHECKING:
+    from typing import Literal
+
+from agent_forge.cli._console import console, err_console
+from agent_forge.cli.run_support import _build_approval_gate, _build_cli_overrides
+
+# ---------------------------------------------------------------------------
+# super
+# ---------------------------------------------------------------------------
+
+
+def _build_super_dispatcher(
+    repo: str,
+    ledger: Any,
+    cfg: ForgeConfig,
+    *,
+    max_workers: int | None = None,
+    verify_command: str | None = None,
+    auto_integrate: bool | None = None,
+    merge_strategy: Literal["merge", "rebase"] | None = None,
+    target_branch: str | None = None,
+    provider_override: str | None = None,
+    build_worker: bool = True,
+) -> Any:
+    from agent_forge.orchestration.super_agent_runtime import build_super_dispatcher
+
+    return build_super_dispatcher(
+        repo,
+        ledger,
+        cfg,
+        approval_gate=_build_approval_gate(cfg.super_agent.approval_mode),
+        max_workers=max_workers,
+        verify_command=verify_command,
+        auto_integrate=auto_integrate,
+        merge_strategy=merge_strategy,
+        target_branch=target_branch,
+        provider_override=provider_override,
+        build_worker=build_worker,
+    )
+
+
+def _super_tickets_need_attention(tickets: list[dict[str, Any]]) -> bool:
+    """Return True when any ticket failed or waits on a human decision."""
+    return any(item.get("state") in {"failed", "blocked_on_human"} for item in tickets)
+
+
+def _render_super_tickets_table(tickets: list[dict[str, Any]], title: str) -> None:
+    if not tickets:
+        console.print("[dim]No Super-Agent tickets recorded.[/dim]")
+        return
+    table = Table(title=title)
+    table.add_column("Ticket", style="cyan")
+    table.add_column("State", style="green")
+    table.add_column("Kind")
+    table.add_column("Risk")
+    table.add_column("Title")
+    table.add_column("Scope")
+    for item in tickets:
+        table.add_row(
+            str(item.get("ticket_id", "")),
+            str(item.get("state", "")),
+            str(item.get("kind", "")),
+            str(item.get("risk_level", "")),
+            str(item.get("title", "")),
+            ", ".join(item.get("scope_globs") or []) or "*",
+        )
+    console.print(table)
+    # Show why a ticket stopped, so users need not dig through the ledger JSON.
+    for item in tickets:
+        reason = str(item.get("blocked_reason") or "").strip()
+        if reason and item.get("state") in {"failed", "blocked_on_human"}:
+            console.print(
+                f"[yellow]{item.get('ticket_id', '')}[/yellow] {item.get('state')}: {reason}",
+                soft_wrap=True,
+            )
+
+
+@click.group("super")
+def super_group() -> None:
+    """Orchestrate multi-ticket project inputs via the Super-Agent engine."""
+
+
+@super_group.command("run")
+@click.argument("prompt")
+@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
+@click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option(
+    "--admission-mode",
+    type=click.Choice(["guarded", "strict", "auto"], case_sensitive=False),
+    default=None,
+)
+@click.option("--max-workers", type=int, default=None)
+@click.option("--verify-command", default=None)
+@click.option("--auto-integrate/--no-auto-integrate", default=None)
+@click.option("--plan-only", is_flag=True, help="Route and admit tickets without running workers.")
+@click.option("--idempotency-key", default=None)
+@click.option("--provider", default=None)
+@click.option("--model", default=None)
+@click.option(
+    "--output-format",
+    default="text",
+    type=click.Choice(["text", "json"], case_sensitive=False),
+)
+def super_run(
+    prompt: str,
+    repo: str,
+    ledger_dir: Path | None,
+    admission_mode: str | None,
+    max_workers: int | None,
+    verify_command: str | None,
+    auto_integrate: bool | None,
+    plan_only: bool,
+    idempotency_key: str | None,
+    provider: str | None,
+    model: str | None,
+    output_format: str,
+) -> None:
+    """Normalize, repartition, and optionally execute a project prompt via Super-Agent."""
+    from agent_forge.orchestration.event_stream import JournalEventSink
+    from agent_forge.orchestration.events import EventBus
+    from agent_forge.orchestration.super_agent_store import (
+        build_super_router,
+        load_super_ledger,
+        serialize_super_state,
+    )
+
+    overrides = _build_cli_overrides(model=model, provider=provider, max_iterations=None)
+    cfg = load_config(cli_overrides=overrides or None)
+    ledger, resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+    bus = EventBus()
+    normalized_mode: Literal["guarded", "strict", "auto"] | None = (
+        admission_mode.lower()  # type: ignore[assignment]
+        if admission_mode
+        else None
+    )
+    router = build_super_router(
+        repo, ledger, config=cfg, admission_mode=normalized_mode, event_bus=bus
+    )
+
+    async def _run() -> dict[str, Any]:
+        sink = JournalEventSink()
+        await sink.attach(bus)
+        try:
+            route = await router.route_input(prompt, source="cli", idempotency_key=idempotency_key)
+            if not plan_only and route.admitted_ids:
+                dispatcher, _disp_bus = _build_super_dispatcher(
+                    repo,
+                    ledger,
+                    cfg,
+                    max_workers=max_workers,
+                    verify_command=verify_command,
+                    auto_integrate=auto_integrate,
+                    provider_override=provider,
+                    build_worker=True,
+                )
+                await dispatcher.run_until_idle(parent_input_id=route.project_input.input_id)
+        finally:
+            await sink.detach(bus)
+        state = serialize_super_state(ledger, resolved_dir)
+        state["input_id"] = route.project_input.input_id
+        state["admitted_ids"] = list(route.admitted_ids)
+        state["blocked_ids"] = list(route.blocked_ids)
+        return state
+
+    try:
+        payload = asyncio.run(_run())
+    except (RuntimeError, ValueError) as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        sys.exit(1)
+
+    if output_format.lower() == "json":
+        click.echo(json.dumps(payload, indent=2))
+        return
+    console.print(
+        f"[bold]Super-Agent Input:[/bold] {payload['input_id']} "
+        f"(admitted={len(payload['admitted_ids'])}, blocked={len(payload['blocked_ids'])})"
+    )
+    _render_super_tickets_table(payload["tickets"], "Super-Agent Tickets")
+    if _super_tickets_need_attention(payload["tickets"]):
+        err_console.print(
+            "Some tickets failed or need you. See `agent-forge super inbox` to resolve them."
+        )
+        sys.exit(1)
+
+
+@super_group.command("status")
+@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
+@click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--state", "state_filter", default=None)
+@click.option(
+    "--output-format",
+    default="text",
+    type=click.Choice(["text", "json"], case_sensitive=False),
+)
+def super_status(
+    repo: str,
+    ledger_dir: Path | None,
+    state_filter: str | None,
+    output_format: str,
+) -> None:
+    """Show persisted Super-Agent ticket DAG state and counters."""
+    from agent_forge.orchestration.super_agent_store import load_super_ledger, serialize_super_state
+
+    cfg = load_config()
+    ledger, resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+    payload = serialize_super_state(ledger, resolved_dir)
+    if state_filter:
+        wanted = state_filter.strip().lower()
+        payload["tickets"] = [t for t in payload["tickets"] if t["state"] == wanted]
+    if output_format.lower() == "json":
+        click.echo(json.dumps(payload, indent=2))
+        return
+    _render_super_tickets_table(payload["tickets"], "Super-Agent Status")
+
+
+@super_group.command("inbox")
+@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
+@click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--all", "include_resolved", is_flag=True, help="Include resolved Inbox items.")
+@click.option(
+    "--output-format",
+    default="text",
+    type=click.Choice(["text", "json"], case_sensitive=False),
+)
+def super_inbox(
+    repo: str,
+    ledger_dir: Path | None,
+    include_resolved: bool,
+    output_format: str,
+) -> None:
+    """List pending Super-Agent Attention Inbox items."""
+    from agent_forge.orchestration.super_agent_store import load_super_ledger
+
+    cfg = load_config()
+    ledger, _resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+    items = [
+        item.model_dump(mode="json")
+        for item in ledger.list_inbox(unresolved_only=not include_resolved)
+    ]
+    if output_format.lower() == "json":
+        click.echo(json.dumps({"items": items}, indent=2))
+        return
+    if not items:
+        console.print("[dim]Attention Inbox is empty.[/dim]")
+        return
+    table = Table(title="Super-Agent Attention Inbox")
+    table.add_column("Item ID", style="cyan")
+    table.add_column("Kind")
+    table.add_column("Resolved")
+    table.add_column("Tickets")
+    table.add_column("Summary")
+    for item in items:
+        table.add_row(
+            item["item_id"],
+            item["kind"],
+            "yes" if item["resolved"] else "no",
+            ", ".join(item["ticket_ids"]),
+            item["summary"],
+        )
+    console.print(table)
+
+
+@super_group.command("approve")
+@click.argument("item_id")
+@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
+@click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option(
+    "--decision",
+    default="approve",
+    type=click.Choice(["approve", "reject"], case_sensitive=False),
+)
+@click.option("--note", default="")
+@click.option(
+    "--output-format",
+    default="text",
+    type=click.Choice(["text", "json"], case_sensitive=False),
+)
+def super_approve(
+    item_id: str,
+    repo: str,
+    ledger_dir: Path | None,
+    decision: str,
+    note: str,
+    output_format: str,
+) -> None:
+    """Resolve a Super-Agent Attention Inbox escalation item."""
+    from agent_forge.orchestration.super_agent import AttentionBudget
+    from agent_forge.orchestration.super_agent_store import load_super_ledger, serialize_super_state
+
+    cfg = load_config()
+    ledger, resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+    normalized: Literal["approve", "reject"] = (
+        "approve" if decision.lower() == "approve" else "reject"
+    )
+    try:
+        updated = AttentionBudget().resolve_item(ledger, item_id, normalized, resolution_note=note)
+    except KeyError:
+        err_console.print(f"[red]Inbox item not found:[/red] {item_id}")
+        sys.exit(1)
+
+    if output_format.lower() == "json":
+        payload = serialize_super_state(ledger, resolved_dir)
+        payload["transitioned_ids"] = [t.ticket_id for t in updated]
+        click.echo(json.dumps(payload, indent=2))
+        return
+    console.print(
+        f"[green]Resolved[/green] {item_id} ({normalized}); updated {len(updated)} ticket(s)."
+    )
+
+
+@super_group.command("integrate")
+@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
+@click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--target", default=None, help="Target branch (defaults to current HEAD).")
+@click.option(
+    "--strategy",
+    type=click.Choice(["merge", "rebase"], case_sensitive=False),
+    default=None,
+)
+@click.option(
+    "--ticket",
+    "ticket_ids",
+    multiple=True,
+    help="Integrate only this ticket, even one no verifier checked. Repeat for more.",
+)
+@click.option(
+    "--output-format",
+    default="text",
+    type=click.Choice(["text", "json"], case_sensitive=False),
+)
+def super_integrate(
+    repo: str,
+    ledger_dir: Path | None,
+    target: str | None,
+    strategy: str | None,
+    ticket_ids: tuple[str, ...],
+    output_format: str,
+) -> None:
+    """Integrate verified READY_FOR_REVIEW Super-Agent tickets in dependency order.
+
+    Tickets that ran with no verify command are skipped unless named with --ticket.
+    """
+    from agent_forge.orchestration.super_agent import TicketState
+    from agent_forge.orchestration.super_agent_store import load_super_ledger, serialize_super_state
+
+    cfg = load_config()
+    ledger, resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+    chosen_strategy: Literal["merge", "rebase"] | None = (
+        strategy.lower()  # type: ignore[assignment]
+        if strategy
+        else None
+    )
+    dispatcher, _bus = _build_super_dispatcher(
+        repo,
+        ledger,
+        cfg,
+        merge_strategy=chosen_strategy,
+        target_branch=target,
+        build_worker=False,
+    )
+    outcomes = asyncio.run(
+        dispatcher.integrate_ready_tickets(ticket_ids=list(ticket_ids) if ticket_ids else None)
+    )
+    integrated_ids = [
+        o.ticket.ticket_id for o in outcomes if o.ticket.state == TicketState.INTEGRATED
+    ]
+    blocked_ids = [o.ticket.ticket_id for o in outcomes if o.ticket.state != TicketState.INTEGRATED]
+    if output_format.lower() == "json":
+        payload = serialize_super_state(ledger, resolved_dir)
+        payload["integrated_ids"] = integrated_ids
+        payload["blocked_ids"] = blocked_ids
+        click.echo(json.dumps(payload, indent=2))
+    else:
+        console.print(
+            f"[bold]Integrated:[/bold] {len(integrated_ids)} | "
+            f"[yellow]Blocked:[/yellow] {len(blocked_ids)}"
+        )
+    if blocked_ids:
+        sys.exit(1)

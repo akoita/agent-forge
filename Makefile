@@ -62,9 +62,10 @@ docs-check:                ## Check documentation links, feature catalog, engine
 	python3 scripts/docs_check.py
 	python3 scripts/check_readme.py
 
-check:                     ## Run full local quality gate (lint, boundaries, release, docs, unit tests)
+check:                     ## Run full local quality gate (lint, boundaries, module size, release, docs, unit tests)
 	$(MAKE) lint
 	python3 scripts/check_boundaries.py
+	python3 scripts/check_module_size.py
 	python3 scripts/check_release.py
 	python3 scripts/docs_check.py
 	python3 scripts/check_readme.py

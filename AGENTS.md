@@ -189,7 +189,8 @@ Runners: `make test-unit`, `make test-integration`, `make test` (all + coverage)
 ## 7. Code quality
 
 - Run `make check` before opening a PR (`make lint`,
-  `scripts/check_boundaries.py`, `scripts/check_release.py`,
+  `scripts/check_boundaries.py`, `scripts/check_module_size.py`,
+  `scripts/check_release.py`,
   `scripts/docs_check.py`, `scripts/check_readme.py`, and `make test-unit`).
 - **Keep `README.md` a short visitor page** (under 150 lines, checked in CI):
   a pitch, a minimal quick start, and links. Put how-to steps in

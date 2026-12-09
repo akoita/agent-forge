@@ -109,9 +109,10 @@ in this monorepo.
 
 ## Layer Responsibilities
 
-### CLI Layer (`agent_forge/cli.py`)
+### CLI Layer (`agent_forge/cli/`)
 
-- Click-based commands: `run`, `status`, `list`, `config`, `serve`
+- Click-based commands, one module per command group (`runs.py`, `chat.py`, `studio.py`, `super_agent.py`, ...). `agent_forge/cli/__init__.py` holds the root group, which imports a group's module only when that command runs, so optional extras stay optional.
+- `run_support.py` holds the helpers the run commands share: config overrides, provider, sandbox and output.
 - Two execution modes for `run`:
   - **Direct mode** (default) — CLI creates an `EventBus` and calls `react_loop()` directly
   - **Queue mode** (`--queue memory|redis`) — CLI enqueues a `Task`, a `Worker` dequeues and runs it
@@ -123,6 +124,8 @@ in this monorepo.
 | Module           | Purpose                                                                             |
 | ---------------- | ----------------------------------------------------------------------------------- |
 | `core.py`        | ReAct loop — the main Observe → Reason → Act cycle                                  |
+| `tool_execution.py` | Tool calls for the loop: approval, hooks, retries, parallel read-only batches, replay |
+| `loop_journal.py` | Journal and event helpers shared by the loop and tool execution                    |
 | `models.py`      | Data classes: `AgentRun`, `AgentConfig`, `RunState`, `ToolInvocation`               |
 | `state.py`       | State machine with valid transitions (PENDING → RUNNING → COMPLETED/FAILED/TIMEOUT) |
 | `persistence.py` | Save/load runs to `~/.agent-forge/runs/<id>/` as JSON + JSONL                       |
@@ -223,7 +226,8 @@ The CLI wires these together: `CLI → TaskQueue.enqueue() → Worker.dequeue() 
 Hosted mode reuses the same queue, worker, sandbox, and persistence layers, but
 adds a FastAPI edge for machine clients plus client auth/policy enforcement.
 
-- `agent_forge/service/app.py` exposes the hosted `/v1/runs` contract
+- `agent_forge/service/app.py` builds the FastAPI app and `HostedRunService`; `runs_router.py` holds the `/v1/runs` routes
+- `HostedRunService` is split by concern: `access.py` (authentication, authorization, quotas), `sources.py` (source materialization) and `execution.py` (leased run execution)
 - `agent_forge/service/security.py` loads client policy from the hosted client registry
 - `agent_forge/service/client.py` provides the Proof-of-Audit compatibility harness
 

@@ -80,8 +80,8 @@ class TestRunCommand:
         env["GEMINI_API_KEY"] = "test-key"
         report_file = tmp_path / "report.json"
         with (
-            patch("agent_forge.cli._run_agent", side_effect=fake_run),
-            patch("agent_forge.cli.USER_CONFIG_DIR", tmp_path),
+            patch("agent_forge.cli.runs._run_agent", side_effect=fake_run),
+            patch("agent_forge.cli.run_support.USER_CONFIG_DIR", tmp_path),
         ):
             result = runner.invoke(
                 main,
@@ -142,9 +142,9 @@ class TestRunCommand:
         fake_cfg.providers = {"gemini": MagicMock(api_key_env="GEMINI_API_KEY")}
 
         with (
-            patch("agent_forge.cli.load_config", return_value=fake_cfg) as mock_load_config,
-            patch("agent_forge.cli._run_agent") as mock_run_agent,
-            patch("agent_forge.cli._emit_run_output") as mock_emit,
+            patch("agent_forge.cli.runs.load_config", return_value=fake_cfg) as mock_load_config,
+            patch("agent_forge.cli.runs._run_agent") as mock_run_agent,
+            patch("agent_forge.cli.runs._emit_run_output") as mock_emit,
         ):
             result = runner.invoke(
                 main,
@@ -223,7 +223,7 @@ class TestStatusCommand:
         runner = _runner()
         with (
             patch("agent_forge.agent.persistence._default_runs_dir", return_value=tmp_path),
-            patch("agent_forge.cli.USER_CONFIG_DIR", tmp_path.parent),
+            patch("agent_forge.cli.run_support.USER_CONFIG_DIR", tmp_path.parent),
         ):
             result = runner.invoke(main, ["status", run.id, "--output-format", "json"])
 
@@ -240,7 +240,7 @@ class TestListCommand:
     def test_list_empty(self, tmp_path: Path) -> None:
         """List with no runs shows empty message."""
         runner = _runner()
-        with patch("agent_forge.cli.USER_CONFIG_DIR", tmp_path):
+        with patch("agent_forge.cli.runs.USER_CONFIG_DIR", tmp_path):
             result = runner.invoke(main, ["list"])
         assert result.exit_code == 0
         assert "No runs" in result.output
@@ -259,7 +259,7 @@ class TestListCommand:
         save_run(run, base_dir=tmp_path / "runs")
 
         runner = _runner()
-        with patch("agent_forge.cli.USER_CONFIG_DIR", tmp_path):
+        with patch("agent_forge.cli.runs.USER_CONFIG_DIR", tmp_path):
             result = runner.invoke(main, ["list"])
 
         assert result.exit_code == 0
@@ -282,7 +282,7 @@ class TestListCommand:
         for run in (older, newer):
             save_run(run, base_dir=tmp_path / "runs")
 
-        with patch("agent_forge.cli.USER_CONFIG_DIR", tmp_path):
+        with patch("agent_forge.cli.runs.USER_CONFIG_DIR", tmp_path):
             result = _runner().invoke(main, ["list"])
 
         assert result.exit_code == 0
@@ -391,7 +391,7 @@ def test_run_json_stdout_contains_only_result(
         {"mix_stderr": False} if "mix_stderr" in inspect.signature(CliRunner).parameters else {}
     )
     report = tmp_path / "run.json"
-    with patch("agent_forge.cli._run_agent", side_effect=noisy_run):
+    with patch("agent_forge.cli.runs._run_agent", side_effect=noisy_run):
         result = CliRunner(**runner_options).invoke(
             main,
             [

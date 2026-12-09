@@ -220,7 +220,7 @@ async def test_hosted_service_cancel_queued_and_active_runs_and_cleans_workspace
     app = create_app(config=cfg)
     service: HostedRunService = app.state.service
 
-    with patch("agent_forge.service.app.run_agent_task", side_effect=fake_run_agent_task):
+    with patch("agent_forge.service.execution.run_agent_task", side_effect=fake_run_agent_task):
         async with (
             app.router.lifespan_context(app),
             httpx.AsyncClient(

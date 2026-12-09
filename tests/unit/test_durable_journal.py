@@ -671,7 +671,7 @@ async def test_raise_on_cancel_false_returns_paused_and_cli_cancel_journals(
 ) -> None:
     """`raise_on_cancel=False` returns PAUSED on CancelledError and CLI cancel records journal."""
     runs_dir = tmp_path / "runs"
-    monkeypatch.setattr("agent_forge.cli.USER_CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("agent_forge.cli.run_support.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr("agent_forge.agent.persistence.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr("agent_forge.config.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr("agent_forge.agent.core.save_run", lambda r: save_run(r, base_dir=runs_dir))
@@ -724,7 +724,7 @@ def test_cli_replay_json_text_and_anomaly_exit_code(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`agent-forge replay` outputs valid JSON/text summaries and fails on anomalies."""
-    monkeypatch.setattr("agent_forge.cli.USER_CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("agent_forge.cli.run_support.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr("agent_forge.agent.persistence.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr("agent_forge.config.USER_CONFIG_DIR", tmp_path)
 
@@ -809,7 +809,7 @@ def test_non_verified_run_checkpoints_and_resumes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Non-verified CLI runs still persist checkpoints and resume cleanly."""
-    monkeypatch.setattr("agent_forge.cli.USER_CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("agent_forge.cli.run_support.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr("agent_forge.agent.persistence.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr("agent_forge.config.USER_CONFIG_DIR", tmp_path)
     monkeypatch.setattr(
@@ -844,7 +844,7 @@ def test_non_verified_run_checkpoints_and_resumes(
 
     with (
         patch("agent_forge.sandbox.factory.create_sandbox", return_value=sb),
-        patch("agent_forge.cli.create_provider", return_value=llm),
+        patch("agent_forge.cli.run_support.create_provider", return_value=llm),
     ):
         run_res = runner.invoke(
             cli_main,

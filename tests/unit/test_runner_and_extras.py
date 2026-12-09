@@ -233,7 +233,9 @@ async def test_cli_and_service_share_run_agent_task(
     )
     svc_runner = service._make_task_runner()
 
-    with patch("agent_forge.service.app.run_agent_task", new_callable=AsyncMock) as mock_svc_run:
+    with patch(
+        "agent_forge.service.execution.run_agent_task", new_callable=AsyncMock
+    ) as mock_svc_run:
         await svc_runner(svc_task)
 
     mock_svc_run.assert_awaited_once()

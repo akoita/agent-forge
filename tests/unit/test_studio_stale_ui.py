@@ -58,13 +58,13 @@ class _Out:
 
 
 def _fake_npm(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]], code: int = 0) -> None:
-    monkeypatch.setattr("agent_forge.cli.shutil.which", lambda _name: "/usr/bin/npm")
+    monkeypatch.setattr("agent_forge.cli.studio.shutil.which", lambda _name: "/usr/bin/npm")
 
     def _run(argv: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
         calls.append(argv[1:])
         return subprocess.CompletedProcess(argv, code, stdout="", stderr="boom" if code else "")
 
-    monkeypatch.setattr("agent_forge.cli.subprocess.run", _run)
+    monkeypatch.setattr("agent_forge.cli.studio.subprocess.run", _run)
 
 
 def _with_package(app: Path) -> Path:
@@ -118,7 +118,7 @@ def test_a_fresh_ui_is_left_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 def test_without_npm_it_prints_the_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     app = _with_package(_app(tmp_path))
     shutil.rmtree(app / "dist")
-    monkeypatch.setattr("agent_forge.cli.shutil.which", lambda _name: None)
+    monkeypatch.setattr("agent_forge.cli.studio.shutil.which", lambda _name: None)
     out = _Out()
     _ensure_studio_ui_built(app, out)  # type: ignore[arg-type]
     assert "npm ci && npm run build" in out.lines[-1]

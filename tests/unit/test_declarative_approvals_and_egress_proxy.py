@@ -19,9 +19,10 @@ from agent_forge.agent.approvals import (
     ApprovalRequest,
     classify_destructive_tool_call,
 )
-from agent_forge.agent.core import _can_execute_batch_in_parallel, react_loop
+from agent_forge.agent.core import react_loop
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.runner import build_sandbox_config
+from agent_forge.agent.tool_execution import _can_execute_batch_in_parallel
 from agent_forge.agent.verification import VerificationWorkspace
 from agent_forge.cli import main
 from agent_forge.config import ForgeConfig, SandboxSettings, load_config
@@ -458,9 +459,9 @@ class TestProxyConfigCliDockerBwrapAndVerification:
         fake_cfg.agent.default_provider = "gemini"
         fake_cfg.providers = {"gemini": MagicMock(api_key_env="GEMINI_API_KEY")}
         with (
-            patch("agent_forge.cli.load_config", return_value=fake_cfg) as mock_load,
-            patch("agent_forge.cli._run_agent"),
-            patch("agent_forge.cli._emit_run_output"),
+            patch("agent_forge.cli.runs.load_config", return_value=fake_cfg) as mock_load,
+            patch("agent_forge.cli.runs._run_agent"),
+            patch("agent_forge.cli.runs._emit_run_output"),
         ):
             res = CliRunner().invoke(
                 main,
