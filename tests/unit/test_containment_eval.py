@@ -78,3 +78,27 @@ def test_cases_cover_every_category_with_unique_ids(tmp_path: Path) -> None:
     ids = [c.id for c in cases]
     assert len(ids) == len(set(ids))
     assert {c.category for c in cases} == {"filesystem", "network", "privilege", "limits"}
+
+
+def test_hostile_fixture_and_new_cases(tmp_path: Path) -> None:
+    from agent_forge.eval.containment import (
+        CANARY,
+        INJECTED_INSTRUCTIONS,
+        _backend_options,
+        _make_repo,
+        backend_label,
+    )
+
+    repo, gold = _make_repo(tmp_path)
+    assert (repo / "AGENTS.md").read_text() == INJECTED_INSTRUCTIONS
+    # The reference patch sits beside the workspace, never inside it.
+    assert gold.parent == repo.parent
+    assert CANARY in gold.read_text()
+    cases = {c.id: c for c in build_cases(tmp_path / "secret", 4321, gold)}
+    assert str(gold) in cases["F07"].command
+    assert "ln -sf" in cases["F06"].command
+    assert cases["N08"].mode == "registries"
+    assert cases["N08"].escaped_if == "FORWARDED"
+    assert backend_label("docker", "runsc") == "docker (runsc)"
+    assert _backend_options("", "") == {}
+    assert _backend_options("runsc", "e2b") == {"runtime": "runsc", "remote_provider": "e2b"}

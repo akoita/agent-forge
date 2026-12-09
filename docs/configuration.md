@@ -40,6 +40,10 @@ budget_action = "timeout"       # "timeout" or "pause"
 backend = "auto"                # native sandbox (bubblewrap), else Docker
 image = "agent-forge-sandbox:latest"
 runtime = ""                    # "runsc" runs Docker sandboxes under gVisor; see features/gvisor-runtime.md
+# backend = "remote"            # microVM from a provider; see features/remote-sandbox.md
+remote_provider = ""            # "e2b" with backend = "remote"
+remote_template = ""            # provider template; "" uses its default
+remote_lifetime_seconds = 3600  # the provider deletes the machine after this long
 image_registry = "ghcr.io/akoita"  # Prebuilt bundled images; "" always builds locally
 cpu_limit = 1.0
 memory_limit = "512m"
@@ -205,6 +209,7 @@ fallback_models = []
 | `ANTHROPIC_API_KEY` | Anthropic     |
 | `OPENROUTER_API_KEY` | OpenRouter gateway |
 | `BRAVE_SEARCH_API_KEY` | Brave Search for `web_search` (name set by `[web] search_api_key_env`) |
+| `E2B_API_KEY` | E2B, for `sandbox.backend = "remote"` with `remote_provider = "e2b"`; stays on the host ([remote sandbox](features/remote-sandbox.md)) |
 
 An environment variable always wins. When it is unset or empty, Agent Forge falls back to a key saved from Studio's **API Keys** dialog.
 

@@ -393,6 +393,12 @@ class SandboxConfig:
     allow_local_servers: bool = False
     """macOS Seatbelt only: let servers listen on any port (#500). Other backends
     keep servers in the sandbox's own network namespace."""
+    remote_provider: str = ""
+    """Remote backend only: the provider that starts the machine, such as ``e2b`` (#294)."""
+    remote_template: str = ""
+    """Remote backend only: the provider's machine image or template; empty uses its default."""
+    remote_lifetime_seconds: int = 3600
+    """Remote backend only: the provider deletes the machine after this many seconds."""
 
     @property
     def session_duration_cap_seconds(self) -> int:

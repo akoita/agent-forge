@@ -259,6 +259,7 @@ def build_sandbox_config(
         published_ports=published_ports,
         allow_local_servers=getattr(cfg.sandbox, "allow_local_servers", False) is True,
         env_vars=env_vars,
+        **_remote_fields(cfg.sandbox),
     )
 
 
@@ -266,6 +267,19 @@ def _configured_runtime(sandbox_settings: Any) -> str:
     """The configured container runtime, or the ``AGENT_FORGE_SANDBOX_RUNTIME`` default."""
     runtime = getattr(sandbox_settings, "runtime", "")
     return runtime if isinstance(runtime, str) and runtime else default_container_runtime()
+
+
+def _remote_fields(settings: Any) -> dict[str, Any]:
+    """The ``remote`` backend's settings, ignoring stand-ins that lack them."""
+    fields: dict[str, Any] = {}
+    for name in ("remote_provider", "remote_template"):
+        value = getattr(settings, name, "")
+        if isinstance(value, str) and value:
+            fields[name] = value
+    lifetime = getattr(settings, "remote_lifetime_seconds", None)
+    if isinstance(lifetime, int) and not isinstance(lifetime, bool) and lifetime > 0:
+        fields["remote_lifetime_seconds"] = lifetime
+    return fields
 
 
 def _sync_context_engine_window(

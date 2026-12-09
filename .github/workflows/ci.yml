@@ -142,6 +142,9 @@ jobs:
       - name: Run integration tests
         run: make test-integration
 
+      - name: Containment eval (Docker and bubblewrap)
+        run: python -m agent_forge.eval.containment --backend docker --backend bwrap
+
   integration-gvisor:
     name: Integration Tests (gVisor)
     runs-on: ubuntu-latest
@@ -176,6 +179,9 @@ jobs:
         env:
           AGENT_FORGE_SANDBOX_RUNTIME: runsc
         run: pytest tests/integration -m integration -k "not bwrap and not seatbelt" -v
+
+      - name: Containment eval (Docker under gVisor)
+        run: python -m agent_forge.eval.containment --backend docker --runtime runsc
 
   quality:
     name: Code Quality

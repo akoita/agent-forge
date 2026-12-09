@@ -158,7 +158,9 @@ from agent_forge.config import USER_CONFIG_DIR, load_config
 @click.option(
     "--sandbox-backend",
     default=None,
-    type=click.Choice(["docker", "bwrap", "seatbelt", "native", "auto"], case_sensitive=False),
+    type=click.Choice(
+        ["docker", "bwrap", "seatbelt", "native", "auto", "remote"], case_sensitive=False
+    ),
     help="Sandbox backend to use",
 )
 @click.option(
@@ -520,7 +522,9 @@ def events(
 @click.option(
     "--sandbox-backend",
     default=None,
-    type=click.Choice(["docker", "bwrap", "seatbelt", "native", "auto"], case_sensitive=False),
+    type=click.Choice(
+        ["docker", "bwrap", "seatbelt", "native", "auto", "remote"], case_sensitive=False
+    ),
     help="Sandbox backend to use when resuming.",
 )
 @click.option(

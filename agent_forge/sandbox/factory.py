@@ -13,13 +13,15 @@ from agent_forge.sandbox.base import Sandbox, SandboxConfig
 from agent_forge.sandbox.bwrap import BwrapSandbox
 from agent_forge.sandbox.docker import DockerSandbox
 from agent_forge.sandbox.preflight import check_native
+from agent_forge.sandbox.remote import RemoteSandbox
 from agent_forge.sandbox.seatbelt import SeatbeltSandbox
 
-_VALID_BACKENDS: Final[set[str]] = {"auto", "bwrap", "docker", "native", "seatbelt"}
+_VALID_BACKENDS: Final[set[str]] = {"auto", "bwrap", "docker", "native", "remote", "seatbelt"}
 _BACKENDS: Final[dict[str, type[Sandbox]]] = {
     "docker": DockerSandbox,
     "bwrap": BwrapSandbox,
     "seatbelt": SeatbeltSandbox,
+    "remote": RemoteSandbox,
 }
 
 
@@ -30,7 +32,9 @@ def create_sandbox(config: SandboxConfig | None = None) -> Sandbox:
     and WSL2, Seatbelt on macOS) after a preflight, and refuses to start when it cannot work.
     ``auto``, the default, uses the native sandbox when its preflight passes
     and Docker otherwise, and refuses to start when neither works (ADR-039).
-    No value ever falls back to running commands unsandboxed.
+    ``remote`` runs commands on a machine a provider starts, such as an E2B
+    microVM (ADR-047); ``auto`` never picks it, because it sends the project
+    to a third party. No value ever falls back to running commands unsandboxed.
     """
 
     cfg = config or SandboxConfig()
@@ -38,7 +42,7 @@ def create_sandbox(config: SandboxConfig | None = None) -> Sandbox:
 
 
 def resolve_backend(backend: str, *, runtime: str = "") -> str:
-    """Return the concrete backend (``docker``, ``bwrap`` or ``seatbelt``) *backend* selects.
+    """Return the concrete backend (``docker``, ``bwrap``, ``seatbelt``, ``remote``) to use.
 
     A container *runtime* such as gVisor's ``runsc`` is a Docker option, so it
     makes ``auto`` choose Docker, and it is refused with a backend that cannot
@@ -52,7 +56,7 @@ def resolve_backend(backend: str, *, runtime: str = "") -> str:
         raise SandboxStartupError(msg)
     if runtime:
         return _backend_for_runtime(backend, runtime)
-    if backend in {"docker", "bwrap", "seatbelt"}:
+    if backend in {"docker", "bwrap", "seatbelt", "remote"}:
         return backend
     native = check_native()
     if native.ok:
