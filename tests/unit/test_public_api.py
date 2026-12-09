@@ -103,6 +103,7 @@ STANDALONE = textwrap.dedent(
         def _path(self, path):
             return self.root / str(path).replace("/workspace", "", 1).lstrip("/")
         async def exec(self, command, *, timeout_seconds=30):
+            command = command.replace("/workspace", str(self.root))
             p = subprocess.run(["bash", "-c", command], cwd=self.root, capture_output=True,
                                text=True, timeout=timeout_seconds)
             return ExecResult(exit_code=p.returncode, stdout=p.stdout, stderr=p.stderr)
@@ -129,7 +130,7 @@ STANDALONE = textwrap.dedent(
     result = agent.run_sync("Fix add()", repo=repo, verify_command=check)
     replay = replay_journal(result.run_id, base_dir=store)
     if result.state != "completed":
-        print(replay.actions, replay.verification, replay.anomalies, file=sys.stderr)
+        print(replay.actions, replay.verification, file=sys.stderr)
     print(result.state, result.verified, "calc.py" in result.patch, replay.entry_count > 0)
     '''
 )
