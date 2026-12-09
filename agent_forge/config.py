@@ -292,6 +292,16 @@ class MCPServerSettings(BaseModel):
     headers: dict[str, str] = Field(default_factory=dict)
     auth_env: str = ""
     auth_scheme: str = "Bearer"
+    oauth: bool = False
+    """Use an OAuth 2.1 token from ``agent-forge auth mcp <name>`` (HTTP only)."""
+    oauth_client_id: str = ""
+    """Pre-registered client id; otherwise a metadata document or dynamic registration."""
+    oauth_client_secret_env: str = ""
+    oauth_issuer: str = ""
+    """Issuer that ``oauth_client_id`` was registered with; a different one is refused."""
+    oauth_scopes: list[str] = Field(default_factory=list)
+    oauth_redirect_port: int = Field(default=0, ge=0, le=65535)
+    """Loopback port for the authorization redirect; 0 picks a free one."""
     allow_tools: list[str] = Field(default_factory=list)
     deny_tools: list[str] = Field(default_factory=list)
     approval_mode: Literal["inherit", "auto", "prompt", "deny"] = "inherit"
@@ -308,6 +318,8 @@ class MCPSettings(BaseModel):
 
     enabled: bool = True
     servers: dict[str, MCPServerSettings] = Field(default_factory=dict)
+    oauth_client_metadata_url: str = ""
+    """HTTPS URL of a Client ID Metadata Document used as the OAuth client id."""
 
 
 # Models each built-in provider offers in model pickers (for example Studio) when
