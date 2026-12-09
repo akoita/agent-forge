@@ -224,12 +224,14 @@ The CLI wires these together: `CLI → TaskQueue.enqueue() → Worker.dequeue() 
 ## Hosted Service Mode
 
 Hosted mode reuses the same queue, worker, sandbox, and persistence layers, but
-adds a FastAPI edge for machine clients plus client auth/policy enforcement.
+adds a FastAPI edge for machine clients plus client auth/policy enforcement. It
+ships in the optional `agent-forge-cloud` package, which imports the core; the
+core never imports it ([ADR-048](adr/048-core-and-cloud-package-split.md)).
 
-- `agent_forge/service/app.py` builds the FastAPI app and `HostedRunService`; `runs_router.py` holds the `/v1/runs` routes
+- `packages/agent-forge-cloud/agent_forge_cloud/service/app.py` builds the FastAPI app and `HostedRunService`; `runs_router.py` holds the `/v1/runs` routes
 - `HostedRunService` is split by concern: `access.py` (authentication, authorization, quotas), `sources.py` (source materialization) and `execution.py` (leased run execution)
-- `agent_forge/service/security.py` loads client policy from the hosted client registry
-- `agent_forge/service/client.py` provides the Proof-of-Audit compatibility harness
+- `packages/agent-forge-cloud/agent_forge_cloud/service/security.py` loads client policy from the hosted client registry
+- `packages/agent-forge-cloud/agent_forge_cloud/service/client.py` provides the Proof-of-Audit compatibility harness
 
 The hosted service auto-discovers plugin profiles from `plugins/*/profiles/`
 and merges them with core built-in profiles for the profile registry.

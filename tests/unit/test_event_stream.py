@@ -30,8 +30,8 @@ from agent_forge.orchestration.event_stream import (
 )
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
-from agent_forge.service.app import create_app
 from agent_forge.tools.base import ToolDefinition, ToolResult
+from tests.unit._cloud import requires_cloud
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -312,6 +312,7 @@ class TestCliEventsAndStatusFollow:
         assert missing_res.exit_code == 1
 
 
+@requires_cloud
 class TestHostedServiceEventStream:
     """Hosted FastAPI service exposes JSON pagination and SSE Last-Event-ID resume."""
 
@@ -352,6 +353,8 @@ class TestHostedServiceEventStream:
         repo.mkdir()
         (repo / "app.py").write_text("x = 1\n", encoding="utf-8")
         runs_dir = tmp_path / "runs"
+
+        from agent_forge_cloud.service.app import create_app
 
         app = create_app(
             service_root=tmp_path / "service-root",
@@ -481,6 +484,8 @@ allow_local_path = true
             encoding="utf-8",
         )
         monkeypatch.setenv("TEST_CLIENT_API_KEY", "secret-token")
+
+        from agent_forge_cloud.service.app import create_app
 
         app = create_app(
             service_root=tmp_path / "service-root",

@@ -18,6 +18,10 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_PYPROJECT = _REPO_ROOT / "pyproject.toml"
 _DEFAULT_INIT = _REPO_ROOT / "agent_forge" / "__init__.py"
+_DEFAULT_CLOUD_PYPROJECT = _REPO_ROOT / "packages" / "agent-forge-cloud" / "pyproject.toml"
+_DEFAULT_CLOUD_INIT = (
+    _REPO_ROOT / "packages" / "agent-forge-cloud" / "agent_forge_cloud" / "__init__.py"
+)
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 _VERSION_LINE_RE = re.compile(r'^__version__\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
 
@@ -43,6 +47,26 @@ def read_init_version(path: Path) -> str:
         msg = f"Missing __version__ assignment in {path}"
         raise ValueError(msg)
     return match.group(1)
+
+
+def validate_cloud_package(version: str, pyproject_path: Path, init_path: Path) -> None:
+    """Check that ``agent-forge-cloud`` has *version* and pins ``agent-forge==version``.
+
+    Raises ``ValueError`` on drift (ADR-048).
+    """
+    cloud_version = read_pyproject_version(pyproject_path)
+    cloud_init = read_init_version(init_path)
+    if cloud_version != version or cloud_init != version:
+        msg = (
+            f"Version mismatch: agent-forge is '{version}' but agent-forge-cloud has "
+            f"'{cloud_version}' in {pyproject_path} and '{cloud_init}' in {init_path}"
+        )
+        raise ValueError(msg)
+    with pyproject_path.open("rb") as handle:
+        deps = tomllib.load(handle).get("project", {}).get("dependencies", [])
+    if f"agent-forge=={version}" not in deps:
+        msg = f"{pyproject_path} must depend on 'agent-forge=={version}'"
+        raise ValueError(msg)
 
 
 def validate_release(
@@ -85,10 +109,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tag", help="Release git tag to verify against package version (vX.Y.Z)")
     parser.add_argument("--pyproject", type=Path, default=_DEFAULT_PYPROJECT)
     parser.add_argument("--init", type=Path, default=_DEFAULT_INIT)
+    parser.add_argument("--cloud-pyproject", type=Path, default=_DEFAULT_CLOUD_PYPROJECT)
+    parser.add_argument("--cloud-init", type=Path, default=_DEFAULT_CLOUD_INIT)
     args = parser.parse_args(argv)
 
     try:
         version = validate_release(args.pyproject, args.init, tag=args.tag)
+        validate_cloud_package(version, args.cloud_pyproject, args.cloud_init)
     except (OSError, tomllib.TOMLDecodeError, ValueError) as exc:
         print(f"Release check failed: {exc}", file=sys.stderr)
         return 1

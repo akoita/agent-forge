@@ -12,7 +12,7 @@ Authenticated FastAPI service (`/v1/runs`) with per-client policy enforcement, S
 
 ## Where it runs
 
-Single-tenant Linux/Docker host (`agent-forge serve` or `docker-compose.yml` with optional Redis queue). Requires `agent-forge[service]` (plus `[gcs]` for `gs://` sources and `[redis]` for Redis queues).
+Single-tenant Linux/Docker host (`agent-forge serve` or `docker-compose.yml` with optional Redis queue). Requires the `agent-forge-cloud` package (`pip install -e packages/agent-forge-cloud`, plus its `[gcs]` extra for `gs://` sources and `[redis]` for Redis queues; [ADR-048](../adr/048-core-and-cloud-package-split.md)).
 
 ## How to use it
 
@@ -41,7 +41,7 @@ pytest tests/unit/test_service_app.py tests/unit/test_service_client.py tests/un
 | --- | --- | --- |
 | CLI server | `agent-forge serve` | Start FastAPI/Uvicorn worker process |
 | HTTP API | `GET /healthz`, `POST /v1/runs`, `GET /v1/runs/{id}`, `POST /v1/runs/{id}/cancel`, `GET /v1/runs/{id}/report`, `/logs`, `/events` | Submit, monitor, stream, and cancel runs |
-| Python SDK | `agent_forge.service.client.HostedServiceClient` | Typed async client |
+| Python SDK | `agent_forge_cloud.service.client.HostedServiceClient` | Typed async client |
 
 ## Limits
 

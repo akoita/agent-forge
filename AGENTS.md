@@ -151,6 +151,7 @@ positive, add `# boundary-ok` on that line.
 | `agent_forge.agent`         | ReAct loop, state machine, prompts           |
 | `agent_forge.orchestration` | Task queue, event bus, workers               |
 | `agent_forge.observability` | Structured logging, tracing, cost tracking   |
+| `agent_forge_cloud` (in `packages/agent-forge-cloud/`) | Optional: hosted service, control plane, system specs; imports the core, never the reverse ([ADR-048](docs/adr/048-core-and-cloud-package-split.md)) |
 
 **Docker / sandbox** — containers run `--network none` by default; never pass
 API keys into the sandbox; resource limits (`--cpus`, `--memory`,

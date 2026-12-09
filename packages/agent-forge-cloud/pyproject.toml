@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agent-forge-cloud"
+version = "0.12.0"
+description = "Hosted service, control plane and declarative system specs for Agent Forge (alpha)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [
+    { name = "Aboubakar Koïta" },
+]
+# The core wheel, at the same version: this package builds on its internals.
+dependencies = [
+    "agent-forge==0.12.0",
+    "fastapi>=0.115",
+    "uvicorn>=0.34",
+]
+
+[project.optional-dependencies]
+gcs = ["google-cloud-storage>=2.16"]
+redis = ["redis>=5.0", "hiredis>=3.0"]
+
+[project.entry-points."agent_forge.cli"]
+deploy = "agent_forge_cloud.cli.deploy:deploy_group"
+serve = "agent_forge_cloud.cli.serve:serve"
+system = "agent_forge_cloud.cli.system:system_group"
+
+[tool.hatch.build.targets.wheel]
+packages = ["agent_forge_cloud"]

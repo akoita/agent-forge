@@ -10,7 +10,7 @@ flowchart LR
     B -->|CI green, merged| C[Close the milestone]
     C --> D[milestone-release.yml: check milestone, tag main vX.Y.Z]
     D -->|workflow_dispatch on the tag| E[release.yml: validate, integration, build]
-    E --> F[GitHub Release: CHANGELOG notes, wheel, sdist, SHA256SUMS.txt]
+    E --> F[GitHub Release: CHANGELOG notes, both wheels, sdists, SHA256SUMS.txt]
 ```
 
 - `.github/workflows/milestone-release.yml` runs when a milestone closes. It refuses a milestone with open issues or a version on `main` that is already tagged.
@@ -38,7 +38,7 @@ Nothing is published to PyPI. Never push release commits directly to `main`, nev
    python3 scripts/milestone_release.py prepare <X.Y.Z>
    ```
 
-   This bumps `pyproject.toml`, `agent_forge/__init__.py` and the ACP manifest `agent.json`, and turns `## [Unreleased]` in `CHANGELOG.md` into `## [<X.Y.Z>] - <today>`.
+   This bumps `pyproject.toml`, `agent_forge/__init__.py`, the ACP manifest `agent.json`, and the `agent-forge-cloud` package (its version and its `agent-forge==` pin, [ADR-048](docs/adr/048-core-and-cloud-package-split.md)), and turns `## [Unreleased]` in `CHANGELOG.md` into `## [<X.Y.Z>] - <today>`.
 3. Edit the new CHANGELOG section so it leads with what the milestone delivered for users. Check the notes render as expected:
 
    ```bash
@@ -63,7 +63,7 @@ gh run list --repo akoita/agent-forge --workflow release.yml --limit 3
 gh release view v<X.Y.Z> --repo akoita/agent-forge
 ```
 
-Expected: both runs succeed, the wheel smoke test prints `<X.Y.Z>`, and the release has the `.whl`, `.tar.gz` and `SHA256SUMS.txt` assets.
+Expected: both runs succeed, the wheel smoke test prints `<X.Y.Z>`, and the release has the `agent_forge` and `agent_forge_cloud` `.whl` and `.tar.gz` files and `SHA256SUMS.txt`.
 
 ## When it fails
 

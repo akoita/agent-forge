@@ -12,6 +12,7 @@ from agent_forge.sandbox.bwrap import BwrapSandbox
 from agent_forge.sandbox.docker import DockerSandbox
 from agent_forge.sandbox.factory import create_sandbox
 from agent_forge.sandbox.preflight import PreflightResult
+from tests.unit._cloud import requires_cloud
 
 _OK = PreflightResult(True, "bwrap works")
 _FAIL = PreflightResult(False, "bwrap is not installed", "Install it: sudo apt install bubblewrap")
@@ -83,9 +84,10 @@ class TestCreateSandbox:
             create_sandbox(SandboxConfig(backend="host"))
 
 
+@requires_cloud
 def test_hosted_service_runs_in_docker_by_default(tmp_path) -> None:
     from agent_forge.config import ForgeConfig
-    from agent_forge.service.app import HostedRunService
+    from agent_forge_cloud.service.app import HostedRunService
 
     service = HostedRunService(
         service_root=tmp_path, runs_dir=tmp_path / "runs", config=ForgeConfig()

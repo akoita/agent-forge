@@ -56,7 +56,7 @@ python -m venv .venv
 source .venv/bin/activate
 
 # Install in development mode with all extras
-pip install -e ".[dev,redis]"
+pip install -e ".[dev,service,redis]" -e packages/agent-forge-cloud
 
 # Build the sandbox Docker image
 make build-sandbox

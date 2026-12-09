@@ -19,7 +19,7 @@ from agent_forge.config import ForgeConfig, ProviderSettings, ServiceSettings
 from agent_forge.orchestration.events import EventBus
 from agent_forge.orchestration.queue import Task
 from agent_forge.sandbox.base import SandboxConfig
-from agent_forge.service import HostedServiceClient, HostedServiceClientError, create_app
+from tests.unit._cloud import requires_cloud
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -39,9 +39,12 @@ def test_pyproject_separates_service_and_gcs_extras() -> None:
     assert any(dep.startswith("google-cloud-storage") for dep in gcs_deps)
 
 
+@requires_cloud
 def test_service_package_imports_without_fastapi(monkeypatch: pytest.MonkeyPatch) -> None:
     """Client exports import without fastapi; create_app fails with install guidance."""
-    monkeypatch.delitem(sys.modules, "agent_forge.service.app", raising=False)
+    from agent_forge_cloud.service import HostedServiceClient, HostedServiceClientError, create_app
+
+    monkeypatch.delitem(sys.modules, "agent_forge_cloud.service.app", raising=False)
     monkeypatch.setitem(sys.modules, "fastapi", None)
     monkeypatch.setitem(sys.modules, "fastapi.responses", None)
 
@@ -52,14 +55,15 @@ def test_service_package_imports_without_fastapi(monkeypatch: pytest.MonkeyPatch
         create_app()
 
 
+@requires_cloud
 def test_service_package_import_in_fresh_subprocess_does_not_load_fastapi() -> None:
-    """Importing agent_forge.service does not eagerly load fastapi or app."""
+    """Importing agent_forge_cloud.service does not eagerly load fastapi or app."""
     code = (
         "import sys\n"
-        "import agent_forge.service as svc\n"
+        "import agent_forge_cloud.service as svc\n"
         "assert svc.HostedServiceClient is not None\n"
         "assert 'fastapi' not in sys.modules\n"
-        "assert 'agent_forge.service.app' not in sys.modules\n"
+        "assert 'agent_forge_cloud.service.app' not in sys.modules\n"
     )
     proc = subprocess.run(  # noqa: S603
         [sys.executable, "-c", code],
@@ -70,18 +74,20 @@ def test_service_package_import_in_fresh_subprocess_does_not_load_fastapi() -> N
     assert proc.returncode == 0
 
 
+@requires_cloud
 def test_service_app_import_error_mentions_service_extra(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Importing agent_forge.service.app without fastapi explains the service extra."""
-    monkeypatch.delitem(sys.modules, "agent_forge.service.app", raising=False)
+    """Importing agent_forge_cloud.service.app without fastapi explains the service extra."""
+    monkeypatch.delitem(sys.modules, "agent_forge_cloud.service.app", raising=False)
     monkeypatch.setitem(sys.modules, "fastapi", None)
     monkeypatch.setitem(sys.modules, "fastapi.responses", None)
 
     with pytest.raises(ImportError, match=r"agent-forge\[service\]"):
-        importlib.import_module("agent_forge.service.app")
+        importlib.import_module("agent_forge_cloud.service.app")
 
 
+@requires_cloud
 def test_cli_serve_missing_service_extras_exits_cleanly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -169,14 +175,15 @@ async def test_execute_agent_run_runs_hook_and_cleans_up_on_error() -> None:
 
 
 @pytest.mark.asyncio
+@requires_cloud
 async def test_cli_and_service_share_run_agent_task(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Both CLI queued mode and HostedRunService delegate execution to run_agent_task."""
     from agent_forge.cli import _make_task_runner
-    from agent_forge.service.app import HostedRunRecord, HostedRunService
-    from agent_forge.service.models import ClientRef, ProfileRef, RunRequest, SourceRef
+    from agent_forge_cloud.service.app import HostedRunRecord, HostedRunService
+    from agent_forge_cloud.service.models import ClientRef, ProfileRef, RunRequest, SourceRef
 
     cfg = ForgeConfig(
         providers={"gemini": ProviderSettings(api_key_env="TEST_GEMINI_KEY", default_model="m")},
@@ -234,7 +241,7 @@ async def test_cli_and_service_share_run_agent_task(
     svc_runner = service._make_task_runner()
 
     with patch(
-        "agent_forge.service.execution.run_agent_task", new_callable=AsyncMock
+        "agent_forge_cloud.service.execution.run_agent_task", new_callable=AsyncMock
     ) as mock_svc_run:
         await svc_runner(svc_task)
 

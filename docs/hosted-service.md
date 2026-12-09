@@ -48,12 +48,12 @@ Every per-run sandbox is hardened by default (`cap_drop=["ALL"]`, `--init`, `no-
 
 ### Installation Extras
 
-The base package (`pip install agent-forge`) installs no web-server or cloud-storage dependencies. Install optional extras only when needed:
+The core package (`agent-forge`) installs no server code. The hosted service, control plane and system specs live in the separate `agent-forge-cloud` package ([ADR-048](adr/048-core-and-cloud-package-split.md)). From a checkout:
 
 ```bash
-pip install "agent-forge[service]"  # Hosted FastAPI/Uvicorn server (`agent-forge serve`)
-pip install "agent-forge[gcs]"      # Google Cloud Storage (`gs://` source URIs)
-pip install "agent-forge[redis]"    # Redis queue backend
+pip install -e . -e packages/agent-forge-cloud   # Hosted server (`agent-forge serve`), control plane, system specs
+pip install -e "packages/agent-forge-cloud[gcs]"  # Google Cloud Storage (`gs://` source URIs)
+pip install -e "packages/agent-forge-cloud[redis]"  # Redis queue backend
 ```
 
 ## Deployment Topology
@@ -236,7 +236,7 @@ docker compose up agent-forge-service
 
 ### 5. Exercise The API
 
-Submit runs via `HostedServiceClient` (`agent_forge.service.client`), `ProofOfAuditHostedClient` (`plugins.proof_of_audit.client`), or HTTP:
+Submit runs via `HostedServiceClient` (`agent_forge_cloud.service.client`), `ProofOfAuditHostedClient` (`plugins.proof_of_audit.client`), or HTTP:
 
 A request runs one of two kinds of job.
 

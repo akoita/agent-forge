@@ -18,6 +18,11 @@ A line containing the ``# boundary-ok`` pragma is exempt, for the rare
 legitimate English use of a flagged word (e.g. "finding") in a comment or
 docstring.
 
+It also enforces the import direction of the package split (ADR-048): the
+core never imports the optional packages that build on it
+(:data:`_OPTIONAL_PACKAGES`), not even lazily. A command or feature that needs
+one is registered by that package through an entry point.
+
 Usage::
 
     python scripts/check_boundaries.py
@@ -30,6 +35,7 @@ stale baseline entry was found.
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 import sys
 from pathlib import Path
@@ -62,6 +68,73 @@ _FORBIDDEN_TERMS: tuple[str, ...] = (
     "poa",
     "exploit",
 )
+
+
+# Packages that import the core and must never be imported by it (ADR-048).
+_OPTIONAL_PACKAGES: tuple[str, ...] = ("agent_forge_cloud",)
+
+
+def _is_optional(module: str) -> bool:
+    return any(module == pkg or module.startswith(pkg + ".") for pkg in _OPTIONAL_PACKAGES)
+
+
+def _scan_imports(path: Path) -> list[tuple[int, str]]:
+    """Return ``(line, module)`` for each import of an optional package in *path*.
+
+    Covers ``import x``, ``from x import y`` and literal
+    ``importlib.import_module("x")`` / ``__import__("x")`` calls.
+    """
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except (SyntaxError, UnicodeDecodeError):
+        return []
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        modules: list[str] = []
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            modules = [node.module]
+        elif isinstance(node, ast.Call) and node.args:
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            first = node.args[0]
+            if (
+                name in {"import_module", "__import__"}
+                and isinstance(first, ast.Constant)
+                and isinstance(first.value, str)
+            ):
+                modules = [first.value]
+        found.extend((node.lineno, module) for module in modules if _is_optional(module))
+    return found
+
+
+def _report_stale(stale_entries: list[str]) -> bool:
+    """Print stale baseline entries; return True when any exists."""
+    if not stale_entries:
+        return False
+    print(
+        "Stale baseline entries (now clean or missing) — remove them, "
+        "the baseline may only shrink:",
+        file=sys.stderr,
+    )
+    for entry in stale_entries:
+        print(f"  {entry}", file=sys.stderr)
+    return True
+
+
+def _report_reverse_imports(files: list[Path], base_dir: Path) -> bool:
+    """Print every core import of an optional package; return True when any exists."""
+    hits = [
+        (path.relative_to(base_dir).as_posix(), lineno, module)
+        for path in files
+        for lineno, module in _scan_imports(path)
+    ]
+    if hits:
+        print("Core imports an optional package (ADR-048):", file=sys.stderr)
+        for rel, lineno, module in hits:
+            print(f"  {rel}:{lineno}: imports '{module}'", file=sys.stderr)
+    return bool(hits)
 
 
 def _compile_terms(terms: tuple[str, ...]) -> list[tuple[str, re.Pattern[str]]]:
@@ -191,16 +264,10 @@ def main(argv: list[str] | None = None) -> int:
         print("New boundary violations (not in baseline):", file=sys.stderr)
         for rel, lineno, term, text in new_violations:
             print(f"  {rel}:{lineno}: forbidden term '{term}' -> {text}", file=sys.stderr)
-    if stale_entries:
+    if _report_reverse_imports(files, base_dir):
         exit_code = 1
-        print(
-            "Stale baseline entries (now clean or missing) — remove them, "
-            "the baseline may only shrink:",
-            file=sys.stderr,
-        )
-        for entry in stale_entries:
-            print(f"  {entry}", file=sys.stderr)
-
+    if _report_stale(stale_entries):
+        exit_code = 1
     if exit_code == 0:
         print(
             f"boundary check OK: scanned {len(files)} files, baseline size {len(baseline_entries)}"

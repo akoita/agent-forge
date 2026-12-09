@@ -4,7 +4,7 @@ update-prices:             ## Refresh vendored model pricing from LiteLLM
 	python scripts/update_prices.py
 
 setup:                     ## Install dependencies
-	pip install -e ".[dev,service,gcs,redis]"
+	pip install -e ".[dev,service,gcs,redis]" -e "packages/agent-forge-cloud[gcs,redis]"
 
 # Label each bundled image with its Dockerfile SHA-256, so a stale image is detected (ADR-040).
 dockerfile_label = --label org.agent-forge.dockerfile-sha256=$$(python3 -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], 'rb').read()).hexdigest())" $(1))
@@ -34,7 +34,7 @@ test:                      ## Run all tests (excludes integration + e2e)
 	pytest --cov=agent_forge --cov-report=term-missing -m "not integration and not e2e"
 
 test-unit:                 ## Run unit tests only
-	pytest tests/unit -v
+	pytest tests/unit tests/cloud -v
 
 test-integration:          ## Run integration tests (requires Docker)
 	pytest tests/integration -v
@@ -47,16 +47,16 @@ eval:                      ## Run the deterministic fix evaluation and scored sm
 	python -m agent_forge.eval --suite smoke --report-dir .eval-artifacts --assert-gates
 
 lint:                      ## Run linters
-	ruff check agent_forge tests
-	mypy agent_forge
+	ruff check agent_forge packages tests
+	mypy agent_forge packages/agent-forge-cloud/agent_forge_cloud
 
 format:                    ## Auto-format code
-	ruff format agent_forge tests
+	ruff format agent_forge packages tests
 
 quality:                   ## Run code quality checks (dead code + maintainability)
-	vulture agent_forge/ vulture_whitelist.py --min-confidence 80
-	radon cc agent_forge/ -n C -s
-	radon mi agent_forge/ -n B -s
+	vulture agent_forge/ packages/agent-forge-cloud/agent_forge_cloud/ vulture_whitelist.py --min-confidence 80
+	radon cc agent_forge/ packages/agent-forge-cloud/agent_forge_cloud/ -n C -s
+	radon mi agent_forge/ packages/agent-forge-cloud/agent_forge_cloud/ -n B -s
 
 docs-check:                ## Check documentation links, feature catalog, engineering guides, and README length
 	python3 scripts/docs_check.py

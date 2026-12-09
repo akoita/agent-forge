@@ -24,7 +24,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
-        run: pip install -e ".[dev,service,gcs]"
+        run: pip install -e ".[dev,service,gcs]" -e packages/agent-forge-cloud
 
       - name: Run linters
         run: make lint
@@ -58,7 +58,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
-        run: pip install -e ".[dev,service,gcs]"
+        run: pip install -e ".[dev,service,gcs]" -e packages/agent-forge-cloud
 
       - name: Run unit tests
         run: make test-unit
@@ -67,6 +67,40 @@ jobs:
         run: |
           pip install -r tests/fixtures/sample_repo/requirements.txt
           make eval
+
+  core-only:
+    name: Core without the cloud package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+
+      # ADR-048: the core installs and passes its unit tests without agent-forge-cloud.
+      - name: Install the core only
+        run: pip install -e ".[dev,service]"
+
+      - name: Check that no cloud code is installed
+        run: |
+          python - <<'PY'
+          import importlib.util, sys
+          sys.exit(1 if importlib.util.find_spec("agent_forge_cloud") else 0)
+          PY
+
+      - name: Run core unit tests
+        run: pytest tests/unit -q
+
+      - name: Cloud commands explain how to install the package
+        run: |
+          set +e
+          out=$(agent-forge serve 2>&1); code=$?
+          echo "$out"
+          [ "$code" = "1" ] && echo "$out" | grep -q "pip install agent-forge-cloud"
 
   integration:
     name: Integration Tests
@@ -83,7 +117,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
-        run: pip install -e ".[dev,service,gcs]"
+        run: pip install -e ".[dev,service,gcs]" -e packages/agent-forge-cloud
 
       - name: Build sandbox Docker image
         run: make build-sandbox
@@ -123,7 +157,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
-        run: pip install -e ".[dev,service,gcs]"
+        run: pip install -e ".[dev,service,gcs]" -e packages/agent-forge-cloud
 
       - name: Install gVisor and register runsc with Docker
         # Steps from https://gvisor.dev/docs/user_guide/install (apt repository).
@@ -158,7 +192,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
-        run: pip install -e ".[dev,service,gcs]"
+        run: pip install -e ".[dev,service,gcs]" -e packages/agent-forge-cloud
 
       - name: Run quality checks
         run: make quality
@@ -307,7 +341,7 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-latest
-    needs: [lint, test, integration, integration-gvisor, quality, studio, secrets, workflow-security, baseline]
+    needs: [lint, test, core-only, integration, integration-gvisor, quality, studio, secrets, workflow-security, baseline]
     if: always()
     steps:
       - name: Check upstream job results
@@ -316,6 +350,7 @@ jobs:
                 "${{ needs.test.result }}" != "success" ||
                 "${{ needs.integration.result }}" != "success" ||
                 "${{ needs.integration-gvisor.result }}" != "success" ||
+                "${{ needs.core-only.result }}" != "success" ||
                 "${{ needs.quality.result }}" != "success" ||
                 "${{ needs.studio.result }}" != "success" ||
                 "${{ needs.secrets.result }}" != "success" ||
@@ -326,6 +361,7 @@ jobs:
             echo "  test:        ${{ needs.test.result }}"
             echo "  integration: ${{ needs.integration.result }}"
             echo "  integration-gvisor: ${{ needs.integration-gvisor.result }}"
+            echo "  core-only:   ${{ needs.core-only.result }}"
             echo "  quality:     ${{ needs.quality.result }}"
             echo "  studio:      ${{ needs.studio.result }}"
             echo "  secrets:     ${{ needs.secrets.result }}"

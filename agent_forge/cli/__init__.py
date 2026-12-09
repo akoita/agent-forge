@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 import os
+from importlib.metadata import entry_points
 from typing import Any
 
 import click
@@ -21,7 +22,6 @@ _COMMANDS: dict[str, str] = {
     "cancel": "agent_forge.cli.runs:cancel",
     "chat": "agent_forge.cli.chat:chat",
     "config": "agent_forge.cli.workspace:config",
-    "deploy": "agent_forge.cli.deploy:deploy_group",
     "doctor": "agent_forge.cli.workspace:doctor",
     "events": "agent_forge.cli.runs:events",
     "extensions": "agent_forge.cli.workspace:extensions",
@@ -33,12 +33,10 @@ _COMMANDS: dict[str, str] = {
     "replay": "agent_forge.cli.runs:replay",
     "resume": "agent_forge.cli.runs:resume",
     "run": "agent_forge.cli.runs:run",
-    "serve": "agent_forge.cli.workspace:serve",
     "session": "agent_forge.cli.session:session_group",
     "status": "agent_forge.cli.runs:status",
     "studio": "agent_forge.cli.studio:studio_launch",
     "super": "agent_forge.cli.super_agent:super_group",
-    "system": "agent_forge.cli.system:system_group",
     "worktrees": "agent_forge.cli.workspace:worktrees",
 }
 
@@ -67,7 +65,6 @@ _LEGACY_NAMES: dict[str, str] = {
     "_emit_run_output": "run_support",
     "_ensure_run_or_stream_exists": "run_support",
     "_ensure_studio_ui_built": "studio",
-    "_execute_control_plane_call": "deploy",
     "_execute_with_workspace": "run_support",
     "_exit_on_verification_failure": "run_support",
     "_follow_event_stream": "run_support",
@@ -76,7 +73,6 @@ _LEGACY_NAMES: dict[str, str] = {
     "_inspect_mcp_servers": "mcp",
     "_install_interrupt_handlers": "run_support",
     "_load_or_create_chat_session": "chat",
-    "_load_system_or_exit": "system",
     "_make_checkpoint_callback": "run_support",
     "_make_task_runner": "run_support",
     "_print_reported_problems": "run_support",
@@ -86,7 +82,6 @@ _LEGACY_NAMES: dict[str, str] = {
     "_render_super_tickets_table": "super_agent",
     "_reported_problems": "run_support",
     "_require_provider_key": "run_support",
-    "_resolve_control_plane_connection": "deploy",
     "_resolve_studio_dist_dir": "studio",
     "_run_agent": "run_support",
     "_run_agent_queued": "run_support",
@@ -114,13 +109,6 @@ _LEGACY_NAMES: dict[str, str] = {
     "chat": "chat",
     "config": "workspace",
     "console": "_console",
-    "deploy_apply": "deploy",
-    "deploy_group": "deploy",
-    "deploy_list": "deploy",
-    "deploy_promote": "deploy",
-    "deploy_rollback": "deploy",
-    "deploy_run": "deploy",
-    "deploy_status": "deploy",
     "doctor": "workspace",
     "err_console": "_console",
     "events": "runs",
@@ -143,7 +131,6 @@ _LEGACY_NAMES: dict[str, str] = {
     "replay": "runs",
     "resume": "runs",
     "run": "runs",
-    "serve": "workspace",
     "session_compact": "session",
     "session_delete": "session",
     "session_group": "session",
@@ -157,16 +144,48 @@ _LEGACY_NAMES: dict[str, str] = {
     "super_integrate": "super_agent",
     "super_run": "super_agent",
     "super_status": "super_agent",
-    "system_group": "system",
-    "system_plan": "system",
-    "system_run": "system",
-    "system_validate": "system",
     "validate_model": "models",
     "worktrees": "workspace",
     "worktrees_cleanup": "workspace",
     "worktrees_integrate": "workspace",
     "worktrees_list": "workspace",
 }
+
+
+#: Entry-point group through which optional packages add commands (ADR-048).
+COMMAND_ENTRY_POINT_GROUP = "agent_forge.cli"
+
+# Commands that optional packages provide, and the package that provides each.
+_OPTIONAL_COMMANDS: dict[str, str] = {
+    "deploy": "agent-forge-cloud",
+    "serve": "agent-forge-cloud",
+    "system": "agent-forge-cloud",
+}
+
+
+def _plugin_commands() -> dict[str, str]:
+    """``name -> "module:attribute"`` for commands registered by installed packages."""
+    return {ep.name: ep.value for ep in entry_points(group=COMMAND_ENTRY_POINT_GROUP)}
+
+
+def _missing_package_command(name: str, package: str) -> click.Command:
+    """A stand-in for a command whose package is not installed."""
+
+    @click.command(
+        name,
+        context_settings={"ignore_unknown_options": True, "allow_extra_args": True},
+        add_help_option=False,
+        help=f"Needs the optional {package} package (not installed).",
+    )
+    def _missing() -> None:
+        click.echo(
+            f"`agent-forge {name}` is part of the optional {package} package, "
+            f"which is not installed. Install it with: pip install {package}",
+            err=True,
+        )
+        raise SystemExit(1)
+
+    return _missing
 
 
 class LazyGroup(click.Group):
@@ -178,12 +197,18 @@ class LazyGroup(click.Group):
         super().__init__(*args, **kwargs)
         self.lazy_subcommands = dict(lazy_subcommands or {})
 
+    def _targets(self) -> dict[str, str]:
+        return {**_plugin_commands(), **self.lazy_subcommands}
+
     def list_commands(self, ctx: click.Context) -> list[str]:
-        return sorted({*super().list_commands(ctx), *self.lazy_subcommands})
+        return sorted({*super().list_commands(ctx), *self._targets(), *_OPTIONAL_COMMANDS})
 
     def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
-        target = self.lazy_subcommands.get(cmd_name)
+        target = self._targets().get(cmd_name)
         if target is None:
+            package = _OPTIONAL_COMMANDS.get(cmd_name)
+            if package is not None:
+                return _missing_package_command(cmd_name, package)
             return super().get_command(ctx, cmd_name)
         module_name, attribute = target.split(":")
         command = getattr(importlib.import_module(module_name), attribute)

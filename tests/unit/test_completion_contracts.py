@@ -39,6 +39,9 @@ from agent_forge.profiles.profile import AgentProfile, CompletionContractConfig,
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
 from agent_forge.tools import ToolRegistry, WriteFileTool
 from agent_forge.tools.base import ToolResult
+
+pytest.importorskip("agent_forge_cloud", reason="the Proof-of-Audit plugin uses the cloud package")
+
 from plugins.proof_of_audit.contracts import (
     POA_REPORT_SCHEMA_VERSION,
     build_poa_completion_contract,

@@ -19,9 +19,9 @@ from pathlib import Path
 import httpx
 
 from agent_forge.config import ForgeConfig, ServiceSettings
-from agent_forge.service.app import create_app
-from agent_forge.service.client import ControlPlaneClient
-from agent_forge.service.control_plane_models import (
+from agent_forge_cloud.service.app import create_app
+from agent_forge_cloud.service.client import ControlPlaneClient
+from agent_forge_cloud.service.control_plane_models import (
     CanaryCheckResponse,
     SystemDeployRequest,
     SystemDispatchRequest,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Module-size cap for ``agent_forge/`` (#292, #529).
+"""Module-size cap for ``agent_forge/`` and the packages under ``packages/`` (#292, #529).
 
 No Python module under ``agent_forge/`` may exceed ``LIMIT`` lines. Split a
 module that grows past it by concern (helpers, routes, or handler mixins over a
@@ -29,7 +29,8 @@ def _line_count(path: Path) -> int:
 def main() -> int:
     sizes = {
         str(path.relative_to(ROOT)): _line_count(path)
-        for path in sorted((ROOT / "agent_forge").rglob("*.py"))
+        for root in (ROOT / "agent_forge", *sorted((ROOT / "packages").glob("*/agent_forge_*")))
+        for path in sorted(root.rglob("*.py"))
     }
     errors = [
         f"{path}: {lines} lines, over the limit of {LIMIT}. Split the module."
