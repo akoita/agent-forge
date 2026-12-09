@@ -128,6 +128,8 @@ STANDALONE = textwrap.dedent(
     check = "python3 -c 'from calc import add; assert add(2, 3) == 5'"
     result = agent.run_sync("Fix add()", repo=repo, verify_command=check)
     replay = replay_journal(result.run_id, base_dir=store)
+    if result.state != "completed":
+        print(replay.actions, replay.verification, replay.anomalies, file=sys.stderr)
     print(result.state, result.verified, "calc.py" in result.patch, replay.entry_count > 0)
     '''
 )
@@ -155,6 +157,6 @@ def test_standalone_script_runs_a_verified_run(tmp_path: Path) -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr[-3000:]
-    assert proc.stdout.strip().splitlines()[-1] == "completed True True True"
+    assert proc.stdout.strip().splitlines()[-1] == "completed True True True", proc.stderr[-6000:]
     # The caller's repository is untouched: the agent worked on a scratch copy.
     assert "a - b" in (repo / "calc.py").read_text(encoding="utf-8")
