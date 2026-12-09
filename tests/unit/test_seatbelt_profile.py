@@ -64,3 +64,29 @@ def test_argv_passes_every_param() -> None:
     assert "-D" in argv
     assert "READ_0=/Users/a/.cargo" in argv
     assert argv[-3:] == ["/bin/bash", "-c", "x"]
+
+
+def test_listening_is_off_by_default() -> None:
+    """#500: the localhost filter also admits 0.0.0.0, so servers ask first."""
+    profile, _ = build_profile(_policy(proxy_port=40123))
+    assert "network-bind" not in profile
+    assert "network-inbound" not in profile
+
+
+def test_published_ports_open_only_those_ports() -> None:
+    profile, _ = build_profile(_policy(listen_ports=(3000, 5173, 3000)))
+    assert profile.count('(allow network-bind (local ip "localhost:3000"))') == 1
+    assert '(allow network-inbound (local ip "localhost:5173"))' in profile
+    assert '"localhost:*"' not in profile
+
+
+def test_allowed_local_servers_may_listen_on_any_port() -> None:
+    profile, _ = build_profile(_policy(allow_loopback_listen=True, listen_ports=(3000,)))
+    assert '(allow network-bind (local ip "localhost:*"))' in profile
+    assert '"localhost:3000"' not in profile
+
+
+@pytest.mark.parametrize("bad", [0, 70000, -1])
+def test_invalid_listen_port_is_refused(bad: int) -> None:
+    with pytest.raises(ValueError, match="listen port"):
+        _policy(listen_ports=(bad,))

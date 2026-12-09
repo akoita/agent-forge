@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from agent_forge.agent.prompts import build_hosted_system_prompt, build_system_prompt
+from agent_forge.agent.prompts import (
+    _format_workspace_facts,
+    build_hosted_system_prompt,
+    build_system_prompt,
+)
 
 
 def _prompt(**kwargs: object) -> str:
@@ -65,3 +69,18 @@ def test_prompts_use_plain_wording_not_emphasis_words() -> None:
         assert not re.search(r"\b(MUST|CRITICAL|IMPORTANT|NEVER|ALWAYS|FAIL|FINAL|NOT)\b", prompt)
     assert hosted.count(".agent-forge/report.json") == 1
     assert '"schema_version": exactly "generic-report-v1"' in hosted
+
+
+def test_macos_preview_asks_before_servers_listen() -> None:
+    """#500: the macOS sandbox blocks listening until the user agrees."""
+    mac = _format_workspace_facts(
+        "seatbelt", False, None, sandbox_preview=True, workspace_dir="/Users/a/proj"
+    )
+    assert "mode 'local_servers'" in mac
+    assert "Bind to 127.0.0.1 inside" in mac
+    linux = _format_workspace_facts("bwrap", False, None, sandbox_preview=True)
+    assert "local_servers" not in linux
+    published = _format_workspace_facts(
+        "seatbelt", True, ["8080:3000"], workspace_dir="/Users/a/proj"
+    )
+    assert "must listen on 127.0.0.1" in published

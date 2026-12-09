@@ -6,7 +6,10 @@ The profile starts from ``(deny default)``, as Codex does, and allows only:
 - writing the workspace (minus protected paths) and one per-session temp folder;
 - the network to a single loopback port, the host egress proxy, as Claude
   Code's sandbox-runtime does, so every RFC-008 network mode works through it;
-- binding and accepting on loopback, so dev servers can listen.
+- servers listening only on the user's published ports, or on any port once
+  the user allows local servers. Seatbelt's ``localhost`` filter also admits
+  ``0.0.0.0``, so a listening server can be reachable from the network; that is
+  why listening is off by default, as in sandbox-runtime (#500).
 
 Paths never appear in the profile text. They are passed as ``-D`` parameters
 and referenced with ``(param "...")``, so a folder name cannot inject SBPL.
@@ -108,7 +111,12 @@ class SeatbeltPolicy:
         read_paths: Extra read-only folders (toolchains, a linked worktree's
             git dir, user ``extra_ro_binds``).
         proxy_port: Loopback port of the egress proxy, or ``None`` for no network.
-        allow_loopback_listen: Let commands bind and accept on loopback.
+        allow_loopback_listen: Let servers listen on any port. Seatbelt cannot
+            tell loopback from other interfaces here: a server that binds
+            ``0.0.0.0`` is reachable from the network, so this is off unless
+            the user allows local servers (#500).
+        listen_ports: Ports servers may listen on even when
+            ``allow_loopback_listen`` is off: the user's published ports.
     """
 
     workspace: str
@@ -116,7 +124,8 @@ class SeatbeltPolicy:
     protected: tuple[str, ...] = ()
     read_paths: tuple[str, ...] = ()
     proxy_port: int | None = None
-    allow_loopback_listen: bool = True
+    allow_loopback_listen: bool = False
+    listen_ports: tuple[int, ...] = ()
     system_read_paths: tuple[str, ...] = field(default=SYSTEM_READ_PATHS)
 
     def __post_init__(self) -> None:
@@ -125,6 +134,10 @@ class SeatbeltPolicy:
         if self.proxy_port is not None and not 0 < self.proxy_port < 65536:
             msg = f"Invalid egress proxy port: {self.proxy_port}"
             raise ValueError(msg)
+        for port in self.listen_ports:
+            if not isinstance(port, int) or not 0 < port < 65536:
+                msg = f"Invalid listen port: {port!r}"
+                raise ValueError(msg)
 
 
 def _require_absolute(path: str) -> None:
@@ -190,10 +203,18 @@ def build_profile(policy: SeatbeltPolicy) -> tuple[str, dict[str, str]]:
         )
     if policy.allow_loopback_listen:
         lines.append(
-            "; Dev servers may listen on loopback.\n"
+            "; The user allowed local servers on any port.\n"
             '(allow network-bind (local ip "localhost:*"))\n'
             '(allow network-inbound (local ip "localhost:*"))'
         )
+    elif policy.listen_ports:
+        # Ports are validated ints, so they are safe in the profile text.
+        rules = "\n".join(
+            f'(allow network-bind (local ip "localhost:{port}"))\n'
+            f'(allow network-inbound (local ip "localhost:{port}"))'
+            for port in sorted(set(policy.listen_ports))
+        )
+        lines.append("; Servers may listen on the published ports only.\n" + rules)
     return "\n\n".join(lines) + "\n", params
 
 

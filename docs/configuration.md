@@ -43,6 +43,7 @@ memory_limit = "512m"
 timeout_seconds = 300
 network_enabled = false
 network_mode = ""               # "off", "registries", "allowlist" or "open"; see Network Modes
+allow_local_servers = false     # macOS: let servers listen on any port; user config only
 writable_cache_mounts = true
 
 [queue]
@@ -497,12 +498,18 @@ What the Seatbelt sandbox enforces on macOS, with a profile generated per comman
 | Workspace path | the project's real path, because macOS cannot remount it at `/workspace`; the agent's prompt names that path |
 | Filesystem | reads limited to system paths, toolchain folders, the project and a per-session temp folder; home not readable; writes only to the project and the temp folder; protected paths read-only, and `.git/hooks` and `.git/config` cannot be created |
 | Network | none, or only the egress proxy's loopback port, so every network mode goes through the proxy |
+| Listening | off, except on `published_ports` or after you allow local servers |
 | Limits | `ulimit -u` allows 256 new processes per command and core dumps are off; a watchdog sums the memory footprint of each command's process tree every 50 ms and kills the tree over `memory_limit` (exit 137), because macOS ignores `RLIMIT_AS` |
 | Environment | cleared; `HOME` and `TMPDIR` point at the temp folder; API keys removed |
 
 The memory watchdog stops runaway commands, not a hostile one: memory can pass the limit for one 50 ms sample, and a process that detaches from the command's tree (double fork and `setsid`) is not counted. Use `backend = "docker"` when you need a hard memory cap on macOS.
 
-Published ports are not supported yet: a server the agent starts listens on your Mac's loopback directly. Seatbelt cannot run inside another sandbox, so the preflight fails there and `auto` uses Docker.
+Servers cannot listen by default on macOS, as in Claude Code's sandbox. Seatbelt's `localhost` filter also admits a bind to `0.0.0.0`, so a listening server could be reached from your network; no profile rule keeps it on loopback. Listening opens in two ways:
+
+- **`published_ports`** opens only those ports. Loopback TCP addresses only: `8080:3000` relays host port 8080 to the server's port 3000, and `3000` needs no relay. Bind the server to `127.0.0.1` (for example `--host 127.0.0.1`).
+- **Local servers** open every port for the session. The agent asks with `request_sandbox_permission` mode `local_servers`, which no access level grants without you, or you set `sandbox.allow_local_servers = true`.
+
+A server you let listen that binds `0.0.0.0` is reachable from your LAN, unless the macOS firewall blocks it. Commands still cannot connect to other local services. Seatbelt cannot run inside another sandbox, so the preflight fails there and `auto` uses Docker.
 
 `native` and `auto` run a preflight first: a throwaway sandbox with the same namespaces a session uses. No value falls back to running commands unsandboxed. Run `agent-forge doctor` to see which backends work on your machine.
 
@@ -525,7 +532,7 @@ Rules that hold in every proxied mode:
 - **A process cannot opt out.** Tools that ignore `HTTP_PROXY` get "network unreachable". `pip`, `npm`, `cargo`, `go` and `curl` honour it.
 - **Docker needs a Linux engine on the same machine,** because the proxy binds the network's gateway. Docker Desktop fails to start with a clear error instead of opening the network.
 - **bwrap serves the proxy inside the sandbox's own network namespace,** which has only loopback. The legacy `network_enabled = true` becomes `open` through the proxy; the host network is never shared.
-- **No `published_ports` on Docker.** They need the open bridge network. Use the Studio preview tunnel, which works without network. bwrap relays published ports from the host's `127.0.0.1` into its namespace in every mode.
+- **No `published_ports` on Docker.** They need the open bridge network. Use the Studio preview tunnel, which works without network. bwrap relays published ports from the host's `127.0.0.1` into its namespace in every mode, and Seatbelt relays them on the Mac's loopback.
 - **Setup runs through the proxy too.** Installing pinned toolchains may reach the registries plus the toolchain download hosts. `setup_command` gets the session's mode, or the read-only registries when the network is `off` ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)).
 - **The agent prompt names the mode and the reachable hosts.**
 

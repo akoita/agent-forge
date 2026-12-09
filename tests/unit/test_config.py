@@ -235,6 +235,17 @@ class TestPrecedence:
         # Other defaults still intact
         assert cfg.agent.temperature == 0.0
 
+    def test_project_cannot_allow_local_servers(self, tmp_path: Path) -> None:
+        """#500: only the user may let sandbox servers listen on their network."""
+        project_toml = tmp_path / "agent-forge.toml"
+        project_toml.write_text("[sandbox]\nallow_local_servers = true\n")
+        user_toml = tmp_path / "config.toml"
+        cfg = load_config(project_path=project_toml, user_path=user_toml)
+        assert cfg.sandbox.allow_local_servers is False
+        user_toml.write_text("[sandbox]\nallow_local_servers = true\n")
+        cfg = load_config(project_path=tmp_path / "none.toml", user_path=user_toml)
+        assert cfg.sandbox.allow_local_servers is True
+
     def test_user_config_applies(self, tmp_path: Path) -> None:
         user_toml = tmp_path / "config.toml"
         user_toml.write_text('[sandbox]\nmemory_limit = "2g"\n')

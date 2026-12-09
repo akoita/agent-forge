@@ -11,7 +11,10 @@ What the profile enforces:
   folder; the rest of the home folder is not readable;
 - writes: the project, minus protected paths, and the temp folder;
 - network: none, or only the host egress proxy's loopback port, so every
-  RFC-008 network mode goes through the proxy policy.
+  RFC-008 network mode goes through the proxy policy;
+- listening: off, except on ``published_ports`` or after the user allows local
+  servers (#500). Seatbelt cannot keep a server on loopback, so a server that
+  binds ``0.0.0.0`` would be reachable from the network.
 
 Limits: ``ulimit -u`` caps new processes and core dumps are off. macOS ignores
 ``RLIMIT_AS`` and has no process-tree memory limit, so a watchdog samples each
@@ -23,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import os
 import platform
 import secrets
@@ -43,6 +47,7 @@ from agent_forge.sandbox.base import (
     SandboxConfig,
     SandboxState,
     linked_worktree_git_dir,
+    parse_published_port,
     sanitize_sandbox_env,
     validate_ro_bind_path,
 )
@@ -62,7 +67,7 @@ from agent_forge.sandbox.memory_watchdog import (
 )
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.output_stream import current_sink
-from agent_forge.sandbox.ports import PortStream, TcpPortStream
+from agent_forge.sandbox.ports import PortStream, TcpPortStream, pump
 from agent_forge.sandbox.seatbelt_profile import SANDBOX_EXEC, SeatbeltPolicy, sandbox_exec_argv
 from agent_forge.sandbox.sessions import LocalPtySessionManager, SessionLimits, SessionSnapshot
 
@@ -99,6 +104,7 @@ class SeatbeltSandbox(Sandbox):
         self._egress_policy: EgressPolicy | None = None
         self._active_processes: set[asyncio.subprocess.Process] = set()
         self._sessions: LocalPtySessionManager | None = None
+        self._port_servers: list[asyncio.Server] = []
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -145,7 +151,9 @@ class SeatbeltSandbox(Sandbox):
             policy = self._startup_policy(cfg, repo)
             if policy is not None:
                 await self._open_egress(policy)
+            await self._start_port_relays(cfg)
         except BaseException:
+            await self._stop_port_relays()
             await self._stop_egress_proxy()
             self._cleanup_temp()
             self._repo_path = None
@@ -163,12 +171,7 @@ class SeatbeltSandbox(Sandbox):
             parse_memory(cfg.memory_limit)
         except ValueError as exc:
             raise SandboxStartupError(str(exc)) from exc
-        if cfg.published_ports:
-            msg = (
-                "Published ports are not supported by the Seatbelt sandbox yet; servers in it "
-                "listen on your Mac's loopback directly."
-            )
-            raise SandboxStartupError(msg)
+        _validate_published_ports(cfg)
         for raw_bind in cfg.extra_ro_binds:
             try:
                 validate_ro_bind_path(raw_bind)
@@ -238,6 +241,50 @@ class SeatbeltSandbox(Sandbox):
         self._egress_policy = policy
         logger.info("sandbox_egress_policy", backend="seatbelt", policy=policy.describe())
 
+    async def _start_port_relays(self, cfg: SandboxConfig) -> None:
+        """Relay each published host port to the server's port on loopback.
+
+        Commands run on the Mac's own network stack, so a server already
+        listens on the host's loopback. A mapping to the same port needs no
+        relay; another host port gets one, as on bubblewrap.
+        """
+        for spec in cfg.published_ports:
+            mapping = parse_published_port(spec)
+            if mapping.host_port == mapping.container_port:
+                continue
+            target = mapping.container_port
+
+            async def _relay(
+                reader: asyncio.StreamReader,
+                writer: asyncio.StreamWriter,
+                target: int = target,
+            ) -> None:
+                try:
+                    stream = await self.open_port(target)
+                except (OSError, RuntimeError):
+                    writer.close()
+                    return
+                await asyncio.gather(
+                    pump(reader, stream), pump(stream, writer), return_exceptions=True
+                )
+                with contextlib.suppress(Exception):
+                    await stream.close()
+                writer.close()
+
+            try:
+                server = await asyncio.start_server(
+                    _relay, host=mapping.host_ip, port=mapping.host_port
+                )
+            except OSError as exc:
+                msg = f"Cannot publish {spec!r}: {exc}"
+                raise SandboxStartupError(msg) from exc
+            self._port_servers.append(server)
+
+    async def _stop_port_relays(self) -> None:
+        servers, self._port_servers = self._port_servers, []
+        for server in servers:
+            server.close()
+
     async def _stop_egress_proxy(self) -> None:
         self._egress_policy = None
         if self._egress_proxy is not None:
@@ -259,6 +306,7 @@ class SeatbeltSandbox(Sandbox):
                 with contextlib.suppress(BaseException):
                     await process.communicate()
         self._active_processes.clear()
+        await self._stop_port_relays()
         await self._stop_egress_proxy()
         self._cleanup_temp()
         self._repo_path = None
@@ -293,6 +341,10 @@ class SeatbeltSandbox(Sandbox):
             protected=tuple(protected),
             read_paths=tuple(self._read_paths()),
             proxy_port=proxy.bound_port if proxy is not None else None,
+            allow_loopback_listen=self._config.allow_local_servers,
+            listen_ports=tuple(
+                parse_published_port(spec).container_port for spec in self._config.published_ports
+            ),
         )
 
     def _read_paths(self) -> list[str]:
@@ -486,6 +538,16 @@ class SeatbeltSandbox(Sandbox):
         )
         return policy
 
+    @property
+    def local_servers_allowed(self) -> bool:
+        """Whether servers may listen on any port (the user allowed local servers)."""
+        return self._config.allow_local_servers
+
+    def allow_local_servers(self) -> None:
+        """Let new commands listen on any port, after the user agreed (#500)."""
+        self._config = replace(self._config, allow_local_servers=True)
+        logger.info("sandbox_local_servers_allowed", backend="seatbelt")
+
     async def open_port(self, port: int) -> PortStream:
         """Connect to a server the sandbox runs on the Mac's loopback."""
         if self._repo_path is None:
@@ -594,6 +656,27 @@ class SeatbeltSandbox(Sandbox):
                 await self._sessions.close_all()
             finally:
                 self._sessions = None
+
+
+def _validate_published_ports(cfg: SandboxConfig) -> None:
+    """Accept only loopback TCP ports, as the profile only allows loopback listening."""
+    for spec in cfg.published_ports:
+        try:
+            mapping = parse_published_port(spec)
+        except ValueError as exc:
+            raise SandboxStartupError(str(exc)) from exc
+        if mapping.protocol != "tcp":
+            msg = f"The Seatbelt sandbox publishes TCP ports only, not {spec!r}."
+            raise SandboxStartupError(msg)
+        if not ipaddress.ip_address(mapping.host_ip).is_loopback:
+            msg = (
+                f"The Seatbelt sandbox publishes ports on loopback only, not {spec!r}: "
+                "use 127.0.0.1."
+            )
+            raise SandboxStartupError(msg)
+    if cfg.published_ports and not cfg.network_enabled:
+        msg = "Publishing sandbox ports requires sandbox.network_enabled=True (--network)."
+        raise SandboxStartupError(msg)
 
 
 async def _stop_watcher(watcher: asyncio.Task[MemoryTrip] | None) -> MemoryTrip | None:
