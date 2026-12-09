@@ -15,16 +15,11 @@ import asyncio
 import contextlib
 import json
 import logging
-import re
-import subprocess
 import time
-from collections import deque
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from agent_forge.acp.error_catalog import describe_error, strip_cli_advice
 from agent_forge.acp.preferences import remembered_model
-from agent_forge.acp.protocol import model_providers
 from agent_forge.acp.shadow_repo import (
     FolderCopyError,
     is_private_copy,
@@ -32,18 +27,40 @@ from agent_forge.acp.shadow_repo import (
     user_folder,
 )
 from agent_forge.acp.super_dispatch import DispatchFn, DispatchRequest, run_admitted_tickets
-from agent_forge.acp.thread_apply import ApplyError, apply_change, prepare_resolution
+from agent_forge.acp.super_thread_landing import ThreadLandingMixin
+from agent_forge.acp.super_thread_state import (
+    _ACTIVE_STATUSES,
+    _FOLDER_TTL_SECONDS,
+    _NOT_STARTED_DETAIL,
+    _ON_READY_VALUES,
+    _RETRIED_DETAIL,
+    _SETTINGS_FILE,
+    _STALE_DETAIL,
+    _STATUS_BY_STATE,
+    _THREAD_SOURCE_TAG,
+    _WORK_LOST_DETAIL,
+    OnReady,
+    ThreadError,
+    ThreadSettings,
+    ThreadStatus,
+    _git_out,
+    _landed_detail,
+    _merge_blocker,
+    _outcome_text,
+    _short,
+    _ThreadRuntime,
+    describe_tool_call,
+    looks_like_thread_id,
+)
+from agent_forge.acp.super_thread_steering import ThreadSteeringMixin
 from agent_forge.acp.thread_pr import (
-    PullRequestError,
     folder_info,
     open_pull_request,
-    pull_current_branch,
     pull_request_state,
 )
 from agent_forge.agent.run_limits import strip_note
 from agent_forge.config import load_config
 from agent_forge.orchestration.super_agent import (
-    AttentionBudget,
     InvalidTicketTransitionError,
     RiskLevel,
     TicketBudget,
@@ -54,21 +71,14 @@ from agent_forge.orchestration.super_agent import (
 )
 from agent_forge.orchestration.super_agent_dispatcher import (
     FOLLOW_UPS_KEY,
-    SuperAgentDispatcher,
-    TicketExecutionContext,
-    WorkerExecutionResult,
     worker_session_id,
 )
 from agent_forge.orchestration.super_agent_store import (
     build_super_router,
-    close_settled_inbox_items,
-    keep_ticket_change,
     load_super_ledger,
     resolve_ledger_dir,
-    ticket_diff_revisions,
     validate_ticket_id,
 )
-from agent_forge.orchestration.worktree import WorktreeManager
 from agent_forge.token_budget import DEFAULT_THREAD_STEPS, DEFAULT_THREAD_TOKENS
 from agent_forge.tools.report_problem import REPORT_PROBLEM_TOOL
 
@@ -76,181 +86,17 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from pathlib import Path
 
+    from agent_forge.acp.super_thread_state import PullRequestOpener
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
     from agent_forge.orchestration.events import Event
     from agent_forge.orchestration.super_agent import Ticket
 
-    #: Opens a pull request for a branch and returns its URL. Tests pass a fake.
-    PullRequestOpener = Callable[..., Awaitable[str]]
 
 _logger = logging.getLogger(__name__)
 
-ThreadStatus = Literal[
-    "queued",
-    "running",
-    "checking",
-    "needs_you",
-    "ready",
-    "conflict",
-    "merged",
-    "failed",
-    "cancelled",
-]
 
-_STATUS_BY_STATE: dict[TicketState, ThreadStatus] = {
-    TicketState.INTAKE: "queued",
-    TicketState.TRIAGED: "queued",
-    TicketState.ADMITTED: "queued",
-    TicketState.BLOCKED_ON_HUMAN: "needs_you",
-    TicketState.DISPATCHED: "running",
-    TicketState.VERIFYING: "checking",
-    TicketState.READY_FOR_REVIEW: "ready",
-    TicketState.CONFLICT: "conflict",
-    TicketState.INTEGRATED: "merged",
-    TicketState.FAILED: "failed",
-    TicketState.CANCELLED: "cancelled",
-}
-
-_QUEUED_STATES = frozenset({TicketState.INTAKE, TicketState.TRIAGED, TicketState.ADMITTED})
-_NOT_STARTED_DETAIL = "Not running. Choose Let it run to start it."
-_NO_CHANGE_DETAIL = "Nothing to change: the work was already done."
-_RESOLVE_NOTE = (
-    "The user's files changed the same lines as your work, so your change could not be "
-    "applied. Your worktree now has the user's current version merged into {files}, with "
-    "conflict markers where the lines clash: the 'your files' side is the user's version and "
-    "the 'thread' side is yours. A file you added or removed that the user also changed holds "
-    "the user's version; your version is in the previous commit. Resolve every clash so both "
-    "changes are kept, remove all conflict markers, make sure the code still works, and commit."
-)
-
-
-def _files_phrase(files: list[str]) -> str:
-    """``a, b, c`` with at most four names, then ``and N more``."""
-    shown = ", ".join(files[:4])
-    more = len(files) - 4
-    return f"{shown} and {more} more" if more > 0 else shown
-
-
-_APPLIED_DETAIL = (
-    "Applied to your files, not committed. Review the changes and commit them when ready."
-)
-_PR_MERGED_DETAIL = "Merged on GitHub. Pull to bring it into your branch."
-_PULLED_DETAIL = "Merged on GitHub and pulled into your branch."
-_FOLDER_TTL_SECONDS = 15.0
-_NOT_GIT_DETAIL = (
-    "This folder is not a git repository, so there is no branch to merge into or open a "
-    "pull request on. Use Apply to my files, or make the folder a git repository."
-)
-_RESUME_NOTE = (
-    "An earlier run of this task stopped at agent-forge's per-run limit ({reason}). "
-    "Its work so far is already in this checkout. Check what is done with git diff "
-    "HEAD~1 and the files themselves, finish the remaining work, and run the tests."
-)
-_RETRIED_DETAIL = "Retried as a new thread."
-_WORK_LOST_DETAIL = "Its earlier work is no longer in the repository. Choose Let it run to redo it."
-
-_ACTIVE_STATUSES = frozenset({"queued", "running", "checking"})
-_MAX_ACTIVITY = 200
-_MAX_ARG_CHARS = 90
-_THREAD_SOURCE_TAG = "super_thread"
-_STALE_DETAIL = "Stopped when Studio closed. Send it a message to run it again."
-
-
-class ThreadError(Exception):
-    """A thread action the current state does not allow, with a user-facing reason."""
-
-    def __init__(self, message: str, *, status_code: int = 409) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-
-
-@dataclass
-class _ActivityItem:
-    at: float
-    kind: Literal["step", "state", "error", "blocked"]
-    text: str
-
-    def to_json(self) -> dict[str, Any]:
-        return {"at": self.at, "kind": self.kind, "text": self.text}
-
-
-@dataclass
-class _ThreadRuntime:
-    """In-memory live state of one thread while Studio runs."""
-
-    activity: deque[_ActivityItem] = field(default_factory=lambda: deque(maxlen=_MAX_ACTIVITY))
-    task: asyncio.Task[None] | None = None
-    started_at: float | None = None
-    finished_at: float | None = None
-    current_step: str = ""
-    steps: int = 0
-    pending_notes: list[str] = field(default_factory=list)
-    error: str = ""
-    provider: str | None = None
-    model: str | None = None
-    #: Why the last merge did not happen, or a note about the merge, shown on the thread.
-    integration: dict[str, Any] | None = None
-    #: The finished run is merging into the current branch right now.
-    merging: bool = False
-    usage_by_run: dict[str, tuple[int, float]] = field(default_factory=dict)
-
-    @property
-    def tokens(self) -> int:
-        return sum(tokens for tokens, _cost in self.usage_by_run.values())
-
-    @property
-    def cost_usd(self) -> float:
-        return sum(cost for _tokens, cost in self.usage_by_run.values())
-
-    def add(self, kind: Literal["step", "state", "error", "blocked"], text: str) -> None:
-        last = self.activity[-1] if self.activity else None
-        if kind != "step" and last is not None and last.kind == kind and last.text == text:
-            # The same note again, such as a repeated blocked merge: refresh it, do not stack it.
-            last.at = time.time()
-            return
-        if (
-            kind == "state"
-            and last is not None
-            and last.kind == "error"
-            and text.endswith(last.text)
-        ):
-            # The run's outcome repeats the error just shown: say it once, as the outcome.
-            self.activity[-1] = _ActivityItem(at=time.time(), kind="error", text=text)
-            return
-        self.activity.append(_ActivityItem(at=time.time(), kind=kind, text=text))
-
-
-def _short(value: Any, limit: int = _MAX_ARG_CHARS) -> str:
-    text = " ".join(str(value).split())
-    return text if len(text) <= limit else text[: limit - 1] + "…"
-
-
-def describe_tool_call(name: str, arguments: dict[str, Any]) -> str:
-    """Render one worker tool call as a short, readable step."""
-    for key in ("command", "path", "pattern", "query", "url", "name"):
-        if arguments.get(key):
-            return f"{name} {_short(arguments[key])}"
-    return name
-
-
-OnReady = Literal["ask", "merge", "pull_request"]
-_ON_READY_VALUES: tuple[str, ...] = ("ask", "merge", "pull_request")
-_SETTINGS_FILE = "studio-thread-settings.json"
-
-
-@dataclass(frozen=True)
-class ThreadSettings:
-    """Per-workspace defaults for threads, set from Studio and kept across restarts."""
-
-    verify_command: str | None = None
-    provider: str | None = None
-    model: str | None = None
-    #: What to do with a thread's committed branch; None follows the config.
-    on_ready: str | None = None
-
-
-class ThreadService:
+class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
     """Start, follow, steer, cancel, and integrate Super-Agent threads.
 
     Args:
@@ -1032,570 +878,6 @@ class ThreadService:
                 await asyncio.wait_for(self._changed.wait(), timeout=min(remaining, 5.0))
             threads = await asyncio.to_thread(self.list_threads, root)
 
-    # -- steering --------------------------------------------------------
-
-    async def message_thread(
-        self, root: Path, ticket_id: str, text: str, *, by_user: bool = True
-    ) -> dict[str, Any]:
-        """Give a thread a follow-up instruction.
-
-        A thread that has not run yet takes the note at once. A finished one runs
-        again with the note, from a fresh worktree. A running one queues it for
-        when its attempt ends. A failed, cancelled, or merged thread continues in
-        a new thread. A thread waiting for approval runs only when the user sends
-        the message (``by_user``); the supervisor's note waits for that approval.
-
-        Raises:
-            ThreadError: The text is empty or the thread does not exist.
-        """
-        note = text.strip()
-        if not note:
-            raise ThreadError("The message is empty.", status_code=400)
-        ledger = await asyncio.to_thread(self._load, root)
-        ticket = self._get(ledger, ticket_id)
-        rt = self._rt(ticket.ticket_id)
-        notes = [*list(ticket.metadata.get(FOLLOW_UPS_KEY) or []), note]
-
-        live = rt.task is not None and not rt.task.done()
-        if not live and ticket.state in (TicketState.DISPATCHED, TicketState.VERIFYING):
-            ticket = ledger.transition_ticket(
-                ticket.ticket_id, TicketState.FAILED, blocked_reason=_STALE_DETAIL
-            )
-        if live:
-            rt.pending_notes.append(note)
-            rt.add("state", f"Message queued: {_short(note)}")
-            self._changed.set()
-            return {**self._summary(ticket), "outcome": "queued"}
-
-        if ticket.state in (TicketState.FAILED, TicketState.CANCELLED, TicketState.INTEGRATED):
-            return await self._continue_ended(root, ticket, note)
-
-        update: dict[str, Any] = {FOLLOW_UPS_KEY: notes}
-        if ticket.state in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
-            # A plain re-run starts over, so an earlier resolution's start no longer holds.
-            update.update({"resume_from": "", "apply_base": ""})
-            ledger.transition_ticket(
-                ticket.ticket_id,
-                TicketState.BLOCKED_ON_HUMAN,
-                blocked_reason="Re-running with a follow-up instruction.",
-                metadata_update=update,
-            )
-            ticket = ledger.transition_ticket(
-                ticket.ticket_id, TicketState.ADMITTED, blocked_reason="", verification_summary=""
-            )
-        elif ticket.state == TicketState.BLOCKED_ON_HUMAN and not by_user:
-            rt.pending_notes.append(note)
-            rt.add("state", f"Note saved until you approve: {_short(note)}")
-            self._changed.set()
-            return {**self._summary(ticket), "outcome": "held"}
-        elif ticket.state == TicketState.BLOCKED_ON_HUMAN:
-            notes = [*notes[:-1], *rt.pending_notes, note]
-            rt.pending_notes.clear()
-            update = {FOLLOW_UPS_KEY: notes}
-            ledger.transition_ticket(
-                ticket.ticket_id, TicketState.ADMITTED, blocked_reason="", metadata_update=update
-            )
-            self._close_ticket_inbox(ledger, ticket.ticket_id, note)
-            ticket = ledger.get_ticket(ticket.ticket_id)
-        else:
-            ticket = self._annotate(ledger, ticket, update)
-        rt.add("state", f"Follow-up: {_short(note)}")
-        if ticket.state == TicketState.ADMITTED:
-            self._launch(root, ticket.ticket_id, ticket.parent_input_id, None, None)
-        self._changed.set()
-        return {**self._summary(ledger.get_ticket(ticket.ticket_id)), "outcome": "rerun"}
-
-    async def retry_thread(
-        self, root: Path, ticket_id: str, *, model: str | None = None, fresh: bool = False
-    ) -> dict[str, Any]:
-        """Run a failed or cancelled thread again, as a new thread with the same instructions.
-
-        A thread that a per-run limit stopped continues from its work so far,
-        with a fresh budget, unless *fresh* asks to start over.
-
-        Args:
-            root: The workspace folder.
-            ticket_id: The failed or cancelled thread.
-            model: A model to run on, such as one picked from the recovery card.
-                Without it, the run uses the model picked in Studio now.
-            fresh: Start from the current branch, dropping the stopped run's work.
-
-        Raises:
-            ThreadError: The thread did not fail or get cancelled, or the model
-                is not configured.
-        """
-        ledger = await asyncio.to_thread(self._load, root)
-        ticket = self._get(ledger, ticket_id)
-        if ticket.state not in (TicketState.FAILED, TicketState.CANCELLED):
-            raise ThreadError("Only a failed or cancelled thread can be retried.")
-        provider: str | None = None
-        if model:
-            cfg = self._config()
-            providers = model_providers(cfg).get(model, []) if cfg is not None else []
-            if not providers:
-                raise ThreadError(f"The model {model} is not set up in this Studio.")
-            provider = providers[0]
-        partial = str(ticket.metadata.get("partial_commit") or "")
-        resume = bool(ticket.metadata.get("stopped_on_limit")) and not fresh
-        instructions = ticket.goal
-        metadata: dict[str, Any] = {"retry_of": ticket.ticket_id}
-        if resume and partial:
-            metadata["resume_from"] = partial
-            instructions = (
-                f"{ticket.goal}\n\n{_RESUME_NOTE.format(reason=ticket.blocked_reason or 'a limit')}"
-            )
-        again = await self.start_thread(
-            root,
-            title=ticket.title,
-            instructions=instructions,
-            kind=ticket.kind.value,
-            scope=list(ticket.scope_globs),
-            provider=provider,
-            model=model if provider else None,
-            source="retry",
-            metadata=metadata,
-        )
-        self._retried.add(ticket.ticket_id)
-        self._rt(ticket.ticket_id).add(
-            "state",
-            "Continued as a new thread from its work so far"
-            if resume and partial
-            else "Retried as a new thread",
-        )
-        return {**again, "outcome": "new_thread", "continues": ticket.ticket_id}
-
-    async def _continue_ended(self, root: Path, ticket: Ticket, note: str) -> dict[str, Any]:
-        """Start a follow-up thread for an ended *ticket*, carrying its goal as context."""
-        context = (
-            f"Earlier thread '{ticket.title}' ({ticket.ticket_id}) had this goal:\n{ticket.goal}"
-        )
-        if ticket.blocked_reason:
-            context += f"\nIt ended with: {ticket.blocked_reason}"
-        if ticket.state == TicketState.INTEGRATED:
-            context += "\nIts changes are already merged."
-        follow = await self.start_thread(
-            root,
-            title=f"{ticket.title} (follow-up)",
-            instructions=f"{note}\n\n{context}",
-            kind=ticket.kind.value,
-            scope=list(ticket.scope_globs),
-            source="follow_up",
-        )
-        self._rt(ticket.ticket_id).add("state", f"Continued in thread {follow['id']}")
-        return {**follow, "outcome": "new_thread", "continues": ticket.ticket_id}
-
-    @staticmethod
-    def _annotate(ledger: TicketLedger, ticket: Ticket, update: dict[str, Any]) -> Ticket:
-        """Add follow-ups to a ticket that has not run yet, without a state change."""
-        if ticket.state == TicketState.ADMITTED:
-            ledger.transition_ticket(
-                ticket.ticket_id, TicketState.BLOCKED_ON_HUMAN, metadata_update=update
-            )
-            return ledger.transition_ticket(ticket.ticket_id, TicketState.ADMITTED)
-        return ticket
-
-    @staticmethod
-    def _close_ticket_inbox(ledger: TicketLedger, ticket_id: str, note: str) -> None:
-        budget = AttentionBudget()
-        for item in ledger.list_inbox(unresolved_only=True):
-            if ticket_id in item.ticket_ids:
-                with contextlib.suppress(KeyError):
-                    budget.resolve_item(ledger, item.item_id, "approve", resolution_note=note)
-
-    async def approve_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
-        """Let a thread that waits for approval run."""
-        ledger = await asyncio.to_thread(self._load, root)
-        ticket = self._get(ledger, ticket_id)
-        rt = self._rt(ticket.ticket_id)
-        idle_queued = ticket.state in _QUEUED_STATES and (rt.task is None or rt.task.done())
-        if ticket.state != TicketState.BLOCKED_ON_HUMAN and not idle_queued:
-            raise ThreadError("This thread is not waiting for approval.")
-        if ticket.state == TicketState.BLOCKED_ON_HUMAN:
-            notes = [*list(ticket.metadata.get(FOLLOW_UPS_KEY) or []), *rt.pending_notes]
-            rt.pending_notes.clear()
-            ticket = ledger.transition_ticket(
-                ticket.ticket_id,
-                TicketState.ADMITTED,
-                blocked_reason="",
-                metadata_update={FOLLOW_UPS_KEY: notes},
-            )
-        self._close_ticket_inbox(ledger, ticket.ticket_id, "approved")
-        rt.add("state", "Approved to run")
-        self._launch(root, ticket.ticket_id, ticket.parent_input_id, None, None)
-        self._changed.set()
-        return self._summary(ledger.get_ticket(ticket.ticket_id))
-
-    # -- stopping and integrating ---------------------------------------
-
-    async def cancel_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
-        """Stop a thread. A running worker is cancelled; its worktree is removed.
-
-        Raises:
-            ThreadError: The thread already finished for good.
-        """
-        ledger = await asyncio.to_thread(self._load, root)
-        ticket = self._get(ledger, ticket_id)
-        rt = self._rt(ticket.ticket_id)
-        rt.pending_notes.clear()
-        task = rt.task
-        if task is not None and not task.done():
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await task
-            ledger = await asyncio.to_thread(self._load, root)
-            ticket = ledger.get_ticket(ticket.ticket_id)
-        if ticket.state not in (
-            TicketState.CANCELLED,
-            TicketState.INTEGRATED,
-            TicketState.FAILED,
-        ):
-            try:
-                ledger.transition_ticket(
-                    ticket.ticket_id, TicketState.CANCELLED, blocked_reason="Cancelled"
-                )
-            except InvalidTicketTransitionError as exc:
-                raise ThreadError(str(exc)) from exc
-        elif ticket.state != TicketState.CANCELLED and task is None:
-            raise ThreadError(f"This thread already ended ({_STATUS_BY_STATE[ticket.state]}).")
-        await asyncio.to_thread(close_settled_inbox_items, ledger)
-        rt.add("state", "Cancelled")
-        self._changed.set()
-        return self._summary(ledger.get_ticket(ticket.ticket_id))
-
-    async def integrate_thread(
-        self,
-        root: Path,
-        ticket_id: str,
-        *,
-        strategy: Literal["merge", "rebase"] = "merge",
-    ) -> dict[str, Any]:
-        """Merge a ready thread's branch into the current branch with git.
-
-        Uncommitted changes that the branch does not touch stay as they are.
-        Studio never stashes or rewrites them: when they overlap the branch,
-        nothing merges, the thread keeps its committed branch, and the result's
-        ``integration`` says why.
-
-        Raises:
-            ThreadError: The thread is not ready.
-        """
-        if is_private_copy(root):
-            raise ThreadError(_NOT_GIT_DETAIL)
-        async with self._integrate_lock:
-            return await self._integrate_locked(root, ticket_id, strategy=strategy)
-
-    async def _integrate_locked(
-        self,
-        root: Path,
-        ticket_id: str,
-        *,
-        strategy: Literal["merge", "rebase"],
-    ) -> dict[str, Any]:
-        ledger = await asyncio.to_thread(self._load, root)
-        ticket = self._get(ledger, ticket_id)
-        if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
-            status = _STATUS_BY_STATE.get(ticket.state, ticket.state.value)
-            raise ThreadError(f"Only a ready thread can be integrated; this one is {status}.")
-
-        async def _noop(_ctx: TicketExecutionContext) -> WorkerExecutionResult:
-            return WorkerExecutionResult(success=False, error="No worker execution configured")
-
-        dispatcher = SuperAgentDispatcher(
-            repo_path=root, ledger=ledger, worker_fn=_noop, merge_strategy=strategy
-        )
-        outcomes = await dispatcher.integrate_ready_tickets(ticket_ids=[ticket.ticket_id])
-        await asyncio.to_thread(close_settled_inbox_items, ledger)
-        final = ledger.get_ticket(ticket.ticket_id)
-        rt = self._rt(ticket.ticket_id)
-        integration = outcomes[0].integration if outcomes else None
-        blocked: dict[str, Any] | None = None
-        if final.state == TicketState.INTEGRATED:
-            rt.add("state", "Merged into your branch")
-        elif integration is not None and integration.status in ("dirty", "error"):
-            # The work is intact and committed on its branch; only the folder blocked the merge.
-            blocked = {
-                "status": integration.status,
-                "detail": _merge_blocked_detail(integration.detail, final.branch),
-                "files": list(integration.conflicted_files),
-            }
-            rt.add("blocked", f"Not merged: {integration.detail}")
-        else:
-            reason = final.blocked_reason or (integration.detail if integration else "")
-            rt.add("error", f"Merge did not complete: {reason or final.state.value}")
-        rt.integration = blocked
-        self._changed.set()
-        return self._summary(final)
-
-    async def open_thread_pr(self, root: Path, ticket_id: str) -> dict[str, Any]:
-        """Push a ready thread's branch and open a pull request into the current branch.
-
-        The user's working tree is not touched. The thread stays ready with its
-        pull request linked; merging happens on GitHub.
-
-        Raises:
-            ThreadError: The thread is not ready, or the pull request could not be opened.
-        """
-        if is_private_copy(root):
-            raise ThreadError(_NOT_GIT_DETAIL)
-        async with self._integrate_lock:
-            ledger = await asyncio.to_thread(self._load, root)
-            ticket = self._get(ledger, ticket_id)
-            if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
-                raise ThreadError("Only a thread with committed work can open a pull request.")
-            if not ticket.branch:
-                raise ThreadError("This thread has no branch to open a pull request for.")
-            existing = str(ticket.metadata.get("pr_url") or "")
-            if existing:
-                return self._summary(ticket)
-            rt = self._rt(ticket.ticket_id)
-            body = (
-                f"{ticket.goal}\n\n---\nOpened by the Agent Forge Super-Agent ({ticket.ticket_id})."
-            )
-            try:
-                url = await self._open_pr(root, branch=ticket.branch, title=ticket.title, body=body)
-            except PullRequestError as exc:
-                rt.integration = {"status": "error", "detail": str(exc), "files": []}
-                rt.add("blocked", f"No pull request: {exc}")
-                self._changed.set()
-                raise ThreadError(str(exc)) from exc
-            ledger.update_ticket_metadata(ticket.ticket_id, {"pr_url": url})
-            rt.integration = None
-            rt.add("state", f"Opened a pull request: {url}")
-            self._changed.set()
-            return self._summary(ledger.get_ticket(ticket.ticket_id))
-
-    async def apply_thread(
-        self,
-        root: Path,
-        ticket_id: str,
-        *,
-        paths: list[str] | None = None,
-        markers: bool = False,
-    ) -> dict[str, Any]:
-        """Apply a thread's change to the user's files as uncommitted edits.
-
-        Each file merges three ways with the user's own edits; nothing is
-        written unless every file merges cleanly. With *markers*, clashing
-        lines are written with conflict markers for the user to fix instead.
-        Applying the whole change marks the thread as landed; applying some
-        files leaves it ready.
-
-        Raises:
-            ThreadError: The thread has no committed change to apply.
-        """
-        async with self._integrate_lock:
-            ledger = await asyncio.to_thread(self._load, root)
-            ticket = self._get(ledger, ticket_id)
-            if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
-                status = _STATUS_BY_STATE.get(ticket.state, ticket.state.value)
-                raise ThreadError(
-                    f"Only a thread with committed work can be applied; this one is {status}."
-                )
-            revisions = await asyncio.to_thread(self._apply_revisions, root, ticket)
-            try:
-                result = await asyncio.to_thread(
-                    apply_change,
-                    user_folder(root),
-                    revisions[0],
-                    revisions[1],
-                    paths=paths,
-                    git_cwd=root,
-                    markers=markers,
-                )
-            except ApplyError as exc:
-                raise ThreadError(str(exc)) from exc
-            rt = self._rt(ticket.ticket_id)
-            if result.conflicts:
-                files = ", ".join(result.conflicts[:4])
-                more = len(result.conflicts) - 4
-                files += f" and {more} more" if more > 0 else ""
-                rt.integration = {
-                    "status": "conflict",
-                    "detail": (
-                        f"Not applied: your edits to {files} change the same lines as this "
-                        "thread. Nothing was written. Let the thread resolve it against your "
-                        "files, or apply it with conflict markers and fix them yourself."
-                    ),
-                    "files": list(result.conflicts),
-                }
-                rt.add("blocked", f"Not applied: lines clash in {files}")
-                self._changed.set()
-                return self._summary(ledger.get_ticket(ticket.ticket_id))
-            rt.integration = None
-            touched = result.applied or result.unchanged
-            if paths is not None:
-                rt.add("state", f"Applied {', '.join(touched) or 'nothing'} to your files")
-                self._changed.set()
-                return self._summary(ledger.get_ticket(ticket.ticket_id))
-            if ticket.branch:
-                await asyncio.to_thread(keep_ticket_change, root, ticket.ticket_id, ticket.branch)
-            final = ledger.transition_ticket(
-                ticket.ticket_id,
-                TicketState.INTEGRATED,
-                metadata_update={
-                    "integration_status": "applied",
-                    "applied_files": touched,
-                    "marked_files": list(result.marked),
-                },
-            )
-            await asyncio.to_thread(close_settled_inbox_items, ledger)
-            if result.marked:
-                rt.add(
-                    "state",
-                    f"Applied with conflict markers in {_files_phrase(result.marked)}: "
-                    "fix the marked lines, then commit",
-                )
-            else:
-                rt.add("state", "Applied to your files, not committed")
-            self._changed.set()
-            return self._summary(final)
-
-    @staticmethod
-    def _apply_revisions(root: Path, ticket: Ticket) -> tuple[str, str]:
-        """The (base, tip) to apply: from the user's files after a resolution, else the branch."""
-        base = str(ticket.metadata.get("apply_base") or "")
-        branch = ticket.branch.strip()
-        if (
-            base
-            and branch
-            and _git_out(root, "cat-file", "-e", f"{base}^{{commit}}").returncode == 0
-            and _git_out(
-                root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"
-            ).returncode
-            == 0
-        ):
-            return base, f"refs/heads/{branch}"
-        revisions = ticket_diff_revisions(root, ticket)
-        if revisions is None:
-            raise ThreadError("This thread's change is no longer available to apply.")
-        return revisions
-
-    async def resolve_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
-        """Have the thread resolve its clash with the user's current files.
-
-        The thread runs again from its own work, with the user's version of each
-        clashing file merged in and conflict markers where lines clash. It
-        resolves them in its worktree and commits. Applying it afterwards merges
-        cleanly as long as those files do not change again. The user's files
-        and index are not touched.
-
-        Raises:
-            ThreadError: The thread has no committed change, or nothing clashes.
-        """
-        async with self._integrate_lock:
-            ledger = await asyncio.to_thread(self._load, root)
-            ticket = self._get(ledger, ticket_id)
-            if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
-                status = _STATUS_BY_STATE.get(ticket.state, ticket.state.value)
-                raise ThreadError(
-                    f"Only a thread with committed work can be resolved; this one is {status}."
-                )
-            revisions = await asyncio.to_thread(self._apply_revisions, root, ticket)
-            try:
-                resolution = await asyncio.to_thread(
-                    prepare_resolution, user_folder(root), *revisions, git_cwd=root
-                )
-            except ApplyError as exc:
-                raise ThreadError(str(exc)) from exc
-            if resolution is None:
-                raise ThreadError(
-                    "Nothing clashes with your files any more. Apply to my files works now.",
-                    status_code=409,
-                )
-            # Keep the user's snapshot reachable while the thread works.
-            _git_out(
-                root,
-                "update-ref",
-                f"refs/agent-forge/tickets/{ticket.ticket_id}/yours",
-                resolution.yours,
-            )
-            files = _files_phrase(resolution.files)
-            note = _RESOLVE_NOTE.format(files=", ".join(resolution.files))
-            notes = [*list(ticket.metadata.get(FOLLOW_UPS_KEY) or []), note]
-            ledger.transition_ticket(
-                ticket.ticket_id,
-                TicketState.BLOCKED_ON_HUMAN,
-                blocked_reason="Resolving against your files.",
-                metadata_update={
-                    FOLLOW_UPS_KEY: notes,
-                    "resume_from": resolution.marked,
-                    "apply_base": resolution.yours,
-                },
-            )
-            ticket = ledger.transition_ticket(
-                ticket.ticket_id, TicketState.ADMITTED, blocked_reason="", verification_summary=""
-            )
-            rt = self._rt(ticket.ticket_id)
-            rt.add("state", f"Resolving the clash with your files in {files}")
-            self._launch(root, ticket.ticket_id, ticket.parent_input_id, None, None)
-            self._changed.set()
-            return {**self._summary(ledger.get_ticket(ticket.ticket_id)), "outcome": "resolving"}
-
-    async def refresh_pull_requests(self, root: Path) -> list[dict[str, Any]]:
-        """Check open pull requests on GitHub; mark the merged ones as landed.
-
-        Returns:
-            The threads whose pull request changed state.
-        """
-        ledger = await asyncio.to_thread(self._load, root)
-        changed: list[dict[str, Any]] = []
-        for ticket in ledger.list_tickets():
-            url = str(ticket.metadata.get("pr_url") or "")
-            if (
-                not url
-                or not self._is_thread(ticket)
-                or ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT)
-            ):
-                continue
-            try:
-                state = await self._pr_state(url)
-            except PullRequestError as exc:
-                _logger.info("Could not read pull request %s: %s", url, exc)
-                continue
-            if state["state"] == str(ticket.metadata.get("pr_state") or "open"):
-                continue
-            if state["state"] == "merged":
-                if ticket.branch:
-                    await asyncio.to_thread(
-                        keep_ticket_change, root, ticket.ticket_id, ticket.branch
-                    )
-                updated = ledger.transition_ticket(
-                    ticket.ticket_id,
-                    TicketState.INTEGRATED,
-                    metadata_update={
-                        "integration_status": "pr_merged",
-                        "pr_state": "merged",
-                        "merged_revision": state.get("merge_commit", ""),
-                    },
-                )
-                self._rt(ticket.ticket_id).add("state", "Pull request merged on GitHub")
-            else:
-                updated = ledger.update_ticket_metadata(
-                    ticket.ticket_id, {"pr_state": state["state"]}
-                )
-                self._rt(ticket.ticket_id).add("state", f"Pull request {state['state']}")
-            changed.append(self._summary(updated))
-        if changed:
-            await asyncio.to_thread(close_settled_inbox_items, ledger)
-            self._changed.set()
-        return changed
-
-    async def pull(self, root: Path) -> str:
-        """Fast-forward the user's branch from ``origin``, after a pull request merged.
-
-        Raises:
-            ThreadError: Git could not fast-forward; the message says why.
-        """
-        if is_private_copy(root):
-            raise ThreadError(_NOT_GIT_DETAIL)
-        async with self._integrate_lock:
-            try:
-                summary = await asyncio.to_thread(pull_current_branch, root)
-            except PullRequestError as exc:
-                raise ThreadError(str(exc)) from exc
-        self._changed.set()
-        return summary
-
     async def aclose(self) -> None:
         """Cancel running threads, for server shutdown."""
         tasks = [rt.task for rt in self._runtime.values() if rt.task and not rt.task.done()]
@@ -1604,82 +886,6 @@ class ThreadService:
         for task in tasks:
             with contextlib.suppress(BaseException):
                 await task
-
-
-def _git_out(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603
-        ["git", *args],  # noqa: S607
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-
-def _landed_detail(ticket: Ticket, landed: str, *, pulled: bool) -> str:
-    """Say how a merged thread's work reached the user."""
-    if landed == "no_changes":
-        return ticket.verification_summary or _NO_CHANGE_DETAIL
-    if landed == "applied":
-        marked = [str(f) for f in ticket.metadata.get("marked_files") or []]
-        if marked:
-            return (
-                f"Applied to your files with conflict markers in {_files_phrase(marked)}. "
-                "Fix the marked lines, then commit."
-            )
-        return _APPLIED_DETAIL
-    if landed == "pr_merged":
-        return _PULLED_DETAIL if pulled else _PR_MERGED_DETAIL
-    return "Merged into your branch."
-
-
-def _merge_blocked_detail(detail: str, branch: str) -> str:
-    """Say why a merge waits and that the thread's work is safe on its branch."""
-    where = f" on {branch}" if branch else ""
-    return f"{detail} The work stays committed{where}; you can also open a pull request."
-
-
-def _merge_blocker(root: Path, branch: str) -> str:
-    """Why merging *branch* now would wait for the user's own changes, or ``""``."""
-    if not branch:
-        return ""
-    try:
-        found = WorktreeManager(root).merge_blocker(branch)
-    except Exception:  # noqa: BLE001 — the merge itself reports a real problem
-        return ""
-    return found[0] if found else ""
-
-
-def _outcome_text(ticket: Ticket) -> str:
-    status = _STATUS_BY_STATE.get(ticket.state, "queued")
-    if status == "ready":
-        reason = str(ticket.metadata.get("verification_reason") or "")
-        if reason == "unverified":
-            return "Done, unchecked: no check command is set."
-        return "Done, checks passed."
-    if status == "needs_you":
-        return f"Needs you: {ticket.blocked_reason or 'approval required'}"
-    if status == "failed":
-        if ticket.metadata.get("stopped_on_limit"):
-            return f"Stopped at agent-forge's per-run limit: {ticket.blocked_reason}"
-        return f"Failed: {strip_cli_advice(ticket.blocked_reason) or 'see steps'}"
-    if status == "cancelled":
-        return "Cancelled"
-    if status == "conflict":
-        return "Conflicts with your branch"
-    if status == "merged":
-        if ticket.metadata.get("integration_status") == "no_changes":
-            return "Nothing to change"
-        return "Merged"
-    return status.capitalize()
-
-
-_TICKET_ID_RE = re.compile(r"^tkt-[0-9a-f]+$")
-
-
-def looks_like_thread_id(value: str) -> bool:
-    """Whether *value* has the shape of a thread id."""
-    return bool(_TICKET_ID_RE.match(value.strip()))
 
 
 __all__ = [

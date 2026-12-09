@@ -1,0 +1,387 @@
+"""Land finished Super-Agent threads: merge, pull requests, apply and pull."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import TYPE_CHECKING, Any, Literal
+
+from agent_forge.acp.shadow_repo import (
+    is_private_copy,
+    user_folder,
+)
+from agent_forge.acp.super_thread_state import (
+    _NOT_GIT_DETAIL,
+    _RESOLVE_NOTE,
+    _STATUS_BY_STATE,
+    ThreadError,
+    _files_phrase,
+    _git_out,
+    _merge_blocked_detail,
+    _ThreadServiceState,
+)
+from agent_forge.acp.thread_apply import ApplyError, apply_change, prepare_resolution
+from agent_forge.acp.thread_pr import (
+    PullRequestError,
+    pull_current_branch,
+)
+from agent_forge.orchestration.super_agent import (
+    TicketState,
+)
+from agent_forge.orchestration.super_agent_dispatcher import (
+    FOLLOW_UPS_KEY,
+    SuperAgentDispatcher,
+    TicketExecutionContext,
+    WorkerExecutionResult,
+)
+from agent_forge.orchestration.super_agent_store import (
+    close_settled_inbox_items,
+    keep_ticket_change,
+    ticket_diff_revisions,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from agent_forge.orchestration.super_agent import Ticket
+
+
+_logger = logging.getLogger(__name__)
+
+
+class ThreadLandingMixin(_ThreadServiceState):
+    """Land finished Super-Agent threads: merge, pull requests, apply and pull."""
+
+    async def integrate_thread(
+        self,
+        root: Path,
+        ticket_id: str,
+        *,
+        strategy: Literal["merge", "rebase"] = "merge",
+    ) -> dict[str, Any]:
+        """Merge a ready thread's branch into the current branch with git.
+
+        Uncommitted changes that the branch does not touch stay as they are.
+        Studio never stashes or rewrites them: when they overlap the branch,
+        nothing merges, the thread keeps its committed branch, and the result's
+        ``integration`` says why.
+
+        Raises:
+            ThreadError: The thread is not ready.
+        """
+        if is_private_copy(root):
+            raise ThreadError(_NOT_GIT_DETAIL)
+        async with self._integrate_lock:
+            return await self._integrate_locked(root, ticket_id, strategy=strategy)
+
+    async def _integrate_locked(
+        self,
+        root: Path,
+        ticket_id: str,
+        *,
+        strategy: Literal["merge", "rebase"],
+    ) -> dict[str, Any]:
+        ledger = await asyncio.to_thread(self._load, root)
+        ticket = self._get(ledger, ticket_id)
+        if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
+            status = _STATUS_BY_STATE.get(ticket.state, ticket.state.value)
+            raise ThreadError(f"Only a ready thread can be integrated; this one is {status}.")
+
+        async def _noop(_ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            return WorkerExecutionResult(success=False, error="No worker execution configured")
+
+        dispatcher = SuperAgentDispatcher(
+            repo_path=root, ledger=ledger, worker_fn=_noop, merge_strategy=strategy
+        )
+        outcomes = await dispatcher.integrate_ready_tickets(ticket_ids=[ticket.ticket_id])
+        await asyncio.to_thread(close_settled_inbox_items, ledger)
+        final = ledger.get_ticket(ticket.ticket_id)
+        rt = self._rt(ticket.ticket_id)
+        integration = outcomes[0].integration if outcomes else None
+        blocked: dict[str, Any] | None = None
+        if final.state == TicketState.INTEGRATED:
+            rt.add("state", "Merged into your branch")
+        elif integration is not None and integration.status in ("dirty", "error"):
+            # The work is intact and committed on its branch; only the folder blocked the merge.
+            blocked = {
+                "status": integration.status,
+                "detail": _merge_blocked_detail(integration.detail, final.branch),
+                "files": list(integration.conflicted_files),
+            }
+            rt.add("blocked", f"Not merged: {integration.detail}")
+        else:
+            reason = final.blocked_reason or (integration.detail if integration else "")
+            rt.add("error", f"Merge did not complete: {reason or final.state.value}")
+        rt.integration = blocked
+        self._changed.set()
+        return self._summary(final)
+
+    async def open_thread_pr(self, root: Path, ticket_id: str) -> dict[str, Any]:
+        """Push a ready thread's branch and open a pull request into the current branch.
+
+        The user's working tree is not touched. The thread stays ready with its
+        pull request linked; merging happens on GitHub.
+
+        Raises:
+            ThreadError: The thread is not ready, or the pull request could not be opened.
+        """
+        if is_private_copy(root):
+            raise ThreadError(_NOT_GIT_DETAIL)
+        async with self._integrate_lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            ticket = self._get(ledger, ticket_id)
+            if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
+                raise ThreadError("Only a thread with committed work can open a pull request.")
+            if not ticket.branch:
+                raise ThreadError("This thread has no branch to open a pull request for.")
+            existing = str(ticket.metadata.get("pr_url") or "")
+            if existing:
+                return self._summary(ticket)
+            rt = self._rt(ticket.ticket_id)
+            body = (
+                f"{ticket.goal}\n\n---\nOpened by the Agent Forge Super-Agent ({ticket.ticket_id})."
+            )
+            try:
+                url = await self._open_pr(root, branch=ticket.branch, title=ticket.title, body=body)
+            except PullRequestError as exc:
+                rt.integration = {"status": "error", "detail": str(exc), "files": []}
+                rt.add("blocked", f"No pull request: {exc}")
+                self._changed.set()
+                raise ThreadError(str(exc)) from exc
+            ledger.update_ticket_metadata(ticket.ticket_id, {"pr_url": url})
+            rt.integration = None
+            rt.add("state", f"Opened a pull request: {url}")
+            self._changed.set()
+            return self._summary(ledger.get_ticket(ticket.ticket_id))
+
+    async def apply_thread(
+        self,
+        root: Path,
+        ticket_id: str,
+        *,
+        paths: list[str] | None = None,
+        markers: bool = False,
+    ) -> dict[str, Any]:
+        """Apply a thread's change to the user's files as uncommitted edits.
+
+        Each file merges three ways with the user's own edits; nothing is
+        written unless every file merges cleanly. With *markers*, clashing
+        lines are written with conflict markers for the user to fix instead.
+        Applying the whole change marks the thread as landed; applying some
+        files leaves it ready.
+
+        Raises:
+            ThreadError: The thread has no committed change to apply.
+        """
+        async with self._integrate_lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            ticket = self._get(ledger, ticket_id)
+            if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
+                status = _STATUS_BY_STATE.get(ticket.state, ticket.state.value)
+                raise ThreadError(
+                    f"Only a thread with committed work can be applied; this one is {status}."
+                )
+            revisions = await asyncio.to_thread(self._apply_revisions, root, ticket)
+            try:
+                result = await asyncio.to_thread(
+                    apply_change,
+                    user_folder(root),
+                    revisions[0],
+                    revisions[1],
+                    paths=paths,
+                    git_cwd=root,
+                    markers=markers,
+                )
+            except ApplyError as exc:
+                raise ThreadError(str(exc)) from exc
+            rt = self._rt(ticket.ticket_id)
+            if result.conflicts:
+                files = ", ".join(result.conflicts[:4])
+                more = len(result.conflicts) - 4
+                files += f" and {more} more" if more > 0 else ""
+                rt.integration = {
+                    "status": "conflict",
+                    "detail": (
+                        f"Not applied: your edits to {files} change the same lines as this "
+                        "thread. Nothing was written. Let the thread resolve it against your "
+                        "files, or apply it with conflict markers and fix them yourself."
+                    ),
+                    "files": list(result.conflicts),
+                }
+                rt.add("blocked", f"Not applied: lines clash in {files}")
+                self._changed.set()
+                return self._summary(ledger.get_ticket(ticket.ticket_id))
+            rt.integration = None
+            touched = result.applied or result.unchanged
+            if paths is not None:
+                rt.add("state", f"Applied {', '.join(touched) or 'nothing'} to your files")
+                self._changed.set()
+                return self._summary(ledger.get_ticket(ticket.ticket_id))
+            if ticket.branch:
+                await asyncio.to_thread(keep_ticket_change, root, ticket.ticket_id, ticket.branch)
+            final = ledger.transition_ticket(
+                ticket.ticket_id,
+                TicketState.INTEGRATED,
+                metadata_update={
+                    "integration_status": "applied",
+                    "applied_files": touched,
+                    "marked_files": list(result.marked),
+                },
+            )
+            await asyncio.to_thread(close_settled_inbox_items, ledger)
+            if result.marked:
+                rt.add(
+                    "state",
+                    f"Applied with conflict markers in {_files_phrase(result.marked)}: "
+                    "fix the marked lines, then commit",
+                )
+            else:
+                rt.add("state", "Applied to your files, not committed")
+            self._changed.set()
+            return self._summary(final)
+
+    @staticmethod
+    def _apply_revisions(root: Path, ticket: Ticket) -> tuple[str, str]:
+        """The (base, tip) to apply: from the user's files after a resolution, else the branch."""
+        base = str(ticket.metadata.get("apply_base") or "")
+        branch = ticket.branch.strip()
+        if (
+            base
+            and branch
+            and _git_out(root, "cat-file", "-e", f"{base}^{{commit}}").returncode == 0
+            and _git_out(
+                root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"
+            ).returncode
+            == 0
+        ):
+            return base, f"refs/heads/{branch}"
+        revisions = ticket_diff_revisions(root, ticket)
+        if revisions is None:
+            raise ThreadError("This thread's change is no longer available to apply.")
+        return revisions
+
+    async def resolve_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
+        """Have the thread resolve its clash with the user's current files.
+
+        The thread runs again from its own work, with the user's version of each
+        clashing file merged in and conflict markers where lines clash. It
+        resolves them in its worktree and commits. Applying it afterwards merges
+        cleanly as long as those files do not change again. The user's files
+        and index are not touched.
+
+        Raises:
+            ThreadError: The thread has no committed change, or nothing clashes.
+        """
+        async with self._integrate_lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            ticket = self._get(ledger, ticket_id)
+            if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
+                status = _STATUS_BY_STATE.get(ticket.state, ticket.state.value)
+                raise ThreadError(
+                    f"Only a thread with committed work can be resolved; this one is {status}."
+                )
+            revisions = await asyncio.to_thread(self._apply_revisions, root, ticket)
+            try:
+                resolution = await asyncio.to_thread(
+                    prepare_resolution, user_folder(root), *revisions, git_cwd=root
+                )
+            except ApplyError as exc:
+                raise ThreadError(str(exc)) from exc
+            if resolution is None:
+                raise ThreadError(
+                    "Nothing clashes with your files any more. Apply to my files works now.",
+                    status_code=409,
+                )
+            # Keep the user's snapshot reachable while the thread works.
+            _git_out(
+                root,
+                "update-ref",
+                f"refs/agent-forge/tickets/{ticket.ticket_id}/yours",
+                resolution.yours,
+            )
+            files = _files_phrase(resolution.files)
+            note = _RESOLVE_NOTE.format(files=", ".join(resolution.files))
+            notes = [*list(ticket.metadata.get(FOLLOW_UPS_KEY) or []), note]
+            ledger.transition_ticket(
+                ticket.ticket_id,
+                TicketState.BLOCKED_ON_HUMAN,
+                blocked_reason="Resolving against your files.",
+                metadata_update={
+                    FOLLOW_UPS_KEY: notes,
+                    "resume_from": resolution.marked,
+                    "apply_base": resolution.yours,
+                },
+            )
+            ticket = ledger.transition_ticket(
+                ticket.ticket_id, TicketState.ADMITTED, blocked_reason="", verification_summary=""
+            )
+            rt = self._rt(ticket.ticket_id)
+            rt.add("state", f"Resolving the clash with your files in {files}")
+            self._launch(root, ticket.ticket_id, ticket.parent_input_id, None, None)
+            self._changed.set()
+            return {**self._summary(ledger.get_ticket(ticket.ticket_id)), "outcome": "resolving"}
+
+    async def refresh_pull_requests(self, root: Path) -> list[dict[str, Any]]:
+        """Check open pull requests on GitHub; mark the merged ones as landed.
+
+        Returns:
+            The threads whose pull request changed state.
+        """
+        ledger = await asyncio.to_thread(self._load, root)
+        changed: list[dict[str, Any]] = []
+        for ticket in ledger.list_tickets():
+            url = str(ticket.metadata.get("pr_url") or "")
+            if (
+                not url
+                or not self._is_thread(ticket)
+                or ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT)
+            ):
+                continue
+            try:
+                state = await self._pr_state(url)
+            except PullRequestError as exc:
+                _logger.info("Could not read pull request %s: %s", url, exc)
+                continue
+            if state["state"] == str(ticket.metadata.get("pr_state") or "open"):
+                continue
+            if state["state"] == "merged":
+                if ticket.branch:
+                    await asyncio.to_thread(
+                        keep_ticket_change, root, ticket.ticket_id, ticket.branch
+                    )
+                updated = ledger.transition_ticket(
+                    ticket.ticket_id,
+                    TicketState.INTEGRATED,
+                    metadata_update={
+                        "integration_status": "pr_merged",
+                        "pr_state": "merged",
+                        "merged_revision": state.get("merge_commit", ""),
+                    },
+                )
+                self._rt(ticket.ticket_id).add("state", "Pull request merged on GitHub")
+            else:
+                updated = ledger.update_ticket_metadata(
+                    ticket.ticket_id, {"pr_state": state["state"]}
+                )
+                self._rt(ticket.ticket_id).add("state", f"Pull request {state['state']}")
+            changed.append(self._summary(updated))
+        if changed:
+            await asyncio.to_thread(close_settled_inbox_items, ledger)
+            self._changed.set()
+        return changed
+
+    async def pull(self, root: Path) -> str:
+        """Fast-forward the user's branch from ``origin``, after a pull request merged.
+
+        Raises:
+            ThreadError: Git could not fast-forward; the message says why.
+        """
+        if is_private_copy(root):
+            raise ThreadError(_NOT_GIT_DETAIL)
+        async with self._integrate_lock:
+            try:
+                summary = await asyncio.to_thread(pull_current_branch, root)
+            except PullRequestError as exc:
+                raise ThreadError(str(exc)) from exc
+        self._changed.set()
+        return summary
