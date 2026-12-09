@@ -2083,10 +2083,11 @@ body.is-resizing .studio-editor-column {
   margin: var(--space-3) 0 0;
 }
 
+/* At most two columns, so four starters always sit 2x2; one column when narrow (#461). */
 .starter-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(max(150px, calc(50% - var(--space-2))), 1fr));
+  gap: var(--space-2);
 }
 
 .starter-card {
