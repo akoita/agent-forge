@@ -4,6 +4,10 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-09
+
+Closes Milestone 20, Open Runtime: Agent Forge now speaks the current standards and can be extended and embedded. Agent Skills, lifecycle hooks, a public Python SDK, OpenTelemetry traces, an MCP 2026-07-28 client with OAuth, an MCP server for verified runs, and verified tasks whose result is files instead of a patch.
+
 ### Added
 - **Tasks whose result is files, and gated web tools (#291, [ADR-046](docs/adr/046-result-files-and-gated-web-tools.md)):** `agent-forge run --output <path>` (SDK `outputs=`) declares result files such as data or a report. The verifier copies only those files into a fresh copy of the original folder and runs the verify command, so the folder need not be a Git repository and the agent cannot pass by editing inputs. The system prompt is task-neutral, with coding guidance from the profile; the new `general` profile is for non-code results. Opt-in `web_fetch` and `web_search` tools need the profile's `web` capability and an allowlisted host, go through the approval gate and egress proxy, and mark fetched text as untrusted. Two result-file tasks join the eval corpus. See [Tasks whose result is files](docs/features/verified-coding-runs.md#tasks-whose-result-is-files).
 - **MCP server for verified runs (#290, [ADR-045](docs/adr/045-mcp-server-for-verified-runs.md)):** `agent-forge mcp serve` exposes `start_verified_run`, `get_run_status`, `get_run_result` and `cancel_run` over stdio or Streamable HTTP, so other agents and IDEs can delegate a task and get a verified patch. HTTP binds to loopback and requires a bearer token. Callers are limited to `--allow-repo` folders and cannot raise the cost cap. Install with the new `mcp` extra. See [Serving verified runs over MCP](docs/features/extensions-and-mcp.md#serving-verified-runs-over-mcp).
