@@ -53,3 +53,15 @@ def test_bridge_pool_marks_its_sandboxes_previewable() -> None:
 def test_hosted_prompt_does_not_claim_a_user_folder() -> None:
     prompt = build_hosted_system_prompt("Fix the bug", [])
     assert "Where Your Work Lands" not in prompt
+
+
+def test_prompts_use_plain_wording_not_emphasis_words() -> None:
+    """All-caps emphasis is an uncalibrated effort signal; prompts state facts once (#505)."""
+    import re
+
+    hosted = build_hosted_system_prompt("Fix the bug", [], report_schema="generic-report-v1")
+    local = _prompt()
+    for prompt in (hosted, local):
+        assert not re.search(r"\b(MUST|CRITICAL|IMPORTANT|NEVER|ALWAYS|FAIL|FINAL|NOT)\b", prompt)
+    assert hosted.count(".agent-forge/report.json") == 1
+    assert '"schema_version": exactly "generic-report-v1"' in hosted

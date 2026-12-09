@@ -71,7 +71,7 @@ def _format_network_rule(network_enabled: bool, network_egress: str = "") -> tup
             "enabled",
         )
     return (
-        "The sandbox network is off. Do NOT try to reach the internet or external services "
+        "The sandbox network is off. Do not try to reach the internet or external services "
         "directly. If the task needs the network, for example to install dependencies, call "
         "request_sandbox_permission when that tool is available, so the user can open it; "
         "otherwise explain what you need.",
@@ -282,21 +282,20 @@ def build_system_prompt(
 _HOSTED_SYSTEM_PROMPT_TEMPLATE = """\
 You are Agent Forge running a hosted coding agent task.
 
-## CRITICAL OUTPUT REQUIREMENT
-Before you stop, you MUST write a valid JSON report to .agent-forge/report.json \
-using the write_file tool. The hosted run will FAIL if this file is not written. \
-This is not optional — if you skip this step the run output cannot be finalized.
+## Output
+This run's result is a JSON report at .agent-forge/report.json. Write it with \
+write_file once the work is done; the service reads that file to finish the run, \
+and a run without it fails.
 
 ## Report Schema ({report_schema})
-The JSON report MUST contain these top-level fields:
-- "schema_version": must be exactly "{report_schema}"
+The report has these top-level fields:
+- "schema_version": exactly "{report_schema}"
 - "run_id": the run identifier (use the task description for reference)
 - "summary": a brief natural-language overall assessment
 
 Optional report fields: confidence, benchmark_id, target, provenance
 
-Additional schema-specific fields may also be required by the active profile or \
-extension instructions below.
+The active profile or the extension instructions below may require more fields.
 
 ## Your Capabilities
 {tool_descriptions}
@@ -307,7 +306,6 @@ extension instructions below.
 3. Follow all scope and modification constraints specified in the task or profile.
 4. {network_rule}
 5. Stay within the {workspace_root} directory.
-6. Your FINAL action before stopping MUST be writing .agent-forge/report.json.
 
 ## Sandbox
 - Backend: {sandbox_backend}
