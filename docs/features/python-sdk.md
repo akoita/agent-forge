@@ -41,12 +41,15 @@ The key comes from the provider's environment variable (`ANTHROPIC_API_KEY` here
 
 Settings start from `load_config()`: your user config, the project's `agent-forge.toml` and `AGENT_FORGE_*` variables. Pass `config=ForgeConfig(...)` to start from code instead.
 
+For a task whose result is files, pass `outputs=["out/report.md"]` with `verify_command`. The run is checked on those files instead of a patch, and `result.artifacts` maps each path to its bytes. See [Tasks whose result is files](verified-coding-runs.md#tasks-whose-result-is-files).
+
 ### `RunResult`
 
 | Field | Meaning |
 | --- | --- |
 | `state` | `completed`, `verification_failed`, `failed`, `timeout`, `paused` or `cancelled` |
 | `verified`, `patch` | The verify command passed on a clean checkout, and the change it checked |
+| `artifacts` | Declared output files and their bytes, for runs with `outputs` |
 | `message`, `error` | The model's last reply, and why the run stopped if it did not complete |
 | `iterations`, `total_tokens` | Usage |
 | `run` | The full `AgentRun` |

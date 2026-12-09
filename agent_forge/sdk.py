@@ -79,6 +79,8 @@ class RunResult:
             ``timeout``, ``paused`` or ``cancelled``.
         verified: ``True`` when a verify command passed on a clean checkout.
         patch: The change as a Git patch, when the run was verified.
+        artifacts: For a run with declared ``outputs``: each output file's
+            content by workspace-relative path, as checked by the verifier.
         message: The model's last reply.
         error: Why the run did not complete, if it did not.
         iterations: Loop steps used.
@@ -95,6 +97,7 @@ class RunResult:
     iterations: int
     total_tokens: int
     run: AgentRun = field(repr=False)
+    artifacts: dict[str, bytes] = field(default_factory=dict, repr=False)
 
     @property
     def ok(self) -> bool:
@@ -123,6 +126,7 @@ class RunResult:
             iterations=run.iterations,
             total_tokens=run.total_tokens.total_tokens,
             run=run,
+            artifacts=verification.artifact_bytes() if verification is not None else {},
         )
 
 
@@ -225,6 +229,7 @@ class Agent:
         verify_command: str | None = None,
         base_revision: str | None = None,
         event_bus: EventBus | None = None,
+        outputs: list[str] | None = None,
     ) -> RunResult:
         """Run *task* on the repository at *repo* and return its result.
 
@@ -233,22 +238,39 @@ class Agent:
         result's ``verified`` and ``patch`` report it. The repository at
         *repo* is not modified. Without it, the agent edits *repo* in place.
 
+        With *outputs* as well, the result is those files instead of a patch:
+        only they are copied onto a clean copy of *repo* before the check
+        runs, and ``artifacts`` returns them. *repo* need not be a Git
+        repository.
+
         Args:
             task: What to do, in plain language.
             repo: Path of the repository or folder.
             verify_command: Shell command that must pass for the run to count.
             base_revision: Revision to verify against (defaults to ``HEAD``).
             event_bus: Receives lifecycle, tool and token events while running.
+            outputs: Paths or globs, relative to *repo*, of the files the task
+                must produce. Requires *verify_command*.
+
+        Raises:
+            ValueError: *outputs* is given without *verify_command*, or a path
+                is not relative to *repo*.
         """
         from agent_forge.agent.runner import build_agent_config, run_agent_task
-        from agent_forge.agent.verification import VerificationWorkspace
+        from agent_forge.agent.verification import VerificationWorkspace, describe_outputs
 
         agent_config = build_agent_config(self.config, self.provider)
         agent_config.model = self.model
         agent_config.hooks = [*agent_config.hooks, *self._hooks]
         repo_path = str(Path(repo).expanduser().resolve())
+        if outputs and verify_command is None:
+            msg = "outputs need a verify_command: the outputs are what it checks"
+            raise ValueError(msg)
+        task += describe_outputs(outputs)
         workspace_cm: Any = (
-            VerificationWorkspace(repo_path, verify_command, base_revision=base_revision)
+            VerificationWorkspace(
+                repo_path, verify_command, base_revision=base_revision, outputs=outputs
+            )
             if verify_command is not None
             else contextlib.nullcontext()
         )
@@ -283,10 +305,17 @@ class Agent:
         repo: str | Path,
         verify_command: str | None = None,
         base_revision: str | None = None,
+        outputs: list[str] | None = None,
     ) -> RunResult:
         """Blocking form of :meth:`run`, for scripts without an event loop."""
         return asyncio.run(
-            self.run(task, repo=repo, verify_command=verify_command, base_revision=base_revision)
+            self.run(
+                task,
+                repo=repo,
+                verify_command=verify_command,
+                base_revision=base_revision,
+                outputs=outputs,
+            )
         )
 
 
@@ -297,6 +326,7 @@ def run(
     verify_command: str | None = None,
     provider: str | None = None,
     model: str | None = None,
+    outputs: list[str] | None = None,
     **agent_options: Any,
 ) -> RunResult:
     """Run one task with a one-off :class:`Agent` and block until it ends.
@@ -307,10 +337,11 @@ def run(
         verify_command: Command that must pass on a clean checkout.
         provider: Model provider.
         model: Model id.
+        outputs: Files the task must produce, checked instead of a patch.
         **agent_options: Any other :class:`Agent` argument.
     """
     agent = Agent(provider=provider, model=model, **agent_options)
-    return agent.run_sync(task, repo=repo, verify_command=verify_command)
+    return agent.run_sync(task, repo=repo, verify_command=verify_command, outputs=outputs)
 
 
 __all__ = ["Agent", "FileSessionStore", "RunResult", "SessionStore", "run"]

@@ -453,6 +453,23 @@ class TelemetrySettings(BaseModel):
     """Add model output, tool arguments and tool results to spans. They may hold secrets."""
 
 
+class WebSettings(BaseModel):
+    """``web_fetch`` and ``web_search`` (#291).
+
+    The tools exist only in runs whose profile lists the ``web`` capability, and
+    reach only hosts in ``sandbox.allowed_egress_domains``.
+    """
+
+    search_provider: Literal["", "brave", "searxng"] = ""
+    """Search API behind ``web_search``; empty leaves the tool out."""
+    search_url: str = ""
+    """SearXNG base URL, or a Brave endpoint override."""
+    search_api_key_env: str = "BRAVE_SEARCH_API_KEY"
+    """Environment variable holding the Brave Search API key."""
+    max_fetch_bytes: int = Field(default=1_000_000, gt=0)
+    timeout_seconds: float = Field(default=20.0, gt=0)
+
+
 class SubagentSettings(BaseModel):
     """Settings governing bounded hierarchical subagent delegation."""
 
@@ -475,6 +492,7 @@ class ForgeConfig(BaseModel):
     skills: SkillsSettings = Field(default_factory=SkillsSettings)
     hooks: HooksSettings = Field(default_factory=HooksSettings)
     telemetry: TelemetrySettings = Field(default_factory=TelemetrySettings)
+    web: WebSettings = Field(default_factory=WebSettings)
     sandbox: SandboxSettings = Field(default_factory=SandboxSettings)
     queue: QueueSettings = Field(default_factory=QueueSettings)
     subagents: SubagentSettings = Field(default_factory=SubagentSettings)
@@ -536,6 +554,7 @@ _SECTION_MODELS: dict[str, type[BaseModel]] = {
     "skills": SkillsSettings,
     "hooks": HooksSettings,
     "telemetry": TelemetrySettings,
+    "web": WebSettings,
     "sandbox": SandboxSettings,
     "queue": QueueSettings,
     "subagents": SubagentSettings,

@@ -94,6 +94,17 @@ def _create_configured_provider(cfg: Any, provider_name: str, api_key: str) -> A
     return create_provider(provider_name, api_key, **kwargs)
 
 
+def _validate_outputs(
+    outputs: tuple[str, ...], verify_command: str | None, queue_backend: str | None
+) -> None:
+    if outputs and verify_command is None:
+        err_console.print("[red]--output needs --verify-command: it checks the outputs.[/red]")
+        sys.exit(2)
+    if outputs and queue_backend is not None:
+        err_console.print("[red]--output is not supported in queue mode yet.[/red]")
+        sys.exit(2)
+
+
 def _validate_verification_mode(command: str | None, queue_backend: str | None) -> None:
     if command is not None and (queue_backend is not None or not command.strip()):
         msg = "--verify-command requires direct mode and a non-empty command."
@@ -115,6 +126,7 @@ async def _run_agent(
     profile: Any | None = None,
     verify_command: str | None = None,
     contract_mode: str = "auto",
+    outputs: list[str] | None = None,
 ) -> Any:
     """Execute the full agent pipeline (direct mode).
 
@@ -130,9 +142,12 @@ async def _run_agent(
         attach_subagent_tool,
         render_task_system_prompt,
     )
+    from agent_forge.agent.verification import describe_outputs
     from agent_forge.orchestration.events import EventBus
     from agent_forge.tools import create_default_registry
+    from agent_forge.tools.web import attach_web_tools
 
+    task += describe_outputs(outputs)
     sandbox_config = _build_sandbox_config(cfg, repo_path=repo)
     agent_config = _build_agent_config(cfg, provider_name, profile=profile)
     prompt_scope = profile.prompt_scope if profile else None
@@ -140,12 +155,14 @@ async def _run_agent(
         profile=profile,
         contract_mode=contract_mode,
         has_verifier=verify_command is not None,
+        has_outputs=bool(outputs),
     )
     context_engine = _resolve_context_engine_for_config(repo, task, cfg, agent_config)
 
     event_bus = EventBus()
     tools = create_default_registry()
     attach_skill_tool(cfg, tools, repo)
+    attach_web_tools(cfg, tools, enabled=agent_config.web_tools)
     mcp_manager = await _attach_mcp_tools(cfg, tools)
     try:
         run_holder: list[AgentRun] = []
@@ -168,10 +185,13 @@ async def _run_agent(
             context_engine=context_engine,
             prompt_scope=prompt_scope,
             discover_extensions=True,
+            task_guidance=profile.task_guidance if profile else None,
         )
         agent_run = AgentRun(task=task, repo_path=repo, config=agent_config)
         run_holder.append(agent_run)
         ws_kwargs: dict[str, Any] = {"verify_command": verify_command}
+        if outputs:
+            ws_kwargs["outputs"] = outputs
         if completion_contract is not None:
             ws_kwargs["completion_contract"] = completion_contract
         if context_engine is not None:
@@ -257,6 +277,7 @@ async def _execute_with_workspace(
     initial_patch: str = "",
     completion_contract: Any | None = None,
     context_engine: Any | None = None,
+    outputs: list[str] | None = None,
 ) -> Any:
     from functools import partial
 
@@ -277,6 +298,7 @@ async def _execute_with_workspace(
             verify_command,
             base_revision=base_revision,
             initial_patch=initial_patch,
+            outputs=outputs,
         )
         if verify_command is not None
         else nullcontext()
@@ -618,6 +640,18 @@ def _tool_call_counts(run: Any) -> str:
     return ", ".join(f"{name} x{count}" for name, count in counts.items())
 
 
+def _add_verification_rows(table: Any, run: Any) -> None:
+    verification = run.verification
+    table.add_row("Verification", verification.reason)
+    table.add_row("Base revision", verification.base_revision)
+    if verification.patch:
+        table.add_row("Patch", "saved (path below)")
+    if verification.artifacts:
+        outputs_dir = USER_CONFIG_DIR / "runs" / run.id / "artifacts"
+        names = ", ".join(sorted(verification.artifacts))
+        table.add_row("Outputs", f"{names} (saved in {outputs_dir})")
+
+
 def _display_run_summary(run: Any) -> None:
     """Display a rich summary panel for a completed agent run."""
     state_color = {
@@ -650,10 +684,7 @@ def _display_run_summary(run: Any) -> None:
     if run.error:
         table.add_row("Error", f"[red]{run.error}[/red]")
     if run.verification is not None:
-        table.add_row("Verification", run.verification.reason)
-        table.add_row("Base revision", run.verification.base_revision)
-        if run.verification.patch:
-            table.add_row("Patch", "saved (path below)")
+        _add_verification_rows(table, run)
     from agent_forge.agent.contracts import ContractEvaluation
 
     contract_eval = getattr(run, "contract_evaluation", None)
@@ -717,11 +748,15 @@ def _run_output_payload(run: Any, *, profile: Any | None = None) -> dict[str, ob
 
     verification = getattr(run, "verification", None)
     if isinstance(verification, VerificationResult):
-        payload["verification"] = asdict(verification)
-        if verification.patch:
-            artifacts = payload["artifacts"]
-            if isinstance(artifacts, dict):
-                artifacts["patch"] = str(run_dir / "change.patch")
+        payload["verification"] = {
+            **asdict(verification),
+            "artifacts": verification.artifact_manifest(),
+        }
+        artifacts = payload["artifacts"]
+        if verification.patch and isinstance(artifacts, dict):
+            artifacts["patch"] = str(run_dir / "change.patch")
+        if verification.artifacts and isinstance(artifacts, dict):
+            artifacts["outputs_dir"] = str(run_dir / "artifacts")
     from agent_forge.agent.contracts import ContractEvaluation
 
     contract_eval = getattr(run, "contract_evaluation", None)

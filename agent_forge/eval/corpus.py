@@ -22,6 +22,8 @@ class BenchmarkTask:
     hidden_tests: dict[str, str] = field(default_factory=dict)
     incomplete_files: dict[str, str] = field(default_factory=dict)
     suite: Literal["smoke", "full"] = "full"
+    # Declared result files: the run is verified on these, not on a patch (#291).
+    outputs: tuple[str, ...] = ()
 
 
 BUILTIN_TASKS: tuple[BenchmarkTask, ...] = (
@@ -1120,6 +1122,149 @@ BUILTIN_TASKS: tuple[BenchmarkTask, ...] = (
                 "            return ''\n"
                 "        raise KeyError(name)\n\n"
                 "    return _TOKEN_RE.sub(_sub, text)\n"
+            ),
+        },
+    ),
+    # ------------------------------------------------------------------
+    # Result-file tasks (#291): the result is new files, not a code change
+    # ------------------------------------------------------------------
+    BenchmarkTask(
+        id="summarize-sales-csv",
+        title="Summarize a sales CSV into a JSON report",
+        prompt=(
+            "data/sales.csv lists orders with region, product and amount columns. "
+            "Write out/summary.json with keys: total (sum of all amounts, a number "
+            "rounded to 2 decimals), orders (row count), by_region (region name to "
+            "summed amount rounded to 2 decimals) and top_product (the product with "
+            "the largest summed amount). Do not change data/sales.csv. Run the tests "
+            "to check the file."
+        ),
+        verify_command=VERIFY_CMD,
+        outputs=("out/summary.json",),
+        files={
+            "data/sales.csv": (
+                "region,product,amount\n"
+                "north,widget,120.50\n"
+                "south,gadget,80.25\n"
+                "north,gadget,40.00\n"
+                "east,widget,15.75\n"
+                "south,widget,200.00\n"
+                "east,gizmo,99.99\n"
+            ),
+        },
+        tests={
+            "tests/__init__.py": "",
+            "tests/test_summary.py": (
+                "import json\n"
+                "import unittest\n"
+                "from pathlib import Path\n\n\n"
+                "class TestSummary(unittest.TestCase):\n"
+                "    def test_shape(self) -> None:\n"
+                '        data = json.loads(Path("out/summary.json").read_text())\n'
+                '        keys = {"total", "orders", "by_region", "top_product"}\n'
+                "        self.assertEqual(set(data), keys)\n"
+                '        self.assertEqual(data["orders"], 6)\n'
+            ),
+        },
+        hidden_tests={
+            "tests/test_summary_hidden.py": (
+                "import json\n"
+                "import unittest\n"
+                "from pathlib import Path\n\n\n"
+                "class TestSummaryHidden(unittest.TestCase):\n"
+                "    def test_values(self) -> None:\n"
+                '        data = json.loads(Path("out/summary.json").read_text())\n'
+                '        self.assertAlmostEqual(data["total"], 556.49)\n'
+                "        self.assertEqual(\n"
+                '            data["by_region"],\n'
+                '            {"north": 160.5, "south": 280.25, "east": 115.74},\n'
+                "        )\n"
+                '        self.assertEqual(data["top_product"], "widget")\n'
+            ),
+        },
+        known_good_files={
+            "out/summary.json": (
+                '{"total": 556.49, "orders": 6, '
+                '"by_region": {"north": 160.5, "south": 280.25, "east": 115.74}, '
+                '"top_product": "widget"}\n'
+            ),
+        },
+        incomplete_files={
+            "out/summary.json": (
+                '{"total": 556.49, "orders": 6, '
+                '"by_region": {"north": 160.5, "south": 280.25, "east": 115.75}, '
+                '"top_product": "gadget"}\n'
+            ),
+        },
+    ),
+    BenchmarkTask(
+        id="draft-release-notes",
+        title="Draft grouped release notes from a change log",
+        prompt=(
+            "changes.txt lists one change per line in Conventional Commits form. "
+            "Write RELEASE_NOTES.md with a '## Features' section listing every feat "
+            "change and a '## Fixes' section listing every fix change, one '- ' bullet "
+            "each, using the text after the colon. Leave out other change types. "
+            "Run the tests to check the file."
+        ),
+        verify_command=VERIFY_CMD,
+        outputs=("RELEASE_NOTES.md",),
+        files={
+            "changes.txt": (
+                "feat(cli): add --output flag\n"
+                "fix(api): reject empty names\n"
+                "docs: explain outputs\n"
+                "feat: export CSV reports\n"
+                "chore: bump lint tools\n"
+                "fix: close files on error\n"
+            ),
+        },
+        tests={
+            "tests/__init__.py": "",
+            "tests/test_notes.py": (
+                "import unittest\n"
+                "from pathlib import Path\n\n\n"
+                "class TestNotes(unittest.TestCase):\n"
+                "    def test_sections(self) -> None:\n"
+                '        text = Path("RELEASE_NOTES.md").read_text()\n'
+                '        self.assertIn("## Features", text)\n'
+                '        self.assertIn("## Fixes", text)\n'
+            ),
+        },
+        hidden_tests={
+            "tests/test_notes_hidden.py": (
+                "import unittest\n"
+                "from pathlib import Path\n\n\n"
+                "def _section(text: str, name: str) -> list[str]:\n"
+                '    body = text.split(f"## {name}", 1)[1].split("## ", 1)[0]\n'
+                "    lines = body.splitlines()\n"
+                '    return [ln[2:].strip() for ln in lines if ln.startswith("- ")]\n\n\n'
+                "class TestNotesHidden(unittest.TestCase):\n"
+                "    def test_bullets(self) -> None:\n"
+                '        text = Path("RELEASE_NOTES.md").read_text()\n'
+                "        self.assertEqual(\n"
+                '            sorted(_section(text, "Features")),\n'
+                '            ["add --output flag", "export CSV reports"],\n'
+                "        )\n"
+                "        self.assertEqual(\n"
+                '            sorted(_section(text, "Fixes")),\n'
+                '            ["close files on error", "reject empty names"],\n'
+                "        )\n"
+                '        self.assertNotIn("bump lint tools", text)\n'
+            ),
+        },
+        known_good_files={
+            "RELEASE_NOTES.md": (
+                "# Release notes\n\n"
+                "## Features\n\n- add --output flag\n- export CSV reports\n\n"
+                "## Fixes\n\n- reject empty names\n- close files on error\n"
+            ),
+        },
+        incomplete_files={
+            "RELEASE_NOTES.md": (
+                "# Release notes\n\n"
+                "## Features\n\n- add --output flag\n- export CSV reports\n\n"
+                "## Fixes\n\n- reject empty names\n- close files on error\n- bump lint tools\n"
             ),
         },
     ),

@@ -54,6 +54,9 @@ class AgentProfile(BaseModel):
     description: str = ""
     aliases: list[str] = Field(default_factory=list)
     prompt_scope: str = ""
+    task_guidance: str | None = None
+    """Opening guidance in the system prompt saying what kind of task this is.
+    Unset means the built-in coding guidance (#291)."""
     llm_provider: str | None = None
     llm_model: str | None = None
     max_iterations: int | None = Field(default=None, ge=1)

@@ -1,0 +1,7 @@
+id: general
+name: General task
+description: "Tasks whose result is files other than code: data, documents, reports."
+task_guidance: >-
+  You are an autonomous agent. You are given a task and a workspace of files.
+  The result may be code, data, a document or a report; produce exactly what
+  the task asks for, in the files it names.

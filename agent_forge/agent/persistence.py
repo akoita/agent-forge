@@ -207,6 +207,14 @@ def save_run(run: AgentRun, *, base_dir: Path | str | None = None) -> Path:
             run_dir / "change.patch",
             run.verification.patch.encode(errors="surrogateescape"),
         )
+    if run.verification and run.verification.artifacts:
+        out_root = (run_dir / "artifacts").resolve()
+        for rel, data in run.verification.artifact_bytes().items():
+            target = (out_root / rel).resolve()
+            if not target.is_relative_to(out_root):
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write_bytes(target, data)
 
     # ── messages.jsonl ────────────────────────────────────────────
     message_lines = [json.dumps(serialize_message(msg)) + "\n" for msg in run.messages]

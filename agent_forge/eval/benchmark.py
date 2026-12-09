@@ -633,6 +633,7 @@ async def _run_single_attempt(
                 str(repo_path),
                 task.verify_command,
                 extra_verifier_files=task.hidden_tests,
+                outputs=list(task.outputs) or None,
             ) as workspace:
                 await sandbox.start(repo_path=str(workspace.workspace), config=sandbox_config)
                 # The macOS sandbox works on the copy's real path, not /workspace (#501).

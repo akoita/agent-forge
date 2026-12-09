@@ -27,9 +27,9 @@ runs the original tests from a separate directory. The base, empty patch, and
 incorrect patch must fail the health check. The known-good patch must pass the
 health check and the two existing regression tests.
 
-`tests/eval/test_benchmark_corpus.py` exercises the 12-task corpus in
+`tests/eval/test_benchmark_corpus.py` exercises the 14-task corpus in
 `agent_forge.eval.corpus.BUILTIN_TASKS` across two tiers (`smoke` with 4 tasks
-for CI and `full` with all 12 tasks). Each task includes visible unit tests and
+for CI and `full` with all 14 tasks). Each task includes visible unit tests and
 hidden verifier tests injected only inside the independent verifier checkout:
 
 - Every base checkout, empty patch, and partial `incomplete_files` edit must fail verification.

@@ -37,6 +37,20 @@ def _run_unittest(repo: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _changed_paths(repo: Path, task: BenchmarkTask) -> str:
+    """Tracked edits plus new result files (#291 tasks create files instead of editing)."""
+    diff = subprocess.run(
+        ["git", "diff", "--name-only"],  # noqa: S607
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    ).stdout.strip()
+    created = [path for path in task.outputs if (repo / path).is_file()]
+    return "\n".join([diff, *created]).strip()
+
+
 def _write_files(repo: Path, files: dict[str, str]) -> None:
     for rel_path, content in files.items():
         target = repo / rel_path
@@ -74,15 +88,7 @@ def test_builtin_task_discriminates_base_empty_incomplete_and_fixed(
 
     # Incomplete / partial fix modifies tracked source but fails combined visible + hidden checks
     _write_files(repo, task.incomplete_files)
-    incomplete_diff = subprocess.run(
-        ["git", "diff", "--name-only"],  # noqa: S607
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=10,
-    )
-    assert incomplete_diff.stdout.strip() != ""
+    assert _changed_paths(repo, task) != ""
     assert _run_unittest(repo).returncode != 0, f"{task.id} incomplete fix unexpectedly passed"
 
     # Reset and apply known-good fix -> produces non-empty diff and passes all tests
@@ -93,17 +99,10 @@ def test_builtin_task_discriminates_base_empty_incomplete_and_fixed(
         capture_output=True,
         timeout=10,
     )
+    for path in task.outputs:
+        (repo / path).unlink(missing_ok=True)
     _write_files(repo, task.known_good_files)
-
-    fixed_diff = subprocess.run(
-        ["git", "diff"],  # noqa: S607
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=10,
-    )
-    assert fixed_diff.stdout.strip() != ""
+    assert _changed_paths(repo, task) != ""
 
     fixed_check = _run_unittest(repo)
     assert fixed_check.returncode == 0, fixed_check.stdout + fixed_check.stderr

@@ -28,6 +28,7 @@ from agent_forge.cli.run_support import (
     _require_provider_key,
     _run_agent,
     _run_agent_queued,
+    _validate_outputs,
     _validate_verification_mode,
 )
 from agent_forge.config import USER_CONFIG_DIR, load_config
@@ -41,6 +42,15 @@ from agent_forge.config import USER_CONFIG_DIR, load_config
 @click.option("--task", required=True, help="Coding task description")
 @click.option("--repo", required=True, help="Path to target repository")
 @click.option("--verify-command", help="Verify a coding patch from a fresh Git checkout.")
+@click.option(
+    "--output",
+    "outputs",
+    multiple=True,
+    help=(
+        "A file the task must produce, relative to --repo (repeatable; globs allowed). "
+        "The result is these files instead of a patch; needs --verify-command."
+    ),
+)
 @click.option("--model", default=None, help="LLM model to use")
 @click.option("--model-profile", help="Use a named provider and model from configuration.")
 @click.option(
@@ -254,6 +264,7 @@ def run(
     profile: str | None,
     profiles_dir: Path | None,
     verify_command: str | None,
+    outputs: tuple[str, ...],
     model_profile: str | None,
     reasoning_effort: str | None,
     thinking_mode: str | None,
@@ -326,6 +337,7 @@ def run(
     api_key = _require_provider_key(cfg, provider_name)
 
     _validate_verification_mode(verify_command, queue_backend)
+    _validate_outputs(outputs, verify_command, queue_backend)
 
     if queue_backend is not None:
         if output_format == "json" or report_file is not None:
@@ -359,6 +371,7 @@ def run(
                         profile=resolved_profile,
                         verify_command=verify_command,
                         contract_mode=contract,
+                        outputs=list(outputs) or None,
                     ),
                 )
             finally:
