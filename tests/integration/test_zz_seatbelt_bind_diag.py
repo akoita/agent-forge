@@ -19,11 +19,13 @@ pytestmark = pytest.mark.skipif(platform.system() != "Darwin", reason="macOS onl
 ALLOW = '(allow network-bind (local ip "localhost:*"))\n(allow network-inbound (local ip "localhost:*"))'
 DENY_ALL_BIND = '(deny network-bind (local ip "*:*"))'
 DENY_ALL_IN = '(deny network-inbound (local ip "*:*"))'
+BIND = '(allow network-bind (local ip "localhost:*"))'
 VARIANTS = {
     "A_current": ALLOW,
-    "B_deny_then_allow": DENY_ALL_BIND + "\n" + DENY_ALL_IN + "\n" + ALLOW,
-    "C_allow_then_deny": ALLOW + "\n" + DENY_ALL_BIND + "\n" + DENY_ALL_IN,
-    "D_inbound_only": '(allow network-bind (local ip "*:*"))\n(allow network-inbound (local ip "localhost:*"))',
+    "E_inbound_remote_localhost": BIND + '\n(allow network-inbound (remote ip "localhost:*"))',
+    "F_inbound_local_and_remote": BIND
+    + '\n(allow network-inbound (require-all (local ip "localhost:*") (remote ip "localhost:*")))',
+    "H_inbound_remote_tcp": BIND + '\n(allow network-inbound (remote tcp "localhost:*"))',
 }
 
 
@@ -71,8 +73,8 @@ def _run(profile_tail: str, bind_host: str, connect_to: list[str]) -> str:
         time.sleep(1.0)
         for host in connect_to:
             try:
-                with socket.create_connection((host, port), timeout=2):
-                    results.append(f"connect {host}: ok")
+                with socket.create_connection((host, port), timeout=2) as c:
+                    results.append(f"connect {host}: ok recv={c.recv(2)!r}")
             except OSError as e:
                 results.append(f"connect {host}: {e}")
             time.sleep(0.3)
