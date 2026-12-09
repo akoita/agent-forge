@@ -376,6 +376,7 @@ class TestDefaultRegistry:
             "run_shell",
             "shell_cancel",
             "shell_poll",
+            "report_problem",
             "shell_start",
             "shell_write",
             "search_codebase",
@@ -384,4 +385,4 @@ class TestDefaultRegistry:
             "git_create_branch",
             "git_push",
         }
-        assert len(registry) == 16
+        assert len(registry) == 17

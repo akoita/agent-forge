@@ -156,6 +156,8 @@ export interface TurnReceipt {
   planChecks: PlanCheckRow[];
   /** Where the turn's commands ran, such as "OS sandbox (bubblewrap)" (ADR-039). */
   sandbox?: string;
+  /** Problems the agent reported with its task or environment (#506). */
+  problems?: { kind: string; detail: string }[];
 }
 
 /** Whether a plan step's check passed in a turn: it must have run to count. */

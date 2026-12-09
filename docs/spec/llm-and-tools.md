@@ -267,6 +267,14 @@ Persistent PTY/pipe session tools for interactive programs and long-running back
 | Behavior    | Runs `rg --json` inside sandbox. Parses and formats results.                                            |
 | Output      | Returns list of `{file, line, content}` matches.                                                        |
 
+#### `report_problem`
+
+| Field       | Value |
+| ----------- | ----- |
+| Description | Tell the user about a problem with the task or environment that they need to fix or decide |
+| Parameters  | `kind` (`environment`, `task`, `tool` or `other`, required), `detail` (string, required, up to 1,000 characters) |
+| Behavior    | Changes nothing and does not stop the run. The report appears in the turn receipt (`problems`), the CLI run summary, Studio's receipt card, and the Super-Agent's `read_thread` result. |
+
 #### `list_directory`
 
 | Field       | Value                                                                                                                                |

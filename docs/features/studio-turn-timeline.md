@@ -86,6 +86,7 @@ Every turn that called a tool ends with a receipt. Its header shows a check or a
 - Commands run, with exit code and duration.
 - The verify command and its result, when the turn ran one.
 - Cost and duration of the turn.
+- Problems the agent reported with `report_problem`, such as a missing dependency or an unclear task, in a box above the files. Fix or answer them before the next turn.
 
 **Copy as Markdown** copies the receipt as a pull request description. The numbers come from the run journal (`~/.agent-forge/runs/<run-id>/journal.jsonl`). Other ACP clients get the receipt in `_meta.agentForge.receipt` of the `session/prompt` response.
 

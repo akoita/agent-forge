@@ -40,6 +40,7 @@ from agent_forge.acp.thread_pr import (
     pull_current_branch,
     pull_request_state,
 )
+from agent_forge.agent.run_limits import strip_note
 from agent_forge.config import load_config
 from agent_forge.orchestration.super_agent import (
     AttentionBudget,
@@ -68,6 +69,7 @@ from agent_forge.orchestration.super_agent_store import (
     validate_ticket_id,
 )
 from agent_forge.orchestration.worktree import WorktreeManager
+from agent_forge.tools.report_problem import REPORT_PROBLEM_TOOL
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -665,23 +667,41 @@ class ThreadService:
             "blocked_reason": ticket.blocked_reason,
             "activity": [item.to_json() for item in rt.activity] if rt is not None else [],
             "conversation": self._conversation(ticket),
+            "problems": self._problems(ticket),
         }
 
-    def _conversation(self, ticket: Ticket) -> list[dict[str, Any]]:
-        """Read the latest worker conversation of *ticket* from the session store."""
+    def _worker_messages(self, ticket: Ticket) -> list[Any]:
+        """The latest worker conversation of *ticket*, or none yet."""
         if self._session_store is None or ticket.attempts < 1:
             return []
         try:
             session = self._session_store.load(worker_session_id(ticket.ticket_id, ticket.attempts))
         except Exception:  # noqa: BLE001 — no stored transcript yet
             return []
+        return list(session.messages)
+
+    def _problems(self, ticket: Ticket) -> list[dict[str, str]]:
+        """Problems the worker reported with ``report_problem`` (#506)."""
+        problems: list[dict[str, str]] = []
+        for message in self._worker_messages(ticket):
+            for call in message.tool_calls or []:
+                if call.name != REPORT_PROBLEM_TOOL:
+                    continue
+                detail = " ".join(str(call.arguments.get("detail") or "").split())
+                if detail:
+                    kind = str(call.arguments.get("kind") or "other")
+                    problems.append({"kind": kind, "detail": detail[:1000]})
+        return problems
+
+    def _conversation(self, ticket: Ticket) -> list[dict[str, Any]]:
+        """Read the latest worker conversation of *ticket* from the session store."""
         rows: list[dict[str, Any]] = []
-        for message in session.messages:
+        for message in self._worker_messages(ticket):
             role = getattr(message.role, "value", str(message.role))
             if role == "system":
                 continue
             if role == "tool":
-                text = _short(message.content, 400)
+                text = _short(strip_note(message.content), 400)
                 rows.append({"role": "tool", "text": text})
                 continue
             if message.content and message.content.strip():

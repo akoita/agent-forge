@@ -38,6 +38,7 @@ from agent_forge.tools.plugins import (
     register_plugin_tools,
 )
 from agent_forge.tools.read_file import ReadFileTool
+from agent_forge.tools.report_problem import ReportProblemTool
 from agent_forge.tools.run_shell import RunShellTool
 from agent_forge.tools.search_codebase import SearchCodebaseTool
 from agent_forge.tools.subagent import SpawnSubagentTool
@@ -74,6 +75,7 @@ __all__ = [
     "MCPTransport",
     "MCPTransportError",
     "ReadFileTool",
+    "ReportProblemTool",
     "RunShellTool",
     "SearchCodebaseTool",
     "SearchToolsTool",
@@ -120,6 +122,7 @@ def create_default_registry(
     registry.register(GitCreateBranchTool())
     registry.register(GitPushTool())
     registry.register(CreatePRTool())
+    registry.register(ReportProblemTool())
     if load_plugins:
         register_plugin_tools(registry, entry_points_factory=entry_points_factory)
     return registry
