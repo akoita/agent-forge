@@ -159,6 +159,7 @@ fallback_models = []
 
 [mcp]
 enabled = true
+oauth_client_metadata_url = ""     # HTTPS Client ID Metadata Document (OAuth client id)
 
 [mcp.servers.filesystem]
 transport = "stdio"                # "stdio" or "http"
@@ -171,6 +172,13 @@ startup_timeout_seconds = 15.0
 failure_threshold = 3
 recovery_timeout_seconds = 30.0
 max_output_chars = 32768
+# HTTP servers only: OAuth 2.1 via `agent-forge auth mcp <name>` (#289)
+oauth = false
+oauth_client_id = ""
+oauth_client_secret_env = ""
+oauth_issuer = ""
+oauth_scopes = []
+oauth_redirect_port = 0
 ```
 
 ### 5.3 Run Persistence
@@ -243,6 +251,10 @@ Format: `AGENT_FORGE_{SECTION}_{KEY}` (uppercase, underscored). See [Configurati
 | `AGENT_FORGE_SKILLS_ENABLED` | `skills.enabled` |
 | `AGENT_FORGE_SKILLS_PROJECT` | `skills.project` |
 | `AGENT_FORGE_SKILLS_USER` | `skills.user` |
+| `AGENT_FORGE_TELEMETRY_OTEL_ENABLED` | `telemetry.otel_enabled` |
+| `AGENT_FORGE_TELEMETRY_CAPTURE_CONTENT` | `telemetry.capture_content` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` (and other `OTEL_EXPORTER_OTLP_*`) | OTLP/HTTP collector for exported spans (OpenTelemetry standard) |
+| `TRACEPARENT` | W3C parent span for a run started by an outside caller |
 | `AGENT_FORGE_SUBAGENTS_ENABLED` | `subagents.enabled` |
 | `AGENT_FORGE_SUBAGENTS_MAX_DEPTH` | `subagents.max_depth` |
 | `AGENT_FORGE_SUBAGENTS_MAX_SUBAGENTS_PER_RUN` | `subagents.max_subagents_per_run` |

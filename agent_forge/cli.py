@@ -2441,6 +2441,7 @@ async def _inspect_mcp_servers(server_name: str | None) -> dict[str, Any]:
                 "name": st.name,
                 "transport": st.transport,
                 "connected": st.connected,
+                "protocol_version": st.protocol_version,
                 "tool_count": st.tool_count,
                 "circuit_state": st.circuit_state,
                 "error": st.error,
@@ -2486,7 +2487,8 @@ def mcp_inspect(server_name: str | None, output_format: str) -> None:
         return
     for srv in servers:
         state_badge = "[green]connected[/green]" if srv["connected"] else "[red]error[/red]"
-        console.print(f"[bold]{srv['name']}[/bold] ({srv['transport']}) — {state_badge}")
+        version = f", MCP {srv['protocol_version']}" if srv.get("protocol_version") else ""
+        console.print(f"[bold]{srv['name']}[/bold] ({srv['transport']}{version}) — {state_badge}")
         if srv["error"]:
             console.print(f"  [red]error:[/red] {srv['error']}")
         for tool in srv["tools"]:
@@ -3043,6 +3045,58 @@ def auth_logout(service: str) -> None:
         console.print(f"[green]Removed stored credentials for {service}.[/green]")
     else:
         console.print(f"[dim]No stored credentials found for {service}.[/dim]")
+
+
+@auth.command("mcp")
+@click.argument("server")
+@click.option("--scope", "scopes", multiple=True, help="Extra OAuth scope to request (repeatable).")
+@click.option(
+    "--no-browser", is_flag=True, help="Print the authorization URL instead of opening it."
+)
+@click.option("--logout", is_flag=True, help="Forget the stored token for SERVER.")
+def auth_mcp(server: str, scopes: tuple[str, ...], no_browser: bool, logout: bool) -> None:
+    """Authorize an HTTP MCP SERVER from your config with OAuth 2.1.
+
+    Opens your browser at the server's authorization page and stores the token
+    on this machine (``~/.agent-forge/mcp-oauth.json``, mode 0600). Runs use it
+    on the host; it never enters the sandbox.
+    """
+    from agent_forge import mcp_oauth
+    from agent_forge.config import load_config
+
+    cfg = load_config()
+    settings = cfg.mcp.servers.get(server)
+    if settings is None or settings.transport != "http":
+        err_console.print(f"[red]No HTTP MCP server named '{server}' in [mcp.servers].[/red]")
+        sys.exit(1)
+    if logout:
+        removed = mcp_oauth.logout(settings)
+        console.print("[green]Token removed.[/green]" if removed else "[dim]No stored token.[/dim]")
+        return
+    if not settings.oauth:
+        console.print(f"[yellow]Set oauth = true under [mcp.servers.{server}] to use it.[/yellow]")
+
+    def _show(url: str) -> None:
+        console.print("Authorize agent-forge in your browser. If it did not open, visit:")
+        console.print(url, soft_wrap=True, markup=False)
+
+    try:
+        record = asyncio.run(
+            mcp_oauth.login(
+                settings,
+                extra_scopes=list(scopes),
+                client_metadata_url=cfg.mcp.oauth_client_metadata_url,
+                open_browser=(lambda _url: None) if no_browser else None,
+                show_url=_show,
+            )
+        )
+    except mcp_oauth.OAuthError as exc:
+        err_console.print(f"[red]Authorization failed:[/red] {exc}")
+        sys.exit(1)
+    console.print(
+        f"[green]Authorized {server}[/green] at {record['issuer']} "
+        f"(scopes: {record['scope'] or 'none'})"
+    )
 
 
 @auth.command("import-gh")

@@ -94,6 +94,10 @@ def build_agent_config(
         thinking_level=raw_level if isinstance(raw_level, str) else None,
         base_url=provider_base_url(cfg, provider_name),
         hooks=_hook_specs(cfg, profile),
+        otel_enabled=bool(getattr(getattr(cfg, "telemetry", None), "otel_enabled", False)),
+        otel_capture_content=bool(
+            getattr(getattr(cfg, "telemetry", None), "capture_content", False)
+        ),
     )
 
 

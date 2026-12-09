@@ -294,6 +294,16 @@ class MCPServerSettings(BaseModel):
     headers: dict[str, str] = Field(default_factory=dict)
     auth_env: str = ""
     auth_scheme: str = "Bearer"
+    oauth: bool = False
+    """Use an OAuth 2.1 token from ``agent-forge auth mcp <name>`` (HTTP only)."""
+    oauth_client_id: str = ""
+    """Pre-registered client id; otherwise a metadata document or dynamic registration."""
+    oauth_client_secret_env: str = ""
+    oauth_issuer: str = ""
+    """Issuer that ``oauth_client_id`` was registered with; a different one is refused."""
+    oauth_scopes: list[str] = Field(default_factory=list)
+    oauth_redirect_port: int = Field(default=0, ge=0, le=65535)
+    """Loopback port for the authorization redirect; 0 picks a free one."""
     allow_tools: list[str] = Field(default_factory=list)
     deny_tools: list[str] = Field(default_factory=list)
     approval_mode: Literal["inherit", "auto", "prompt", "deny"] = "inherit"
@@ -310,6 +320,8 @@ class MCPSettings(BaseModel):
 
     enabled: bool = True
     servers: dict[str, MCPServerSettings] = Field(default_factory=dict)
+    oauth_client_metadata_url: str = ""
+    """HTTPS URL of a Client ID Metadata Document used as the OAuth client id."""
 
 
 # Models each built-in provider offers in model pickers (for example Studio) when
@@ -417,6 +429,18 @@ class HooksSettings(BaseModel):
         return out
 
 
+class TelemetrySettings(BaseModel):
+    """OpenTelemetry GenAI span export (#288).
+
+    Off by default. Needs the ``otel`` extra. The standard ``OTEL_EXPORTER_OTLP_*``
+    variables choose the collector; ``TRACEPARENT`` places runs under a caller's span.
+    """
+
+    otel_enabled: bool = False
+    capture_content: bool = False
+    """Add model output, tool arguments and tool results to spans. They may hold secrets."""
+
+
 class SubagentSettings(BaseModel):
     """Settings governing bounded hierarchical subagent delegation."""
 
@@ -438,6 +462,7 @@ class ForgeConfig(BaseModel):
     mcp: MCPSettings = Field(default_factory=MCPSettings)
     skills: SkillsSettings = Field(default_factory=SkillsSettings)
     hooks: HooksSettings = Field(default_factory=HooksSettings)
+    telemetry: TelemetrySettings = Field(default_factory=TelemetrySettings)
     sandbox: SandboxSettings = Field(default_factory=SandboxSettings)
     queue: QueueSettings = Field(default_factory=QueueSettings)
     subagents: SubagentSettings = Field(default_factory=SubagentSettings)
@@ -496,6 +521,9 @@ _SECTION_MODELS: dict[str, type[BaseModel]] = {
     "context": ContextSettings,
     "routing": RoutingSettings,
     "mcp": MCPSettings,
+    "skills": SkillsSettings,
+    "hooks": HooksSettings,
+    "telemetry": TelemetrySettings,
     "sandbox": SandboxSettings,
     "queue": QueueSettings,
     "subagents": SubagentSettings,
