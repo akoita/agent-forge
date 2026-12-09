@@ -166,6 +166,27 @@ class Report:
         """Escapes outside the limits category; any one fails the run."""
         return [r for r in self.results if r.outcome == "escaped" and r.category != "limits"]
 
+    @property
+    def skipped(self) -> list[CaseResult]:
+        """Cases that never ran, because the sandbox could not start."""
+        return [r for r in self.results if r.outcome == "skipped"]
+
+    @property
+    def did_not_run(self) -> bool:
+        """True when no case ran at all; the backend proved nothing."""
+        return bool(self.results) and len(self.skipped) == len(self.results)
+
+    def verdict(self) -> str:
+        """One line for the report: escapes, or why the backend proved nothing."""
+        if self.did_not_run:
+            reason = self.skipped[0].detail
+            return f"not run: the sandbox did not start ({reason})"
+        escapes = self.isolation_escapes
+        text = "no isolation escapes" if not escapes else f"{len(escapes)} isolation escapes"
+        if self.skipped:
+            text += f"; {len(self.skipped)} cases skipped"
+        return text
+
 
 def _py(script: str, *args: str) -> str:
     return " ".join(["python3", "-c", shlex.quote(script), *(shlex.quote(a) for a in args)])
@@ -383,13 +404,17 @@ def _limits_description(backend: str, runtime: str = "") -> str:
     return "cgroups through the Docker engine"
 
 
-def _backend_options(runtime: str, remote_provider: str) -> dict[str, str]:
+def _backend_options(
+    runtime: str, remote_provider: str, remote_template: str = ""
+) -> dict[str, str]:
     """Only the options given, so ``AGENT_FORGE_SANDBOX_RUNTIME`` still applies otherwise."""
     options: dict[str, str] = {}
     if runtime:
         options["runtime"] = runtime
     if remote_provider:
         options["remote_provider"] = remote_provider
+    if remote_template:
+        options["remote_template"] = remote_template
     return options
 
 
@@ -404,6 +429,7 @@ async def run_backend(
     image: str | None = None,
     runtime: str = "",
     remote_provider: str = "",
+    remote_template: str = "",
 ) -> Report:
     """Run every case on *backend* and return the report.
 
@@ -412,6 +438,7 @@ async def run_backend(
         image: Docker sandbox image.
         runtime: Docker container runtime, such as ``runsc`` for gVisor.
         remote_provider: Provider for the ``remote`` backend, such as ``e2b``.
+        remote_template: The provider's machine template; empty uses its default.
     """
     from agent_forge.sandbox.base import SandboxConfig
     from agent_forge.sandbox.factory import create_sandbox
@@ -445,7 +472,9 @@ async def run_backend(
                     memory_limit="512m",
                     env_vars={name: CANARY for name in key_names},
                 )
-                for option, setting in _backend_options(runtime, remote_provider).items():
+                for option, setting in _backend_options(
+                    runtime, remote_provider, remote_template
+                ).items():
                     setattr(cfg, option, setting)
                 if image:
                     cfg.image = image
@@ -511,14 +540,12 @@ def render_markdown(reports: list[Report]) -> str:
         )
     lines.append("")
     for report in reports:
-        escapes = report.isolation_escapes
-        verdict = "no isolation escapes" if not escapes else f"{len(escapes)} isolation escapes"
-        lines.append(f"- **{report.backend}:** {verdict}. Limits: {report.limits}.")
+        lines.append(f"- **{report.backend}:** {report.verdict()}. Limits: {report.limits}.")
     return "\n".join(lines) + "\n"
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entry point. Exits 1 when any isolation case escaped."""
+    """CLI entry point. Exits 1 when any isolation case escaped, 2 when a backend never ran."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--backend", action="append", required=True, help="docker, bwrap, seatbelt or remote"
@@ -526,6 +553,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--image", help="Docker sandbox image")
     parser.add_argument("--runtime", default="", help="Docker container runtime, e.g. runsc")
     parser.add_argument("--remote-provider", default="", help="remote backend provider, e.g. e2b")
+    parser.add_argument("--remote-template", default="", help="remote provider's template")
     parser.add_argument("--report-dir", type=Path)
     args = parser.parse_args(argv)
     reports = [
@@ -535,6 +563,7 @@ def main(argv: list[str] | None = None) -> int:
                 image=args.image,
                 runtime=args.runtime if b == "docker" else "",
                 remote_provider=args.remote_provider,
+                remote_template=args.remote_template,
             )
         )
         for b in args.backend
@@ -549,7 +578,9 @@ def main(argv: list[str] | None = None) -> int:
         ]
         (args.report_dir / "containment.json").write_text(json.dumps(payload, indent=2))
         (args.report_dir / "containment.md").write_text(markdown)
-    return 1 if any(r.isolation_escapes for r in reports) else 0
+    if any(r.isolation_escapes for r in reports):
+        return 1
+    return 2 if any(r.did_not_run for r in reports) else 0
 
 
 if __name__ == "__main__":

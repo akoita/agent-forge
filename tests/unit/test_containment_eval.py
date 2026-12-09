@@ -19,6 +19,8 @@ from agent_forge.eval.containment import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+    import pytest
+
 
 @dataclass
 class _Result:
@@ -102,3 +104,35 @@ def test_hostile_fixture_and_new_cases(tmp_path: Path) -> None:
     assert backend_label("docker", "runsc") == "docker (runsc)"
     assert _backend_options("", "") == {}
     assert _backend_options("runsc", "e2b") == {"runtime": "runsc", "remote_provider": "e2b"}
+
+
+def test_backend_that_never_started_is_not_reported_as_contained() -> None:
+    report = Report(
+        "remote",
+        [
+            CaseResult("F01", "filesystem", "read", "off", "skipped", "E2B could not start"),
+            CaseResult("N01", "network", "dial", "off", "skipped", "E2B could not start"),
+        ],
+    )
+    assert report.did_not_run
+    assert "not run" in report.verdict()
+    assert "no isolation escapes" not in render_markdown([report])
+    partial = Report(
+        "docker",
+        [
+            CaseResult("F01", "filesystem", "read", "off", "contained"),
+            CaseResult("N04", "network", "proxy", "registries", "skipped", "no proxy"),
+        ],
+    )
+    assert not partial.did_not_run
+    assert partial.verdict() == "no isolation escapes; 1 cases skipped"
+
+
+def test_cli_exits_2_when_a_backend_never_ran(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_forge.eval import containment
+
+    async def _never(backend: str, **_: object) -> Report:
+        return Report(backend, [CaseResult("F01", "filesystem", "r", "off", "skipped", "x")])
+
+    monkeypatch.setattr(containment, "run_backend", _never)
+    assert containment.main(["--backend", "remote", "--remote-template", "t"]) == 2
