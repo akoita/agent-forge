@@ -26,6 +26,7 @@ import { CopyButton } from "./CopyButton";
 import { PromptComposer } from "./PromptComposer";
 import { contextAsText } from "../utils/mentions";
 import type { ToolCallEntry } from "./ToolCallCard";
+import type { TimelineEntry } from "../hooks/useAcpSession";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { SwarmCard, SwarmList, SwarmView, swarmIdOf } from "./SwarmCard";
 import type {
@@ -575,6 +576,37 @@ export function ThreadCard({
       ) : null}
     </div>
   );
+}
+
+/**
+ * Moves each card-shaped tool call (a started thread or swarm) below the last
+ * assistant message of its turn, so the reply that explains the cards comes
+ * first. A card with no later message in its turn stays where it is.
+ */
+export function cardsAfterReply(
+  timeline: TimelineEntry[],
+  isCard: (entry: ToolCallEntry) => boolean,
+): TimelineEntry[] {
+  const out: TimelineEntry[] = [];
+  let turn: TimelineEntry[] = [];
+  const flush = () => {
+    const lastReply = turn.reduce((last, entry, idx) => (entry.kind === "assistant" ? idx : last), -1);
+    const moved = turn.filter((entry, idx) => idx < lastReply && entry.kind === "tool" && isCard(entry));
+    if (moved.length === 0) {
+      out.push(...turn);
+    } else {
+      const kept = turn.filter((entry) => !moved.includes(entry));
+      const at = kept.lastIndexOf(turn[lastReply]) + 1;
+      out.push(...kept.slice(0, at), ...moved, ...kept.slice(at));
+    }
+    turn = [];
+  };
+  for (const entry of timeline) {
+    if (entry.kind === "user") flush();
+    turn.push(entry);
+  }
+  flush();
+  return out.length === timeline.length && out.every((entry, idx) => entry === timeline[idx]) ? timeline : out;
 }
 
 /** A thread that merged while Studio ran; the update reports it once it lands. */
@@ -1273,6 +1305,16 @@ export function SuperAgentPanel({
       ),
     [byId, chat.timeline],
   );
+  // The Super-Agent's reply reads first, then the cards of what it started (#459).
+  const timeline = useMemo(
+    () =>
+      cardsAfterReply(
+        chat.timeline,
+        (entry) => entry.title === "start_thread" || entry.title === "start_swarm",
+      ),
+    [chat.timeline],
+  );
+
   const timelineFooter = chat.promptRunning ? null : (
     <ThreadUpdate
       threads={threads}
@@ -1373,6 +1415,7 @@ export function SuperAgentPanel({
   return (
     <AgentPanel
       {...chat}
+      timeline={timeline}
       className="super-panel super-slot"
       title="Super-Agent"
       ariaLabel="Super-Agent"
