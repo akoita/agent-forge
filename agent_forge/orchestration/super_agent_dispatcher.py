@@ -27,6 +27,9 @@ from agent_forge.orchestration.super_agent_work import (
     NO_VERIFIER_SUMMARY,
     PART_UNCHECKED_SUMMARY,
     UNVERIFIED_REASON,
+    USAGE_COMPLETION_TOKENS_KEY,
+    USAGE_COST_KEY,
+    USAGE_PROMPT_TOKENS_KEY,
     ConflictContext,
     ConflictRemediatorFn,
     DispatchBatchResult,
@@ -362,6 +365,25 @@ class SuperAgentDispatcher:
             ticket=ready, worker_result=worker_res, verification=verification
         )
 
+    def _record_worker_usage(self, ticket_id: str, result: WorkerExecutionResult) -> None:
+        """Add one worker attempt's tokens and cost to the ticket's running totals."""
+        meta = result.metadata
+        prompt = int(meta.get("prompt_tokens") or 0)
+        completion = int(meta.get("completion_tokens") or 0)
+        cost = float(meta.get("cost_usd") or 0.0)
+        if not (prompt or completion or cost):
+            return
+        current = self.ledger.get_ticket(ticket_id).metadata
+        self.ledger.update_ticket_metadata(
+            ticket_id,
+            {
+                USAGE_PROMPT_TOKENS_KEY: int(current.get(USAGE_PROMPT_TOKENS_KEY) or 0) + prompt,
+                USAGE_COMPLETION_TOKENS_KEY: int(current.get(USAGE_COMPLETION_TOKENS_KEY) or 0)
+                + completion,
+                USAGE_COST_KEY: round(float(current.get(USAGE_COST_KEY) or 0.0) + cost, 6),
+            },
+        )
+
     async def _run_in_isolated_worktree(
         self,
         ticket: Ticket,
@@ -395,6 +417,7 @@ class SuperAgentDispatcher:
                 conflict_context=conflict_context,
             )
             worker_result = await fn(ctx)
+            self._record_worker_usage(ticket.ticket_id, worker_result)
         except BaseException:
             # Run synchronous abort immediately so cancellation never leaks worktrees.
             self.worktree_manager._abort_sync(run_id)

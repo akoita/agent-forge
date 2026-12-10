@@ -175,6 +175,19 @@ def super_run(
         state["input_id"] = route.project_input.input_id
         state["admitted_ids"] = list(route.admitted_ids)
         state["blocked_ids"] = list(route.blocked_ids)
+        record = ledger.get_input(route.project_input.input_id).metadata.get("planner") or {}
+        state["planner"] = {
+            key: record.get(key)
+            for key in (
+                "planner",
+                "model",
+                "prompt_tokens",
+                "completion_tokens",
+                "cost_usd",
+                "fallback_reason",
+            )
+            if key in record
+        }
         return state
 
     try:

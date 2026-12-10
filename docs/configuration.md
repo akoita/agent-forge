@@ -101,7 +101,7 @@ capture_content = false         # add model output and tool payloads to spans (m
 
 ```toml
 [subagents]
-enabled = false                 # opt-in spawn_subagent delegation (or --subagents)
+enabled = false                 # opt-in, experimental spawn_subagent delegation (or --subagents)
 max_depth = 1                   # recursion guard (1..3)
 max_subagents_per_run = 8       # per-run delegation budget (1..32)
 max_iterations = 10             # per-child step cap (1..50)

@@ -363,6 +363,46 @@ class TestSuperAgentDispatcher:
         assert _git(repo, "branch", "--list", "agent-forge/super/*") == ""
 
     @pytest.mark.asyncio
+    async def test_worker_usage_adds_up_across_attempts(self, tmp_path: Path) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        ledger = TicketLedger(tmp_path / "ledger")
+
+        async def _planner(*_args: Any) -> list[TicketDraft]:
+            return [TicketDraft(title="Fix", goal="Fix fix.py", scope_globs=["fix.py"])]
+
+        router = SuperAgentRouter(repo_path=repo, ledger=ledger, planner_fn=_planner)
+        (ticket,) = (await router.route_input("Fix it")).tickets
+
+        async def _worker(ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            body = "GOOD = True\n" if ctx.attempt > 1 else "BAD = True\n"
+            (ctx.worktree_path / "fix.py").write_text(body, encoding="utf-8")
+            usage = {"prompt_tokens": 1000, "completion_tokens": 100, "cost_usd": 0.0015}
+            return WorkerExecutionResult(success=True, summary="tried", metadata=usage)
+
+        async def _verifier(
+            _ticket: Ticket, verifier_dir: Path, _patch: str, _base: str
+        ) -> TicketVerificationResult:
+            good = "GOOD" in (verifier_dir / "fix.py").read_text(encoding="utf-8")
+            return TicketVerificationResult(
+                passed=good, summary="ok" if good else "bad", reason="verified"
+            )
+
+        dispatcher = SuperAgentDispatcher(
+            repo_path=repo,
+            ledger=ledger,
+            worker_fn=_worker,
+            verifier_fn=_verifier,
+            worktree_root=tmp_path / "wts",
+            max_verification_retries=1,
+        )
+        await dispatcher.run_until_idle()
+
+        meta = ledger.get_ticket(ticket.ticket_id).metadata
+        assert meta["usage_prompt_tokens"] == 2000
+        assert meta["usage_completion_tokens"] == 200
+        assert meta["usage_cost_usd"] == pytest.approx(0.003)
+
+    @pytest.mark.asyncio
     async def test_missing_verifier_hands_over_unchecked_without_integrating(
         self, tmp_path: Path
     ) -> None:
