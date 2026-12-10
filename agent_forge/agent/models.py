@@ -62,6 +62,15 @@ class AgentConfig:
     """Add model output and tool payloads to exported spans."""
     web_tools: bool = False
     """Offer ``web_fetch``/``web_search``: set when the profile lists ``web`` (#291)."""
+    context_reset_tokens: int = 0
+    """Reset the context from a handoff file past this many tokens; 0 never resets (#300)."""
+    done_condition_file: str = ""
+    """File fixed before the run that the completion contract checks (#300)."""
+    judge_enabled: bool = False
+    """Have a separate read-only judge review the change before completion (#300)."""
+    judge_model: str = ""
+    """Model for the judge; empty uses the run's model."""
+    judge_max_iterations: int = 8
 
 
 @dataclass

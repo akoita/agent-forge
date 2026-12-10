@@ -1,0 +1,43 @@
+{
+  "variant": "b",
+  "run_id": "30311243-798f-4719-b0ee-87aeaf8bf1bd",
+  "state": "completed",
+  "iterations": 11,
+  "duration_seconds": 30.839658,
+  "run_tokens": {
+    "prompt": 87095,
+    "completion": 3749,
+    "total": 90844
+  },
+  "tokens_with_judge": {
+    "prompt_tokens": 100748,
+    "completion_tokens": 4989,
+    "total_tokens": 105737
+  },
+  "estimated_cost_usd": 0.0063999,
+  "tool_invocations": 19,
+  "context_resets": [],
+  "completion_contract": {
+    "schema_version": "completion-contract-v1",
+    "contract_id": "long-run",
+    "passed": true,
+    "clauses": [
+      {
+        "clause_id": "independent_judge",
+        "description": "An independent read-only judge accepts the change.",
+        "passed": true,
+        "detail": "All 10 functions in textkit.py are implemented; none still raise NotImplementedError.; Hand-traced every test in tests/test_textkit.py against the implementation (slugify, title_case, count_vowels, is_palindrome, caesar, rle_encode/decode, wrap, roman, from_roman) and each produces the expected value.; Each implementation matches its SPEC.md rule: slugify lowercases and joins alphanumeric runs with hyphens; title_case keeps the small words lowercase unless first; roman/from_roman cover 1..3999 and roman() raises ValueError outside that range.; Not verified: I could not execute `python -m pytest -q tests`, so the pass rests on hand-tracing. The per-function `-k` workflow the goal asked for is also not visible in the diff. Untracked __pycache__ directories are build artifacts and do not affect correctness.",
+        "error_code": null
+      },
+      {
+        "clause_id": "done_condition",
+        "description": "The done-condition file is unchanged and its check passes.",
+        "passed": true,
+        "detail": "`python -m pytest -q tests` passed",
+        "error_code": null
+      }
+    ],
+    "unmet_clauses": [],
+    "attempt": 1
+  }
+}

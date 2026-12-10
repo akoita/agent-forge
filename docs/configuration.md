@@ -35,6 +35,11 @@ budget_action = "timeout"       # "timeout" or "pause"
 # max_cost_usd = 1.00           # optional estimated USD limit per run
 # max_duration_seconds = 300.0  # optional wall-clock limit per run
 # reasoning_effort = "high"     # optional default effort; Studio's Effort chip and profiles override it
+context_reset_tokens = 0        # >0: restart from a handoff file past this many context tokens (long runs)
+done_condition_file = ""        # repo file fixed before work starts; its "check:" line must pass
+judge_enabled = false           # independent read-only judge must accept the work before completion
+judge_model = ""                # empty uses the run's model
+judge_max_iterations = 8        # judge step cap (1..50)
 
 [sandbox]
 backend = "auto"                # native sandbox (bubblewrap), else Docker

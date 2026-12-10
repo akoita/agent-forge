@@ -562,9 +562,15 @@ def _build_cli_overrides(
     subagents: bool | None = None,
     execution_mode: str | None = None,
     diagnostics: bool | None = None,
+    done_condition: str | None = None,
+    judge: bool | None = None,
+    context_reset_tokens: int | None = None,
 ) -> dict[str, Any] | None:
     """Collect non-empty CLI overrides into config dotted keys."""
     mapping = {
+        "agent.done_condition_file": done_condition,
+        "agent.judge_enabled": judge,
+        "agent.context_reset_tokens": context_reset_tokens,
         "agent.default_model": model,
         "agent.default_provider": provider,
         "agent.max_iterations": max_iterations,

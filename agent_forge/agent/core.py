@@ -64,6 +64,12 @@ if TYPE_CHECKING:
     from agent_forge.llm.base import LLMProvider
     from agent_forge.sandbox.base import Sandbox
     from agent_forge.tools.base import ToolRegistry, ToolResult
+from agent_forge.agent.long_run import (
+    extend_contract,
+    finish_long_run,
+    maybe_reset_context,
+    start_long_run,
+)
 from agent_forge.agent.loop_journal import (
     _check_cooperative_cancel,
     _emit,
@@ -238,6 +244,7 @@ async def react_loop(
     if code_bridge is not None:
         code_bridge.set_completed_results(completed_results_by_key)
     hook_runner, hooks_token = await _start_hooks(run, active_journal)
+    start_long_run(run, active_journal, llm=llm, tools=active_tools, sandbox=sandbox)
     set_trace_context(run.id)
     tracker = CostTracker(run_id=run.id, pricing_overrides=dict(run.config.pricing_overrides))
     loop_started = time.monotonic()
@@ -324,6 +331,7 @@ async def react_loop(
     if run.state != RunState.PAUSED:
         run.completed_at = datetime.now(UTC)
 
+    finish_long_run(run)
     await _end_hooks(run, active_journal, hook_runner, hooks_token)
     await _finish_trace(run, active_journal, trace_token)
 
@@ -354,7 +362,9 @@ def _prepare_turn_context(
     journal: RunJournal,
 ) -> tuple[list[Message], bool, int]:
     if context_engine is None:
+        maybe_reset_context(run, None, journal)
         return run.messages, False, estimate_messages_tokens(run.messages)
+    maybe_reset_context(run, context_engine, journal)
     scoped_msg = context_engine.pop_scoped_instruction_message(run)
     if scoped_msg is not None:
         _record_message(run, scoped_msg, journal)
@@ -953,7 +963,7 @@ async def _finish_run(
             iteration=run.iterations,
         )
 
-    active_contract = completion_contract or _default_contract(run, verify)
+    active_contract = extend_contract(completion_contract or _default_contract(run, verify), run)
     if active_contract is None:
         _transition_and_journal(run, RunState.COMPLETED, journal, reason="completed")
         return True
@@ -964,6 +974,7 @@ async def _finish_run(
             sandbox=sandbox,
             workspace_path=Path(run.repo_path) if run.repo_path else None,
             verification=run.verification,
+            extra={"journal_dir": str(journal.path.parent)},
         ),
         attempt=remediation_attempts + 1,
     )

@@ -237,6 +237,22 @@ from agent_forge.config import USER_CONFIG_DIR, load_config
     default=None,
     help="Run lightweight syntax/compiler diagnostics after file edits.",
 )
+@click.option(
+    "--done-condition",
+    default=None,
+    help="File, written before the run, that must hold at the end (a 'check:' line runs).",
+)
+@click.option(
+    "--judge/--no-judge",
+    default=None,
+    help="Have a separate read-only judge review the change before completion.",
+)
+@click.option(
+    "--context-reset-tokens",
+    default=None,
+    type=int,
+    help="Restart from a handoff file once the conversation passes this many tokens.",
+)
 def run(
     task: str,
     repo: str,
@@ -276,6 +292,9 @@ def run(
     subagents: bool | None,
     execution_mode: str | None,
     diagnostics: bool | None,
+    done_condition: str | None,
+    judge: bool | None,
+    context_reset_tokens: int | None,
 ) -> None:
     """Run an agent task on a repository."""
     # --- Resolve profile early so it can override provider/model ---
@@ -327,6 +346,9 @@ def run(
             subagents=subagents,
             execution_mode=execution_mode,
             diagnostics=diagnostics,
+            done_condition=done_condition,
+            judge=judge,
+            context_reset_tokens=context_reset_tokens,
         )
     )
 

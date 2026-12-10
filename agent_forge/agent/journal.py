@@ -42,6 +42,7 @@ JournalEntryKind = Literal[
     "action_result",
     "checkpoint_saved",
     "context_compacted",
+    "context_reset",
     "verification_recorded",
     "contract_evaluated",
     "run_interrupted",
@@ -386,6 +387,11 @@ class RunJournal:
 
 def _reconcile_messages(run: AgentRun, entries: list[JournalEntry]) -> None:
     recorded = [e for e in entries if e.kind == "message_recorded"]
+    resets = [e.seq for e in entries if e.kind == "context_reset"]
+    if resets:
+        # After a context reset only the system prompt and later messages are live.
+        last_reset = max(resets)
+        recorded = [e for e in recorded if e.seq > last_reset or (e.data.get("index") == 0)]
     recorded.sort(key=lambda e: (int(e.data.get("index", 10**9)), e.seq))
     for entry in recorded:
         idx = entry.data.get("index")
@@ -402,6 +408,7 @@ def _reconcile_actions(
         msg.tool_call_id for msg in run.messages if msg.role == Role.TOOL and msg.tool_call_id
     ]
     seen_call_ids = set(ordered_call_ids)
+    last_reset = max((e.seq for e in entries if e.kind == "context_reset"), default=-1)
 
     for entry in entries:
         if entry.kind != "action_result":
@@ -416,13 +423,15 @@ def _reconcile_actions(
         if call_id and call_id not in seen_call_ids:
             seen_call_ids.add(call_id)
             ordered_call_ids.append(call_id)
-            run.messages.append(
-                Message(
-                    role=Role.TOOL,
-                    content=format_tool_output(result),
-                    tool_call_id=call_id,
+            if entry.seq > last_reset:
+                # A result from before a context reset is not in the live conversation.
+                run.messages.append(
+                    Message(
+                        role=Role.TOOL,
+                        content=format_tool_output(result),
+                        tool_call_id=call_id,
+                    )
                 )
-            )
             run.tool_invocations.append(
                 ToolInvocation(
                     tool_name=str(entry.data.get("tool_name", "")),
