@@ -312,7 +312,11 @@ def deploy_rollback(
     default=None,
     type=click.Choice(["stable", "canary"], case_sensitive=False),
 )
-@click.option("--dry-run/--live", default=True, help="Execute safely in simulation mode.")
+@click.option(
+    "--dry-run/--live",
+    default=True,
+    help="Simulate (default), or run the system's agents for real with --live.",
+)
 @click.option("--wait/--no-wait", default=False, help="Poll until execution completes.")
 @click.option("--url", default=None, help="Control-plane URL (env: AGENT_FORGE_CONTROL_PLANE_URL).")
 @click.option("--api-key", default=None, help="API key (env: AGENT_FORGE_API_KEY).")
@@ -377,6 +381,5 @@ def deploy_run(
         err_console.print(f"[yellow]{SIMULATION_NOTICE}[/yellow]")
     elif exe.result is None:
         err_console.print(
-            "[yellow]Result pending. A control plane without a configured executor runs "
-            "the stub simulator and calls no model. Use --wait to see the outcome.[/yellow]"
+            "[yellow]Result pending. Use --wait to see the outcome.[/yellow]"
         )

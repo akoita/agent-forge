@@ -52,6 +52,7 @@ from agent_forge_cloud.service.models import (
     RunStatus,
     TargetRef,
 )
+from agent_forge_cloud.service.secrets_broker import HostSecretBroker
 from agent_forge_cloud.service.security import ServiceClientPolicy, load_client_registry
 from agent_forge_cloud.service.store import (
     TERMINAL_RUN_STATUSES,
@@ -59,6 +60,7 @@ from agent_forge_cloud.service.store import (
     IdempotencyConflictError,
     PersistedRun,
 )
+from agent_forge_cloud.service.system_executor import SystemRunExecutor
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -806,7 +808,13 @@ def create_app(
         instance_id=instance_id,
         persona=persona,
     )
-    control_plane = ControlPlaneService(service_root=service._service_root)
+    # Real agents run dispatched systems; a dispatch with dry_run still simulates (#299).
+    secret_broker = HostSecretBroker()
+    control_plane = ControlPlaneService(
+        service_root=service._service_root,
+        secret_broker=secret_broker,
+        executor_fn=SystemRunExecutor(broker=secret_broker, config=resolved_config),
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> Any:

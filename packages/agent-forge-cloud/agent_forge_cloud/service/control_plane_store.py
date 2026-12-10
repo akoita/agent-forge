@@ -98,6 +98,10 @@ class SystemExecutionRecord:
     created_at: datetime
     started_at: datetime | None
     completed_at: datetime | None
+    used_tokens: int | None = None
+    """Tokens the run really used, once it reported them; quotas count the estimate until then."""
+    used_cost_usd: float | None = None
+    """What the run really cost, once it reported it."""
 
 
 @dataclass(frozen=True)
@@ -181,6 +185,8 @@ def _row_to_execution(row: sqlite3.Row) -> SystemExecutionRecord:
         created_at=_parse_dt(row["created_at"]) or datetime.now(UTC),
         started_at=_parse_dt(row["started_at"]),
         completed_at=_parse_dt(row["completed_at"]),
+        used_tokens=int(row["used_tokens"]) if row["used_tokens"] is not None else None,
+        used_cost_usd=(float(row["used_cost_usd"]) if row["used_cost_usd"] is not None else None),
     )
 
 
@@ -286,10 +292,17 @@ class ControlPlaneStore:
                 created_by TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 started_at TEXT,
-                completed_at TEXT
+                completed_at TEXT,
+                used_tokens INTEGER,
+                used_cost_usd REAL
             )
             """
         )
+        # Databases created before real executions (#299) lack the usage columns.
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(system_executions)")}
+        for column, sql_type in (("used_tokens", "INTEGER"), ("used_cost_usd", "REAL")):
+            if column not in columns:
+                conn.execute(f"ALTER TABLE system_executions ADD COLUMN {column} {sql_type}")
         conn.execute(
             """
             CREATE UNIQUE INDEX IF NOT EXISTS idx_system_executions_idem
@@ -877,6 +890,17 @@ class ControlPlaneStore:
             )
             return cursor.rowcount == 1
 
+    def record_execution_usage(self, execution_id: str, *, tokens: int, cost_usd: float) -> None:
+        """Store what a run really used; tenant quotas then count it instead of the estimate."""
+        with self._transaction() as conn:
+            conn.execute(
+                """
+                UPDATE system_executions SET used_tokens = ?, used_cost_usd = ?
+                WHERE execution_id = ?
+                """,
+                (max(0, int(tokens)), max(0.0, float(cost_usd)), execution_id),
+            )
+
     def cancel_execution(
         self,
         execution_id: str,
@@ -1026,10 +1050,14 @@ class ControlPlaneStore:
                 SELECT
                     COALESCE(SUM(CASE WHEN status IN ('accepted', 'queued', 'running')
                         THEN 1 ELSE 0 END), 0) AS active_cnt,
-                    COALESCE(SUM(CASE WHEN created_at >= ? AND status != 'cancelled'
-                        THEN estimated_tokens ELSE 0 END), 0) AS daily_tokens,
-                    COALESCE(SUM(CASE WHEN created_at >= ? AND status != 'cancelled'
-                        THEN estimated_cost_usd ELSE 0.0 END), 0.0) AS daily_cost
+                    COALESCE(SUM(CASE WHEN created_at >= ?
+                        AND (status != 'cancelled' OR used_tokens IS NOT NULL)
+                        THEN COALESCE(used_tokens, estimated_tokens) ELSE 0 END), 0)
+                        AS daily_tokens,
+                    COALESCE(SUM(CASE WHEN created_at >= ?
+                        AND (status != 'cancelled' OR used_cost_usd IS NOT NULL)
+                        THEN COALESCE(used_cost_usd, estimated_cost_usd) ELSE 0.0 END), 0.0)
+                        AS daily_cost
                 FROM system_executions
                 WHERE tenant_id = ?
                 """,

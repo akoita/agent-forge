@@ -803,7 +803,11 @@ class ControlPlaneService:
             return False
 
         spec = MultiAgentSystemSpec.model_validate(json.loads(rev.spec_json))
-        renewal_task = asyncio.create_task(self._renew_loop(execution_id, lease.lease_token))
+        run_task: asyncio.Task[dict[str, Any]] | None = None
+        lease_lost = asyncio.Event()
+        renewal_task = asyncio.create_task(
+            self._renew_loop(execution_id, lease.lease_token, lambda: run_task, lease_lost)
+        )
         try:
             allowed_env = self._tenant_secret_allowlists.get(rec.tenant_id, ())
             leases = self._secret_broker.issue_execution_leases(
@@ -815,9 +819,26 @@ class ControlPlaneService:
             )
             worker_env = self._secret_broker.build_sanitized_worker_env(spec, os.environ)
             if self._executor_fn is not None:
-                result = await self._executor_fn(rec, spec, rec.workspace_dir, leases, worker_env)
+                run_task = asyncio.ensure_future(
+                    self._executor_fn(rec, spec, rec.workspace_dir, leases, worker_env)
+                )
             else:
-                result = await self._default_execute(rec, spec, leases, worker_env)
+                run_task = asyncio.create_task(self._default_execute(rec, spec, leases, worker_env))
+            try:
+                result = await run_task
+            except asyncio.CancelledError:
+                if not lease_lost.is_set():
+                    raise
+                # The lease was lost (cancelled by a tenant or reclaimed): stop quietly.
+                _logger.info("Control-plane execution %s stopped: lease lost", execution_id)
+                return False
+            usage = result.get("usage") if isinstance(result, dict) else None
+            if isinstance(usage, dict):
+                self._store.record_execution_usage(
+                    execution_id,
+                    tokens=int(usage.get("tokens") or 0),
+                    cost_usd=float(usage.get("cost_usd") or 0.0),
+                )
             self._store.finalize_execution(
                 execution_id,
                 lease_token=lease.lease_token,
@@ -858,7 +879,14 @@ class ControlPlaneService:
             with contextlib.suppress(asyncio.CancelledError):
                 await renewal_task
 
-    async def _renew_loop(self, execution_id: str, lease_token: str) -> None:
+    async def _renew_loop(
+        self,
+        execution_id: str,
+        lease_token: str,
+        current_run: Callable[[], asyncio.Task[Any] | None] = lambda: None,
+        lease_lost: asyncio.Event | None = None,
+    ) -> None:
+        """Keep the lease alive; once it is lost (cancel or reclaim), stop the run."""
         interval = max(0.1, self._lease_ttl_seconds / 3.0)
         while not self._stop_event.is_set():
             await asyncio.sleep(interval)
@@ -868,6 +896,11 @@ class ControlPlaneService:
                 lease_ttl_seconds=self._lease_ttl_seconds,
             )
             if not renewed:
+                if lease_lost is not None:
+                    lease_lost.set()
+                task = current_run()
+                if task is not None and not task.done():
+                    task.cancel()
                 return
 
     async def _default_execute(
