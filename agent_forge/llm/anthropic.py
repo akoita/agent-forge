@@ -563,7 +563,15 @@ class AnthropicProvider(LLMProvider):
 
     @staticmethod
     def _map_finish_reason(anthropic_reason: str, tool_calls: list[ToolCall]) -> str:
-        """Map Anthropic stop reason to our standard reasons."""
+        """Map Anthropic stop reason to our standard reasons.
+
+        Raises:
+            LLMResponseError: The conversation filled the model's context window,
+                so the reply is not a finished answer.
+        """
+        if anthropic_reason == "model_context_window_exceeded":
+            msg = f"Claude ran out of context window (stop_reason: {anthropic_reason})."
+            raise LLMResponseError(msg)
         if tool_calls:
             return "tool_calls"
         mapping = {
