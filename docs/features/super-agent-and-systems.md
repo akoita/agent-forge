@@ -5,6 +5,7 @@ Project-level Router–Worker ticket orchestration (`agent-forge super`) and dec
 ## What it does
 
 - **Super-Agent (`agent-forge super`):** Routes user requests via `IntakeRouter` and an admission matrix (`guarded`, `strict`, `auto`) into a persistent `TicketLedger`, dispatches parallel worktree workers, verifies candidates, and integrates passing branches (`--auto-integrate`).
+- **Ticket planning:** A model splits each request into tickets with scopes, dependencies, kind and risk (`super_agent.planner = "auto"`, the default, whenever the planner's provider has a key). Its plan is checked against the ticket schema. When the call fails or the answer is invalid, or no key is set, the heuristic split answers instead. That split reads list markers and file names. The request, raw answer, drafts, tokens and cost are journaled on the input under `metadata.planner`, and `replay_planner(ledger, input_id)` routes the same tickets again without a model. The planning call's tokens count against the run budget. A ticket whose text names a destructive action is flagged for approval whatever the model says. Results: [planner eval](../eval/super-planner-2026-12.md).
 - **No-change tickets:** When a worker returns an empty patch, the Super-Agent runs the verify command on the unchanged base revision. If it passes, the ticket is marked `integrated` with `verification_reason: already_satisfied`, because earlier work already did the job. Otherwise the ticket retries, then goes to the inbox. With no verify command, nothing can check the base, so the ticket ends at once as `integrated` with `verification_reason: no_change`; Studio shows it as **Nothing to change**.
 - **No verify command:** When neither a verify command nor a verifier is set, a changed ticket goes straight to `ready_for_review` with `verification_reason: unverified`. It does not retry or wait in the inbox. Automatic and bulk integration skip it; you integrate it by name after you review the diff.
 - **Studio Super-Agent chat:** A conversational supervisor that starts worker threads, follows them, steers or stops them. A finished thread merges into your branch on its own; its diff and conversation stay in the thread. See [Use it in Studio](#use-it-in-studio).
@@ -24,6 +25,9 @@ agent-forge super status --repo .
 agent-forge super integrate --repo .
 agent-forge super integrate --repo . --ticket tkt-1234abcd   # also merges an unchecked ticket
 
+# Grade the ticket planner against the heuristic split (routing only; about $0.01 on Haiku)
+python -m agent_forge.eval.planner_eval --max-usd 0.2 --output-dir /tmp/planner-eval
+
 # Declarative system.yaml validation, planning, and dry-run
 agent-forge system validate examples/systems/multi-agent-coding.yaml
 agent-forge system plan examples/systems/multi-agent-coding.yaml --output-format mermaid
@@ -37,7 +41,7 @@ Open the Super-Agent from the activity bar. Threads, landing their work, models,
 ## How to test it
 
 ```bash
-pytest tests/unit/test_super_agent.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
+pytest tests/unit/test_super_agent.py tests/unit/test_super_planner.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
 (cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx)
 ```
 

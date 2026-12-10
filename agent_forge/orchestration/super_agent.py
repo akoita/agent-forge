@@ -690,6 +690,14 @@ class TicketLedger:
         self._append_record("input", project_input.model_dump(mode="json"), idempotency_key)
         return project_input
 
+    def update_input_metadata(self, input_id: str, metadata_update: dict[str, Any]) -> ProjectInput:
+        """Merge *metadata_update* into a recorded input's metadata and journal it."""
+        current = self.get_input(input_id)
+        updated = current.model_copy(update={"metadata": {**current.metadata, **metadata_update}})
+        self._inputs[input_id] = updated
+        self._append_record("input", updated.model_dump(mode="json"), None)
+        return updated
+
     def add_ticket(self, ticket: Ticket, *, idempotency_key: str | None = None) -> Ticket:
         """Insert a new ticket cleanly into the ledger."""
         if idempotency_key and idempotency_key in self._seen_keys:
@@ -1116,19 +1124,29 @@ class SuperAgentRouter:
         self,
         project_input: ProjectInput,
         context: ProjectContextSnapshot,
-    ) -> list[TicketDraft]:
+    ) -> tuple[list[TicketDraft], dict[str, Any]]:
+        """Return the drafts and a planner record to journal on the input.
+
+        A planner that exposes ``take_record()`` (the LLM planner) supplies its
+        own record, with the request, raw response, usage and cost.
+        """
         if self._planner_fn is not None:
             drafts = list(
                 await self._planner_fn(project_input, context, self._max_tickets_per_input)
-            )
-            return drafts[: self._max_tickets_per_input]
-        return await heuristic_repartition(
+            )[: self._max_tickets_per_input]
+            take_record = getattr(self._planner_fn, "take_record", None)
+            record = take_record() if callable(take_record) else None
+            if record is not None:
+                return drafts, record.to_dict()
+            return drafts, {"planner": "custom"}
+        drafts = await heuristic_repartition(
             project_input,
             context,
             self._max_tickets_per_input,
             default_max_iterations=self._default_ticket_max_iterations,
             default_max_tokens=self._default_ticket_max_tokens,
         )
+        return drafts, {"planner": "heuristic"}
 
     def _build_tickets_from_drafts(
         self,
@@ -1209,8 +1227,17 @@ class SuperAgentRouter:
         )
 
         context = await asyncio.to_thread(capture_project_context, self.repo_path)
-        drafts = await self._plan_drafts(project_input, context)
+        drafts, plan_record = await self._plan_drafts(project_input, context)
+        plan_record["drafts"] = [d.model_dump(mode="json") for d in drafts]
+        project_input = self.ledger.update_input_metadata(
+            project_input.input_id, {"planner": plan_record}
+        )
+        planner_tokens = int(plan_record.get("total_tokens") or 0)
         built_tickets = self._build_tickets_from_drafts(project_input, drafts)
+        if planner_tokens:
+            share = planner_tokens // max(1, len(built_tickets))
+            for ticket in built_tickets:
+                ticket.metadata["planner_tokens"] = share
 
         for ticket in built_tickets:
             self.ledger.add_ticket(ticket)
@@ -1226,7 +1253,10 @@ class SuperAgentRouter:
             triaged = self.ledger.transition_ticket(ticket.ticket_id, TicketState.TRIAGED)
             decision = self.admission.evaluate(
                 triaged,
-                allocated_tokens=self.ledger.allocated_active_tokens() - triaged.budget.max_tokens,
+                # The planning call already spent tokens from the run budget.
+                allocated_tokens=self.ledger.allocated_active_tokens()
+                - triaged.budget.max_tokens
+                + planner_tokens,
             )
             if decision.admitted:
                 admitted_ticket = self.ledger.transition_ticket(

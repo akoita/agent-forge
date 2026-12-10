@@ -101,10 +101,18 @@ def build_super_router(
 ) -> SuperAgentRouter:
     """Construct a configured :class:`SuperAgentRouter` wired to *ledger*.
 
-    Pass *planner_fn* to supply the tickets yourself instead of the heuristic split.
+    Pass *planner_fn* to supply the tickets yourself. Otherwise
+    ``super_agent.planner`` picks the LLM planner or the heuristic split.
+
+    Raises:
+        RuntimeError: ``super_agent.planner = "llm"`` and its provider has no key.
     """
+    from agent_forge.orchestration.super_planner import build_default_planner
+
     cfg = config or load_config()
     sa = cfg.super_agent
+    if planner_fn is None:
+        planner_fn = build_default_planner(cfg)
     mode = admission_mode or sa.admission_mode
     admission = AdmissionPolicy(mode=mode, max_total_tokens=sa.max_total_tokens)
     attention = AttentionBudget(
