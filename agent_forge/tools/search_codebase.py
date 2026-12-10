@@ -146,7 +146,11 @@ class SearchCodebaseTool(Tool):
 
     @property
     def description(self) -> str:
-        return "Search for a pattern across files in the workspace using ripgrep"
+        return (
+            "Search the workspace for a regular expression with ripgrep and return matching "
+            "lines with their file and line number, at most max_results (default 20). "
+            "Narrow it with file_glob. It returns 'No matches found.' when nothing matches."
+        )
 
     @property
     def parameters(self) -> dict[str, Any]:

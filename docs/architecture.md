@@ -177,7 +177,7 @@ roles without a shell get the last two
 | ----------------- | ------------------------------- |
 | `read_file`       | Read file contents from sandbox |
 | `write_file`      | Create/overwrite files          |
-| `edit_file`       | Surgical line-range edits       |
+| `edit_file`       | Replace one exact text block    |
 | `apply_patch`     | Atomic multi-file patch transactions |
 | `list_directory`  | List files and directories      |
 | `run_shell`       | Execute shell commands          |
@@ -189,7 +189,9 @@ roles without a shell get the last two
 | `report_problem`  | Report a task or environment problem; shown in the run receipt |
 
 Tools are registered in `ToolRegistry` and their schemas are passed to the LLM
-as function declarations. External tools can be loaded via **entry points** in
+as function declarations. The system prompt does not list them again; each
+description says what the tool returns and where it stops
+([why](eval/prompt-tool-text-2026-12.md)). External tools can be loaded via **entry points** in
 the `agent_forge.tools` group (see [Extending](extending.md)).
 
 ### Sandbox Runtime (`agent_forge/sandbox/`)

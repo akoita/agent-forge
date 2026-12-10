@@ -28,7 +28,12 @@ class ReadFileTool(Tool):
 
     @property
     def description(self) -> str:
-        return "Read the contents of a file at the given path"
+        return (
+            "Read a text file in the workspace and return its whole content. Files over "
+            "100 KB are cut at the last full line before 100 KB and end with a "
+            "truncation warning; read the rest with run_shell (for example sed -n). "
+            "Use list_directory or search_codebase to find a file first."
+        )
 
     @property
     def parameters(self) -> dict[str, Any]:

@@ -22,10 +22,6 @@ CODING_TASK_GUIDANCE = (
 _SYSTEM_PROMPT_TEMPLATE = """\
 You are Agent Forge. {task_guidance}
 
-## Your Capabilities
-You can use the following tools to complete the task:
-{tool_descriptions}
-
 ## Rules
 {rules}
 
@@ -364,9 +360,6 @@ The report has these top-level fields:
 Optional report fields: confidence, benchmark_id, target, provenance
 
 The active profile or the extension instructions below may require more fields.
-
-## Your Capabilities
-{tool_descriptions}
 
 ## Rules
 1. Always read relevant files before making changes.
