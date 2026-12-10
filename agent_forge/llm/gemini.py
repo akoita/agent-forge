@@ -28,6 +28,7 @@ from agent_forge.llm.base import (
     Role,
     TokenUsage,
     ToolCall,
+    tool_content_with_note,
 )
 from agent_forge.llm.capabilities import resolve_capabilities
 from agent_forge.llm.errors import (
@@ -267,7 +268,7 @@ class GeminiProvider(LLMProvider):
                     {
                         "functionResponse": {
                             "name": tool_names.get(msg.tool_call_id, msg.tool_call_id),
-                            "response": {"result": msg.content},
+                            "response": {"result": tool_content_with_note(msg)},
                         }
                     }
                 )

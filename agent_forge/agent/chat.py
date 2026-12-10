@@ -125,6 +125,7 @@ def _agent_config_from_runtime(
         max_iterations=cfg.agent.max_iterations,
         max_tokens_per_run=cfg.agent.max_tokens_per_run,
         max_output_tokens=_max_output_tokens(cfg.agent),
+        usage_notes=False,  # a person is watching; no per-step countdown
         temperature=cfg.agent.temperature,
         profile_id=profile.id if profile is not None else session.profile_id,
         approval_mode=approval_mode,

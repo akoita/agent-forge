@@ -133,9 +133,48 @@ async def test_react_loop_shows_limits_and_per_step_status(
     assert system.role == Role.SYSTEM
     assert system.content.endswith(limits_note(run.config))
     tool_msg = next(m for m in result.messages if m.role == Role.TOOL)
-    assert tool_msg.content.endswith("[Run status] step 1 of 5 · 40 of 1,000 tokens · 0s elapsed")
+    assert tool_msg.note == "[Run status] step 1 of 5 · 40 of 1,000 tokens · 0s elapsed"
+    assert "[Run status]" not in tool_msg.content
     user = next(m for m in result.messages if m.role == Role.USER)
     assert user.content == "Read foo.py"
+
+
+@pytest.mark.asyncio
+async def test_interactive_sessions_get_no_per_step_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs_dir = tmp_path / "runs"
+    monkeypatch.setattr("agent_forge.agent.core.save_run", lambda r: save_run(r, base_dir=runs_dir))
+    monkeypatch.setattr(
+        "agent_forge.observability.cost.save_summary", lambda *_a: tmp_path / "summary.json"
+    )
+    (tmp_path / "foo.py").write_text("print('hi')\n")
+    config = AgentConfig(max_iterations=5, context_enabled=False, usage_notes=False)
+    run = AgentRun(task="Read foo.py", repo_path=str(tmp_path), config=config)
+    registry = ToolRegistry()
+    registry.register(ReadFileTool())
+    llm = AsyncMock()
+    llm.complete.side_effect = [
+        LLMResponse(
+            content="",
+            tool_calls=[ToolCall(id="c1", name="read_file", arguments={"path": "foo.py"})],
+            usage=TokenUsage(30, 10, 40),
+            finish_reason="tool_calls",
+        ),
+        LLMResponse(content="Done.", usage=TokenUsage(5, 5, 10), finish_reason="stop"),
+    ]
+    sandbox = _DirSandbox()
+    await sandbox.start(str(tmp_path))
+
+    result = await react_loop(
+        run, llm, registry, sandbox, journal=RunJournal(run.id, base_dir=runs_dir)
+    )
+
+    assert result.state == RunState.COMPLETED
+    tool_msg = next(m for m in result.messages if m.role == Role.TOOL)
+    assert tool_msg.note is None
+    assert "usage line" not in limits_note(config)
+    assert "usage line" in limits_note(AgentConfig())
 
 
 @pytest.mark.asyncio
@@ -171,3 +210,10 @@ async def test_carried_over_system_prompt_gets_this_turns_limits(
     system = result.messages[0].content
     assert system == append_note("You are a test agent.", limits_note(run.config))
     assert system.count(LIMITS_MARKER) == 1
+
+
+def test_note_survives_a_save_and_load() -> None:
+    from agent_forge.agent.persistence import deserialize_message, serialize_message
+
+    msg = Message(role=Role.TOOL, content="out", tool_call_id="c1", note="[Run status] s")
+    assert deserialize_message(serialize_message(msg)) == msg

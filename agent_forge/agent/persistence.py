@@ -70,6 +70,8 @@ def serialize_message(msg: Message) -> dict[str, Any]:
         line["reasoning_blocks"] = msg.reasoning_blocks
     if msg.images:
         line["images"] = [asdict(img) for img in msg.images]
+    if msg.note:
+        line["note"] = msg.note
     return line
 
 
@@ -93,6 +95,7 @@ def deserialize_message(data: dict[str, Any]) -> Message:
         reasoning_blocks=data.get("reasoning_blocks"),
         response_id=data.get("response_id"),
         images=deserialize_images(data.get("images")),
+        note=data.get("note") if isinstance(data.get("note"), str) else None,
     )
 
 

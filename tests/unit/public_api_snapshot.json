@@ -12,7 +12,7 @@
   "AgentConfig": {
     "kind": "class",
     "members": {
-      "__init__": "(self, max_iterations: 'int' = 25, max_tokens_per_run: 'int' = 1000000, max_output_tokens: 'int' = 32000, model: 'str' = 'gemini-4-hydrogen', provider: 'str' = 'gemini', temperature: 'float' = 0.0, system_prompt: 'str | None' = None, profile_id: 'str | None' = None, approval_mode: 'str' = 'auto', execution_mode: 'str' = 'tool_calling', post_edit_diagnostics: 'bool' = False, max_cost_usd: 'float | None' = None, max_duration_seconds: 'float | None' = None, budget_action: 'str' = 'timeout', context_enabled: 'bool' = True, pricing_overrides: 'dict[str, dict[str, float]]' = <factory>, reasoning_effort: 'str | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None, base_url: 'str | None' = None, hooks: 'list[dict[str, Any]]' = <factory>, otel_enabled: 'bool' = False, otel_capture_content: 'bool' = False, web_tools: 'bool' = False, context_reset_tokens: 'int' = 0, done_condition_file: 'str' = '', judge_enabled: 'bool' = False, judge_model: 'str' = '', judge_max_iterations: 'int' = 8) -> None"
+      "__init__": "(self, max_iterations: 'int' = 25, max_tokens_per_run: 'int' = 1000000, max_output_tokens: 'int' = 32000, usage_notes: 'bool' = True, model: 'str' = 'gemini-4-hydrogen', provider: 'str' = 'gemini', temperature: 'float' = 0.0, system_prompt: 'str | None' = None, profile_id: 'str | None' = None, approval_mode: 'str' = 'auto', execution_mode: 'str' = 'tool_calling', post_edit_diagnostics: 'bool' = False, max_cost_usd: 'float | None' = None, max_duration_seconds: 'float | None' = None, budget_action: 'str' = 'timeout', context_enabled: 'bool' = True, pricing_overrides: 'dict[str, dict[str, float]]' = <factory>, reasoning_effort: 'str | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None, base_url: 'str | None' = None, hooks: 'list[dict[str, Any]]' = <factory>, otel_enabled: 'bool' = False, otel_capture_content: 'bool' = False, web_tools: 'bool' = False, context_reset_tokens: 'int' = 0, done_condition_file: 'str' = '', judge_enabled: 'bool' = False, judge_model: 'str' = '', judge_max_iterations: 'int' = 8) -> None"
     }
   },
   "AgentRun": {
@@ -98,13 +98,13 @@
   "LLMResponse": {
     "kind": "class",
     "members": {
-      "__init__": "(self, content: 'str | None', tool_calls: 'list[ToolCall]' = <factory>, usage: 'TokenUsage' = <factory>, model: 'str' = '', finish_reason: 'str' = '', reported_model: 'str | None' = None, upstream_provider: 'str | None' = None, native_finish_reason: 'str | None' = None, response_id: 'str | None' = None, reasoning_blocks: 'list[dict[str, Any]]' = <factory>) -> None"
+      "__init__": "(self, content: 'str | None', tool_calls: 'list[ToolCall]' = <factory>, usage: 'TokenUsage' = <factory>, model: 'str' = '', finish_reason: 'str' = '', reported_model: 'str | None' = None, upstream_provider: 'str | None' = None, native_finish_reason: 'str | None' = None, response_id: 'str | None' = None, reasoning_blocks: 'list[dict[str, Any]]' = <factory>, progress: 'str | None' = None) -> None"
     }
   },
   "Message": {
     "kind": "class",
     "members": {
-      "__init__": "(self, role: 'Role', content: 'str', tool_call_id: 'str | None' = None, tool_calls: 'list[ToolCall] | None' = None, reasoning_blocks: 'list[dict[str, Any]] | None' = None, response_id: 'str | None' = None, images: 'list[ImageContent] | None' = None) -> None"
+      "__init__": "(self, role: 'Role', content: 'str', tool_call_id: 'str | None' = None, tool_calls: 'list[ToolCall] | None' = None, reasoning_blocks: 'list[dict[str, Any]] | None' = None, response_id: 'str | None' = None, images: 'list[ImageContent] | None' = None, note: 'str | None' = None) -> None"
     }
   },
   "Role": {

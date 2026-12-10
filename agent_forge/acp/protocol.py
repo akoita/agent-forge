@@ -831,6 +831,13 @@ def _thought_update(session_id: str, text: str) -> list[dict[str, Any]]:
     ]
 
 
+def _progress_note(etype: str, data: dict[str, Any]) -> str | None:
+    """Return the model's own note between tool calls (Claude 5.5 progress updates)."""
+    if etype != "assistant.progress":
+        return None
+    return str(data.get("text", "") or "").strip() or None
+
+
 def _format_super_thought(etype: str, data: dict[str, Any]) -> str | None:
     ticket_id = str(data.get("ticket_id", "") or "")
     if etype == "super.input.received":
@@ -868,7 +875,7 @@ def _map_thought_or_terminal_event(
 ) -> list[dict[str, Any]]:
     data = event.data
     etype = event.type
-    super_msg = _format_super_thought(etype, data)
+    super_msg = _format_super_thought(etype, data) or _progress_note(etype, data)
     if super_msg is not None:
         return _thought_update(session_id, super_msg)
     if etype == "iteration.started":

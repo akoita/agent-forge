@@ -135,7 +135,7 @@ A model plans better when it can see its limits, so every run shows them. The li
 | Where | What the model reads |
 | --- | --- |
 | End of the system prompt | `[Run limits] This task may use up to 25 steps (one step is one model reply), 1,000,000 tokens across all model calls, ...` |
-| End of each step's last tool result | `[Run status] step 3 of 25 · 41,200 of 1,000,000 tokens · 1m 15s elapsed` |
+| After each step's tool results, as separate text | `[Run status] step 3 of 25 · 41,200 of 1,000,000 tokens · 1m 15s elapsed` |
 
-The notes list only the limits that are set: cost and time appear when `max_cost_usd` or `max_duration_seconds` is configured. Tokens count every model call, prompt included, so a long run uses its token budget faster than its context window suggests. Default budgets allow 40,000 tokens per step, so the step limit ends a normal run ([measurements](../eval/token-budget-2026-12.md)). Studio replays tool output without the status line.
+The notes list only the limits that are set: cost and time appear when `max_cost_usd` or `max_duration_seconds` is configured. Tokens count every model call, prompt included, so a long run uses its token budget faster than its context window suggests. Default budgets allow 40,000 tokens per step, so the step limit ends a normal run ([measurements](../eval/token-budget-2026-12.md)). The status line is never part of a tool result, so the model does not read it as tool output or as an injected instruction. Claude receives it as its own text block after the results; other providers get it appended to the last result. Studio and `agent-forge chat` sessions skip the status line, because a person is watching; their system prompt still lists the limits.
 

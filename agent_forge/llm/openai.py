@@ -31,6 +31,7 @@ from agent_forge.llm.base import (
     Role,
     TokenUsage,
     ToolCall,
+    tool_content_with_note,
 )
 from agent_forge.llm.capabilities import resolve_capabilities
 from agent_forge.llm.errors import (
@@ -361,7 +362,7 @@ class OpenAIProvider(LLMProvider):
                     {
                         "type": "function_call_output",
                         "call_id": msg.tool_call_id or "",
-                        "output": msg.content,
+                        "output": tool_content_with_note(msg),
                     }
                 )
         return instructions, items
@@ -584,7 +585,10 @@ class OpenAIProvider(LLMProvider):
             elif msg.role == Role.TOOL:
                 call_tag = f" {msg.tool_call_id}" if msg.tool_call_id else ""
                 oai_messages.append(
-                    {"role": "user", "content": f"[Tool Result{call_tag}]\n{msg.content}"}
+                    {
+                        "role": "user",
+                        "content": f"[Tool Result{call_tag}]\n{tool_content_with_note(msg)}",
+                    }
                 )
         instructions = cls._format_tool_emulation_instructions(tools, schema_note)
         return cls._append_system_guidance(oai_messages, instructions)
@@ -711,7 +715,7 @@ class OpenAIProvider(LLMProvider):
                     {
                         "role": "tool",
                         "tool_call_id": msg.tool_call_id or "",
-                        "content": msg.content,
+                        "content": tool_content_with_note(msg),
                     }
                 )
 

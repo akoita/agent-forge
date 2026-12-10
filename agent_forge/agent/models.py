@@ -42,6 +42,8 @@ class AgentConfig:
     max_tokens_per_run: int = DEFAULT_RUN_TOKENS
     max_output_tokens: int = DEFAULT_STEP_OUTPUT_TOKENS
     """Output cap for one model call, thinking included (``LLMConfig.max_tokens``)."""
+    usage_notes: bool = True
+    """Follow each step's tool results with the run's usage (#503); off in interactive sessions."""
     model: str = "gemini-4-hydrogen"
     provider: str = "gemini"  # "gemini" | "openai" | "anthropic"
     temperature: float = 0.0
