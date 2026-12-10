@@ -57,7 +57,8 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_planner.py tests/uni
 
 ## Limits
 
-- Status is `partial`: local Super-Agent orchestration and `system.yaml` validation and planning are shipped and tested deterministically. Live-model evidence is one two-ticket smoke run on Claude Haiku 5.5 and Sonnet 5.5 (2026-11-30); there is no benchmark yet. See [status](../status.md).
+- Status is `partial`, and the Super-Agent is **experimental**: use a single session (`agent-forge run`) by default. On the [orchestration comparison](../eval/orchestration-2026-12.md) (Haiku 5.5, 2026-12-10) it verified 17 of 21 runs against 21 of 21 for a single session, at 2.4 times the cost. It matched a single session on single-part tasks but verified only 5 of 9 multi-part runs. See [status](../status.md).
+- When the planner splits independent parts, each ticket is checked against the whole verify command, so a part fails while the other parts' tests still fail ([#545](https://github.com/akoita/agent-forge/issues/545)). Give a ticket its own `check_command`, or ask for one ticket.
 - `agent-forge system run` runs the stub simulator unless a real worker and check are supplied, and so does a control-plane dispatch with `--dry-run` (the default). Reports then say `outcome: simulated` and never claim verification. `agent-forge deploy run --live` runs real agents and independent checks ([live runs](../control-plane.md#live-runs)). The Admin Console (`#254`) is paused.
 
 ## Related

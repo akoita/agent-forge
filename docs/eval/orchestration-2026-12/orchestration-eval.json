@@ -1,0 +1,1496 @@
+{
+  "meta": {
+    "date": "2026-12-10",
+    "model": "claude-haiku-5-5",
+    "tasks": 7,
+    "repeats": 3,
+    "max_usd": 2.0,
+    "spent_usd": 0.25324
+  },
+  "summary": {
+    "all": [
+      {
+        "config": "single",
+        "runs": 21,
+        "verified": 21,
+        "rate": 1.0,
+        "ci95": [
+          0.845,
+          1.0
+        ],
+        "mean_cost_usd": 0.00256,
+        "cost_ci95": [
+          0.0023,
+          0.00281
+        ],
+        "mean_seconds": 8.0,
+        "seconds_ci95": [
+          7.2,
+          8.9
+        ],
+        "tickets": 0,
+        "conflicts": 0,
+        "conflict_rate_ci95": [],
+        "interruptions": 0,
+        "runs_interrupted": 0,
+        "interrupted_ci95": [
+          0.0,
+          0.155
+        ],
+        "delegations": 0,
+        "total_cost_usd": 0.05366
+      },
+      {
+        "config": "subagents",
+        "runs": 21,
+        "verified": 21,
+        "rate": 1.0,
+        "ci95": [
+          0.845,
+          1.0
+        ],
+        "mean_cost_usd": 0.00316,
+        "cost_ci95": [
+          0.00266,
+          0.00366
+        ],
+        "mean_seconds": 9.1,
+        "seconds_ci95": [
+          8.0,
+          10.3
+        ],
+        "tickets": 0,
+        "conflicts": 0,
+        "conflict_rate_ci95": [],
+        "interruptions": 0,
+        "runs_interrupted": 0,
+        "interrupted_ci95": [
+          0.0,
+          0.155
+        ],
+        "delegations": 0,
+        "total_cost_usd": 0.06643
+      },
+      {
+        "config": "super_agent",
+        "runs": 21,
+        "verified": 17,
+        "rate": 0.8095238095238095,
+        "ci95": [
+          0.6,
+          0.923
+        ],
+        "mean_cost_usd": 0.00634,
+        "cost_ci95": [
+          0.00348,
+          0.0092
+        ],
+        "mean_seconds": 15.8,
+        "seconds_ci95": [
+          12.5,
+          19.2
+        ],
+        "tickets": 33,
+        "conflicts": 0,
+        "conflict_rate_ci95": [
+          0.0,
+          0.104
+        ],
+        "interruptions": 10,
+        "runs_interrupted": 4,
+        "interrupted_ci95": [
+          0.077,
+          0.4
+        ],
+        "delegations": 0,
+        "total_cost_usd": 0.13315
+      }
+    ],
+    "multipart": [
+      {
+        "config": "single",
+        "runs": 9,
+        "verified": 9,
+        "rate": 1.0,
+        "ci95": [
+          0.701,
+          1.0
+        ],
+        "mean_cost_usd": 0.00296,
+        "cost_ci95": [
+          0.00259,
+          0.00334
+        ],
+        "mean_seconds": 9.7,
+        "seconds_ci95": [
+          9.0,
+          10.3
+        ],
+        "tickets": 0,
+        "conflicts": 0,
+        "conflict_rate_ci95": [],
+        "interruptions": 0,
+        "runs_interrupted": 0,
+        "interrupted_ci95": [
+          0.0,
+          0.299
+        ],
+        "delegations": 0,
+        "total_cost_usd": 0.02666
+      },
+      {
+        "config": "subagents",
+        "runs": 9,
+        "verified": 9,
+        "rate": 1.0,
+        "ci95": [
+          0.701,
+          1.0
+        ],
+        "mean_cost_usd": 0.00397,
+        "cost_ci95": [
+          0.00308,
+          0.00485
+        ],
+        "mean_seconds": 11.6,
+        "seconds_ci95": [
+          10.1,
+          13.1
+        ],
+        "tickets": 0,
+        "conflicts": 0,
+        "conflict_rate_ci95": [],
+        "interruptions": 0,
+        "runs_interrupted": 0,
+        "interrupted_ci95": [
+          0.0,
+          0.299
+        ],
+        "delegations": 0,
+        "total_cost_usd": 0.03571
+      },
+      {
+        "config": "super_agent",
+        "runs": 9,
+        "verified": 5,
+        "rate": 0.5555555555555556,
+        "ci95": [
+          0.267,
+          0.811
+        ],
+        "mean_cost_usd": 0.01166,
+        "cost_ci95": [
+          0.00676,
+          0.01655
+        ],
+        "mean_seconds": 23.8,
+        "seconds_ci95": [
+          20.3,
+          27.3
+        ],
+        "tickets": 21,
+        "conflicts": 0,
+        "conflict_rate_ci95": [
+          0.0,
+          0.155
+        ],
+        "interruptions": 10,
+        "runs_interrupted": 4,
+        "interrupted_ci95": [
+          0.189,
+          0.733
+        ],
+        "delegations": 0,
+        "total_cost_usd": 0.10491
+      }
+    ],
+    "single_part": [
+      {
+        "config": "single",
+        "runs": 12,
+        "verified": 12,
+        "rate": 1.0,
+        "ci95": [
+          0.757,
+          1.0
+        ],
+        "mean_cost_usd": 0.00225,
+        "cost_ci95": [
+          0.00201,
+          0.0025
+        ],
+        "mean_seconds": 6.8,
+        "seconds_ci95": [
+          6.0,
+          7.6
+        ],
+        "tickets": 0,
+        "conflicts": 0,
+        "conflict_rate_ci95": [],
+        "interruptions": 0,
+        "runs_interrupted": 0,
+        "interrupted_ci95": [
+          0.0,
+          0.243
+        ],
+        "delegations": 0,
+        "total_cost_usd": 0.02701
+      },
+      {
+        "config": "subagents",
+        "runs": 12,
+        "verified": 12,
+        "rate": 1.0,
+        "ci95": [
+          0.757,
+          1.0
+        ],
+        "mean_cost_usd": 0.00256,
+        "cost_ci95": [
+          0.0023,
+          0.00282
+        ],
+        "mean_seconds": 7.3,
+        "seconds_ci95": [
+          6.6,
+          8.0
+        ],
+        "tickets": 0,
+        "conflicts": 0,
+        "conflict_rate_ci95": [],
+        "interruptions": 0,
+        "runs_interrupted": 0,
+        "interrupted_ci95": [
+          0.0,
+          0.243
+        ],
+        "delegations": 0,
+        "total_cost_usd": 0.03072
+      },
+      {
+        "config": "super_agent",
+        "runs": 12,
+        "verified": 12,
+        "rate": 1.0,
+        "ci95": [
+          0.757,
+          1.0
+        ],
+        "mean_cost_usd": 0.00235,
+        "cost_ci95": [
+          0.00211,
+          0.0026
+        ],
+        "mean_seconds": 9.9,
+        "seconds_ci95": [
+          8.9,
+          10.9
+        ],
+        "tickets": 12,
+        "conflicts": 0,
+        "conflict_rate_ci95": [
+          0.0,
+          0.243
+        ],
+        "interruptions": 0,
+        "runs_interrupted": 0,
+        "interrupted_ci95": [
+          0.0,
+          0.243
+        ],
+        "delegations": 0,
+        "total_cost_usd": 0.02824
+      }
+    ]
+  },
+  "runs": [
+    {
+      "task": "fix-health-status",
+      "config": "single",
+      "repeat": 1,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0018283,
+      "tokens": 15907,
+      "seconds": 5.5,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-health-status",
+      "config": "subagents",
+      "repeat": 1,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0027673999999999997,
+      "tokens": 23734,
+      "seconds": 8.2,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-health-status",
+      "config": "super_agent",
+      "repeat": 1,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0017770000000000002,
+      "tokens": 14657,
+      "seconds": 7.2,
+      "tickets": 1,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x1",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "single",
+      "repeat": 1,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0026979,
+      "tokens": 23159,
+      "seconds": 8.1,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "subagents",
+      "repeat": 1,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0028474,
+      "tokens": 24662,
+      "seconds": 7.9,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "super_agent",
+      "repeat": 1,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.002172,
+      "tokens": 16435,
+      "seconds": 9.9,
+      "tickets": 1,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x1",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "single",
+      "repeat": 1,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0020926,
+      "tokens": 17458,
+      "seconds": 6.3,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "subagents",
+      "repeat": 1,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0021998,
+      "tokens": 18446,
+      "seconds": 6.2,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "super_agent",
+      "repeat": 1,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.003038,
+      "tokens": 23254,
+      "seconds": 11.6,
+      "tickets": 1,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x1",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "single",
+      "repeat": 1,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0020821,
+      "tokens": 16765,
+      "seconds": 7.0,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "subagents",
+      "repeat": 1,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0020813,
+      "tokens": 17705,
+      "seconds": 6.5,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "super_agent",
+      "repeat": 1,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.002729,
+      "tokens": 17975,
+      "seconds": 12.5,
+      "tickets": 1,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x1",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "single",
+      "repeat": 1,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0032201,
+      "tokens": 25377,
+      "seconds": 10.3,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "subagents",
+      "repeat": 1,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0025815,
+      "tokens": 19579,
+      "seconds": 9.3,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "super_agent",
+      "repeat": 1,
+      "multipart": true,
+      "verified": false,
+      "cost_usd": 0.00988,
+      "tokens": 76724,
+      "seconds": 24.4,
+      "tickets": 2,
+      "conflicts": 0,
+      "interruptions": 1,
+      "delegations": 0,
+      "detail": "blocked_on_human x1, integrated x1",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated",
+          "blocked_on_human"
+        ]
+      }
+    },
+    {
+      "task": "multi-three-modules",
+      "config": "single",
+      "repeat": 1,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0032217,
+      "tokens": 26205,
+      "seconds": 9.1,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "multi-three-modules",
+      "config": "subagents",
+      "repeat": 1,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.004860499999999999,
+      "tokens": 38797,
+      "seconds": 13.9,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "multi-three-modules",
+      "config": "super_agent",
+      "repeat": 1,
+      "multipart": true,
+      "verified": false,
+      "cost_usd": 0.022011999999999997,
+      "tokens": 170963,
+      "seconds": 31.2,
+      "tickets": 3,
+      "conflicts": 0,
+      "interruptions": 3,
+      "delegations": 0,
+      "detail": "blocked_on_human x3",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "blocked_on_human",
+          "blocked_on_human",
+          "blocked_on_human"
+        ]
+      }
+    },
+    {
+      "task": "multi-dependent-median",
+      "config": "single",
+      "repeat": 1,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0023921999999999997,
+      "tokens": 18258,
+      "seconds": 9.0,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "multi-dependent-median",
+      "config": "subagents",
+      "repeat": 1,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0048472,
+      "tokens": 40976,
+      "seconds": 12.3,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "multi-dependent-median",
+      "config": "super_agent",
+      "repeat": 1,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.004211,
+      "tokens": 30981,
+      "seconds": 16.4,
+      "tickets": 2,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x2",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated",
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "fix-health-status",
+      "config": "single",
+      "repeat": 2,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0018353,
+      "tokens": 15921,
+      "seconds": 5.4,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-health-status",
+      "config": "subagents",
+      "repeat": 2,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0027152999999999995,
+      "tokens": 23637,
+      "seconds": 7.3,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-health-status",
+      "config": "super_agent",
+      "repeat": 2,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.001792,
+      "tokens": 14673,
+      "seconds": 6.8,
+      "tickets": 1,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x1",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "single",
+      "repeat": 2,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0027418,
+      "tokens": 23278,
+      "seconds": 8.1,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "subagents",
+      "repeat": 2,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0029531,
+      "tokens": 24975,
+      "seconds": 8.9,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "super_agent",
+      "repeat": 2,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.00216,
+      "tokens": 16603,
+      "seconds": 9.8,
+      "tickets": 1,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x1",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "single",
+      "repeat": 2,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0020598,
+      "tokens": 17258,
+      "seconds": 6.0,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "subagents",
+      "repeat": 2,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0031734,
+      "tokens": 26370,
+      "seconds": 8.8,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "super_agent",
+      "repeat": 2,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.002278,
+      "tokens": 16963,
+      "seconds": 9.5,
+      "tickets": 1,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x1",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "single",
+      "repeat": 2,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0020919999999999997,
+      "tokens": 16864,
+      "seconds": 6.7,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "subagents",
+      "repeat": 2,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0020044,
+      "tokens": 17492,
+      "seconds": 5.4,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "super_agent",
+      "repeat": 2,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.002819,
+      "tokens": 18637,
+      "seconds": 11.5,
+      "tickets": 1,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x1",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "single",
+      "repeat": 2,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0022822,
+      "tokens": 17718,
+      "seconds": 8.1,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "subagents",
+      "repeat": 2,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0025321,
+      "tokens": 19465,
+      "seconds": 9.5,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "super_agent",
+      "repeat": 2,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.010987,
+      "tokens": 85572,
+      "seconds": 26.8,
+      "tickets": 2,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x2",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated",
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "multi-three-modules",
+      "config": "single",
+      "repeat": 2,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0034823,
+      "tokens": 27087,
+      "seconds": 10.8,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "multi-three-modules",
+      "config": "subagents",
+      "repeat": 2,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0065661999999999995,
+      "tokens": 55334,
+      "seconds": 15.8,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "multi-three-modules",
+      "config": "super_agent",
+      "repeat": 2,
+      "multipart": true,
+      "verified": false,
+      "cost_usd": 0.022858999999999997,
+      "tokens": 177866,
+      "seconds": 30.9,
+      "tickets": 3,
+      "conflicts": 0,
+      "interruptions": 3,
+      "delegations": 0,
+      "detail": "blocked_on_human x3",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "blocked_on_human",
+          "blocked_on_human",
+          "blocked_on_human"
+        ]
+      }
+    },
+    {
+      "task": "multi-dependent-median",
+      "config": "single",
+      "repeat": 2,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0039251,
+      "tokens": 32303,
+      "seconds": 11.0,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "multi-dependent-median",
+      "config": "subagents",
+      "repeat": 2,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.004242,
+      "tokens": 34360,
+      "seconds": 12.5,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "multi-dependent-median",
+      "config": "super_agent",
+      "repeat": 2,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.004431999999999999,
+      "tokens": 31844,
+      "seconds": 18.1,
+      "tickets": 2,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x2",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated",
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "fix-health-status",
+      "config": "single",
+      "repeat": 3,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0018327999999999999,
+      "tokens": 15916,
+      "seconds": 5.1,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-health-status",
+      "config": "subagents",
+      "repeat": 3,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0019642,
+      "tokens": 17094,
+      "seconds": 5.9,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-health-status",
+      "config": "super_agent",
+      "repeat": 3,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0019030000000000002,
+      "tokens": 15190,
+      "seconds": 8.7,
+      "tickets": 1,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x1",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "single",
+      "repeat": 3,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0019422999999999999,
+      "tokens": 16819,
+      "seconds": 5.7,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "subagents",
+      "repeat": 3,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0029165,
+      "tokens": 25193,
+      "seconds": 7.9,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-pagination-offset",
+      "config": "super_agent",
+      "repeat": 3,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.002163,
+      "tokens": 16476,
+      "seconds": 9.2,
+      "tickets": 1,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x1",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "single",
+      "repeat": 3,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0030372999999999997,
+      "tokens": 24629,
+      "seconds": 9.8,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "subagents",
+      "repeat": 3,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0029985999999999997,
+      "tokens": 25530,
+      "seconds": 8.4,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-multi-file-summary",
+      "config": "super_agent",
+      "repeat": 3,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.002855,
+      "tokens": 22909,
+      "seconds": 11.2,
+      "tickets": 1,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x1",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "single",
+      "repeat": 3,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0027657,
+      "tokens": 23093,
+      "seconds": 7.8,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "subagents",
+      "repeat": 3,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.0020971,
+      "tokens": 17707,
+      "seconds": 6.0,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "fix-retry-backoff",
+      "config": "super_agent",
+      "repeat": 3,
+      "multipart": false,
+      "verified": true,
+      "cost_usd": 0.002552,
+      "tokens": 17591,
+      "seconds": 10.7,
+      "tickets": 1,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x1",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "single",
+      "repeat": 3,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0024645,
+      "tokens": 18457,
+      "seconds": 10.5,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "subagents",
+      "repeat": 3,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0025765,
+      "tokens": 19589,
+      "seconds": 9.6,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "split-text-and-money",
+      "config": "super_agent",
+      "repeat": 3,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.007991,
+      "tokens": 58751,
+      "seconds": 23.1,
+      "tickets": 2,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x2",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated",
+          "integrated"
+        ]
+      }
+    },
+    {
+      "task": "multi-three-modules",
+      "config": "single",
+      "repeat": 3,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0031618999999999996,
+      "tokens": 26031,
+      "seconds": 8.9,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "multi-three-modules",
+      "config": "subagents",
+      "repeat": 3,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0033597999999999996,
+      "tokens": 27630,
+      "seconds": 9.8,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "multi-three-modules",
+      "config": "super_agent",
+      "repeat": 3,
+      "multipart": true,
+      "verified": false,
+      "cost_usd": 0.018049,
+      "tokens": 138954,
+      "seconds": 24.8,
+      "tickets": 3,
+      "conflicts": 0,
+      "interruptions": 3,
+      "delegations": 0,
+      "detail": "blocked_on_human x3",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "blocked_on_human",
+          "blocked_on_human",
+          "blocked_on_human"
+        ]
+      }
+    },
+    {
+      "task": "multi-dependent-median",
+      "config": "single",
+      "repeat": 3,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0025059,
+      "tokens": 18655,
+      "seconds": 9.5,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "multi-dependent-median",
+      "config": "subagents",
+      "repeat": 3,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.0041447,
+      "tokens": 34267,
+      "seconds": 11.8,
+      "tickets": 0,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "completed",
+      "skipped": false,
+      "extra": {}
+    },
+    {
+      "task": "multi-dependent-median",
+      "config": "super_agent",
+      "repeat": 3,
+      "multipart": true,
+      "verified": true,
+      "cost_usd": 0.004489,
+      "tokens": 31724,
+      "seconds": 18.5,
+      "tickets": 2,
+      "conflicts": 0,
+      "interruptions": 0,
+      "delegations": 0,
+      "detail": "integrated x2",
+      "skipped": false,
+      "extra": {
+        "planner": "llm",
+        "states": [
+          "integrated",
+          "integrated"
+        ]
+      }
+    }
+  ]
+}

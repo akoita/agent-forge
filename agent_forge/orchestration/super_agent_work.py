@@ -115,6 +115,13 @@ An empty value skips the ticket's own check: the ticket ends ready, marked unche
 A split swarm sets it on each part, because the folder's whole check would also run
 the tests of parts that have not landed yet."""
 
+USAGE_PROMPT_TOKENS_KEY = "usage_prompt_tokens"
+"""Ticket metadata: prompt tokens of every worker attempt so far."""
+USAGE_COMPLETION_TOKENS_KEY = "usage_completion_tokens"
+"""Ticket metadata: completion tokens of every worker attempt so far."""
+USAGE_COST_KEY = "usage_cost_usd"
+"""Ticket metadata: estimated cost of every worker attempt so far."""
+
 PART_UNCHECKED_SUMMARY = (
     "Not checked on its own: this part has no check command. "
     "The whole goal is checked once every part is merged."
