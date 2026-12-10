@@ -130,6 +130,12 @@ class LLMResponse:
     native_finish_reason: str | None = None
     response_id: str | None = None
     reasoning_blocks: list[dict[str, Any]] = field(default_factory=list)
+    progress: str | None = None
+    """A progress note the model wrote between tool calls, streamed for display.
+
+    It is shown to the person and never added to the recorded reply; the
+    reasoning block that carries it is kept in ``reasoning_blocks``.
+    """
 
 
 @dataclass

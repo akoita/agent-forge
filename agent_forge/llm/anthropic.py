@@ -76,6 +76,12 @@ _NO_SAMPLING_PARAMS_RE = re.compile(
 # (Sonnet 5.5).
 _THINKING_ALWAYS_ON_RE = re.compile(r"^claude-(?:fable|mythos|opus-5-5)(?:[.\-_]|$)")
 _BETWEEN_TOOLS_RE = re.compile(r"^claude-sonnet-5-5(?:[.\-_]|$)")
+#: Models that write progress notes between tool calls as thinking blocks,
+#: empty unless the request asks for ``thinking.display: "updates"``.
+_PROGRESS_UPDATES_RE = re.compile(r"^claude-(?:fable|mythos|opus-5-5|sonnet-5-5)(?:[.\-_]|$)")
+_PROGRESS_UPDATES_BETA = "thinking-display-updates-2026-08-18"
+#: Text of a progress block that stands in for work cut off by a stop.
+_INTERRUPTED_PROGRESS = "This part of the response was interrupted before it finished."
 # Models that accept ``disabled`` only at effort ``high`` or below.
 _DISABLED_UP_TO_HIGH_RE = re.compile(r"^claude-(?:opus-5(?![.\-_]5)|haiku-5-5)(?:[.\-_]|$)")
 
@@ -124,6 +130,9 @@ class AnthropicProvider(LLMProvider):
         self._api_key = api_key
         self._base_url = base_url or _ANTHROPIC_BASE_URL
         self._capability_overrides = dict(capability_overrides or {})
+        # Beta features are only sent to Anthropic's own API; a gateway or
+        # compatible endpoint may reject an unknown beta value.
+        self._progress_updates = self._base_url.rstrip("/") == _ANTHROPIC_BASE_URL.rstrip("/")
         self._client = httpx.AsyncClient(
             base_url=self._base_url,
             timeout=httpx.Timeout(120.0),
@@ -207,6 +216,7 @@ class AnthropicProvider(LLMProvider):
                     "POST",
                     "/messages",
                     json=body,
+                    headers=_beta_headers(body),
                     timeout=request_timeout(cfg.timeout_seconds),
                 ) as response:
                     if response.status_code >= 400:
@@ -221,7 +231,9 @@ class AnthropicProvider(LLMProvider):
                             logger=logger,
                         )
                         continue
-                    assembler = _StreamAssembler(cfg.model)
+                    assembler = _StreamAssembler(
+                        cfg.model, progress=_asks_for_progress_updates(body)
+                    )
                     async for line in response.aiter_lines():
                         if not line.startswith("data: "):
                             continue
@@ -235,6 +247,11 @@ class AnthropicProvider(LLMProvider):
                         text = assembler.ingest(event)
                         if text:
                             yield LLMResponse(content=text, model=cfg.model, finish_reason="")
+                        note = assembler.pop_progress()
+                        if note:
+                            yield LLMResponse(
+                                content=None, progress=note, model=cfg.model, finish_reason=""
+                            )
                     yield assembler.final(self._map_finish_reason)
                     return
         except httpx.TransportError as exc:
@@ -349,6 +366,9 @@ class AnthropicProvider(LLMProvider):
             "messages": api_messages,
             "max_tokens": config.max_tokens,
         }
+        self._apply_thinking_config(body, config)
+        if self._progress_updates:
+            _ask_for_progress_updates(body, config.model)
         if _accepts_sampling_params(config.model):
             body["temperature"] = config.temperature
             body["top_p"] = config.top_p
@@ -380,8 +400,6 @@ class AnthropicProvider(LLMProvider):
                 "type": "json_schema",
                 "schema": config.response_schema,
             }
-        self._apply_thinking_config(body, config)
-
         return body
 
     @staticmethod
@@ -595,6 +613,7 @@ class AnthropicProvider(LLMProvider):
                     base_url=self._base_url,
                     logger=logger,
                     json=body,
+                    headers=_beta_headers(body),
                     timeout=request_timeout(config.timeout_seconds),
                 )
                 if resp.status_code in _RETRYABLE_STATUS_CODES:
@@ -672,6 +691,29 @@ class AnthropicProvider(LLMProvider):
             raise LLMResponseError(f"Anthropic API error (HTTP {status_code}): {detail}")
 
 
+def _ask_for_progress_updates(body: dict[str, Any], model: str) -> None:
+    """Ask for the model's progress notes between tool calls as text.
+
+    Only where thinking is adaptive (set or by default): an explicit off form
+    such as ``between_tools`` is left alone.
+    """
+    if not _PROGRESS_UPDATES_RE.match(model.strip().lower()):
+        return
+    thinking = body.get("thinking")
+    if thinking is None or thinking == {"type": "adaptive"}:
+        body["thinking"] = {"type": "adaptive", "display": "updates"}
+
+
+def _asks_for_progress_updates(body: dict[str, Any]) -> bool:
+    thinking = body.get("thinking")
+    return isinstance(thinking, dict) and thinking.get("display") == "updates"
+
+
+def _beta_headers(body: dict[str, Any]) -> dict[str, str]:
+    """Return the ``anthropic-beta`` header the request body needs, if any."""
+    return {"anthropic-beta": _PROGRESS_UPDATES_BETA} if _asks_for_progress_updates(body) else {}
+
+
 class _StreamAssembler:
     """Rebuild a full Anthropic message from Messages API stream events.
 
@@ -682,8 +724,10 @@ class _StreamAssembler:
     end of the stream, so :meth:`final` returns them in one response.
     """
 
-    def __init__(self, model: str) -> None:
+    def __init__(self, model: str, *, progress: bool = False) -> None:
         self._model = model
+        self._progress = progress
+        self._pending_progress: str | None = None
         self._blocks: dict[int, dict[str, Any]] = {}
         self._input_json: dict[int, str] = {}
         self._input_tokens = 0
@@ -708,6 +752,8 @@ class _StreamAssembler:
             self._blocks[index] = dict(event.get("content_block") or {})
         elif event_type == "content_block_delta" and isinstance(index, int):
             return self._apply_delta(index, event.get("delta") or {})
+        elif event_type == "content_block_stop" and isinstance(index, int):
+            self._note_progress(self._blocks.get(index) or {})
         elif event_type == "message_delta":
             delta = event.get("delta") or {}
             self._stop_reason = delta.get("stop_reason") or self._stop_reason
@@ -731,6 +777,23 @@ class _StreamAssembler:
         elif delta_type == "signature_delta":
             block["signature"] = delta.get("signature", "")
         return None
+
+    def _note_progress(self, block: dict[str, Any]) -> None:
+        """Keep a finished thinking block's text as a progress note.
+
+        Under ``display: "updates"`` any non-empty thinking block is a
+        progress note. The stand-in for interrupted work is not shown.
+        """
+        if not self._progress or block.get("type") != "thinking":
+            return
+        text = str(block.get("thinking") or "").strip()
+        if text and text != _INTERRUPTED_PROGRESS:
+            self._pending_progress = text
+
+    def pop_progress(self) -> str | None:
+        """Return the progress note finished since the last call, if any."""
+        note, self._pending_progress = self._pending_progress, None
+        return note
 
     def _record_usage(self, usage: dict[str, Any]) -> None:
         if "input_tokens" in usage:

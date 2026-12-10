@@ -41,6 +41,8 @@ class EventType(Enum):
     BUDGET_EXCEEDED = "budget.exceeded"
     TOKEN_USAGE = "token.usage"  # noqa: S105 — not a password
     ASSISTANT_DELTA = "assistant.delta"
+    #: A progress note the model wrote between tool calls; shown, never recorded.
+    ASSISTANT_PROGRESS = "assistant.progress"
     PLAN_UPDATED = "plan.updated"
     SUBAGENT_STARTED = "subagent.started"
     SUBAGENT_COMPLETED = "subagent.completed"

@@ -30,6 +30,7 @@ from agent_forge.observability.cost import (
     build_pricing_overrides,
     pricing_override_from_per_million,
 )
+from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.token_budget import DEFAULT_STEP_OUTPUT_TOKENS, MAX_STEP_OUTPUT_TOKENS
 from agent_forge.tools import ToolRegistry
 
@@ -201,6 +202,40 @@ class TestCutOffReplies:
         assert seen[1] == seen[0]
         assert all("Writing the whole fi" not in (m.content or "") for m in result.messages)
 
+    @pytest.mark.asyncio
+    async def test_progress_notes_are_shown_but_not_recorded(self, tmp_path: Path) -> None:
+        class _ProgressLLM(LLMProvider):
+            async def complete(
+                self, messages: list[Message], tools: Any = None, config: Any = None
+            ) -> LLMResponse:
+                raise AssertionError("streamed runs do not call complete")
+
+            async def stream(
+                self, messages: list[Message], tools: Any = None, config: Any = None
+            ) -> Any:
+                yield LLMResponse(content=None, progress="Checked the tests.", finish_reason="")
+                yield LLMResponse(content="Done.", finish_reason="")
+                yield LLMResponse(content=None, finish_reason="stop")
+
+        bus = EventBus()
+        notes: list[str] = []
+
+        async def _on_progress(event: Event) -> None:
+            notes.append(event.data["text"])
+
+        await bus.subscribe(EventType.ASSISTANT_PROGRESS, _on_progress)
+        cfg = AgentConfig(
+            model="claude-sonnet-5-5", provider="anthropic", max_iterations=2, context_enabled=False
+        )
+        run = AgentRun(task="Do it", repo_path=str(tmp_path), config=cfg)
+        result = await react_loop(
+            run, _ProgressLLM(), ToolRegistry(), _NoopSandbox(), event_bus=bus, stream_tokens=True
+        )  # type: ignore[arg-type]
+
+        assert result.state == RunState.COMPLETED
+        assert notes == ["Checked the tests."]
+        assert all("Checked the tests." not in (m.content or "") for m in result.messages)
+
 
 class TestFrontierCapabilitiesAndContextSizing:
     """Generalized long-context patterns and ContextEngine auto-sizing."""
@@ -277,7 +312,7 @@ class TestReasoningPayloadsAndCliProfileWiring:
             ),
         )
         body = json.loads(respx.calls[0].request.content)
-        assert body["thinking"] == {"type": "adaptive"}
+        assert body["thinking"] == {"type": "adaptive", "display": "updates"}
         assert body["output_config"] == {"effort": "high"}
 
         await provider.complete(

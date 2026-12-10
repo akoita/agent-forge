@@ -290,3 +290,17 @@ def test_acp_protocol_maps_code_mode_and_subagent_events() -> None:
     text = sub_done[0]["update"]["content"]["text"]
     assert "Subagent sub-123 completed (worker, 1,250 tokens" in text
     assert "branch=agent-forge/subagent/sub-123" in text
+
+
+def test_progress_note_becomes_a_thought_line() -> None:
+    event = StreamEvent(
+        seq=1,
+        timestamp="2026-12-10T00:00:00Z",
+        run_id="r1",
+        type="assistant.progress",
+        data={"text": "Tests fail on continuations; fixing the parser next.", "iteration": 2},
+    )
+    [update] = map_stream_event_to_acp_updates(event, "sess-1")
+    body = update["update"]
+    assert body["sessionUpdate"] == "agent_thought_chunk"
+    assert body["content"]["text"] == "Tests fail on continuations; fixing the parser next."

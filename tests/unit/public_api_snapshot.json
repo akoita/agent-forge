@@ -98,7 +98,7 @@
   "LLMResponse": {
     "kind": "class",
     "members": {
-      "__init__": "(self, content: 'str | None', tool_calls: 'list[ToolCall]' = <factory>, usage: 'TokenUsage' = <factory>, model: 'str' = '', finish_reason: 'str' = '', reported_model: 'str | None' = None, upstream_provider: 'str | None' = None, native_finish_reason: 'str | None' = None, response_id: 'str | None' = None, reasoning_blocks: 'list[dict[str, Any]]' = <factory>) -> None"
+      "__init__": "(self, content: 'str | None', tool_calls: 'list[ToolCall]' = <factory>, usage: 'TokenUsage' = <factory>, model: 'str' = '', finish_reason: 'str' = '', reported_model: 'str | None' = None, upstream_provider: 'str | None' = None, native_finish_reason: 'str | None' = None, response_id: 'str | None' = None, reasoning_blocks: 'list[dict[str, Any]]' = <factory>, progress: 'str | None' = None) -> None"
     }
   },
   "Message": {

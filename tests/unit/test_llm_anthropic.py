@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 
 import httpx
 import pytest
@@ -701,7 +702,8 @@ class TestCurrentModelBehaviour:
         provider = AnthropicProvider(api_key="test-key")
         for model, expected in (
             ("claude-sonnet-5-5", {"type": "between_tools"}),
-            ("claude-opus-5-5", None),
+            # Opus 5.5 always thinks; it still sends its progress notes.
+            ("claude-opus-5-5", {"type": "adaptive", "display": "updates"}),
             ("claude-haiku-5-5", {"type": "disabled"}),
         ):
             await provider.complete(
@@ -710,6 +712,82 @@ class TestCurrentModelBehaviour:
             )
             body = json.loads(respx.calls[-1].request.content)
             assert body.get("thinking") == expected
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_progress_notes_are_requested_only_where_supported(self) -> None:
+        route = respx.post(_MESSAGES_URL).respond(200, json=_text_response("ok"))
+        provider = AnthropicProvider(api_key="test-key")
+        for model, wants in (
+            ("claude-sonnet-5-5", True),
+            ("claude-opus-5-5", True),
+            ("claude-fable-5-2", True),
+            ("claude-haiku-5-5", False),
+        ):
+            await provider.complete(
+                [Message(role=Role.USER, content="hi")], config=LLMConfig(model=model)
+            )
+            request = route.calls.last.request
+            body = json.loads(request.content)
+            assert (body.get("thinking", {}).get("display") == "updates") is wants, model
+            assert (
+                request.headers.get("anthropic-beta") == "thinking-display-updates-2026-08-18"
+            ) is wants
+
+        gateway = AnthropicProvider(api_key="k", base_url="https://gateway.example/v1")
+        respx.post("https://gateway.example/v1/messages").respond(200, json=_text_response("ok"))
+        await gateway.complete(
+            [Message(role=Role.USER, content="hi")], config=LLMConfig(model="claude-sonnet-5-5")
+        )
+        assert "anthropic-beta" not in respx.calls.last.request.headers
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_progress_notes_stream_without_the_interrupted_stand_in(self) -> None:
+        def thinking_block(index: int, text: str) -> list[dict[str, Any]]:
+            return [
+                {
+                    "type": "content_block_start",
+                    "index": index,
+                    "content_block": {"type": "thinking", "thinking": ""},
+                },
+                {
+                    "type": "content_block_delta",
+                    "index": index,
+                    "delta": {"type": "thinking_delta", "thinking": text},
+                },
+                {
+                    "type": "content_block_delta",
+                    "index": index,
+                    "delta": {"type": "signature_delta", "signature": f"s{index}"},
+                },
+                {"type": "content_block_stop", "index": index},
+            ]
+
+        events = [
+            {"type": "message_start", "message": {"id": "m", "model": "claude-sonnet-5-5"}},
+            *thinking_block(0, ""),
+            *thinking_block(1, "The parser misses continuations; fixing it next."),
+            *thinking_block(2, "This part of the response was interrupted before it finished."),
+            {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {}},
+            {"type": "message_stop"},
+        ]
+        sse = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+        respx.post(_MESSAGES_URL).respond(200, text=sse)
+        provider = AnthropicProvider(api_key="test-key")
+        chunks = [
+            c
+            async for c in provider.stream(
+                [Message(role=Role.USER, content="hi")],
+                config=LLMConfig(model="claude-sonnet-5-5"),
+            )
+        ]
+        assert [c.progress for c in chunks if c.progress] == [
+            "The parser misses continuations; fixing it next."
+        ]
+        final = chunks[-1]
+        assert final.content is None
+        assert len(final.reasoning_blocks) == 3  # every block goes back unchanged
 
     @respx.mock
     @pytest.mark.asyncio

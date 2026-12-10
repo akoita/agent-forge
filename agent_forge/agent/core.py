@@ -603,6 +603,13 @@ async def _invoke_llm(
             stream_iter.close()
         elif hasattr(stream_iter, "__aiter__"):
             async for chunk in stream_iter:
+                if chunk.progress:
+                    await _emit(
+                        event_bus,
+                        EventType.ASSISTANT_PROGRESS,
+                        run_id,
+                        {"text": chunk.progress, "iteration": iteration},
+                    )
                 delta = acc.ingest(chunk)
                 if delta:
                     await _emit(
