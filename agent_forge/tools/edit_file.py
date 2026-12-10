@@ -21,7 +21,13 @@ class EditFileTool(Tool):
 
     @property
     def description(self) -> str:
-        return "Apply a targeted edit to a file by replacing a specific text block"
+        return (
+            "Replace one block of text in an existing file. old_text must match the file "
+            "exactly, whitespace included, and only its first occurrence is replaced, so "
+            "include enough surrounding lines to make it unique. If old_text is not found "
+            "the call fails and shows the start of the file. To create a file or replace "
+            "all of it, use write_file."
+        )
 
     @property
     def parameters(self) -> dict[str, Any]:

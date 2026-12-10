@@ -70,7 +70,12 @@ class RunShellTool(Tool):
 
     @property
     def description(self) -> str:
-        return "Execute a shell command inside the sandboxed workspace"
+        return (
+            "Run one shell command in the sandbox and return its "
+            "output and exit status. Output past 50 KB is cut and marked. The command is "
+            "stopped after timeout_seconds (default 30). For servers or watchers that keep "
+            "running, use shell_start where it is available instead."
+        )
 
     @property
     def parameters(self) -> dict[str, Any]:

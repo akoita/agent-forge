@@ -311,7 +311,7 @@ class TestReactLoopTokenAccumulation:
 class TestBuildSystemPrompt:
     """System prompt renders correctly."""
 
-    def test_includes_tool_descriptions(self) -> None:
+    def test_leaves_tool_descriptions_to_the_tools_array(self) -> None:
         prompt = build_system_prompt(
             task="Fix the bug",
             tool_definitions=[
@@ -327,7 +327,7 @@ class TestBuildSystemPrompt:
         )
 
         assert "Agent Forge" in prompt
-        assert "read_file" in prompt
+        assert "Read a file" not in prompt
         assert "Fix the bug" in prompt
         assert "/workspace" in prompt
         assert "Backend: docker" in prompt

@@ -106,11 +106,12 @@ def test_bodies_add_no_tokens_to_first_request(dirs: tuple[Path, Path]) -> None:
     baseline = build_system_prompt("task", registry.list_definitions())
     registry.register(tool)
     with_skill = build_system_prompt("task", registry.list_definitions())
-    request = with_skill + str(tool.parameters)
+    # The tools array carries the description, where the catalog lives.
+    request = with_skill + tool.description + str(tool.parameters)
     assert BODY_MARKER not in request
     assert "<name>alpha</name>" in request
     # The catalog costs a short, fixed amount whatever the body size.
-    assert len(with_skill) - len(baseline) < 1_200
+    assert len(with_skill) - len(baseline) + len(tool.description) < 1_200
 
 
 def test_activation_returns_wrapped_body_and_resources(dirs: tuple[Path, Path]) -> None:
