@@ -621,6 +621,24 @@ def test_thinking_only_assistant_turn_is_not_replayed() -> None:
 class TestCurrentModelBehaviour:
     """Refusals, truncated tool calls, batched tool results, thinking-off forms."""
 
+    def test_harness_note_follows_tool_results_as_its_own_text(self) -> None:
+        call = ToolCall(id="c1", name="read_file", arguments={})
+        call2 = ToolCall(id="c2", name="read_file", arguments={})
+        _system, api = AnthropicProvider._messages_to_anthropic(
+            [
+                Message(role=Role.USER, content="go"),
+                Message(role=Role.ASSISTANT, content="", tool_calls=[call, call2]),
+                Message(role=Role.TOOL, content="one", tool_call_id="c1"),
+                Message(role=Role.TOOL, content="two", tool_call_id="c2", note="[Run status] x"),
+            ]
+        )
+        blocks = api[-1]["content"]
+        assert [b["type"] for b in blocks] == ["tool_result", "tool_result", "text"]
+        assert blocks[1]["content"] == "two"
+        assert blocks[2]["text"] == "[Run status] x"
+
+    """Refusals, truncated tool calls, batched tool results, thinking-off forms."""
+
     @respx.mock
     @pytest.mark.asyncio
     async def test_refusal_raises(self) -> None:

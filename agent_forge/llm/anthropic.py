@@ -405,7 +405,8 @@ class AnthropicProvider(LLMProvider):
         """Add a tool result, in the same user message as the rest of its batch.
 
         Results of one parallel batch go back in one user message; separate
-        messages teach the model to stop calling tools in parallel.
+        messages teach the model to stop calling tools in parallel. A
+        harness note on the result follows the batch as a text block.
         """
         block = {
             "type": "tool_result",
@@ -418,11 +419,20 @@ class AnthropicProvider(LLMProvider):
             and previous["role"] == "user"
             and isinstance(previous["content"], list)
             and previous["content"]
-            and all(b.get("type") == "tool_result" for b in previous["content"])
+            and previous["content"][0].get("type") == "tool_result"
         ):
-            previous["content"].append(block)
+            content = previous["content"]
         else:
-            api_messages.append({"role": "user", "content": [block]})
+            content = []
+            api_messages.append({"role": "user", "content": content})
+        # Tool results come first in the message; a harness note follows them
+        # as its own text block, so the model never reads it as tool output.
+        first_text = next(
+            (i for i, b in enumerate(content) if b.get("type") != "tool_result"), len(content)
+        )
+        content.insert(first_text, block)
+        if msg.note:
+            content.append({"type": "text", "text": msg.note})
 
     @staticmethod
     def _messages_to_anthropic(

@@ -5,7 +5,8 @@ limit, a token budget, and optional cost and time limits; this module renders
 them as short notes the model reads:
 
 - a limits note appended to the user message that starts a run, and
-- a status line appended to the last tool result of each step.
+- a status line after the last tool result of each step, sent as a harness
+  note beside the result, never inside it. Interactive sessions skip it.
 
 Both notes start with a fixed marker so replays can strip them from what the
 user sees. The hard limits stay enforced by :mod:`agent_forge.agent.budget`.
@@ -51,11 +52,15 @@ def limits_note(config: AgentConfig) -> str:
         parts.append(f"${config.max_cost_usd:.2f}")
     if config.max_duration_seconds is not None:
         parts.append(_duration(config.max_duration_seconds))
+    usage = (
+        "A usage line from the harness follows each step's tool results. "
+        if config.usage_notes
+        else ""
+    )
     return (
-        f"{LIMITS_MARKER} This task may use up to {', '.join(parts)}. "
-        "Each tool result ends with your usage so far. Use what the task needs; "
-        "the run stops when a limit is reached, so finish the work and its checks "
-        "within them."
+        f"{LIMITS_MARKER} This task may use up to {', '.join(parts)}. {usage}"
+        "Use what the task needs; the run stops when a limit is reached, so finish "
+        "the work and its checks within them."
     )
 
 

@@ -103,6 +103,17 @@ class Message:
     reasoning_blocks: list[dict[str, Any]] | None = None
     response_id: str | None = None
     images: list[ImageContent] | None = None
+    note: str | None = None
+    """Harness note, such as run usage, sent after a tool result and never part of it.
+
+    Adapters that can send it as its own text block do; the rest append it to
+    the tool result (:func:`tool_content_with_note`).
+    """
+
+
+def tool_content_with_note(msg: Message) -> str:
+    """Return a tool result's content with its harness note appended, if any."""
+    return f"{msg.content}\n\n{msg.note}" if msg.note else msg.content
 
 
 @dataclass

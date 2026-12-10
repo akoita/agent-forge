@@ -895,19 +895,22 @@ async def _run_loop_iterations(
 
 
 def _append_status_line(run: AgentRun, tracker: CostTracker, elapsed_seconds: float) -> None:
-    """End the step's last tool result with the run's usage against its limits (#503)."""
+    """Follow the step's tool results with the run's usage against its limits (#503).
+
+    The line is a harness note on the last result, never part of its content:
+    adapters send it as its own text where they can. Interactive sessions
+    turn it off (``usage_notes``).
+    """
+    if not run.config.usage_notes:
+        return
     if not run.messages or run.messages[-1].role != Role.TOOL:
         return
-    last = run.messages[-1]
-    last.content = append_note(
-        last.content,
-        status_line(
-            run.config,
-            step=run.iterations,
-            tokens=run.total_tokens.total_tokens,
-            cost_usd=tracker.total_cost(),
-            elapsed_seconds=elapsed_seconds,
-        ),
+    run.messages[-1].note = status_line(
+        run.config,
+        step=run.iterations,
+        tokens=run.total_tokens.total_tokens,
+        cost_usd=tracker.total_cost(),
+        elapsed_seconds=elapsed_seconds,
     )
 
 
