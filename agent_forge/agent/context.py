@@ -1106,6 +1106,18 @@ class ContextEngine:
             working_set_files=tuple(self.working_set.active_file_paths()),
         )
 
+    def reset_for_handoff(self) -> None:
+        """Forget compaction state after a context reset; the working set is kept.
+
+        The run's messages were replaced by the system prompt and a handoff, so
+        group cutoffs and summaries from the old conversation no longer apply.
+        """
+        self._compaction_epoch += 1
+        self._compacted_group_cutoff = 0
+        self._folded_notes = []
+        self._summary_message_text = ""
+        self._pruned_tool_stubs = {}
+
     def export_state(self) -> dict[str, Any]:
         """Serialize complete engine state for durable multi-turn session storage."""
         return {

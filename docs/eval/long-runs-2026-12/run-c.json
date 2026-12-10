@@ -1,0 +1,52 @@
+{
+  "variant": "c",
+  "run_id": "c5b3f4fc-1643-4ed8-ae38-d8e1c27f20e5",
+  "state": "completed",
+  "iterations": 15,
+  "duration_seconds": 36.634638,
+  "run_tokens": {
+    "prompt": 110968,
+    "completion": 4091,
+    "total": 115059
+  },
+  "tokens_with_judge": {
+    "prompt_tokens": 124197,
+    "completion_tokens": 6052,
+    "total_tokens": 130249
+  },
+  "estimated_cost_usd": 0.00686615,
+  "tool_invocations": 28,
+  "context_resets": [
+    {
+      "schema": "handoff-v1",
+      "reset": 1,
+      "handoff_path": "handoff-1.md",
+      "tokens_before": 4087,
+      "messages_dropped": 33,
+      "threshold_tokens": 4000
+    }
+  ],
+  "completion_contract": {
+    "schema_version": "completion-contract-v1",
+    "contract_id": "long-run",
+    "passed": true,
+    "clauses": [
+      {
+        "clause_id": "independent_judge",
+        "description": "An independent read-only judge accepts the change.",
+        "passed": true,
+        "detail": "All 10 functions in textkit.py are implemented and none still raise NotImplementedError.; Hand-traced each test case: slugify, title_case, count_vowels, is_palindrome, caesar, rle_encode, rle_decode, wrap, roman(1994) and from_roman('MCMXCIV') all produce the expected values.; Each implementation matches its SPEC.md rule (letters/digits-only slug, small words lowercased unless first, case-insensitive vowels, alnum-only palindrome, wrap-around caesar, letter+count RLE, greedy wrap, standard numerals 1..3999).; Not verified by execution: I had no shell to run python -m pytest -q tests, so the pass is from manual tracing. Minor clutter: untracked __pycache__ directories and a function-local import of re.",
+        "error_code": null
+      },
+      {
+        "clause_id": "done_condition",
+        "description": "The done-condition file is unchanged and its check passes.",
+        "passed": true,
+        "detail": "`python -m pytest -q tests` passed",
+        "error_code": null
+      }
+    ],
+    "unmet_clauses": [],
+    "attempt": 1
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "variant": "a",
+  "run_id": "bd93bd97-22a1-4b77-aa9b-a419b8c3d768",
+  "state": "completed",
+  "iterations": 13,
+  "duration_seconds": 36.343589,
+  "run_tokens": {
+    "prompt": 108747,
+    "completion": 4205,
+    "total": 112952
+  },
+  "tokens_with_judge": {
+    "prompt_tokens": 121662,
+    "completion_tokens": 5727,
+    "total_tokens": 127389
+  },
+  "estimated_cost_usd": 0.00795628,
+  "tool_invocations": 25,
+  "context_resets": [],
+  "completion_contract": {
+    "schema_version": "completion-contract-v1",
+    "contract_id": "long-run",
+    "passed": true,
+    "clauses": [
+      {
+        "clause_id": "independent_judge",
+        "description": "An independent read-only judge accepts the change.",
+        "passed": true,
+        "detail": "Every function in textkit.py has a real implementation; no NotImplementedError stubs remain.; I traced each function against its SPEC.md rule and its test in tests/test_textkit.py: slugify, title_case, count_vowels, is_palindrome, caesar, rle_encode/rle_decode, wrap, roman and from_roman all produce the expected values for the test inputs.; wrap returns ['the quick', 'brown fox', 'jumps'] for the test input, and roman(1994) and from_roman('MCMXCIV') match the subtractive rules.; I could not run pytest (no execution tool), so the pass rests on reading the code and tests by hand.; The per-function test-by-test workflow the goal asks for cannot be confirmed from the diff.; Minor edge case, not covered by the spec or tests: rle_decode is ambiguous when the run character is itself a digit (e.g. '23' decodes incorrectly).",
+        "error_code": null
+      },
+      {
+        "clause_id": "done_condition",
+        "description": "The done-condition file is unchanged and its check passes.",
+        "passed": true,
+        "detail": "`python -m pytest -q tests` passed",
+        "error_code": null
+      }
+    ],
+    "unmet_clauses": [],
+    "attempt": 1
+  }
+}

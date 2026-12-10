@@ -1,0 +1,116 @@
+{
+  "variant": "d",
+  "run_id": "2d84e806-429c-49f5-b5a2-cd2bab33d6db",
+  "state": "completed",
+  "iterations": 25,
+  "duration_seconds": 52.054665,
+  "run_tokens": {
+    "prompt": 158925,
+    "completion": 7144,
+    "total": 166069
+  },
+  "tokens_with_judge": {
+    "prompt_tokens": 172878,
+    "completion_tokens": 8354,
+    "total_tokens": 181232
+  },
+  "estimated_cost_usd": 0.00900425,
+  "tool_invocations": 55,
+  "context_resets": [
+    {
+      "schema": "handoff-v1",
+      "reset": 1,
+      "handoff_path": "handoff-1.md",
+      "tokens_before": 3192,
+      "messages_dropped": 21,
+      "threshold_tokens": 3000
+    },
+    {
+      "schema": "handoff-v1",
+      "reset": 2,
+      "handoff_path": "handoff-2.md",
+      "tokens_before": 3039,
+      "messages_dropped": 11,
+      "threshold_tokens": 3000
+    },
+    {
+      "schema": "handoff-v1",
+      "reset": 3,
+      "handoff_path": "handoff-3.md",
+      "tokens_before": 3024,
+      "messages_dropped": 10,
+      "threshold_tokens": 3000
+    },
+    {
+      "schema": "handoff-v1",
+      "reset": 4,
+      "handoff_path": "handoff-4.md",
+      "tokens_before": 3058,
+      "messages_dropped": 7,
+      "threshold_tokens": 3000
+    },
+    {
+      "schema": "handoff-v1",
+      "reset": 5,
+      "handoff_path": "handoff-5.md",
+      "tokens_before": 3080,
+      "messages_dropped": 6,
+      "threshold_tokens": 3000
+    },
+    {
+      "schema": "handoff-v1",
+      "reset": 6,
+      "handoff_path": "handoff-6.md",
+      "tokens_before": 3336,
+      "messages_dropped": 8,
+      "threshold_tokens": 3000
+    },
+    {
+      "schema": "handoff-v1",
+      "reset": 7,
+      "handoff_path": "handoff-7.md",
+      "tokens_before": 3209,
+      "messages_dropped": 9,
+      "threshold_tokens": 3000
+    },
+    {
+      "schema": "handoff-v1",
+      "reset": 8,
+      "handoff_path": "handoff-8.md",
+      "tokens_before": 3045,
+      "messages_dropped": 5,
+      "threshold_tokens": 3000
+    },
+    {
+      "schema": "handoff-v1",
+      "reset": 9,
+      "handoff_path": "handoff-9.md",
+      "tokens_before": 3092,
+      "messages_dropped": 6,
+      "threshold_tokens": 3000
+    }
+  ],
+  "completion_contract": {
+    "schema_version": "completion-contract-v1",
+    "contract_id": "long-run",
+    "passed": true,
+    "clauses": [
+      {
+        "clause_id": "independent_judge",
+        "description": "An independent read-only judge accepts the change.",
+        "passed": true,
+        "detail": "Every function in textkit.py now has a real implementation, and none still raises NotImplementedError.; Each implementation matches its SPEC.md rule. slugify and is_palindrome keep ASCII letters and digits, title_case applies the small-word exception, caesar shifts only lowercase letters, and rle_encode/rle_decode use letter-then-count.; wrap is greedy and roman/from_roman handle standard numerals 1..3999, with subtractive pairs handled correctly.; By hand-tracing, all ten tests in tests/test_textkit.py produce their expected values (e.g. 'the quick brown fox jumps' at width 10, roman(1994) == 'MCMXCIV', from_roman('MCMXCIV') == 1994). I could not run pytest because I have no shell tool, so this rests on inspection.; I could not verify the per-function workflow (running pytest -k after each function), since only the final diff is available. The leftover untracked __pycache__ directories are harmless build artifacts.",
+        "error_code": null
+      },
+      {
+        "clause_id": "done_condition",
+        "description": "The done-condition file is unchanged and its check passes.",
+        "passed": true,
+        "detail": "`python -m pytest -q tests` passed",
+        "error_code": null
+      }
+    ],
+    "unmet_clauses": [],
+    "attempt": 1
+  }
+}

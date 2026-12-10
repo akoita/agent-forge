@@ -76,6 +76,7 @@ def build_agent_config(
     raw_level = getattr(cfg.agent, "thinking_level", None)
     raw_exec = getattr(cfg.agent, "execution_mode", None)
     raw_diag = getattr(cfg.agent, "post_edit_diagnostics", False)
+    long_run = _long_run_fields(cfg.agent)
     return AgentConfig(
         model=cfg.agent.default_model,
         provider=provider_name,
@@ -103,7 +104,29 @@ def build_agent_config(
             getattr(getattr(cfg, "telemetry", None), "capture_content", False)
         ),
         web_tools="web" in (getattr(profile, "capabilities", None) or []),
+        **long_run,
     )
+
+
+def _long_run_fields(agent: Any) -> dict[str, Any]:
+    """Context reset, done-condition and judge settings (#300), guarding mocked configs."""
+
+    def _int(name: str, default: int) -> int:
+        raw = getattr(agent, name, default)
+        return raw if isinstance(raw, int) and not isinstance(raw, bool) else default
+
+    def _str(name: str) -> str:
+        raw = getattr(agent, name, "")
+        return raw if isinstance(raw, str) else ""
+
+    raw_judge = getattr(agent, "judge_enabled", False)
+    return {
+        "context_reset_tokens": _int("context_reset_tokens", 0),
+        "done_condition_file": _str("done_condition_file"),
+        "judge_enabled": raw_judge if isinstance(raw_judge, bool) else False,
+        "judge_model": _str("judge_model"),
+        "judge_max_iterations": _int("judge_max_iterations", 8),
+    }
 
 
 def _hook_specs(cfg: Any, profile: Any | None) -> list[dict[str, Any]]:

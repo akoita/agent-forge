@@ -83,11 +83,28 @@ Every call also passes the approval gate (category `network`). Requests leave th
 
 `web_search` needs `[web] search_provider` (`brave` or `searxng`) and the search host in the allowlist. See [Configuration](../configuration.md#agent-sandbox-and-queue).
 
+## Long runs
+
+Use these when a run may outgrow its context window or should not decide for itself when it is done. Each is off by default.
+
+```bash
+agent-forge run --task "Implement textkit.py as SPEC.md says" --repo . \
+  --done-condition done.md --judge --context-reset-tokens 20000
+```
+
+| Flag | Config key | What it does |
+| --- | --- | --- |
+| `--done-condition FILE` | `agent.done_condition_file` | Shows the file to the model once and records its hash. A `check: <command>` line sets the command. The run completes only if the file is unchanged and the check passes in the sandbox. |
+| `--judge` | `agent.judge_enabled` | Before completion, a separate run with read-only tools reviews the work and answers pass or fail. `agent.judge_model` and `agent.judge_max_iterations` tune it. |
+| `--context-reset-tokens N` | `agent.context_reset_tokens` | Past N estimated tokens (after compaction), writes `handoff-<N>.md` in the run folder and restarts the conversation from it. |
+
+A failed judge or check sends its reasons back to the agent while remediation attempts last. The run folder holds each handoff, the judge journals (`<run>-judge-<N>.jsonl`) and a `context_reset` journal entry per reset. The handoff format is in [ADR-049](../adr/049-long-run-handoff-file.md). On a short task each reset cost re-reading files, so leave resets off unless a run outgrows its window ([live report](../eval/long-runs-2026-12.md)).
+
 ## How to test it
 
 ```bash
 pytest tests/unit/test_agent_core.py tests/unit/test_verified_completion.py tests/unit/test_durable_journal.py -v
-pytest tests/unit/test_artifact_tasks.py tests/unit/test_web_tools.py -v
+pytest tests/unit/test_artifact_tasks.py tests/unit/test_web_tools.py tests/unit/test_long_run.py -v
 make eval
 ```
 
@@ -107,7 +124,6 @@ make eval
 
 ## Related
 
-- [Architecture](../architecture.md)
 - [Architecture](../architecture.md)
 - [Configuration](../configuration.md)
 - [Paired baseline v0.8.0](../eval/baseline-v0.8.0.md)

@@ -62,6 +62,16 @@ class AgentSettings(BaseModel):
     thinking_mode: Literal["disabled", "enabled", "adaptive"] | None = None
     thinking_budget_tokens: int | None = Field(default=None, ge=0)
     thinking_level: Literal["minimal", "low", "medium", "high"] | None = None
+    #: Long runs (#300): reset the context from a handoff file past this many tokens.
+    #: 0 never resets.
+    context_reset_tokens: int = Field(default=0, ge=0)
+    #: File, written before the run, that the completion contract checks.
+    done_condition_file: str = ""
+    #: A separate read-only judge reviews the change before completion.
+    judge_enabled: bool = False
+    #: Judge model; "" uses the run's model.
+    judge_model: str = ""
+    judge_max_iterations: int = Field(default=8, ge=1, le=50)
 
 
 class ContextSettings(BaseModel):
