@@ -43,6 +43,13 @@ class LLMResponseError(LLMError):
     """Malformed or unparseable response from the LLM."""
 
 
+class LLMRefusalError(LLMError):
+    """The model declined the request (Anthropic ``stop_reason: "refusal"``).
+
+    Retrying the same request gets the same answer, so the run stops and says why.
+    """
+
+
 class LLMConnectionError(LLMError):
     """The provider could not be reached: refused, reset, DNS failure or a dropped stream."""
 

@@ -34,6 +34,7 @@ from agent_forge.llm.capabilities import resolve_capabilities
 from agent_forge.llm.errors import (
     LLMAuthError,
     LLMRateLimitError,
+    LLMRefusalError,
     LLMResponseError,
     LLMTimeoutError,
     is_quota_exhausted,
@@ -50,7 +51,7 @@ from agent_forge.observability import get_logger
 logger = get_logger("anthropic")
 
 _ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1"
-_DEFAULT_MODEL = "claude-sonnet-4-6"
+_DEFAULT_MODEL = "claude-sonnet-5-5"
 _ANTHROPIC_VERSION = "2023-06-01"
 
 # Retry config per spec § 7.2
@@ -65,6 +66,22 @@ _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 529}  # 529 = overloaded
 _NO_SAMPLING_PARAMS_RE = re.compile(
     r"^claude-(?:fable|mythos|opus-5|opus-4-[7-9]|sonnet-5|haiku-5)(?:[.\-_]|$)"
 )
+
+
+# Models that return a 400 for ``thinking: {"type": "disabled"}``: thinking is
+# always on (Fable, Mythos, Opus 5.5), or turns off only with ``between_tools``
+# (Sonnet 5.5).
+_THINKING_ALWAYS_ON_RE = re.compile(r"^claude-(?:fable|mythos|opus-5-5)(?:[.\-_]|$)")
+_BETWEEN_TOOLS_RE = re.compile(r"^claude-sonnet-5-5(?:[.\-_]|$)")
+# Models that accept ``disabled`` only at effort ``high`` or below.
+_DISABLED_UP_TO_HIGH_RE = re.compile(r"^claude-(?:opus-5(?![.\-_]5)|haiku-5-5)(?:[.\-_]|$)")
+
+
+def _refusal_message(stop_details: dict[str, Any] | None) -> str:
+    category = (stop_details or {}).get("category") or "unspecified"
+    explanation = (stop_details or {}).get("explanation") or ""
+    message = f"Claude declined this request (refusal category: {category})."
+    return f"{message} {explanation}".strip()
 
 
 def _token_usage(
@@ -230,18 +247,61 @@ class AnthropicProvider(LLMProvider):
             content[-1] = {**content[-1], "cache_control": {"type": "ephemeral"}}
 
     @staticmethod
-    def _apply_thinking_config(body: dict[str, Any], config: LLMConfig) -> None:
-        if config.thinking_mode == "adaptive":
-            body["thinking"] = {"type": "adaptive"}
-        elif config.thinking_mode == "disabled":
-            body["thinking"] = {"type": "disabled"}
-        elif config.thinking_budget_tokens is not None and config.thinking_budget_tokens > 0:
-            body["thinking"] = {"type": "enabled", "budget_tokens": config.thinking_budget_tokens}
-        elif config.thinking_mode == "enabled":
-            body["thinking"] = {"type": "enabled", "budget_tokens": 1024}
+    def _disabled_thinking(model: str, effort: str) -> dict[str, Any] | None:
+        """Return the thinking-off form the model accepts, or None to omit ``thinking``."""
+        if _THINKING_ALWAYS_ON_RE.match(model):
+            return None  # Thinking is always on; lower effort instead.
+        high_or_below = effort in ("", "low", "medium", "high")
+        if _BETWEEN_TOOLS_RE.match(model):
+            return {"type": "between_tools"} if high_or_below else None
+        if _DISABLED_UP_TO_HIGH_RE.match(model) and not high_or_below:
+            return None
+        return {"type": "disabled"}
 
-        if config.reasoning_effort:
-            body["output_config"] = {"effort": config.reasoning_effort.strip().lower()}
+    @staticmethod
+    def _mark_latest_message_for_cache(api_messages: list[dict[str, Any]]) -> None:
+        """Cache the whole conversation so far, not only the system prompt (#521).
+
+        With the system, tools and compaction-summary breakpoints this is the
+        fourth and last breakpoint a request may carry.
+        """
+        if not api_messages:
+            return
+        target = api_messages[-1]
+        content = target.get("content")
+        if isinstance(content, str) and content:
+            target["content"] = [
+                {"type": "text", "text": content, "cache_control": {"type": "ephemeral"}}
+            ]
+        elif isinstance(content, list) and content and isinstance(content[-1], dict):
+            content[-1] = {**content[-1], "cache_control": {"type": "ephemeral"}}
+
+    @staticmethod
+    def _apply_thinking_config(body: dict[str, Any], config: LLMConfig) -> None:
+        model = config.model.strip().lower()
+        effort = (config.reasoning_effort or "").strip().lower()
+        # Models that reject sampling parameters also reject budget_tokens.
+        budget_ok = _accepts_sampling_params(model)
+        thinking: dict[str, Any] | None = None
+        if config.thinking_mode == "adaptive":
+            thinking = {"type": "adaptive"}
+        elif config.thinking_mode == "disabled":
+            thinking = AnthropicProvider._disabled_thinking(model, effort)
+        elif config.thinking_budget_tokens is not None and config.thinking_budget_tokens > 0:
+            thinking = (
+                {"type": "enabled", "budget_tokens": config.thinking_budget_tokens}
+                if budget_ok
+                else {"type": "adaptive"}
+            )
+        elif config.thinking_mode == "enabled":
+            thinking = (
+                {"type": "enabled", "budget_tokens": 1024} if budget_ok else {"type": "adaptive"}
+            )
+        if thinking is not None:
+            body["thinking"] = thinking
+
+        if effort:
+            body.setdefault("output_config", {})["effort"] = effort
 
     def _build_request_body(
         self,
@@ -253,6 +313,7 @@ class AnthropicProvider(LLMProvider):
         system_text, api_messages = self._messages_to_anthropic(messages)
         if config.cache_key:
             self._apply_message_cache_breakpoint(api_messages, config.cache_breakpoint_index)
+            self._mark_latest_message_for_cache(api_messages)
 
         body: dict[str, Any] = {
             "model": config.model,
@@ -285,6 +346,11 @@ class AnthropicProvider(LLMProvider):
             if config.parallel_tool_calls is False:
                 body["tool_choice"] = {"type": "auto", "disable_parallel_tool_use": True}
 
+        if config.response_schema:
+            body.setdefault("output_config", {})["format"] = {
+                "type": "json_schema",
+                "schema": config.response_schema,
+            }
         self._apply_thinking_config(body, config)
 
         return body
@@ -304,6 +370,30 @@ class AnthropicProvider(LLMProvider):
         if msg.content:
             blocks.append({"type": "text", "text": msg.content})
         return blocks
+
+    @staticmethod
+    def _append_tool_result(api_messages: list[dict[str, Any]], msg: Message) -> None:
+        """Add a tool result, in the same user message as the rest of its batch.
+
+        Results of one parallel batch go back in one user message; separate
+        messages teach the model to stop calling tools in parallel.
+        """
+        block = {
+            "type": "tool_result",
+            "tool_use_id": msg.tool_call_id or "",
+            "content": msg.content,
+        }
+        previous = api_messages[-1] if api_messages else None
+        if (
+            previous is not None
+            and previous["role"] == "user"
+            and isinstance(previous["content"], list)
+            and previous["content"]
+            and all(b.get("type") == "tool_result" for b in previous["content"])
+        ):
+            previous["content"].append(block)
+        else:
+            api_messages.append({"role": "user", "content": [block]})
 
     @staticmethod
     def _messages_to_anthropic(
@@ -356,18 +446,7 @@ class AnthropicProvider(LLMProvider):
                     }
                 )
             elif msg.role == Role.TOOL:
-                api_messages.append(
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "tool_result",
-                                "tool_use_id": msg.tool_call_id or "",
-                                "content": msg.content,
-                            }
-                        ],
-                    }
-                )
+                AnthropicProvider._append_tool_result(api_messages, msg)
 
         return system_text, api_messages
 
@@ -379,6 +458,8 @@ class AnthropicProvider(LLMProvider):
         """Parse an Anthropic Messages API response."""
         content_blocks = data.get("content", [])
         stop_reason = data.get("stop_reason", "end_turn")
+        if stop_reason == "refusal":
+            raise LLMRefusalError(_refusal_message(data.get("stop_details")))
 
         text_parts: list[str] = []
         tool_calls: list[ToolCall] = []
@@ -407,6 +488,9 @@ class AnthropicProvider(LLMProvider):
             cache_write=int(usage_data.get("cache_creation_input_tokens") or 0),
         )
 
+        if stop_reason == "max_tokens":
+            # A tool call cut off mid-input is incomplete: never run it.
+            tool_calls = []
         mapped_reason = self._map_finish_reason(stop_reason, tool_calls)
 
         return LLMResponse(
@@ -568,6 +652,7 @@ class _StreamAssembler:
         self._output_tokens = 0
         self._cached_tokens = 0
         self._stop_reason = "end_turn"
+        self._stop_details: dict[str, Any] | None = None
         self._reported_model: str | None = None
         self._response_id: str | None = None
 
@@ -585,7 +670,9 @@ class _StreamAssembler:
         elif event_type == "content_block_delta" and isinstance(index, int):
             return self._apply_delta(index, event.get("delta") or {})
         elif event_type == "message_delta":
-            self._stop_reason = (event.get("delta") or {}).get("stop_reason") or self._stop_reason
+            delta = event.get("delta") or {}
+            self._stop_reason = delta.get("stop_reason") or self._stop_reason
+            self._stop_details = delta.get("stop_details") or self._stop_details
             self._record_usage(event.get("usage") or {})
         return None
 
@@ -618,6 +705,8 @@ class _StreamAssembler:
 
     def final(self, map_finish_reason: Any) -> LLMResponse:
         """Return the tool calls, reasoning blocks and usage collected so far."""
+        if self._stop_reason == "refusal":
+            raise LLMRefusalError(_refusal_message(self._stop_details))
         tool_calls: list[ToolCall] = []
         reasoning_blocks: list[dict[str, Any]] = []
         for index in sorted(self._blocks):
@@ -625,7 +714,8 @@ class _StreamAssembler:
             block_type = block.get("type")
             if block_type in ("thinking", "redacted_thinking"):
                 reasoning_blocks.append(block)
-            elif block_type == "tool_use":
+            elif block_type == "tool_use" and self._stop_reason != "max_tokens":
+                # A tool call cut off at max_tokens is incomplete: never run it.
                 raw_input = self._input_json.get(index, "")
                 try:
                     arguments = json.loads(raw_input) if raw_input.strip() else block.get("input")
