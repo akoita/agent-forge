@@ -34,5 +34,11 @@ DEFAULT_TICKET_TOKENS: Final[int] = tokens_for_steps(DEFAULT_TICKET_STEPS)  # 48
 DEFAULT_THREAD_STEPS: Final[int] = 40
 DEFAULT_THREAD_TOKENS: Final[int] = tokens_for_steps(DEFAULT_THREAD_STEPS)  # 1,600,000
 DEFAULT_MAX_TICKETS: Final[int] = 12
+#: Output cap for one agent model call. Thinking counts toward it; current
+#: Claude, GPT and Gemini models accept at least 64K, so a step that writes a
+#: whole file is not cut off. The model never sees this number.
+DEFAULT_STEP_OUTPUT_TOKENS: Final[int] = 32_000
+#: Ceiling the loop raises the output cap to once a reply is cut off.
+MAX_STEP_OUTPUT_TOKENS: Final[int] = 64_000
 DEFAULT_SUPER_AGENT_TOKENS: Final[int] = 6_000_000
 """Total for one Super-Agent run: room for 12 tickets at the default budget."""

@@ -30,6 +30,7 @@ from agent_forge.observability.cost import (
     build_pricing_overrides,
     pricing_override_from_per_million,
 )
+from agent_forge.token_budget import DEFAULT_STEP_OUTPUT_TOKENS, MAX_STEP_OUTPUT_TOKENS
 from agent_forge.tools import ToolRegistry
 
 if TYPE_CHECKING:
@@ -147,8 +148,13 @@ class TestCutOffReplies:
             ) -> Any:
                 yield await self.complete(messages, tools, config)
 
+        # At the ceiling the cap cannot rise, so the cut-off reply is kept.
         cfg = AgentConfig(
-            model="claude-sonnet-5-5", provider="anthropic", max_iterations=4, context_enabled=False
+            model="claude-sonnet-5-5",
+            provider="anthropic",
+            max_iterations=4,
+            context_enabled=False,
+            max_output_tokens=MAX_STEP_OUTPUT_TOKENS,
         )
         run = AgentRun(task="Do it", repo_path=str(tmp_path), config=cfg)
         result = await react_loop(run, _CutOffThenDoneLLM(), ToolRegistry(), _NoopSandbox())  # type: ignore[arg-type]
@@ -161,6 +167,39 @@ class TestCutOffReplies:
         for message in api_messages:
             if message["role"] == "assistant":
                 assert message["content"][-1]["type"] != "thinking"
+
+    @pytest.mark.asyncio
+    async def test_cut_off_reply_is_redone_with_a_higher_cap(self, tmp_path: Path) -> None:
+        caps: list[int] = []
+        seen: list[list[Message]] = []
+
+        class _CutOffOnceLLM(LLMProvider):
+            async def complete(
+                self, messages: list[Message], tools: Any = None, config: Any = None
+            ) -> LLMResponse:
+                del tools
+                caps.append(config.max_tokens)
+                seen.append(list(messages))
+                if len(caps) == 1:
+                    return LLMResponse(content="Writing the whole fi", finish_reason="length")
+                return LLMResponse(content="Done.", finish_reason="stop")
+
+            async def stream(
+                self, messages: list[Message], tools: Any = None, config: Any = None
+            ) -> Any:
+                yield await self.complete(messages, tools, config)
+
+        cfg = AgentConfig(
+            model="claude-haiku-5-5", provider="anthropic", max_iterations=4, context_enabled=False
+        )
+        run = AgentRun(task="Do it", repo_path=str(tmp_path), config=cfg)
+        result = await react_loop(run, _CutOffOnceLLM(), ToolRegistry(), _NoopSandbox())  # type: ignore[arg-type]
+
+        assert result.state == RunState.COMPLETED
+        assert caps == [DEFAULT_STEP_OUTPUT_TOKENS, MAX_STEP_OUTPUT_TOKENS]
+        # The cut-off reply was never recorded: the retry sent the same history.
+        assert seen[1] == seen[0]
+        assert all("Writing the whole fi" not in (m.content or "") for m in result.messages)
 
 
 class TestFrontierCapabilitiesAndContextSizing:

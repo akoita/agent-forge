@@ -8,7 +8,11 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.token_budget import DEFAULT_RUN_STEPS, DEFAULT_RUN_TOKENS
+from agent_forge.token_budget import (
+    DEFAULT_RUN_STEPS,
+    DEFAULT_RUN_TOKENS,
+    DEFAULT_STEP_OUTPUT_TOKENS,
+)
 
 if TYPE_CHECKING:
     from agent_forge.agent.contracts import ContractEvaluation
@@ -36,6 +40,8 @@ class AgentConfig:
 
     max_iterations: int = DEFAULT_RUN_STEPS
     max_tokens_per_run: int = DEFAULT_RUN_TOKENS
+    max_output_tokens: int = DEFAULT_STEP_OUTPUT_TOKENS
+    """Output cap for one model call, thinking included (``LLMConfig.max_tokens``)."""
     model: str = "gemini-4-hydrogen"
     provider: str = "gemini"  # "gemini" | "openai" | "anthropic"
     temperature: float = 0.0

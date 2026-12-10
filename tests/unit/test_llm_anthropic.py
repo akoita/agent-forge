@@ -523,6 +523,48 @@ class TestAnthropicStreaming:
         ]
         assert final.response_id == "msg_1"
 
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_complete_streams_when_the_output_cap_is_large(self) -> None:
+        events = [
+            {"type": "message_start", "message": {"id": "msg_2", "model": _MODEL}},
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "text", "text": ""},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": "Do"},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": "ne."},
+            },
+            {"type": "content_block_stop", "index": 0},
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": "end_turn"},
+                "usage": {"output_tokens": 3},
+            },
+            {"type": "message_stop"},
+        ]
+        sse_body = "".join(f"event: {ev['type']}\ndata: {json.dumps(ev)}\n\n" for ev in events)
+        route = respx.post(_MESSAGES_URL).respond(200, text=sse_body)
+
+        provider = AnthropicProvider(api_key="test-key")
+        resp = await provider.complete(
+            [Message(role=Role.USER, content="hi")],
+            config=LLMConfig(model=_MODEL, max_tokens=32_000),
+        )
+
+        assert json.loads(route.calls.last.request.content)["stream"] is True
+        assert resp.content == "Done."
+        assert resp.finish_reason == "stop"
+        assert resp.usage.completion_tokens == 3
+
 
 @pytest.mark.parametrize(
     ("model", "sends_sampling"),

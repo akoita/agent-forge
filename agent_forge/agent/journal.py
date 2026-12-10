@@ -37,6 +37,7 @@ JournalEntryKind = Literal[
     "state_transition",
     "message_recorded",
     "llm_response",
+    "output_cap_raised",
     "route_selected",
     "action_requested",
     "action_result",

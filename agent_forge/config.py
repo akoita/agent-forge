@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from agent_forge.token_budget import (
     DEFAULT_RUN_STEPS,
     DEFAULT_RUN_TOKENS,
+    DEFAULT_STEP_OUTPUT_TOKENS,
     DEFAULT_SUBAGENT_STEPS,
     DEFAULT_SUBAGENT_TOKENS,
     DEFAULT_SUPER_AGENT_TOKENS,
@@ -46,6 +47,8 @@ class AgentSettings(BaseModel):
 
     max_iterations: int = DEFAULT_RUN_STEPS
     max_tokens_per_run: int = DEFAULT_RUN_TOKENS
+    #: Output cap for one model call, thinking included.
+    max_output_tokens: int = Field(default=DEFAULT_STEP_OUTPUT_TOKENS, ge=1_024)
     default_provider: str = "gemini"
     default_model: str = "gemini-4-hydrogen"
     temperature: float = 0.0
