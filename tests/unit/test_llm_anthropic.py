@@ -23,6 +23,7 @@ from agent_forge.llm.base import (
 from agent_forge.llm.errors import (
     LLMAuthError,
     LLMRateLimitError,
+    LLMRefusalError,
     LLMResponseError,
     LLMTimeoutError,
 )
@@ -573,3 +574,91 @@ def test_thinking_only_assistant_turn_is_not_replayed() -> None:
             assert message["content"][-1]["type"] != "thinking"
     # Thinking still precedes a tool call, as the API requires.
     assert [b["type"] for b in api_messages[2]["content"]] == ["thinking", "tool_use"]
+
+
+class TestCurrentModelBehaviour:
+    """Refusals, truncated tool calls, batched tool results, thinking-off forms."""
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_refusal_raises(self) -> None:
+        respx.post(_MESSAGES_URL).respond(
+            200,
+            json={
+                "content": [],
+                "stop_reason": "refusal",
+                "stop_details": {"type": "refusal", "category": "cyber", "explanation": ""},
+                "usage": {"input_tokens": 10, "output_tokens": 0},
+            },
+        )
+        provider = AnthropicProvider(api_key="test-key")
+        with pytest.raises(LLMRefusalError, match="cyber"):
+            await provider.complete(
+                [Message(role=Role.USER, content="hi")],
+                config=LLMConfig(model="claude-sonnet-5-5"),
+            )
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_tool_call_cut_off_at_max_tokens_is_not_returned(self) -> None:
+        body = _tool_use_response("write_file", {"path": "a.py"})
+        body["stop_reason"] = "max_tokens"
+        respx.post(_MESSAGES_URL).respond(200, json=body)
+        provider = AnthropicProvider(api_key="test-key")
+        resp = await provider.complete(
+            [Message(role=Role.USER, content="hi")], config=LLMConfig(model=_MODEL)
+        )
+        assert resp.tool_calls == []
+        assert resp.finish_reason == "length"
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_parallel_tool_results_share_one_user_message(self) -> None:
+        respx.post(_MESSAGES_URL).respond(200, json=_text_response("ok"))
+        provider = AnthropicProvider(api_key="test-key")
+        messages = [
+            Message(role=Role.USER, content="Read both"),
+            Message(
+                role=Role.ASSISTANT,
+                content="",
+                tool_calls=[
+                    ToolCall(id="t1", name="read_file", arguments={"path": "a"}),
+                    ToolCall(id="t2", name="read_file", arguments={"path": "b"}),
+                ],
+            ),
+            Message(role=Role.TOOL, content="A", tool_call_id="t1"),
+            Message(role=Role.TOOL, content="B", tool_call_id="t2"),
+        ]
+        await provider.complete(messages, config=LLMConfig(model=_MODEL))
+        sent = json.loads(respx.calls[0].request.content)["messages"]
+        assert len(sent) == 3
+        assert [b["tool_use_id"] for b in sent[2]["content"]] == ["t1", "t2"]
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_thinking_off_uses_the_form_each_model_accepts(self) -> None:
+        respx.post(_MESSAGES_URL).respond(200, json=_text_response("ok"))
+        provider = AnthropicProvider(api_key="test-key")
+        for model, expected in (
+            ("claude-sonnet-5-5", {"type": "between_tools"}),
+            ("claude-opus-5-5", None),
+            ("claude-haiku-5-5", {"type": "disabled"}),
+        ):
+            await provider.complete(
+                [Message(role=Role.USER, content="hi")],
+                config=LLMConfig(model=model, thinking_mode="disabled"),
+            )
+            body = json.loads(respx.calls[-1].request.content)
+            assert body.get("thinking") == expected
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_latest_message_is_cached(self) -> None:
+        respx.post(_MESSAGES_URL).respond(200, json=_text_response("ok"))
+        provider = AnthropicProvider(api_key="test-key")
+        await provider.complete(
+            [Message(role=Role.SYSTEM, content="sys"), Message(role=Role.USER, content="hi")],
+            config=LLMConfig(model=_MODEL, cache_key="run-1"),
+        )
+        sent = json.loads(respx.calls[0].request.content)["messages"]
+        assert sent[-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
