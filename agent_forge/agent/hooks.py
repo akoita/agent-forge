@@ -21,6 +21,7 @@ ignored.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import importlib
 import inspect
@@ -286,7 +287,8 @@ class HookRunner:
                 timeout=hook.timeout_seconds,
             )
         except TimeoutError:
-            proc.kill()
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
             await proc.wait()
             raise
         stdout = out[:_MAX_OUTPUT].decode("utf-8", "replace").strip()

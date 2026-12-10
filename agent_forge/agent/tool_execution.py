@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.approvals import ApprovalGate
+from agent_forge.agent.budget import StopRequested
 from agent_forge.agent.diagnostics import maybe_attach_post_edit_diagnostics
 from agent_forge.agent.hooks import (
     HookDecision,
@@ -795,6 +796,22 @@ async def _execute_with_retry(
                     error=f"Tool execution failed after retry: {exc}",
                     exit_code=1,
                 )
+        except StopRequested:
+            raise
+        except Exception as exc:
+            # A bug or an OS race inside one tool (for example a process that
+            # exits just as its timeout fires) is that call's failure. Return it
+            # to the model as a tool error so the run can carry on.
+            logger.exception(
+                "tool_execution_crashed",
+                tool_name=tool_call.name,  # type: ignore[attr-defined]
+            )
+            detail = str(exc) or type(exc).__name__
+            return ToolResult(
+                output="",
+                error=f"The tool failed unexpectedly: {detail}",
+                exit_code=1,
+            )
 
     return ToolResult(  # pragma: no cover
         output="",

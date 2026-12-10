@@ -410,7 +410,8 @@ class SeatbeltSandbox(Sandbox):
             )
         except TimeoutError:
             _kill_group(process)
-            await process.communicate()
+            with contextlib.suppress(TimeoutError, OSError, ValueError):
+                await asyncio.wait_for(process.communicate(), timeout=5.0)
             return ExecResult(124, "", f"Command timed out after {timeout_seconds}s")
         except asyncio.CancelledError:
             _kill_group(process)
