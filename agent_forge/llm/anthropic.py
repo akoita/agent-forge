@@ -52,6 +52,9 @@ logger = get_logger("anthropic")
 
 _ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1"
 _DEFAULT_MODEL = "claude-sonnet-5-5"
+#: Above this output cap, ``complete`` streams the request so a long reply
+#: does not hit the request timeout.
+_NON_STREAMING_MAX_TOKENS = 16_000
 _ANTHROPIC_VERSION = "2023-06-01"
 
 # Retry config per spec § 7.2
@@ -153,12 +156,38 @@ class AnthropicProvider(LLMProvider):
         tools: list[ToolDefinition] | None = None,
         config: LLMConfig | None = None,
     ) -> LLMResponse:
-        """Send a completion request and return the full response."""
+        """Send a completion request and return the full response.
+
+        A request whose output cap is above ``_NON_STREAMING_MAX_TOKENS`` is
+        streamed and assembled here: a long reply on one non-streamed request
+        can outlast the request timeout.
+        """
         cfg = config or LLMConfig(model=_DEFAULT_MODEL)
+        if cfg.max_tokens > _NON_STREAMING_MAX_TOKENS:
+            return await self._complete_streamed(messages, tools, cfg)
         body = self._build_request_body(messages, tools, cfg)
 
         data = await self._post_with_retry("/messages", body, cfg)
         return self._parse_response(data, cfg.model)
+
+    async def _complete_streamed(
+        self,
+        messages: list[Message],
+        tools: list[ToolDefinition] | None,
+        cfg: LLMConfig,
+    ) -> LLMResponse:
+        """Stream one request and return it as a single response."""
+        text: list[str] = []
+        final: LLMResponse | None = None
+        async for chunk in self.stream(messages, tools=tools, config=cfg):
+            if chunk.finish_reason:
+                final = chunk
+            elif chunk.content:
+                text.append(chunk.content)
+        if final is None:
+            raise LLMResponseError("Anthropic stream ended without a message")
+        final.content = "".join(text) or None
+        return final
 
     async def stream(
         self,

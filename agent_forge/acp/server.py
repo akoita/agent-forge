@@ -504,6 +504,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             model=model,
             provider=provider,
             temperature=cfg.agent.temperature,
+            max_output_tokens=cfg.agent.max_output_tokens,
             approval_mode=approval_mode,
             execution_mode=execution_mode,
             post_edit_diagnostics=cfg.agent.post_edit_diagnostics,

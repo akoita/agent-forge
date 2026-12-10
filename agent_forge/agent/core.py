@@ -53,6 +53,7 @@ from agent_forge.observability import (
 from agent_forge.observability.cost import lookup_model_pricing
 from agent_forge.observability.trace_context import RunTrace, activate, deactivate, trace_for_run
 from agent_forge.orchestration.events import EventBus, EventType
+from agent_forge.token_budget import MAX_STEP_OUTPUT_TOKENS
 from agent_forge.workspace_root import with_sandbox_workspace_root
 
 if TYPE_CHECKING:
@@ -252,6 +253,7 @@ async def react_loop(
     llm_config = LLMConfig(
         model=run.config.model,
         temperature=run.config.temperature,
+        max_tokens=run.config.max_output_tokens,
         reasoning_effort=run.config.reasoning_effort,
         thinking_mode=run.config.thinking_mode,
         thinking_budget_tokens=run.config.thinking_budget_tokens,
@@ -523,6 +525,31 @@ class _StreamAccumulator:
         )
 
 
+def _raise_cut_off_cap(
+    response: LLMResponse, llm_config: LLMConfig, journal: RunJournal, iteration: int
+) -> bool:
+    """Raise the output cap once a reply is cut off, and say whether to redo the turn.
+
+    A reply cut off at ``max_tokens`` is never recorded or run: its tool call
+    may be incomplete, and history stays append-only. The same request goes
+    out again with a higher cap, which then holds for the rest of the run.
+    Past the ceiling, the reply is kept and the model is asked to go on.
+    """
+    if response.finish_reason != "length" or response.tool_calls:
+        return False
+    if llm_config.max_tokens >= MAX_STEP_OUTPUT_TOKENS:
+        return False
+    previous = llm_config.max_tokens
+    llm_config.max_tokens = min(previous * 2, MAX_STEP_OUTPUT_TOKENS)
+    journal.append(
+        "output_cap_raised",
+        {"from": previous, "to": llm_config.max_tokens},
+        iteration=iteration,
+    )
+    logger.info("output_cap_raised", previous=previous, new=llm_config.max_tokens)
+    return True
+
+
 _CUT_OFF_NUDGE = (
     "Your last reply stopped before it finished. Continue from where you stopped, "
     "and keep each step short."
@@ -792,9 +819,7 @@ async def _run_loop_iterations(
             event_bus,
             lifecycle_bus,
             journal=journal,
-        ):
-            return
-        if await _check_cooperative_cancel(
+        ) or await _check_cooperative_cancel(
             run,
             cancellation_token,
             on_checkpoint,
@@ -802,6 +827,9 @@ async def _run_loop_iterations(
             journal=journal,
         ):
             return
+
+        if _raise_cut_off_cap(response, llm_config, journal, run.iterations):
+            continue
 
         # 3. CHECK COMPLETION
         if response.finish_reason == "stop" and not response.tool_calls:

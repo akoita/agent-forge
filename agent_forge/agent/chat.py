@@ -20,6 +20,7 @@ from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.runner import (
     _attach_mcp_tools,
     _create_provider_from_config,
+    _max_output_tokens,
     _prepare_agent_run_for_task,
     _sync_context_engine_window,
     attach_skill_tool,
@@ -123,6 +124,7 @@ def _agent_config_from_runtime(
         provider=provider,
         max_iterations=cfg.agent.max_iterations,
         max_tokens_per_run=cfg.agent.max_tokens_per_run,
+        max_output_tokens=_max_output_tokens(cfg.agent),
         temperature=cfg.agent.temperature,
         profile_id=profile.id if profile is not None else session.profile_id,
         approval_mode=approval_mode,

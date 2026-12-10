@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Agent replies no longer stop at 4,096 tokens:** each model call may now write 32,000 tokens, thinking included (`agent.max_output_tokens`). A reply cut off at the cap is not recorded or run: the same request goes out again at 64,000, which then holds for the run. On long multi-file tasks, Haiku 5.5 had looped on cut-off replies 16 times in a row. A non-streamed Anthropic request above 16,000 tokens is now streamed, so a long reply does not hit the request timeout. `AgentConfig` gains `max_output_tokens` (additive). Journals record a raised cap as `output_cap_raised`.
+
 ## [0.14.0] - 2026-12-10
 
 Closes Milestone 22, Evidence-Gated Orchestration & Long-Running Runs: an LLM planner for the Super-Agent router, real agent execution for control-plane runs, long runs with context resets, a done condition and an independent judge, and a live comparison that keeps subagents opt-in and the Super-Agent experimental.

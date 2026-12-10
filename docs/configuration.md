@@ -24,6 +24,7 @@ When no layer sets `default_provider` or `default_model`, Agent Forge picks the 
 [agent]
 max_iterations = 25
 max_tokens_per_run = 1000000   # every model call counts; 40,000 per step
+max_output_tokens = 32000       # output cap per model call, thinking included; a cut-off reply is redone once at 64,000
 default_provider = "gemini"
 default_model = "gemini-4-hydrogen"
 temperature = 0.0

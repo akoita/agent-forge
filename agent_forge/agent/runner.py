@@ -35,6 +35,7 @@ from agent_forge.sandbox.toolchain import (
     TOOLCHAIN_IMAGES,
     resolve_sandbox_image,
 )
+from agent_forge.token_budget import DEFAULT_STEP_OUTPUT_TOKENS
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -82,6 +83,7 @@ def build_agent_config(
         provider=provider_name,
         max_iterations=cfg.agent.max_iterations,
         max_tokens_per_run=cfg.agent.max_tokens_per_run,
+        max_output_tokens=_max_output_tokens(cfg.agent),
         temperature=cfg.agent.temperature,
         profile_id=profile.id if profile else None,
         approval_mode=approval,
@@ -106,6 +108,14 @@ def build_agent_config(
         web_tools="web" in (getattr(profile, "capabilities", None) or []),
         **long_run,
     )
+
+
+def _max_output_tokens(agent: Any) -> int:
+    """Per-call output cap from ``[agent] max_output_tokens``, guarding mocked configs."""
+    raw = getattr(agent, "max_output_tokens", DEFAULT_STEP_OUTPUT_TOKENS)
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+        return raw
+    return DEFAULT_STEP_OUTPUT_TOKENS
 
 
 def _long_run_fields(agent: Any) -> dict[str, Any]:
