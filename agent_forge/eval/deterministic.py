@@ -118,15 +118,18 @@ class SubprocessEvalSandbox(Sandbox):
                 timeout=timeout_seconds,
             )
         except TimeoutError:
-            process.kill()
-            await process.communicate()
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+            with contextlib.suppress(OSError, ValueError):
+                await process.communicate()
             return ExecResult(
                 exit_code=124,
                 stdout="",
                 stderr=f"Command timed out after {timeout_seconds}s",
             )
         except asyncio.CancelledError:
-            process.kill()
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
             with contextlib.suppress(BaseException):
                 await process.communicate()
             raise

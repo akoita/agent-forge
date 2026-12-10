@@ -181,7 +181,7 @@ roles without a shell get the last two
 | `apply_patch`     | Atomic multi-file patch transactions |
 | `list_directory`  | List files and directories      |
 | `run_shell`       | Execute shell commands          |
-| `search_codebase` | Grep/ripgrep code search        |
+| `search_codebase` | Ripgrep code search; skips `node_modules`, `.git` and `.claude/worktrees` |
 | `git_diff`        | Inspect staged, unstaged, or ref-based diffs |
 | `git_commit`      | Commit staged changes           |
 | `git_create_branch` | Create and check out a branch |
@@ -193,6 +193,11 @@ as function declarations. The system prompt does not list them again; each
 description says what the tool returns and where it stops
 ([why](eval/prompt-tool-text-2026-12.md)). External tools can be loaded via **entry points** in
 the `agent_forge.tools` group (see [Extending](extending.md)).
+
+A tool call that fails never ends the run. A command timeout comes back as a
+tool error (exit code 124) the model can act on. An unexpected exception inside
+a tool becomes a tool error too, so only cancellation and Stop end a run from
+inside a tool call.
 
 ### Sandbox Runtime (`agent_forge/sandbox/`)
 

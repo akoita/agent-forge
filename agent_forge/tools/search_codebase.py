@@ -17,6 +17,50 @@ from agent_forge.workspace_root import sandbox_root
 if TYPE_CHECKING:
     from agent_forge.sandbox.base import ExecResult, Sandbox
 
+SEARCH_TIMEOUT_SECONDS = 30
+"""How long one search may run before it is stopped and reported as a tool error."""
+
+SKIPPED_DIR_NAMES: tuple[str, ...] = (
+    ".git",
+    "node_modules",
+    ".pnpm-store",
+    ".venv",
+    "__pycache__",
+)
+"""Directory names never searched, at any depth: VCS data, dependencies, caches."""
+
+SKIPPED_DIR_PATHS: tuple[str, ...] = (".claude/worktrees",)
+"""Folder paths never searched, at any depth: agent worktrees that copy the repository."""
+
+MAX_FILE_SIZE = "2M"
+"""Files larger than this (bundles, lockfiles, data dumps) are not searched."""
+
+_MAX_LINE_CHARS = 500
+
+
+def _rg_exclude_args() -> list[str]:
+    globs = [f"!**/{name}/" for name in SKIPPED_DIR_NAMES]
+    globs += [f"!**/{path}/" for path in SKIPPED_DIR_PATHS]
+    args: list[str] = []
+    for glob in globs:
+        args += ["--glob", shlex.quote(glob)]
+    return args
+
+
+def _timeout_error(result: ExecResult) -> str:
+    return (
+        f"{result.stderr.strip() or 'The search timed out.'} The workspace is too large "
+        "to search this way: narrow it with file_glob (for example 'packages/api/**/*.ts') "
+        "or a more specific pattern."
+    )
+
+
+def _clip(line: str) -> str:
+    line = line.rstrip()
+    if len(line) <= _MAX_LINE_CHARS:
+        return line
+    return line[:_MAX_LINE_CHARS] + " …"
+
 
 def _is_rg_missing(result: ExecResult) -> bool:
     if result.exit_code == 127:
@@ -48,7 +92,14 @@ def _search_host_workspace(
     matches: list[dict[str, Any]] = []
     limit = max(1, int(max_results))
     for dirpath, dirnames, filenames in os.walk(host_root):
-        dirnames[:] = sorted(d for d in dirnames if d != ".git")
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in SKIPPED_DIR_NAMES
+            and not any(
+                (Path(dirpath) / d).as_posix().endswith(f"/{path}") for path in SKIPPED_DIR_PATHS
+            )
+        )
         for fname in sorted(filenames):
             file_path = Path(dirpath) / fname
             rel_posix = file_path.relative_to(host_root).as_posix()
@@ -67,7 +118,7 @@ def _search_host_workspace(
                         {
                             "file": f"{workspace_root.rstrip('/')}/{rel_posix}",
                             "line": line_no,
-                            "content": line.rstrip(),
+                            "content": _clip(line),
                         }
                     )
                     if len(matches) >= limit:
@@ -81,13 +132,15 @@ async def _search_with_grep(
     file_glob: str,
     max_results: int,
 ) -> tuple[int, list[dict[str, Any]], str]:
-    parts = ["grep", "-rnE", "--exclude-dir=.git"]
+    parts = ["grep", "-rnIE", *(f"--exclude-dir={name}" for name in SKIPPED_DIR_NAMES)]
     if file_glob:
         parts.append(f"--include={shlex.quote(file_glob)}")
     parts.extend([shlex.quote(pattern), shlex.quote(sandbox_root(sandbox))])
-    result = await sandbox.exec(" ".join(parts), timeout_seconds=30)
+    result = await sandbox.exec(" ".join(parts), timeout_seconds=SEARCH_TIMEOUT_SECONDS)
     if result.exit_code == 1:
         return 0, [], ""
+    if result.exit_code == 124:
+        return 124, [], _timeout_error(result)
     if result.exit_code != 0:
         return (
             result.exit_code,
@@ -105,7 +158,7 @@ async def _search_with_grep(
             {
                 "file": split_parts[0],
                 "line": int(split_parts[1]),
-                "content": split_parts[2].rstrip(),
+                "content": _clip(split_parts[2]),
             }
         )
         if len(matches) >= limit:
@@ -127,7 +180,7 @@ def _parse_rg_json_matches(stdout: str) -> list[dict[str, Any]]:
                 {
                     "file": path_data.get("text", ""),
                     "line": match_data.get("line_number", 0),
-                    "content": match_data.get("lines", {}).get("text", "").rstrip(),
+                    "content": _clip(match_data.get("lines", {}).get("text", "")),
                 }
             )
     return matches
@@ -188,12 +241,20 @@ class SearchCodebaseTool(Tool):
 
         start = time.monotonic()
 
-        cmd = f"rg --json --max-count {max_results} -e {shlex.quote(pattern)}"
+        parts = [
+            "rg",
+            "--json",
+            "--max-count",
+            str(max_results),
+            "--max-filesize",
+            MAX_FILE_SIZE,
+            *_rg_exclude_args(),
+        ]
         if file_glob:
-            cmd += f" --glob {shlex.quote(file_glob)}"
-        cmd += f" {shlex.quote(sandbox_root(sandbox))}"
+            parts += ["--glob", shlex.quote(file_glob)]
+        parts += ["-e", shlex.quote(pattern), shlex.quote(sandbox_root(sandbox))]
 
-        result = await sandbox.exec(cmd, timeout_seconds=30)
+        result = await sandbox.exec(" ".join(parts), timeout_seconds=SEARCH_TIMEOUT_SECONDS)
 
         if _is_rg_missing(result):
             host_ws = getattr(sandbox, "host_workspace_path", None)
@@ -221,6 +282,14 @@ class SearchCodebaseTool(Tool):
                 execution_time_ms=elapsed_ms,
             )
 
+        if result.exit_code == 124:
+            return ToolResult(
+                output="",
+                error=_timeout_error(result),
+                exit_code=124,
+                execution_time_ms=elapsed_ms,
+            )
+
         if result.exit_code != 0:
             return ToolResult(
                 output="",
@@ -229,7 +298,7 @@ class SearchCodebaseTool(Tool):
                 execution_time_ms=elapsed_ms,
             )
 
-        matches = _parse_rg_json_matches(result.stdout)
+        matches = _parse_rg_json_matches(result.stdout)[:max_results]
         return ToolResult(
             output=json.dumps(matches, indent=2),
             exit_code=0,
