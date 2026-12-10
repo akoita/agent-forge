@@ -301,6 +301,12 @@ class SuperAgentSettings(BaseModel):
     swarm_auto_min_confidence: float = Field(default=0.8, ge=0.5, le=1.0)
     #: Most claims a review swarm sends to refuters; the rest are reported unchecked.
     swarm_review_max_claims: int = Field(default=6, ge=1, le=16)
+    #: How project input is split into tickets: "auto" uses the LLM planner when its
+    #: provider has a key and the heuristic split otherwise; "llm" requires the key.
+    planner: Literal["auto", "llm", "heuristic"] = "auto"
+    #: Provider and model for the LLM planner; "" uses the agent's default.
+    planner_provider: str = ""
+    planner_model: str = ""
     #: Decision model for typed choices (RFC-006), through the openrouter provider.
     #: Used only when that provider has a key; "" always uses the configured LLM.
     decision_model: str = "typesafe/jev-1.14"

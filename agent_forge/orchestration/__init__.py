@@ -63,6 +63,14 @@ from agent_forge.orchestration.super_agent_store import (
     serialize_super_state,
     validate_ticket_id,
 )
+from agent_forge.orchestration.super_planner import (
+    LLMTicketPlanner,
+    PlannerOutputError,
+    PlannerRecord,
+    build_default_planner,
+    parse_planner_output,
+    replay_planner,
+)
 from agent_forge.orchestration.worker import Worker
 from agent_forge.orchestration.worktree import (
     DEFAULT_BRANCH_PREFIX,
@@ -95,6 +103,9 @@ __all__ = [
     "IntegrationResult",
     "InvalidTicketTransitionError",
     "JournalEventSink",
+    "LLMTicketPlanner",
+    "PlannerOutputError",
+    "PlannerRecord",
     "ProjectContextSnapshot",
     "ProjectInput",
     "RedisQueue",
@@ -128,6 +139,7 @@ __all__ = [
     "WorktreeLease",
     "WorktreeManager",
     "WorktreeState",
+    "build_default_planner",
     "build_super_router",
     "capture_project_context",
     "heuristic_repartition",
@@ -135,6 +147,8 @@ __all__ = [
     "is_scope_glob_safe",
     "load_super_ledger",
     "load_ticket_diff_files",
+    "parse_planner_output",
+    "replay_planner",
     "resolve_ledger_dir",
     "scopes_overlap",
     "serialize_overlapping_scopes",
