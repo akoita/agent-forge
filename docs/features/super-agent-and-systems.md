@@ -58,7 +58,7 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_planner.py tests/uni
 ## Limits
 
 - Status is `partial`: local Super-Agent orchestration and `system.yaml` validation and planning are shipped and tested deterministically. Live-model evidence is one two-ticket smoke run on Claude Haiku 5.5 and Sonnet 5.5 (2026-11-30); there is no benchmark yet. See [status](../status.md).
-- `agent-forge system run` and every control-plane dispatch (`agent-forge deploy run`, `#253`) run the stub simulator unless a real worker and check are supplied. Reports say `outcome: simulated` and never claim verification. Real control-plane execution is planned in Milestone 22; the Admin Console (`#254`) is paused.
+- `agent-forge system run` runs the stub simulator unless a real worker and check are supplied, and so does a control-plane dispatch with `--dry-run` (the default). Reports then say `outcome: simulated` and never claim verification. `agent-forge deploy run --live` runs real agents and independent checks ([live runs](../control-plane.md#live-runs)). The Admin Console (`#254`) is paused.
 
 ## Related
 

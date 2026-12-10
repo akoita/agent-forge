@@ -255,6 +255,22 @@ def _format_ticket_prompt(ctx: TicketExecutionContext) -> str:
     return "\n".join(lines)
 
 
+def _run_cost_usd(model: str, usage: Any) -> float:
+    """Price a worker run from its token counts; 0 when the model has no known pricing."""
+    from agent_forge.observability.cost import lookup_model_pricing
+
+    pricing = lookup_model_pricing(model)
+    if pricing is None:
+        return 0.0
+    return round(
+        float(
+            usage.prompt_tokens * pricing["input_cost_per_token"]
+            + usage.completion_tokens * pricing["output_cost_per_token"]
+        ),
+        6,
+    )
+
+
 class SubagentTicketWorker:
     """Execute bounded tickets using DevSession, filtered tools, and isolated sandboxes."""
 
@@ -332,10 +348,21 @@ class SubagentTicketWorker:
         effective_approval = "auto" if is_read_only else ctx.approval_gate.mode
         # The ticket's budget is the explicit bound for its worker; the parent
         # chat's own per-run limit is sized for one conversation turn instead.
+        budget = ctx.ticket.budget
         child_cfg = replace(
             self._parent_config,
-            max_iterations=ctx.ticket.budget.max_iterations,
-            max_tokens_per_run=ctx.ticket.budget.max_tokens,
+            max_iterations=budget.max_iterations,
+            max_tokens_per_run=budget.max_tokens,
+            max_cost_usd=(
+                budget.max_cost_usd
+                if budget.max_cost_usd is not None
+                else self._parent_config.max_cost_usd
+            ),
+            max_duration_seconds=(
+                budget.max_duration_seconds
+                if budget.max_duration_seconds is not None
+                else self._parent_config.max_duration_seconds
+            ),
             system_prompt=system_prompt,
             approval_mode=effective_approval,
         )
@@ -378,7 +405,12 @@ class SubagentTicketWorker:
                 files_modified=tuple(_collect_modified_files(run)),
                 session_id=session.id,
                 # A token, cost, time or step limit stopped a healthy run: its work is kept.
-                metadata={"stopped_on_limit": run.state in (RunState.TIMEOUT, RunState.PAUSED)},
+                metadata={
+                    "stopped_on_limit": run.state in (RunState.TIMEOUT, RunState.PAUSED),
+                    "prompt_tokens": run.total_tokens.prompt_tokens,
+                    "completion_tokens": run.total_tokens.completion_tokens,
+                    "cost_usd": _run_cost_usd(child_cfg.model, run.total_tokens),
+                },
             )
         finally:
             self._save_session(session, prompt, run)

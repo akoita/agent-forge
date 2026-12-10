@@ -34,7 +34,7 @@ flowchart LR
 | Super-Agent orchestration | tested deterministically | every CI run | `pytest tests/eval/test_super_agent_eval.py` (scripted workers) |
 | `system.yaml` validation and planning | tested deterministically | every CI run | `pytest tests/unit/test_system_spec.py` |
 | `agent-forge system run` | tested deterministically | every CI run | Runs the stub simulator unless you pass a real worker and check. Reports `outcome: simulated`. See [system spec](system-spec.md). |
-| Control plane dispatch (`agent-forge deploy run`) | tested deterministically | every CI run | `pytest tests/unit/test_control_plane.py`. Every dispatch is simulated; see [control plane](control-plane.md). |
+| Control plane dispatch (`agent-forge deploy run`) | tested deterministically | every CI run | `pytest tests/cloud/test_control_plane.py tests/cloud/test_system_executor.py`. `--live` runs real workers and independent checks (scripted model in CI); `--dry-run`, the default, simulates. See [control plane](control-plane.md#live-runs). |
 | Frontier model profiles in `agent-forge.toml` | planned: configured, not yet qualified | — | No checked-in run of `agent-forge models validate <profile> --live` |
 | Harbor benchmark adapter | tested deterministically | 2026-11-29 | `harbor run -p plugins/harbor_adapter/smoke_task --agent plugins.harbor_adapter.agent:AgentForgeHarborAgent --model agent-forge/oracle ...` scores 1.0 with no model call; see the [adapter README](../plugins/harbor_adapter/README.md). No live-model run yet. |
 | Live Terminal-Bench baseline | planned | — | [#279](https://github.com/akoita/agent-forge/issues/279), runs through the Harbor adapter |

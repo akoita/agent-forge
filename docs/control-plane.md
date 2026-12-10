@@ -2,13 +2,12 @@
 
 The Agent Forge Control Plane deploys, versions, isolates, and dispatches declarative [system.yaml](system-spec.md) manifests across tenant boundaries and service restarts ([Issue #253](https://github.com/akoita/agent-forge/issues/253), [ADR-031](adr/031-multi-agent-cloud-platform-and-super-agent.md)).
 
-> [!WARNING]
-> **Runs are simulated by default.** `create_app` builds the control plane without an
-> executor, so every dispatch runs the stub simulator. No model is called and no check
-> runs. The execution response then carries `simulated: true` and `outcome: "simulated"`,
-> `result.verified_rate` is `0.0`, and `agent-forge deploy run --wait` prints a notice.
-> `--live` does not change this. Real execution is planned in Milestone 22. See
-> [status](status.md).
+> [!NOTE]
+> **`--dry-run` (the default) simulates; `--live` runs real agents.** A live dispatch
+> runs every agent of the deployed revision as a worker with its declared model,
+> tools, sandbox, approval mode and budget, and checks each patch independently in an
+> offline sandbox. A dry run still uses the stub simulator: no model is called, and the
+> response carries `simulated: true` and `outcome: "simulated"`.
 
 ## Architecture
 
@@ -42,6 +41,41 @@ When `service.auth_enabled = true`, tenant identity is derived strictly from the
 - **Network egress ceiling:** Agents with `network_enabled: true` are checked against `allowed_egress_domains`.
 - **Quotas & durability:** `max_systems`, `max_concurrent_system_runs`, `max_daily_tokens`, and `max_daily_spend_usd` are enforced before enqueueing. Dispatches support `Idempotency-Key`, atomic worker leases, and automatic recovery on restart.
 
+## Live runs
+
+`create_app` wires `SystemRunExecutor` (`agent_forge_cloud.service.system_executor`) as the control plane's executor. For a dispatch with `dry_run: false` it:
+
+1. Makes the run's workspace a git repository (empty, or seeded by a `workspace_seeder`).
+2. Turns each agent into a ticket. Edges become dependencies; an agent's `verify_command` becomes its own check, and `eval_contract.verify_command` checks the others.
+3. Admits tickets under the guarded policy and the system's token budget.
+4. Runs each ticket with a `SubagentTicketWorker` built from that agent's `model`, `tools`, `sandbox`, `approvals` and `budget`.
+5. Verifies each patch on a clean checkout in an offline sandbox, then merges it into the workspace in dependency order.
+
+```mermaid
+flowchart LR
+    Dispatch["dispatch (dry_run: false)"] --> Tickets["one ticket per agent
+(edges = dependencies)"]
+    Tickets --> Worker["SubagentTicketWorker
+(agent model, tools, sandbox, budget)"]
+    Worker --> Verify["verify_patch_independently
+(offline sandbox)"]
+    Verify -->|passed| Merge["merge into workspace main"]
+    Verify -->|failed| Retry["retry once, then failed"]
+```
+
+| Rule | What happens |
+| --- | --- |
+| Provider key | Comes only from a broker lease for a secret the agent declares (for example `env_var: ANTHROPIC_API_KEY`). An agent with no such secret fails the run before any model call. |
+| Sandboxes | Workers and checks start offline, with no host toolchains and an empty environment. `network_enabled` agents still need approval at admission. |
+| Approvals | A live run has no one to ask: `prompt` denies destructive steps, `auto` allows them, `deny` refuses them. |
+| Tools | Built-in tools only, filtered by `builtin`, `allow_tools` and `deny_tools`. An agent that binds MCP servers or extensions fails the run. |
+| Budgets | A ticket starts only when its token budget still fits the system's `max_total_tokens`, and while spend is under `max_total_cost_usd`. `max_wall_clock_seconds` bounds the run. |
+| Quotas | The dispatch reserves the system's budget. When the run ends, its real tokens and cost replace the reservation in `max_daily_tokens` and `max_daily_spend_usd`. |
+| Cancel | Cancelling a running execution stops its workers at once and revokes its leases. |
+| Recovery | A run whose worker died is reclaimed when its lease expires and runs again from its workspace. |
+
+The result carries `outcome` (`verified` or `failed`), per-agent `steps`, the merged `patch`, and `usage` (`tokens`, `cost_usd`).
+
 ## REST API & CLI
 
 | Endpoint | Method | Purpose |
@@ -62,6 +96,7 @@ export AGENT_FORGE_API_KEY=...
 agent-forge deploy apply examples/systems/multi-agent-coding.yaml
 agent-forge deploy apply examples/systems/multi-agent-coding.yaml --strategy canary --canary-weight 20
 agent-forge deploy run multi-agent-delivery --goal "Add health endpoint" --track canary --wait
+agent-forge deploy run multi-agent-delivery --goal "Add health endpoint" --live --wait   # real agents
 agent-forge deploy promote multi-agent-delivery
 agent-forge deploy rollback multi-agent-delivery
 ```
