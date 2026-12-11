@@ -91,20 +91,20 @@ _FALLBACK_PRICES: dict[str, dict[str, float]] = {
         "output_cost_per_token": 2.5e-05,
     },
     "claude-sonnet-5-5": {
-        "input_cost_per_token": 3e-06,
-        "output_cost_per_token": 1.5e-05,
+        "input_cost_per_token": 2e-06,
+        "output_cost_per_token": 1e-05,
     },
     "claude-opus-5-5": {
-        "input_cost_per_token": 5e-06,
-        "output_cost_per_token": 2.5e-05,
+        "input_cost_per_token": 4e-06,
+        "output_cost_per_token": 2e-05,
     },
     "claude-fable-5-2": {
-        "input_cost_per_token": 6e-06,
-        "output_cost_per_token": 3e-05,
+        "input_cost_per_token": 8e-06,
+        "output_cost_per_token": 4e-05,
     },
     "claude-haiku-5-5": {
-        "input_cost_per_token": 1e-06,
-        "output_cost_per_token": 5e-06,
+        "input_cost_per_token": 1e-07,
+        "output_cost_per_token": 5e-07,
     },
 }
 

@@ -16,7 +16,7 @@ import contextlib
 import json
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.acp.error_catalog import describe_error, strip_cli_advice
 from agent_forge.acp.preferences import remembered_model
@@ -27,6 +27,14 @@ from agent_forge.acp.shadow_repo import (
     user_folder,
 )
 from agent_forge.acp.super_dispatch import DispatchFn, DispatchRequest, run_admitted_tickets
+from agent_forge.acp.super_inbox import (
+    InboxError,
+    failed_check_command,
+    find_item,
+    fix_thread_request,
+    inbox_view,
+    resolve_item,
+)
 from agent_forge.acp.super_thread_landing import ThreadLandingMixin
 from agent_forge.acp.super_thread_state import (
     _ACTIVE_STATUSES,
@@ -61,6 +69,7 @@ from agent_forge.acp.thread_pr import (
 from agent_forge.agent.run_limits import strip_note
 from agent_forge.config import load_config
 from agent_forge.orchestration.super_agent import (
+    AttentionBudget,
     InvalidTicketTransitionError,
     RiskLevel,
     TicketBudget,
@@ -70,6 +79,7 @@ from agent_forge.orchestration.super_agent import (
     TicketState,
 )
 from agent_forge.orchestration.super_agent_dispatcher import (
+    CHECK_COMMAND_KEY,
     FOLLOW_UPS_KEY,
     worker_session_id,
 )
@@ -485,9 +495,55 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
         return {
             "threads": threads,
             "counts": self.counts(threads),
+            "inbox": inbox_view(self._load(root), threads),
             "settings": self.settings(root),
             "folder": self.folder(root),
         }
+
+    async def resolve_inbox(
+        self, root: Path, item_id: str, decision: Literal["approve", "reject"]
+    ) -> None:
+        """Answer a Needs you item: approve or reject it, or merge a review bundle (#564).
+
+        Raises:
+            ThreadError: The item does not exist or is already resolved.
+        """
+        async with self._lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            try:
+                await resolve_item(root, ledger, item_id, decision, note="answered in Studio")
+            except InboxError as exc:
+                raise ThreadError(str(exc), status_code=exc.status_code) from exc
+        self._changed.set()
+
+    async def fix_inbox(self, root: Path, item_id: str) -> dict[str, Any]:
+        """Start a thread that fixes a failed whole check, and close its item (#564).
+
+        Raises:
+            ThreadError: The item does not exist, is resolved, or is not a failed check.
+        """
+        ledger = await asyncio.to_thread(self._load, root)
+        try:
+            item = find_item(ledger, item_id)
+            title, instructions = fix_thread_request(item)
+        except InboxError as exc:
+            raise ThreadError(str(exc), status_code=exc.status_code) from exc
+        command = failed_check_command(ledger, item)
+        thread = await self.start_thread(
+            root,
+            title=title,
+            instructions=instructions,
+            kind="fix",
+            source="inbox",
+            metadata={CHECK_COMMAND_KEY: command} if command else None,
+        )
+        async with self._lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            AttentionBudget().resolve_item(
+                ledger, item_id, "approve", resolution_note=f"fix thread {thread['id']}"
+            )
+        self._changed.set()
+        return thread
 
     def folder(self, root: Path, *, fresh: bool = False) -> dict[str, Any]:
         """Whether *root* is a git repo with a GitHub remote, read at most every 15 s."""

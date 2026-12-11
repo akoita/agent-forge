@@ -275,6 +275,15 @@ The API key identifies the client, so `client.service_id` is optional. If you se
 
 For a report job, drop `task` and set `"profile": {"id": "thorough", "report_schema": "generic-report-v1"}`. The client must list that schema in `allowed_report_schemas`. Coding tasks skip that check.
 
+A report job can also say where to look. `source.entry` names a file, module or symbol to start from. `target` describes what the run covers: a free-form `kind` and up to 20 `attributes` (strings, numbers or booleans), which the profile's extension interprets. The service adds them to the prompt and to a report that names no target.
+
+```json
+"source": {"kind": "local_path", "uri": "/absolute/path/to/repo", "entry": "src/api/app.py"},
+"target": {"kind": "service", "attributes": {"base_url": "https://staging.example.com"}}
+```
+
+Requests from v1 clients that send `source.entry_contract` or top-level `target` fields such as `network` are still accepted; the service maps them to `entry` and `attributes`.
+
 ```bash
 curl -X POST http://127.0.0.1:8000/v1/runs \
   -H "Content-Type: application/json" \

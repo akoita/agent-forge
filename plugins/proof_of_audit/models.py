@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_forge_cloud.service.models import ReportProvenance, ReportTarget
+from agent_forge_cloud.service.models import ReportProvenance
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -93,6 +93,22 @@ class ReportStats(BaseModel):
     severity_breakdown: SeverityBreakdown
 
 
+class DeploymentTarget(BaseModel):
+    """The deployed contract a report covers (this plugin's own target shape)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    submission_kind: str | None = None
+    network: str | None = None
+    chain_id: int | None = None
+    contract_address: str | None = None
+    entry_contract: str | None = None
+    # The service adds a generic target to reports that name none.
+    kind: str | None = None
+    entry: str | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
+
+
 class ProofOfAuditReport(BaseModel):
     """Stable report schema for Proof-of-Audit-compatible runs."""
 
@@ -103,7 +119,7 @@ class ProofOfAuditReport(BaseModel):
     summary: str
     confidence: ConfidenceLevel
     benchmark_id: str | None = None
-    target: ReportTarget | None = None
+    target: DeploymentTarget | None = None
     findings: list[Finding]
     stats: ReportStats
     provenance: ReportProvenance | None = None

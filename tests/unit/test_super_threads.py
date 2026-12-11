@@ -159,7 +159,9 @@ def _ticket(repo: Path, tid: str) -> Any:
 
 
 async def _settle(service: ThreadService, repo: Path, tid: str) -> dict[str, Any]:
-    done = await service.wait(repo, ticket_ids=[tid], timeout_seconds=5)
+    # wait() returns as soon as the thread settles; the generous cap only
+    # matters on a loaded machine (a parallel full-suite run took over 5 s).
+    done = await service.wait(repo, ticket_ids=[tid], timeout_seconds=60)
     return done[0]
 
 
@@ -1107,5 +1109,34 @@ def test_apply_with_markers_writes_the_clash_for_the_user_to_fix(repo: Path) -> 
         assert "conflict markers in app.py" in result["detail"]
         text = (repo / "app.py").read_text(encoding="utf-8")
         assert "<<<<<<< your files" in text and ">>>>>>> thread" in text
+
+    asyncio.run(scenario())
+
+
+def test_a_failed_whole_check_becomes_a_fix_thread_from_the_inbox(repo: Path) -> None:
+    """Needs you → Fix in a thread starts a thread and closes the item (#564)."""
+    from agent_forge.orchestration.super_agent import AttentionBudget
+
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers())
+        first = await service.start_thread(repo, title="Part one", instructions="Do part one.")
+        await _settle(service, repo, first["id"])
+        ledger, _ = load_super_ledger(repo)
+        item = AttentionBudget().enqueue_escalation(
+            ledger,
+            kind="input_check",
+            ticket_ids=[first["id"]],
+            summary="All 1 ticket merged, but the whole check failed on the merged result",
+            detail="FAILED test_total",
+        )
+        snap = service.snapshot(repo)
+        assert [i["item_id"] for i in snap["inbox"]] == [item.item_id]
+
+        thread = await service.fix_inbox(repo, item.item_id)
+        assert thread["title"] == "Fix the failing whole check"
+        await _settle(service, repo, thread["id"])
+        assert service.snapshot(repo)["inbox"] == []
+        with pytest.raises(ThreadError):
+            await service.fix_inbox(repo, item.item_id)
 
     asyncio.run(scenario())

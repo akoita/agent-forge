@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.approvals import ApprovalDecision, ApprovalGate, ApprovalRequest
+from agent_forge.agent.chat_cost import cost_report, format_usd
 from agent_forge.agent.context import ContextAssembly, ContextEngine, estimate_messages_tokens
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.runner import (
@@ -56,6 +57,7 @@ if TYPE_CHECKING:
 
 _HELP_TEXT = """Available slash commands:
   /compact [keep_recent]  Compact older conversation turns while keeping working set
+  /cost                   Show what this session spent, per turn and in total
   /context                Show token usage, mode flags, active files, and warm sandbox status
   /diff [--stat]          Show uncommitted workspace changes in the active repository
   /undo [--force]         Revert the last turn's workspace edits (checks for external edits)
@@ -168,8 +170,10 @@ class ChatSessionRuntime:
         tools_factory: Callable[[], ToolRegistry] | None = None,
         react_loop_fn: Any = None,
         api_key_resolver: Callable[[ForgeConfig, str], str] | None = None,
+        max_session_cost_usd: float | None = None,
     ) -> None:
         self.cfg = cfg.model_copy(deep=True)
+        self.max_session_cost_usd = max_session_cost_usd
         self.session = session
         self.session_store = session_store
         self.approval_mode = approval_mode
@@ -202,6 +206,12 @@ class ChatSessionRuntime:
             profile=self.profile,
         )
         _sync_context_engine_window(self.context_engine, self.cfg, agent_cfg)
+
+    def session_budget_left(self) -> float | None:
+        """Return the USD left under the session spend cap, or ``None`` without a cap."""
+        if self.max_session_cost_usd is None:
+            return None
+        return max(0.0, self.max_session_cost_usd - self.session.total_cost_usd)
 
     @property
     def sandbox(self) -> Sandbox | None:
@@ -315,6 +325,11 @@ class ChatSessionRuntime:
             profile=self.profile,
         )
         _sync_context_engine_window(self.context_engine, self.cfg, agent_cfg)
+        left = self.session_budget_left()
+        if left is not None:
+            # The turn may spend only what the session cap has left.
+            cap = agent_cfg.max_cost_usd
+            agent_cfg.max_cost_usd = left if cap is None else min(cap, left)
         scope = self.prompt_scope or (self.profile.prompt_scope if self.profile else None)
 
         run_holder: list[AgentRun] = []
@@ -984,6 +999,14 @@ class ChatSessionRuntime:
             payload={"prompt": prompt, "skill": skill.name},
         )
 
+    async def _handle_cost_command(self) -> SlashCommandResult:
+        output, payload = cost_report(
+            self.session,
+            cap_usd=self.max_session_cost_usd,
+            left_usd=self.session_budget_left(),
+        )
+        return SlashCommandResult(handled=True, output=output, payload=payload)
+
     async def handle_slash_command(self, line: str) -> SlashCommandResult:
         """Dispatch a ``/...`` slash command locally without invoking the model."""
         stripped = line.strip()
@@ -1017,6 +1040,7 @@ class ChatSessionRuntime:
         handlers: dict[str, Callable[[], Awaitable[SlashCommandResult]]] = {
             "/compact": lambda: self._handle_compact_command(args),
             "/context": self._handle_context_command,
+            "/cost": self._handle_cost_command,
             "/diff": lambda: self._handle_diff_command(args),
             "/undo": lambda: self._handle_undo_command(args),
             "/subagents": self._handle_subagents_command,
@@ -1218,7 +1242,7 @@ def _format_tool_result_status(data: dict[str, Any]) -> str:
     prefix = "[code-mode] " if data.get("code_mode") else ""
     exit_code = int(data.get("exit_code", 0) or 0)
     duration_ms = int(data.get("duration_ms", 0) or 0)
-    has_err = bool(data.get("has_error")) or bool(data.get("error")) or exit_code != 0
+    has_err = bool(data.get("has_error")) or exit_code != 0
     if not has_err:
         return f"  [ok] {prefix}{tool_name} ({duration_ms}ms)"
     return f"  [err] {prefix}{tool_name} (exit {exit_code}, {duration_ms}ms)"
@@ -1378,6 +1402,14 @@ async def _run_repl_turn(
     stream_tokens: bool,
 ) -> None:
     coordinator.reset_turn()
+    left = runtime.session_budget_left()
+    if left is not None and left <= 0:
+        coordinator.emit_output(
+            f"Session spend cap reached ({format_usd(runtime.session.total_cost_usd)} of "
+            f"{format_usd(runtime.max_session_cost_usd or 0.0)}). Start a new session or "
+            "raise --max-cost to continue."
+        )
+        return
     turn_bus = EventBus()
     await _attach_repl_event_handlers(turn_bus, coordinator)
     result_run = await runtime.run_turn(
@@ -1394,6 +1426,12 @@ async def _run_repl_turn(
         coordinator.emit_output(f"[{result_run.state.value}] {result_run.error}")
     else:
         coordinator.emit_output(f"[{result_run.state.value}]")
+    turns = runtime.session.turns
+    if turns:
+        coordinator.emit_status(
+            f"turn {format_usd(turns[-1].cost_usd)} · "
+            f"session {format_usd(runtime.session.total_cost_usd)}"
+        )
 
 
 async def run_chat_repl(

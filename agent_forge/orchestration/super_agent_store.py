@@ -149,7 +149,8 @@ def close_settled_inbox_items(ledger: TicketLedger) -> list[str]:
 
     An item is settled when every linked ticket is integrated, failed, or
     cancelled. A ``review_bundle`` item is also settled once none of its tickets
-    still awaits review.
+    still awaits review. An ``input_check`` item never settles this way: its
+    tickets are merged by definition, and the failed check still needs the user.
 
     Returns:
         IDs of the Inbox items this call resolved.
@@ -157,6 +158,9 @@ def close_settled_inbox_items(ledger: TicketLedger) -> list[str]:
     closed: list[str] = []
     budget = AttentionBudget()
     for item in ledger.list_inbox(unresolved_only=True):
+        if item.kind == "input_check":
+            # Its tickets are merged by definition; only the user or a fix closes it (#564).
+            continue
         states = []
         for tid in item.ticket_ids:
             try:

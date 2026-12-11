@@ -62,6 +62,7 @@ e2b = [
     "e2b>=2.67,<3",  # remote microVM sandbox provider (#294)
 ]
 dev = [
+    "flask>=3.0",  # tests/fixtures/sample_repo, graded by tests/eval
     "mcp>=2.3",  # official SDK, the 2026-07-28 reference server in tests
     "opentelemetry-sdk>=1.30",
     "opentelemetry-exporter-otlp-proto-http>=1.30",

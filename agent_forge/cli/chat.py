@@ -85,6 +85,7 @@ def _create_chat_runtime(
     *,
     approval_gate: Any,
     idle_timeout: float,
+    max_cost: float | None = None,
 ) -> Any:
     from agent_forge.agent.chat import ChatSessionRuntime
 
@@ -95,6 +96,7 @@ def _create_chat_runtime(
         approval_mode=cfg.agent.approval_mode,
         approval_gate=approval_gate,
         idle_timeout_seconds=idle_timeout,
+        max_session_cost_usd=max_cost,
     )
 
 
@@ -143,6 +145,12 @@ def _create_chat_runtime(
 @click.option("--toolchain", default=None, help="Toolchain preset override.")
 @click.option("--max-iterations", default=None, type=int, help="Maximum iterations per turn.")
 @click.option(
+    "--max-cost",
+    default=None,
+    type=float,
+    help="Stop starting turns once this session has spent this many USD (estimate).",
+)
+@click.option(
     "--idle-timeout",
     default=1800.0,
     type=float,
@@ -189,6 +197,7 @@ def chat(
     sandbox_image: str | None,
     toolchain: str | None,
     max_iterations: int | None,
+    max_cost: float | None,
     idle_timeout: float,
     stream: bool,
     history_file: Path | None,
@@ -238,6 +247,7 @@ def chat(
         store,
         approval_gate=_build_approval_gate(cfg.agent.approval_mode),
         idle_timeout=idle_timeout,
+        max_cost=max_cost,
     )
 
     def _write_stream_chunk(chunk: str) -> None:

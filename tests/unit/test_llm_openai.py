@@ -656,3 +656,90 @@ class TestChatCompletionsStreaming:
         assert chunks[-1].finish_reason == "tool_calls"
         assert any(chunk.usage.total_tokens == 19 for chunk in chunks)
         assert [c.content for c in chunks if c.content] == ["Looking."]
+
+
+# ---------------------------------------------------------------------------
+# Sampling parameters (#559)
+# ---------------------------------------------------------------------------
+
+
+class TestOpenAISamplingParams:
+    """Reasoning models reject ``temperature``/``top_p``; others still get them."""
+
+    @respx.mock
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("api_mode", ["responses", "chat_completions"])
+    async def test_default_model_without_effort_omits_sampling(self, api_mode: str) -> None:
+        url = _RESPONSES_URL if api_mode == "responses" else _COMPLETIONS_URL
+        payload = _text_response("ok") if api_mode == "responses" else _chat_text_response("ok")
+        respx.post(url).respond(200, json=payload)
+
+        provider = OpenAIProvider(api_key="test-key", api_mode=api_mode)
+        await provider.complete(
+            [Message(role=Role.USER, content="hi")],
+            config=LLMConfig(model="gpt-6-luna"),
+        )
+
+        body = json.loads(respx.calls[0].request.content)
+        assert "temperature" not in body
+        assert "top_p" not in body
+        assert "max_tokens" not in body
+        if api_mode == "chat_completions":
+            assert body["max_completion_tokens"] == 4096
+
+    @respx.mock
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("api_mode", ["responses", "chat_completions"])
+    async def test_non_reasoning_model_keeps_sampling(self, api_mode: str) -> None:
+        url = _RESPONSES_URL if api_mode == "responses" else _COMPLETIONS_URL
+        payload = _text_response("ok") if api_mode == "responses" else _chat_text_response("ok")
+        respx.post(url).respond(200, json=payload)
+
+        provider = OpenAIProvider(api_key="test-key", api_mode=api_mode)
+        await provider.complete(
+            [Message(role=Role.USER, content="hi")],
+            config=LLMConfig(model="gpt-4.1-mini", temperature=0.3, top_p=0.9),
+        )
+
+        body = json.loads(respx.calls[0].request.content)
+        assert body["temperature"] == 0.3
+        assert body["top_p"] == 0.9
+        if api_mode == "chat_completions":
+            assert body["max_tokens"] == 4096
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_compatible_endpoint_keeps_max_tokens(self) -> None:
+        url = "https://api.together.xyz/v1/chat/completions"
+        respx.post(url).respond(200, json=_chat_text_response("ok"))
+
+        provider = OpenAIProvider(api_key="test-key", base_url="https://api.together.xyz/v1")
+        await provider.complete(
+            [Message(role=Role.USER, content="hi")],
+            config=LLMConfig(model="gpt-6-luna"),
+        )
+
+        body = json.loads(respx.calls[0].request.content)
+        assert body["max_tokens"] == 4096
+        assert "max_completion_tokens" not in body
+        assert "temperature" not in body
+
+    @pytest.mark.parametrize(
+        ("model", "accepts"),
+        [
+            ("gpt-6-luna", False),
+            ("gpt-6.1", False),
+            ("gpt-5.4", False),
+            ("openai/gpt-6-luna", False),
+            ("o4-mini", False),
+            ("gpt-5-chat-latest", True),
+            ("gpt-4.1", True),
+            ("gpt-4o-mini", True),
+            ("gpt-oss-20b", True),
+            ("llama-3.3-70b", True),
+        ],
+    )
+    def test_accepts_sampling_params(self, model: str, accepts: bool) -> None:
+        from agent_forge.llm.openai import _accepts_sampling_params
+
+        assert _accepts_sampling_params(model) is accepts

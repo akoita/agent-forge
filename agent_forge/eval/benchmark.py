@@ -757,11 +757,7 @@ def _error_attempt_result(
     profile: ModelProfileSettings | None = None,
 ) -> TaskAttemptResult:
     tool_calls = len(run.tool_invocations)
-    tool_errors = sum(
-        1
-        for inv in run.tool_invocations
-        if inv.result.exit_code != 0 or inv.result.error is not None
-    )
+    tool_errors = sum(1 for inv in run.tool_invocations if inv.result.exit_code != 0)
     return TaskAttemptResult(
         task_id=task_id,
         attempt=attempt,
@@ -803,11 +799,7 @@ def build_completed_result(
         "check_failed",
     )
     tool_calls = len(run.tool_invocations)
-    tool_errors = sum(
-        1
-        for inv in run.tool_invocations
-        if inv.result.exit_code != 0 or inv.result.error is not None
-    )
+    tool_errors = sum(1 for inv in run.tool_invocations if inv.result.exit_code != 0)
     contract_eval = run.contract_evaluation
     unmet_clauses = (
         [clause.clause_id for clause in contract_eval.unmet_clauses]

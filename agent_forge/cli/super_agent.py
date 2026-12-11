@@ -97,24 +97,63 @@ def super_group() -> None:
 
 @super_group.command("run")
 @click.argument("prompt")
-@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
-@click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option(
+    "--repo",
+    default=".",
+    type=click.Path(exists=True, file_okay=False),
+    help="Git repository to work in (default: current directory).",
+)
+@click.option(
+    "--ledger-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=None,
+    help="Ticket ledger directory (default: super_agent.ledger_dir, else per repo).",
+)
 @click.option(
     "--admission-mode",
     type=click.Choice(["guarded", "strict", "auto"], case_sensitive=False),
     default=None,
+    help="guarded asks before high-risk tickets, strict before any change, auto admits "
+    "the rest (destructive work always asks).",
 )
-@click.option("--max-workers", type=int, default=None)
-@click.option("--verify-command", default=None)
-@click.option("--auto-integrate/--no-auto-integrate", default=None)
+@click.option("--max-workers", type=int, default=None, help="Tickets worked on at once.")
+@click.option(
+    "--verify-command",
+    default=None,
+    help="Check that proves the work, for example 'python -m pytest -q'.",
+)
+@click.option(
+    "--auto-integrate/--no-auto-integrate",
+    default=None,
+    help="Merge verified tickets into the target branch without asking.",
+)
 @click.option("--plan-only", is_flag=True, help="Route and admit tickets without running workers.")
-@click.option("--idempotency-key", default=None)
-@click.option("--provider", default=None)
-@click.option("--model", default=None)
+@click.option(
+    "--idempotency-key",
+    default=None,
+    help="Reuse the earlier result when the same key is sent again.",
+)
+@click.option("--provider", default=None, help="LLM provider override.")
+@click.option("--model", default=None, help="LLM model override.")
+@click.option(
+    "--sandbox-backend",
+    default=None,
+    type=click.Choice(
+        ["docker", "bwrap", "seatbelt", "native", "auto", "remote"], case_sensitive=False
+    ),
+    help="Sandbox backend for ticket workers.",
+)
+@click.option(
+    "--max-cost",
+    default=None,
+    type=float,
+    help="USD cap for each ticket attempt (estimate).",
+)
 @click.option(
     "--output-format",
     default="text",
     type=click.Choice(["text", "json"], case_sensitive=False),
+    help="Print a table (text) or the full state (json).",
 )
 def super_run(
     prompt: str,
@@ -128,9 +167,11 @@ def super_run(
     idempotency_key: str | None,
     provider: str | None,
     model: str | None,
+    sandbox_backend: str | None,
+    max_cost: float | None,
     output_format: str,
 ) -> None:
-    """Normalize, repartition, and optionally execute a project prompt via Super-Agent."""
+    """Split a project prompt into tickets and work on them in parallel worktrees."""
     from agent_forge.orchestration.event_stream import JournalEventSink
     from agent_forge.orchestration.events import EventBus
     from agent_forge.orchestration.super_agent_store import (
@@ -139,7 +180,13 @@ def super_run(
         serialize_super_state,
     )
 
-    overrides = _build_cli_overrides(model=model, provider=provider, max_iterations=None)
+    overrides = _build_cli_overrides(
+        model=model,
+        provider=provider,
+        max_iterations=None,
+        max_cost=max_cost,
+        sandbox_backend=sandbox_backend.lower() if sandbox_backend else None,
+    )
     cfg = load_config(cli_overrides=overrides or None)
     ledger, resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
     bus = EventBus()
@@ -211,12 +258,16 @@ def super_run(
         f"[bold]Super-Agent Input:[/bold] {payload['input_id']} "
         f"(admitted={len(payload['admitted_ids'])}, blocked={len(payload['blocked_ids'])})"
     )
-    _render_super_tickets_table(payload["tickets"], "Super-Agent Tickets")
+    # Show this input's tickets only; `super status` lists the whole ledger.
+    input_tickets = [
+        item for item in payload["tickets"] if item.get("parent_input_id") == payload["input_id"]
+    ]
+    _render_super_tickets_table(input_tickets, "Super-Agent Tickets")
     whole = payload.get("input_check") or {}
     if whole:
         colour = "green" if whole.get("passed") else "red"
         console.print(f"[{colour}]Whole check:[/{colour}] {whole.get('summary', '')}")
-    if _super_tickets_need_attention(payload["tickets"]) or whole.get("passed") is False:
+    if _super_tickets_need_attention(input_tickets) or whole.get("passed") is False:
         err_console.print(
             "Some tickets failed or need you. See `agent-forge super inbox` to resolve them."
         )
