@@ -49,6 +49,7 @@ from agent_forge.sandbox.base import (
     SandboxState,
     linked_worktree_git_dir,
     parse_published_port,
+    pinned_git_marker,
     sanitize_sandbox_env,
     validate_ro_bind_path,
 )
@@ -335,11 +336,13 @@ class SeatbeltSandbox(Sandbox):
             for rel in (".git/hooks", ".git/config"):
                 if str(repo / rel) not in protected:
                     protected.append(str(repo / rel))
+        marker = pinned_git_marker(self._repo_path)
         proxy = self._egress_proxy
         return SeatbeltPolicy(
             workspace=self._repo_path,
             temp_dir=self._temp_dir,
             protected=tuple(protected),
+            pinned=(marker[0],) if marker is not None else (),
             read_paths=tuple(self._read_paths()),
             proxy_port=proxy.bound_port if proxy is not None else None,
             allow_loopback_listen=self._config.allow_local_servers,
