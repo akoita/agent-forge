@@ -219,7 +219,8 @@ class GeminiProvider(LLMProvider):
         }
         if config.response_schema:
             gen_cfg["responseMimeType"] = "application/json"
-            gen_cfg["responseSchema"] = config.response_schema
+            # responseJsonSchema takes standard JSON Schema (additionalProperties too).
+            gen_cfg["responseJsonSchema"] = config.response_schema
         thinking_cfg = self._build_thinking_config(config)
         if thinking_cfg is not None:
             gen_cfg["thinkingConfig"] = thinking_cfg
