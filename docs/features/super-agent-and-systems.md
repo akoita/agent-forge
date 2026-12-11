@@ -16,7 +16,8 @@ Project-level Router–Worker ticket orchestration (`agent-forge super`) and dec
 ## Where it runs
 
 - **Available locally:** `agent-forge super`, `agent-forge system`, Studio Super-Agent chat (`/workspace/super/*`), Python `SystemBuilder` (`agent_forge_cloud.systems`; `agent-forge system` and the Python SDK need `pip install -e packages/agent-forge-cloud`), and TypeScript `SystemBuilder` (`apps/studio/src/sdk/systemSdk.ts`).
-- **Planned:** Managed multi-tenant cloud control plane and observability/kill-switch Admin Console (Milestone 18 issues `#253`–`#254`).
+- **Delivered:** the multi-tenant reference [control plane](../control-plane.md) (`#253`), with `deploy run --live` for real execution (`#299`).
+- **Paused:** the observability and kill-switch Admin Console (`#254`), until Milestone 19 closes.
 
 ## How to use it
 
