@@ -719,7 +719,7 @@ async def _invoke_with_refusal_fallback(
         fallback = _refusal_fallback_model(run, llm, llm_config)
         if not fallback:
             raise
-        data = {"from": llm_config.model, "to": fallback, "reason": str(exc)}
+        data: dict[str, object] = {"from": llm_config.model, "to": fallback, "reason": str(exc)}
         llm_config.model = fallback
         for message in (*run.messages, *prompt_messages):
             message.reasoning_blocks = None
