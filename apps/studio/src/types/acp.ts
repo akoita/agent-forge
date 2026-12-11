@@ -158,6 +158,8 @@ export interface TurnReceipt {
   sandbox?: string;
   /** Problems the agent reported with its task or environment (#506). */
   problems?: { kind: string; detail: string }[];
+  /** The model declined a request and the turn moved to the refusal fallback model. */
+  modelFallback?: { from: string; to: string };
 }
 
 /** Whether a plan step's check passed in a turn: it must have run to count. */

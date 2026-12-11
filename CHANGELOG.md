@@ -5,6 +5,7 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **A fallback when the model declines a request:** a refusal now gets its own Studio error card (`refused`) with a model picker and **Try again**, instead of "The turn failed". `agent.refusal_fallback` (off by default) retries once on another model of the same provider, then keeps it for the run; the switch is journaled as `model_fallback`, shown as a thought line and noted on the receipt (`model_fallback`). `AgentConfig` gains `refusal_fallback` (additive). Anthropic's own server-side fallback is not used, because it moves Sonnet 5.5 to an older model.
 - **Studio shows Claude 5.5's progress notes:** Sonnet 5.5, Opus 5.5 and Fable write short notes between tool calls as thinking blocks, which came back empty, so Studio went quiet during long turns. The Anthropic adapter now asks for them (`thinking.display: "updates"`, only on Anthropic's own API and only where thinking is adaptive), streams each one as `LLMResponse.progress` (additive), and the loop emits it as an `assistant.progress` event that Studio shows as a thought line. Notes are never added to the recorded reply, and the stand-in text for interrupted work is not shown.
 
 ### Changed

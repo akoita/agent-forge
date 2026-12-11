@@ -304,3 +304,16 @@ def test_progress_note_becomes_a_thought_line() -> None:
     body = update["update"]
     assert body["sessionUpdate"] == "agent_thought_chunk"
     assert body["content"]["text"] == "Tests fail on continuations; fixing the parser next."
+
+
+def test_refusal_fallback_becomes_a_thought_line() -> None:
+    event = StreamEvent(
+        seq=1,
+        timestamp="2026-12-11T00:00:00Z",
+        run_id="r1",
+        type="model.fallback",
+        data={"from": "claude-sonnet-5-5", "to": "claude-opus-5-5", "reason": "declined"},
+    )
+    [update] = map_stream_event_to_acp_updates(event, "sess-1")
+    assert update["update"]["sessionUpdate"] == "agent_thought_chunk"
+    assert "continuing on claude-opus-5-5" in update["update"]["content"]["text"]

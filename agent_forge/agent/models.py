@@ -43,6 +43,8 @@ class AgentConfig:
     max_output_tokens: int = DEFAULT_STEP_OUTPUT_TOKENS
     """Output cap for one model call, thinking included (``LLMConfig.max_tokens``)."""
     usage_notes: bool = True
+    refusal_fallback: str = ""
+    """Same-provider model to retry once on after a refusal; empty fails the run."""
     """Follow each step's tool results with the run's usage (#503); off in interactive sessions."""
     model: str = "gemini-4-hydrogen"
     provider: str = "gemini"  # "gemini" | "openai" | "anthropic"

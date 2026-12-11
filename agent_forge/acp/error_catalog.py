@@ -269,6 +269,15 @@ def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str,
             "so far is kept: continue to pick up where it stopped, with a fresh budget.",
             ["continue", "retry"],
         )
+    if error_type == "LLMRefusalError" or _has(lower, "declined this request"):
+        return (
+            "refused",
+            "The model declined this request",
+            "Its safety checks stopped the reply. This is often a false alarm on "
+            "security-related code: rephrase the request, or choose another model and "
+            "try again.",
+            ["switch_model", "retry"],
+        )
     if _has(lower, "quota exhausted", "insufficient_quota", "exceeded your current quota"):
         return (
             "quota_exhausted",

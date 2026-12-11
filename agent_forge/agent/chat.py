@@ -22,6 +22,7 @@ from agent_forge.agent.runner import (
     _create_provider_from_config,
     _max_output_tokens,
     _prepare_agent_run_for_task,
+    _refusal_fallback,
     _sync_context_engine_window,
     attach_skill_tool,
     attach_subagent_tool,
@@ -125,6 +126,7 @@ def _agent_config_from_runtime(
         max_iterations=cfg.agent.max_iterations,
         max_tokens_per_run=cfg.agent.max_tokens_per_run,
         max_output_tokens=_max_output_tokens(cfg.agent),
+        refusal_fallback=_refusal_fallback(cfg.agent),
         usage_notes=False,  # a person is watching; no per-step countdown
         temperature=cfg.agent.temperature,
         profile_id=profile.id if profile is not None else session.profile_id,
