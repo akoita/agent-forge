@@ -10,12 +10,12 @@ import platform
 import secrets
 import shlex
 import shutil
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
+from agent_forge.sandbox.backend_mixins import LiveEgressMixin, SessionDelegateMixin
 from agent_forge.sandbox.base import (
     ExecResult,
     Sandbox,
@@ -98,7 +98,7 @@ _USER_TOOLCHAIN_SUBDIRS: Final[tuple[str, ...]] = (
 )
 
 
-class BwrapSandbox(Sandbox):
+class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
     """Bubblewrap-backed sandbox for fast, daemonless isolation on Linux.
 
     Each ``exec`` launches a fresh ``bwrap`` process over the same workspace
@@ -552,33 +552,7 @@ class BwrapSandbox(Sandbox):
         if self._holder is None or self._repo_path is None:
             msg = "Sandbox is not running"
             raise RuntimeError(msg)
-        policy = resolve_egress_policy(
-            mode,
-            network_enabled=False,
-            allowed_egress_domains=list(extra_domains),
-            repo_path=self._repo_path,
-        )
-        if policy is None:
-            await self._stop_egress_proxy()
-        elif self._egress_proxy is not None:
-            self._egress_proxy.update_policy(
-                policy.domains,
-                allow_any_public=policy.allow_any_public,
-                allowed_ports=policy.ports,
-                http_methods=policy.http_methods,
-            )
-            self._egress_policy = policy
-        else:
-            try:
-                await self._open_egress(policy)
-            except SandboxStartupError as exc:
-                raise ValueError(str(exc)) from exc
-        self._config = replace(
-            self._config,
-            network_mode=policy.mode if policy is not None else "off",
-            allowed_egress_domains=list(extra_domains),
-            network_enabled=False,
-        )
+        policy = await self._switch_network_mode(mode, extra_domains)
         logger.info(
             "sandbox_network_mode_changed",
             backend="bwrap",
@@ -616,62 +590,6 @@ class BwrapSandbox(Sandbox):
             )
         finally:
             os.close(read_fd)
-
-    async def poll_session(
-        self,
-        session_id: str,
-        *,
-        wait_seconds: float = 0.5,
-        offset: int | None = None,
-        max_bytes: int = 32 * 1024,
-    ) -> SessionSnapshot:
-        """Poll a bubblewrap session for new or paginated output."""
-        self._ensure_running()
-        assert self._sessions is not None  # noqa: S101
-        return await self._sessions.poll(
-            session_id,
-            wait_seconds=wait_seconds,
-            offset=offset,
-            max_bytes=max_bytes,
-        )
-
-    async def write_session(
-        self,
-        session_id: str,
-        data: str,
-        *,
-        wait_seconds: float = 0.5,
-        max_bytes: int = 32 * 1024,
-    ) -> SessionSnapshot:
-        """Write input bytes to a running bubblewrap session."""
-        self._ensure_running()
-        assert self._sessions is not None  # noqa: S101
-        return await self._sessions.write(
-            session_id,
-            data,
-            wait_seconds=wait_seconds,
-            max_bytes=max_bytes,
-        )
-
-    async def cancel_session(self, session_id: str) -> SessionSnapshot:
-        """Terminate a bubblewrap session and its process group."""
-        self._ensure_running()
-        assert self._sessions is not None  # noqa: S101
-        return await self._sessions.cancel(session_id)
-
-    async def list_sessions(self) -> list[SessionSnapshot]:
-        """List snapshots of tracked bubblewrap sessions."""
-        if self._sessions is None:
-            return []
-        return await self._sessions.list_sessions()
-
-    async def close_all_sessions(self) -> None:
-        """Cancel and reap all bubblewrap sessions."""
-        if self._sessions is not None:
-            try:
-                await self._sessions.close_all()
-            finally:
-                self._sessions = None
 
     def _collect_toolchain_ro_binds(self) -> list[str]:
         candidates: list[Path] = []
