@@ -780,3 +780,41 @@ def test_task_result_written_only_when_verified(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="not verified"):
         HostedRunService._finalize_task_result(None, record, run)  # type: ignore[arg-type]
     assert not record.report_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_service_echoes_the_authenticated_client_when_service_id_is_omitted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    clients_path = tmp_path / "clients.toml"
+    _write_clients_file(clients_path, allow_local_path=True)
+    monkeypatch.setenv("POA_SERVICE_API_KEY", "test-service-key")
+    app = create_app(
+        config=_service_config(
+            tmp_path,
+            auth_enabled=True,
+            clients_path=clients_path,
+            allow_local_path_sources=True,
+        )
+    )
+
+    async def idle_runner(task: Task) -> None:
+        del task
+
+    app.state.service._worker._task_runner = idle_runner
+    payload = _request_payload(str(repo))
+    del payload["client"]["service_id"]  # type: ignore[attr-defined]
+    transport = httpx.ASGITransport(app=app)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=transport, base_url="http://testserver") as client,
+    ):
+        response = await client.post(
+            "/v1/runs", json=payload, headers={"X-Agent-Forge-API-Key": "test-service-key"}
+        )
+
+    assert response.status_code == 202, response.text
+    assert response.json()["client"]["service_id"] == "proof-of-audit-auditor"

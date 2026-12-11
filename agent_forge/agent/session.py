@@ -25,6 +25,7 @@ from agent_forge.agent.persistence import (
 )
 from agent_forge.config import USER_CONFIG_DIR
 from agent_forge.llm.base import ImageContent, Message, Role, TokenUsage
+from agent_forge.observability.cost import _estimate_cost
 
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -70,6 +71,8 @@ class SessionTurn:
     tokens: TokenUsage = field(default_factory=lambda: TokenUsage(0, 0, 0))
     message_start_index: int = 0
     message_end_index: int = 0
+    cost_usd: float = 0.0
+    """Estimated USD cost of this turn's model calls."""
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize this turn to a JSON-compatible dict."""
@@ -85,6 +88,7 @@ class SessionTurn:
             "tokens": serialize_token_usage(self.tokens),
             "message_start_index": self.message_start_index,
             "message_end_index": self.message_end_index,
+            "cost_usd": round(self.cost_usd, 6),
         }
 
     @classmethod
@@ -103,6 +107,7 @@ class SessionTurn:
             tokens=deserialize_token_usage(data.get("tokens")),
             message_start_index=int(data.get("message_start_index", 0)),
             message_end_index=int(data.get("message_end_index", 0)),
+            cost_usd=float(data.get("cost_usd") or 0.0),
         )
 
 
@@ -152,6 +157,11 @@ class DevSession:
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def total_cost_usd(self) -> float:
+        """Estimated USD cost of every recorded turn."""
+        return sum(turn.cost_usd for turn in self.turns)
 
     def build_context_engine(
         self,
@@ -259,6 +269,11 @@ class DevSession:
             tokens=turn_tokens,
             message_start_index=prev_len,
             message_end_index=len(self.messages),
+            cost_usd=_estimate_cost(
+                run.total_tokens,
+                run.config.model,
+                pricing_overrides=run.config.pricing_overrides or None,
+            ),
         )
         self.turns.append(turn)
         if context_engine is not None:

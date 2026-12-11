@@ -35,18 +35,29 @@ def models() -> None:
 @click.option("--fix-repo", type=click.Path(exists=True, file_okay=False, path_type=Path))
 @click.option("--fix-task", help="Coding task for an independently graded fixture.")
 @click.option("--verify-command", help="Check to run on a fresh checkout with the candidate patch.")
+@click.option(
+    "--sandbox-backend",
+    default=None,
+    type=click.Choice(
+        ["docker", "bwrap", "seatbelt", "native", "auto", "remote"], case_sensitive=False
+    ),
+    help="Sandbox backend for the --fix-repo coding probe.",
+)
 def validate_model(
     profile: str,
     live: bool,
     fix_repo: Path | None,
     fix_task: str | None,
     verify_command: str | None,
+    sandbox_backend: str | None,
 ) -> None:
     """Report tool and coding qualification for a configured model profile."""
     from agent_forge.llm.qualification import qualification_report
 
     _validate_fix_options(live, fix_repo, fix_task, verify_command)
-    config = load_config()
+    config = load_config(
+        cli_overrides={"sandbox.backend": sandbox_backend.lower()} if sandbox_backend else None
+    )
     diagnostics = sys.stderr
     with redirect_stdout(diagnostics):
         try:
@@ -100,7 +111,9 @@ def _grade_model_fix(
 
     run_config = config.model_copy(deep=True)
     _apply_model_profile(run_config, name)
-    run_config.agent.max_iterations = min(run_config.agent.max_iterations, 6)
+    # Ten steps lets a small model read, edit and re-test a one-line fix; the
+    # token cap below still bounds spend.
+    run_config.agent.max_iterations = min(run_config.agent.max_iterations, 10)
     run_config.agent.max_tokens_per_run = min(run_config.agent.max_tokens_per_run, 24_000)
     run_config.sandbox.network_enabled = False
     run_config.sandbox.writable_cache_mounts = False
