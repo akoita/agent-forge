@@ -144,9 +144,9 @@ agent-forge models validate candidate --live \
   --verify-command "python -m pytest -q"
 ```
 
-`--live` caps requests (max 2 requests, retries off, 45s deadline, 256 max output tokens) and `--fix-repo` runs the [verified coding workflow](testing.md#verify-a-coding-run) (6-iteration cap, 24,000-token threshold, 180s deadline). Pass `--model-profile candidate` to `agent-forge run` to use the alias.
+`--live` caps requests (max 2 requests, retries off, 45s deadline, 256 max output tokens) and `--fix-repo` runs the [verified coding workflow](testing.md#verify-a-coding-run) (10-iteration cap, 24,000-token threshold, 180s deadline). Pass `--model-profile candidate` to `agent-forge run` to use the alias.
 
-`--fix-repo` uses the configured sandbox backend, `auto` by default. Run `agent-forge doctor` to see which sandbox works on this machine.
+`--fix-repo` uses the configured sandbox backend, `auto` by default, or the one `--sandbox-backend` names. Run `agent-forge doctor` to see which sandbox works on this machine.
 
 For cheap smoke tests, use `gemini-4-hydrogen`, `openai-gpt6-luna` or `anthropic-haiku55`.
 
@@ -195,7 +195,7 @@ Repositories with `.devcontainer/devcontainer.json` or `.devcontainer.json` reso
 
 With `toolchain = "auto"` (the default) and the default `image`, every project folder runs on `agent-forge-sandbox:universal` ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)). It ships Python 3.13, Node 22 (pnpm, yarn), the latest stable Go, stable Rust (rustfmt, clippy), `build-essential`, `git` and `mise`.
 
-A project that pins tool versions gets them installed by `mise` before the session starts. Any tool mise can fetch as a release binary works; plugin and package backends such as `asdf` and `npm:` are refused during setup.
+A project that pins tool versions gets them installed by `mise` before the session starts. Any tool mise can fetch as a release binary works; plugin and package backends such as `asdf` and `npm:` are refused during setup. The agent's system prompt lists the default runtimes and the pinned versions under `Toolchains`, so it does not probe for them or install others.
 
 The language presets stay available as an explicit opt-in with `toolchain = "<name>"` or `--toolchain <name>`:
 

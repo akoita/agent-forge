@@ -189,6 +189,13 @@ class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
             user_agent=user_agent,
         )
         self._validate_request(request)
+        if client_service_id is not None and request.client.service_id is None:
+            # Echo the authenticated client rather than the omitted field.
+            request = request.model_copy(
+                update={
+                    "client": request.client.model_copy(update={"service_id": client_service_id})
+                }
+            )
 
         owner_service_id = client_service_id or request.client.service_id
         owner_key = owner_service_id or request.client.name
@@ -783,11 +790,9 @@ class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
     def _report_target(self, *, request: RunRequest) -> ReportTarget:
         target = request.target or TargetRef()
         return ReportTarget(
-            submission_kind=target.submission_kind,
-            network=target.network,
-            chain_id=target.chain_id,
-            contract_address=target.contract_address,
-            entry_contract=request.source.entry_contract,
+            kind=target.kind,
+            entry=request.source.entry,
+            attributes=dict(target.attributes),
         )
 
 

@@ -27,7 +27,7 @@ echo ""
 
 asciinema rec "$CAST_FILE" \
     --command "bash $SCRIPT_DIR/demo.sh" \
-    --title "Agent Forge — Autonomous Coding Agent" \
+    --title "Agent Forge — build, run and host verified AI agents" \
     --cols 90 \
     --rows 30 \
     --overwrite
@@ -45,8 +45,7 @@ if command -v svg-term &>/dev/null; then
         --no-cursor \
         --width 90 \
         --height 30 \
-        --padding 18 \
-        --term iterm2
+        --padding 18
     echo "✅ SVG saved: $SVG_FILE"
 else
     echo ""

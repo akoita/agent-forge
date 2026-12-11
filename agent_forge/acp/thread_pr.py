@@ -12,6 +12,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from agent_forge.host_git import safe_git_argv
 from agent_forge.tools.create_pr import CreatePRTool
 from agent_forge.tools.git_common import github_token, parse_github_repo
 from agent_forge.tools.git_push import GitPushTool
@@ -37,7 +38,7 @@ class _HostOnly:
 
 def _git(root: Path, *args: str) -> str:
     proc = subprocess.run(  # noqa: S603
-        ["git", *args],  # noqa: S607
+        safe_git_argv(root, *args),
         cwd=root,
         capture_output=True,
         text=True,
@@ -96,8 +97,8 @@ async def open_pull_request(root: Path, *, branch: str, title: str, body: str) -
 
 def _remote_kind(root: Path) -> str:
     """``github`` for a GitHub origin, ``other`` for another origin, ``""`` for none."""
-    proc = subprocess.run(
-        ["git", "remote", "get-url", "origin"],  # noqa: S607
+    proc = subprocess.run(  # noqa: S603
+        safe_git_argv(root, "remote", "get-url", "origin"),
         cwd=root,
         capture_output=True,
         text=True,
@@ -114,8 +115,8 @@ def _remote_kind(root: Path) -> str:
 
 def folder_info(root: Path) -> dict[str, object]:
     """How threads can land in *root*: whether it is a git repo and has a GitHub remote."""
-    inside = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],  # noqa: S607
+    inside = subprocess.run(  # noqa: S603
+        safe_git_argv(root, "rev-parse", "--show-toplevel"),
         cwd=root,
         capture_output=True,
         text=True,
@@ -123,8 +124,8 @@ def folder_info(root: Path) -> dict[str, object]:
     )
     if inside.returncode != 0:
         return {"git": False, "remote": "", "branch": ""}
-    branch = subprocess.run(
-        ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],  # noqa: S607
+    branch = subprocess.run(  # noqa: S603
+        safe_git_argv(root, "symbolic-ref", "--quiet", "--short", "HEAD"),
         cwd=root,
         capture_output=True,
         text=True,
@@ -196,8 +197,8 @@ def pull_current_branch(root: Path) -> str:
         _git(root, "fetch", "origin", branch)
     except PullRequestError as exc:
         raise PullRequestError(f"Could not fetch {branch} from origin: {exc}") from exc
-    proc = subprocess.run(
-        ["git", "merge", "--ff-only", "FETCH_HEAD"],  # noqa: S607
+    proc = subprocess.run(  # noqa: S603
+        safe_git_argv(root, "merge", "--ff-only", "FETCH_HEAD"),
         cwd=root,
         capture_output=True,
         text=True,

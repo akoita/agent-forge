@@ -328,6 +328,7 @@ class TestACPReplayAndStatefulSessions:
         def _make_sandbox(_cfg: Any) -> AsyncMock:
             sb = AsyncMock()
             sb.exec.return_value = MagicMock(exit_code=0, stdout="", stderr="")
+            sb.describe = MagicMock(return_value={"backend": "fake"})  # sync, like real sandboxes
             return sb
 
         cfg = ForgeConfig()

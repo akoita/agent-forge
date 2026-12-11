@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_forge.host_git import safe_git_argv
 from agent_forge.llm.errors import SandboxError
 from agent_forge.sandbox.factory import create_sandbox
 
@@ -147,7 +148,7 @@ def _git(
     if extra_env:
         env.update(extra_env)
     result = subprocess.run(  # noqa: S603
-        ["git", "-c", "core.hooksPath=" + os.devnull, *args],  # noqa: S607
+        safe_git_argv(directory, "-c", "core.hooksPath=" + os.devnull, *args),
         cwd=directory,
         input=patch,
         env=env,

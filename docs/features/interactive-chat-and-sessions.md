@@ -7,6 +7,7 @@ Persistent multi-turn development sessions with a warm sandbox, live token strea
 - Keeps one warm `Sandbox` container (and active PTY sessions) alive across consecutive turns until `/exit` or `--idle-timeout` expiry.
 - Streams assistant deltas (`--stream/--no-stream`), handles multiline `\` and `"""..."""` input, and stores readline history (`~/.agent-forge/chat_history`).
 - Provides slash commands for diff inspection (`/diff`), snapshot rollback (`/undo`), subagent status (`/subagents`), branch integration (`/apply`), session switching (`/resume`), and manual context compaction (`/compact`, `/context`).
+- Tracks spend: each turn ends with a dim `turn $… · session $…` line, `/cost` lists the cost per turn, and `--max-cost <usd>` stops new turns once the session has spent that much. Costs are estimates from token counts and the model price table, saved with the session.
 - Stores durable repo learnings in `.agent-forge/memory.md` and injects them into prompts via `ContextEngine`.
 
 ## Where it runs
@@ -19,6 +20,7 @@ Local interactive terminal (`agent-forge chat`) and offline CLI management (`age
 # Start or resume an interactive session
 agent-forge chat --repo . --subagents
 agent-forge chat --repo . --resume latest
+agent-forge chat --repo . --max-cost 0.50   # stop new turns after about $0.50
 
 # Inspect or compact saved sessions offline
 agent-forge session list --repo .          # add --all to include sessions with no turns
@@ -32,7 +34,7 @@ agent-forge memory list --repo .
 ## How to test it
 
 ```bash
-pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_controls.py tests/unit/test_repo_memory.py -v
+pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_controls.py tests/unit/test_chat_cost.py tests/unit/test_repo_memory.py -v
 ```
 
 ## Surfaces
@@ -46,6 +48,7 @@ pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_co
 ## Limits
 
 - `/undo` relies on pre/post-turn workspace snapshots and refuses rollback when conflicting external edits are detected unless `--force` is passed.
+- `--max-cost` checks the cap before each turn and caps the turn at what is left, so one turn can end slightly over it.
 - Switching repositories during `/resume` starts a new sandbox for the target repository.
 
 ## Related

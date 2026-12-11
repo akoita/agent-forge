@@ -184,3 +184,44 @@ class TestDockerSetupStep:
             with pytest.raises(SandboxStartupError, match="has no mise"):
                 await sandbox.start(str(tmp_path), SandboxConfig(toolchain_pins=["go@1.26"]))
             assert sandbox._egress_proxy is None
+
+
+def test_describe_toolchains_names_defaults_and_pins_on_the_universal_image() -> None:
+    from agent_forge.sandbox.project_toolchains import describe_toolchains
+
+    line = describe_toolchains(
+        "docker", "agent-forge-sandbox:universal", "universal", ["node@20.11", "go@1.22", "x y"]
+    )
+    assert line.startswith("Preinstalled: Python 3.13")
+    assert line.endswith("come first on PATH: node@20.11, go@1.22.")
+    assert describe_toolchains("docker", "agent-forge-sandbox:latest", "python", []) == ""
+    assert describe_toolchains("bwrap", "agent-forge-sandbox:universal", "universal", []) == ""
+
+
+def test_universal_runtimes_match_the_dockerfile() -> None:
+    from pathlib import Path
+
+    import agent_forge.sandbox as sandbox_pkg
+    from agent_forge.sandbox.project_toolchains import UNIVERSAL_RUNTIMES
+
+    dockerfile = (Path(sandbox_pkg.__file__).parent / "Dockerfile.universal").read_text()
+    described = " ".join(UNIVERSAL_RUNTIMES)
+    for shipped, named in (
+        ("FROM python:3.13", "Python 3.13"),
+        ("node_22.x", "Node.js 22"),
+        ("pnpm yarn", "pnpm and yarn"),
+        ("rustfmt,clippy", "rustfmt and clippy"),
+        ("mypy pytest ruff uv", "uv, pytest, ruff and mypy"),
+    ):
+        assert shipped in dockerfile, shipped
+        assert named in described, named
+
+
+def test_system_prompt_lists_toolchains_only_when_given() -> None:
+    from agent_forge.agent.prompts import build_hosted_system_prompt, build_system_prompt
+
+    assert "- Toolchains: Preinstalled: Go" in build_system_prompt(
+        "t", [], toolchains="Preinstalled: Go."
+    )
+    assert "Toolchains" not in build_system_prompt("t", [])
+    assert "- Toolchains: X" in build_hosted_system_prompt("t", [], toolchains="X")

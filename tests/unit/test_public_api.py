@@ -44,10 +44,15 @@ def _describe(obj: object) -> dict[str, object]:
 
 
 def _current() -> dict[str, object]:
-    return {
+    import agent_forge.testing as testing
+
+    current = {
         name: _describe(getattr(agent_forge, name))
         for name in [n for n in agent_forge.__all__ if n != "__version__"]
     }
+    # The test helpers are public too (ADR-050).
+    current.update({f"testing.{n}": _describe(getattr(testing, n)) for n in testing.__all__})
+    return current
 
 
 def test_public_api_matches_snapshot() -> None:

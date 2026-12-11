@@ -27,7 +27,7 @@ max_tokens_per_run = 1000000   # every model call counts; 40,000 per step
 max_output_tokens = 32000       # output cap per model call, thinking included; a cut-off reply is redone once at 64,000
 default_provider = "gemini"
 default_model = "gemini-4-hydrogen"
-temperature = 0.0
+temperature = 0.0               # not sent to models that reject it: Claude 5+, GPT-5+ and o-series
 system_prompt_path = ""
 approval_mode = "auto"          # "auto", "prompt", or "deny"
 execution_mode = "tool_calling" # "tool_calling" or opt-in "code_mode"
@@ -54,6 +54,7 @@ remote_template = ""            # provider template; "" uses its default
 remote_lifetime_seconds = 3600  # the provider deletes the machine after this long
 remote_options = {}             # provider settings, e.g. { domain = "..." } for E2B; never secrets
 image_registry = "ghcr.io/akoita"  # Prebuilt bundled images; "" always builds locally
+image_signature = "auto"        # "require": use pulled images only when cosign verifies CI's signature; "off" skips
 cpu_limit = 1.0
 memory_limit = "512m"
 timeout_seconds = 300

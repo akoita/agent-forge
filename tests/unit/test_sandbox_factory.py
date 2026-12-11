@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from typing import TYPE_CHECKING
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -14,13 +15,22 @@ from agent_forge.sandbox.factory import create_sandbox
 from agent_forge.sandbox.preflight import PreflightResult
 from tests.unit._cloud import requires_cloud
 
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+
 _OK = PreflightResult(True, "bwrap works")
 _FAIL = PreflightResult(False, "bwrap is not installed", "Install it: sudo apt install bubblewrap")
 
 
+def _no_docker_daemon() -> AbstractContextManager[object]:
+    """Let ``DockerSandbox()`` construct its client without a running daemon."""
+    return patch("agent_forge.sandbox.docker.docker.from_env", return_value=MagicMock())
+
+
 class TestCreateSandbox:
     def test_docker_backend(self) -> None:
-        sandbox = create_sandbox(SandboxConfig(backend="docker"))
+        with _no_docker_daemon():
+            sandbox = create_sandbox(SandboxConfig(backend="docker"))
         assert isinstance(sandbox, DockerSandbox)
 
     def test_bwrap_backend(self) -> None:
@@ -39,6 +49,7 @@ class TestCreateSandbox:
         with (
             patch("agent_forge.sandbox.factory._docker_available", return_value=True),
             patch("agent_forge.sandbox.factory.check_native", return_value=_FAIL),
+            _no_docker_daemon(),
         ):
             sandbox = create_sandbox(SandboxConfig(backend="auto"))
         assert isinstance(sandbox, DockerSandbox)
