@@ -249,5 +249,57 @@
   "run": {
     "kind": "function",
     "signature": "(task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, provider: 'str | None' = None, model: 'str | None' = None, outputs: 'list[str] | None' = None, **agent_options: 'Any') -> 'RunResult'"
+  },
+  "testing.FolderSandbox": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, config: 'SandboxConfig | None' = None) -> 'None'",
+      "exec": "(self, command: 'str', *, timeout_seconds: 'int' = 30) -> 'ExecResult'",
+      "factory": "(cls, config: 'SandboxConfig') -> 'FolderSandbox'",
+      "is_alive": "(self) -> 'bool'",
+      "read_file": "(self, path: 'str') -> 'str'",
+      "start": "(self, repo_path: 'str', config: 'SandboxConfig | None' = None) -> 'None'",
+      "stop": "(self) -> 'None'",
+      "workspace_root": "(self) -> 'str'",
+      "write_file": "(self, path: 'str', content: 'str') -> 'None'"
+    }
+  },
+  "testing.ScriptExhaustedError": {
+    "kind": "class",
+    "members": {}
+  },
+  "testing.ScriptedModel": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, script: 'Sequence[ScriptEntry]', *, model: 'str' = 'scripted') -> 'None'",
+      "complete": "(self, messages: 'list[Message]', tools: 'list[ToolDefinition] | None' = None, config: 'LLMConfig | None' = None) -> 'LLMResponse'",
+      "factory": "(self, *_args: 'Any') -> 'ScriptedModel'",
+      "remaining": "(self) -> 'int'",
+      "stream": "(self, messages: 'list[Message]', tools: 'list[ToolDefinition] | None' = None, config: 'LLMConfig | None' = None) -> 'AsyncIterator[LLMResponse]'",
+      "tool_calls_made": "(self) -> 'list[str]'"
+    }
+  },
+  "testing.Step": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, text: 'str' = '', tool_calls: 'tuple[tuple[str, dict[str, Any]], ...]' = (), usage: 'TokenUsage' = <factory>) -> None",
+      "to_response": "(self, model: 'str') -> 'LLMResponse'"
+    }
+  },
+  "testing.call": {
+    "kind": "function",
+    "signature": "(tool: 'str', /, **arguments: 'Any') -> 'Step'"
+  },
+  "testing.calls": {
+    "kind": "function",
+    "signature": "(*steps: 'Step', text: 'str' = '') -> 'Step'"
+  },
+  "testing.init_repo": {
+    "kind": "function",
+    "signature": "(path: 'str | Path', files: 'Mapping[str, str | bytes]') -> 'Path'"
+  },
+  "testing.reply": {
+    "kind": "function",
+    "signature": "(text: 'str') -> 'Step'"
   }
 }
