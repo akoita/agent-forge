@@ -111,6 +111,14 @@ class SuperDispatchBody(BaseModel):
     verify_command: str | None = Field(default=None, max_length=1000)
 
 
+class ThreadInboxBody(BaseModel):
+    """Request body for answering a Needs you item from the thread chat."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approve", "reject"]
+
+
 class SuperInboxResolveBody(BaseModel):
     """Request body for approving or rejecting a Super-Agent Inbox item."""
 
@@ -541,6 +549,40 @@ def _register_folder_routes(
         root = _root()
         threads.folder(root, fresh=True)
         return {"summary": summary, **await asyncio.to_thread(threads.snapshot, root)}
+
+
+def _register_thread_inbox_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    threads: ThreadService,
+) -> None:
+    """Routes that answer the Super-Agent's Needs you items from Studio (#564)."""
+
+    def _root() -> Path:
+        return thread_root(workspace.require().root)
+
+    @app.post("/workspace/super/threads/inbox/{item_id}/resolve")
+    async def super_thread_inbox_resolve(
+        request: Request, item_id: str, body: ThreadInboxBody
+    ) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        root = _root()
+        try:
+            await threads.resolve_inbox(root, item_id, body.decision)
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return await asyncio.to_thread(threads.snapshot, root)
+
+    @app.post("/workspace/super/threads/inbox/{item_id}/fix")
+    async def super_thread_inbox_fix(request: Request, item_id: str) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        root = _root()
+        try:
+            thread = await threads.fix_inbox(root, item_id)
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return {"thread": thread, **await asyncio.to_thread(threads.snapshot, root)}
 
 
 def _register_thread_action_routes(
