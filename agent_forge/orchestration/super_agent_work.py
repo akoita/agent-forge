@@ -115,6 +115,11 @@ An empty value skips the ticket's own check: the ticket ends ready, marked unche
 A split swarm sets it on each part, because the folder's whole check would also run
 the tests of parts that have not landed yet."""
 
+INPUT_CHECK_KEY = "input_check"
+"""Project input metadata: the folder's verify command run once on the merged result.
+
+Holds ``passed``, ``revision``, ``command``, ``exit_code`` and ``summary``."""
+
 USAGE_PROMPT_TOKENS_KEY = "usage_prompt_tokens"
 """Ticket metadata: prompt tokens of every worker attempt so far."""
 USAGE_COMPLETION_TOKENS_KEY = "usage_completion_tokens"
@@ -162,6 +167,8 @@ class DispatchBatchResult:
     blocked_ids: tuple[str, ...]
     failed_ids: tuple[str, ...]
     inbox_items: tuple[InboxItem, ...]
+    input_check: dict[str, Any] | None = None
+    """The whole check on the merged result (see :data:`INPUT_CHECK_KEY`), once it ran."""
 
 
 TicketWorkerFn = Callable[[TicketExecutionContext], Awaitable[WorkerExecutionResult]]

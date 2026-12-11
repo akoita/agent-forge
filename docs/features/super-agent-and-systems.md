@@ -6,6 +6,8 @@ Project-level Router–Worker ticket orchestration (`agent-forge super`) and dec
 
 - **Super-Agent (`agent-forge super`):** Routes user requests via `IntakeRouter` and an admission matrix (`guarded`, `strict`, `auto`) into a persistent `TicketLedger`, dispatches parallel worktree workers, verifies candidates, and integrates passing branches (`--auto-integrate`).
 - **Ticket planning:** A model splits each request into tickets with scopes, dependencies, kind and risk (`super_agent.planner = "auto"`, the default, whenever the planner's provider has a key). Its plan is checked against the ticket schema. When the call fails or the answer is invalid, or no key is set, the heuristic split answers instead. That split reads list markers and file names. The request, raw answer, drafts, tokens and cost are journaled on the input under `metadata.planner`, and `replay_planner(ledger, input_id)` routes the same tickets again without a model. The planning call's tokens count against the run budget. A ticket whose text names a destructive action is flagged for approval whatever the model says. Results: [planner eval](../eval/super-planner-2026-12.md).
+- **Checks per part, then the whole input:** When the planner splits work that changes files, it gives each ticket a `check_command` that runs only that part's tests, such as `pytest tests/test_a.py`. A ticket is checked with its own command, not the folder's verify command, because the other parts' tests still fail until they merge. Once every ticket of an input has merged, the verify command runs once on the merged result and is stored under `metadata.input_check` on the input. A failure goes to the inbox as an `input_check` item with the end of the output. `agent-forge super run` prints the result and exits 1 on a failure.
+- **One ticket when no part can pass alone:** With a verify command set, a split where some ticket has no `check_command` and does not depend on every other changing ticket is planned as one ticket. The planner record says so under `split_merged`.
 - **No-change tickets:** When a worker returns an empty patch, the Super-Agent runs the verify command on the unchanged base revision. If it passes, the ticket is marked `integrated` with `verification_reason: already_satisfied`, because earlier work already did the job. Otherwise the ticket retries, then goes to the inbox. With no verify command, nothing can check the base, so the ticket ends at once as `integrated` with `verification_reason: no_change`; Studio shows it as **Nothing to change**.
 - **No verify command:** When neither a verify command nor a verifier is set, a changed ticket goes straight to `ready_for_review` with `verification_reason: unverified`. It does not retry or wait in the inbox. Automatic and bulk integration skip it; you integrate it by name after you review the diff.
 - **Studio Super-Agent chat:** A conversational supervisor that starts worker threads, follows them, steers or stops them. A finished thread merges into your branch on its own; its diff and conversation stay in the thread. See [Use it in Studio](#use-it-in-studio).
@@ -41,7 +43,7 @@ Open the Super-Agent from the activity bar. Threads, landing their work, models,
 ## How to test it
 
 ```bash
-pytest tests/unit/test_super_agent.py tests/unit/test_super_planner.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
+pytest tests/unit/test_super_agent.py tests/unit/test_super_planner.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_input_check.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
 (cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx)
 ```
 
@@ -58,7 +60,6 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_planner.py tests/uni
 ## Limits
 
 - Status is `partial`, and the Super-Agent is **experimental**: use a single session (`agent-forge run`) by default. On the [orchestration comparison](../eval/orchestration-2026-12.md) (Haiku 5.5, 2026-12-10) it verified 17 of 21 runs against 21 of 21 for a single session, at 2.4 times the cost. It matched a single session on single-part tasks but verified only 5 of 9 multi-part runs. See [status](../status.md).
-- When the planner splits independent parts, each ticket is checked against the whole verify command, so a part fails while the other parts' tests still fail ([#545](https://github.com/akoita/agent-forge/issues/545)). Give a ticket its own `check_command`, or ask for one ticket.
 - `agent-forge system run` runs the stub simulator unless a real worker and check are supplied, and so does a control-plane dispatch with `--dry-run` (the default). Reports then say `outcome: simulated` and never claim verification. `agent-forge deploy run --live` runs real agents and independent checks ([live runs](../control-plane.md#live-runs)). The Admin Console (`#254`) is paused.
 
 ## Related

@@ -23,6 +23,7 @@ from agent_forge.orchestration.super_agent_work import (
     _READ_ONLY_KINDS,
     CHECK_COMMAND_KEY,
     FOLLOW_UPS_KEY,
+    INPUT_CHECK_KEY,
     NO_CHANGE_SUMMARY,
     NO_VERIFIER_SUMMARY,
     PART_UNCHECKED_SUMMARY,
@@ -57,6 +58,7 @@ if TYPE_CHECKING:
 __all__ = [
     "CHECK_COMMAND_KEY",
     "FOLLOW_UPS_KEY",
+    "INPUT_CHECK_KEY",
     "NO_CHANGE_SUMMARY",
     "NO_VERIFIER_SUMMARY",
     "PART_UNCHECKED_SUMMARY",
@@ -1097,7 +1099,99 @@ class SuperAgentDispatcher:
                 # work. Keep the branch and the ticket as they are, so the
                 # reviewer can fix the folder and integrate again.
                 outcomes.append(TicketDispatchOutcome(ticket=ticket, integration=int_result))
-            return outcomes
+        merged_inputs = dict.fromkeys(
+            o.ticket.parent_input_id
+            for o in outcomes
+            if o.ticket.state == TicketState.INTEGRATED and o.ticket.parent_input_id
+        )
+        for input_id in merged_inputs:
+            await self.check_whole_input(input_id)
+        return outcomes
+
+    async def check_whole_input(self, input_id: str) -> TicketVerificationResult | None:
+        """Check an input's merged result once every ticket that changes files has merged.
+
+        Each ticket was checked on its own base, and a part's ``check_command`` runs
+        only that part's tests. So once the last ticket merges, the folder's verify
+        command runs once on the target branch. The result is stored under
+        ``input_check`` on the input's metadata. A failure goes to the inbox with the
+        end of the check output.
+
+        Returns:
+            The check result, or ``None`` when no check is due: a ticket is still
+            open, the input changed nothing or was one ticket checked with the
+            folder command, no verify command is set, or this revision was checked.
+        """
+        tickets = self.ledger.list_tickets(parent_input_id=input_id)
+        changing = [t for t in tickets if t.kind not in _ANSWER_KINDS]
+        if not changing or any(t.state != TicketState.INTEGRATED for t in changing):
+            return None
+        own_checks = any(CHECK_COMMAND_KEY in t.metadata for t in changing)
+        if len(changing) < 2 and not own_checks:
+            return None
+        command = self._verify_command.strip()
+        if not command and self._verifier_fn is None:
+            return None
+        try:
+            revision = await self.worktree_manager.revision(self._target_branch or "HEAD")
+        except Exception:  # noqa: BLE001 — no target to check
+            return None
+        try:
+            recorded = self.ledger.get_input(input_id).metadata.get(INPUT_CHECK_KEY)
+        except KeyError:
+            return None
+        if isinstance(recorded, dict) and recorded.get("revision") == revision:
+            return None
+        try:
+            result = await verify_patch_independently(
+                repo_root=self.repo_root,
+                base_revision=revision,
+                patch="",
+                ticket=changing[-1],
+                verifier_fn=self._verifier_fn,
+                verify_command=command,
+                sandbox_config=self._sandbox_config,
+                sandbox_factory=self._sandbox_factory,
+                active_sandboxes=self._active_verification_sandboxes,
+                allow_empty=True,
+            )
+        except Exception as exc:  # noqa: BLE001 — a check that cannot run fails closed
+            result = TicketVerificationResult(
+                passed=False,
+                summary=f"The whole check could not run: {exc}",
+                stderr=str(exc),
+                reason="verification_error",
+            )
+        self.ledger.update_input_metadata(
+            input_id,
+            {
+                INPUT_CHECK_KEY: {
+                    "passed": result.passed,
+                    "revision": revision,
+                    "command": result.command,
+                    "exit_code": result.exit_code,
+                    "summary": result.summary,
+                }
+            },
+        )
+        if not result.passed:
+            parts = len(changing)
+            item = self.attention_budget.enqueue_escalation(
+                self.ledger,
+                kind="input_check",
+                ticket_ids=[t.ticket_id for t in changing],
+                summary=(
+                    f"All {parts} ticket{'s' if parts != 1 else ''} merged, "
+                    "but the whole check failed on the merged result"
+                ),
+                detail=_failure_detail(result),
+            )
+            await self._publish(
+                EventType.SUPER_INBOX_UPDATED,
+                input_id,
+                {"item_id": item.item_id, "ticket_ids": item.ticket_ids, "kind": item.kind},
+            )
+        return result
 
     def _select_dispatchable_tickets(
         self,
@@ -1282,7 +1376,17 @@ class SuperAgentDispatcher:
             blocked_ids=blocked_ids,
             failed_ids=failed_ids,
             inbox_items=tuple(self.ledger.list_inbox(unresolved_only=True)),
+            input_check=self._recorded_input_check(parent_input_id),
         )
+
+    def _recorded_input_check(self, input_id: str | None) -> dict[str, Any] | None:
+        if input_id is None:
+            return None
+        try:
+            recorded = self.ledger.get_input(input_id).metadata.get(INPUT_CHECK_KEY)
+        except KeyError:
+            return None
+        return dict(recorded) if isinstance(recorded, dict) else None
 
 
 __all__ = [
