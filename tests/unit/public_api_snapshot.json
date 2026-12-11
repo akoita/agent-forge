@@ -7,6 +7,7 @@
       "provider": "(self) -> 'str'",
       "run": "(self, task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, base_revision: 'str | None' = None, event_bus: 'EventBus | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, keep_workspace: 'bool' = False) -> 'RunResult'",
       "run_sync": "(self, task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, base_revision: 'str | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, keep_workspace: 'bool' = False) -> 'RunResult'",
+      "session": "(self, *, repo: 'str | Path | None' = None, files: 'Mapping[str, str | bytes] | None' = None, resume: 'str | None' = None, sessions_dir: 'str | Path | None' = None, persist: 'bool' = True) -> 'Session'",
       "stream": "(self, task: 'str', **run_options: 'Any') -> 'AsyncIterator[StreamEvent]'"
     }
   },
@@ -191,6 +192,20 @@
     "members": {
       "__init__": "(self, backend: 'str' = 'docker', image: 'str' = 'agent-forge-sandbox:latest', runtime: 'str' = <factory>, toolchain: 'str' = 'auto', dockerfile: 'str' = '', build_context: 'str' = '', build_args: 'dict[str, str]' = <factory>, build_target: 'str | None' = None, setup_command: 'str' = '', toolchain_pins: 'list[str]' = <factory>, setup_timeout_seconds: 'int' = 300, workspace_path: 'str' = '/workspace', cpu_limit: 'float' = 1.0, memory_limit: 'str' = '512m', timeout_seconds: 'int' = 300, network_enabled: 'bool' = False, writable_cache_mounts: 'bool' = False, mount_host_toolchains: 'bool' = True, extra_ro_binds: 'list[str]' = <factory>, allowed_egress_domains: 'list[str]' = <factory>, network_mode: 'str' = '', published_ports: 'list[str]' = <factory>, env_vars: 'dict[str, str]' = <factory>, session_max_duration_seconds: 'int' = 0, allow_local_servers: 'bool' = False, remote_provider: 'str' = '', remote_template: 'str' = '', remote_lifetime_seconds: 'int' = 3600, remote_options: 'dict[str, str]' = <factory>) -> None",
       "session_duration_cap_seconds": "(self) -> 'int'"
+    }
+  },
+  "Session": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, agent: 'Agent', dev_session: 'DevSession', *, store: 'SessionStore | None', scratch: 'bool') -> 'None'",
+      "close": "(self) -> 'None'",
+      "id": "(self) -> 'str'",
+      "open": "(cls, agent: 'Agent', *, repo: 'str | Path | None', files: 'Mapping[str, str | bytes] | None', resume: 'str | None', sessions_dir: 'str | Path | None', persist: 'bool') -> 'Session'",
+      "send": "(self, prompt: 'str', *, output_type: 'Any' = None) -> 'RunResult'",
+      "send_sync": "(self, prompt: 'str', *, output_type: 'Any' = None) -> 'RunResult'",
+      "total_cost_usd": "(self) -> 'float'",
+      "turns": "(self) -> 'list[Turn]'",
+      "workspace": "(self) -> 'str'"
     }
   },
   "SessionStore": {

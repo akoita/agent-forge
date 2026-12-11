@@ -39,6 +39,7 @@ _PUBLIC: dict[str, str] = {
     "create_sandbox": "agent_forge.sandbox.factory",
     # Seam 3: the durable session log
     "SessionStore": "agent_forge.sdk",
+    "Session": "agent_forge.sdk_session",
     "FileSessionStore": "agent_forge.sdk",
     "RunJournal": "agent_forge.agent.journal",
     "replay_journal": "agent_forge.agent.journal",
@@ -81,6 +82,7 @@ __all__ = [
     "RunState",
     "Sandbox",
     "SandboxConfig",
+    "Session",
     "SessionStore",
     "TokenUsage",
     "Tool",
@@ -119,6 +121,7 @@ if TYPE_CHECKING:
     from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
     from agent_forge.sandbox.factory import create_sandbox
     from agent_forge.sdk import Agent, FileSessionStore, RunResult, SessionStore, run
+    from agent_forge.sdk_session import Session
     from agent_forge.tools import create_default_registry
     from agent_forge.tools.base import Tool, ToolRegistry, ToolResult
     from agent_forge.tools.function_tool import FunctionTool, function_tool

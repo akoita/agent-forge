@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.events import EventBus
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
+    from agent_forge.sdk_session import Session
     from agent_forge.stream import StreamEvent
     from agent_forge.tools.base import Tool, ToolRegistry
 
@@ -344,6 +345,7 @@ class Agent:
         output_type: Any,
         scratch: bool,
         stream_text: bool = False,
+        dev_session: Any = None,
     ) -> RunResult:
         from agent_forge.agent.runner import build_agent_config, run_agent_task
         from agent_forge.agent.verification import VerificationWorkspace, describe_outputs
@@ -351,6 +353,8 @@ class Agent:
         agent_config = build_agent_config(self.config, self.provider, profile=self.profile)
         agent_config.model = self.model
         agent_config.hooks = [*agent_config.hooks, *self._hooks]
+        if dev_session is not None:
+            agent_config.usage_notes = False  # a conversation, not a countdown
         if outputs and verify_command is None:
             msg = "outputs need a verify_command: the outputs are what it checks"
             raise ValueError(msg)
@@ -416,6 +420,7 @@ class Agent:
                 prompt_scope=self.profile.prompt_scope if self.profile else None,
                 task_guidance=self._task_guidance(scratch=scratch),
                 instructions=self.instructions,
+                dev_session=dev_session,
             )
         output = submit.value if submit is not None and submit.submitted else None
         return RunResult.from_run(run, output=output, workspace=repo_path)
@@ -480,6 +485,41 @@ class Agent:
 
         async for event in stream_run(_start):
             yield event
+
+    def session(
+        self,
+        *,
+        repo: str | Path | None = None,
+        files: Mapping[str, str | bytes] | None = None,
+        resume: str | None = None,
+        sessions_dir: str | Path | None = None,
+        persist: bool = True,
+    ) -> Session:
+        """Start, or resume, a multi-turn conversation with this agent.
+
+        Each :meth:`Session.send` is one turn that sees the earlier turns.
+        The agent edits *repo* in place (there is no verify step per turn).
+        Without *repo*, the session works in a scratch folder seeded with
+        *files*, removed by :meth:`Session.close`.
+
+        Args:
+            repo: The folder to work on, or ``None`` for a scratch folder.
+            files: Files for the scratch folder.
+            resume: Id of a saved session to continue; its folder is used.
+            sessions_dir: Where sessions are saved
+                (``~/.agent-forge/sessions`` by default).
+            persist: Save the session after every turn, so it can be resumed.
+        """
+        from agent_forge.sdk_session import Session
+
+        return Session.open(
+            self,
+            repo=repo,
+            files=files,
+            resume=resume,
+            sessions_dir=sessions_dir,
+            persist=persist,
+        )
 
     def run_sync(
         self,

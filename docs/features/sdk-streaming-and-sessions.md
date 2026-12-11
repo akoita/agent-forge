@@ -1,6 +1,6 @@
 # Streaming and sessions
 
-Show a run's progress as it happens, from your own Python app. Start with the [Python SDK](python-sdk.md) page for `Agent` and `RunResult`; decisions are in [ADR-050](../adr/050-sdk-for-agentic-apps.md).
+Show a run's progress as it happens, and hold a conversation over several turns, from your own Python app. Start with the [Python SDK](python-sdk.md) page for `Agent` and `RunResult`; decisions are in [ADR-050](../adr/050-sdk-for-agentic-apps.md).
 
 ```mermaid
 sequenceDiagram
@@ -48,10 +48,35 @@ asyncio.run(main())
 
 Every event has `run_id`, `kind` and `to_dict()`, for sending as JSON (for example, server-sent events). Leaving the loop early cancels the run. To receive every internal event instead, pass your own `EventBus` to `run(event_bus=...)`.
 
+## Hold a conversation
+
+`Agent.session()` returns a `Session`. Each `send` is one turn that sees the earlier ones, using the same session state as `agent-forge chat` and Studio.
+
+```python
+from agent_forge import Agent
+
+agent = Agent(instructions="You maintain this project's changelog.")
+with agent.session(repo=".") as chat:
+    chat.send_sync("What changed since the last release?")
+    reply = chat.send_sync("Write that as a CHANGELOG entry.")
+    print(reply.message, chat.total_cost_usd)
+    saved = chat.id
+
+later = agent.session(resume=saved)          # continues the same conversation
+```
+
+| Rule | Behavior |
+| --- | --- |
+| The folder | The agent edits `repo` in place; turns have no verify step. Without `repo`, a scratch folder seeded with `files` is used and `close()` removes it. |
+| Each turn | `send(prompt, output_type=None)` (or `send_sync`) returns a `RunResult`; `output_type` works as in `run`. Turns run one at a time. |
+| History | `turns` lists each `Turn` (`prompt`, `reply`, `state`, `run_id`, `total_tokens`, `cost_usd`). |
+| Saving | After every turn under `~/.agent-forge/sessions/<id>` (`sessions_dir=` to change, `persist=False` to skip). `resume=<id>` continues in the saved folder. |
+| Limits | The per-step usage line is left out, as in chat; the run limits still apply to each turn. |
+
 ## How to test it
 
 ```bash
-pytest tests/unit/test_sdk_stream.py -v
+pytest tests/unit/test_sdk_stream.py tests/unit/test_sdk_sessions.py -v
 ```
 
 ## Related
