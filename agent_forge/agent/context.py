@@ -848,6 +848,7 @@ class ContextEngine:
                             content=stub,
                             tool_call_id=msg.tool_call_id,
                             tool_calls=msg.tool_calls,
+                            is_error=msg.is_error,
                         )
                     )
                 else:

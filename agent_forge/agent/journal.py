@@ -248,6 +248,7 @@ def _message_from_payload(data: dict[str, Any]) -> Message:
         reasoning_blocks=list(raw_reasoning) if isinstance(raw_reasoning, list) else None,
         response_id=(str(data["response_id"]) if data.get("response_id") is not None else None),
         images=persistence.deserialize_images(data.get("images")),
+        is_error=data.get("is_error") is True,
     )
 
 
@@ -432,6 +433,7 @@ def _reconcile_actions(
                         role=Role.TOOL,
                         content=format_tool_output(result),
                         tool_call_id=call_id,
+                        is_error=result.exit_code != 0,
                     )
                 )
             run.tool_invocations.append(

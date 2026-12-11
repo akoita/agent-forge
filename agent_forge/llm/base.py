@@ -109,6 +109,12 @@ class Message:
     Adapters that can send it as its own text block do; the rest append it to
     the tool result (:func:`tool_content_with_note`).
     """
+    is_error: bool = False
+    """True on a tool result whose tool call failed (a nonzero exit code).
+
+    Adapters that support it flag the result as an error to the model, such as
+    Anthropic's ``is_error`` on a ``tool_result`` block.
+    """
 
 
 def tool_content_with_note(msg: Message) -> str:

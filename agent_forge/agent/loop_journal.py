@@ -64,6 +64,8 @@ def _serialize_message_payload(message: Message, *, index: int) -> dict[str, Any
         payload["reasoning_blocks"] = message.reasoning_blocks
     if message.images:
         payload["images"] = [asdict(img) for img in message.images]
+    if message.is_error:
+        payload["is_error"] = True
     return payload
 
 

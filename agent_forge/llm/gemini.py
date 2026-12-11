@@ -268,7 +268,12 @@ class GeminiProvider(LLMProvider):
                     {
                         "functionResponse": {
                             "name": tool_names.get(msg.tool_call_id, msg.tool_call_id),
-                            "response": {"result": tool_content_with_note(msg)},
+                            # Gemini reads an "error" key as a failed call.
+                            "response": {
+                                ("error" if msg.is_error else "result"): (
+                                    tool_content_with_note(msg)
+                                )
+                            },
                         }
                     }
                 )
