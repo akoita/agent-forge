@@ -1,6 +1,6 @@
 # SDK building blocks for apps
 
-Build an app on `agent_forge.Agent`: give the agent your own functions, decide what it may do, and get typed results. Start with the [Python SDK](python-sdk.md) page for `Agent`, `RunResult` and the seams; design decisions are in [ADR-050](../adr/050-sdk-for-agentic-apps.md).
+Build an app on `agent_forge.Agent`: give the agent your own functions, decide what it may do, get typed results, and run tasks that need no repository. Start with the [Python SDK](python-sdk.md) page for `Agent`, `RunResult` and the seams; design decisions are in [ADR-050](../adr/050-sdk-for-agentic-apps.md).
 
 ```mermaid
 flowchart LR
@@ -76,10 +76,37 @@ ticket = result.output   # a Ticket, or None if the run failed
 | No result | The model is reminded up to twice; then the run ends `verification_failed` and `output` is `None`. |
 | With `verify_command` | Both must hold: the check passes on a clean checkout and a valid result is submitted. |
 
+## Run without a repository
+
+Not every task is about a codebase. Leave out `repo` and the run gets a fresh scratch folder, seeded with `files` and removed afterwards.
+
+```python
+from agent_forge import Agent
+
+agent = Agent(instructions="Write for a non-technical reader. Keep it under 200 words.")
+result = agent.run_sync(
+    "Summarize the sales figures in sales.csv into summary.md",
+    files={"sales.csv": open("sales.csv").read()},
+    outputs=["summary.md"],
+    verify_command="test -s summary.md",
+)
+print(result.artifacts["summary.md"].decode())
+```
+
+| Option | What it does |
+| --- | --- |
+| `files={"path": str or bytes}` | Written into the scratch folder before the run. Paths must stay inside it. Only without `repo`. |
+| `keep_workspace=True` | Keep the scratch folder; `result.workspace` is its path. Otherwise get results through `outputs` or `output_type`. |
+| `Agent(instructions=...)` | Your app's instructions, added to the system prompt after the built-in rules, which they do not replace. |
+| `Agent(profile="name", profiles_dir=...)` | An [agent profile](../extending.md#creating-agent-profiles): its task guidance, scope and hooks, and defaults for provider, model, steps and effort. Explicit arguments win. |
+
+A scratch run without a profile uses the built-in `general` task guidance instead of the coding one. A run on a `repo` keeps the coding guidance unless a profile replaces it.
+
 ## How to test it
 
 ```bash
-pytest tests/unit/test_function_tools.py tests/unit/test_structured_output.py -v
+pytest tests/unit/test_function_tools.py tests/unit/test_structured_output.py \
+  tests/unit/test_sdk_scratch_runs.py -v
 ```
 
 Test your own app the same way with [`agent_forge.testing`](python-sdk.md#test-your-app-without-a-key).
