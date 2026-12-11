@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from types import TracebackType
 
     from agent_forge.agent.session import DevSession, SessionStore
     from agent_forge.sdk import Agent, RunResult
@@ -175,12 +174,7 @@ class Session:
         """Use as ``with agent.session() as chat:``."""
         return self
 
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
+    def __exit__(self, *_exc_info: object) -> None:
         """Close the session."""
         self.close()
 
@@ -188,11 +182,6 @@ class Session:
         """Use as ``async with agent.session() as chat:``."""
         return self
 
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
+    async def __aexit__(self, *_exc_info: object) -> None:
         """Close the session."""
         self.close()
