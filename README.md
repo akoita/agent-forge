@@ -23,7 +23,7 @@
 
 ---
 
-Agent Forge gives an AI model a task, lets it work in an isolated sandbox, and checks the result with your own command before the run succeeds. It powers an [agentic coding Studio](docs/features/acp-and-studio.md), a [framework for agentic apps](docs/extending.md), and [multi-agent systems](docs/system-spec.md) you can [host](docs/hosted-service.md). Coding is the first and most mature use case.
+Agent Forge gives an AI model a task, lets it work in an isolated sandbox, and checks the result with your own command before the run succeeds. It powers an [agentic coding Studio](docs/features/acp-and-studio.md), a [framework for agentic apps](docs/features/agentic-apps.md), and [multi-agent systems](docs/system-spec.md) you can [host](docs/hosted-service.md). Coding is the first and most mature use case.
 
 > [!IMPORTANT]
 > **Alpha software.** The harness is built and tested, and live checks so far use one model (Claude Haiku 5.5). No public benchmark has run yet. The [status page](docs/status.md) says what is measured, what is only tested, and what is planned.
@@ -69,7 +69,7 @@ agent-forge studio --workspace /tmp/buggy-app   # the web editor; builds its UI 
 - Parallel sessions on Git worktrees, app preview, Git status and themes. [Sessions](docs/features/studio-sessions.md) &middot; [Preview](docs/features/studio-agent-workflow.md) &middot; [Git](docs/features/studio-git.md)
 - The same agent in a terminal chat or your IDE (Zed, JetBrains, Neovim). [Chat](docs/features/interactive-chat-and-sessions.md) &middot; [ACP](docs/acp-ide-interop.md)
 
-**[Agentic app framework](docs/extending.md)**
+**[Agentic app framework](docs/features/agentic-apps.md)**
 
 - **Verified runs** from a script or CI: a run passes only when your check command passes. [Guide](docs/features/verified-coding-runs.md)
 - Any model: Gemini, Claude, GPT, OpenRouter or a local model. [Configuration](docs/configuration.md)
