@@ -431,6 +431,8 @@ class AnthropicProvider(LLMProvider):
             "tool_use_id": msg.tool_call_id or "",
             "content": msg.content,
         }
+        if msg.is_error:
+            block["is_error"] = True
         previous = api_messages[-1] if api_messages else None
         if (
             previous is not None
