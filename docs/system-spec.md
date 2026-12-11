@@ -3,19 +3,17 @@
 Define single-agent and multi-agent topologies declaratively in `system.yaml` (schema `agent-forge.io/v1alpha1`), validate graph and security policies statically, and run local dry-run simulations before cloud deployment.
 
 > [!WARNING]
-> **`agent-forge system run` simulates unless you supply a real worker and check.**
-> Without a `worker_fn` plus a `verifier_fn` or `verify_command`, the stub simulator
-> completes each step. The report then has `simulated: true`, `outcome: "simulated"`,
-> `verified_rate: 0.0` and `contract_passed: false`. The topology check is reported in
-> `simulated_rate` and `simulation_passed`, and the CLI prints `SIMULATED`, not `PASS`.
+> **`agent-forge system run` simulates by default.** Add `--live` to run real agents.
+> A simulated report has `simulated: true`, `outcome: "simulated"`,
+> `verified_rate: 0.0` and `contract_passed: false`; the CLI prints `SIMULATED`, not `PASS`.
 
-| Report field | Simulated run | Real worker and check |
+| Report field | Simulated run (default) | `--live` |
 | --- | --- | --- |
 | `simulated` | `true` | `false` |
 | `outcome` | `simulated` | `verified` or `failed` |
-| `verified_rate` | `0.0` | share of verified steps |
+| `verified_rate` | `0.0` | share of verified agents |
 | `contract_passed` | `false` | `eval_contract` met |
-| `simulation_passed` | `eval_contract` met by simulated steps | `false` |
+| `simulation_passed` | `eval_contract` met by simulated steps | not set |
 | CLI exit code | `0` when `simulation_passed` | `0` when `contract_passed` |
 
 ## Architecture Overview
@@ -41,13 +39,34 @@ agent-forge system plan examples/systems/multi-agent-coding.yaml --output-format
 # Dry-run the declared system locally on isolated Git worktrees
 agent-forge system run examples/systems/single-agent.yaml \
   --goal "Fix health endpoint" --repo . --dry-run
+
+# Run real agents on a scratch copy of the repo; --apply writes the verified patch back
+export GEMINI_API_KEY=...
+agent-forge system run examples/systems/single-agent.yaml \
+  --goal "Fix health endpoint" --repo . --live --apply
 ```
 
-`--live` exits with an error for now. The CLI has no real worker, so a live run would still be simulated. Use `agent-forge super run` to run a model on a goal.
+## Live runs on your machine
+
+`--live` runs the system with the same executor as the [control plane](control-plane.md#live-runs), on this machine:
+
+1. The committed files of `--repo` (at `HEAD`) are copied into a scratch workspace. Uncommitted changes are left out.
+2. Each agent becomes a ticket; edges are dependencies. Each runs with its declared model, tools, sandbox, approval mode and budget.
+3. Each patch is checked on a clean checkout in an offline sandbox (the agent's `verify_command`, else `eval_contract.verify_command`), then merged in dependency order.
+4. The report lists each agent's state, the merged patch and the tokens and cost used.
+
+| Rule | What happens |
+| --- | --- |
+| Keys | An agent gets a provider key only if it declares it under `secrets` (`env_var: GEMINI_API_KEY`), read from your environment. Otherwise the run stops before any model call and names the variable. Keys never enter a sandbox. |
+| Your repository | Not modified, unless `--apply` and the contract passed. The patch must apply cleanly. |
+| Workspace | Removed after the run; `--keep-workspace` keeps it and prints the path. |
+| Not supported live | Agents that bind MCP servers or extensions fail the run, as in the control plane. |
+
+From Python: `await run_system(spec, goal=..., repo=..., live=True, apply=False)` from `agent_forge_cloud.systems`.
 
 ## Python & TypeScript SDKs
 
-- **Python SDK (`agent_forge_cloud.systems`):** `SystemBuilder`, `single_agent_system`, `load_system_spec`, `parse_system_yaml`, `validate_system`, `build_execution_plan`, `simulate_system`.
+- **Python SDK (`agent_forge_cloud.systems`):** `SystemBuilder`, `single_agent_system`, `load_system_spec`, `parse_system_yaml`, `validate_system`, `build_execution_plan`, `simulate_system`, `run_system`.
 - **TypeScript SDK (`apps/studio/src/sdk/systemSdk.ts`):** `SystemBuilder`, `singleAgentSystem`, `validateSystemSpec`, `serializeSystemJson`.
 
 ## Static Validation Rules

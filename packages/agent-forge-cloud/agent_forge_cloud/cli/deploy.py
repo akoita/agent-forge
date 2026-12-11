@@ -380,6 +380,4 @@ def deploy_run(
 
         err_console.print(f"[yellow]{SIMULATION_NOTICE}[/yellow]")
     elif exe.result is None:
-        err_console.print(
-            "[yellow]Result pending. Use --wait to see the outcome.[/yellow]"
-        )
+        err_console.print("[yellow]Result pending. Use --wait to see the outcome.[/yellow]")

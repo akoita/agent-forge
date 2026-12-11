@@ -112,9 +112,21 @@ def system_plan(spec_path: Path, output_format: str) -> None:
     "--dry-run/--live",
     default=True,
     help=(
-        "Simulate safely without model calls (default). --live is not available yet: "
-        "the CLI has no real worker, so it exits with an error."
+        "Simulate without model calls (default), or run real agents with --live. A live run "
+        "works on a scratch copy of --repo; keys come from the environment variables each "
+        "agent declares under `secrets`."
     ),
+)
+@click.option(
+    "--apply",
+    "apply_patch",
+    is_flag=True,
+    help="With --live: apply the merged patch to --repo when the system's contract passes.",
+)
+@click.option(
+    "--keep-workspace",
+    is_flag=True,
+    help="With --live: keep the scratch workspace and print its path.",
 )
 @click.option(
     "--output-format",
@@ -126,47 +138,77 @@ def system_run(
     goal: str,
     repo: str,
     dry_run: bool,
+    apply_patch: bool,
+    keep_workspace: bool,
     output_format: str,
 ) -> None:
-    """Execute or locally dry-run SPEC_PATH against REPO."""
+    """Run SPEC_PATH against REPO: a dry-run simulation, or real agents with --live."""
     import logging
 
     from agent_forge.observability.logger import setup_logging
-    from agent_forge_cloud.systems.simulator import SIMULATION_NOTICE, simulate_system
+    from agent_forge_cloud.systems.local_run import LocalRunError, run_system
+    from agent_forge_cloud.systems.simulator import SIMULATION_NOTICE
     from agent_forge_cloud.systems.validator import SystemValidationError
 
-    if not dry_run:
-        err_console.print(
-            "[red]agent-forge system run --live is not available yet.[/red] "
-            "The CLI has no real worker, so a live run would still be simulated. "
-            "Drop --live to run the dry-run simulation, or use `agent-forge super run` "
-            "for real model execution. Real system execution is planned in Milestone 22."
-        )
+    if dry_run and (apply_patch or keep_workspace):
+        err_console.print("[red]--apply and --keep-workspace need --live.[/red]")
         sys.exit(2)
-
     spec = _load_system_or_exit(spec_path)
-    prev_level: int | None = None
-    if output_format.lower() == "json":
+    as_json = output_format.lower() == "json"
+    if as_json:
         setup_logging(level="WARNING")
-        prev_level = logging.getLogger().level
         logging.getLogger().setLevel(logging.WARNING)
     try:
-        report = asyncio.run(simulate_system(spec, goal=goal, repo_path=repo, dry_run=dry_run))
-    except SystemValidationError as exc:
+        report = asyncio.run(
+            run_system(
+                spec,
+                goal=goal,
+                repo=repo,
+                live=not dry_run,
+                apply=apply_patch,
+                keep_workspace=keep_workspace,
+            )
+        )
+    except (SystemValidationError, LocalRunError) as exc:
         err_console.print(f"[red]{exc}[/red]")
         sys.exit(1)
-    finally:
-        if prev_level is not None:
-            logging.getLogger().setLevel(prev_level)
 
-    if output_format.lower() == "json":
-        click.echo(json.dumps(report.to_dict(), indent=2))
-    elif report.simulated:
-        badge = "[yellow]SIMULATED[/yellow]" if report.passed else "[red]FAIL[/red]"
-        console.print(f"{badge} {report.summary}")
+    passed = bool(report.get("simulation_passed" if dry_run else "contract_passed"))
+    if as_json:
+        click.echo(json.dumps(report, indent=2, default=str))
+    elif dry_run:
+        badge = "[yellow]SIMULATED[/yellow]" if passed else "[red]FAIL[/red]"
+        console.print(f"{badge} {report.get('summary', '')}")
         err_console.print(f"[yellow]{SIMULATION_NOTICE}[/yellow]")
     else:
-        badge = "[green]PASS[/green]" if report.passed else "[red]FAIL[/red]"
-        console.print(f"{badge} {report.summary}")
-    if not report.passed:
+        _print_live_report(report, repo=repo)
+    if not passed:
         sys.exit(1)
+
+
+def _print_live_report(report: dict[str, Any], *, repo: str) -> None:
+    table = Table(title="Agents")
+    for column in ("Agent", "Role", "State", "Verified", "Reason"):
+        table.add_column(column)
+    for step in report.get("steps", []):
+        table.add_row(
+            str(step.get("agent_id", "")),
+            str(step.get("role", "")),
+            str(step.get("state", "")),
+            "yes" if step.get("verified") else "no",
+            str(step.get("reason") or ""),
+        )
+    console.print(table)
+    badge = "[green]PASS[/green]" if report.get("contract_passed") else "[red]FAIL[/red]"
+    console.print(f"{badge} {report.get('summary', '')}")
+    patch = str(report.get("patch") or "")
+    files = sorted({line[6:] for line in patch.splitlines() if line.startswith("+++ b/")})
+    if report.get("applied"):
+        console.print(f"Applied the patch to {repo}: {', '.join(files)}")
+    elif files:
+        console.print(
+            f"Patch touches {', '.join(files)}. Re-run with --apply to write it to {repo}, "
+            "or --output-format json to get it."
+        )
+    if report.get("workspace"):
+        console.print(f"Workspace kept at {report['workspace']}")

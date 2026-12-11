@@ -16,6 +16,10 @@ agents:
       provider: gemini
       model: gemini-4-hydrogen
       temperature: 0.0
+    # A live run leases only the keys an agent declares, from your environment.
+    secrets:
+      - name: gemini
+        env_var: GEMINI_API_KEY
     memory:
       scope: repo
       namespace: default
