@@ -12,6 +12,34 @@ Configuration is resolved in layers (highest priority first):
 4. **User config** — `~/.agent-forge/config.toml`
 5. **Built-in defaults** — Pydantic model defaults
 
+## What a project file cannot set
+
+A repository's own `agent-forge.toml` is read from a folder you may have just cloned, so it cannot set keys that reach past the sandbox. Agent Forge drops them and logs a warning that names each one.
+
+| Section | Keys a project file cannot set |
+| --- | --- |
+| `providers.*`, `model_profiles.*` | `base_url`, `api_key_env`, `api_key_required` (and `http_referer` for providers) |
+| `mcp` | the whole section: stdio servers run on your machine |
+| `sandbox` | `backend`, `runtime`, `image_registry`, `extra_ro_binds`, `network_enabled`, `network_mode`, `allowed_egress_domains`, `published_ports`, `allow_local_servers`, `remote_*` |
+| `agent` | `approval_mode`, `system_prompt_path` |
+| `web` | `search_provider`, `search_url`, `search_api_key_env` |
+| `logging`, `queue`, `super_agent`, `skills`, `service` | `log_file`; `backend`, `redis_url`, `worktree_root`; `approval_mode`, `ledger_dir`, `worktree_root`; `extra_dirs`; `host`, `root_dir`, `auth_enabled`, `clients_path`, `allow_local_path_sources` |
+| `security` | the whole section |
+
+A value equal to the one your user config or the defaults already give is dropped without a warning. Hooks keep their own opt-in, `hooks.allow_project`.
+
+To trust a folder you control, list it in your user config or the environment:
+
+```toml
+# ~/.agent-forge/config.toml
+[security]
+trusted_projects = ["~/code/my-service"]
+```
+
+```bash
+export AGENT_FORGE_SECURITY_TRUSTED_PROJECTS="$HOME/code/my-service"
+```
+
 ## Config File Format
 
 Both project and user configs use TOML.

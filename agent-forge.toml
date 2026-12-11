@@ -91,11 +91,11 @@ log_file = ""                    # Optional path for JSON log file
 [service]
 host = "127.0.0.1"
 port = 8000
-root_dir = "~/.agent-forge/service"
+# root_dir = "~/.agent-forge/service"   # user config only
 healthcheck_path = "/healthz"
 auth_enabled = false
 api_key_header = "X-Agent-Forge-API-Key"
-clients_path = "~/.agent-forge/service/clients.toml"
+# clients_path = "~/.agent-forge/service/clients.toml"   # user config only
 allow_local_path_sources = false
 max_source_size_bytes = 50_000_000
 lease_ttl_seconds = 300.0
@@ -179,11 +179,13 @@ model = "claude-opus-5-5"
 provider = "anthropic"
 model = "claude-fable-5-2"
 
-[model_profiles.meta-llama]
-provider = "openai"
-model = "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8"
-base_url = "https://api.together.xyz/v1"
-api_key_env = "TOGETHER_API_KEY"
+# A profile that sends a key to another endpoint belongs in your user config
+# (~/.agent-forge/config.toml): a project file cannot set base_url or api_key_env.
+# [model_profiles.meta-llama]
+# provider = "openai"
+# model = "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8"
+# base_url = "https://api.together.xyz/v1"
+# api_key_env = "TOGETHER_API_KEY"
 
 # Example self-hosted OpenAI-compatible profiles (#46):
 # [model_profiles.local-ollama]
