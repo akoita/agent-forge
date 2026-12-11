@@ -18,6 +18,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agent_forge.host_git import safe_git_argv
+
 _MAX_FILE_BYTES = 5_000_000
 
 
@@ -47,7 +49,7 @@ class ApplyResult:
 def _git(cwd: Path, env: dict[str, str] | None, *args: str) -> subprocess.CompletedProcess[bytes]:
     full_env = {**os.environ, **env} if env else None
     return subprocess.run(  # noqa: S603
-        ["git", *args],  # noqa: S607
+        safe_git_argv(cwd, *args),
         cwd=cwd,
         env=full_env,
         capture_output=True,
@@ -238,7 +240,7 @@ def _commit_tree(
 
         def run(*args: str, data: bytes | None = None) -> str:
             proc = subprocess.run(  # noqa: S603
-                ["git", *args],  # noqa: S607
+                safe_git_argv(cwd, *args),
                 cwd=cwd,
                 env={**os.environ, **index_env},
                 input=data,

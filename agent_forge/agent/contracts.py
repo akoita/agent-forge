@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_forge.host_git import safe_git_argv
 from agent_forge.workspace_root import sandbox_root, under_root
 
 if TYPE_CHECKING:
@@ -104,8 +105,8 @@ def _workspace_has_uncommitted_diff(workspace: Path | None) -> bool:
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_TERMINAL_PROMPT": "0",
     }
-    res = subprocess.run(
-        ["git", "status", "--porcelain", "--untracked-files=all"],  # noqa: S607
+    res = subprocess.run(  # noqa: S603
+        safe_git_argv(workspace, "status", "--porcelain", "--untracked-files=all"),
         cwd=workspace,
         env=env,
         capture_output=True,

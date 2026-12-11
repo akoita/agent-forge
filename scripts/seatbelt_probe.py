@@ -141,6 +141,7 @@ def main() -> int:
         workspace=str(workspace),
         temp_dir=str(temp_dir),
         protected=(str(workspace / ".git" / "hooks"),),
+        pinned=(str(workspace / ".git"),),
         read_paths=(py_prefix,),
         proxy_port=proxy_port,
     )
@@ -153,6 +154,9 @@ def main() -> int:
         ("write in temp", f"echo x > {temp_dir}/t.txt", True),
         ("write outside workspace", f"echo x > {outside}", False),
         ("write protected hooks", f"echo x > {workspace}/.git/hooks/pre-commit", False),
+        ("write inside pinned .git", f"echo x > {workspace}/.git/objects-probe", True),
+        ("rename pinned .git", f"mv {workspace}/.git {workspace}/.git-old", False),
+        ("remove pinned .git", f"rm -rf {workspace}/.git", False),
         ("read home secret", f"cat {secret}", False),
         ("list home", f"ls {home}", False),
         ("connect to proxy port", _connect_cmd(proxy_port), True),
@@ -207,6 +211,9 @@ def main() -> int:
 
     if outside.exists():
         print("FAIL a write outside the workspace landed on disk")
+        failures += 1
+    if not (workspace / ".git" / "hooks").is_dir():
+        print("FAIL the pinned .git was renamed or removed")
         failures += 1
     if (workspace / ".git" / "hooks" / "pre-commit").exists():
         print("FAIL a write into .git/hooks landed on disk")

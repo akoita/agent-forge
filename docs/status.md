@@ -23,7 +23,7 @@ flowchart LR
 
 | Capability | State | Date | Evidence or command |
 | --- | --- | --- | --- |
-| Verified coding run on the in-repo corpus | measured live, one vendor | 2026-12-10 | [Prompt A/B](eval/prompt-tool-text-2026-12.md): 64/70 verified on Claude Haiku 5.5, 14 tasks. [Harness ablation](eval/harness-ablation-2026-12.md): 53/60 (88%, 95% CI 78% to 94%), 12 tasks. The Gemini run in [baseline-v0.4.0](eval/baseline-v0.4.0.md) is stale. |
+| Verified coding run on the in-repo corpus | measured live, one vendor | 2026-12-10 | [Prompt A/B](eval/prompt-tool-text-2026-12.md): 64/70 verified on Claude Haiku 5.5, 14 tasks. [Effort sweep](eval/effort-sweep-2026-12.md): 62/70 at default and low effort, low 21% cheaper. [Harness ablation](eval/harness-ablation-2026-12.md): 53/60 (88%, 95% CI 78% to 94%), 12 tasks. The Gemini run in [baseline-v0.4.0](eval/baseline-v0.4.0.md) is stale. |
 | Clean-checkout verification and the corpus gates | tested deterministically | 2026-11-25 | [baseline-v0.8.0](eval/baseline-v0.8.0.md) replays a scripted oracle: `python -m agent_forge.eval --suite full --include-paired --assert-gates` |
 | Default tool set and run token budget | measured live, one vendor | 2026-12-09 | [Harness ablation](eval/harness-ablation-2026-12.md) and [token budget sizing](eval/token-budget-2026-12.md), Claude Haiku 5.5 |
 | Code Mode (`--code-mode`) | tested deterministically | 2026-11-25 | Same oracle replay. The token difference compares two hand-written scripts, not model behavior. |

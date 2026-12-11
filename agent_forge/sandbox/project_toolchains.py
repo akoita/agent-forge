@@ -101,6 +101,40 @@ class ToolchainPlan:
         return tuple(hosts) if self.pins else ()
 
 
+#: What the universal image ships (keep in step with ``Dockerfile.universal``).
+UNIVERSAL_RUNTIMES: tuple[str, ...] = (
+    "Python 3.13 with pip, uv, pytest, ruff and mypy",
+    "Node.js 22 with npm, pnpm and yarn",
+    "Go (latest stable when the image was built)",
+    "Rust stable with cargo, rustfmt and clippy",
+    "build-essential, git, jq and ripgrep",
+)
+
+
+def describe_toolchains(
+    backend: str, image: str, toolchain: str, pins: list[str] | tuple[str, ...]
+) -> str:
+    """Say which toolchains a universal-image sandbox has, or ``""`` for other images.
+
+    Args:
+        backend: The sandbox backend; only Docker runs the image.
+        image: The sandbox image.
+        toolchain: The resolved toolchain preset.
+        pins: ``tool@version`` specs installed with mise at setup.
+
+    Returns:
+        One line for the system prompt, so the agent does not probe or reinstall.
+    """
+    if backend != "docker" or (toolchain != "universal" and not image.endswith(":universal")):
+        return ""
+    line = "Preinstalled: " + "; ".join(UNIVERSAL_RUNTIMES) + "."
+    valid = plan_from_specs(list(pins)).pins
+    if valid:
+        specs = ", ".join(pin.spec for pin in valid)
+        line += f" The project's pinned versions are installed and come first on PATH: {specs}."
+    return line
+
+
 def plan_from_specs(specs: list[str] | tuple[str, ...]) -> ToolchainPlan:
     """Rebuild a plan from ``tool@version`` specs, dropping any that are invalid."""
     pins: list[ToolPin] = []

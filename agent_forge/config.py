@@ -114,6 +114,9 @@ class SandboxSettings(BaseModel):
     image_registry: str = "ghcr.io/akoita"
     """Registry namespace Studio pulls prebuilt bundled images from before building
     one locally; empty always builds (ADR-040)."""
+    image_signature: Literal["auto", "require", "off"] = "auto"
+    """Check a pulled image's Sigstore signature with ``cosign``: ``auto`` when cosign
+    is installed, ``require`` uses only verified images, ``off`` skips the check."""
     toolchain: Literal["auto", "python", "node", "go", "rust", "jvm", "full", "universal"] = "auto"
     dockerfile: str = ""
     setup_command: str = ""

@@ -29,7 +29,7 @@ from agent_forge.sandbox.devcontainer import (
 )
 from agent_forge.sandbox.factory import workspace_dir_for
 from agent_forge.sandbox.network_policy import describe_egress
-from agent_forge.sandbox.project_toolchains import detect_tool_pins
+from agent_forge.sandbox.project_toolchains import describe_toolchains, detect_tool_pins
 from agent_forge.sandbox.toolchain import (
     DEFAULT_SANDBOX_IMAGE,
     TOOLCHAIN_IMAGES,
@@ -391,6 +391,10 @@ def _resolve_context_engine_for_config(
     )
 
 
+#: Heading for an app's own instructions in the system prompt (ADR-050).
+APP_INSTRUCTIONS_HEADER = "\n\n## Instructions from the app\n"
+
+
 def render_task_system_prompt(
     task: str,
     tools: ToolRegistry,
@@ -425,6 +429,12 @@ def render_task_system_prompt(
 
     tool_definitions = tools.list_definitions()
     network_egress = describe_egress(sandbox_config, repo_path)
+    toolchains = describe_toolchains(
+        sandbox_config.backend,
+        sandbox_config.image,
+        sandbox_config.toolchain,
+        sandbox_config.toolchain_pins,
+    )
     if report_schema is not None:
         return build_hosted_system_prompt(
             task,
@@ -447,6 +457,7 @@ def render_task_system_prompt(
                 str(repo_path) if repo_path else None,
                 runtime=sandbox_config.runtime,
             ),
+            toolchains=toolchains,
         )
     return build_system_prompt(
         task,
@@ -471,6 +482,7 @@ def render_task_system_prompt(
             runtime=sandbox_config.runtime,
         ),
         task_guidance=task_guidance,
+        toolchains=toolchains,
     )
 
 
@@ -760,6 +772,8 @@ def _prepare_agent_run_for_task(
     sandbox_persists: bool = False,
     sandbox_preview: bool = False,
     system_prompt: str | None = None,
+    task_guidance: str | None = None,
+    instructions: str | None = None,
 ) -> AgentRun:
     if dev_session is not None and dev_session.messages:
         if dev_session.system_prompt and agent_config.system_prompt is None:
@@ -779,7 +793,10 @@ def _prepare_agent_run_for_task(
         discover_extensions=discover_extensions,
         sandbox_persists=sandbox_persists,
         sandbox_preview=sandbox_preview,
+        task_guidance=task_guidance,
     )
+    if instructions and instructions.strip() and system_prompt is None:
+        agent_config.system_prompt += APP_INSTRUCTIONS_HEADER + instructions.strip()
     if dev_session is not None:
         return dev_session.prepare_next_run(
             task, config=agent_config, run_id=run_id, images=task_images
@@ -849,6 +866,8 @@ async def run_agent_task(
     warm_sandbox: WarmSandbox | None = None,
     system_prompt: str | None = None,
     journal_factory: Callable[[str], Any] | None = None,
+    task_guidance: str | None = None,
+    instructions: str | None = None,
 ) -> AgentRun:
     """Compose dependencies and execute an agent task via :func:`execute_agent_run`.
 
@@ -863,6 +882,8 @@ async def run_agent_task(
     Pass *task_images* to attach images to the task's user message; the
     selected model must declare the ``vision`` capability. Pass *system_prompt*
     to replace the rendered coding-agent prompt, for a session with its own role.
+    Pass *task_guidance* to replace the opening coding guidance (as a profile
+    does), and *instructions* to add an app's own instructions after the rules.
 
     Raises:
         ImageInputUnsupportedError: *task_images* is set and the model cannot read images.
@@ -924,6 +945,8 @@ async def run_agent_task(
             sandbox_persists=warm_sandbox is not None,
             sandbox_preview=warm_sandbox is not None and warm_sandbox.previewable,
             system_prompt=system_prompt,
+            task_guidance=task_guidance,
+            instructions=instructions,
         )
         run_holder.append(agent_run)
 

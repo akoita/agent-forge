@@ -84,6 +84,17 @@ agent-forge studio --workspace /tmp/buggy-app   # the web editor; builds its UI 
 
 All features and their status are in the [feature catalog](docs/features/README.md).
 
+<details>
+<summary>Watch a scripted tour: a verified run, chat, Studio, the Super-Agent and systems</summary>
+
+<div align="center">
+  <img alt="Scripted terminal tour of Agent Forge: a verified run, terminal chat, Studio, a Super-Agent run, and a system.yaml plan and deploy" src="assets/demo.svg" width="840" />
+</div>
+
+This animation is a scripted replay (`bash scripts/demo.sh`) with made-up run data, not a recording of a live model.
+
+</details>
+
 ## How a verified run works
 
 <picture>
@@ -93,17 +104,6 @@ All features and their status are in the [feature catalog](docs/features/README.
 </picture>
 
 The agent works against a pinned Git revision in a sandbox. Its patch is applied to a clean checkout and graded by your `--verify-command`, so a run cannot pass just because the agent says it is done. Every run leaves an event journal you can follow live, resume or replay.
-
-<details>
-<summary>Watch a scripted replay of a run</summary>
-
-<div align="center">
-  <img alt="Scripted terminal replay of Agent Forge fixing a health endpoint bug" src="assets/demo.svg" width="840" />
-</div>
-
-This animation is a scripted replay (`bash scripts/demo.sh`), not a recording of a live model.
-
-</details>
 
 ## Project status
 

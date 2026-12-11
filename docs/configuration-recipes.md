@@ -195,7 +195,7 @@ Repositories with `.devcontainer/devcontainer.json` or `.devcontainer.json` reso
 
 With `toolchain = "auto"` (the default) and the default `image`, every project folder runs on `agent-forge-sandbox:universal` ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)). It ships Python 3.13, Node 22 (pnpm, yarn), the latest stable Go, stable Rust (rustfmt, clippy), `build-essential`, `git` and `mise`.
 
-A project that pins tool versions gets them installed by `mise` before the session starts. Any tool mise can fetch as a release binary works; plugin and package backends such as `asdf` and `npm:` are refused during setup.
+A project that pins tool versions gets them installed by `mise` before the session starts. Any tool mise can fetch as a release binary works; plugin and package backends such as `asdf` and `npm:` are refused during setup. The agent's system prompt lists the default runtimes and the pinned versions under `Toolchains`, so it does not probe for them or install others.
 
 The language presets stay available as an explicit opt-in with `toolchain = "<name>"` or `--toolchain <name>`:
 

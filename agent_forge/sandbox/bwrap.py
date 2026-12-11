@@ -26,6 +26,7 @@ from agent_forge.sandbox.base import (
     linked_worktree_git_dir,
     parse_published_port,
     parse_published_ports,
+    pinned_git_marker,
     protected_workspace_paths,
     sanitize_sandbox_env,
     validate_ro_bind_path,
@@ -748,6 +749,16 @@ class BwrapSandbox(Sandbox):
             argv.extend(["--ro-bind", git_dir, git_dir])
 
         argv.extend(["--bind", self._repo_path, self._config.workspace_path])
+        pinned = pinned_git_marker(self._repo_path)
+        if pinned is not None:
+            git_path, is_dir = pinned
+            argv.extend(
+                [
+                    "--bind" if is_dir else "--ro-bind",
+                    git_path,
+                    f"{self._config.workspace_path}/.git",
+                ]
+            )
         for host_path, rel in protected_workspace_paths(self._repo_path):
             argv.extend(["--ro-bind", host_path, f"{self._config.workspace_path}/{rel}"])
         argv.extend(["--remount-ro", "/", "--chdir", self._config.workspace_path])

@@ -20,6 +20,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.acp.workspace import WorkspaceBridge
+from agent_forge.host_git import safe_git_argv
 from agent_forge.tools.base import Tool, ToolResult
 
 if TYPE_CHECKING:
@@ -236,8 +237,8 @@ class WorkspaceSearchCodeTool(_WorkspaceTool):
         """Repo-relative files to search: git's view when possible, else a walk."""
         root = self._bridge.root
         try:
-            proc = subprocess.run(
-                ["git", "ls-files", "-co", "--exclude-standard", "-z"],  # noqa: S607
+            proc = subprocess.run(  # noqa: S603
+                safe_git_argv(root, "ls-files", "-co", "--exclude-standard", "-z"),
                 cwd=root,
                 capture_output=True,
                 timeout=_GIT_TIMEOUT_SECONDS,

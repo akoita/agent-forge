@@ -43,6 +43,8 @@ Settings start from `load_config()`: your user config, the project's `agent-forg
 
 For a task whose result is files, pass `outputs=["out/report.md"]` with `verify_command`. The run is checked on those files instead of a patch, and `result.artifacts` maps each path to its bytes. See [Tasks whose result is files](verified-coding-runs.md#tasks-whose-result-is-files).
 
+For app features (your own functions as tools, and more), see [SDK building blocks for apps](sdk-building-blocks.md).
+
 ### `RunResult`
 
 | Field | Meaning |
