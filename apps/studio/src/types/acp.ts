@@ -451,6 +451,8 @@ export type SessionUpdate =
   | {
       sessionUpdate: "agent_message_chunk";
       content: TextContent;
+      /** On a reopened chat, Agent Forge replays the turn's receipt and error card. */
+      _meta?: { agentForge?: { receipt?: unknown; error?: unknown } };
     }
   | {
       sessionUpdate: "agent_thought_chunk";

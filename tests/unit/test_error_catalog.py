@@ -32,6 +32,31 @@ def _quota_message() -> str:
     [
         (_quota_message(), "LLMRateLimitError", "quota_exhausted", ["switch_model"]),
         (
+            "Anthropic API error (HTTP 400): Your credit balance is too low to access the "
+            "Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.",
+            "LLMError",
+            "out_of_credit",
+            ["switch_provider", "switch_model"],
+        ),
+        (
+            retries_exhausted_message(
+                "OpenAI",
+                httpx.Response(
+                    429,
+                    json={
+                        "error": {
+                            "message": "You have no credits remaining.",
+                            "code": "credit_balance_exhausted",
+                        }
+                    },
+                ),
+                3,
+            ),
+            "LLMRateLimitError",
+            "out_of_credit",
+            ["switch_provider"],
+        ),
+        (
             "Anthropic rate limit exceeded after 5 retries. Try again later, "
             "or choose another model with --model.",
             "LLMRateLimitError",
