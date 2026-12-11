@@ -143,7 +143,15 @@ def retries_exhausted_message(provider: str, resp: Any, max_retries: int) -> str
     return f"{message}. Try again later, or choose another model with --model."
 
 
-_QUOTA_MARKERS = ("insufficient_quota", "exceeded your current quota", "per day", "perday")
+_QUOTA_MARKERS = (
+    "insufficient_quota",
+    "exceeded your current quota",
+    "per day",
+    "perday",
+    "credit_balance_exhausted",
+    "no credits remaining",
+    "credit balance is too low",
+)
 
 
 def is_quota_exhausted(resp: Any) -> bool:

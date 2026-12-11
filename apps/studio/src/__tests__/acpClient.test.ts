@@ -122,6 +122,19 @@ describe("WebSocketACPClient JSON-RPC 2.0 contract", () => {
         },
       },
     });
+    // A replayed turn's kept error card arrives on an empty chunk and must reach the timeline (#561).
+    sock.emitMessage({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "sess_prev",
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "" },
+          _meta: { agentForge: { error: { code: "refused", title: "The model declined this request" } } },
+        },
+      },
+    });
     sock.emitMessage({
       jsonrpc: "2.0",
       id: loadReq.id,
@@ -129,6 +142,10 @@ describe("WebSocketACPClient JSON-RPC 2.0 contract", () => {
     });
     await loadPromise;
     expect(updates[0].update.sessionUpdate).toBe("user_message_chunk");
+    expect(updates[1].update).toMatchObject({
+      sessionUpdate: "agent_message_chunk",
+      _meta: { agentForge: { error: { code: "refused" } } },
+    });
 
     const promptPromise = client.sendPrompt("sess_1", "Inspect files");
     const promptReq = JSON.parse(sock.sent[3]) as { id: number; method: string };

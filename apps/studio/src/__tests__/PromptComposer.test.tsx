@@ -313,6 +313,7 @@ describe("PromptComposer settings chips", () => {
           select("mode", "Mode", "code"),
           select("provider", "Provider", "anthropic"),
           select("approval_mode", "Approvals", "prompt"),
+          select("network", "Network", "off"),
         ]}
         imageInputSupported={false}
         files={[]}
@@ -326,11 +327,49 @@ describe("PromptComposer settings chips", () => {
       "title",
       "Model: claude-haiku-5-5 · anthropic (Active session model)",
     );
-    const more = screen.getByRole("button", { name: "2 more" });
-    expect(more).toHaveAttribute("title", "Show more settings: Approvals, Provider");
+    const more = screen.getByRole("button", { name: "1 more" });
+    expect(more).toHaveAttribute("title", "Show more settings: Network");
     await user.click(more);
-    expect(screen.getByLabelText("Provider")).toBeInTheDocument();
+    expect(screen.getByLabelText("Network")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Fewer" })).toBeInTheDocument();
+    // The model chip names and switches the provider, so no Provider chip (#562).
+    expect(screen.queryByLabelText("Provider")).not.toBeInTheDocument();
+  });
+
+  it("names settings whose value does not read on its own, and drops covered ones", () => {
+    const select = (id: string, name: string, value: string): SessionConfigOption => ({
+      id,
+      name,
+      type: "select",
+      currentValue: value,
+      options: [{ value, name: value }],
+    });
+    render(
+      <PromptComposer
+        sessionId="s1"
+        enabled
+        promptRunning={false}
+        availableCommands={[]}
+        configOptions={[
+          modelOption,
+          select("effort", "Effort", "default"),
+          select("mode", "Mode", "code"),
+          select("execution_mode", "Execution", "tool_calling"),
+        ]}
+        imageInputSupported={false}
+        files={[]}
+        history={[]}
+        onChangeConfig={() => {}}
+        onSend={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    const effort = screen.getByLabelText("Effort").closest("label");
+    expect(effort).toHaveClass("composer-chip-named");
+    expect(effort).toHaveTextContent(/^Effort/);
+    expect(screen.getByLabelText("Model").closest("label")).not.toHaveClass("composer-chip-named");
+    // Mode offers Code Mode, so the Execution chip would only repeat it.
+    expect(screen.queryByLabelText("Execution")).not.toBeInTheDocument();
   });
 });
 

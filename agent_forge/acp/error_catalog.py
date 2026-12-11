@@ -259,6 +259,36 @@ def _classify_sandbox(
     return None
 
 
+#: Provider replies that mean the account has no credit left, not a short-lived limit.
+_BILLING_MARKERS = (
+    "credit balance is too low",
+    "credit_balance_exhausted",
+    "no credits remaining",
+)
+
+
+def _classify_account(lower: str) -> tuple[str, str, str, list[str]] | None:
+    """Name a provider account that refuses work until it has credit or quota again."""
+    if _has(lower, *_BILLING_MARKERS):
+        return (
+            "out_of_credit",
+            "The provider account is out of credit",
+            "The provider refuses every request until the account has credit again. Add "
+            "credit in the provider's billing settings, or choose a model from another "
+            "provider.",
+            ["switch_provider", "switch_model", "retry"],
+        )
+    if _has(lower, "quota exhausted", "insufficient_quota", "exceeded your current quota"):
+        return (
+            "quota_exhausted",
+            "The model's quota is used up",
+            "The provider refused the request until the quota resets. Choose another model "
+            "or provider, or try again later.",
+            ["switch_model", "switch_provider", "retry"],
+        )
+    return None
+
+
 def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str, list[str]]:
     if _has(lower, "budget exceeded", "max iterations reached"):
         what = "step" if "iterations" in lower else _budget_kind(lower)
@@ -278,14 +308,9 @@ def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str,
             "try again.",
             ["switch_model", "retry"],
         )
-    if _has(lower, "quota exhausted", "insufficient_quota", "exceeded your current quota"):
-        return (
-            "quota_exhausted",
-            "The model's quota is used up",
-            "The provider refused the request until the quota resets. Choose another model "
-            "or provider, or try again later.",
-            ["switch_model", "switch_provider", "retry"],
-        )
+    account = _classify_account(lower)
+    if account is not None:
+        return account
     if error_type == "LLMRateLimitError" or _has(lower, "rate limit", "http 429"):
         return (
             "rate_limited",

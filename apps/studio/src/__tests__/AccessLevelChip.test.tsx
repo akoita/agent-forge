@@ -40,7 +40,9 @@ describe("access level chip", () => {
   it("sits next to the model, ahead of the mode", async () => {
     const onChangeConfig = renderWith("boundary");
     expect(screen.getByRole("combobox", { name: "Access" })).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Mode" })).toBeNull();
+    const names = screen.getAllByRole("combobox").map((el) => el.getAttribute("aria-label"));
+    expect(names.indexOf("Access")).toBe(names.indexOf("Model") + 1);
+    expect(names.indexOf("Mode")).toBeGreaterThan(names.indexOf("Access"));
     await userEvent.setup().selectOptions(screen.getByRole("combobox", { name: "Access" }), "auto");
     expect(onChangeConfig).toHaveBeenCalledWith("access", "auto");
   });

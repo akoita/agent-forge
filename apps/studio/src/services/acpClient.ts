@@ -618,6 +618,14 @@ export class WebSocketACPClient implements ACPTransport {
         if ((update as { _meta?: { agentForge?: { runError?: boolean } } })._meta?.agentForge?.runError) {
           return;
         }
+        const forge = (update as { _meta?: { agentForge?: { receipt?: unknown; error?: unknown } } })._meta
+          ?.agentForge;
+        if (forge?.receipt || forge?.error) {
+          // A reopened chat's kept receipt or error card (#561): pass it on in order.
+          this.flushBufferedDeltas();
+          this.emitUpdate(sessionId, update);
+          return;
+        }
         const text = typeof update.content?.text === "string" ? update.content.text : "";
         if (text) {
           this.enqueueDelta(sessionId, text);

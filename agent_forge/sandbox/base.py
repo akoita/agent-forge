@@ -212,8 +212,15 @@ _CACHE_ENV_DEFAULTS: tuple[tuple[str, str], ...] = (
 _SETUP_CACHE_SUBDIRS: tuple[str, ...] = ("home", "xdg", "mise", "mise-cache", "mise-config")
 
 
+#: Set in every sandbox: commands must not leave build caches in the user's project,
+#: where they would show up as changes to review (#563). A project may override it.
+WORKSPACE_CLEAN_ENV: tuple[tuple[str, str], ...] = (("PYTHONDONTWRITEBYTECODE", "1"),)
+
+
 def apply_sandbox_cache_env(env: dict[str, str], *, use_cache: bool) -> None:
     """Populate default cache or offline writable ``HOME`` environment variables."""
+    for key, value in WORKSPACE_CLEAN_ENV:
+        env.setdefault(key, value)
     if use_cache:
         for key, value in _CACHE_ENV_DEFAULTS:
             env.setdefault(key, value)

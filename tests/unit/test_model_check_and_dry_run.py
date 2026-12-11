@@ -118,6 +118,27 @@ async def test_rejected_key_becomes_an_error_card() -> None:
     assert {a["id"] for a in result["error"]["actions"]} >= {"switch_provider"}
 
 
+class _BrokenLLM(_OkLLM):
+    async def complete(
+        self, messages: list[Message], tools: Any = None, config: LLMConfig | None = None
+    ) -> LLMResponse:
+        raise RuntimeError("Unexpected reply from the gateway")
+
+
+async def test_an_unknown_check_failure_does_not_call_itself_a_turn() -> None:
+    result = await check_model(
+        ForgeConfig(),
+        "anthropic",
+        "claude-haiku-5-5",
+        cache=ModelCheckCache(),
+        provider_factory=lambda _p, _k: _BrokenLLM(),
+    )
+    assert result["error"]["code"] == "unknown"
+    assert result["error"]["title"] == "claude-haiku-5-5 did not answer the check"
+    assert "turn" not in result["error"]["cause"]
+    assert result["error"]["detail"] == "Unexpected reply from the gateway"
+
+
 async def test_a_model_that_answered_is_not_called_again() -> None:
     _OkLLM.calls = 0
     cache = ModelCheckCache()

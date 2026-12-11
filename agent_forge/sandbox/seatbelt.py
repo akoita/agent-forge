@@ -42,6 +42,7 @@ from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
 from agent_forge.sandbox.base import (
     PROTECTED_WORKSPACE_PATHS,
+    WORKSPACE_CLEAN_ENV,
     ExecResult,
     Sandbox,
     SandboxConfig,
@@ -377,6 +378,7 @@ class SeatbeltSandbox(Sandbox):
             "XDG_CACHE_HOME": f"{self._temp_dir}/.cache",
             "LANG": os.environ.get("LANG", "en_US.UTF-8"),
             "TERM": "xterm-256color",
+            **dict(WORKSPACE_CLEAN_ENV),
         }
         env.update(sanitize_sandbox_env(self._config.env_vars))
         if self._egress_proxy is not None and self._egress_proxy.bound_port is not None:

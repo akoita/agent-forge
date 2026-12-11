@@ -26,6 +26,7 @@ FORK_METHOD = "_agentforge/session/fork"
 #: Turn receipts kept per session, newest last, for comparing sessions (#345).
 MAX_KEPT_RECEIPTS = 30
 _RECEIPTS_KEY = "turn_receipts"
+_ERRORS_KEY = "turn_errors"
 
 #: Longest title a session may carry.
 MAX_TITLE_LENGTH = 120
@@ -72,15 +73,54 @@ def turn_outcome(run_state: str, receipt: dict[str, Any] | None) -> str:
     return OUTCOME_DONE
 
 
+def _keep_for_latest_turn(dev: DevSession, key: str, value: dict[str, Any] | None) -> None:
+    """Store *value* under the latest turn's number in ``dev.metadata[key]``, newest few only.
+
+    A turn without a value drops what an earlier, rewound turn of that number left.
+    """
+    if not dev.turns:
+        return
+    kept = dev.metadata.get(key)
+    kept = dict(kept) if isinstance(kept, dict) else {}
+    turn = str(len(dev.turns))
+    if isinstance(value, dict):
+        kept[turn] = value
+    else:
+        kept.pop(turn, None)
+    newest = sorted(kept, key=int)[-MAX_KEPT_RECEIPTS:]
+    dev.metadata[key] = {k: kept[k] for k in newest}
+
+
 def keep_receipt(dev: DevSession, receipt: dict[str, Any] | None) -> None:
     """Remember the latest turn's receipt in *dev*'s metadata, keeping the newest few."""
-    if not isinstance(receipt, dict) or not dev.turns:
+    _keep_for_latest_turn(dev, _RECEIPTS_KEY, receipt)
+
+
+def keep_turn_error(
+    dev: DevSession, error: dict[str, Any] | None, *, turns_before: int | None = None
+) -> None:
+    """Remember the latest turn's error card, so reopening the chat still explains it (#561).
+
+    Args:
+        dev: The session.
+        error: The error card data, or ``None`` when the turn ended without one.
+        turns_before: The turn count before this turn started. When given, the card
+            is kept only if the turn was recorded, so it never lands on an older turn.
+    """
+    if turns_before is not None and len(dev.turns) <= turns_before:
         return
-    kept = dev.metadata.get(_RECEIPTS_KEY)
-    kept = kept if isinstance(kept, dict) else {}
-    kept[str(len(dev.turns))] = receipt
-    newest = sorted(kept, key=int)[-MAX_KEPT_RECEIPTS:]
-    dev.metadata[_RECEIPTS_KEY] = {key: kept[key] for key in newest}
+    _keep_for_latest_turn(dev, _ERRORS_KEY, error)
+
+
+def kept_turn_cards(dev: DevSession, turn: int) -> dict[str, Any]:
+    """The receipt and error card kept for turn number *turn* (1-based), if any."""
+    out: dict[str, Any] = {}
+    for name, key in (("receipt", _RECEIPTS_KEY), ("error", _ERRORS_KEY)):
+        kept = dev.metadata.get(key)
+        value = kept.get(str(turn)) if isinstance(kept, dict) else None
+        if isinstance(value, dict):
+            out[name] = value
+    return out
 
 
 def session_receipts(dev: DevSession) -> list[dict[str, Any]]:

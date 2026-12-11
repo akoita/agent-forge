@@ -192,6 +192,42 @@ class TestACPReplayAndStatefulSessions:
         assert "Did not finish" in updates[2]["content"][0]["content"]["text"]
         assert updates[3]["content"]["text"] == note
 
+    def test_replay_shows_each_turns_kept_receipt_and_error_card(self, tmp_path: Path) -> None:
+        """Reopening a chat keeps the proof and the reason a turn failed (#561)."""
+        from agent_forge.acp.session_admin import keep_receipt, keep_turn_error
+
+        dev_session = DevSession(repo_path=str(tmp_path), id="sess_replay_cards")
+        receipt = {"files": [], "commands": [{"command": "pytest", "exit_code": 1}]}
+        refused = {"code": "refused", "title": "The model declined this request"}
+        dev_session.turns.append(
+            SessionTurn(turn_index=0, prompt="Run the tests", response="1 failed")
+        )
+        keep_receipt(dev_session, receipt)
+        keep_turn_error(dev_session, None)
+        dev_session.turns.append(
+            SessionTurn(turn_index=1, prompt="Write a scanner", state="failed")
+        )
+        keep_receipt(dev_session, None)
+        keep_turn_error(dev_session, refused)
+
+        updates = [item["update"] for item in build_replay_updates(dev_session)]
+
+        cards = [u["_meta"]["agentForge"] for u in updates if "_meta" in u]
+        assert cards == [{"receipt": receipt}, {"error": refused}]
+        texts = [
+            u["content"]["text"] for u in updates if u["sessionUpdate"] == "agent_message_chunk"
+        ]
+        # The error card explains the failure, so the generic note is left out.
+        assert "This turn failed before the agent answered." not in texts
+
+    def test_an_error_is_not_kept_for_a_turn_that_was_never_recorded(self, tmp_path: Path) -> None:
+        from agent_forge.acp.session_admin import keep_turn_error, kept_turn_cards
+
+        dev_session = DevSession(repo_path=str(tmp_path), id="sess_no_turn")
+        dev_session.turns.append(SessionTurn(turn_index=0, prompt="first"))
+        keep_turn_error(dev_session, {"code": "network"}, turns_before=1)
+        assert kept_turn_cards(dev_session, 1) == {}
+
     def test_replay_keeps_the_prompt_of_a_turn_cut_by_a_crash(self, tmp_path: Path) -> None:
         """A kill mid-turn leaves only the pending prompt; replay shows it with a note (#464)."""
         dev_session = DevSession(
@@ -382,7 +418,12 @@ class TestACPReplayAndStatefulSessions:
         replay_msgs, load_resp = await _collect_until_id(w2, 10)
         assert "modes" in load_resp["result"]
         assert "configOptions" in load_resp["result"]
-        replay_kinds = [m["params"]["update"]["sessionUpdate"] for m in replay_msgs]
+        # Text replay only: each turn's kept receipt follows as an empty chunk with _meta (#561).
+        replay_kinds = [
+            m["params"]["update"]["sessionUpdate"]
+            for m in replay_msgs
+            if "_meta" not in m["params"]["update"]
+        ]
         assert replay_kinds == [
             "user_message_chunk",
             "tool_call",
@@ -391,6 +432,10 @@ class TestACPReplayAndStatefulSessions:
             "user_message_chunk",
             "agent_message_chunk",
         ]
+        kept = [
+            m["params"]["update"]["_meta"] for m in replay_msgs if "_meta" in m["params"]["update"]
+        ]
+        assert all("receipt" in item["agentForge"] for item in kept)
 
         with (
             patch("agent_forge.agent.context.discover_repo_instructions") as mock_discover,

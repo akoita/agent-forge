@@ -69,6 +69,7 @@ async def test_docker_sandbox_drops_caps_sanitizes_env_quotes_paths_and_force_re
         assert "no-new-privileges" in run_kwargs["security_opt"]
         assert run_kwargs["environment"] == {
             "SAFE_ENV": "yes",
+            "PYTHONDONTWRITEBYTECODE": "1",
             "HOME": "/tmp/home",
             "XDG_CACHE_HOME": "/tmp/xdg",
         }
@@ -284,3 +285,16 @@ async def test_hosted_service_cancel_queued_and_active_runs_and_cleans_workspace
             with pytest.raises(HostedServiceClientError) as missing_exc:
                 await client_a.cancel_run("run_does_not_exist")
             assert missing_exc.value.status_code == 404
+
+
+def test_sandbox_commands_do_not_write_bytecode_into_the_project() -> None:
+    """Test runs must not leave __pycache__ as changes to review (#563)."""
+    from agent_forge.sandbox.base import apply_sandbox_cache_env
+
+    for use_cache in (True, False):
+        env: dict[str, str] = {}
+        apply_sandbox_cache_env(env, use_cache=use_cache)
+        assert env["PYTHONDONTWRITEBYTECODE"] == "1"
+    own = {"PYTHONDONTWRITEBYTECODE": ""}
+    apply_sandbox_cache_env(own, use_cache=True)
+    assert own["PYTHONDONTWRITEBYTECODE"] == ""

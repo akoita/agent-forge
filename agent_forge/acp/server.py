@@ -69,6 +69,7 @@ from agent_forge.acp.session_admin import (
     RECEIPTS_METHOD,
     RENAME_METHOD,
     keep_receipt,
+    keep_turn_error,
     turn_outcome,
 )
 from agent_forge.acp.session_checkpoints import (
@@ -1057,6 +1058,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             state = str(getattr(run.state, "value", run.state))
             session.dev_session.metadata["last_outcome"] = turn_outcome(state, receipt)
             keep_receipt(session.dev_session, receipt)
+            keep_turn_error(session.dev_session, end_meta.get("agentForge", {}).get("error"))
             self._persist_acp_session(session)
             final_text = session.dev_session.turns[-1].response
             if not stream_state["saw_assistant_delta"] and final_text and final_text.strip():
@@ -1107,6 +1109,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
                 )
                 logger.debug("acp_prompt_failed_traceback", exc_info=exc)
             session.dev_session.metadata["last_outcome"] = "failed"
+            keep_turn_error(session.dev_session, info.to_meta(), turns_before=turns_before)
             # The session list shows the failure; saving must not hide the error reply.
             with contextlib.suppress(Exception):
                 self._persist_acp_session(session)
