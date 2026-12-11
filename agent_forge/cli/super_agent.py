@@ -149,7 +149,12 @@ def super_run(
         else None
     )
     router = build_super_router(
-        repo, ledger, config=cfg, admission_mode=normalized_mode, event_bus=bus
+        repo,
+        ledger,
+        config=cfg,
+        admission_mode=normalized_mode,
+        event_bus=bus,
+        verify_command=verify_command,
     )
 
     async def _run() -> dict[str, Any]:
@@ -175,7 +180,9 @@ def super_run(
         state["input_id"] = route.project_input.input_id
         state["admitted_ids"] = list(route.admitted_ids)
         state["blocked_ids"] = list(route.blocked_ids)
-        record = ledger.get_input(route.project_input.input_id).metadata.get("planner") or {}
+        input_meta = ledger.get_input(route.project_input.input_id).metadata
+        state["input_check"] = input_meta.get("input_check")
+        record = input_meta.get("planner") or {}
         state["planner"] = {
             key: record.get(key)
             for key in (
@@ -185,6 +192,7 @@ def super_run(
                 "completion_tokens",
                 "cost_usd",
                 "fallback_reason",
+                "split_merged",
             )
             if key in record
         }
@@ -204,7 +212,11 @@ def super_run(
         f"(admitted={len(payload['admitted_ids'])}, blocked={len(payload['blocked_ids'])})"
     )
     _render_super_tickets_table(payload["tickets"], "Super-Agent Tickets")
-    if _super_tickets_need_attention(payload["tickets"]):
+    whole = payload.get("input_check") or {}
+    if whole:
+        colour = "green" if whole.get("passed") else "red"
+        console.print(f"[{colour}]Whole check:[/{colour}] {whole.get('summary', '')}")
+    if _super_tickets_need_attention(payload["tickets"]) or whole.get("passed") is False:
         err_console.print(
             "Some tickets failed or need you. See `agent-forge super inbox` to resolve them."
         )

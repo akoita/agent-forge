@@ -287,7 +287,13 @@ class OrchestrationEval:
         result.interruptions = len(data.get("inbox") or [])
         states = [str(t.get("state")) for t in tickets]
         result.detail = ", ".join(f"{s} x{states.count(s)}" for s in sorted(set(states)))
-        result.extra = {"planner": planner.get("planner", ""), "states": states}
+        whole = data.get("input_check") or {}
+        result.extra = {
+            "planner": planner.get("planner", ""),
+            "states": states,
+            "split_merged": planner.get("split_merged", 0),
+            "input_check": whole.get("passed"),
+        }
         result.verified = await self.check(repo, task, "HEAD")
 
 

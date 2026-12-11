@@ -223,13 +223,19 @@ class TicketDraft(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+InboxKind = Literal[
+    "approval", "clarification", "review_bundle", "conflict", "budget", "input_check"
+]
+"""What an inbox item asks for. ``input_check``: the merged result failed the whole check."""
+
+
 class InboxItem(BaseModel):
     """Coalesced human-attention item awaiting approval, clarification, or review."""
 
     model_config = ConfigDict(extra="forbid")
 
     item_id: str = Field(default_factory=lambda: f"ibx-{uuid.uuid4().hex[:10]}")
-    kind: Literal["approval", "clarification", "review_bundle", "conflict", "budget"]
+    kind: InboxKind
     ticket_ids: list[str] = Field(default_factory=list)
     summary: str = Field(min_length=1)
     detail: str = ""
@@ -1014,7 +1020,7 @@ class AttentionBudget:
         self,
         ledger: TicketLedger,
         *,
-        kind: Literal["approval", "clarification", "review_bundle", "conflict", "budget"],
+        kind: InboxKind,
         ticket_ids: Sequence[str],
         summary: str,
         detail: str = "",
@@ -1105,8 +1111,10 @@ class SuperAgentRouter:
         max_tickets_per_input: int = 12,
         default_ticket_max_iterations: int = DEFAULT_TICKET_STEPS,
         default_ticket_max_tokens: int = DEFAULT_TICKET_TOKENS,
+        verify_command: str = "",
     ) -> None:
         self.repo_path = Path(repo_path).resolve()
+        self._verify_command = verify_command
         self.ledger = ledger or TicketLedger()
         self.admission = admission or AdmissionPolicy()
         self.attention_budget = attention_budget or AttentionBudget()
@@ -1128,8 +1136,28 @@ class SuperAgentRouter:
         """Return the drafts and a planner record to journal on the input.
 
         A planner that exposes ``take_record()`` (the LLM planner) supplies its
-        own record, with the request, raw response, usage and cost.
+        own record, with the request, raw response, usage and cost. With a verify
+        command set, a split that no order of merges could check becomes one
+        ticket (see :func:`~agent_forge.orchestration.super_planner.split_needs_one_ticket`).
         """
+        drafts, record = await self._planner_drafts(project_input, context)
+        if self._verify_command.strip():
+            from agent_forge.orchestration.super_planner import (
+                SPLIT_MERGED_KEY,
+                merge_drafts,
+                split_needs_one_ticket,
+            )
+
+            if split_needs_one_ticket(drafts):
+                record[SPLIT_MERGED_KEY] = len(drafts)
+                drafts = [merge_drafts(drafts)]
+        return drafts, record
+
+    async def _planner_drafts(
+        self,
+        project_input: ProjectInput,
+        context: ProjectContextSnapshot,
+    ) -> tuple[list[TicketDraft], dict[str, Any]]:
         if self._planner_fn is not None:
             drafts = list(
                 await self._planner_fn(project_input, context, self._max_tickets_per_input)

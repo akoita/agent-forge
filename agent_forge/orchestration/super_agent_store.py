@@ -98,11 +98,14 @@ def build_super_router(
     admission_mode: Literal["guarded", "strict", "auto"] | None = None,
     event_bus: EventBus | None = None,
     planner_fn: TicketPlannerFn | None = None,
+    verify_command: str | None = None,
 ) -> SuperAgentRouter:
     """Construct a configured :class:`SuperAgentRouter` wired to *ledger*.
 
     Pass *planner_fn* to supply the tickets yourself. Otherwise
     ``super_agent.planner`` picks the LLM planner or the heuristic split.
+    *verify_command* overrides ``super_agent.verify_command``: the planner asks
+    for a check per ticket, and a split no ticket check can pass becomes one ticket.
 
     Raises:
         RuntimeError: ``super_agent.planner = "llm"`` and its provider has no key.
@@ -111,8 +114,9 @@ def build_super_router(
 
     cfg = config or load_config()
     sa = cfg.super_agent
+    verify = sa.verify_command if verify_command is None else verify_command
     if planner_fn is None:
-        planner_fn = build_default_planner(cfg)
+        planner_fn = build_default_planner(cfg, verify_command=verify)
     mode = admission_mode or sa.admission_mode
     admission = AdmissionPolicy(mode=mode, max_total_tokens=sa.max_total_tokens)
     attention = AttentionBudget(
@@ -130,6 +134,7 @@ def build_super_router(
         max_tickets_per_input=sa.max_tickets_per_input,
         default_ticket_max_iterations=sa.default_ticket_max_iterations,
         default_ticket_max_tokens=sa.default_ticket_max_tokens,
+        verify_command=verify,
     )
 
 
