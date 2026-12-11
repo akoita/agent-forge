@@ -751,6 +751,8 @@ async def test_local_ollama_config_only_completes_m0_smoke_task(
         "capabilities = { tool_calling = false }\n",
         encoding="utf-8",
     )
+    # The folder's own config sets host-affecting keys, so the user trusts it.
+    monkeypatch.setenv("AGENT_FORGE_SECURITY_TRUSTED_PROJECTS", str(tmp_path))
     cfg = load_config(project_path=toml_path, user_path=tmp_path / "none.toml")
     task = resolve_tasks(task_ids=["fix-health-status"])[0]
 
@@ -1154,6 +1156,8 @@ async def test_mcp_filesystem_server_usable_in_run_with_policy_gated_approvals(
         "timeout_seconds = 0.2\nfailure_threshold = 1\n",
         encoding="utf-8",
     )
+    # The folder's own config sets host-affecting keys, so the user trusts it.
+    monkeypatch.setenv("AGENT_FORGE_SECURITY_TRUSTED_PROJECTS", str(tmp_path))
     cfg = load_config(project_path=toml_path, user_path=tmp_path / "none.toml")
 
     seen_prompts: list[str] = []
