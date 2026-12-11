@@ -518,9 +518,30 @@ export interface ThreadFolder {
   branch: string;
 }
 
+/** A ticket a Needs you item is about; `thread` when Studio shows it as a thread. */
+export interface InboxTicket {
+  id: string;
+  title: string;
+  state: string;
+  thread: boolean;
+}
+
+/** One decision the Super-Agent waits on the user for (#564). */
+export interface InboxEntry {
+  item_id: string;
+  kind: "approval" | "clarification" | "budget" | "conflict" | "review_bundle" | "input_check" | string;
+  summary: string;
+  detail: string;
+  options: string[];
+  created_at: string;
+  tickets: InboxTicket[];
+}
+
 export interface ThreadsResponse {
   threads: SuperThread[];
   counts: Partial<Record<ThreadStatus, number>>;
+  /** Decisions the Super-Agent waits on that no thread card asks for. */
+  inbox?: InboxEntry[];
   settings: ThreadSettings;
   folder?: ThreadFolder;
   /** What a pull said it did. */
@@ -721,6 +742,10 @@ export interface WorkspaceTransport {
   getThread?(threadId: string): Promise<SuperThreadDetail>;
   messageThread?(threadId: string, text: string): Promise<ThreadsResponse>;
   approveThread?(threadId: string): Promise<ThreadsResponse>;
+  /** Answer a Needs you item; approving a review bundle merges its tickets. */
+  resolveInboxItem?(itemId: string, decision: "approve" | "reject"): Promise<ThreadsResponse>;
+  /** Start a thread that fixes a failed whole check, and close the item. */
+  fixInboxItem?(itemId: string): Promise<ThreadsResponse>;
   cancelThread?(threadId: string): Promise<ThreadsResponse>;
   /** Start a failed or stopped thread again as a new thread, on the current model. */
   /** `fresh` starts over instead of continuing a run a limit stopped. */
