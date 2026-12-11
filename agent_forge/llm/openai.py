@@ -154,6 +154,28 @@ def _resolve_api_mode(
     return "chat_completions"
 
 
+# OpenAI reasoning models reject ``temperature`` and ``top_p`` with HTTP 400
+# ("Unsupported parameter"), whether or not a reasoning effort is set: the
+# o-series and the GPT-5 and later families. Their ``-chat`` variants are
+# non-reasoning models and still accept sampling parameters.
+_NO_SAMPLING_PARAMS_RE = re.compile(r"^(?:o[1-9]|gpt-(?:[5-9]|[1-9]\d))(?:[.\-_]|$)")
+
+
+def _accepts_sampling_params(model: str) -> bool:
+    """Return whether an OpenAI *model* accepts ``temperature`` and ``top_p``.
+
+    Args:
+        model: Model id, optionally with a routing prefix such as ``openai/``.
+
+    Returns:
+        ``False`` for OpenAI reasoning models, ``True`` otherwise.
+    """
+    short = model.strip().lower().rsplit("/", 1)[-1]
+    if "-chat" in short:
+        return True
+    return _NO_SAMPLING_PARAMS_RE.match(short) is None
+
+
 class OpenAIProvider(LLMProvider):
     """OpenAI adapter supporting Responses API (default) and Chat Completions."""
 
@@ -389,7 +411,7 @@ class OpenAIProvider(LLMProvider):
             body["previous_response_id"] = config.previous_response_id
         if config.reasoning_effort:
             body["reasoning"] = {"effort": config.reasoning_effort}
-        else:
+        elif _accepts_sampling_params(config.model):
             body["temperature"] = config.temperature
             body["top_p"] = config.top_p
         if tools:
@@ -650,10 +672,11 @@ class OpenAIProvider(LLMProvider):
         body: dict[str, Any] = {
             "model": config.model,
             "messages": oai_messages,
-            "temperature": config.temperature,
             "max_tokens": config.max_tokens,
-            "top_p": config.top_p,
         }
+        if _accepts_sampling_params(config.model):
+            body["temperature"] = config.temperature
+            body["top_p"] = config.top_p
         if config.reasoning_effort:
             body["reasoning_effort"] = config.reasoning_effort.strip().lower()
 
