@@ -13,12 +13,12 @@
 
 ## Grade a fixture patch
 
-From the repository root, install the development dependencies and the sample
-app requirements, then run the deterministic evaluation.
+From the repository root, install the development dependencies, then run the
+deterministic evaluation. The `dev` extra includes Flask, which the sample app
+needs.
 
 ```sh
 python -m pip install -e '.[dev]'
-python -m pip install -r tests/fixtures/sample_repo/requirements.txt
 make eval
 ```
 

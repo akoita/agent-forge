@@ -7,6 +7,7 @@ import json
 import os
 import signal
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
@@ -38,7 +39,22 @@ from agent_forge.tools import (
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
-    from pathlib import Path
+
+
+def _assert_process_gone(pid: int) -> None:
+    """Assert ``pid`` has exited.
+
+    A killed grandchild is reparented to PID 1. Where PID 1 is not an init
+    that reaps orphans (some CI and cloud containers), the process lingers
+    as a zombie: it is dead, but ``kill(pid, 0)`` still succeeds.
+    """
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return
+    stat = Path(f"/proc/{pid}/stat")
+    state = stat.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] if stat.exists() else ""
+    assert state == "Z", f"process {pid} is still running (state {state or 'unknown'})"
 
 
 def test_bounded_output_spool_10mb_pagination_and_elided_metadata() -> None:
@@ -138,8 +154,7 @@ async def test_dev_server_start_poll_cancel_leaves_zero_orphans(tmp_path: Path) 
         assert cancelled.metadata["terminated"] is True
         assert cancelled.metadata["running"] is False
 
-        with pytest.raises(ProcessLookupError):
-            os.kill(pid, 0)
+        _assert_process_gone(pid)
     finally:
         await sandbox.stop()
 
@@ -407,5 +422,4 @@ async def test_react_loop_persists_session_across_iterations_and_cleans_on_stop(
     assert completed.tool_invocations[1].result.metadata["running"] is True
     assert completed.tool_invocations[2].result.metadata["terminated"] is True
     pid = int(pid_file.read_text(encoding="utf-8"))
-    with pytest.raises(ProcessLookupError):
-        os.kill(pid, 0)
+    _assert_process_gone(pid)
