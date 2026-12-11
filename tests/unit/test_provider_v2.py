@@ -778,6 +778,8 @@ class TestConfigAndCLI:
     def test_cli_models_capabilities_json_text_and_unknown(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # The folder's own config sets host-affecting keys, so the user trusts it.
+        monkeypatch.setenv("AGENT_FORGE_SECURITY_TRUSTED_PROJECTS", str(tmp_path))
         config_toml = tmp_path / "agent-forge.toml"
         config_toml.write_text(
             '[model_profiles.openai-gpt54]\nprovider = "openai"\nmodel = "gpt-5.4"\n\n'

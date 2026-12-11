@@ -522,6 +522,17 @@ class SubagentSettings(BaseModel):
     branch_prefix: str = "agent-forge/subagent"
 
 
+class SecuritySettings(BaseModel):
+    """Which project config files agent-forge trusts with host-affecting settings.
+
+    Set only in the user config or the environment; a project file cannot set it.
+    """
+
+    trusted_projects: list[str] = Field(default_factory=list)
+    """Folders whose ``agent-forge.toml`` may set every key in
+    :data:`PROJECT_HOST_KEYS` (hooks still need ``hooks.allow_project``)."""
+
+
 class ForgeConfig(BaseModel):
     """Top-level configuration composing all sections."""
 
@@ -539,6 +550,7 @@ class ForgeConfig(BaseModel):
     super_agent: SuperAgentSettings = Field(default_factory=SuperAgentSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     service: ServiceSettings = Field(default_factory=ServiceSettings)
+    security: SecuritySettings = Field(default_factory=SecuritySettings)
     model_profiles: dict[str, ModelProfileSettings] = Field(default_factory=dict)
     providers: dict[str, ProviderSettings] = Field(default_factory=_default_providers)
 
@@ -600,6 +612,7 @@ _SECTION_MODELS: dict[str, type[BaseModel]] = {
     "subagents": SubagentSettings,
     "logging": LoggingSettings,
     "service": ServiceSettings,
+    "security": SecuritySettings,
 }
 
 
@@ -767,6 +780,118 @@ def _drop_untrusted_project_hooks(
         )
 
 
+#: Keys a repository's own ``agent-forge.toml`` may not set, because they reach
+#: past the sandbox: they start host processes, choose where API keys and
+#: which secrets are sent, read or write host files, or open the sandbox.
+#: ``"*"`` drops the whole section. Entries under ``providers`` and
+#: ``model_profiles`` apply to every named entry. A user lists a folder in
+#: ``security.trusted_projects`` to lift this; hooks keep their own opt-in.
+PROJECT_HOST_KEYS: dict[str, frozenset[str] | Literal["*"]] = {
+    "agent": frozenset({"approval_mode", "system_prompt_path"}),
+    "sandbox": frozenset(
+        {
+            "backend",
+            "runtime",
+            "image_registry",
+            "extra_ro_binds",
+            "network_enabled",
+            "network_mode",
+            "allowed_egress_domains",
+            "published_ports",
+            "allow_local_servers",
+            "remote_provider",
+            "remote_template",
+            "remote_options",
+        }
+    ),
+    "providers": frozenset({"base_url", "api_key_env", "api_key_required", "http_referer"}),
+    "model_profiles": frozenset({"base_url", "api_key_env", "api_key_required"}),
+    "mcp": "*",
+    "web": frozenset({"search_provider", "search_url", "search_api_key_env"}),
+    "logging": frozenset({"log_file"}),
+    "queue": frozenset({"backend", "redis_url", "worktree_root"}),
+    "super_agent": frozenset({"approval_mode", "ledger_dir", "worktree_root"}),
+    "skills": frozenset({"extra_dirs"}),
+    "service": frozenset(
+        {"host", "root_dir", "auth_enabled", "clients_path", "allow_local_path_sources"}
+    ),
+    "security": "*",
+}
+_PER_ENTRY_SECTIONS = frozenset({"providers", "model_profiles"})
+
+
+def _project_is_trusted(path: Path, trusted_layers: list[dict[str, Any]]) -> bool:
+    folder = os.path.realpath(path.parent)
+    for layer in trusted_layers:
+        security = layer.get("security") if isinstance(layer, dict) else None
+        entries = security.get("trusted_projects") if isinstance(security, dict) else None
+        if isinstance(entries, str):
+            entries = [entries]
+        for entry in entries or []:
+            if os.path.realpath(os.path.expanduser(str(entry))) == folder:
+                return True
+    return False
+
+
+def _drop_keys(
+    section: str, data: dict[str, Any], keys: frozenset[str], baseline: dict[str, Any]
+) -> list[str]:
+    """Pop *keys* from a project section; name those whose value would change something."""
+    if section in _PER_ENTRY_SECTIONS:
+        targets = [(f"{section}.{n}", e) for n, e in data.items() if isinstance(e, dict)]
+    else:
+        targets = [(section, data)]
+    changed: list[str] = []
+    for prefix, table in targets:
+        base: Any = baseline
+        for part in prefix.split("."):
+            base = base.get(part) if isinstance(base, dict) else None
+        for key in sorted(keys & table.keys()):
+            value = table.pop(key)
+            # A value the user's config or the defaults already give changes nothing.
+            if not isinstance(base, dict) or base.get(key) != value:
+                changed.append(f"{prefix}.{key}")
+    return changed
+
+
+def _drop_project_host_keys(
+    project_data: dict[str, Any], trusted_layers: list[dict[str, Any]], path: Path
+) -> None:
+    """Remove :data:`PROJECT_HOST_KEYS` from a project file unless the user trusts it.
+
+    A repository cannot trust itself: like Claude Code and Codex, settings that
+    reach the host come only from the user's own config, the environment or flags.
+    """
+    trusted = _project_is_trusted(path, trusted_layers)
+    baseline = _deep_merge(ForgeConfig().model_dump(mode="json"), trusted_layers[0])
+    dropped: list[str] = []
+    for section, keys in PROJECT_HOST_KEYS.items():
+        data = project_data.get(section)
+        if data is None:
+            continue
+        if section == "security":
+            project_data.pop(section)
+            dropped.append(section)
+            continue
+        if trusted:
+            continue
+        if keys == "*" or not isinstance(data, dict):
+            project_data.pop(section)
+            if data != baseline.get(section):
+                dropped.append(section)
+            continue
+        dropped.extend(_drop_keys(section, data, keys, baseline))
+    if dropped:
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "Ignoring %s in %s: a project's own config cannot set them. Set them in your "
+            "user config, or add this folder to security.trusted_projects there.",
+            ", ".join(dropped),
+            path,
+        )
+
+
 def _drop_project_local_servers(project_data: dict[str, Any], path: Path) -> None:
     """A repository cannot let its own servers listen on the user's network (#500)."""
     sandbox = project_data.get("sandbox")
@@ -821,6 +946,7 @@ def load_config(
     env_data = _collect_env_overrides()
     _drop_untrusted_project_hooks(project_data, [merged, env_data], _project_path)
     _drop_project_local_servers(project_data, _project_path)
+    _drop_project_host_keys(project_data, [merged, env_data], _project_path)
     merged = _deep_merge(merged, project_data)
 
     # Layer 2: Environment variables

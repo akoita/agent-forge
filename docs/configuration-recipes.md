@@ -27,7 +27,7 @@ agent-forge run --task "Add input validation" --repo ./my-app
 
 ## OpenAI-Compatible Endpoints (Ollama, vLLM, llama.cpp, Gateways)
 
-Use `--provider openai-compatible` with `--base-url` directly from the CLI, or configure a `[model_profiles.<name>]` entry. Localhost endpoints require no API key unless `api_key_required = true` is set:
+Use `--provider openai-compatible` with `--base-url` directly from the CLI, or configure a `[model_profiles.<name>]` entry in `~/.agent-forge/config.toml` (a project file cannot set `base_url`; see [what a project file cannot set](configuration.md#what-a-project-file-cannot-set)). Localhost endpoints require no API key unless `api_key_required = true` is set:
 
 ```toml
 [model_profiles.local-ollama]
