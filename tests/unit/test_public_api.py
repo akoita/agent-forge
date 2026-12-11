@@ -44,14 +44,16 @@ def _describe(obj: object) -> dict[str, object]:
 
 
 def _current() -> dict[str, object]:
+    import agent_forge.stream as stream
     import agent_forge.testing as testing
 
     current = {
         name: _describe(getattr(agent_forge, name))
         for name in [n for n in agent_forge.__all__ if n != "__version__"]
     }
-    # The test helpers are public too (ADR-050).
+    # The test helpers and stream events are public too (ADR-050).
     current.update({f"testing.{n}": _describe(getattr(testing, n)) for n in testing.__all__})
+    current.update({f"stream.{n}": _describe(getattr(stream, n)) for n in stream.__all__})
     return current
 
 
