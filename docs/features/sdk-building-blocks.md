@@ -1,0 +1,64 @@
+# SDK building blocks for apps
+
+Build an app on `agent_forge.Agent`: give the agent your own functions and decide what it may do. Start with the [Python SDK](python-sdk.md) page for `Agent`, `RunResult` and the seams; design decisions are in [ADR-050](../adr/050-sdk-for-agentic-apps.md).
+
+```mermaid
+flowchart LR
+    App["Your app"] --> Agent["Agent(tools=..., on_approval=...)"]
+    Agent --> Loop["Agent loop"]
+    Loop -->|"model-written commands"| Sandbox["Sandbox"]
+    Loop -->|"function tool call"| Gate{"Approval gate"}
+    Gate -->|allowed| Fn["Your function\n(host process)"]
+    Gate -->|denied| Loop
+```
+
+## Give the agent your own functions
+
+Pass typed functions as `tools=`. Each one becomes a tool whose schema comes from its type hints and whose descriptions come from its Google-style docstring.
+
+```python
+from typing import Literal
+from agent_forge import Agent, ApprovalRequest, function_tool
+
+@function_tool(read_only=True)
+def lookup_price(sku: str, currency: Literal["usd", "eur"] = "usd") -> dict:
+    """Look up a product's current price.
+
+    Args:
+        sku: The product's stock-keeping unit.
+        currency: Currency of the returned price.
+    """
+    return {"sku": sku, "price": 12.5, "currency": currency}
+
+def refund(order_id: str, amount: float) -> str:
+    """Refund part of an order."""
+    return billing.refund(order_id, amount)
+
+async def ask_me(request: ApprovalRequest) -> bool:
+    return input(f"{request.reason} Allow? [y/N] ") == "y"
+
+agent = Agent(tools=[lookup_price, refund], on_approval=ask_me)
+```
+
+| Rule | Behavior |
+| --- | --- |
+| Where it runs | In your process, beside the agent, not in the sandbox. Model-written commands still run only in the sandbox. |
+| Arguments | Validated against the hints before the call (`str`, numbers, `Literal`, lists, Pydantic models, defaults). Invalid ones go back to the model as a tool error. |
+| Result | A `str` is passed as is; anything else is sent as JSON. An exception or a timeout (`timeout_seconds`, 60 by default) becomes a tool error. |
+| Approval | A tool that is not `read_only=True` is side-effecting and goes through the approval gate. With `on_approval`, `approval_mode` defaults to `prompt` and your callback decides; under `auto` it is allowed, under `deny` refused. |
+| Names | A tool may not reuse a built-in tool's name, such as `read_file`. |
+
+Use `FunctionTool(fn, name=..., description=...)` for a function you cannot decorate, and `tool.fn(...)` to call the original. A sync function runs in a worker thread; after a timeout the thread is not killed, so keep blocking work bounded.
+
+## How to test it
+
+```bash
+pytest tests/unit/test_function_tools.py -v
+```
+
+Test your own app the same way with [`agent_forge.testing`](python-sdk.md#test-your-app-without-a-key).
+
+## Related
+
+- [Python SDK](python-sdk.md)
+- [ADR-050](../adr/050-sdk-for-agentic-apps.md)

@@ -32,15 +32,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable, Sequence
 
+    from agent_forge.agent.approvals import ApprovalRequest
     from agent_forge.agent.journal import RunJournal
     from agent_forge.agent.models import AgentRun
     from agent_forge.config import ForgeConfig
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.events import EventBus
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
-    from agent_forge.tools.base import ToolRegistry
+    from agent_forge.tools.base import Tool, ToolRegistry
 
 
 class SessionStore(ABC):
@@ -149,6 +150,8 @@ class Agent:
         provider_factory: Callable[[str, str], LLMProvider] | None = None,
         session_store: SessionStore | None = None,
         react_loop_fn: Any = None,
+        tools: Sequence[Tool | Callable[..., Any]] | None = None,
+        on_approval: Callable[[ApprovalRequest], Awaitable[bool]] | None = None,
     ) -> None:
         """Configure the agent.
 
@@ -170,6 +173,16 @@ class Agent:
             provider_factory: Builds the model client from ``(provider, api_key)``.
             session_store: Where journals live. Defaults to local files.
             react_loop_fn: Replacement for :func:`agent_forge.react_loop`.
+            tools: Extra tools for every run, added to the default (or
+                ``tools_factory``) tools: :class:`Tool` objects, or typed
+                functions, which become :class:`FunctionTool` objects. Functions
+                run in your process, not in the sandbox.
+            on_approval: Asked before each gated tool call (a side-effecting
+                function tool, a destructive command); return ``True`` to allow
+                it. With it, ``approval_mode`` defaults to ``prompt``.
+
+        Raises:
+            ValueError: Two extra tools share a name.
         """
         from agent_forge.config import load_config
 
@@ -186,6 +199,8 @@ class Agent:
             cfg.agent.max_cost_usd = max_cost_usd
         if approval_mode is not None:
             cfg.agent.approval_mode = approval_mode  # type: ignore[assignment]
+        elif on_approval is not None:
+            cfg.agent.approval_mode = "prompt"
         self.config = cfg
         from agent_forge.observability.logger import setup_logging
 
@@ -202,6 +217,8 @@ class Agent:
         self.provider_factory = provider_factory
         self.session_store = session_store or FileSessionStore()
         self.react_loop_fn = react_loop_fn
+        self.tools = _as_tools(tools or ())
+        self.on_approval = on_approval
 
     @property
     def provider(self) -> str:
@@ -280,6 +297,13 @@ class Agent:
             holder[run_id] = self.session_store.open_journal(run_id)
             return holder[run_id]
 
+        approval_gate = None
+        if self.on_approval is not None:
+            from agent_forge.agent.approvals import ApprovalGate
+
+            approval_gate = ApprovalGate(
+                mode=self.config.agent.approval_mode, callback=self.on_approval
+            )
         with workspace_cm as workspace:
             run = await run_agent_task(
                 task,
@@ -289,7 +313,8 @@ class Agent:
                 self.provider,
                 self._resolve_api_key(),
                 event_bus=event_bus,
-                tools_factory=self.tools_factory,
+                approval_gate=approval_gate,
+                tools_factory=self._run_tools_factory(),
                 sandbox_factory=self.sandbox_factory,
                 provider_factory=self.provider_factory,
                 react_loop_fn=self.react_loop_fn,
@@ -297,6 +322,32 @@ class Agent:
                 journal_factory=_journal_for,
             )
         return RunResult.from_run(run)
+
+    def _run_tools_factory(self) -> Callable[[], ToolRegistry] | None:
+        """The tools factory for a run: the configured one plus :attr:`tools`."""
+        if not self.tools:
+            return self.tools_factory
+        base = self.tools_factory
+        extra = list(self.tools)
+
+        def _factory() -> ToolRegistry:
+            if base is None:
+                from agent_forge.tools import create_default_registry
+
+                registry = create_default_registry()
+            else:
+                registry = base()
+            for tool in extra:
+                if registry.has(tool.name):
+                    msg = (
+                        f"Tool name '{tool.name}' is already used by a built-in tool; "
+                        "give your tool another name."
+                    )
+                    raise ValueError(msg)
+                registry.register(tool)
+            return registry
+
+        return _factory
 
     def run_sync(
         self,
@@ -317,6 +368,19 @@ class Agent:
                 outputs=outputs,
             )
         )
+
+
+def _as_tools(items: Sequence[Tool | Callable[..., Any]]) -> list[Tool]:
+    from agent_forge.tools.base import Tool
+    from agent_forge.tools.function_tool import FunctionTool
+
+    tools = [item if isinstance(item, Tool) else FunctionTool(item) for item in items]
+    names = [tool.name for tool in tools]
+    duplicates = sorted({n for n in names if names.count(n) > 1})
+    if duplicates:
+        msg = f"Two tools share a name: {', '.join(duplicates)}"
+        raise ValueError(msg)
+    return tools
 
 
 def run(
