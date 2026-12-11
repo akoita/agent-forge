@@ -188,6 +188,48 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     (threadId: string) => void runAction(threadId, client.approveThread, "The thread is running"),
     [client, runAction],
   );
+  /** Answer a Needs you item, then refresh the list (#564). */
+  const resolveInbox = useCallback(
+    async (itemId: string, decision: "approve" | "reject", done: string) => {
+      if (!client.resolveInboxItem) return;
+      setBusy(true);
+      setError("");
+      try {
+        setThreads(await client.resolveInboxItem(itemId, decision));
+        setStatus(done);
+        await reloadWorkspace();
+      } catch (err) {
+        reportError(err, "The Super-Agent could not take that answer.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, reloadWorkspace, reportError, setError, setStatus],
+  );
+
+  /** Start a thread that fixes a failed whole check, and open it. */
+  const fixInbox = useCallback(
+    async (itemId: string) => {
+      if (!client.fixInboxItem) return;
+      setBusy(true);
+      setError("");
+      try {
+        const next = await client.fixInboxItem(itemId);
+        setThreads(next);
+        if (next.thread) {
+          setSelectedThreadId(next.thread.id);
+          await loadDetail(next.thread.id);
+        }
+        setStatus("A thread is fixing the check");
+      } catch (err) {
+        reportError(err, "The fix thread could not start.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, loadDetail, reportError, setError, setStatus],
+  );
+
   const cancel = useCallback(
     (threadId: string) => void runAction(threadId, client.cancelThread, "Thread stopped"),
     [client, runAction],
@@ -507,7 +549,9 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     counts,
     /** Threads with a worker on them, for the activity bar. */
     workingCount: (counts.running ?? 0) + (counts.checking ?? 0),
-    waitingCount: counts.needs_you ?? 0,
+    waitingCount: (counts.needs_you ?? 0) + (threads?.inbox?.length ?? 0),
+    /** Decisions the Super-Agent waits on that no thread card asks for. */
+    inbox: threads?.inbox ?? [],
     settings: threads?.settings ?? null,
     /** Whether the folder is a git repo with a GitHub remote. */
     folder: threads?.folder ?? null,
@@ -528,6 +572,8 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     load,
     open,
     approve,
+    resolveInbox,
+    fixInbox,
     retry,
     cancel,
     integrate,

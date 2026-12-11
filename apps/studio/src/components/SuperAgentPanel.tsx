@@ -1,3 +1,4 @@
+import { NeedsYou } from "./NeedsYou";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -30,6 +31,7 @@ import type { TimelineEntry } from "../hooks/useAcpSession";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { SwarmCard, SwarmList, SwarmView, swarmIdOf } from "./SwarmCard";
 import type {
+  InboxEntry,
   SuperSwarm,
   SwarmCandidate,
   SwarmDetailResponse,
@@ -1069,6 +1071,10 @@ export interface SuperAgentPanelProps {
   onSelectThread: (id: string | null) => void;
   onMessageThread: (id: string, text: string) => Promise<void> | void;
   onApproveThread?: (id: string) => void;
+  /** Decisions the Super-Agent waits on that no thread card asks for (#564). */
+  inbox?: InboxEntry[];
+  onAnswerInbox?: (itemId: string, decision: "approve" | "reject", done: string) => void;
+  onFixInbox?: (itemId: string) => void;
   onRetryThread?: (id: string, model?: string, fresh?: boolean) => void;
   onCancelThread?: (id: string) => void;
   onIntegrateThread?: (id: string) => void;
@@ -1117,6 +1123,9 @@ export function SuperAgentPanel({
   onSelectThread,
   onMessageThread,
   onApproveThread,
+  inbox = [],
+  onAnswerInbox,
+  onFixInbox,
   onRetryThread,
   onCancelThread,
   onIntegrateThread,
@@ -1223,6 +1232,15 @@ export function SuperAgentPanel({
           swarms={swarms}
           selectedId={selectedSwarmId}
           onSelect={(id) => onSelectSwarm(id === selectedSwarmId ? null : id)}
+        />
+      ) : null}
+      {onAnswerInbox ? (
+        <NeedsYou
+          items={inbox}
+          busy={busy}
+          onAnswer={onAnswerInbox}
+          onFix={onFixInbox}
+          onOpenThread={(id) => onSelectThread(id)}
         />
       ) : null}
       {threads.length > 0 ? (

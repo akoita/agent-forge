@@ -888,6 +888,27 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadAction(threadId, "approve");
   }
 
+  private async inboxAction(itemId: string, action: "resolve" | "fix", body?: Record<string, unknown>): Promise<ThreadsResponse> {
+    const resp = await this.send(this.url(`/workspace/super/threads/inbox/${encodeURIComponent(itemId)}/${action}`), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ThreadsResponse;
+  }
+
+  resolveInboxItem(itemId: string, decision: "approve" | "reject"): Promise<ThreadsResponse> {
+    return this.inboxAction(itemId, "resolve", { decision });
+  }
+
+  fixInboxItem(itemId: string): Promise<ThreadsResponse> {
+    return this.inboxAction(itemId, "fix");
+  }
+
   cancelThread(threadId: string): Promise<ThreadsResponse> {
     return this.threadAction(threadId, "cancel");
   }
