@@ -47,6 +47,8 @@ def _isolated_credentials_file(
     ):
         monkeypatch.delenv(env_name, raising=False)
     path = tmp_path_factory.mktemp("credentials") / "credentials.json"
+    # The host credential store (`agent-forge auth login`) lives here.
+    monkeypatch.setattr("agent_forge.config.USER_CONFIG_DIR", path.parent / "user-config")
     monkeypatch.setenv("AGENT_FORGE_CREDENTIALS_FILE", str(path))
     monkeypatch.setenv("AGENT_FORGE_STUDIO_LAYOUT_FILE", str(path.parent / "studio-layout.json"))
     monkeypatch.setenv("AGENT_FORGE_CHECKPOINT_DIR", str(path.parent / "checkpoints"))
