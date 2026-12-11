@@ -212,6 +212,22 @@ export function useAcpSession({
         }
         case "agent_message_chunk": {
           const text = update.content.text;
+          // A reopened chat carries each turn's receipt and error card here (#561).
+          const keptReceipt = parseReceipt(update._meta);
+          const keptError = parseAgentError(update._meta);
+          if (keptReceipt || keptError) {
+            setTimeline((prev) => {
+              const prompt = [...prev].reverse().find((entry) => entry.kind === "user");
+              return [
+                ...prev,
+                ...(keptReceipt ? [{ kind: "receipt" as const, id: nextId("rcpt"), receipt: keptReceipt }] : []),
+                ...(keptError
+                  ? [{ kind: "error" as const, id: nextId("err"), error: keptError, prompt: prompt?.kind === "user" ? prompt.text : "" }]
+                  : []),
+              ];
+            });
+          }
+          if (!text) break;
           setTimeline((prev) => {
             const last = prev[prev.length - 1];
             if (last && last.kind === "assistant") {

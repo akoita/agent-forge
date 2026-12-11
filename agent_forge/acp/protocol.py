@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
 from agent_forge import __version__
+from agent_forge.acp.session_admin import kept_turn_cards
 from agent_forge.agent.models import RunState
 from agent_forge.agent.permission_levels import DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_INFO
 from agent_forge.agent.run_limits import strip_note
@@ -1048,7 +1049,8 @@ def build_replay_updates(
             turn is that turn and not one cut off by a crash.
     """
     updates: list[dict[str, Any]] = []
-    for turn in dev_session.turns:
+    for number, turn in enumerate(dev_session.turns, start=1):
+        cards = kept_turn_cards(dev_session, number)
         updates.append(
             _update_payload(
                 dev_session.id,
@@ -1067,7 +1069,7 @@ def build_replay_updates(
                 interrupted=ended_early,
             )
         )
-        if not turn.response and turn.state in _ENDED_EARLY_TEXT:
+        if not turn.response and turn.state in _ENDED_EARLY_TEXT and "error" not in cards:
             updates.append(
                 _update_payload(
                     dev_session.id,
@@ -1084,6 +1086,18 @@ def build_replay_updates(
                     {
                         "sessionUpdate": "agent_message_chunk",
                         "content": {"type": "text", "text": turn.response},
+                    },
+                )
+            )
+        if cards:
+            # The turn's receipt and error card, as its prompt reply carried them (#561).
+            updates.append(
+                _update_payload(
+                    dev_session.id,
+                    {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": ""},
+                        "_meta": {"agentForge": cards},
                     },
                 )
             )

@@ -8,6 +8,7 @@ Successful checks are cached so reopening a conversation costs nothing.
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.acp.error_catalog import describe_error
@@ -118,6 +119,14 @@ async def check_model(
         )
     except Exception as exc:  # noqa: BLE001 - every failure becomes an error card
         info = describe_error(str(exc), error_type=type(exc).__name__)
+        if info.code == "unknown":
+            # No turn ran yet: say the check failed, not "the turn failed" (#560).
+            info = replace(
+                info,
+                title=f"{model} did not answer the check",
+                cause="Studio sent the model one short request before your first prompt, "
+                "and it failed. Details has the provider's reply.",
+            )
         return _result(provider, model, info.to_meta())
     finally:
         if llm is not None:

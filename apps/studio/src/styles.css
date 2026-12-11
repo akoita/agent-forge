@@ -6069,6 +6069,33 @@ a.super-btn {
   position: relative;
 }
 
+/* A setting whose value needs its name to read ("Effort  Default"): the pill wraps both. */
+.composer-chip-named {
+  align-items: center;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.composer-chip-named:hover,
+.composer-chip-named:focus-within {
+  border-color: var(--border-strong);
+}
+
+.composer-chip-name {
+  padding-left: 10px;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-tight);
+  white-space: nowrap;
+}
+
+.composer-chip-named select,
+.composer-chip-named select:hover:not(:disabled),
+.composer-chip-named select:focus-visible {
+  border-color: transparent;
+  padding-left: 5px;
+}
+
 .composer-chip-access .composer-chip-icon {
   position: absolute;
   top: 50%;

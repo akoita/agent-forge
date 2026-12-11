@@ -275,6 +275,51 @@ describe("useAcpSession live output", () => {
   });
 });
 
+describe("reopened chats", () => {
+  it("shows each turn's kept receipt and error card from the replay (#561)", async () => {
+    let emit: (sessionId: string, update: SessionUpdate) => void = () => {};
+    const acp = {
+      setReadFileHandler: vi.fn(),
+      getConnectionState: () => "disconnected",
+      onSessionUpdate: (cb: typeof emit) => {
+        emit = cb;
+        return () => {};
+      },
+      onPermissionRequest: () => () => {},
+      onConnectionChange: () => () => {},
+      loadSession: vi.fn(async () => ({ configOptions: [] })),
+    } as unknown as ACPTransport;
+    const { result } = renderHook(() => useAcpSession({ acp }));
+    await act(() => result.current.selectSession("s"));
+    act(() => {
+      emit("s", { sessionUpdate: "user_message_chunk", content: { type: "text", text: "Write a scanner" } });
+      emit("s", {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "" },
+        _meta: {
+          agentForge: {
+            error: {
+              code: "refused",
+              title: "The model declined this request",
+              cause: "Rephrase it.",
+              actions: [{ id: "retry", label: "Try again" }],
+              detail: "",
+            },
+          },
+        },
+      });
+    });
+    expect(result.current.timeline).toEqual([
+      expect.objectContaining({ kind: "user", text: "Write a scanner" }),
+      expect.objectContaining({
+        kind: "error",
+        prompt: "Write a scanner",
+        error: expect.objectContaining({ code: "refused" }),
+      }),
+    ]);
+  });
+});
+
 describe("iteration ticks", () => {
   it("drops the loop's iteration markers from the timeline", () => {
     const rows = groupTimeline(

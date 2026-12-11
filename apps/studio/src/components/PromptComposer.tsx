@@ -122,7 +122,20 @@ const MAX_MENU_ITEMS = 8;
 /** Config chips appear in this order; anything else follows. */
 const CHIP_ORDER = ["model", "access", "effort", "mode", "approval", "provider", "execution"];
 /** Chips shown by default; the rest sit behind "More". */
-const PRIMARY_CHIPS = 2;
+const PRIMARY_CHIPS = 3;
+/**
+ * Settings the composer leaves out because another chip already sets them (#562):
+ * the model chip names its provider and switches it, and Mode offers Code Mode.
+ */
+const COVERED_CHIPS: Record<string, string> = { provider: "model", execution_mode: "mode" };
+/** Chips whose value reads on its own; the others show the setting's name first. */
+const SELF_EXPLAINING_CHIPS = new Set(["model", "access"]);
+
+/** The chips to offer: all options except those another option already covers. */
+function composerChips(options: SessionConfigOption[]): SessionConfigOption[] {
+  const ids = new Set(options.map((opt) => opt.id));
+  return options.filter((opt) => !(opt.id in COVERED_CHIPS && ids.has(COVERED_CHIPS[opt.id])));
+}
 
 /** CSS modifier for a chip, so the model chip can be wider than the rest. */
 function chipKind(option: SessionConfigOption): string {
@@ -503,7 +516,7 @@ export function PromptComposer({
     }
   }
 
-  const sortedChips = [...configOptions].sort((a, b) => chipRank(a) - chipRank(b));
+  const sortedChips = composerChips(configOptions).sort((a, b) => chipRank(a) - chipRank(b));
   const chips = showAllChips ? sortedChips : sortedChips.slice(0, PRIMARY_CHIPS);
   const hiddenChips = sortedChips.length - chips.length;
   const hiddenChipNames = sortedChips.slice(chips.length).map((opt) => opt.name);
@@ -649,10 +662,16 @@ export function PromptComposer({
                 key={opt.id}
                 className={`composer-chip composer-chip-${chipKind(opt)}${opt.id === "access" ? " composer-chip-access" : ""}${
                   opt.id === "access" && opt.currentValue === "full" ? " is-warning" : ""
-                }`}
+                }${SELF_EXPLAINING_CHIPS.has(opt.id) ? "" : " composer-chip-named"}`}
                 title={chipTitle(opt)}
               >
-                <span className="sr-only">{opt.name}</span>
+                {SELF_EXPLAINING_CHIPS.has(opt.id) ? (
+                  <span className="sr-only">{opt.name}</span>
+                ) : (
+                  <span className="composer-chip-name" aria-hidden="true">
+                    {opt.name}
+                  </span>
+                )}
                 {opt.id === "access" ? (
                   <span className="composer-chip-icon" aria-hidden="true">
                     {opt.currentValue === "full" ? (
