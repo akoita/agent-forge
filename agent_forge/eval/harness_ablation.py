@@ -9,6 +9,11 @@ Usage::
 
     python -m agent_forge.eval.harness_ablation --model claude-haiku-5-5 \\
         --provider anthropic --attempts 3 --max-usd 2 --output-dir /tmp/ablation
+
+An effort sweep names its levels::
+
+    python -m agent_forge.eval.harness_ablation --model claude-sonnet-5-5 \\
+        --variant effort_low --variant effort_medium --variant effort_high
 """
 
 from __future__ import annotations
@@ -33,8 +38,19 @@ VARIANTS: dict[str, HarnessVariant] = {
         drop_tools=frozenset({"apply_patch", "list_directory", "search_codebase"}),
     ),
     "no_verify_rule": HarnessVariant(name="no_verify_rule", verify_rule=False),
+    **{
+        f"effort_{level}": HarnessVariant(name=f"effort_{level}", reasoning_effort=level)
+        for level in ("low", "medium", "high", "xhigh")
+    },
 }
-"""The variants of issues #507 (tools) and #508 (verify rule)."""
+"""The variants of issues #507 (tools) and #508 (verify rule), and an effort sweep.
+
+``effort_*`` sends that effort level on every model call. ``default`` sends
+none, so the model runs at its own default (``high`` on Claude 5.5 models).
+"""
+
+DEFAULT_VARIANTS = ("default", "trimmed_tools", "no_verify_rule")
+"""Variants run when ``--variant`` is not given."""
 
 _PROFILE = "ablation"
 
@@ -161,7 +177,7 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     """Run the ablation and write ``ablation.md`` and ``ablation.json``."""
     args = _parser().parse_args(argv)
-    args.variants = args.variants or list(VARIANTS)
+    args.variants = args.variants or list(DEFAULT_VARIANTS)
     rows, spent = asyncio.run(run_ablation(args))
     meta = {
         "model": args.model,

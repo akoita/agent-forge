@@ -112,6 +112,18 @@ To replay a persisted run or benchmark trajectory and verify transition integrit
 agent-forge replay <run-id-or-jsonl-path> --output-format json
 ```
 
+## Compare reasoning effort levels
+
+Run the benchmark corpus once per effort level, with the same tasks, attempts and limits:
+
+```bash
+python -m agent_forge.eval.harness_ablation --provider anthropic --model claude-sonnet-5-5 \
+  --variant default --variant effort_medium --variant effort_low \
+  --attempts 3 --max-usd 5 --output-dir /tmp/effort
+```
+
+`default` sends no effort, so the model uses its own default (`high` on Claude 5.5 models). Each `effort_*` arm sends that level on every call. The run writes `ablation.md` with verified rate, cost, tokens and steps per arm, and stops starting arms once `--max-usd` is spent. The benchmark also honors a profile's own `reasoning_effort` and thinking settings.
+
 ## Check queued run outcomes
 
 The queued CLI uses the queued task ID as the persisted run ID. A model run

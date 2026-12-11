@@ -199,6 +199,10 @@ tool error (exit code 124) the model can act on. An unexpected exception inside
 a tool becomes a tool error too, so only cancellation and Stop end a run from
 inside a tool call.
 
+A result with a nonzero exit code goes back flagged as an error where the
+provider supports it: `is_error` on Anthropic, an `error` response on Gemini.
+OpenAI has no such field, so the `[ERROR]` text line carries it.
+
 ### Sandbox Runtime (`agent_forge/sandbox/`)
 
 Agent Forge supports multiple sandbox backends, selected via the `factory.py`

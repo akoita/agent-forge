@@ -396,7 +396,7 @@ class TestAnthropicAndGeminiV2:
             [Message(role=Role.USER, content="Return JSON")],
             config=LLMConfig(
                 model="gemini-3.1-flash-lite-preview",
-                response_schema={"type": "OBJECT"},
+                response_schema={"type": "object"},
                 thinking_budget_tokens=1024,
             ),
         )
@@ -404,7 +404,7 @@ class TestAnthropicAndGeminiV2:
         body = json.loads(respx.calls[0].request.content)
         gen_cfg = body["generationConfig"]
         assert gen_cfg["responseMimeType"] == "application/json"
-        assert gen_cfg["responseSchema"] == {"type": "OBJECT"}
+        assert gen_cfg["responseJsonSchema"] == {"type": "object"}
         assert gen_cfg["thinkingConfig"] == {"thinkingBudget": 1024}
 
         assert resp.content == '{"ok": true}'

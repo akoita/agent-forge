@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from agent_forge.agent.prompts import build_system_prompt
+from agent_forge.config import ModelProfileSettings
 from agent_forge.eval.benchmark import (
+    DEFAULT_VARIANT,
     BenchmarkReport,
     ProfileBenchmarkSummary,
     TaskAttemptResult,
+    reasoning_settings,
 )
 from agent_forge.eval.harness_ablation import VARIANTS, render_markdown, summarize, wilson_interval
 from agent_forge.tools import create_default_registry
@@ -45,6 +48,21 @@ def test_variants_change_one_thing_each() -> None:
     assert VARIANTS["default"].verify_rule is True
     assert VARIANTS["trimmed_tools"].verify_rule is True
     assert VARIANTS["no_verify_rule"].drop_tools == frozenset()
+    for level in ("low", "medium", "high", "xhigh"):
+        effort = VARIANTS[f"effort_{level}"]
+        assert effort.reasoning_effort == level
+        assert effort.drop_tools == frozenset()
+        assert effort.verify_rule is True
+
+
+def test_effort_variant_overrides_only_the_effort() -> None:
+    profile = ModelProfileSettings(
+        provider="anthropic", model="claude-sonnet-5-5", reasoning_effort="high"
+    )
+    assert reasoning_settings(profile, DEFAULT_VARIANT)["reasoning_effort"] == "high"
+    settings = reasoning_settings(profile, VARIANTS["effort_medium"])
+    assert settings["reasoning_effort"] == "medium"
+    assert settings["thinking_mode"] is None
 
 
 def _result(task: str, verified: bool, cost: float) -> TaskAttemptResult:
