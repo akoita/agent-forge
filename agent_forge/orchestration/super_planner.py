@@ -72,10 +72,52 @@ Rules:
   changes files, give every such ticket a check_command. Leave it out when
   you cannot name one, and use one ticket instead.
 
-Answer with JSON only, no prose:
+Answer with JSON only, no prose. Use "" for check_command when there is none:
 {"tickets": [{"title": "...", "goal": "...", "kind": "implement",
 "depends_on": [], "scope_globs": ["**"], "check_command": "...",
 "risk": "medium", "requires_external_action": false}]}"""
+
+_PLANNER_KINDS = ["implement", "fix", "test", "research", "review", "investigate"]
+
+PLANNER_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "tickets": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "goal": {"type": "string"},
+                    "kind": {"type": "string", "enum": _PLANNER_KINDS},
+                    "depends_on": {"type": "array", "items": {"type": "integer"}},
+                    "scope_globs": {"type": "array", "items": {"type": "string"}},
+                    "check_command": {"type": "string"},
+                    "risk": {"type": "string", "enum": ["low", "medium", "high"]},
+                    "requires_external_action": {"type": "boolean"},
+                },
+                "required": [
+                    "title",
+                    "goal",
+                    "kind",
+                    "depends_on",
+                    "scope_globs",
+                    "check_command",
+                    "risk",
+                    "requires_external_action",
+                ],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["tickets"],
+    "additionalProperties": False,
+}
+"""JSON schema of the plan, sent as the request's structured-output format.
+
+Providers that support structured outputs return JSON that matches it; the
+parser still validates every answer, so a provider without the feature works too.
+"""
 
 SPLIT_MERGED_KEY = "split_merged"
 """Planner record key set when a split was planned as one ticket instead."""
@@ -384,7 +426,10 @@ class LLMTicketPlanner:
             response = await llm.complete(
                 messages,
                 config=LLMConfig(
-                    model=self._model, max_tokens=self._max_output_tokens, temperature=0.0
+                    model=self._model,
+                    max_tokens=self._max_output_tokens,
+                    temperature=0.0,
+                    response_schema=PLANNER_RESPONSE_SCHEMA,
                 ),
             )
             record.response = response.content or ""

@@ -118,6 +118,7 @@ class _FakeLLM(LLMProvider):
     def __init__(self, reply: str | Exception) -> None:
         self.reply = reply
         self.calls: list[list[Message]] = []
+        self.configs: list[LLMConfig | None] = []
         self.closed = False
 
     async def complete(
@@ -127,6 +128,7 @@ class _FakeLLM(LLMProvider):
         config: LLMConfig | None = None,
     ) -> LLMResponse:
         self.calls.append(messages)
+        self.configs.append(config)
         if isinstance(self.reply, Exception):
             raise self.reply
         return LLMResponse(
@@ -166,6 +168,9 @@ def test_llm_policy_reads_a_json_answer_and_splits_the_rest() -> None:
     prompt = llm.calls[0][1].content
     assert "- A: Attempt A is better." in prompt
     assert '"goal": "G"' in prompt
+    schema = llm.configs[0].response_schema
+    assert schema["properties"]["choice"]["enum"] == ["A", "B"]
+    assert schema["additionalProperties"] is False
 
 
 def test_llm_policy_bad_answers_are_unanswered() -> None:
