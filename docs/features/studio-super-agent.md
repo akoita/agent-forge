@@ -84,6 +84,21 @@ The gear button holds the settings: the check command and what happens when a th
 
 The Super-Agent cannot let a thread that waits for your approval run; only you can, with **Let it run**.
 
+## Needs you
+
+**Needs you** sits above the threads and lists every decision the Super-Agent waits on that no thread card asks. That covers work started outside Studio, for example with `agent-forge super run`, and a merged result that fails the whole check. Each card says what it is about, names the threads or tickets involved, and offers two answers. **Details** shows the end of the check output. The look follows the Studio design language drawn in Google Stitch (Google Labs): amber for a decision, red only for a failed check.
+
+| Card | First choice | Second choice |
+| --- | --- | --- |
+| The merged result fails the whole check | **Fix in a thread**: a `fix` thread gets the failing output and reruns the same command as its own check | **Dismiss** |
+| Work is ready to merge | **Merge all** | **Not now** |
+| Two changes touch the same lines | **Try again** | **Drop it** |
+| This would go over the budget | **Allow it** | **Cancel** |
+| The Super-Agent is unsure what you meant | **Go ahead** | **Cancel** |
+| Waiting for your approval, or its check failed | **Approve** or **Run again** | **Reject** or **Cancel** |
+
+An approval, question, budget stop or finished work on a Studio thread stays on that thread's card (**Let it run**, **Merge**), so it is not listed twice. The count on the activity bar includes Needs you cards.
+
 ## Choose the model threads use
 
 Threads run on the model in the **model chip** under the Super-Agent's message box. The Agent prompt shares that chip: picking a model in either one is remembered and used by both. **Let it run**, a message to a thread, and a retry use the model picked now, not the one an earlier run used.
@@ -113,8 +128,8 @@ A swarm runs several threads on one goal under one cost and time cap: best-of-N 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py -v
-(cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx)
+pytest tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_super_inbox.py -v
+(cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx src/__tests__/NeedsYou.test.tsx)
 ```
 
 ## Related
