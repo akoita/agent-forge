@@ -34,6 +34,10 @@ Raw results: [planner-eval.md](super-planner-2026-12/planner-eval.md), with [JSO
 - **The planner's one miss was over-caution.** In one run of `list-three-modules` it chained three independent fixes, which is safe but serial.
 - **Planning is cheap.** About 1,000 tokens and 2.5 seconds per request on Haiku. The call's tokens count against the run's token budget.
 
+## With structured outputs
+
+On 2026-12-11 the planner started sending its plan's JSON schema as a structured-output format ([#565](https://github.com/akoita/agent-forge/pull/565)). A re-run on Haiku 5.5 gave the same result: 23 of 24 runs passed, with no fallbacks, for $0.0093. The schema adds input tokens, so a plan costs about a quarter more. Raw results: [planner-eval-structured.md](super-planner-2026-12/planner-eval-structured.md).
+
 ## Limits
 
 - Eight hand-written cases and one model family. The intervals are wide, and the result says the planner is no worse than the heuristic, not how it does on large repositories.
