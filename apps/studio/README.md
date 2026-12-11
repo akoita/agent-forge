@@ -26,7 +26,7 @@ npm install
 npm run dev
 ```
 
-Open `http://127.0.0.1:8765` (built launcher) or `http://127.0.0.1:5173` (Vite dev proxy) and connect with `AGENT_FORGE_ACP_TOKEN`. Vite proxies `/auth`, `/workspace`, and `/ws` directly to `http://127.0.0.1:8765`.
+Open `http://127.0.0.1:8765` (built launcher) or `http://127.0.0.1:5173` (Vite dev proxy) and connect with `AGENT_FORGE_ACP_TOKEN`. Vite proxies `/auth`, `/workspace`, and `/ws` directly to `http://127.0.0.1:8765`. The `agent-forge acp` bridge accepts the Vite origin by default. `agent-forge studio` accepts only its own origin, so pass `--allowed-origin http://127.0.0.1:5173` to use the dev server with it.
 
 ## Features
 
