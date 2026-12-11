@@ -59,14 +59,16 @@ class RunExecutionMixin(_HostedRunState):
                 "Your patch is checked on a clean checkout with: "
                 f"`{request.task.verify_command}`. Make that command pass."
             )
-        entry_target = request.source.entry_contract
-        contract_address = request.target.contract_address if request.target else None
         focus_parts: list[str] = []
-        if entry_target:
-            focus_parts.append(f"Focus on {entry_target}")
-        if contract_address:
-            focus_parts.append(f"target address {contract_address}")
-        focus_clause = f" {' at '.join(focus_parts)}." if focus_parts else ""
+        if request.source.entry:
+            focus_parts.append(f" Focus on {request.source.entry}.")
+        target = request.target
+        if target is not None and (target.kind or target.attributes):
+            details = ", ".join(f"{key}={value}" for key, value in target.attributes.items())
+            label = target.kind or "target"
+            summary = f" Target ({label}): {details}." if details else f" Target: {label}."
+            focus_parts.append(summary)
+        focus_clause = "".join(focus_parts)
         return (
             f"Analyze the workspace repository using profile {request.profile.id}."
             f"{focus_clause} "
