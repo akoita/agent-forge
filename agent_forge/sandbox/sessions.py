@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -332,7 +332,80 @@ def _terminate_process_group(proc: subprocess.Popen[bytes]) -> int:
     return proc.returncode if proc.returncode is not None else -signal.SIGKILL
 
 
-class LocalPtySessionManager:
+_S = TypeVar("_S", bound=ManagedSessionBase)
+
+
+class SessionManagerBase(Generic[_S]):
+    """Lookup, polling, listing and shutdown shared by the session managers.
+
+    Subclasses keep their sessions in ``self._sessions`` and define how a
+    session refreshes its exit state and how it is cancelled.
+    """
+
+    _limits: SessionLimits
+    _sessions: dict[str, _S]
+
+    def _refresh_session(self, session: _S) -> bool:
+        raise NotImplementedError
+
+    async def cancel(self, session_id: str, *, timed_out: bool = False) -> SessionSnapshot:
+        """Terminate a session and return its final output."""
+        raise NotImplementedError
+
+    def _require(self, session_id: str) -> _S:
+        if session_id not in self._sessions:
+            msg = f"Unknown terminal session: {session_id}"
+            raise KeyError(msg)
+        return self._sessions[session_id]
+
+    async def poll(
+        self,
+        session_id: str,
+        *,
+        wait_seconds: float = 0.0,
+        offset: int | None = None,
+        max_bytes: int | None = None,
+    ) -> SessionSnapshot:
+        """Poll a session for new output (or from an explicit byte offset)."""
+        session = self._require(session_id)
+        baseline = session.spool.total_bytes
+        await wait_for_session_activity(
+            session,
+            wait_seconds=wait_seconds,
+            baseline_bytes=baseline,
+            refresh_fn=self._refresh_session,
+        )
+        return build_snapshot(
+            session,
+            offset=offset,
+            max_bytes=max_bytes or self._limits.default_page_bytes,
+            limits=self._limits,
+        )
+
+    async def list_sessions(self) -> list[SessionSnapshot]:
+        """List snapshots of all tracked sessions."""
+        snapshots: list[SessionSnapshot] = []
+        for session in self._sessions.values():
+            self._refresh_session(session)
+            snapshots.append(
+                build_snapshot(
+                    session,
+                    offset=session.spool.cursor_offset,
+                    max_bytes=self._limits.default_page_bytes,
+                    limits=self._limits,
+                )
+            )
+        return snapshots
+
+    async def close_all(self) -> None:
+        """Cancel and reap every tracked session when the sandbox stops."""
+        for session_id in list(self._sessions):
+            session = self._sessions[session_id]
+            if not session.closed or session.exit_code is None:
+                await self.cancel(session_id)
+
+
+class LocalPtySessionManager(SessionManagerBase[_LocalSession]):
     """Manage local PTY and pipe subprocess sessions for Linux sandboxes."""
 
     def __init__(self, limits: SessionLimits | None = None) -> None:
@@ -511,36 +584,6 @@ class LocalPtySessionManager:
                     with contextlib.suppress(OSError, ValueError):
                         stream.close()
 
-    def _require(self, session_id: str) -> _LocalSession:
-        if session_id not in self._sessions:
-            msg = f"Unknown terminal session: {session_id}"
-            raise KeyError(msg)
-        return self._sessions[session_id]
-
-    async def poll(
-        self,
-        session_id: str,
-        *,
-        wait_seconds: float = 0.0,
-        offset: int | None = None,
-        max_bytes: int | None = None,
-    ) -> SessionSnapshot:
-        """Poll a session for new output (or from an explicit byte offset)."""
-        session = self._require(session_id)
-        baseline = session.spool.total_bytes
-        await wait_for_session_activity(
-            session,
-            wait_seconds=wait_seconds,
-            baseline_bytes=baseline,
-            refresh_fn=self._refresh_session,
-        )
-        return build_snapshot(
-            session,
-            offset=offset,
-            max_bytes=max_bytes or self._limits.default_page_bytes,
-            limits=self._limits,
-        )
-
     async def write(
         self,
         session_id: str,
@@ -609,25 +652,3 @@ class LocalPtySessionManager:
             max_bytes=self._limits.default_page_bytes,
             limits=self._limits,
         )
-
-    async def list_sessions(self) -> list[SessionSnapshot]:
-        """List snapshots of all tracked sessions."""
-        snapshots: list[SessionSnapshot] = []
-        for session in self._sessions.values():
-            self._refresh_session(session)
-            snapshots.append(
-                build_snapshot(
-                    session,
-                    offset=session.spool.cursor_offset,
-                    max_bytes=self._limits.default_page_bytes,
-                    limits=self._limits,
-                )
-            )
-        return snapshots
-
-    async def close_all(self) -> None:
-        """Cancel and reap every tracked session when the sandbox stops."""
-        for session_id in list(self._sessions):
-            session = self._sessions[session_id]
-            if not session.closed or session.exit_code is None:
-                await self.cancel(session_id)
