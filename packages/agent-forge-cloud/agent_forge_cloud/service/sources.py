@@ -77,16 +77,20 @@ class RunSourceMixin(_HostedRunState):
             shutil.copy2(uri_path, repo_root / uri_path.name)
             return repo_root
 
-        if request.source.kind == "archive_uri" or uri_path.suffix == ".zip":
+        archive_format = self._archive_format(request, uri_path)
+        if archive_format is not None:
             repo_root.mkdir(parents=True, exist_ok=True)
-            with zipfile.ZipFile(uri_path) as archive:
-                self._extract_zip(archive, repo_root)
-            return self._normalize_repo_root(repo_root)
-
-        if uri_path.suffixes[-2:] == [".tar", ".gz"]:
-            repo_root.mkdir(parents=True, exist_ok=True)
-            with tarfile.open(uri_path, "r:gz") as archive:
-                self._extract_tar_gz(archive, repo_root)
+            try:
+                if archive_format == "zip":
+                    with zipfile.ZipFile(uri_path) as archive:
+                        self._extract_zip(archive, repo_root)
+                else:
+                    with tarfile.open(uri_path, "r:gz") as tar_archive:
+                        self._extract_tar_gz(tar_archive, repo_root)
+            except (zipfile.BadZipFile, tarfile.TarError, EOFError, OSError) as exc:
+                self._raise_source_fetch_failed(
+                    f"cannot read {archive_format} source archive {uri_path.name}: {exc}"
+                )
             return self._normalize_repo_root(repo_root)
 
         raise HTTPException(
@@ -99,6 +103,22 @@ class RunSourceMixin(_HostedRunState):
                 )
             ).model_dump(),
         )
+
+    def _archive_format(self, request: RunRequest, uri_path: Path) -> str | None:
+        """Return ``"zip"``, ``"tar.gz"`` or ``None`` for a source file.
+
+        An explicit ``archive_format`` wins over the file name, so a
+        ``tar.gz`` bundle is never opened as a zip.
+        """
+        if request.source.archive_format is not None:
+            return request.source.archive_format
+        if uri_path.suffix == ".zip":
+            return "zip"
+        if uri_path.suffixes[-2:] == [".tar", ".gz"] or uri_path.suffix == ".tgz":
+            return "tar.gz"
+        if request.source.kind == "archive_uri":
+            return "zip"
+        return None
 
     def _normalize_repo_root(self, root: Path) -> Path:
         children = [child for child in root.iterdir() if child.name != "__MACOSX"]
@@ -210,12 +230,39 @@ class RunSourceMixin(_HostedRunState):
             if member.isdir():
                 target_path.mkdir(parents=True, exist_ok=True)
                 continue
-            extracted = archive.extractfile(member)
+            if member.issym() or member.islnk():
+                self._check_tar_link(member, destination)
+            try:
+                extracted = archive.extractfile(member)
+            except KeyError:
+                # A link whose target is not in the archive.
+                self._raise_source_fetch_failed(
+                    f"archive link target is missing: {member.name} -> {member.linkname}"
+                )
             if extracted is None:
+                # Devices, FIFOs and other special files are not source code.
                 continue
             target_path.parent.mkdir(parents=True, exist_ok=True)
             with extracted, target_path.open("wb") as dst:
                 shutil.copyfileobj(extracted, dst)
+
+    def _check_tar_link(self, member: tarfile.TarInfo, destination: Path) -> None:
+        """Refuse a link entry that points outside the extraction root.
+
+        Links are never created on disk: the target's content is copied. The
+        check still refuses an escaping link, so a hostile archive fails loudly.
+        """
+        if Path(member.linkname).is_absolute():
+            self._raise_source_fetch_failed(
+                f"archive link escapes destination: {member.name} -> {member.linkname}"
+            )
+        base = Path(member.name).parent if member.issym() else Path()
+        try:
+            self._safe_join(destination, str(base / member.linkname))
+        except HTTPException:
+            self._raise_source_fetch_failed(
+                f"archive link escapes destination: {member.name} -> {member.linkname}"
+            )
 
     def _safe_join(self, root: Path, relative_path: str) -> Path:
         target_path = (root / relative_path).resolve()
