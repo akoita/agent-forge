@@ -13,6 +13,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agent_forge.host_git import safe_git_argv
+
 _TIMEOUT_SECONDS = 120
 _MAX_LISTED = 40
 
@@ -53,7 +55,7 @@ class CheckoutStatus:
 def _run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(  # noqa: S603
-            ["git", *args],  # noqa: S607
+            safe_git_argv(root, *args),
             cwd=root,
             capture_output=True,
             text=True,

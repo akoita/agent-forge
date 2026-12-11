@@ -29,7 +29,7 @@ from agent_forge.sandbox.devcontainer import (
 )
 from agent_forge.sandbox.factory import workspace_dir_for
 from agent_forge.sandbox.network_policy import describe_egress
-from agent_forge.sandbox.project_toolchains import detect_tool_pins
+from agent_forge.sandbox.project_toolchains import describe_toolchains, detect_tool_pins
 from agent_forge.sandbox.toolchain import (
     DEFAULT_SANDBOX_IMAGE,
     TOOLCHAIN_IMAGES,
@@ -429,6 +429,12 @@ def render_task_system_prompt(
 
     tool_definitions = tools.list_definitions()
     network_egress = describe_egress(sandbox_config, repo_path)
+    toolchains = describe_toolchains(
+        sandbox_config.backend,
+        sandbox_config.image,
+        sandbox_config.toolchain,
+        sandbox_config.toolchain_pins,
+    )
     if report_schema is not None:
         return build_hosted_system_prompt(
             task,
@@ -451,6 +457,7 @@ def render_task_system_prompt(
                 str(repo_path) if repo_path else None,
                 runtime=sandbox_config.runtime,
             ),
+            toolchains=toolchains,
         )
     return build_system_prompt(
         task,
@@ -475,6 +482,7 @@ def render_task_system_prompt(
             runtime=sandbox_config.runtime,
         ),
         task_guidance=task_guidance,
+        toolchains=toolchains,
     )
 
 

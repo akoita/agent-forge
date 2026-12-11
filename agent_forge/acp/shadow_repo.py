@@ -19,6 +19,7 @@ import subprocess
 from pathlib import Path
 
 from agent_forge.config import USER_CONFIG_DIR
+from agent_forge.host_git import remember_git_dir, safe_git_argv
 
 SHADOW_DIR_NAME = "folder-copies"
 """Directory under the user config dir that holds private git copies."""
@@ -58,8 +59,8 @@ class FolderCopyError(Exception):
 
 def is_git_folder(path: Path) -> bool:
     """Whether *path* is inside a git working tree."""
-    proc = subprocess.run(
-        ["git", "rev-parse", "--is-inside-work-tree"],  # noqa: S607
+    proc = subprocess.run(  # noqa: S603
+        safe_git_argv(path, "rev-parse", "--is-inside-work-tree"),
         cwd=path,
         capture_output=True,
         text=True,
@@ -108,7 +109,7 @@ def is_private_copy(root: Path) -> bool:
 
 def _git(cwd: Path, *args: str) -> str:
     proc = subprocess.run(  # noqa: S603
-        ["git", *args],  # noqa: S607
+        safe_git_argv(cwd, *args),
         cwd=cwd,
         capture_output=True,
         text=True,
@@ -208,6 +209,8 @@ def make_git_repository(folder: Path) -> str:
         msg = "This folder is already a git repository."
         raise FolderCopyError(msg)
     _git(resolved, "init", "-q")
+    # Agent Forge made this .git itself, on the host: trust it from now on.
+    remember_git_dir(resolved, replace=True)
     exclude = resolved / ".git" / "info" / "exclude"
     exclude.parent.mkdir(parents=True, exist_ok=True)
     lines = sorted(f"{name}/" for name in _EXCLUDED_DIRS if name not in (".git", ".DS_Store"))
@@ -217,8 +220,8 @@ def make_git_repository(folder: Path) -> str:
     _git(resolved, "add", "-A")
     identity = (
         ()
-        if subprocess.run(
-            ["git", "config", "user.email"],  # noqa: S607
+        if subprocess.run(  # noqa: S603
+            safe_git_argv(resolved, "config", "user.email"),
             cwd=resolved,
             capture_output=True,
             check=False,

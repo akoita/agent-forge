@@ -43,6 +43,7 @@ jobs:
     permissions:
       contents: read
       packages: write # publish the prebuilt image that Studio pulls (ADR-040)
+      id-token: write # keyless Sigstore signature of the published image (#491)
     strategy:
       fail-fast: false
       matrix:
@@ -84,11 +85,17 @@ jobs:
           IMAGE: ${{ matrix.image }}
           CHECK: ${{ matrix.check }}
 
+      - name: Install cosign
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
       # Tags: <name> and <name>-<first 12 hex of the Dockerfile SHA-256>. Studio
       # pulls the second, so every agent-forge version gets the image built from
       # exactly its own Dockerfile, and builds locally when none is published.
+      # Only main publishes, so the signature identity Studio checks is
+      # this workflow on refs/heads/main.
       - name: Publish to GHCR
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
           echo "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           tag="${IMAGE#agent-forge-sandbox:}"
@@ -105,6 +112,11 @@ jobs:
               sleep $((attempt * 15))
             done
           done
+          # Sign by digest with the workflow's own OIDC identity (Sigstore
+          # keyless): Studio runs `cosign verify` before it uses a pulled image.
+          ref="$(docker inspect --format '{{ range .RepoDigests }}{{ println . }}{{ end }}' "${IMAGE}" | grep "^${remote}@sha256:" | head -n 1)"
+          test -n "${ref}"
+          cosign sign --yes "${ref}"
         env:
           IMAGE: ${{ matrix.image }}
           OWNER: ${{ github.repository_owner }}

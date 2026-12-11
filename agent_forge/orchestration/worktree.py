@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from agent_forge.config import USER_CONFIG_DIR
+from agent_forge.host_git import safe_git_argv
 from agent_forge.observability import get_logger
 
 if TYPE_CHECKING:
@@ -139,7 +140,7 @@ def _git_raw(
     timeout: int = 30,
 ) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(  # noqa: S603
-        ["git", "-c", f"core.hooksPath={os.devnull}", *args],  # noqa: S607
+        safe_git_argv(cwd, "-c", f"core.hooksPath={os.devnull}", *args),
         cwd=cwd,
         env=_git_env(env_extra),
         capture_output=True,

@@ -28,7 +28,7 @@ You are Agent Forge. {task_guidance}
 ## Sandbox
 - Backend: {sandbox_backend}
 - Runtime image: {sandbox_image}
-- Network: {network_status}
+- Network: {network_status}{toolchains_section}
 - Max shell command timeout: {command_timeout_seconds}s{published_ports_section}
 
 {workspace_facts}{repo_context}
@@ -236,6 +236,7 @@ def render_system_prompt(
     sandbox_persists: bool = False,
     sandbox_preview: bool = False,
     verify_rule: bool = True,
+    toolchains: str = "",
     **template_vars: object,
 ) -> str:
     """Render a system prompt template with runtime context and extensions."""
@@ -252,6 +253,7 @@ def render_system_prompt(
         "network_rule": network_rule,
         "network_status": network_status,
         "command_timeout_seconds": command_timeout_seconds,
+        "toolchains_section": f"\n- Toolchains: {toolchains}" if toolchains else "",
         "repo_context": _format_repo_context(repo_instructions, repo_map, repo_memory),
         "task_description": task,
         "workspace_root": root,
@@ -309,6 +311,7 @@ def build_system_prompt(
     sandbox_preview: bool = False,
     verify_rule: bool = True,
     task_guidance: str | None = None,
+    toolchains: str = "",
 ) -> str:
     """Render the system prompt with tool descriptions and task.
 
@@ -340,6 +343,7 @@ def build_system_prompt(
         sandbox_preview=sandbox_preview,
         verify_rule=verify_rule,
         task_guidance=(task_guidance or "").strip() or CODING_TASK_GUIDANCE,
+        toolchains=toolchains,
     )
 
 
@@ -371,7 +375,7 @@ The active profile or the extension instructions below may require more fields.
 ## Sandbox
 - Backend: {sandbox_backend}
 - Runtime image: {sandbox_image}
-- Network: {network_status}
+- Network: {network_status}{toolchains_section}
 - Max shell command timeout: {command_timeout_seconds}s{published_ports_section}{repo_context}
 
 ## Task
@@ -396,6 +400,7 @@ def build_hosted_system_prompt(
     prompt_scope: str | None = None,
     extension_prompts: list[str] | None = None,
     workspace_dir: str | None = None,
+    toolchains: str = "",
 ) -> str:
     """Render the hosted system prompt with structured report emission."""
     return render_system_prompt(
@@ -416,4 +421,5 @@ def build_hosted_system_prompt(
         extension_prompts=extension_prompts,
         workspace_dir=workspace_dir,
         report_schema=report_schema,
+        toolchains=toolchains,
     )
