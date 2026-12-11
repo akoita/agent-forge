@@ -164,6 +164,9 @@ _NO_SAMPLING_PARAMS_RE = re.compile(r"^(?:o[1-9]|gpt-(?:[5-9]|[1-9]\d))(?:[.\-_]
 def _accepts_sampling_params(model: str) -> bool:
     """Return whether an OpenAI *model* accepts ``temperature`` and ``top_p``.
 
+    On OpenAI's own Chat Completions endpoint the same models also take
+    ``max_completion_tokens`` instead of ``max_tokens``.
+
     Args:
         model: Model id, optionally with a routing prefix such as ``openai/``.
 
@@ -672,11 +675,16 @@ class OpenAIProvider(LLMProvider):
         body: dict[str, Any] = {
             "model": config.model,
             "messages": oai_messages,
-            "max_tokens": config.max_tokens,
         }
-        if _accepts_sampling_params(config.model):
+        accepts_sampling = _accepts_sampling_params(config.model)
+        if accepts_sampling:
             body["temperature"] = config.temperature
             body["top_p"] = config.top_p
+        if accepts_sampling or not self._base_url.startswith(_OPENAI_BASE_URL):
+            body["max_tokens"] = config.max_tokens
+        else:
+            # OpenAI's reasoning models reject ``max_tokens`` on Chat Completions.
+            body["max_completion_tokens"] = config.max_tokens
         if config.reasoning_effort:
             body["reasoning_effort"] = config.reasoning_effort.strip().lower()
 

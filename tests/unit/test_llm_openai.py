@@ -683,6 +683,9 @@ class TestOpenAISamplingParams:
         body = json.loads(respx.calls[0].request.content)
         assert "temperature" not in body
         assert "top_p" not in body
+        assert "max_tokens" not in body
+        if api_mode == "chat_completions":
+            assert body["max_completion_tokens"] == 4096
 
     @respx.mock
     @pytest.mark.asyncio
@@ -701,6 +704,25 @@ class TestOpenAISamplingParams:
         body = json.loads(respx.calls[0].request.content)
         assert body["temperature"] == 0.3
         assert body["top_p"] == 0.9
+        if api_mode == "chat_completions":
+            assert body["max_tokens"] == 4096
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_compatible_endpoint_keeps_max_tokens(self) -> None:
+        url = "https://api.together.xyz/v1/chat/completions"
+        respx.post(url).respond(200, json=_chat_text_response("ok"))
+
+        provider = OpenAIProvider(api_key="test-key", base_url="https://api.together.xyz/v1")
+        await provider.complete(
+            [Message(role=Role.USER, content="hi")],
+            config=LLMConfig(model="gpt-6-luna"),
+        )
+
+        body = json.loads(respx.calls[0].request.content)
+        assert body["max_tokens"] == 4096
+        assert "max_completion_tokens" not in body
+        assert "temperature" not in body
 
     @pytest.mark.parametrize(
         ("model", "accepts"),
