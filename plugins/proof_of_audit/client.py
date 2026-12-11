@@ -44,14 +44,16 @@ def build_proof_of_audit_request(
         source=SourceRef(
             kind=source_kind,
             uri=source_uri,
-            entry_contract=entry_contract,
+            entry=entry_contract,
             source_digest=source_digest,
         ),
         target=TargetRef(
-            submission_kind="deployed_address",
-            network=network,
-            chain_id=chain_id,
-            contract_address=contract_address,
+            kind="deployed_address",
+            attributes={
+                "network": network,
+                "chain_id": chain_id,
+                "contract_address": contract_address,
+            },
         ),
         artifacts=ArtifactPolicy(result_delivery="pull", include_logs=True),
     )
