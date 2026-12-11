@@ -58,6 +58,7 @@ class TestBackendSelection:
         with (
             patch("agent_forge.sandbox.factory.check_native", return_value=_NATIVE_OK),
             patch("agent_forge.sandbox.factory._docker_available", return_value=True),
+            patch("agent_forge.sandbox.docker.docker.from_env", return_value=MagicMock()),
         ):
             sandbox = create_sandbox(SandboxConfig(backend="auto", runtime="runsc"))
         assert isinstance(sandbox, DockerSandbox)

@@ -159,7 +159,9 @@ def _ticket(repo: Path, tid: str) -> Any:
 
 
 async def _settle(service: ThreadService, repo: Path, tid: str) -> dict[str, Any]:
-    done = await service.wait(repo, ticket_ids=[tid], timeout_seconds=5)
+    # wait() returns as soon as the thread settles; the generous cap only
+    # matters on a loaded machine (a parallel full-suite run took over 5 s).
+    done = await service.wait(repo, ticket_ids=[tid], timeout_seconds=60)
     return done[0]
 
 
