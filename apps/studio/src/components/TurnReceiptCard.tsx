@@ -62,6 +62,15 @@ export function TurnReceiptCard({ receipt, onOpenLocation, rewind }: TurnReceipt
         </div>
       ) : null}
 
+      {receipt.modelFallback ? (
+        <div className="turn-receipt-problems" role="note" aria-label="Model switched">
+          <div className="turn-receipt-label">
+            <code>{receipt.modelFallback.from}</code> declined a request; this turn finished on{" "}
+            <code>{receipt.modelFallback.to}</code>.
+          </div>
+        </div>
+      ) : null}
+
       {receipt.problems?.length ? (
         <div className="turn-receipt-problems" role="note" aria-label="Problems reported">
           <div className="turn-receipt-label">The agent reported a problem</div>

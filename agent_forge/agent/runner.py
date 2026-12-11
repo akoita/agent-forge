@@ -84,6 +84,7 @@ def build_agent_config(
         max_iterations=cfg.agent.max_iterations,
         max_tokens_per_run=cfg.agent.max_tokens_per_run,
         max_output_tokens=_max_output_tokens(cfg.agent),
+        refusal_fallback=_refusal_fallback(cfg.agent),
         temperature=cfg.agent.temperature,
         profile_id=profile.id if profile else None,
         approval_mode=approval,
@@ -116,6 +117,12 @@ def _max_output_tokens(agent: Any) -> int:
     if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
         return raw
     return DEFAULT_STEP_OUTPUT_TOKENS
+
+
+def _refusal_fallback(agent: Any) -> str:
+    """Model to retry on after a refusal, from ``[agent] refusal_fallback``."""
+    raw = getattr(agent, "refusal_fallback", "")
+    return raw.strip() if isinstance(raw, str) else ""
 
 
 def _long_run_fields(agent: Any) -> dict[str, Any]:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import inspect
 import logging
 import time
@@ -40,7 +41,7 @@ from agent_forge.agent.prompts import build_system_prompt
 from agent_forge.agent.run_limits import append_note, limits_note, status_line
 from agent_forge.llm.base import LLMConfig, LLMResponse, Message, Role, TokenUsage, ToolCall
 from agent_forge.llm.capabilities import ProviderCapabilities, query_provider_capabilities
-from agent_forge.llm.errors import AgentForgeError
+from agent_forge.llm.errors import AgentForgeError, LLMRefusalError
 from agent_forge.llm.router import RoutingDecision, TurnRoutingContext
 from agent_forge.observability import (
     CostTracker,
@@ -670,6 +671,64 @@ async def _invoke_llm_unless_stopped(
     )
 
 
+def _refusal_fallback_model(run: AgentRun, llm: LLMProvider, llm_config: LLMConfig) -> str:
+    """Return the model to retry on after a refusal, or "" when there is none.
+
+    Only once per run, and not under a router: the router picks each turn's
+    model itself.
+    """
+    fallback = (run.config.refusal_fallback or "").strip()
+    if not fallback or fallback == llm_config.model:
+        return ""
+    if inspect.getattr_static(llm, "select_for_turn", None) is not None:
+        return ""
+    return fallback
+
+
+async def _invoke_with_refusal_fallback(
+    run: AgentRun,
+    llm: LLMProvider,
+    prompt_messages: list[Message],
+    tool_definitions: list[Any],
+    llm_config: LLMConfig,
+    *,
+    journal: RunJournal,
+    stream_tokens: bool,
+    event_bus: EventBus | None,
+    cancellation_token: CancellationToken | None,
+) -> LLMResponse:
+    """Call the model; after a refusal, retry once on ``refusal_fallback``.
+
+    The fallback model then serves the rest of the run. Reasoning blocks from
+    the first model are dropped, since another model cannot read them.
+    """
+    call = functools.partial(
+        _invoke_llm_unless_stopped,
+        run,
+        llm,
+        prompt_messages,
+        tool_definitions,
+        llm_config,
+        stream_tokens=stream_tokens,
+        event_bus=event_bus,
+        cancellation_token=cancellation_token,
+    )
+    try:
+        return await call()
+    except LLMRefusalError as exc:
+        fallback = _refusal_fallback_model(run, llm, llm_config)
+        if not fallback:
+            raise
+        data: dict[str, object] = {"from": llm_config.model, "to": fallback, "reason": str(exc)}
+        llm_config.model = fallback
+        for message in (*run.messages, *prompt_messages):
+            message.reasoning_blocks = None
+        journal.append("model_fallback", data, iteration=run.iterations)
+        logger.warning("model_fallback", **data)
+        await _emit(event_bus, EventType.MODEL_FALLBACK, run.id, data)
+        return await call()
+
+
 async def _run_loop_iterations_or_stop(
     run: AgentRun,
     *args: Any,
@@ -777,12 +836,13 @@ async def _run_loop_iterations(
         llm_config.parallel_tool_calls = provider_caps.parallel_tool_calls
         # None when the provider is stateless or the context was just compacted.
         llm_config.previous_response_id = last_response_id
-        response = await _invoke_llm_unless_stopped(
+        response = await _invoke_with_refusal_fallback(
             run,
             llm,
             prompt_messages,
             tool_definitions,
             llm_config,
+            journal=journal,
             stream_tokens=stream_tokens,
             event_bus=event_bus,
             cancellation_token=cancellation_token,

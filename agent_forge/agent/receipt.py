@@ -127,8 +127,9 @@ def build_turn_receipt(
 
     Returns:
         A JSON-ready dict with ``files``, ``commands``, ``verification``,
-        ``tokens``, ``cost_usd``, ``duration_seconds``, ``tool_calls``, ``state`` and
-        ``problems`` (reports from the ``report_problem`` tool).
+        ``tokens``, ``cost_usd``, ``duration_seconds``, ``tool_calls``, ``state``,
+        ``problems`` (reports from the ``report_problem`` tool) and ``model_fallback``
+        (the model the run moved to after a refusal, or ``None``).
     """
     entries_list = list(entries)
     files: dict[str, dict[str, Any]] = {}
@@ -203,4 +204,13 @@ def build_turn_receipt(
         "tool_calls": tool_calls,
         "state": state,
         "problems": problems_from_journal(entries_list),
+        "model_fallback": _model_fallback(entries_list),
     }
+
+
+def _model_fallback(entries: list[JournalEntry]) -> dict[str, str] | None:
+    """Return the refusal fallback the run took, as ``{"from", "to"}``, if any."""
+    for entry in entries:
+        if entry.kind == "model_fallback":
+            return {"from": str(entry.data.get("from", "")), "to": str(entry.data.get("to", ""))}
+    return None

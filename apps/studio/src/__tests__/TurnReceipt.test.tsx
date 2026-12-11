@@ -62,6 +62,25 @@ describe("turn receipt", () => {
     );
   });
 
+  it("notes a switch to the refusal fallback model", () => {
+    const fellBack = {
+      ...meta,
+      agentForge: {
+        receipt: {
+          ...meta.agentForge.receipt,
+          model_fallback: { from: "claude-sonnet-5-5", to: "claude-opus-5-5" },
+        },
+      },
+    };
+    const receipt = parseReceipt(fellBack)!;
+    expect(receipt.modelFallback).toEqual({ from: "claude-sonnet-5-5", to: "claude-opus-5-5" });
+    expect(parseReceipt(meta)!.modelFallback).toBeUndefined();
+    render(<TurnReceiptCard receipt={receipt} onOpenLocation={vi.fn()} />);
+    expect(screen.getByRole("note", { name: "Model switched" })).toHaveTextContent(
+      "claude-sonnet-5-5 declined a request; this turn finished on claude-opus-5-5.",
+    );
+  });
+
   it("sums up the turn in one line", () => {
     expect(receiptSummary(parseReceipt(meta)!)).toBe(
       "2 files +4 −3 · 2 commands (1 failed) · verified · $0.012 · 12s",

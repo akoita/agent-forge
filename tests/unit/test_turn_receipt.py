@@ -162,6 +162,12 @@ def test_receipt_reports_the_last_verification() -> None:
         "reason": "",
     }
     assert receipt["duration_seconds"] == 1.0
+    assert receipt["model_fallback"] is None
+
+    fell_back = build_turn_receipt(
+        [_entry(0, "model_fallback", {"from": "claude-sonnet-5-5", "to": "claude-opus-5-5"})]
+    )
+    assert fell_back["model_fallback"] == {"from": "claude-sonnet-5-5", "to": "claude-opus-5-5"}
 
 
 @pytest.mark.asyncio

@@ -36,6 +36,7 @@ budget_action = "timeout"       # "timeout" or "pause"
 # max_cost_usd = 1.00           # optional estimated USD limit per run
 # max_duration_seconds = 300.0  # optional wall-clock limit per run
 # reasoning_effort = "high"     # optional default effort; Studio's Effort chip and profiles override it
+# refusal_fallback = "claude-opus-5-5"  # optional: retry once on this model of the same provider when the model declines a request
 # thinking_mode = "disabled"    # Claude 5.5 sends the off form it accepts: between_tools on Sonnet 5.5, none on Opus 5.5 and Fable
 context_reset_tokens = 0        # >0: restart from a handoff file past this many context tokens (long runs)
 done_condition_file = ""        # repo file fixed before work starts; its "check:" line must pass

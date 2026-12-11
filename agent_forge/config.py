@@ -49,6 +49,9 @@ class AgentSettings(BaseModel):
     max_tokens_per_run: int = DEFAULT_RUN_TOKENS
     #: Output cap for one model call, thinking included.
     max_output_tokens: int = Field(default=DEFAULT_STEP_OUTPUT_TOKENS, ge=1_024)
+    #: Model of the same provider to retry once on when the model declines a
+    #: request (Claude's ``refusal`` stop). Empty: the run fails with the reason.
+    refusal_fallback: str = ""
     default_provider: str = "gemini"
     default_model: str = "gemini-4-hydrogen"
     temperature: float = 0.0

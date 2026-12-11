@@ -21,6 +21,7 @@ from agent_forge.eval.benchmark import _estimate_attempt_cost
 from agent_forge.llm.anthropic import AnthropicProvider
 from agent_forge.llm.base import LLMConfig, LLMProvider, LLMResponse, Message, Role, TokenUsage
 from agent_forge.llm.capabilities import resolve_capabilities
+from agent_forge.llm.errors import LLMRefusalError
 from agent_forge.llm.gemini import GeminiProvider
 from agent_forge.llm.openai import OpenAIProvider
 from agent_forge.llm.router import _build_candidate
@@ -437,3 +438,99 @@ class TestReasoningPayloadsAndCliProfileWiring:
         assert overrides["agent.thinking_mode"] == "adaptive"
         assert overrides["agent.reasoning_effort"] == "medium"
         assert overrides["agent.thinking_budget_tokens"] == 4096
+
+
+class TestRefusalFallback:
+    """A declined request moves to ``refusal_fallback`` once, then fails."""
+
+    @staticmethod
+    def _llm(refuse: set[str], calls: list[tuple[str, list[Message]]]) -> LLMProvider:
+        class _RefusingLLM(LLMProvider):
+            async def complete(
+                self, messages: list[Message], tools: Any = None, config: Any = None
+            ) -> LLMResponse:
+                del tools
+                calls.append((config.model, [Message(**vars(m)) for m in messages]))
+                if config.model in refuse:
+                    raise LLMRefusalError("Claude declined this request (refusal category: cyber).")
+                return LLMResponse(content="Done.", finish_reason="stop", model=config.model)
+
+            async def stream(
+                self, messages: list[Message], tools: Any = None, config: Any = None
+            ) -> Any:
+                yield await self.complete(messages, tools, config)
+
+        return _RefusingLLM()
+
+    @staticmethod
+    def _run(tmp_path: Path, fallback: str) -> AgentRun:
+        thinking = {"type": "thinking", "thinking": "", "signature": "sig"}
+        cfg = AgentConfig(
+            model="claude-sonnet-5-5",
+            provider="anthropic",
+            max_iterations=3,
+            context_enabled=False,
+            refusal_fallback=fallback,
+        )
+        return AgentRun(
+            task="Do it",
+            repo_path=str(tmp_path),
+            config=cfg,
+            messages=[
+                Message(role=Role.SYSTEM, content="sys"),
+                Message(role=Role.USER, content="Do it"),
+                Message(role=Role.ASSISTANT, content="Looking.", reasoning_blocks=[thinking]),
+                Message(role=Role.USER, content="Go on."),
+            ],
+        )
+
+    @pytest.mark.asyncio
+    async def test_refusal_retries_once_on_the_fallback_model(self, tmp_path: Path) -> None:
+        calls: list[tuple[str, list[Message]]] = []
+        run = self._run(tmp_path, "claude-opus-5-5")
+        bus = EventBus()
+        seen: list[dict[str, Any]] = []
+
+        async def _on_fallback(event: Event) -> None:
+            seen.append(dict(event.data))
+
+        await bus.subscribe(EventType.MODEL_FALLBACK, _on_fallback)
+        result = await react_loop(
+            run,
+            self._llm({"claude-sonnet-5-5"}, calls),
+            ToolRegistry(),
+            _NoopSandbox(),
+            event_bus=bus,
+        )  # type: ignore[arg-type]
+
+        assert result.state == RunState.COMPLETED
+        assert [model for model, _ in calls] == ["claude-sonnet-5-5", "claude-opus-5-5"]
+        # Another model cannot read the first model's thinking blocks.
+        assert all(not m.reasoning_blocks for m in calls[1][1])
+        assert (
+            seen and seen[0]["from"] == "claude-sonnet-5-5" and seen[0]["to"] == "claude-opus-5-5"
+        )
+
+    @pytest.mark.asyncio
+    async def test_refusal_without_fallback_fails_the_run(self, tmp_path: Path) -> None:
+        calls: list[tuple[str, list[Message]]] = []
+        run = self._run(tmp_path, "")
+        result = await react_loop(
+            run, self._llm({"claude-sonnet-5-5"}, calls), ToolRegistry(), _NoopSandbox()
+        )  # type: ignore[arg-type]
+        assert result.state == RunState.FAILED
+        assert "declined" in (result.error or "")
+        assert len(calls) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_second_refusal_fails_the_run(self, tmp_path: Path) -> None:
+        calls: list[tuple[str, list[Message]]] = []
+        run = self._run(tmp_path, "claude-opus-5-5")
+        result = await react_loop(
+            run,
+            self._llm({"claude-sonnet-5-5", "claude-opus-5-5"}, calls),
+            ToolRegistry(),
+            _NoopSandbox(),
+        )  # type: ignore[arg-type]
+        assert result.state == RunState.FAILED
+        assert [model for model, _ in calls] == ["claude-sonnet-5-5", "claude-opus-5-5"]
