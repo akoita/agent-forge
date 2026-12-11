@@ -430,6 +430,35 @@ def capture_project_context(
     return ProjectContextSnapshot(repo_root=root, files=files, memory_entries=memories)
 
 
+_INLINE_NUMBER_RE = re.compile(r"(?:^|(?<=\s))(\d{1,2})[.)]\s+")
+
+
+def _split_inline_numbered(line: str) -> list[str]:
+    """Split ``"1. Fix add. 2. Fix mul."`` into its items.
+
+    Only a line that starts with ``1.`` (or ``1)``) and counts up by one
+    splits, so prose such as "version 2. Then" stays whole.
+    """
+    markers = list(_INLINE_NUMBER_RE.finditer(line))
+    if len(markers) < 2 or markers[0].start() != 0:
+        return []
+    expected = 1
+    chosen: list[re.Match[str]] = []
+    for match in markers:
+        if int(match.group(1)) == expected:
+            chosen.append(match)
+            expected += 1
+    if len(chosen) < 2:
+        return []
+    items: list[str] = []
+    for index, match in enumerate(chosen):
+        end = chosen[index + 1].start() if index + 1 < len(chosen) else len(line)
+        item = line[match.end() : end].strip()
+        if item:
+            items.append(item)
+    return items if len(items) == len(chosen) else []
+
+
 def _split_input_segments(raw_text: str) -> list[str]:
     lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
     structured: list[str] = []
@@ -437,6 +466,10 @@ def _split_input_segments(raw_text: str) -> list[str]:
         match = _NUMBERED_LINE_RE.match(line)
         if match:
             structured.append(match.group(1).strip())
+    if len(structured) == 1 and len(lines) == 1:
+        inline = _split_inline_numbered(lines[0])
+        if inline:
+            return inline
     if structured:
         return structured
     paragraphs = [block.strip() for block in re.split(r"\n\s*\n", raw_text) if block.strip()]

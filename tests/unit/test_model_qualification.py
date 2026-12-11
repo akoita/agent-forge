@@ -300,7 +300,7 @@ def test_qualification_reports_independent_fix(
     task, repo, config, provider, _ = run_agent.call_args.args
     assert (task, repo, provider) == ("Fix the fixture", str(tmp_path), "openai")
     assert config.agent.default_model == "candidate-v1"
-    assert config.agent.max_iterations == 6
+    assert config.agent.max_iterations == 10
     assert config.agent.max_tokens_per_run == 24_000
     assert config.sandbox.network_enabled is False
     assert run_agent.call_args.kwargs["verify_command"] == "fixture-check"
