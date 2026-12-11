@@ -31,6 +31,7 @@ Frontier cloud agents use one image instead:
    Only the legacy `network_enabled = true` setting (no mode) keeps the unproxied network, because the user chose it. bwrap setup with the network off also gets the registries now, instead of `open`.
 5. **devcontainer.json and repository Dockerfiles still win** (ADR-018).
 6. **Images are published, labelled and kept fresh.** Every bundled image carries the label `org.agent-forge.dockerfile-sha256`. CI publishes each one to `ghcr.io/akoita/agent-forge-sandbox` as `<name>` and `<name>-<12 hex of that SHA>`. Studio pulls the second tag, keeps it only when the label matches the Dockerfile it ships, and otherwise builds locally with the label. A bundled image whose label is missing or different counts as stale: Docker sandboxes refuse it, and Studio offers to replace it. `sandbox.image_registry` sets the registry; empty always builds.
+7. **Published images are signed (#491).** CI signs each pushed image by digest with Sigstore keyless signing, as the `sandbox-images` workflow on `main`. Studio runs `cosign verify` against that identity before it tags a pulled image. With `sandbox.image_signature = "auto"` (default) it verifies when `cosign` is installed; `"require"` also rejects images it cannot verify; `"off"` skips the check. A rejected image is deleted and the image is built locally.
 
 ```mermaid
 flowchart LR

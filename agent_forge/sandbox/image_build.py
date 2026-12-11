@@ -23,6 +23,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.observability import get_logger
+from agent_forge.sandbox.image_signature import (
+    SignatureCheck,
+    SignaturePolicy,
+    check_image_signature,
+)
 from agent_forge.sandbox.toolchain import TOOLCHAIN_IMAGES
 
 if TYPE_CHECKING:
@@ -148,13 +153,23 @@ class SandboxImageBuilder:
             ``docker.from_env``.
         registry: Registry namespace to pull prebuilt images from, such as
             ``ghcr.io/akoita``. Empty skips the pull and always builds.
+        signature_policy: How a pulled image's signature is checked
+            (``auto``, ``require`` or ``off``); see :mod:`image_signature`.
+        signature_checker: Replaces :func:`check_image_signature` in tests.
     """
 
     def __init__(
-        self, client_factory: Callable[[], Any] | None = None, *, registry: str = ""
+        self,
+        client_factory: Callable[[], Any] | None = None,
+        *,
+        registry: str = "",
+        signature_policy: SignaturePolicy = "auto",
+        signature_checker: Callable[[str, str, SignaturePolicy], SignatureCheck] | None = None,
     ) -> None:
         self._client_factory = client_factory or _docker_from_env
         self._registry = registry.strip().rstrip("/")
+        self._signature_policy: SignaturePolicy = signature_policy
+        self._check_signature = signature_checker or check_image_signature
         self._builds: dict[str, ImageBuild] = {}
         self._lock = threading.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
@@ -246,6 +261,17 @@ class SandboxImageBuilder:
         if labels.get(DOCKERFILE_LABEL) != digest:
             build.lines.append("The published image is for another version; building locally.")
             return False
+        check = self._check_signature(
+            _repo_digest(pulled, remote), self._registry, self._signature_policy
+        )
+        build.lines.append(check.detail)
+        if not check.accepted:
+            logger.warning(
+                "sandbox_image_signature_rejected", image=build.image, detail=check.detail
+            )
+            build.lines.append("Building locally from the shipped Dockerfile instead.")
+            _remove_quietly(client, f"{remote}:{remote_tag}")
+            return False
         pulled.tag(repository, tag)
         return True
 
@@ -267,6 +293,23 @@ class SandboxImageBuilder:
                 build.apply(chunk)
             if build.error:
                 return
+
+
+def _repo_digest(image: Any, remote: str) -> str:
+    """The pulled image as ``<remote>@sha256:...``, or ``""`` when Docker reports none."""
+    attrs = getattr(image, "attrs", None) or {}
+    for ref in attrs.get("RepoDigests") or ():
+        if isinstance(ref, str) and ref.startswith(f"{remote}@"):
+            return ref
+    return ""
+
+
+def _remove_quietly(client: Any, ref: str) -> None:
+    """Drop a rejected pulled image so it is never used by mistake."""
+    try:
+        client.images.remove(ref, force=True)
+    except Exception:  # noqa: BLE001 - best effort; the tag is never used
+        logger.info("sandbox_image_remove_failed", image=ref)
 
 
 def _docker_from_env() -> Any:
