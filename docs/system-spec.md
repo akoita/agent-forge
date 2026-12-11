@@ -29,21 +29,35 @@ flowchart LR
 
 ## Quick Start CLI
 
+Five commands take you from nothing to a verified change:
+
 ```bash
-# Validate topology, memory/MCP bindings, budgets, and security policies
+agent-forge system init system.yaml --template single   # or pipeline, parallel
+agent-forge system validate system.yaml                 # topology, bindings, budgets, security
+agent-forge system plan system.yaml --output-format mermaid
+agent-forge system run system.yaml --goal "Fix the health endpoint" --repo .          # simulated
+agent-forge system run system.yaml --goal "Fix the health endpoint" --repo . --live --apply
+```
+
+| Template | What you get |
+| --- | --- |
+| `single` | One agent that makes the change and runs its own check. |
+| `pipeline` | An implementer, then a documenter limited to docs files, linked by a `handoff` edge. |
+| `parallel` | Two agents scoped to separate folders, running at the same time. |
+
+`init` uses your configured provider and model, declares that provider's key under `secrets`, and refuses to overwrite a file unless you pass `--force`. Every template passes `validate`.
+
+### Editor completion
+
+Each generated file starts with a `yaml-language-server` line that points at the [JSON Schema](../schemas/system.schema.json), so editors with the YAML language server (VS Code's YAML extension, Neovim, Zed) complete and check field names. `agent-forge system schema` prints the same schema; `--output FILE` writes it.
+
+Validation errors name the field path, for example `agents.0.modle: unknown field`.
+
+The older examples also run as is:
+
+```bash
 agent-forge system validate examples/systems/multi-agent-coding.yaml
-
-# Compute concurrent topological stages or export Mermaid diagram
-agent-forge system plan examples/systems/multi-agent-coding.yaml --output-format mermaid
-
-# Dry-run the declared system locally on isolated Git worktrees
-agent-forge system run examples/systems/single-agent.yaml \
-  --goal "Fix health endpoint" --repo . --dry-run
-
-# Run real agents on a scratch copy of the repo; --apply writes the verified patch back
-export GEMINI_API_KEY=...
-agent-forge system run examples/systems/single-agent.yaml \
-  --goal "Fix health endpoint" --repo . --live --apply
+agent-forge system run examples/systems/single-agent.yaml --goal "Fix health endpoint" --repo . --dry-run
 ```
 
 ## Live runs on your machine

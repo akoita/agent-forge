@@ -18,6 +18,24 @@ from agent_forge.cli._console import console, err_console
 # ---------------------------------------------------------------------------
 
 
+def format_spec_errors(exc: Exception) -> str:
+    """One line per problem, each naming the field path, for a failed spec load."""
+    from pydantic import ValidationError
+
+    if not isinstance(exc, ValidationError):
+        return str(exc)
+    lines = []
+    for err in exc.errors():
+        where = ".".join(str(part) for part in err["loc"]) or "(top level)"
+        message = err["msg"]
+        if err["type"] == "extra_forbidden":
+            message = "unknown field; check the spelling against `agent-forge system schema`"
+        elif err["type"] == "missing":
+            message = "required field is missing"
+        lines.append(f"  {where}: {message}")
+    return f"{exc.error_count()} problem(s):\n" + "\n".join(lines)
+
+
 def _load_system_or_exit(spec_path: Path) -> Any:
     from pydantic import ValidationError
 
@@ -26,13 +44,86 @@ def _load_system_or_exit(spec_path: Path) -> Any:
     try:
         return load_system_spec(spec_path)
     except (FileNotFoundError, ValueError, ValidationError) as exc:
-        err_console.print(f"[red]Invalid system spec:[/red] {exc}")
+        err_console.print(f"[red]Invalid system spec:[/red] {format_spec_errors(exc)}")
         sys.exit(1)
 
 
 @click.group("system")
 def system_group() -> None:
     """Validate, plan, and dry-run declarative multi-agent system.yaml manifests."""
+
+
+@system_group.command("schema")
+@click.option(
+    "--output",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Write the schema to this file instead of printing it.",
+)
+def system_schema(output: Path | None) -> None:
+    """Print the JSON Schema of system.yaml, for editor completion and checks."""
+    from agent_forge_cloud.systems.templates import system_json_schema
+
+    text = json.dumps(system_json_schema(), indent=2, sort_keys=True) + "\n"
+    if output is None:
+        click.echo(text, nl=False)
+        return
+    output.write_text(text, encoding="utf-8")
+    console.print(f"Wrote {output}")
+
+
+@system_group.command("init")
+@click.argument(
+    "path", type=click.Path(dir_okay=False, path_type=Path), default=Path("system.yaml")
+)
+@click.option(
+    "--template",
+    type=click.Choice(["single", "pipeline", "parallel"], case_sensitive=False),
+    default="single",
+    show_default=True,
+    help="single: one agent. pipeline: implement, then document. parallel: two scoped agents.",
+)
+@click.option("--name", default=None, help="System name (default: the folder's name).")
+@click.option("--verify", default="python3 -m pytest -q", show_default=True, help="Check command.")
+@click.option("--force", is_flag=True, help="Overwrite PATH if it exists.")
+def system_init(path: Path, template: str, name: str | None, verify: str, force: bool) -> None:
+    """Write a commented, valid starter system.yaml to PATH."""
+    import re
+
+    from agent_forge.config import load_config
+    from agent_forge_cloud.systems.schema import parse_system_yaml
+    from agent_forge_cloud.systems.templates import render_template
+    from agent_forge_cloud.systems.validator import validate_system
+
+    if path.exists() and not force:
+        err_console.print(f"[red]{path} exists.[/red] Pass --force to overwrite it.")
+        sys.exit(1)
+    cfg = load_config()
+    provider = cfg.agent.default_provider
+    settings = cfg.providers.get(provider)
+    key_env = settings.api_key_env if settings is not None and settings.api_key_env else ""
+    raw_name = name or path.resolve().parent.name
+    system_name = re.sub(r"[^a-z0-9-]+", "-", raw_name.lower()).strip("-")[:63] or "my-system"
+    text = render_template(
+        template,
+        name=system_name,
+        path=str(path),
+        provider=provider,
+        model=cfg.agent.default_model,
+        key_env=key_env or "GEMINI_API_KEY",
+        verify=verify,
+        backend="native",
+    )
+    report = validate_system(parse_system_yaml(text))
+    if not report.valid:  # a template bug, never the user's input
+        err_console.print(f"[red]Template {template} is invalid:[/red] {report.issues}")
+        sys.exit(1)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    console.print(
+        f"Wrote {path} ({template}, {provider}/{cfg.agent.default_model}). "
+        f'Next: agent-forge system run {path} --goal "..." --repo .'
+    )
 
 
 @system_group.command("validate")
