@@ -7,7 +7,7 @@ Autonomous single-task coding runs with sandbox isolation, durable journals, and
 - Runs the ReAct loop (`tool_calling`) or programmatic `execute_code` (`code_mode`) against a pinned Git revision (`HEAD`).
 - Enforces iteration, token, USD cost, and wall-clock budgets (`budget_action = "timeout" | "pause"`).
 - Shows the model those limits and its usage against them, so it can pace the work. See [What the model sees about its limits](#what-the-model-sees-about-its-limits).
-- Routes destructive operations through `ApprovalGate` (`auto`, `prompt`, or `deny`) and supports bounded `spawn_subagent` delegation (`--subagents`, opt-in and experimental: it matched a single session for 24% more cost in the [orchestration comparison](../eval/orchestration-2026-12.md)).
+- Routes destructive operations through `ApprovalGate` (`auto`, `prompt`, or `deny`) and supports bounded `spawn_subagent` delegation (`--subagents`, opt-in and experimental: it matched a single session at about the same cost in the [orchestration comparison](../eval/orchestration-2026-12.md)).
 - Exports the candidate diff and grades it on an isolated clean checkout with `--verify-command`.
 - Appends `run-event-v1` (`stream.jsonl`) and `run-journal-v1` (`journal.jsonl`) logs under `~/.agent-forge/runs/<run_id>/`.
 

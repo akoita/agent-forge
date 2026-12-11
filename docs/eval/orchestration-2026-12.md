@@ -1,12 +1,12 @@
 # Single session, subagents and Super-Agent, December 2026
 
-**Result:** on Claude Haiku 5.5, a single session verified all 21 runs, at the lowest cost and wall time. Subagents gave the same outcome for 24% more cost, and the agent never delegated. The Super-Agent matched the single session on single-part tasks but verified only 5 of 9 multi-part runs, for 3.9 times the cost, and stopped for a person in 4 of them. The single session stays the default; subagents stay opt-in; the Super-Agent stays experimental.
+**Result:** on Claude Haiku 5.5, all three configurations verified 21 of 21 runs. The single session stays the default: it was the cheapest and fastest. The Super-Agent cost 1.4 times as much and took 1.5 times as long, and no run stopped for a person. Subagents matched the single session, and the agent never delegated. The Super-Agent and subagents stay experimental.
 
-This eval answers [#301](https://github.com/akoita/agent-forge/issues/301) and applies the [ADR-031](../adr/031-multi-agent-cloud-platform-and-super-agent.md) guardrail: orchestration must beat or match a single session. It ran on 2026-12-10 under a $2 cap and spent $0.25.
+This eval answers [#301](https://github.com/akoita/agent-forge/issues/301) and applies the [ADR-031](../adr/031-multi-agent-cloud-platform-and-super-agent.md) guardrail: orchestration must beat or match a single session. The current numbers are from 2026-12-11, after the fix for [#545](https://github.com/akoita/agent-forge/issues/545), under a $2 cap; the run spent $0.23.
 
 ## Setup
 
-- **Harness:** `python -m agent_forge.eval.orchestration_eval --max-usd 2 --repeats 3 --output-dir <dir>` ([source](../../agent_forge/eval/orchestration_eval.py)), at `06af778` plus the change that added it. `--dry-run` writes known-good fixes and spends nothing.
+- **Harness:** `python -m agent_forge.eval.orchestration_eval --max-usd 2 --repeats 3 --output-dir <dir>` ([source](../../agent_forge/eval/orchestration_eval.py)), at the [#545](https://github.com/akoita/agent-forge/issues/545) fix. `--dry-run` writes known-good fixes and spends nothing.
 - **Configurations,** each through the product's own command, on a fresh copy of the task repository:
 
 | Config | Command |
@@ -26,37 +26,38 @@ All 7 tasks, 21 runs per configuration:
 
 | Config | Verified (95% CI) | Mean cost (95% CI) | Mean time (95% CI) | Merge conflicts | Runs interrupted (95% CI) | Total cost |
 | --- | --- | --- | --- | --- | --- | --- |
-| `single` | 21/21, 100% (84% to 100%) | $0.0026 ($0.0023 to $0.0028) | 8 s (7 to 9) | n/a | 0 (0% to 16%) | $0.054 |
-| `subagents` | 21/21, 100% (84% to 100%) | $0.0032 ($0.0027 to $0.0037) | 9 s (8 to 10) | n/a | 0 (0% to 16%) | $0.066 |
-| `super_agent` | 17/21, 81% (60% to 92%) | $0.0063 ($0.0035 to $0.0092) | 16 s (12 to 19) | 0 of 33 tickets | 4 (8% to 40%) | $0.133 |
+| `single` | 21/21, 100% (84% to 100%) | $0.0032 ($0.0027 to $0.0036) | 10 s (9 to 11) | n/a | 0 (0% to 16%) | $0.067 |
+| `subagents` | 21/21, 100% (84% to 100%) | $0.0033 ($0.0029 to $0.0037) | 10 s (9 to 11) | n/a | 0 (0% to 16%) | $0.069 |
+| `super_agent` | 21/21, 100% (84% to 100%) | $0.0044 ($0.0035 to $0.0053) | 15 s (13 to 16) | 0 of 30 tickets | 0 (0% to 16%) | $0.092 |
 
 Multi-part tasks, 9 runs per configuration:
 
 | Config | Verified (95% CI) | Mean cost | Mean time | Merge conflicts | Runs interrupted |
 | --- | --- | --- | --- | --- | --- |
-| `single` | 9/9, 100% (70% to 100%) | $0.0030 | 10 s | n/a | 0 |
+| `single` | 9/9, 100% (70% to 100%) | $0.0036 | 11 s | n/a | 0 |
 | `subagents` | 9/9, 100% (70% to 100%) | $0.0040 | 12 s | n/a | 0 |
-| `super_agent` | 5/9, 56% (27% to 81%) | $0.0117 | 24 s | 0 of 21 tickets | 4 (10 inbox items) |
+| `super_agent` | 9/9, 100% (70% to 100%) | $0.0062 | 17 s | 0 of 18 tickets | 0 |
 
-On the 4 single-part tasks the Super-Agent planned one ticket every time and verified 12 of 12, at $0.0024 and 10 s per run against $0.0022 and 7 s for a single session.
+Before the fix (2026-12-10, same harness and model), the Super-Agent verified 17 of 21 runs and 5 of 9 multi-part runs, at $0.0063 per run, and stopped for a person in 4 runs.
 
 Raw results: [orchestration-eval.md](orchestration-2026-12/orchestration-eval.md), with every run, and [JSON](orchestration-2026-12/orchestration-eval.json).
 
 ## What it shows
 
-- **The Super-Agent fails when parts are checked against the whole suite.** On `multi-three-modules` the planner made three tickets, one per module, in all 3 runs. Each ticket's check ran the folder's whole test suite, where the other two modules' tests still failed. Every ticket retried, then waited in the inbox, so nothing merged. One `split-text-and-money` run failed the same way. Follow-up: [#545](https://github.com/akoita/agent-forge/issues/545).
-- **Dependent parts worked.** `multi-dependent-median` was split into two ordered tickets and verified in 3 of 3 runs, without conflicts.
-- **No merge conflicts.** The planner kept scopes disjoint: 0 conflicts in 33 tickets (95% CI 0% to 10%).
-- **Subagents were never used.** Across 21 runs the agent made no `spawn_subagent` call. The extra cost is the tool's definition in every request.
-- **Parallel workers did not save time here.** Each task takes a single session under 10 s, so planning, worktrees and independent checks cost more than parallel work saves.
+- **Checking each part on its own fixed multi-part tasks.** On `multi-three-modules` the planner made three tickets in all 3 runs, each with a `check_command` for its own module's tests. All three merged, and the folder's check then passed once on the merged result. Before the fix, each ticket ran the whole suite, failed on the other modules' tests, and waited in the inbox.
+- **The whole check runs once per input.** Every Super-Agent run in this eval ran the folder's check on the merged result, and it passed in all 21.
+- **The planner chose one ticket when the parts depend on each other.** `multi-dependent-median` was planned as one ticket in 3 of 3 runs, where the earlier run split it into two ordered tickets. No plan needed the automatic merge into one ticket.
+- **No merge conflicts.** The planner kept scopes disjoint: 0 conflicts in 30 tickets.
+- **Subagents were never used.** Across 21 runs the agent made no `spawn_subagent` call.
+- **Parallel workers did not save time here.** Each task takes a single session under 12 s, so planning, worktrees and independent checks cost more than parallel work saves.
 
 ## Status the results support
 
 | Capability | Status | Why |
 | --- | --- | --- |
-| Single session (`agent-forge run`) | default | Best verified rate, cost and time on every task group. |
-| Subagents (`--subagents`) | opt-in, experimental | Parity on outcome, 24% more cost, never used on these tasks. |
-| Super-Agent (`agent-forge super`, Studio) | experimental | Below a single session on multi-part tasks; parity on single-part tasks at higher cost. |
+| Single session (`agent-forge run`) | default | Same verified rate as the others, at the lowest cost and time. |
+| Subagents (`--subagents`) | opt-in, experimental | Parity on outcome and cost, never used on these tasks. |
+| Super-Agent (`agent-forge super`, Studio) | experimental | Parity on outcome at 1.4 times the cost and 1.5 times the time; no task here is large enough to show a gain. |
 
 ## Limits
 
