@@ -391,17 +391,15 @@ class BwrapSandbox(Sandbox):
                 timeout=timeout_seconds,
             )
         except TimeoutError:
-            process.kill()
-            await process.communicate()
+            await _kill_and_reap(process)
             return ExecResult(
                 exit_code=124,
                 stdout="",
                 stderr=f"Command timed out after {timeout_seconds}s",
             )
         except asyncio.CancelledError:
-            process.kill()
             with contextlib.suppress(BaseException):
-                await process.communicate()
+                await _kill_and_reap(process)
             raise
         finally:
             self._active_processes.discard(process)
@@ -780,6 +778,22 @@ class BwrapSandbox(Sandbox):
         if self._state != SandboxState.RUNNING or self._repo_path is None:
             msg = "Sandbox is not running. Call start() first."
             raise RuntimeError(msg)
+
+
+_REAP_TIMEOUT_SECONDS = 5.0
+
+
+async def _kill_and_reap(process: asyncio.subprocess.Process) -> None:
+    """Kill ``process`` after a timeout and wait briefly for it to exit.
+
+    The command can exit on its own between the timeout firing and the kill.
+    asyncio then raises ``ProcessLookupError`` from ``kill()``; that only means
+    there is nothing left to kill, so it must not fail the caller.
+    """
+    with contextlib.suppress(ProcessLookupError, OSError):
+        process.kill()
+    with contextlib.suppress(TimeoutError, OSError, ValueError):
+        await asyncio.wait_for(process.communicate(), timeout=_REAP_TIMEOUT_SECONDS)
 
 
 async def _read_streaming(

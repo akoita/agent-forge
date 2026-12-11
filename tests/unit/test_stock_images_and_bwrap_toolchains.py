@@ -139,7 +139,7 @@ class TestSearchCodebaseFallbacks:
             {"file": "/workspace/lib/main.hs", "line": 3, "content": 'main = putStrLn "hi"'}
         ]
         grep_cmd = sandbox.exec.call_args_list[1].args[0]
-        assert "grep -rnE" in grep_cmd
+        assert "grep -rnIE" in grep_cmd
         assert "--include='*.hs'" in grep_cmd
 
 
