@@ -413,6 +413,9 @@ class SessionLifecycleMixin(_ServerState):
     def _set_session_approval(self, session: ACPSession, value: str) -> str | None:
         if value not in _VALID_APPROVAL_MODES:
             return f"Unsupported approval_mode: {value!r}"
+        if value == "auto" and session.role == SUPERVISOR_ROLE:
+            # Merging a thread always asks (see _apply_access_level).
+            return "The Super-Agent always asks before it merges: approval_mode 'auto' is refused"
         if value == "auto":
             _apply_access_level(session, "full")
         elif value == "prompt" and session.permission_level == "full":
