@@ -80,14 +80,27 @@ class HarnessVariant:
         name: Label added to the profile name in the report.
         drop_tools: Built-in tools removed from the agent's tool set.
         verify_rule: Keep the system prompt's "verify your changes" instruction.
+        reasoning_effort: Effort sent to the model instead of the profile's own,
+            such as ``low`` or ``medium``. ``None`` keeps the profile's value.
     """
 
     name: str = "default"
     drop_tools: frozenset[str] = frozenset()
     verify_rule: bool = True
+    reasoning_effort: str | None = None
 
 
 DEFAULT_VARIANT = HarnessVariant()
+
+
+def reasoning_settings(profile: ModelProfileSettings, variant: HarnessVariant) -> dict[str, Any]:
+    """Return the profile's effort and thinking settings, with the variant's effort on top."""
+    return {
+        "reasoning_effort": variant.reasoning_effort or profile.reasoning_effort,
+        "thinking_mode": profile.thinking_mode,
+        "thinking_budget_tokens": profile.thinking_budget_tokens,
+        "thinking_level": profile.thinking_level,
+    }
 
 
 class TaskAttemptResult(BaseModel):
@@ -600,6 +613,7 @@ async def _run_single_attempt(
             max_tokens_per_run=max_tokens_per_run,
             temperature=temperature,
             context_enabled=policy.enabled,
+            **reasoning_settings(profile, variant),
         )
 
         def _system_prompt(workspace_dir: str | None) -> str:
