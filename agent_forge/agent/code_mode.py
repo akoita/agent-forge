@@ -432,7 +432,7 @@ class HostToolBridge:
                 {
                     "tool_name": tool_name,
                     "duration_ms": 0,
-                    "has_error": cached.error is not None,
+                    "has_error": cached.exit_code != 0,
                     "reused": True,
                     "code_mode": True,
                 },
@@ -491,7 +491,7 @@ class HostToolBridge:
             {
                 "tool_name": tool_name,
                 "duration_ms": result.execution_time_ms,
-                "has_error": result.error is not None,
+                "has_error": result.exit_code != 0,
                 "reused": False,
                 "code_mode": True,
             },

@@ -1241,7 +1241,7 @@ def _format_tool_result_status(data: dict[str, Any]) -> str:
     prefix = "[code-mode] " if data.get("code_mode") else ""
     exit_code = int(data.get("exit_code", 0) or 0)
     duration_ms = int(data.get("duration_ms", 0) or 0)
-    has_err = bool(data.get("has_error")) or bool(data.get("error")) or exit_code != 0
+    has_err = bool(data.get("has_error")) or exit_code != 0
     if not has_err:
         return f"  [ok] {prefix}{tool_name} ({duration_ms}ms)"
     return f"  [err] {prefix}{tool_name} (exit {exit_code}, {duration_ms}ms)"

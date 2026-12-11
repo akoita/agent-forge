@@ -382,7 +382,7 @@ async def _record_tool_outcome(
         "exit_code": result.exit_code,
         "output": result.output,
         "error": result.error,
-        "has_error": result.error is not None,
+        "has_error": result.exit_code != 0,
         "reused": reused,
     }
     if isinstance(result.metadata, dict):
