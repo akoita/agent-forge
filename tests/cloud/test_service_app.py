@@ -818,3 +818,46 @@ async def test_service_echoes_the_authenticated_client_when_service_id_is_omitte
 
     assert response.status_code == 202, response.text
     assert response.json()["client"]["service_id"] == "proof-of-audit-auditor"
+
+
+def test_target_and_entry_are_generic_and_accept_v1_fields() -> None:
+    from pydantic import ValidationError
+
+    from agent_forge_cloud.service.models import RunRequest, SourceRef, TargetRef
+
+    legacy = RunRequest.model_validate(_request_payload("/tmp/repo"))
+    assert legacy.source.entry == "Vault"
+    assert legacy.target is not None
+    assert legacy.target.kind == "deployed_address"
+    assert legacy.target.attributes == {
+        "network": "base-sepolia",
+        "chain_id": 84532,
+        "contract_address": "0xabc",
+    }
+    assert set(legacy.target.model_dump()) == {"kind", "attributes"}
+
+    generic = TargetRef(kind="service", attributes={"url": "https://example.test", "port": 8080})
+    assert generic.attributes["port"] == 8080
+    assert SourceRef(kind="local_path", uri="/r", entry="src/app.py").entry == "src/app.py"
+
+    with pytest.raises(ValidationError, match="at most 20"):
+        TargetRef(attributes={f"k{i}": i for i in range(21)})
+    with pytest.raises(ValidationError, match="values at most 500"):
+        TargetRef(attributes={"k": "x" * 501})
+
+
+def test_report_prompt_and_target_use_generic_fields() -> None:
+    from agent_forge_cloud.service.app import HostedRunService
+    from agent_forge_cloud.service.models import RunRequest
+
+    request = RunRequest.model_validate(_request_payload("/tmp/repo"))
+    prompt = HostedRunService._build_task_prompt(None, request)  # type: ignore[arg-type]
+    assert "Focus on Vault." in prompt
+    assert "Target (deployed_address): network=base-sepolia, chain_id=84532" in prompt
+
+    target = HostedRunService._report_target(None, request=request)  # type: ignore[arg-type]
+    assert target.model_dump() == {
+        "kind": "deployed_address",
+        "entry": "Vault",
+        "attributes": {"network": "base-sepolia", "chain_id": 84532, "contract_address": "0xabc"},
+    }
