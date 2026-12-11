@@ -505,6 +505,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             provider=provider,
             temperature=cfg.agent.temperature,
             max_output_tokens=cfg.agent.max_output_tokens,
+            refusal_fallback=cfg.agent.refusal_fallback,
             usage_notes=False,  # a person is watching; no per-step countdown
             approval_mode=approval_mode,
             execution_mode=execution_mode,

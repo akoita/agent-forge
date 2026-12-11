@@ -832,7 +832,16 @@ def _thought_update(session_id: str, text: str) -> list[dict[str, Any]]:
 
 
 def _progress_note(etype: str, data: dict[str, Any]) -> str | None:
-    """Return the model's own note between tool calls (Claude 5.5 progress updates)."""
+    """Return a model note to show as a thought line.
+
+    The model's own note between tool calls (Claude 5.5 progress updates), or
+    the switch to the refusal fallback model.
+    """
+    if etype == "model.fallback":
+        return (
+            f"{data.get('from', 'The model')} declined this request; "
+            f"continuing on {data.get('to', 'the fallback model')}."
+        )
     if etype != "assistant.progress":
         return None
     return str(data.get("text", "") or "").strip() or None

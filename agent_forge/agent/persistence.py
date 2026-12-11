@@ -72,6 +72,8 @@ def serialize_message(msg: Message) -> dict[str, Any]:
         line["images"] = [asdict(img) for img in msg.images]
     if msg.note:
         line["note"] = msg.note
+    if msg.is_error:
+        line["is_error"] = True
     return line
 
 
@@ -96,6 +98,7 @@ def deserialize_message(data: dict[str, Any]) -> Message:
         response_id=data.get("response_id"),
         images=deserialize_images(data.get("images")),
         note=data.get("note") if isinstance(data.get("note"), str) else None,
+        is_error=data.get("is_error") is True,
     )
 
 

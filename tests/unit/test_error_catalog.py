@@ -114,6 +114,12 @@ def _quota_message() -> str:
             ["retry"],
         ),
         ("prompt is too long: 210000 tokens > 200000", "LLMResponseError", "context_overflow", []),
+        (
+            "Claude declined this request (refusal category: cyber).",
+            "LLMRefusalError",
+            "refused",
+            ["switch_model", "retry"],
+        ),
         ("boom", "ValueError", "unknown", ["retry"]),
     ],
 )

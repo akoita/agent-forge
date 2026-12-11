@@ -259,6 +259,7 @@ class TestReactLoopMalformedCalls:
         tool_messages = [m for m in result.messages if m.role == Role.TOOL]
         assert len(tool_messages) == 1
         assert "Unknown tool" in tool_messages[0].content
+        assert tool_messages[0].is_error is True
 
         # Tool invocation was still recorded
         assert len(result.tool_invocations) == 1

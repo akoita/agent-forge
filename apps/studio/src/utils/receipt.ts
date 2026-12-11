@@ -67,7 +67,16 @@ export function parseReceipt(
     problems: list(r, "problems")
       .map((p) => ({ kind: text(p, "kind") || "other", detail: text(p, "detail") }))
       .filter((p) => p.detail),
+    modelFallback: fallbackOf(r.model_fallback),
   };
+}
+
+function fallbackOf(raw: unknown): { from: string; to: string } | undefined {
+  if (!raw || typeof raw !== "object") {
+    return undefined;
+  }
+  const to = text(raw as Raw, "to");
+  return to ? { from: text(raw as Raw, "from"), to } : undefined;
 }
 
 /** "OS sandbox (bubblewrap)" or "Docker container", from `_meta.agentForge.sandbox`. */

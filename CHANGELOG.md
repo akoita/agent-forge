@@ -5,6 +5,7 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **A fallback when the model declines a request:** a refusal now gets its own Studio error card (`refused`) with a model picker and **Try again**, instead of "The turn failed". `agent.refusal_fallback` (off by default) retries once on another model of the same provider, then keeps it for the run; the switch is journaled as `model_fallback`, shown as a thought line and noted on the receipt (`model_fallback`). `AgentConfig` gains `refusal_fallback` (additive). Anthropic's own server-side fallback is not used, because it moves Sonnet 5.5 to an older model.
 - **Studio shows Claude 5.5's progress notes:** Sonnet 5.5, Opus 5.5 and Fable write short notes between tool calls as thinking blocks, which came back empty, so Studio went quiet during long turns. The Anthropic adapter now asks for them (`thinking.display: "updates"`, only on Anthropic's own API and only where thinking is adaptive), streams each one as `LLMResponse.progress` (additive), and the loop emits it as an `assistant.progress` event that Studio shows as a thought line. Notes are never added to the recorded reply, and the stand-in text for interrupted work is not shown.
 
 ### Changed
@@ -12,6 +13,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Fixed
 - **A full context window no longer counts as a finished Claude run:** when the conversation fills the model's window (`stop_reason: "model_context_window_exceeded"`), the run now fails and names the reason instead of ending as completed.
+- **Failed tool calls are flagged as errors to the model:** a tool result with a nonzero exit code now carries `is_error: true` on Anthropic and goes under the `error` key of Gemini's `functionResponse`, so the model reads it as a failure rather than as output. `Message` gains `is_error` (additive), and journals and saved sessions keep it.
 - **The per-step usage line is no longer inside tool results:** the `[Run status]` line now travels as a harness note (`Message.note`, additive). Claude gets it as a separate text block after the tool results, so Sonnet 5.5 does not mistake it for text injected into tool output; other providers still get it appended to the last result. Studio and `agent-forge chat` sessions no longer get the line at all (`AgentConfig.usage_notes`, additive); the limits stay in the system prompt.
 - **Agent replies no longer stop at 4,096 tokens:** each model call may now write 32,000 tokens, thinking included (`agent.max_output_tokens`). A reply cut off at the cap is not recorded or run: the same request goes out again at 64,000, which then holds for the run. On long multi-file tasks, Haiku 5.5 had looped on cut-off replies 16 times in a row. A non-streamed Anthropic request above 16,000 tokens is now streamed, so a long reply does not hit the request timeout. `AgentConfig` gains `max_output_tokens` (additive). Journals record a raised cap as `output_cap_raised`.
 

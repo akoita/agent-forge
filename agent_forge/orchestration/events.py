@@ -43,6 +43,8 @@ class EventType(Enum):
     ASSISTANT_DELTA = "assistant.delta"
     #: A progress note the model wrote between tool calls; shown, never recorded.
     ASSISTANT_PROGRESS = "assistant.progress"
+    #: The model declined a request and the run moved to its refusal fallback.
+    MODEL_FALLBACK = "model.fallback"
     PLAN_UPDATED = "plan.updated"
     SUBAGENT_STARTED = "subagent.started"
     SUBAGENT_COMPLETED = "subagent.completed"

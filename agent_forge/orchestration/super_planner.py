@@ -31,6 +31,7 @@ from agent_forge.orchestration.super_agent import (
     TicketPlannerFn,
     heuristic_repartition,
 )
+from agent_forge.orchestration.super_agent_work import _ANSWER_KINDS, CHECK_COMMAND_KEY
 from agent_forge.token_budget import DEFAULT_TICKET_STEPS, DEFAULT_TICKET_TOKENS
 
 if TYPE_CHECKING:
@@ -64,11 +65,20 @@ Rules:
 - risk is low, medium or high. Set requires_external_action to true for anything
   that pushes, deploys, deletes data or acts outside the repository.
 - goal is a complete instruction for a worker who has not seen the request.
+- check_command is a shell command that checks only this ticket's own change,
+  such as the tests of its own scope ("pytest tests/test_app.py"). Each ticket
+  is checked before the others merge, so the folder's whole check would fail
+  on the tests other tickets still have to fix. When you split work that
+  changes files, give every such ticket a check_command. Leave it out when
+  you cannot name one, and use one ticket instead.
 
 Answer with JSON only, no prose:
 {"tickets": [{"title": "...", "goal": "...", "kind": "implement",
-"depends_on": [], "scope_globs": ["**"], "risk": "medium",
-"requires_external_action": false}]}"""
+"depends_on": [], "scope_globs": ["**"], "check_command": "...",
+"risk": "medium", "requires_external_action": false}]}"""
+
+SPLIT_MERGED_KEY = "split_merged"
+"""Planner record key set when a split was planned as one ticket instead."""
 
 
 class PlannerOutputError(ValueError):
@@ -133,11 +143,23 @@ def build_planner_messages(
     project_input: ProjectInput,
     context: ProjectContextSnapshot,
     max_tickets: int,
+    *,
+    verify_command: str = "",
 ) -> list[Message]:
-    """Return the system and user messages the planner sends for *project_input*."""
+    """Return the system and user messages the planner sends for *project_input*.
+
+    *verify_command* is the folder's whole check, named so the model can pick
+    each ticket's own part of it.
+    """
+    check = (
+        f"The folder's whole check is `{verify_command.strip()}`. It runs once more "
+        "after every ticket has merged.\n\n"
+        if verify_command.strip()
+        else ""
+    )
     user = (
         f"Request:\n{project_input.raw_text}\n\n{_context_text(context)}\n\n"
-        f"Use at most {max_tickets} tickets."
+        f"{check}Use at most {max_tickets} tickets."
     )
     return [
         Message(role=Role.SYSTEM, content=_SYSTEM_PROMPT),
@@ -156,6 +178,12 @@ def _string_list(value: Any, name: str, idx: int) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise PlannerOutputError(f"ticket {idx}: {name} must be a list of strings")
     return [item.strip() for item in value if item.strip()]
+
+
+def _check_command(value: Any, idx: int) -> str:
+    if value is not None and not isinstance(value, str):
+        raise PlannerOutputError(f"ticket {idx}: check_command must be a string")
+    return (value or "").strip()
 
 
 def parse_planner_output(
@@ -199,6 +227,7 @@ def parse_planner_output(
             raise PlannerOutputError(f"ticket {idx}: depends_on may name only earlier tickets")
         title = str(raw.get("title") or "").strip()[:120]
         goal = str(raw.get("goal") or "").strip()
+        check = _check_command(raw.get("check_command"), idx)
         external = bool(raw.get("requires_external_action")) or _mentions_external_action(
             f"{title}\n{goal}"
         )
@@ -217,11 +246,75 @@ def parse_planner_output(
                     budget=TicketBudget(
                         max_iterations=default_max_iterations, max_tokens=default_max_tokens
                     ),
+                    metadata={CHECK_COMMAND_KEY: check} if check else {},
                 )
             )
         except (ValueError, ValidationError) as exc:
             raise PlannerOutputError(f"ticket {idx}: {exc}") from exc
     return drafts
+
+
+def _ancestors(drafts: Sequence[TicketDraft]) -> list[set[int]]:
+    found: list[set[int]] = []
+    for draft in drafts:
+        seen: set[int] = set()
+        for dep in draft.depends_on_indices:
+            if 0 <= dep < len(found):
+                seen |= {dep} | found[dep]
+        found.append(seen)
+    return found
+
+
+def split_needs_one_ticket(drafts: Sequence[TicketDraft]) -> bool:
+    """Whether a split would check a ticket against work that has not merged yet.
+
+    A ticket that changes files and has no ``check_command`` is checked with the
+    folder's whole check. That check passes only once every other ticket that
+    changes files has merged, so each of them must come before it in
+    ``depends_on``. When one does not, no order lets the split pass.
+    """
+    changing = [i for i, d in enumerate(drafts) if d.kind not in _ANSWER_KINDS]
+    if len(changing) < 2:
+        return False
+    ancestors = _ancestors(drafts)
+    return any(
+        not str(drafts[i].metadata.get(CHECK_COMMAND_KEY) or "").strip()
+        and not set(changing) - {i} <= ancestors[i]
+        for i in changing
+    )
+
+
+_RISK_ORDER = (RiskLevel.LOW, RiskLevel.MEDIUM, RiskLevel.HIGH)
+
+
+def merge_drafts(drafts: Sequence[TicketDraft]) -> TicketDraft:
+    """Return one ticket that does every draft's work, checked with the folder's check."""
+    if len(drafts) == 1:
+        return drafts[0]
+    changing = [d for d in drafts if d.kind not in _ANSWER_KINDS]
+    kinds = {d.kind for d in changing}
+    kind = next(iter(kinds)) if len(kinds) == 1 else TicketKind.IMPLEMENT
+    scopes: list[str] = []
+    for draft in drafts:
+        for glob in draft.scope_globs or ["**"]:
+            if glob not in scopes:
+                scopes.append(glob)
+    steps = "\n\n".join(f"{n}. {d.title}\n{d.goal}" for n, d in enumerate(drafts, start=1))
+    return TicketDraft(
+        title="; ".join(d.title for d in drafts)[:120],
+        goal=(
+            "Do all of these parts in one change. The folder's whole check must pass "
+            f"once they are all done.\n\n{steps}"
+        ),
+        kind=kind,
+        scope_globs=["**"] if "**" in scopes else scopes,
+        risk_level=max((d.risk_level for d in drafts), key=_RISK_ORDER.index),
+        requires_external_action=any(d.requires_external_action for d in drafts),
+        budget=TicketBudget(
+            max_iterations=sum(d.budget.max_iterations for d in drafts),
+            max_tokens=sum(d.budget.max_tokens for d in drafts),
+        ),
+    )
 
 
 def _llm_cost(model: str, prompt_tokens: int, completion_tokens: int) -> float:
@@ -249,8 +342,10 @@ class LLMTicketPlanner:
         max_output_tokens: int = 4096,
         default_max_iterations: int = DEFAULT_TICKET_STEPS,
         default_max_tokens: int = DEFAULT_TICKET_TOKENS,
+        verify_command: str = "",
     ) -> None:
         self._factory = llm_factory
+        self._verify_command = verify_command
         self._model = model
         self._max_output_tokens = max_output_tokens
         self._default_max_iterations = default_max_iterations
@@ -274,7 +369,9 @@ class LLMTicketPlanner:
         max_tickets: int,
     ) -> list[TicketDraft]:
         """Return the model's drafts, or the heuristic split when the model fails."""
-        messages = build_planner_messages(project_input, context, max_tickets)
+        messages = build_planner_messages(
+            project_input, context, max_tickets, verify_command=self._verify_command
+        )
         record = PlannerRecord(
             planner="llm",
             model=self._model,
@@ -319,7 +416,9 @@ class LLMTicketPlanner:
         return drafts
 
 
-def build_default_planner(cfg: ForgeConfig) -> LLMTicketPlanner | None:
+def build_default_planner(
+    cfg: ForgeConfig, *, verify_command: str | None = None
+) -> LLMTicketPlanner | None:
     """Return the planner that ``super_agent.planner`` selects, or ``None`` for the heuristic.
 
     ``auto`` (the default) uses the LLM planner when the planner's provider has a
@@ -349,6 +448,7 @@ def build_default_planner(cfg: ForgeConfig) -> LLMTicketPlanner | None:
         model,
         default_max_iterations=sa.default_ticket_max_iterations,
         default_max_tokens=sa.default_ticket_max_tokens,
+        verify_command=sa.verify_command if verify_command is None else verify_command,
     )
 
 
@@ -376,11 +476,14 @@ def replay_planner(ledger: TicketLedger, input_id: str) -> TicketPlannerFn:
 
 __all__ = [
     "PLANNER_METADATA_KEY",
+    "SPLIT_MERGED_KEY",
     "LLMTicketPlanner",
     "PlannerOutputError",
     "PlannerRecord",
     "build_default_planner",
     "build_planner_messages",
+    "merge_drafts",
     "parse_planner_output",
     "replay_planner",
+    "split_needs_one_ticket",
 ]

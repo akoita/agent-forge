@@ -22,6 +22,10 @@ concurrency:
 jobs:
   deploy:
     name: Deploy Dev
+    # Push deploys are opt-in: set the repository variable
+    # DEV_DEPLOY_ENABLED=true once the dev GCP project has billing.
+    # Manual workflow_dispatch runs always deploy.
+    if: github.event_name == 'workflow_dispatch' || vars.DEV_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: dev

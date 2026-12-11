@@ -371,6 +371,7 @@ async def _record_tool_outcome(
             role=Role.TOOL,
             content=format_tool_output(result),
             tool_call_id=tool_call.id,
+            is_error=result.exit_code != 0,
         ),
         journal,
     )
