@@ -72,7 +72,7 @@ from agent_forge.config import USER_CONFIG_DIR, load_config
     "--thinking-level",
     default=None,
     type=click.Choice(["minimal", "low", "medium", "high"], case_sensitive=False),
-    help="Thinking level for Gemini 3.x / next-gen models.",
+    help="Thinking level for models that support it, such as Gemini 4.",
 )
 @click.option(
     "--thinking-budget",

@@ -3,5 +3,5 @@ name: Gemini Provider Override
 description: "Override the LLM provider to Gemini for deep analysis."
 prompt_scope: ""
 llm_provider: gemini
-llm_model: gemini-2.5-pro
+llm_model: gemini-4-carbon
 max_iterations: 30

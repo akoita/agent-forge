@@ -35,7 +35,7 @@ Agent Forge gives an AI model a task, lets it work in an isolated sandbox, and c
 | Need | For | Get it |
 | --- | --- | --- |
 | Python 3.11+ with `venv`, and Git | Everything | Debian and Ubuntu: `sudo apt install python3-venv git`. macOS: `brew install python git` |
-| A sandbox: Bubblewrap on Linux and WSL2 (the default), or Docker | Real runs | [Set up a sandbox](docs/getting-started.md#set-up-a-sandbox) |
+| A sandbox: the OS sandbox (Bubblewrap on Linux and WSL 2, Seatbelt on macOS), or Docker | Real runs | [Set up a sandbox](docs/getting-started.md#set-up-a-sandbox) |
 | One model key | Real runs | A free [Gemini key](https://aistudio.google.com/apikey), or an Anthropic, OpenAI or OpenRouter key |
 | Node.js 22+ | Studio only | [nodejs.org](https://nodejs.org) |
 
@@ -66,21 +66,21 @@ agent-forge studio --workspace /tmp/buggy-app   # the web editor; builds its UI 
 - Live turn timeline with inline approvals, a cost meter and a receipt per turn. [Guide](docs/features/studio-turn-timeline.md)
 - Editable plans, `@` context chips, inline edits and a command palette. [Plans](docs/features/studio-plans.md) &middot; [Context](docs/features/studio-context.md) &middot; [Palette](docs/features/studio-command-palette.md)
 - Checkpoints, rewind, and hunk-by-hunk review of the agent's changes. [Guide](docs/features/studio-rewind.md)
-- Parallel sessions on Git worktrees, app preview, Git status and themes. [Sessions](docs/features/studio-sessions.md) &middot; [Preview](docs/features/studio-agent-workflow.md) &middot; [Git](docs/features/studio-git.md)
+- Several projects open at once, parallel sessions on Git worktrees, app preview and Git status. [Projects](docs/features/studio-projects.md) &middot; [Sessions](docs/features/studio-sessions.md) &middot; [Preview](docs/features/studio-agent-workflow.md) &middot; [Git](docs/features/studio-git.md)
 - The same agent in a terminal chat or your IDE (Zed, JetBrains, Neovim). [Chat](docs/features/interactive-chat-and-sessions.md) &middot; [ACP](docs/acp-ide-interop.md)
 
 **[Agentic app framework](docs/extending.md)**
 
-- **Verified runs** from a script or CI: a run passes only when your check command passes. [Guide](docs/features/verified-coding-runs.md)
+- **Verified runs** from Python, a script or CI: a run passes only when your check command passes. [Guide](docs/features/verified-coding-runs.md) &middot; [Python SDK](docs/features/python-sdk.md)
 - Any model: Gemini, Claude, GPT, OpenRouter or a local model. [Configuration](docs/configuration.md)
-- Sandboxed tools, cost and time budgets, and approval rules. [Threat model](docs/security/threat-model.md)
-- Your own tools, profiles, MCP servers and domain plugins, such as audits, cloud deploys and EVM. [Guide](docs/features/extensions-and-mcp.md) &middot; [Plugins](plugins)
+- Sandboxed tools (OS sandbox, Docker, gVisor or an E2B microVM), cost and time budgets, and approval rules. [Threat model](docs/security/threat-model.md) &middot; [Remote sandbox](docs/features/remote-sandbox.md)
+- Your own tools, profiles, Agent Skills, lifecycle hooks, MCP servers and domain plugins. [Extensions](docs/features/extensions-and-mcp.md) &middot; [Skills](docs/features/agent-skills.md) &middot; [Hooks](docs/features/lifecycle-hooks.md)
 
 **[Agentic systems and hosting](docs/system-spec.md)** (experimental)
 
 - An HTTP service you deploy to your own server or cloud, with clients, quotas and event streams. [Guide](docs/features/hosted-service.md)
 - Declarative multi-agent systems (`system.yaml`) and a control plane to deploy them. [Systems](docs/system-spec.md) &middot; [Control plane](docs/control-plane.md)
-- A Super-Agent that splits a job across parallel agents, with swarms and a judge. [Guide](docs/features/super-agent-and-systems.md) &middot; [Swarms](docs/features/super-agent-swarms.md)
+- A Super-Agent that splits a job across parallel agents, in Studio or the CLI, with swarms and a judge. [Guide](docs/features/super-agent-and-systems.md) &middot; [Studio](docs/features/studio-super-agent.md) &middot; [Swarms](docs/features/super-agent-swarms.md)
 
 All features and their status are in the [feature catalog](docs/features/README.md).
 

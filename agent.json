@@ -2,7 +2,7 @@
   "id": "agent-forge",
   "name": "Agent Forge",
   "version": "0.14.0",
-  "description": "Small, measurable, domain-agnostic coding harness with sandboxed execution, durable sessions, subagents, and Code Mode.",
+  "description": "Open, model-agnostic agent framework: a coding agent with sandboxed runs, verified results, durable sessions and a web Studio.",
   "repository": "https://github.com/akoita/agent-forge",
   "authors": ["Aboubakar Koïta"],
   "license": "MIT",

@@ -20,7 +20,7 @@ flowchart LR
 
 ## Where it runs
 
-Any Python 3.11+ program with `pip install agent-forge`. Runs use the configured sandbox backend (native or Docker) unless you pass your own.
+Any Python 3.11+ program with Agent Forge installed. It is not on PyPI yet: install it from a checkout with `pip install -e .`, or with `pip install git+https://github.com/akoita/agent-forge`. Runs use the configured sandbox backend (native or Docker) unless you pass your own.
 
 ## How to use it
 
