@@ -8,6 +8,7 @@ import sys
 from dataclasses import asdict
 
 import click
+from rich.markup import escape
 from rich.table import Table
 
 from agent_forge.cli._console import console, err_console
@@ -122,14 +123,18 @@ def auth_mcp(server: str, scopes: tuple[str, ...], no_browser: bool, logout: boo
     cfg = load_config()
     settings = cfg.mcp.servers.get(server)
     if settings is None or settings.transport != "http":
-        err_console.print(f"[red]No HTTP MCP server named '{server}' in [mcp.servers].[/red]")
+        err_console.print(
+            f"[red]No HTTP MCP server named '{escape(server)}' in \\[mcp.servers].[/red]"
+        )
         sys.exit(1)
     if logout:
         removed = mcp_oauth.logout(settings)
         console.print("[green]Token removed.[/green]" if removed else "[dim]No stored token.[/dim]")
         return
     if not settings.oauth:
-        console.print(f"[yellow]Set oauth = true under [mcp.servers.{server}] to use it.[/yellow]")
+        console.print(
+            f"[yellow]Set oauth = true under \\[mcp.servers.{escape(server)}] to use it.[/yellow]"
+        )
 
     def _show(url: str) -> None:
         console.print("Authorize agent-forge in your browser. If it did not open, visit:")
