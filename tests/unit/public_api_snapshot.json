@@ -5,8 +5,8 @@
       "__init__": "(self, *, provider: 'str | None' = None, model: 'str | None' = None, api_key: 'str | None' = None, config: 'ForgeConfig | None' = None, max_iterations: 'int | None' = None, max_cost_usd: 'float | None' = None, approval_mode: 'str | None' = None, hooks: 'list[dict[str, Any]] | None' = None, sandbox_factory: 'Callable[[SandboxConfig], Sandbox] | None' = None, tools_factory: 'Callable[[], ToolRegistry] | None' = None, provider_factory: 'Callable[[str, str], LLMProvider] | None' = None, session_store: 'SessionStore | None' = None, react_loop_fn: 'Any' = None, tools: 'Sequence[Tool | Callable[..., Any]] | None' = None, on_approval: 'Callable[[ApprovalRequest], Awaitable[bool]] | None' = None) -> 'None'",
       "model": "(self) -> 'str'",
       "provider": "(self) -> 'str'",
-      "run": "(self, task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, base_revision: 'str | None' = None, event_bus: 'EventBus | None' = None, outputs: 'list[str] | None' = None) -> 'RunResult'",
-      "run_sync": "(self, task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, base_revision: 'str | None' = None, outputs: 'list[str] | None' = None) -> 'RunResult'"
+      "run": "(self, task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, base_revision: 'str | None' = None, event_bus: 'EventBus | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None) -> 'RunResult'",
+      "run_sync": "(self, task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, base_revision: 'str | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None) -> 'RunResult'"
     }
   },
   "AgentConfig": {
@@ -149,8 +149,8 @@
   "RunResult": {
     "kind": "class",
     "members": {
-      "__init__": "(self, run_id: 'str', state: 'str', verified: 'bool', patch: 'str', message: 'str', error: 'str | None', iterations: 'int', total_tokens: 'int', run: 'AgentRun', artifacts: 'dict[str, bytes]' = <factory>) -> None",
-      "from_run": "(cls, run: 'AgentRun') -> 'RunResult'",
+      "__init__": "(self, run_id: 'str', state: 'str', verified: 'bool', patch: 'str', message: 'str', error: 'str | None', iterations: 'int', total_tokens: 'int', run: 'AgentRun', artifacts: 'dict[str, bytes]' = <factory>, output: 'Any' = None) -> None",
+      "from_run": "(cls, run: 'AgentRun', *, output: 'Any' = None) -> 'RunResult'",
       "ok": "(self) -> 'bool'"
     }
   },
@@ -273,7 +273,7 @@
   },
   "run": {
     "kind": "function",
-    "signature": "(task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, provider: 'str | None' = None, model: 'str | None' = None, outputs: 'list[str] | None' = None, **agent_options: 'Any') -> 'RunResult'"
+    "signature": "(task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, provider: 'str | None' = None, model: 'str | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, **agent_options: 'Any') -> 'RunResult'"
   },
   "testing.FolderSandbox": {
     "kind": "class",

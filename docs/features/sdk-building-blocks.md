@@ -1,6 +1,6 @@
 # SDK building blocks for apps
 
-Build an app on `agent_forge.Agent`: give the agent your own functions and decide what it may do. Start with the [Python SDK](python-sdk.md) page for `Agent`, `RunResult` and the seams; design decisions are in [ADR-050](../adr/050-sdk-for-agentic-apps.md).
+Build an app on `agent_forge.Agent`: give the agent your own functions, decide what it may do, and get typed results. Start with the [Python SDK](python-sdk.md) page for `Agent`, `RunResult` and the seams; design decisions are in [ADR-050](../adr/050-sdk-for-agentic-apps.md).
 
 ```mermaid
 flowchart LR
@@ -50,10 +50,36 @@ agent = Agent(tools=[lookup_price, refund], on_approval=ask_me)
 
 Use `FunctionTool(fn, name=..., description=...)` for a function you cannot decorate, and `tool.fn(...)` to call the original. A sync function runs in a worker thread; after a timeout the thread is not killed, so keep blocking work bounded.
 
+## Get a typed result
+
+Pass `output_type` to get a validated object back instead of only text or a patch.
+
+```python
+from typing import Literal
+from pydantic import BaseModel
+from agent_forge import Agent
+
+class Ticket(BaseModel):
+    title: str
+    priority: Literal["low", "high"]
+    labels: list[str] = []
+
+result = Agent().run_sync("Triage the email in inbox/42.txt", repo="support/", output_type=Ticket)
+ticket = result.output   # a Ticket, or None if the run failed
+```
+
+| Rule | Behavior |
+| --- | --- |
+| Types | Anything Pydantic validates: a `BaseModel`, a dataclass, a `TypedDict`, `list[str]`. A type whose schema is not an object is sent as `{"result": ...}`. |
+| How the agent answers | A `submit_result` tool whose parameters are the type's JSON Schema. It works the same on every provider. |
+| Invalid result | Returned to the model with the reasons, so it can fix it and call again. |
+| No result | The model is reminded up to twice; then the run ends `verification_failed` and `output` is `None`. |
+| With `verify_command` | Both must hold: the check passes on a clean checkout and a valid result is submitted. |
+
 ## How to test it
 
 ```bash
-pytest tests/unit/test_function_tools.py -v
+pytest tests/unit/test_function_tools.py tests/unit/test_structured_output.py -v
 ```
 
 Test your own app the same way with [`agent_forge.testing`](python-sdk.md#test-your-app-without-a-key).

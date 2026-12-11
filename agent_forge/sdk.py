@@ -87,6 +87,8 @@ class RunResult:
         iterations: Loop steps used.
         total_tokens: Tokens used across all model calls.
         run: The full :class:`AgentRun`, for anything not summarized here.
+        output: For a run with ``output_type``: the validated result, or
+            ``None`` when the run ended without one.
     """
 
     run_id: str
@@ -99,6 +101,7 @@ class RunResult:
     total_tokens: int
     run: AgentRun = field(repr=False)
     artifacts: dict[str, bytes] = field(default_factory=dict, repr=False)
+    output: Any = None
 
     @property
     def ok(self) -> bool:
@@ -106,8 +109,8 @@ class RunResult:
         return self.state == "completed"
 
     @classmethod
-    def from_run(cls, run: AgentRun) -> RunResult:
-        """Summarize a finished :class:`AgentRun`."""
+    def from_run(cls, run: AgentRun, *, output: Any = None) -> RunResult:
+        """Summarize a finished :class:`AgentRun`, with its structured *output* if any."""
         message = next(
             (
                 m.content
@@ -128,6 +131,7 @@ class RunResult:
             total_tokens=run.total_tokens.total_tokens,
             run=run,
             artifacts=verification.artifact_bytes() if verification is not None else {},
+            output=output,
         )
 
 
@@ -247,6 +251,7 @@ class Agent:
         base_revision: str | None = None,
         event_bus: EventBus | None = None,
         outputs: list[str] | None = None,
+        output_type: Any = None,
     ) -> RunResult:
         """Run *task* on the repository at *repo* and return its result.
 
@@ -268,10 +273,15 @@ class Agent:
             event_bus: Receives lifecycle, tool and token events while running.
             outputs: Paths or globs, relative to *repo*, of the files the task
                 must produce. Requires *verify_command*.
+            output_type: A type the result must have (a Pydantic model, a
+                dataclass, ``list[str]``...). The agent submits it with a
+                ``submit_result`` tool; ``RunResult.output`` holds the validated
+                value. The run fails if it ends without a valid result.
 
         Raises:
             ValueError: *outputs* is given without *verify_command*, or a path
                 is not relative to *repo*.
+            TypeError: *output_type* has no JSON Schema.
         """
         from agent_forge.agent.runner import build_agent_config, run_agent_task
         from agent_forge.agent.verification import VerificationWorkspace, describe_outputs
@@ -284,6 +294,26 @@ class Agent:
             msg = "outputs need a verify_command: the outputs are what it checks"
             raise ValueError(msg)
         task += describe_outputs(outputs)
+        extra_tools: list[Tool] = []
+        contract = None
+        submit = None
+        if output_type is not None:
+            from agent_forge.agent.contracts import artifact_task_contract, coding_fix_contract
+            from agent_forge.agent.structured_output import (
+                SubmitResultTool,
+                describe_result_request,
+                result_contract,
+            )
+
+            submit = SubmitResultTool(output_type)
+            extra_tools.append(submit)
+            base = None
+            if outputs:
+                base = artifact_task_contract()
+            elif verify_command is not None:
+                base = coding_fix_contract(has_verifier=True)
+            contract = result_contract(submit, base)
+            task += describe_result_request()
         workspace_cm: Any = (
             VerificationWorkspace(
                 repo_path, verify_command, base_revision=base_revision, outputs=outputs
@@ -314,21 +344,23 @@ class Agent:
                 self._resolve_api_key(),
                 event_bus=event_bus,
                 approval_gate=approval_gate,
-                tools_factory=self._run_tools_factory(),
+                completion_contract=contract,
+                tools_factory=self._run_tools_factory(extra_tools),
                 sandbox_factory=self.sandbox_factory,
                 provider_factory=self.provider_factory,
                 react_loop_fn=self.react_loop_fn,
                 verification=workspace,
                 journal_factory=_journal_for,
             )
-        return RunResult.from_run(run)
+        output = submit.value if submit is not None and submit.submitted else None
+        return RunResult.from_run(run, output=output)
 
-    def _run_tools_factory(self) -> Callable[[], ToolRegistry] | None:
+    def _run_tools_factory(self, run_tools: list[Tool]) -> Callable[[], ToolRegistry] | None:
         """The tools factory for a run: the configured one plus :attr:`tools`."""
-        if not self.tools:
+        extra = [*self.tools, *run_tools]
+        if not extra:
             return self.tools_factory
         base = self.tools_factory
-        extra = list(self.tools)
 
         def _factory() -> ToolRegistry:
             if base is None:
@@ -357,6 +389,7 @@ class Agent:
         verify_command: str | None = None,
         base_revision: str | None = None,
         outputs: list[str] | None = None,
+        output_type: Any = None,
     ) -> RunResult:
         """Blocking form of :meth:`run`, for scripts without an event loop."""
         return asyncio.run(
@@ -366,6 +399,7 @@ class Agent:
                 verify_command=verify_command,
                 base_revision=base_revision,
                 outputs=outputs,
+                output_type=output_type,
             )
         )
 
@@ -391,6 +425,7 @@ def run(
     provider: str | None = None,
     model: str | None = None,
     outputs: list[str] | None = None,
+    output_type: Any = None,
     **agent_options: Any,
 ) -> RunResult:
     """Run one task with a one-off :class:`Agent` and block until it ends.
@@ -402,10 +437,13 @@ def run(
         provider: Model provider.
         model: Model id.
         outputs: Files the task must produce, checked instead of a patch.
+        output_type: Type of the structured result to return in ``output``.
         **agent_options: Any other :class:`Agent` argument.
     """
     agent = Agent(provider=provider, model=model, **agent_options)
-    return agent.run_sync(task, repo=repo, verify_command=verify_command, outputs=outputs)
+    return agent.run_sync(
+        task, repo=repo, verify_command=verify_command, outputs=outputs, output_type=output_type
+    )
 
 
 __all__ = ["Agent", "FileSessionStore", "RunResult", "SessionStore", "run"]

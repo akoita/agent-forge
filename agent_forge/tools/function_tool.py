@@ -79,7 +79,7 @@ def parse_docstring(doc: str | None) -> tuple[str, dict[str, str]]:
     return "\n".join(summary).strip(), args
 
 
-def _inline_refs(schema: dict[str, Any]) -> dict[str, Any]:
+def inline_schema_refs(schema: dict[str, Any]) -> dict[str, Any]:
     """Inline ``$defs`` references and drop titles, for providers that dislike them."""
     defs = schema.pop("$defs", {})
 
@@ -148,7 +148,7 @@ class FunctionTool(Tool):
         self.timeout_seconds = timeout_seconds
         self._is_async = inspect.iscoroutinefunction(fn)
         self._args_model = self._build_args_model(fn, arg_docs)
-        self._parameters = _inline_refs(self._args_model.model_json_schema())
+        self._parameters = inline_schema_refs(self._args_model.model_json_schema())
         self._parameters.setdefault("properties", {})
 
     @classmethod
