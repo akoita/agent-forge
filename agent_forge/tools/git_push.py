@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.auth import scrub_secret
+from agent_forge.host_git import safe_git_argv
 from agent_forge.tools.base import Tool, ToolResult
 from agent_forge.tools.git_common import github_token, validate_ref_name
 
@@ -39,10 +40,7 @@ async def _run_host_git(
     if env_extra:
         env.update(env_extra)
     proc = await asyncio.create_subprocess_exec(
-        "git",
-        "-C",
-        str(repo_root),
-        *args,
+        *safe_git_argv(repo_root, "-C", str(repo_root), *args),
         env=env,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,

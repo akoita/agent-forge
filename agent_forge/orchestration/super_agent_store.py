@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.config import USER_CONFIG_DIR, ForgeConfig, load_config
+from agent_forge.host_git import safe_git_argv
 from agent_forge.orchestration.super_agent import (
     AdmissionPolicy,
     AttentionBudget,
@@ -41,7 +42,7 @@ def _git_env() -> dict[str, str]:
 
 def _git_cmd(repo_root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(  # noqa: S603
-        ["git", "-c", f"core.hooksPath={os.devnull}", *args],  # noqa: S607
+        safe_git_argv(repo_root, "-c", f"core.hooksPath={os.devnull}", *args),
         cwd=repo_root,
         env=_git_env(),
         capture_output=True,

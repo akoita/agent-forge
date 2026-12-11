@@ -8,6 +8,8 @@ import subprocess
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.host_git import safe_git_argv
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -49,7 +51,7 @@ def _run_git(
     if git_exe is None:
         return None
     return subprocess.run(  # noqa: S603
-        [git_exe, *args],
+        [git_exe, *safe_git_argv(repo_path, *args)[1:]],
         cwd=repo_path,
         capture_output=True,
         text=True,
