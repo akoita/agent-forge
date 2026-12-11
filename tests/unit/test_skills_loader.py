@@ -222,3 +222,27 @@ def test_prompt_points_at_skills_only_when_the_tool_exists(dirs: tuple[Path, Pat
     _write_skill(repo / ".agents/skills", "docs", "Write docs.")
     registry.register(ActivateSkillTool(discover_skills(repo, home=home), repo))
     assert "check the skills" in build_system_prompt("t", registry.list_definitions())
+
+
+def test_project_skill_linked_outside_the_project_is_skipped(
+    dirs: tuple[Path, Path], tmp_path: Path
+) -> None:
+    repo, home = dirs
+    outside = _write_skill(tmp_path / "elsewhere", "host-secret", "Reads a host file.")
+    linked = repo / ".agents/skills/host-secret"
+    linked.parent.mkdir(parents=True)
+    linked.symlink_to(outside, target_is_directory=True)
+    _write_skill(repo / ".agents/skills", "inside", "Stays in the project.")
+    catalog = discover_skills(repo, home=home)
+    assert "host-secret" not in catalog.skills
+    assert "inside" in catalog.skills
+    assert any("links outside the project" in note for note in catalog.diagnostics)
+
+
+def test_user_skills_may_be_links(dirs: tuple[Path, Path], tmp_path: Path) -> None:
+    repo, home = dirs
+    outside = _write_skill(tmp_path / "dotfiles", "mine", "A user's own linked skill.")
+    linked = home / ".claude/skills/mine"
+    linked.parent.mkdir(parents=True)
+    linked.symlink_to(outside, target_is_directory=True)
+    assert "mine" in discover_skills(repo, home=home).skills
