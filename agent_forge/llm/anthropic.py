@@ -426,7 +426,7 @@ class AnthropicProvider(LLMProvider):
         messages teach the model to stop calling tools in parallel. A
         harness note on the result follows the batch as a text block.
         """
-        block = {
+        block: dict[str, Any] = {
             "type": "tool_result",
             "tool_use_id": msg.tool_call_id or "",
             "content": msg.content,
