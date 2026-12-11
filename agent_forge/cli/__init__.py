@@ -232,7 +232,7 @@ _SERVER_COMMANDS = frozenset({"serve"})
 )
 @click.pass_context
 def main(ctx: click.Context, verbose: int) -> None:
-    """Agent Forge — Sandboxed AI coding agent runtime."""
+    """Agent Forge — build, run and host AI agents whose results are verified."""
     _configure_cli_logging(ctx.invoked_subcommand, verbose)
 
 
