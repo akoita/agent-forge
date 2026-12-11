@@ -21,6 +21,7 @@ from agent_forge.orchestration import (
     parse_planner_output,
     replay_planner,
 )
+from agent_forge.orchestration.super_planner import PLANNER_RESPONSE_SCHEMA
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -146,6 +147,7 @@ class TestLLMTicketPlannerRouting:
         assert fake.closed is True
         messages, config = fake.calls[0]
         assert config.model == "claude-haiku-5-5"
+        assert config.response_schema == PLANNER_RESPONSE_SCHEMA
         assert "src/app.py" in messages[1].content
         record = result.project_input.metadata["planner"]
         assert record["planner"] == "llm"
@@ -260,3 +262,32 @@ class TestBuildDefaultPlanner:
         cfg = ForgeConfig.model_validate({"super_agent": {"planner": "llm"}})
         with pytest.raises(RuntimeError, match="No API key"):
             build_default_planner(cfg)
+
+
+def test_planner_schema_matches_the_parser() -> None:
+    """Every ticket kind and risk the schema allows parses into a draft."""
+    item = PLANNER_RESPONSE_SCHEMA["properties"]["tickets"]["items"]
+    assert set(item["required"]) == set(item["properties"])
+    assert item["additionalProperties"] is False
+    tickets = [
+        {
+            "title": f"t{i}",
+            "goal": "Do it.",
+            "kind": kind,
+            "depends_on": [],
+            "scope_globs": ["**"],
+            "check_command": "",
+            "risk": risk,
+            "requires_external_action": False,
+        }
+        for i, (kind, risk) in enumerate(
+            zip(
+                item["properties"]["kind"]["enum"],
+                item["properties"]["risk"]["enum"] * 2,
+                strict=False,
+            )
+        )
+    ]
+    drafts = parse_planner_output(json.dumps({"tickets": tickets}), max_tickets=len(tickets))
+    assert [d.kind.value for d in drafts] == item["properties"]["kind"]["enum"]
+    assert all(d.metadata == {} for d in drafts)

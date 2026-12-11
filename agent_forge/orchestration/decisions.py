@@ -254,6 +254,24 @@ Reply with JSON only, no other text:
 confidence is how likely your choice is the right one."""
 
 
+def decision_response_schema(labels: list[str]) -> dict[str, Any]:
+    """Return the JSON schema of an answer whose choice is one of *labels*.
+
+    Sent as the request's structured-output format. The answer is still
+    validated, so a provider without the feature works too.
+    """
+    return {
+        "type": "object",
+        "properties": {
+            "choice": {"type": "string", "enum": list(labels)},
+            "confidence": {"type": "number"},
+            "reason": {"type": "string"},
+        },
+        "required": ["choice", "confidence", "reason"],
+        "additionalProperties": False,
+    }
+
+
 class LLMDecisionPolicy(DecisionPolicy):
     """Ask a chat model the question and read a JSON answer.
 
@@ -296,7 +314,12 @@ class LLMDecisionPolicy(DecisionPolicy):
                     Message(role=Role.SYSTEM, content=_LLM_SYSTEM),
                     Message(role=Role.USER, content=prompt),
                 ],
-                config=LLMConfig(model=self._model, max_tokens=self._max_tokens, temperature=0.0),
+                config=LLMConfig(
+                    model=self._model,
+                    max_tokens=self._max_tokens,
+                    temperature=0.0,
+                    response_schema=decision_response_schema(list(question.options)),
+                ),
             )
         except Exception as exc:  # noqa: BLE001 — a failed call is an unanswered decision
             return unanswered(f"LLM call failed: {exc}", policy=self.name, model=self._model)
