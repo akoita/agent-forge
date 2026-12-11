@@ -30,6 +30,7 @@ from agent_forge.acp.protocol import (
     make_response,
 )
 from agent_forge.acp.staging import STAGED_DIR_KEY, StagingError, create_copy, remove_copy
+from agent_forge.host_git import safe_git_argv
 from agent_forge.observability import get_logger
 
 if TYPE_CHECKING:
@@ -64,7 +65,7 @@ def _user_head(folder: str) -> str:
     """The user's own git HEAD in *folder*, or ``""`` outside a repository."""
     try:
         proc = subprocess.run(  # noqa: S603 - fixed git argv, no shell
-            ["git", "-C", folder, "rev-parse", "--verify", "-q", "HEAD"],  # noqa: S607
+            safe_git_argv(folder, "-C", folder, "rev-parse", "--verify", "-q", "HEAD"),
             capture_output=True,
             timeout=10,
             check=False,

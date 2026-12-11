@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.acp.error_catalog import strip_cli_advice
+from agent_forge.host_git import safe_git_argv
 from agent_forge.orchestration.super_agent import (
     TicketState,
 )
@@ -198,7 +199,7 @@ class ThreadSettings:
 
 def _git_out(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603
-        ["git", *args],  # noqa: S607
+        safe_git_argv(root, *args),
         cwd=root,
         capture_output=True,
         text=True,

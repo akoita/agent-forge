@@ -558,6 +558,8 @@ class TestMCPConfigAndCLI:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        # The folder's own config sets host-affecting keys, so the user trusts it.
+        monkeypatch.setenv("AGENT_FORGE_SECURITY_TRUSTED_PROJECTS", str(tmp_path))
         script = _write_server_script(tmp_path)
         fs_root = tmp_path / "fs"
         fs_root.mkdir()

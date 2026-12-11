@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_forge.acp.hunks import file_hunks, is_binary, merge, whole_file_hunk
+from agent_forge.host_git import git_argv
 
 #: Environment variable that moves the checkpoint store.
 CHECKPOINT_DIR_ENV = "AGENT_FORGE_CHECKPOINT_DIR"
@@ -161,7 +162,7 @@ class CheckpointStore:
             env["GIT_WORK_TREE"] = str(work_tree)
         try:
             proc = subprocess.run(  # noqa: S603 - fixed git argv, no shell
-                ["git", *args],  # noqa: S607 - git is resolved from PATH on purpose
+                git_argv(*args),
                 cwd=work_tree or self.workspace,
                 env=env,
                 input=stdin,
