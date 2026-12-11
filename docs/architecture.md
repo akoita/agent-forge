@@ -201,7 +201,10 @@ inside a tool call.
 
 A result with a nonzero exit code goes back flagged as an error where the
 provider supports it: `is_error` on Anthropic, an `error` response on Gemini.
-OpenAI has no such field, so the `[ERROR]` text line carries it.
+OpenAI has no such field, so the `[ERROR]` text line carries it. A command
+that exits 0 but writes to stderr, such as `unittest`, is a success: its
+stderr comes back under `[STDERR]`, and Studio, chat and benchmark tool-error
+counts treat it as passed.
 
 ### Sandbox Runtime (`agent_forge/sandbox/`)
 

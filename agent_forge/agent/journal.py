@@ -162,7 +162,10 @@ def format_tool_output(result: ToolResult) -> str:
     """Format a :class:`ToolResult` consistently for a ``Role.TOOL`` message."""
     content = result.output
     if result.error:
-        content += f"\n[ERROR] {result.error}" if content else f"[ERROR] {result.error}"
+        # A command that exits 0 can still write to stderr (unittest, warnings):
+        # that text is not an error, so it must not read like one.
+        label = "[ERROR]" if result.exit_code != 0 else "[STDERR]"
+        content += f"\n{label} {result.error}" if content else f"{label} {result.error}"
     return content
 
 

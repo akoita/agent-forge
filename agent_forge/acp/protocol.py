@@ -889,9 +889,8 @@ def _map_thought_or_terminal_event(
     if super_msg is not None:
         return _thought_update(session_id, super_msg)
     if etype == "iteration.started":
-        it = data.get("iteration", 0)
-        max_it = data.get("max_iterations", "?")
-        return _thought_update(session_id, f"Iteration {it}/{max_it}")
+        # A loop counter is not a thought; clients show thoughts as model reasoning.
+        return []
     if etype == "approval.requested":
         prefix = "[code-mode] " if data.get("code_mode") else ""
         return _thought_update(
@@ -985,6 +984,11 @@ def _replay_turn_tool_updates(
         for msg in turn_messages
         if msg.role == Role.TOOL and msg.tool_call_id
     }
+    failed_ids = {
+        msg.tool_call_id
+        for msg in turn_messages
+        if msg.role == Role.TOOL and msg.tool_call_id and msg.is_error
+    }
     for msg in turn_messages:
         if msg.role != Role.ASSISTANT or not msg.tool_calls:
             continue
@@ -1024,7 +1028,9 @@ def _replay_turn_tool_updates(
                 continue
             if tc.id in tool_outputs:
                 text = tool_outputs[tc.id]
-                is_err = text.startswith("[ERROR]") or "\n[ERROR] " in text
+                # ``is_error`` is set from the exit code; sessions saved before it
+                # only carry the ``[ERROR]`` marker.
+                is_err = tc.id in failed_ids or text.startswith("[ERROR]") or "\n[ERROR] " in text
                 tool_upd: dict[str, Any] = {
                     "sessionUpdate": "tool_call_update",
                     "toolCallId": tc.id,

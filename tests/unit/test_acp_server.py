@@ -267,7 +267,7 @@ class TestACPServerBidirectionalSession:
         assert prompt_resp["result"]["stopReason"] == "end_turn"
         assert prompt_resp["result"]["_meta"]["runId"] == "run-acp-1"
         update_kinds = [u["sessionUpdate"] for u in seen_updates]
-        assert "agent_thought_chunk" in update_kinds
+        assert "agent_thought_chunk" not in update_kinds  # loop counters are not thoughts
         assert "tool_call" in update_kinds
         assert "tool_call_update" in update_kinds
         assert "agent_message_chunk" in update_kinds
