@@ -132,11 +132,21 @@ class SwarmService(SwarmFanInMixin):
     def _config(self) -> ForgeConfig:
         return self._config_loader()
 
-    def defaults(self) -> dict[str, Any]:
-        """Return the configured swarm limits and defaults."""
+    def enabled(self, root: Path) -> bool:
+        """Whether swarms are on in *root*: the folder's Studio choice, else the config."""
+        chosen = self._threads.swarms_choice(root)
+        return chosen if chosen is not None else bool(self._config().super_agent.swarms_enabled)
+
+    def set_enabled(self, root: Path, enabled: bool | None) -> bool:
+        """Turn swarms on or off for *root*; ``None`` follows the config. Returns the new state."""
+        self._threads.set_swarms(root, enabled)
+        return self.enabled(root)
+
+    def defaults(self, root: Path | None = None) -> dict[str, Any]:
+        """Return the swarm limits and defaults, with ``enabled`` for *root* when given."""
         sa = self._config().super_agent
         return {
-            "enabled": sa.swarms_enabled,
+            "enabled": self.enabled(root) if root is not None else sa.swarms_enabled,
             "members": sa.swarm_default_members,
             "max_members": sa.swarm_max_members,
             "max_cost_usd": sa.swarm_default_max_cost_usd,
@@ -312,9 +322,10 @@ class SwarmService(SwarmFanInMixin):
         """
         cfg = self._config()
         sa = cfg.super_agent
-        if not sa.swarms_enabled:
+        if not self.enabled(root):
             raise SwarmError(
-                "Swarms are off. Set super_agent.swarms_enabled = true to use them.",
+                "Swarms are off. Turn them on in Studio's Swarms menu, or set "
+                "super_agent.swarms_enabled = true.",
                 status_code=403,
             )
         clean_title = " ".join(title.split())[:120]

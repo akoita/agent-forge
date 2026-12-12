@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 import logging
 import time
@@ -232,9 +233,11 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             with contextlib.suppress(OSError, ValueError, TypeError):
                 data = json.loads(path.read_text(encoding="utf-8")) if path else {}
                 on_ready = data.get("on_ready")
+                swarms = data.get("swarms")
                 loaded = ThreadSettings(
                     verify_command=data.get("verify_command"),
                     on_ready=on_ready if on_ready in _ON_READY_VALUES else None,
+                    swarms=swarms if isinstance(swarms, bool) else None,
                 )
             self._settings[key] = loaded
         return self._settings[key]
@@ -244,7 +247,11 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
         path = self._settings_file(root)
         if path is None:
             return
-        data = {"verify_command": settings.verify_command, "on_ready": settings.on_ready}
+        data = {
+            "verify_command": settings.verify_command,
+            "on_ready": settings.on_ready,
+            "swarms": settings.swarms,
+        }
         with contextlib.suppress(OSError):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(data), encoding="utf-8")
@@ -256,6 +263,14 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             return chosen  # type: ignore[return-value]
         cfg = self._config()
         return cfg.super_agent.on_thread_ready if cfg is not None else "ask"
+
+    def swarms_choice(self, root: Path) -> bool | None:
+        """Studio's swarm choice for *root*: on, off, or ``None`` to follow the config."""
+        return self._current(root).swarms
+
+    def set_swarms(self, root: Path, enabled: bool | None) -> None:
+        """Turn swarms on or off for *root*, kept across restarts. ``None`` follows the config."""
+        self._save(root, dataclasses.replace(self._current(root), swarms=enabled))
 
     def settings(self, root: Path) -> dict[str, Any]:
         """Return the thread defaults for *root*, with the configured verify command."""
@@ -302,6 +317,7 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
                 provider=(provider or "").strip() or None,
                 model=(model or "").strip() or None,
                 on_ready=current.on_ready if on_ready is None else on_ready,
+                swarms=current.swarms,
             ),
         )
         return self.settings(root)

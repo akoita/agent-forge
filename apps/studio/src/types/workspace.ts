@@ -499,7 +499,7 @@ export interface SwarmCandidate {
 }
 
 export interface SwarmsResponse {
-  /** Whether `super_agent.swarms_enabled` is on. */
+  /** Whether swarms are on in this folder: Studio's choice, else `super_agent.swarms_enabled`. */
   enabled: boolean;
   swarms: SuperSwarm[];
 }
@@ -765,6 +765,8 @@ export interface WorkspaceTransport {
   updateThreadSettings?(settings: { verifyCommand: string | null; onReady?: OnReady }): Promise<ThreadsResponse>;
   /** Swarms of the open folder (RFC-007). */
   listSwarms?(): Promise<SwarmsResponse>;
+  /** Turn swarms on or off for the open folder. */
+  setSwarmsEnabled?(enabled: boolean): Promise<SwarmsResponse>;
   getSwarm?(swarmId: string): Promise<SwarmDetailResponse>;
   selectSwarmMember?(swarmId: string, threadId: string): Promise<SwarmDetailResponse>;
   integrateSwarm?(swarmId: string): Promise<SwarmDetailResponse>;
