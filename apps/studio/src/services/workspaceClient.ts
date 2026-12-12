@@ -21,6 +21,7 @@ import type {
   SwarmsResponse,
   ThreadsResponse,
   OnReady,
+  ThreadNetwork,
   TreeEntry,
   WorkspaceChange,
   WorkspaceFile,
@@ -1030,12 +1031,20 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.swarmAction(swarmId, "cancel");
   }
 
-  async updateThreadSettings(settings: { verifyCommand: string | null; onReady?: OnReady }): Promise<ThreadsResponse> {
+  async updateThreadSettings(settings: {
+    verifyCommand: string | null;
+    onReady?: OnReady;
+    network?: ThreadNetwork;
+  }): Promise<ThreadsResponse> {
     const resp = await this.send(this.url("/workspace/super/threads/settings"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
-      body: JSON.stringify({ verify_command: settings.verifyCommand, on_ready: settings.onReady }),
+      body: JSON.stringify({
+        verify_command: settings.verifyCommand,
+        on_ready: settings.onReady,
+        network: settings.network,
+      }),
     });
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));

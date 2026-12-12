@@ -197,6 +197,8 @@ class ThreadSettings:
     on_ready: str | None = None
     #: Whether the Super-Agent may propose swarms here; None follows the config.
     swarms: bool | None = None
+    #: What threads' sandboxes may reach: "off" or "registries"; None follows the config.
+    network: str | None = None
 
 
 def _git_out(root: Path, *args: str) -> subprocess.CompletedProcess[str]:

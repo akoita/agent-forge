@@ -180,6 +180,7 @@ worktree_root = ""
 worktree_branch_prefix = "agent-forge/super"
 auto_integrate = true
 on_thread_ready = "ask"         # Studio threads: "ask", "merge", or "pull_request"
+thread_network = "off"          # Studio threads' sandbox network: "off" or "registries" (package registries only)
 approval_mode = "prompt"        # "auto", "prompt", or "deny"
 swarms_enabled = false          # opt-in agent swarms (experimental, RFC-007); Studio's Swarms chip overrides it per folder
 swarm_default_members = 3       # members in a new swarm plan (1..16)
