@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from agent_forge.acp.super_dispatch import DispatchFn
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
-    from agent_forge.orchestration.super_agent import Ticket, TicketLedger
+    from agent_forge.orchestration.super_agent import Ticket, TicketKind, TicketLedger
 
     #: Opens a pull request for a branch and returns its URL. Tests pass a fake.
     PullRequestOpener = Callable[..., Awaitable[str]]
@@ -322,6 +322,10 @@ class _ThreadServiceState:
             source: str = "supervisor",
             metadata: dict[str, Any] | None = None,
         ) -> dict[str, Any]: ...
+
+        async def _starting_point(
+            self, root: Path, kind: TicketKind, metadata: dict[str, Any] | None
+        ) -> dict[str, Any] | None: ...
 
         def _launch(
             self,

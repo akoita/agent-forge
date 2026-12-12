@@ -6,6 +6,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.acp.checkout_snapshot import SnapshotError, rebase_onto_head
 from agent_forge.acp.shadow_repo import (
     is_private_copy,
     user_folder,
@@ -26,6 +27,7 @@ from agent_forge.acp.thread_pr import (
     pull_current_branch,
 )
 from agent_forge.orchestration.super_agent import (
+    START_SNAPSHOT_KEY,
     TicketState,
 )
 from agent_forge.orchestration.super_agent_dispatcher import (
@@ -43,7 +45,7 @@ from agent_forge.orchestration.super_agent_store import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from agent_forge.orchestration.super_agent import Ticket
+    from agent_forge.orchestration.super_agent import Ticket, TicketLedger
 
 
 _logger = logging.getLogger(__name__)
@@ -86,6 +88,7 @@ class ThreadLandingMixin(_ThreadServiceState):
         if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
             status = _STATUS_BY_STATE.get(ticket.state, ticket.state.value)
             raise ThreadError(f"Only a ready thread can be integrated; this one is {status}.")
+        ticket = await self._off_snapshot(root, ledger, ticket)
 
         async def _noop(_ctx: TicketExecutionContext) -> WorkerExecutionResult:
             return WorkerExecutionResult(success=False, error="No worker execution configured")
@@ -137,6 +140,7 @@ class ThreadLandingMixin(_ThreadServiceState):
             existing = str(ticket.metadata.get("pr_url") or "")
             if existing:
                 return self._summary(ticket)
+            ticket = await self._off_snapshot(root, ledger, ticket)
             rt = self._rt(ticket.ticket_id)
             body = (
                 f"{ticket.goal}\n\n---\nOpened by the Agent Forge Super-Agent ({ticket.ticket_id})."
@@ -218,7 +222,14 @@ class ThreadLandingMixin(_ThreadServiceState):
                 self._changed.set()
                 return self._summary(ledger.get_ticket(ticket.ticket_id))
             if ticket.branch:
-                await asyncio.to_thread(keep_ticket_change, root, ticket.ticket_id, ticket.branch)
+                await asyncio.to_thread(
+                    lambda: keep_ticket_change(
+                        root,
+                        ticket.ticket_id,
+                        ticket.branch,
+                        start=str(ticket.metadata.get(START_SNAPSHOT_KEY) or ""),
+                    )
+                )
             final = ledger.transition_ticket(
                 ticket.ticket_id,
                 TicketState.INTEGRATED,
@@ -239,6 +250,24 @@ class ThreadLandingMixin(_ThreadServiceState):
                 rt.add("state", "Applied to your files, not committed")
             self._changed.set()
             return self._summary(final)
+
+    async def _off_snapshot(self, root: Path, ledger: TicketLedger, ticket: Ticket) -> Ticket:
+        """Move a thread that started from the user's uncommitted files onto ``HEAD``.
+
+        A merge or pull request must carry only the thread's own change, never
+        the user's uncommitted edits it started from (#633).
+
+        Raises:
+            ThreadError: The change needs those edits, which ``HEAD`` lacks.
+        """
+        snapshot = str(ticket.metadata.get(START_SNAPSHOT_KEY) or "")
+        if not snapshot or not ticket.branch:
+            return ticket
+        try:
+            await asyncio.to_thread(rebase_onto_head, root, snapshot, ticket.branch)
+        except SnapshotError as exc:
+            raise ThreadError(str(exc), status_code=409) from exc
+        return ledger.update_ticket_metadata(ticket.ticket_id, {START_SNAPSHOT_KEY: ""})
 
     @staticmethod
     def _apply_revisions(root: Path, ticket: Ticket) -> tuple[str, str]:

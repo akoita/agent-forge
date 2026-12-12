@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.super_agent import (
+    START_SNAPSHOT_KEY,
     AttentionBudget,
     Ticket,
     TicketKind,
@@ -141,6 +142,11 @@ class SuperAgentDispatcher:
         self._active_verification_sandboxes: set[Sandbox] = set()
         self._ticket_run_ids: dict[str, str] = {}
         self._ticket_patches: dict[str, str] = {}
+
+    def _base_ref_for(self, ticket: Ticket) -> str | None:
+        """Where the ticket's change starts: the user's files it began from, else the branch."""
+        snapshot = str(ticket.metadata.get(START_SNAPSHOT_KEY) or "")
+        return snapshot or self._target_branch
 
     async def _publish(self, event_type: EventType, run_id: str, data: dict[str, Any]) -> None:
         if self._event_bus is not None:
@@ -294,7 +300,7 @@ class SuperAgentDispatcher:
         try:
             resume_from = str(ticket.metadata.get("resume_from") or "") or None
             lease = await self.worktree_manager.create(
-                run_id, base_ref=self._target_branch, start_from=resume_from
+                run_id, base_ref=self._base_ref_for(ticket), start_from=resume_from
             )
             ctx = TicketExecutionContext(
                 ticket=dispatched,
@@ -401,7 +407,7 @@ class SuperAgentDispatcher:
         try:
             resume_from = str(ticket.metadata.get("resume_from") or "") or None
             lease = await self.worktree_manager.create(
-                run_id, base_ref=self._target_branch, start_from=resume_from
+                run_id, base_ref=self._base_ref_for(ticket), start_from=resume_from
             )
             await self._publish(
                 EventType.WORKTREE_CREATED,

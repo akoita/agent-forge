@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from agent_forge.config import USER_CONFIG_DIR, ForgeConfig, load_config
 from agent_forge.host_git import safe_git_argv
 from agent_forge.orchestration.super_agent import (
+    START_SNAPSHOT_KEY,
     AdmissionPolicy,
     AttentionBudget,
     SuperAgentRouter,
@@ -230,12 +231,18 @@ _KEPT_CHANGE_REF = "refs/agent-forge/tickets"
 
 
 def keep_ticket_change(
-    repo_path: str | Path, ticket_id: str, branch: str, target: str | None = None
+    repo_path: str | Path,
+    ticket_id: str,
+    branch: str,
+    target: str | None = None,
+    *,
+    start: str = "",
 ) -> bool:
     """Record a ticket's change under private refs before its branch is merged and deleted.
 
     The refs keep the change's base and tip commits reachable, so the ticket's
-    diff stays viewable after integration.
+    diff stays viewable after integration. *start*, when given, is the commit
+    the change is measured from, such as the user's files the ticket started from.
 
     Returns:
         Whether both refs were written.
@@ -243,7 +250,11 @@ def keep_ticket_change(
     root = Path(repo_path).resolve()
     clean_id = validate_ticket_id(ticket_id)
     tip = _git_cmd(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}^{{commit}}")
-    base = _git_cmd(root, "merge-base", target or "HEAD", f"refs/heads/{branch}")
+    base = (
+        _git_cmd(root, "rev-parse", "--verify", "--quiet", f"{start}^{{commit}}")
+        if start
+        else _git_cmd(root, "merge-base", target or "HEAD", f"refs/heads/{branch}")
+    )
     if tip.returncode != 0 or base.returncode != 0:
         return False
     ok = True
@@ -254,6 +265,16 @@ def keep_ticket_change(
     return ok
 
 
+def _start_snapshot(root: Path, ticket: Ticket) -> str:
+    """The snapshot commit the ticket started from, when it is still an ancestor of its branch."""
+    snapshot = str(ticket.metadata.get(START_SNAPSHOT_KEY) or "")
+    branch = ticket.branch.strip()
+    if not snapshot or not branch:
+        return ""
+    proc = _git_cmd(root, "merge-base", "--is-ancestor", snapshot, f"refs/heads/{branch}")
+    return snapshot if proc.returncode == 0 else ""
+
+
 def _diff_revisions(root: Path, ticket: Ticket) -> tuple[str, str, str] | None:
     """Return (old revision, new revision, diff range) for the ticket's change."""
     branch = ticket.branch.strip()
@@ -262,6 +283,10 @@ def _diff_revisions(root: Path, ticket: Ticket) -> tuple[str, str, str] | None:
         and _git_cmd(root, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}").returncode
         == 0
     ):
+        snapshot = _start_snapshot(root, ticket)
+        if snapshot:
+            # The thread started from the user's uncommitted files: show only its own work.
+            return snapshot, branch, f"{snapshot}..{branch}"
         return "HEAD", branch, f"HEAD...{branch}"
     try:
         clean_id = validate_ticket_id(ticket.ticket_id)

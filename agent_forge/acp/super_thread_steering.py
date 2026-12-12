@@ -7,6 +7,7 @@ import contextlib
 import logging
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.acp.checkout_snapshot import keep_snapshot
 from agent_forge.acp.protocol import model_providers
 from agent_forge.acp.super_thread_state import (
     _QUEUED_STATES,
@@ -18,6 +19,7 @@ from agent_forge.acp.super_thread_state import (
     _ThreadServiceState,
 )
 from agent_forge.orchestration.super_agent import (
+    START_SNAPSHOT_KEY,
     AttentionBudget,
     InvalidTicketTransitionError,
     TicketLedger,
@@ -38,6 +40,8 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
+_FOLLOW_UP = " (follow-up)"
+
 
 class ThreadSteeringMixin(_ThreadServiceState):
     """Steer running Super-Agent threads: message, retry, approve and cancel."""
@@ -49,10 +53,11 @@ class ThreadSteeringMixin(_ThreadServiceState):
     ) -> dict[str, Any]:
         """Give a thread a follow-up instruction.
 
-        A thread that has not run yet takes the note at once. A finished one runs
-        again with the note, from a fresh worktree. A running one queues it for
-        when its attempt ends. A failed, cancelled, or merged thread continues in
-        a new thread. A thread waiting for approval runs only when the user sends
+        A thread that has not run yet takes the note at once. A finished one,
+        including one already applied or merged, runs again in place with the
+        note, from the user's files as they are now. A running one queues it for
+        when its attempt ends. A failed or cancelled thread continues in a new
+        thread. A thread waiting for approval runs only when the user sends
         the message (``by_user``); the supervisor's note waits for that approval.
 
         Raises:
@@ -77,13 +82,16 @@ class ThreadSteeringMixin(_ThreadServiceState):
             self._changed.set()
             return {**self._summary(ticket), "outcome": "queued"}
 
-        if ticket.state in (TicketState.FAILED, TicketState.CANCELLED, TicketState.INTEGRATED):
+        if ticket.state in (TicketState.FAILED, TicketState.CANCELLED):
             return await self._continue_ended(root, ticket, note)
 
         update: dict[str, Any] = {FOLLOW_UPS_KEY: notes}
-        if ticket.state in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
-            # A plain re-run starts over, so an earlier resolution's start no longer holds.
-            update.update({"resume_from": "", "apply_base": ""})
+        rerun = (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT, TicketState.INTEGRATED)
+        if ticket.state in rerun:
+            # A re-run starts again from the user's files as they are now, which hold
+            # this thread's own work once it was applied or merged (#633). An earlier
+            # resolution's start no longer holds.
+            update.update(await self._rerun_start(root, ticket))
             ledger.transition_ticket(
                 ticket.ticket_id,
                 TicketState.BLOCKED_ON_HUMAN,
@@ -183,9 +191,10 @@ class ThreadSteeringMixin(_ThreadServiceState):
             context += f"\nIt ended with: {ticket.blocked_reason}"
         if ticket.state == TicketState.INTEGRATED:
             context += "\nIts changes are already merged."
+        title = ticket.title if ticket.title.endswith(_FOLLOW_UP) else ticket.title + _FOLLOW_UP
         follow = await self.start_thread(
             root,
-            title=f"{ticket.title} (follow-up)",
+            title=title,
             instructions=f"{note}\n\n{context}",
             kind=ticket.kind.value,
             scope=list(ticket.scope_globs),
@@ -193,6 +202,22 @@ class ThreadSteeringMixin(_ThreadServiceState):
         )
         self._rt(ticket.ticket_id).add("state", f"Continued in thread {follow['id']}")
         return {**follow, "outcome": "new_thread", "continues": ticket.ticket_id}
+
+    async def _rerun_start(self, root: Path, ticket: Ticket) -> dict[str, Any]:
+        """Metadata that makes a re-run start from the user's files as they are now."""
+        update: dict[str, Any] = {
+            "resume_from": "",
+            "apply_base": "",
+            START_SNAPSHOT_KEY: "",
+            "integration_status": "",
+            "pr_url": "",
+        }
+        start = await self._starting_point(root, ticket.kind, {}) or {}
+        snapshot = str(start.get(START_SNAPSHOT_KEY) or "")
+        if snapshot:
+            update[START_SNAPSHOT_KEY] = snapshot
+            await asyncio.to_thread(keep_snapshot, root, ticket.ticket_id, snapshot)
+        return update
 
     @staticmethod
     def _annotate(ledger: TicketLedger, ticket: Ticket, update: dict[str, Any]) -> Ticket:

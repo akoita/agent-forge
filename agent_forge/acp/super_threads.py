@@ -19,6 +19,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.acp.checkout_snapshot import keep_snapshot, snapshot_checkout
 from agent_forge.acp.error_catalog import describe_error, strip_cli_advice
 from agent_forge.acp.preferences import remembered_model
 from agent_forge.acp.shadow_repo import (
@@ -70,6 +71,7 @@ from agent_forge.acp.thread_pr import (
 from agent_forge.agent.run_limits import strip_note
 from agent_forge.config import load_config
 from agent_forge.orchestration.super_agent import (
+    START_SNAPSHOT_KEY,
     AttentionBudget,
     InvalidTicketTransitionError,
     RiskLevel,
@@ -720,12 +722,7 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
                 )
             ]
 
-        if is_private_copy(root):
-            # A folder that is not a git repository: the thread starts from it as it is now.
-            try:
-                await asyncio.to_thread(refresh_copy, root)
-            except FolderCopyError as exc:
-                raise ThreadError(str(exc)) from exc
+        metadata = await self._starting_point(root, ticket_kind, metadata)
         async with self._lock:
             ledger = await asyncio.to_thread(self._load, root)
             router = build_super_router(root, ledger, config=self._config(), planner_fn=_planner)
@@ -733,8 +730,13 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
         if not route.tickets:
             raise ThreadError("The thread could not be created.", status_code=500)
         ticket = route.tickets[0]
+        snapshot = str(ticket.metadata.get(START_SNAPSHOT_KEY) or "")
+        if snapshot:
+            await asyncio.to_thread(keep_snapshot, root, ticket.ticket_id, snapshot)
         rt = self._rt(ticket.ticket_id)
         rt.add("state", "Thread created")
+        if snapshot:
+            rt.add("state", "Starts from your files as they are now, uncommitted edits included")
         if ticket.ticket_id in route.admitted_ids:
             self._launch(root, ticket.ticket_id, route.project_input.input_id, provider, model)
         else:
@@ -742,6 +744,35 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
         self._changed.set()
         fresh = self._load(root).get_ticket(ticket.ticket_id)
         return self._summary(fresh)
+
+    async def _starting_point(
+        self, root: Path, kind: TicketKind, metadata: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        """Prepare where a new thread starts: the user's files as they are now.
+
+        A folder that is not a git repository refreshes its private copy. In a
+        git repository with uncommitted edits, a thread that works in its own
+        worktree starts from a snapshot of them (#633), unless finished threads
+        merge or open a pull request on their own. Read-only threads read
+        the folder itself, and a thread resuming earlier work keeps its start.
+
+        Raises:
+            ThreadError: The private copy could not be refreshed.
+        """
+        if is_private_copy(root):
+            try:
+                await asyncio.to_thread(refresh_copy, root)
+            except FolderCopyError as exc:
+                raise ThreadError(str(exc)) from exc
+            return metadata
+        if kind in (TicketKind.RESEARCH, TicketKind.REVIEW) or (metadata or {}).get("resume_from"):
+            return metadata
+        if self.on_ready(root) != "ask":
+            # Threads that merge or open a pull request on their own build on the
+            # last commit: that is what lands, without the user's uncommitted edits.
+            return metadata
+        snapshot = await asyncio.to_thread(snapshot_checkout, root)
+        return {**(metadata or {}), START_SNAPSHOT_KEY: snapshot} if snapshot else metadata
 
     def _launch(
         self,
