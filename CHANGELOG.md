@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Headless runs for scripts and CI (#628, [guide](docs/features/headless-automation.md)):** `agent-forge run` and `resume` accept `--output-format stream-json`, which prints one JSON line per event (`run_started`, `text_delta`, `progress`, `tool_started`, `tool_finished`, `usage`) and ends with a `result` line carrying the `--output-format json` object. `--task -` reads the task from standard input and `--task-file PATH` from a file. `--instructions`, `--instructions -` and `--instructions-file` add your own instructions to the system prompt, as `Agent(instructions=...)` does; they cannot replace the built-in rules.
+
 ## [0.15.0] - 2026-12-12
 
 ### Added
