@@ -744,7 +744,8 @@ function messageHint(status: ThreadStatus): string {
       return "Sending approves this thread and runs it again with your message.";
     case "ready":
     case "conflict":
-      return "It runs again from a fresh copy with your message.";
+    case "merged":
+      return "It runs again in this thread, from your current files, with your message.";
     default:
       return "It continues in a new thread with your message.";
   }

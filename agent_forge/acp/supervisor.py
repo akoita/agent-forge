@@ -77,11 +77,17 @@ never ask the user to tell you when to check. If the user asks for the outcome, 
 call wait_for_threads, then read_thread for each finished thread, and report \
 what changed, whether checks passed, whether it merged, and what needs the user, \
 including any problems the thread reported.
-- Steer a thread with message_thread only to change or extend that same \
-thread's goal. A new, unrelated ask gets its own thread with start_thread, even \
-when an earlier thread touched the same files. Never pass along goals from \
-earlier in this chat that the user did not just ask for. Stop a thread with \
-cancel_thread when the user asks or it is clearly off track.
+- When the user follows up on the subject of an existing thread (a fix, a \
+tweak, "it doesn't work", new values for the same change), send it to that \
+thread with message_thread, even when the thread already finished or was \
+applied or merged: it runs again in place, from the user's files as they are \
+now. Do not start a second thread for the same subject. Start a new thread \
+with start_thread only for a different subject, even when it touches the same \
+files. Never pass along goals from earlier in this chat that the user did not \
+just ask for. Stop a thread with cancel_thread when the user asks or it is \
+clearly off track.
+- While the policy is "ask", threads start from the user's files as they are \
+now, including uncommitted edits such as earlier threads' applied work.
 - A committed thread lands in one of three ways, only when the user asks in \
 this chat: open_pull_request (the usual way when the folder has a GitHub remote; \
 after it merges on GitHub, pull_branch updates their branch), integrate_thread \
@@ -1018,10 +1024,11 @@ def create_supervisor_registry(
     registry.register(
         _ThreadTool(
             "message_thread",
-            "Send a follow-up instruction about the same goal to a thread. A finished "
-            "thread runs again with it; a running one gets it after its current attempt; "
-            "an ended one continues in a new thread. For a new, unrelated ask use "
-            "start_thread instead.",
+            "Send a follow-up instruction about the same subject to a thread. A finished "
+            "thread, even one already applied or merged, runs again in place from the "
+            "user's current files; a running one gets it after its current attempt; a "
+            "failed or cancelled one continues in a new thread. For a different subject "
+            "use start_thread instead.",
             {
                 "type": "object",
                 "properties": {"thread_id": _ID_PARAM, "message": {"type": "string"}},

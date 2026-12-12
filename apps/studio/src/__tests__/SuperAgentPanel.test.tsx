@@ -204,7 +204,7 @@ describe("SuperAgentPanel", () => {
     expect(handlers.onIntegrateThread).toHaveBeenCalledWith(summary.id);
     await user.click(within(view).getByRole("button", { name: /Open PR/ }));
     expect(handlers.onOpenThreadPullRequest).toHaveBeenCalledWith(summary.id);
-    expect(within(view).getByText(/runs again from a fresh copy/)).toBeInTheDocument();
+    expect(within(view).getByText(/runs again in this thread, from your current files/)).toBeInTheDocument();
     await user.type(within(view).getByLabelText("Message thread Add health route"), "Also add a test{Enter}");
     expect(handlers.onMessageThread).toHaveBeenCalledWith(summary.id, "Also add a test");
     await user.click(within(view).getByRole("button", { name: /Close/ }));
