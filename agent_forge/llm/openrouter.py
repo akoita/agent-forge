@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from agent_forge.llm.base import ToolDefinition
 
 _OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-_DEFAULT_OPENROUTER_MODEL = "anthropic/claude-sonnet-4-6"
+_DEFAULT_OPENROUTER_MODEL = "anthropic/claude-haiku-5-5"
 
 
 def _parse_openrouter_usage(usage_data: dict[str, Any] | None) -> TokenUsage:

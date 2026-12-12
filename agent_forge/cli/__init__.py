@@ -185,7 +185,8 @@ def _missing_package_command(name: str, package: str) -> click.Command:
     def _missing() -> None:
         click.echo(
             f"`agent-forge {name}` is part of the optional {package} package, "
-            f"which is not installed. Install it with: pip install {package}",
+            f"which is not installed. It is not on PyPI yet; from an Agent Forge "
+            f"checkout, install it with: pip install -e packages/{package}",
             err=True,
         )
         raise SystemExit(1)
