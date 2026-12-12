@@ -48,9 +48,23 @@ The 12 short benchmark tasks in the [harness ablation](harness-ablation-2026-12.
 - **The token budget stays a runaway guard.** It still stops a run whose prompts balloon. Use `max_cost_usd` to cap spend, since cached prompt tokens cost a tenth of fresh ones.
 - **Explicit settings win.** A project that sets any of these keys keeps its value.
 
-## Follow-up
+## Follow-up: history caching
 
-Only the 7,248-token system prompt and tool prefix was cached. The conversation history was sent uncached on every step, so most prompt tokens were billed at the full rate. Caching the history too would cut the input cost of long runs. It is tracked in [#521](https://github.com/akoita/agent-forge/issues/521).
+In the runs above, only the 7,248-token system prompt and tool prefix was cached. The conversation history was sent uncached on every step, so most prompt tokens were billed at the full rate. [#521](https://github.com/akoita/agent-forge/issues/521) marks the last message of each request for caching, so the next step reads the history back.
+
+Two runs on 10 December 2026 with that change, on the same model and limits:
+
+| Task | Steps | Prompt tokens | Read from cache | Before #521 | Cost | Cost with only the prefix cached |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1. bump and max_satisfying | 16 | 443,283 | 91% | 26% | $0.015 | $0.035 |
+| 2. requirements parser | 17 | 469,737 | 93% | 30% | $0.017 | $0.039 |
+
+Both runs completed. Caching the history cut the cost by about 55%. Per-call numbers and the task prompts are in [token-budget-2026-12/runs-history-cache.json](token-budget-2026-12/runs-history-cache.json).
+
+- **The runs are not a like-for-like repeat.** The task prompts were rewritten from the descriptions above, and the `packaging` copy was larger (about 13,700 lines). The last column therefore prices the new runs' own tokens, counting the whole first prompt as the cached prefix. It is an estimate, not a second set of runs.
+- **One run per task, on Haiku 5.5 only.**
+- **Measured on a development branch.** The runs used v0.12.0 plus a separate implementation that marks the same last message. The merged change is [#546](https://github.com/akoita/agent-forge/pull/546), which also groups parallel tool results. The 4,096-token output cap still applied; it has since been raised ([#549](https://github.com/akoita/agent-forge/pull/549)).
+- **Reported cost is slightly low.** Agent Forge prices cache writes as normal input, but Anthropic charges 1.25 times that. The costs in this table include the extra charge. The run summaries and `--max-cost` do not, and came out up to 6% lower.
 
 ## Reproduce
 

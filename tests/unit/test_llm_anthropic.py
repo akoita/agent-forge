@@ -800,3 +800,36 @@ class TestCurrentModelBehaviour:
         )
         sent = json.loads(respx.calls[0].request.content)["messages"]
         assert sent[-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_full_context_window_is_not_a_finished_answer() -> None:
+    respx.post(_MESSAGES_URL).respond(
+        200, json={**_text_response("Partial"), "stop_reason": "model_context_window_exceeded"}
+    )
+    provider = AnthropicProvider(api_key="test-key")
+
+    with pytest.raises(LLMResponseError, match="model_context_window_exceeded"):
+        await provider.complete(
+            [Message(role=Role.USER, content="hi")], config=LLMConfig(model=_MODEL)
+        )
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_full_context_window_raises_when_streamed() -> None:
+    events = [
+        {"type": "message_start", "message": {"id": "msg_1", "usage": {"input_tokens": 40}}},
+        {"type": "message_delta", "delta": {"stop_reason": "model_context_window_exceeded"}},
+        {"type": "message_stop"},
+    ]
+    sse_body = "".join(f"event: {ev['type']}\ndata: {json.dumps(ev)}\n\n" for ev in events)
+    respx.post(_MESSAGES_URL).respond(200, text=sse_body)
+    provider = AnthropicProvider(api_key="test-key")
+
+    with pytest.raises(LLMResponseError, match="model_context_window_exceeded"):
+        async for _ in provider.stream(
+            [Message(role=Role.USER, content="hi")], config=LLMConfig(model=_MODEL)
+        ):
+            pass
