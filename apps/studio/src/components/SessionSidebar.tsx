@@ -298,17 +298,17 @@ export function SessionSidebar({
                       />
                     ) : null}
                     <span className="session-item-name">{title}</span>
-                  </span>
+                  </span>{" "}
                   <span className="session-item-meta">
                     <span className={`session-status status-${status}`}>
                       <Icon size={12} aria-hidden="true" className={status === "working" ? "spin" : undefined} />
                       {label}
-                    </span>
+                    </span>{" "}
                     <span className="session-item-when">
                       {turns > 0 ? `${turns} turn${turns === 1 ? "" : "s"} · ` : ""}
                       {when}
                     </span>
-                  </span>
+                  </span>{" "}
                   {branch ? (
                     <span className="session-item-branch" title={`Works on ${branch}, in its own worktree`}>
                       <GitBranch size={11} aria-hidden="true" />
