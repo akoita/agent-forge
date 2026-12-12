@@ -38,12 +38,19 @@ test("rejecting one hunk keeps the others", async ({ page }) => {
   });
   await connect(page);
 
-  const changes = page.getByRole("button", { name: "Changes" });
+  const changes = page.getByRole("button", { name: "Changes", exact: true });
   await expect(changes).toBeEnabled();
   await changes.click();
   const pane = page.getByRole("region", { name: "Changes to review" });
   await expect(pane.getByText("2 to review in 1 file")).toBeVisible();
   await expect(pane.getByText("spell out the numbers")).toBeVisible();
+
+  // The Changes button is a toggle: a second click goes back to the files.
+  await changes.click();
+  await expect(pane).toBeHidden();
+  await expect(changes).toHaveAttribute("aria-pressed", "false");
+  await changes.click();
+  await expect(pane.getByText("2 to review in 1 file")).toBeVisible();
 
   await pane.locator(".changes-hunk").filter({ hasText: "line two" }).getByRole("button", { name: "Reject" }).click();
 
