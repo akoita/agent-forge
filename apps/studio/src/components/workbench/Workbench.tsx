@@ -174,6 +174,10 @@ export function Workbench() {
             onSaveSettings={client.updateThreadSettings ? superAgent.saveSettings : undefined}
             onClose={() => viewDispatch({ type: "set", patch: { superAgent: false } })}
             swarms={superAgent.swarms}
+            swarmsEnabled={superAgent.swarmsEnabled}
+            onSetSwarmsEnabled={
+              client.setSwarmsEnabled && superAgent.swarmsAvailable ? superAgent.setSwarmsEnabled : undefined
+            }
             selectedSwarmId={superAgent.selectedSwarmId}
             swarmDetail={superAgent.swarmDetail}
             onSelectSwarm={superAgent.selectSwarm}

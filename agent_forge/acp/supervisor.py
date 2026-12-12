@@ -944,7 +944,7 @@ def create_supervisor_registry(
     registry = ToolRegistry()
     for tool in workspace_read_tools(root):
         registry.register(tool)
-    if swarms is not None and swarms.defaults()["enabled"]:
+    if swarms is not None and swarms.enabled(Path(root).resolve()):
         _register_swarm_tools(
             registry, _SwarmActions(swarms, Path(root).resolve(), provider, model)
         )
