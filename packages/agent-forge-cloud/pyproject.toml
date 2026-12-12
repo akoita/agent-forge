@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-forge-cloud"
-version = "0.15.0"
+version = "0.16.0"
 description = "Hosted service, control plane and declarative system specs for Agent Forge (alpha)"
 readme = "README.md"
 license = "MIT"
@@ -14,7 +14,7 @@ authors = [
 ]
 # The core wheel, at the same version: this package builds on its internals.
 dependencies = [
-    "agent-forge==0.15.0",
+    "agent-forge==0.16.0",
     "fastapi>=0.115",
     "uvicorn>=0.34",
 ]
