@@ -6,8 +6,6 @@ import {
   GitCommitHorizontal,
   GitPullRequest,
   GitPullRequestCreate,
-  Github,
-  Gitlab,
   HardDrive,
   Server,
 } from "lucide-react";
@@ -79,8 +77,8 @@ const HOST_LABEL: Record<GitHostKind, string> = {
 
 function HostIcon({ kind }: { kind: GitHostKind }) {
   const props = { size: 16, "aria-hidden": true } as const;
-  if (kind === "github") return <Github {...props} />;
-  if (kind === "gitlab") return <Gitlab {...props} />;
+  // lucide-react 1.x dropped brand logos, so every remote host shares one icon;
+  // the label beside it names the host.
   if (kind === "local") return <HardDrive {...props} />;
   return <Server {...props} />;
 }

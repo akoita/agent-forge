@@ -237,20 +237,20 @@ function ToolCallCardImpl({ entry, onOpenLocation, onReviewDiff }: ToolCallCardP
               {STATUS_ICON[entry.status]}
             </span>
           )}
-          {line.verb ? <span className="tool-verb">{line.verb}</span> : null}
+          {line.verb ? <span className="tool-verb">{line.verb}</span> : null}{" "}
           {line.code ? (
             <code className="tool-title tool-subject-code">{line.subject}</code>
           ) : (
             <span className="tool-title">{line.subject}</span>
-          )}
+          )}{" "}
           {counts && (counts.added || counts.removed) ? (
             <span className="tool-change-counts">
               <span className="diff-count-add">+{counts.added}</span>{" "}
               <span className="diff-count-remove">−{counts.removed}</span>
             </span>
-          ) : null}
+          ) : null}{" "}
           {badge ? <span className="tool-feature-badge">{badge}</span> : null}
-        </span>
+        </span>{" "}
         <span className="tool-card-meta">
           {meta.length > 0 ? <span className="tool-meta-text">{meta.join(" · ")}</span> : null}
         </span>
