@@ -99,6 +99,8 @@ class ThreadSettingsBody(BaseModel):
     model: str | None = Field(default=None, max_length=128)
     #: What happens to a thread's committed branch; None keeps the current choice.
     on_ready: Literal["ask", "merge", "pull_request"] | None = None
+    #: What threads' sandboxes may reach; None keeps the current choice.
+    network: Literal["off", "registries"] | None = None
 
 
 class SwarmSettingsBody(BaseModel):
@@ -392,6 +394,7 @@ def _register_thread_routes(
             provider=body.provider,
             model=body.model,
             on_ready=body.on_ready,
+            network=body.network,
         )
         return await asyncio.to_thread(threads.snapshot, _root())
 

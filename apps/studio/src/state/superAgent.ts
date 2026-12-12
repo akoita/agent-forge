@@ -8,6 +8,7 @@ import type {
   SwarmDetailResponse,
   SwarmsResponse,
   OnReady,
+  ThreadNetwork,
   ThreadIntegration,
   ThreadsResponse,
   WorkspaceTransport,
@@ -431,11 +432,11 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   }, [client, reloadWorkspace, reportError, setError, setStatus]);
 
   const saveSettings = useCallback(
-    async (verifyCommand: string | null, onReady?: OnReady) => {
+    async (verifyCommand: string | null, onReady?: OnReady, network?: ThreadNetwork) => {
       if (!client.updateThreadSettings) return;
       setError("");
       try {
-        setThreads(await client.updateThreadSettings({ verifyCommand, onReady }));
+        setThreads(await client.updateThreadSettings({ verifyCommand, onReady, network }));
         setStatus("Thread settings saved");
       } catch (err) {
         reportError(err, "Failed to save thread settings.");

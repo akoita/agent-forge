@@ -403,9 +403,14 @@ export interface ThreadSettings {
   /** What happens to a thread's committed branch: you choose, it merges, or a PR opens. */
   on_ready: OnReady;
   configured_on_ready: OnReady;
+  /** What threads' sandboxes may reach: nothing, or package registries only. */
+  network?: ThreadNetwork;
+  configured_network?: ThreadNetwork;
 }
 
 export type OnReady = "ask" | "merge" | "pull_request";
+
+export type ThreadNetwork = "off" | "registries";
 
 /** Why an integrate call did not merge, or a note about a merge that did. */
 export interface ThreadIntegration {
@@ -813,7 +818,11 @@ export interface WorkspaceTransport {
   pullBranch?(): Promise<ThreadsResponse>;
   /** Turn a plain folder into a git repository with a first commit. */
   makeGitRepository?(): Promise<ThreadsResponse>;
-  updateThreadSettings?(settings: { verifyCommand: string | null; onReady?: OnReady }): Promise<ThreadsResponse>;
+  updateThreadSettings?(settings: {
+    verifyCommand: string | null;
+    onReady?: OnReady;
+    network?: ThreadNetwork;
+  }): Promise<ThreadsResponse>;
   /** Swarms of the open folder (RFC-007). */
   listSwarms?(): Promise<SwarmsResponse>;
   /** Turn swarms on or off for the open folder. */

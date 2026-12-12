@@ -308,6 +308,9 @@ class SuperAgentSettings(BaseModel):
     auto_integrate: bool = True
     #: What Studio does with a thread's committed branch: ask, merge it, or open a PR.
     on_thread_ready: Literal["ask", "merge", "pull_request"] = "ask"
+    #: What a thread's sandbox may reach: nothing, or only the package registries of
+    #: the project's ecosystems, read-only, through the egress proxy (#636).
+    thread_network: Literal["off", "registries"] = "off"
     approval_mode: Literal["auto", "prompt", "deny"] = "prompt"
     swarms_enabled: bool = False
     swarm_default_members: int = Field(default=3, ge=1, le=16)
@@ -845,7 +848,7 @@ PROJECT_HOST_KEYS: dict[str, frozenset[str] | Literal["*"]] = {
     "web": frozenset({"search_provider", "search_url", "search_api_key_env"}),
     "logging": frozenset({"log_file"}),
     "queue": frozenset({"backend", "redis_url", "worktree_root"}),
-    "super_agent": frozenset({"approval_mode", "ledger_dir", "worktree_root"}),
+    "super_agent": frozenset({"approval_mode", "ledger_dir", "worktree_root", "thread_network"}),
     "skills": frozenset({"extra_dirs"}),
     "plugins": "*",
     "service": frozenset(

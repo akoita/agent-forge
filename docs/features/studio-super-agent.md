@@ -86,7 +86,7 @@ You can also ask the Super-Agent to do it, for example "commit my changes, then 
 
 The Super-Agent uses them only when you ask in the chat, and it never stashes, resets or discards your changes.
 
-To decide once what happens to finished threads, open the gear button and pick under **When a thread is done**: **Ask me** (the default), **Merge into my branch**, or **Open a pull request**. You can also tell the Super-Agent, for example "always open a PR"; it saves the same choice. The choice is kept for the folder across Studio restarts. Set a default for all folders with `super_agent.on_thread_ready` in `agent-forge.toml`.
+To decide once what happens to finished threads, open the gear button and pick under **When a thread is done**: **Ask me** (the default), **Merge into my branch**, or **Open a pull request**. You can also tell the Super-Agent, for example "always open a PR"; it saves the same choice. The choice is kept for the folder across Studio restarts. Set a default for all folders with `super_agent.on_thread_ready` in `agent-forge.toml`. The same panel sets what threads' sandboxes may reach: see [Builds and dependencies in Super-Agent threads](studio-thread-builds.md).
 
 Workers can run read-only git commands such as `git status` and `git diff` in their sandbox. Studio commits their changes for them. Tool caches such as `__pycache__/`, `*.pyc`, `.pytest_cache/` and `node_modules/` are never committed, even without a `.gitignore`, so parallel threads do not conflict on them.
 
