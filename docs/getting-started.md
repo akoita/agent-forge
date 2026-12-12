@@ -274,7 +274,7 @@ agent-forge run --task "Fix the flaky date parser test" --repo . \
   --max-cost 0.50 --output-format json --report-file run-result.json
 ```
 
-`run-result.json` holds the run state, the verification result, token use, and the patch path. Store the model key as a CI secret and pass it as an environment variable.
+`run-result.json` holds the run state, the verification result, token use, and the patch path. Store the model key as a CI secret and pass it as an environment variable. To pipe the task in or follow the run as live JSON lines, see [Headless automation](features/headless-automation.md).
 
 ### 9. Add tools, MCP servers and plugins
 

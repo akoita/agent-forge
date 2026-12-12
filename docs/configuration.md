@@ -337,7 +337,7 @@ agent-forge list
 agent-forge config        # Show resolved configuration
 ```
 
-Machine-readable `--output-format json` is available in direct mode; queue-backed runs emit human-oriented status.
+Machine-readable `--output-format json` and the live `stream-json` lines are available in direct mode; queue-backed runs emit human-oriented status. See [Headless automation](features/headless-automation.md).
 
 ## Common Setups
 
