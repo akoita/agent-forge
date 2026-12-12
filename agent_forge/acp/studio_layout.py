@@ -38,6 +38,8 @@ class StudioLayout(BaseModel):
     editor_width: int = Field(default=40, ge=20, le=70, alias="editorWidth")
     explorer_width: int = Field(default=240, ge=160, le=480, alias="explorerWidth")
     explorer_collapsed: bool = Field(default=False, alias="explorerCollapsed")
+    #: Open-thread pane beside the Super-Agent chat, percent of the split.
+    thread_pane_width: int = Field(default=50, ge=25, le=75, alias="threadPaneWidth")
     #: "agent" keeps the conversation primary; "editor" gives files the room.
     focus: str = Field(default="agent", pattern="^(agent|editor)$")
     #: Colour theme; "system" follows the OS light, dark and contrast settings.

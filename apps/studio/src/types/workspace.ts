@@ -810,6 +810,8 @@ export interface StudioLayout {
   /** Explorer width in px (160 to 480). */
   explorerWidth: number;
   explorerCollapsed: boolean;
+  /** Open-thread pane width beside the Super-Agent chat, percent of the split (25 to 75). */
+  threadPaneWidth?: number;
   /** `agent`: the conversation is primary. `editor`: files get the room. */
   focus: "agent" | "editor";
   /** Colour theme; "system" follows the OS. */

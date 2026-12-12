@@ -158,33 +158,48 @@ function ThreadCounts({ counts }: { counts: Partial<Record<ThreadStatus, number>
   );
 }
 
-interface ThreadListProps {
-  threads: SuperThread[];
+interface ThreadsToggleProps {
+  total: number;
   counts: Partial<Record<ThreadStatus, number>>;
-  selectedId: string | null;
-  onSelect: (id: string) => void;
-  /** Start folded to one line of counts; the chat already shows each thread as a card. */
-  startCollapsed?: boolean;
+  open: boolean;
+  onToggle: () => void;
 }
 
-/** Every thread with its live status, folded to one line of counts until opened. */
-export function ThreadList({ threads, counts, selectedId, onSelect, startCollapsed = false }: ThreadListProps) {
-  const [collapsed, setCollapsed] = useState(startCollapsed);
+/**
+ * The thread summary that sits in the Super-Agent header: a count and live
+ * status chips. It opens the full list under the header, so the panel keeps
+ * one bar instead of two.
+ */
+export function ThreadsToggle({ total, counts, open, onToggle }: ThreadsToggleProps) {
+  return (
+    <button
+      type="button"
+      className="thread-list-head"
+      aria-expanded={open}
+      aria-controls="super-thread-list"
+      title={open ? "Hide the thread list" : "Show every thread with its status"}
+      onClick={onToggle}
+    >
+      {open ? <ChevronDown size={ICON} /> : <ChevronRight size={ICON} />}
+      <span className="thread-list-title">All threads</span>
+      <span className="thread-list-total">{total}</span>
+      <ThreadCounts counts={counts} />
+    </button>
+  );
+}
+
+interface ThreadListProps {
+  threads: SuperThread[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}
+
+/** Every thread with its live status; opened from the header's thread summary. */
+export function ThreadList({ threads, selectedId, onSelect }: ThreadListProps) {
   const now = useNow(threads.some(isActive));
   return (
-    <section className="thread-list" aria-label="Threads">
-      <button
-        type="button"
-        className="thread-list-head"
-        aria-expanded={!collapsed}
-        onClick={() => setCollapsed((prev) => !prev)}
-      >
-        {collapsed ? <ChevronRight size={ICON} /> : <ChevronDown size={ICON} />}
-        <span className="thread-list-title">All threads</span>
-        <span className="thread-list-total">{threads.length}</span>
-        <ThreadCounts counts={counts} />
-      </button>
-      {collapsed ? null : threads.length === 0 ? (
+    <section className="thread-list" id="super-thread-list" aria-label="Threads">
+      {threads.length === 0 ? (
         <p className="thread-empty">
           No threads yet. Ask for a change below and the Super-Agent starts threads here. Each one
           works in its own copy of the repo until you merge it.
@@ -1064,6 +1079,9 @@ export interface SuperAgentPanelProps {
   settings: ThreadSettings | null;
   selectedThreadId: string | null;
   threadDetail: SuperThreadDetail | null;
+  /** Width of the open-thread pane beside the chat, percent; saved with the layout. */
+  threadPaneWidth?: number;
+  onThreadPaneWidthChange?: (width: number) => void;
   busy: boolean;
   /** Integrate calls that did not merge, or merged with a note, by thread id. */
   integrations?: Record<string, ThreadIntegration>;
@@ -1123,6 +1141,8 @@ export function SuperAgentPanel({
   onSelectThread,
   onMessageThread,
   onApproveThread,
+  threadPaneWidth,
+  onThreadPaneWidthChange,
   inbox = [],
   onAnswerInbox,
   onFixInbox,
@@ -1149,6 +1169,7 @@ export function SuperAgentPanel({
   loadSwarmPatch,
 }: SuperAgentPanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [threadsOpen, setThreadsOpen] = useState(false);
   // Threads open as tabs beside the chat, so several stay one click away.
   const [openIds, setOpenIds] = useState<string[]>([]);
   useEffect(() => {
@@ -1179,6 +1200,17 @@ export function SuperAgentPanel({
     () => (modelOption?.options ?? []).map((o) => ({ value: o.value, label: o.name || o.value })),
     [modelOption],
   );
+
+  // One header bar: the thread summary sits beside New chat, not in a bar of its own.
+  const headerMiddle =
+    threads.length > 0 ? (
+      <ThreadsToggle
+        total={threads.length}
+        counts={counts}
+        open={threadsOpen}
+        onToggle={() => setThreadsOpen((prev) => !prev)}
+      />
+    ) : null;
 
   const headerExtra = (
     <span className="super-header-tools">
@@ -1243,14 +1275,8 @@ export function SuperAgentPanel({
           onOpenThread={(id) => onSelectThread(id)}
         />
       ) : null}
-      {threads.length > 0 ? (
-        <ThreadList
-          threads={threads}
-          counts={counts}
-          selectedId={selectedThreadId}
-          startCollapsed
-          onSelect={(id) => onSelectThread(id)}
-        />
+      {threadsOpen && threads.length > 0 ? (
+        <ThreadList threads={threads} selectedId={selectedThreadId} onSelect={(id) => onSelectThread(id)} />
       ) : null}
     </>
   );
@@ -1440,10 +1466,13 @@ export function SuperAgentPanel({
       assistantLabel="Super-Agent"
       starterPrompts={SUPER_STARTERS}
       emptyIntro="Tell the Super-Agent what you want. It answers, or splits the work into threads that run in parallel, then follows them for you."
+      headerMiddle={headerMiddle}
       headerExtra={headerExtra}
       topSlot={topSlot}
       bodyOverride={swarmView}
       sidePanel={threadPanel}
+      sideWidth={threadPaneWidth}
+      onSideWidthChange={onThreadPaneWidthChange}
       minimalChrome
       renderToolCall={renderToolCall}
       timelineFooter={timelineFooter}

@@ -51,6 +51,7 @@ Saved values and their ranges:
 | `editorWidth` | 20–70 % | 40 |
 | `explorerWidth` | 160–480 px | 240 |
 | `explorerCollapsed` | true or false | false |
+| `threadPaneWidth` | 25–75 % (open thread beside the Super-Agent chat) | 50 |
 | `focus` | `agent` or `editor` | `agent` |
 | `theme` | `system`, `dark`, `light` or `contrast` | `system` |
 | `activityExpanded` | true or false | false |
