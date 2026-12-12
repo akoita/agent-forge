@@ -246,6 +246,32 @@ def test_create_refuses_when_swarms_are_off(repo: Path) -> None:
     assert err.value.status_code == 403
 
 
+def test_studio_turns_swarms_on_for_one_folder_and_keeps_the_choice(repo: Path) -> None:
+    threads, swarms = _services(_Members(repo), swarms_enabled=False)
+    assert swarms.enabled(repo) is False
+    assert swarms.set_enabled(repo, True) is True
+    assert swarms.defaults(repo)["enabled"] is True
+    assert swarms.defaults()["enabled"] is False  # the config itself is unchanged
+    swarms.create(repo, title="T", goal="G", pattern="best_of_n", members=_members("A"))
+    names = {
+        d.name for d in create_supervisor_registry(threads, repo, swarms=swarms).list_definitions()
+    }
+    assert names >= _SWARM_TOOLS
+    # Other thread settings keep the choice, and so does a restart.
+    threads.update_settings(repo, verify_command="pytest")
+    _threads2, swarms2 = _services(_Members(repo), swarms_enabled=False)
+    assert swarms2.enabled(repo) is True
+    # None follows the config again.
+    assert swarms2.set_enabled(repo, None) is False
+
+
+def test_studio_can_turn_swarms_off_when_the_config_has_them_on(repo: Path) -> None:
+    _threads, swarms = _services(_Members(repo))
+    assert swarms.set_enabled(repo, False) is False
+    with pytest.raises(SwarmError, match="Swarms menu"):
+        swarms.create(repo, title="T", goal="G", pattern="best_of_n", members=_members("A"))
+
+
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
@@ -774,6 +800,18 @@ def test_swarm_routes_list_compare_choose_and_merge(
         headers = {"X-CSRF-Token": csrf}
         empty = client.get("/workspace/super/swarms").json()
         assert empty == {"enabled": True, "swarms": []}
+        off = client.post(
+            "/workspace/super/swarms/settings", json={"enabled": False}, headers=headers
+        )
+        assert off.json() == {"enabled": False, "swarms": []}
+        assert (
+            client.post("/workspace/super/swarms/settings", json={"enabled": False}).status_code
+            == 403
+        )
+        back = client.post(
+            "/workspace/super/swarms/settings", json={"enabled": None}, headers=headers
+        )
+        assert back.json()["enabled"] is True
         swarms: SwarmService = app.state.swarm_service
 
         async def _start() -> str:

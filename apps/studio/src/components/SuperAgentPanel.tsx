@@ -29,7 +29,7 @@ import { contextAsText } from "../utils/mentions";
 import type { ToolCallEntry } from "./ToolCallCard";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import { SafeMarkdown } from "./SafeMarkdown";
-import { SwarmCard, SwarmList, SwarmView, swarmIdOf } from "./SwarmCard";
+import { SwarmCard, SwarmView, SwarmsPanel, SwarmsToggle, swarmIdOf } from "./SwarmCard";
 import type {
   InboxEntry,
   SuperSwarm,
@@ -1114,6 +1114,10 @@ export interface SuperAgentPanelProps {
   onClose: () => void;
   /** Swarms of the folder (RFC-007), empty when swarms are off. */
   swarms?: SuperSwarm[];
+  /** Whether swarms are on in this folder. */
+  swarmsEnabled?: boolean;
+  /** Turn swarms on or off for this folder; absent when the bridge has no swarms. */
+  onSetSwarmsEnabled?: (enabled: boolean) => void;
   selectedSwarmId?: string | null;
   swarmDetail?: SwarmDetailResponse | null;
   onSelectSwarm?: (id: string | null) => void;
@@ -1160,6 +1164,8 @@ export function SuperAgentPanel({
   onSaveSettings,
   onClose,
   swarms = [],
+  swarmsEnabled = false,
+  onSetSwarmsEnabled,
   selectedSwarmId = null,
   swarmDetail = null,
   onSelectSwarm,
@@ -1170,6 +1176,7 @@ export function SuperAgentPanel({
 }: SuperAgentPanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [threadsOpen, setThreadsOpen] = useState(false);
+  const [swarmsOpen, setSwarmsOpen] = useState(false);
   // Threads open as tabs beside the chat, so several stay one click away.
   const [openIds, setOpenIds] = useState<string[]>([]);
   useEffect(() => {
@@ -1201,15 +1208,28 @@ export function SuperAgentPanel({
     [modelOption],
   );
 
-  // One header bar: the thread summary sits beside New chat, not in a bar of its own.
+  // One header bar: the thread and swarm summaries sit beside New chat, not in bars of their own.
+  const showSwarmsToggle = Boolean(onSelectSwarm) && (Boolean(onSetSwarmsEnabled) || swarms.length > 0);
   const headerMiddle =
-    threads.length > 0 ? (
-      <ThreadsToggle
-        total={threads.length}
-        counts={counts}
-        open={threadsOpen}
-        onToggle={() => setThreadsOpen((prev) => !prev)}
-      />
+    threads.length > 0 || showSwarmsToggle ? (
+      <>
+        {threads.length > 0 ? (
+          <ThreadsToggle
+            total={threads.length}
+            counts={counts}
+            open={threadsOpen}
+            onToggle={() => setThreadsOpen((prev) => !prev)}
+          />
+        ) : null}
+        {showSwarmsToggle ? (
+          <SwarmsToggle
+            swarms={swarms}
+            enabled={swarmsEnabled}
+            open={swarmsOpen}
+            onToggle={() => setSwarmsOpen((prev) => !prev)}
+          />
+        ) : null}
+      </>
     ) : null;
 
   const headerExtra = (
@@ -1259,11 +1279,13 @@ export function SuperAgentPanel({
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}
-      {swarms.length > 0 && onSelectSwarm ? (
-        <SwarmList
+      {swarmsOpen && showSwarmsToggle && onSelectSwarm ? (
+        <SwarmsPanel
           swarms={swarms}
+          enabled={swarmsEnabled}
           selectedId={selectedSwarmId}
           onSelect={(id) => onSelectSwarm(id === selectedSwarmId ? null : id)}
+          onSetEnabled={onSetSwarmsEnabled}
         />
       ) : null}
       {onAnswerInbox ? (

@@ -415,7 +415,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
         service = self.thread_service
         swarms = self.swarm_service
         try:
-            swarms_on = bool(swarms.defaults()["enabled"])
+            swarms_on = swarms.enabled(thread_root(Path(session.cwd)))
         except Exception:  # noqa: BLE001 — a bad config must not break the supervisor
             swarms_on = False
         provider, model = agent_cfg.provider, agent_cfg.model
