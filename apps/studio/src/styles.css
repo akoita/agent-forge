@@ -3865,15 +3865,13 @@ button.verification-pill {
   min-height: 0;
 }
 
-/* The thread summary lives in the Super-Agent header, beside New chat. */
 .thread-list-head {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 4px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  gap: 8px;
+  width: 100%;
+  padding: 8px 14px;
+  border: none;
   background: transparent;
   color: var(--text-main);
   font: inherit;
@@ -3882,18 +3880,29 @@ button.verification-pill {
   text-align: left;
 }
 
-.thread-list-head:hover,
-.thread-list-head[aria-expanded="true"] {
+/* The thread summary lives in the Super-Agent header, beside New chat. */
+.agent-panel-header .thread-list-head {
+  display: inline-flex;
+  gap: 6px;
+  width: auto;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+}
+
+.agent-panel-header .thread-list-head:hover,
+.agent-panel-header .thread-list-head[aria-expanded="true"] {
   background: var(--bg-elevated);
   border-color: var(--border);
 }
 
-.thread-list-head:focus-visible {
+.agent-panel-header .thread-list-head:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.thread-list-head .thread-counts {
+.agent-panel-header .thread-list-head .thread-counts {
   margin-left: 2px;
   flex-wrap: nowrap;
   overflow: hidden;
