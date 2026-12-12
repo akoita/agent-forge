@@ -18,6 +18,7 @@ from agent_forge.sandbox.sessions import (
     BoundedOutputSpool,
     ManagedSessionBase,
     SessionLimits,
+    SessionManagerBase,
     SessionSnapshot,
     build_snapshot,
     cancel_watchdog_task,
@@ -139,7 +140,7 @@ def _drain_docker_socket(
         on_eof()
 
 
-class DockerSessionManager:
+class DockerSessionManager(SessionManagerBase[_DockerSession]):
     """Manage interactive PTY and background exec sessions inside a Docker container."""
 
     def __init__(
@@ -286,36 +287,6 @@ class DockerSessionManager:
             with contextlib.suppress(OSError, ValueError, AttributeError):
                 sock.close()
 
-    def _require(self, session_id: str) -> _DockerSession:
-        if session_id not in self._sessions:
-            msg = f"Unknown terminal session: {session_id}"
-            raise KeyError(msg)
-        return self._sessions[session_id]
-
-    async def poll(
-        self,
-        session_id: str,
-        *,
-        wait_seconds: float = 0.0,
-        offset: int | None = None,
-        max_bytes: int | None = None,
-    ) -> SessionSnapshot:
-        """Poll a container session for new output (or from an explicit offset)."""
-        session = self._require(session_id)
-        baseline = session.spool.total_bytes
-        await wait_for_session_activity(
-            session,
-            wait_seconds=wait_seconds,
-            baseline_bytes=baseline,
-            refresh_fn=self._refresh_session,
-        )
-        return build_snapshot(
-            session,
-            offset=offset,
-            max_bytes=max_bytes or self._limits.default_page_bytes,
-            limits=self._limits,
-        )
-
     async def write(
         self,
         session_id: str,
@@ -398,25 +369,3 @@ class DockerSessionManager:
             max_bytes=self._limits.default_page_bytes,
             limits=self._limits,
         )
-
-    async def list_sessions(self) -> list[SessionSnapshot]:
-        """List snapshots of all tracked container sessions."""
-        snapshots: list[SessionSnapshot] = []
-        for session in self._sessions.values():
-            self._refresh_session(session)
-            snapshots.append(
-                build_snapshot(
-                    session,
-                    offset=session.spool.cursor_offset,
-                    max_bytes=self._limits.default_page_bytes,
-                    limits=self._limits,
-                )
-            )
-        return snapshots
-
-    async def close_all(self) -> None:
-        """Terminate and reap all tracked container sessions."""
-        for session_id in list(self._sessions):
-            session = self._sessions[session_id]
-            if not session.closed or session.exit_code is None:
-                await self.cancel(session_id)

@@ -106,6 +106,62 @@ if TYPE_CHECKING:
 _logger = logging.getLogger(__name__)
 
 
+def _limit_detail(ticket: Ticket) -> str:
+    """Why a run stopped at the per-run limit, and how to continue it."""
+    kept = (
+        f" Its work so far is committed on {ticket.branch}."
+        if ticket.metadata.get("partial_commit") and ticket.branch
+        else ""
+    )
+    return (
+        f"Stopped at agent-forge's per-run limit ({ticket.blocked_reason}).{kept} "
+        "Continue to pick up where it stopped."
+    )
+
+
+def _not_started_detail(ticket: Ticket) -> str:
+    """What a queued thread that nothing will pick up needs from the user."""
+    if ticket.metadata.get("commit_sha"):
+        return _WORK_LOST_DETAIL
+    if ticket.blocked_reason:
+        return (
+            f"{_short(ticket.blocked_reason, 160)}. Choose Let it run to redo it on "
+            "your current branch."
+        )
+    return _NOT_STARTED_DETAIL
+
+
+def _runtime_fields(rt: Any, status: str) -> dict[str, Any]:
+    """Live progress, timing and spend; zeros when the thread is not running here."""
+    if rt is None:
+        return {
+            "current_step": "",
+            "steps": 0,
+            "started_at": None,
+            "finished_at": None,
+            "queued_notes": 0,
+            "tokens": 0,
+            "cost_usd": 0.0,
+        }
+    return {
+        "current_step": rt.current_step if status == "running" or rt.merging else "",
+        "steps": rt.steps,
+        "started_at": rt.started_at,
+        "finished_at": rt.finished_at,
+        "queued_notes": len(rt.pending_notes),
+        "tokens": rt.tokens,
+        "cost_usd": round(rt.cost_usd, 6),
+    }
+
+
+def _error_card(ticket: Ticket, rt: Any, status: str) -> dict[str, Any] | None:
+    """Why a failed thread failed, with the actions that fix it."""
+    if status != "failed":
+        return None
+    cause = ticket.blocked_reason or (rt.error if rt is not None else "")
+    return describe_error(cause).to_meta() if cause else None
+
+
 class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
     """Start, follow, steer, cancel, and integrate Super-Agent threads.
 
@@ -269,52 +325,12 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
     def _summary(self, ticket: Ticket) -> dict[str, Any]:
         rt = self._runtime.get(ticket.ticket_id)
         live = bool(rt is not None and (rt.merging or (rt.task is not None and not rt.task.done())))
-        status = _STATUS_BY_STATE.get(ticket.state, "queued")
-        reason = str(ticket.metadata.get("verification_reason") or "")
-        detail = ticket.blocked_reason or ticket.verification_summary
-        no_change = (
-            ticket.state == TicketState.INTEGRATED
-            and ticket.metadata.get("integration_status") == "no_changes"
-        )
-        if status in ("running", "checking") and not live:
-            status = "failed"
-            detail = _STALE_DETAIL
         landed = str(ticket.metadata.get("integration_status") or "")
         pulled = landed == "pr_merged" and self._in_checkout(
             str(ticket.metadata.get("merged_revision") or "")
         )
-        stopped_on_limit = status == "failed" and bool(ticket.metadata.get("stopped_on_limit"))
-        if stopped_on_limit and ticket.ticket_id not in self._retried:
-            kept = (
-                f" Its work so far is committed on {ticket.branch}."
-                if ticket.metadata.get("partial_commit") and ticket.branch
-                else ""
-            )
-            detail = (
-                f"Stopped at agent-forge's per-run limit ({ticket.blocked_reason}).{kept} "
-                "Continue to pick up where it stopped."
-            )
-        if status == "failed" and ticket.ticket_id in self._retried:
-            status = "cancelled"
-            detail = _RETRIED_DETAIL
-        elif status == "merged":
-            detail = _landed_detail(ticket, landed, pulled=pulled)
-        elif status == "queued" and not live:
-            # Nothing will pick it up on its own, for example after a restart.
-            status = "needs_you"
-            if ticket.metadata.get("commit_sha"):
-                detail = _WORK_LOST_DETAIL
-            elif ticket.blocked_reason:
-                detail = (
-                    f"{_short(ticket.blocked_reason, 160)}. Choose Let it run to redo it on "
-                    "your current branch."
-                )
-            else:
-                detail = _NOT_STARTED_DETAIL
-        detail = strip_cli_advice(detail) if detail else detail
-        if detail:
-            # Older threads stored wording from before "integrate" became "merge".
-            detail = detail.replace("before you integrate it", "before you merge it")
+        status, detail = self._status_and_detail(ticket, live=live, landed=landed, pulled=pulled)
+        reason = str(ticket.metadata.get("verification_reason") or "")
         return {
             "id": ticket.ticket_id,
             "title": ticket.title,
@@ -324,21 +340,13 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             "checked": status == "ready" and reason not in ("", "unverified"),
             "unchecked": status == "ready" and reason == "unverified",
             # The worker found nothing to change, so nothing was merged.
-            "no_change": no_change,
+            "no_change": ticket.state == TicketState.INTEGRATED and landed == "no_changes",
             "detail": _short(detail, 240) if detail else "",
-            "current_step": (
-                rt.current_step if rt is not None and (status == "running" or rt.merging) else ""
-            ),
-            "steps": rt.steps if rt is not None else 0,
+            **_runtime_fields(rt, status),
             "attempts": ticket.attempts,
             "branch": ticket.branch,
             "created_at": ticket.created_at,
             "updated_at": ticket.updated_at,
-            "started_at": rt.started_at if rt is not None else None,
-            "finished_at": rt.finished_at if rt is not None else None,
-            "queued_notes": len(rt.pending_notes) if rt is not None else 0,
-            "tokens": rt.tokens if rt is not None else 0,
-            "cost_usd": round(rt.cost_usd, 6) if rt is not None else 0.0,
             "swarm_id": str(ticket.metadata.get("swarm_id") or ""),
             "pr_url": str(ticket.metadata.get("pr_url") or ""),
             "pr_state": str(
@@ -351,22 +359,40 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             "live": live,
             # The change stays viewable after a merge, from refs kept for it.
             "has_diff": bool(ticket.branch)
-            or (
-                ticket.state == TicketState.INTEGRATED
-                and ticket.metadata.get("integration_status") == "merged"
-            ),
+            or (ticket.state == TicketState.INTEGRATED and landed == "merged"),
             # Why a failed thread failed, with the actions that fix it.
-            "error": (
-                describe_error(ticket.blocked_reason or (rt.error if rt else "")).to_meta()
-                if status == "failed" and (ticket.blocked_reason or (rt and rt.error))
-                else None
-            ),
+            "error": _error_card(ticket, rt, status),
             "integration": (
                 rt.integration
                 if rt is not None and rt.integration and status in ("ready", "merged")
                 else None
             ),
         }
+
+    def _status_and_detail(
+        self, ticket: Ticket, *, live: bool, landed: str, pulled: bool
+    ) -> tuple[str, str]:
+        """The card's status and its one-line explanation."""
+        status = _STATUS_BY_STATE.get(ticket.state, "queued")
+        detail = ticket.blocked_reason or ticket.verification_summary
+        if status in ("running", "checking") and not live:
+            status = "failed"
+            detail = _STALE_DETAIL
+        retried = ticket.ticket_id in self._retried
+        if status == "failed" and not retried and ticket.metadata.get("stopped_on_limit"):
+            detail = _limit_detail(ticket)
+        if status == "failed" and retried:
+            status, detail = "cancelled", _RETRIED_DETAIL
+        elif status == "merged":
+            detail = _landed_detail(ticket, landed, pulled=pulled)
+        elif status == "queued" and not live:
+            # Nothing will pick it up on its own, for example after a restart.
+            status, detail = "needs_you", _not_started_detail(ticket)
+        if detail:
+            detail = strip_cli_advice(detail)
+            # Older threads stored wording from before "integrate" became "merge".
+            detail = detail.replace("before you integrate it", "before you merge it")
+        return status, detail
 
     def _in_checkout(self, sha: str) -> bool:
         """Whether *sha* is in the current branch of the folder the ticket belongs to."""
