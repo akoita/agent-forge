@@ -99,6 +99,8 @@ export function Workbench() {
 
         {views.superAgent ? (
           <SuperAgentPanel
+            threadPaneWidth={layout.threadPaneWidth}
+            onThreadPaneWidthChange={(value) => updateLayout({ threadPaneWidth: value })}
             chat={{
               connected: conn.connected,
               connectionState: superSession.connectionState,

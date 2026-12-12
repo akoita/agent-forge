@@ -3846,6 +3846,12 @@ button.verification-pill {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  margin-left: auto;
+}
+
+/* Copy chat or the connection pill already push the tools to the right. */
+.agent-copy-chat ~ .super-header-tools,
+.agent-conn-pill ~ .super-header-tools {
   margin-left: 4px;
 }
 
@@ -3859,19 +3865,38 @@ button.verification-pill {
   min-height: 0;
 }
 
+/* The thread summary lives in the Super-Agent header, beside New chat. */
 .thread-list-head {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 14px;
-  border: none;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-main);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
   text-align: left;
+}
+
+.thread-list-head:hover,
+.thread-list-head[aria-expanded="true"] {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+}
+
+.thread-list-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.thread-list-head .thread-counts {
+  margin-left: 2px;
+  flex-wrap: nowrap;
+  overflow: hidden;
 }
 
 .thread-list-title {
@@ -5770,8 +5795,9 @@ a.super-btn {
   flex-direction: column;
 }
 
+/* The divider between the panes draws the border and can be dragged. */
 .agent-split-side {
-  border-left: 1px solid var(--border);
+  flex: 0 0 var(--side-width, 50%);
   background: var(--bg-panel);
   --agent-column: 640px;
 }
@@ -5782,9 +5808,12 @@ a.super-btn {
   }
 
   .agent-split-side {
-    border-left: none;
     border-top: 1px solid var(--border);
     flex-basis: 55%;
+  }
+
+  .agent-split > .resize-handle {
+    display: none;
   }
 }
 

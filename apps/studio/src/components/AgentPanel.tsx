@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef, type ReactNode, type Ref } from "react";
+import { memo, useCallback, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { useFollowBottom } from "../hooks/useFollowBottom";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import type {
@@ -28,6 +28,7 @@ import { SafeMarkdown } from "./SafeMarkdown";
 import { ActivityGroup, ThoughtLine, type ActivityStep } from "./ActivityGroup";
 import { ToolCallCard, type ToolCallEntry } from "./ToolCallCard";
 import { CopyButton } from "./CopyButton";
+import { ResizeHandle } from "./ResizeHandle";
 import { conversationMarkdown } from "../utils/conversation";
 import { imageDataUrl, type PromptImage } from "../utils/promptImages";
 
@@ -168,6 +169,8 @@ export interface AgentPanelProps {
   starterPrompts?: StarterPrompt[];
   /** First line of the empty conversation. */
   emptyIntro?: string;
+  /** Shown in the header after the session controls, such as a thread summary. */
+  headerMiddle?: ReactNode;
   /** Controls at the end of the header, such as a settings button. */
   headerExtra?: ReactNode;
   /** Shown under the header, above the conversation. */
@@ -176,6 +179,9 @@ export interface AgentPanelProps {
   bodyOverride?: ReactNode;
   /** Shown beside the conversation, which keeps its prompt box, for example one thread. */
   sidePanel?: ReactNode;
+  /** Width of the side panel, percent of the split; dragging the divider changes it. */
+  sideWidth?: number;
+  onSideWidthChange?: (width: number) => void;
   className?: string;
   composerPlaceholder?: string;
   /** Hide the session picker, the usage meter and turn receipts. */
@@ -188,13 +194,45 @@ export interface AgentPanelProps {
   planSlot?: ReactNode;
 }
 
-/** The conversation, with an optional panel beside it. */
-function SplitBody({ side, children }: { side?: ReactNode; children: ReactNode }) {
+/** Side panel width bounds, percent of the split. */
+export const SIDE_WIDTH_MIN = 25;
+export const SIDE_WIDTH_MAX = 75;
+export const SIDE_WIDTH_DEFAULT = 50;
+
+interface SplitBodyProps {
+  side?: ReactNode;
+  width?: number;
+  onWidthChange?: (width: number) => void;
+  children: ReactNode;
+}
+
+/** The conversation, with an optional panel beside it and a draggable divider between. */
+function SplitBody({ side, width, onWidthChange, children }: SplitBodyProps) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  // Without a saved width the divider still moves; the size lasts until the panel closes.
+  const [localWidth, setLocalWidth] = useState(SIDE_WIDTH_DEFAULT);
   if (!side) return <>{children}</>;
+  const current = width ?? localWidth;
+  const change = (next: number): void => {
+    const rounded = Math.round(next);
+    if (onWidthChange) onWidthChange(rounded);
+    else setLocalWidth(rounded);
+  };
   return (
-    <div className="agent-split">
+    <div className="agent-split" ref={rowRef}>
       <div className="agent-split-main">{children}</div>
-      <div className="agent-split-side">{side}</div>
+      <ResizeHandle
+        label="Resize thread panel"
+        value={current}
+        min={SIDE_WIDTH_MIN}
+        max={SIDE_WIDTH_MAX}
+        defaultValue={SIDE_WIDTH_DEFAULT}
+        containerRef={rowRef}
+        onChange={change}
+      />
+      <div className="agent-split-side" style={{ "--side-width": `${current}%` } as CSSProperties}>
+        {side}
+      </div>
     </div>
   );
 }
@@ -242,10 +280,13 @@ export function AgentPanel({
   assistantLabel = "Agent",
   starterPrompts = STARTER_PROMPTS,
   emptyIntro = "What should the agent do? Type below, or start from one of these:",
+  headerMiddle,
   headerExtra,
   topSlot,
   bodyOverride,
   sidePanel,
+  sideWidth,
+  onSideWidthChange,
   className,
   composerPlaceholder,
   minimalChrome = false,
@@ -350,6 +391,7 @@ export function AgentPanel({
           </button>
         </div>
         )}
+        {headerMiddle}
         {timeline.some((entry) => entry.kind === "user" || entry.kind === "assistant") ? (
           <CopyButton
             text={() => conversationMarkdown(timeline, assistantLabel)}
@@ -370,7 +412,7 @@ export function AgentPanel({
       {topSlot}
 
       {bodyOverride ?? (
-      <SplitBody side={sidePanel}>
+      <SplitBody side={sidePanel} width={sideWidth} onWidthChange={onSideWidthChange}>
 
       {minimalChrome ? null : (
         <RunMeter

@@ -24,6 +24,7 @@ def test_layouts_are_kept_per_workspace(tmp_path: Path) -> None:
         "editorWidth": 55,
         "explorerWidth": 240,
         "explorerCollapsed": False,
+        "threadPaneWidth": 50,
         "focus": "editor",
         "theme": "system",
         "activityExpanded": False,
@@ -87,6 +88,7 @@ def test_routes_save_and_restore_the_open_folder_layout(tmp_path: Path) -> None:
             "editorWidth": 50,
             "explorerWidth": 300,
             "explorerCollapsed": True,
+            "threadPaneWidth": 60,
             "focus": "agent",
             "theme": "contrast",
             "activityExpanded": True,
@@ -100,6 +102,10 @@ def test_routes_save_and_restore_the_open_folder_layout(tmp_path: Path) -> None:
             "/settings/layout", json={**body, "editorWidth": 5}, headers={"X-CSRF-Token": csrf}
         )
         assert bad.status_code == 422
+        narrow = client.post(
+            "/settings/layout", json={**body, "threadPaneWidth": 10}, headers={"X-CSRF-Token": csrf}
+        )
+        assert narrow.status_code == 422
 
 
 def test_touch_orders_recent_workspaces_and_keeps_layouts(tmp_path: Path) -> None:

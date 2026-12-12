@@ -142,15 +142,18 @@ describe("SuperAgentPanel", () => {
       ],
       counts: { running: 1, ready: 1, needs_you: 1 },
     });
+    // The summary sits in the header; the list stays closed until opened.
+    const toggle = screen.getByRole("button", { name: /All threads/ });
+    expect(screen.getByRole("complementary", { name: "Super-Agent" }).querySelector(".agent-panel-header")).toContainElement(toggle);
+    expect(screen.queryByRole("region", { name: "Threads" })).not.toBeInTheDocument();
+    expect(toggle).toHaveTextContent("1 working");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     const list = screen.getByRole("region", { name: "Threads" });
-    // Folded to one line of counts until opened.
-    expect(within(list).queryByText("shell pytest -q")).not.toBeInTheDocument();
-    await user.click(within(list).getByRole("button", { name: /All threads/ }));
     expect(within(list).getByText("shell pytest -q")).toBeInTheDocument();
     expect(within(list).getByText("Working")).toBeInTheDocument();
     expect(within(list).getByText("Committed, unchecked")).toBeInTheDocument();
     expect(within(list).getAllByText(/needs you/i).length).toBeGreaterThan(0);
-    expect(within(list).getByText("1 working")).toBeInTheDocument();
     await user.click(screen.getByLabelText("Open thread Write docs"));
     expect(handlers.onSelectThread).toHaveBeenCalledWith("tkt-bbbbbbbbbb");
   });
