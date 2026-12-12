@@ -21,4 +21,19 @@ describe("ActivityBar", () => {
     expect(screen.getByTestId("live-view.superAgent")).toBeInTheDocument();
     expect(button).toHaveTextContent("1");
   });
+
+  it("leaves out views that already have a control on screen", () => {
+    render(
+      <ActivityBar
+        actions={[
+          action("view.explorer", "Show or hide files"),
+          action("palette.open", "Show all actions"),
+          action("agent.verify", "Show verification"),
+          action("view.processes", "Show running processes"),
+        ]}
+        pressed={{}}
+      />,
+    );
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Files"]);
+  });
 });

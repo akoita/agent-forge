@@ -3136,18 +3136,13 @@ details[open] > summary > .super-chevron {
   color: var(--text-main);
 }
 
+/* Docked between the workbench and the status bar, so it never covers the prompt box. */
 .processes-tray {
-  position: fixed;
-  bottom: calc(var(--statusbar-height) + 4px);
-  left: clamp(16px, 22vw, 360px);
-  z-index: 40;
-  width: min(620px, calc(100vw - 32px));
-  max-height: min(70vh, 560px);
+  flex: none;
+  max-height: min(40vh, 420px);
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-top: 1px solid var(--border);
   background: var(--bg-panel);
-  box-shadow: var(--elevation-2);
   padding: 4px 0 8px;
   font-size: 12px;
   outline: none;
@@ -3171,8 +3166,17 @@ details[open] > summary > .super-chevron {
 }
 
 .processes-empty {
-  margin: 8px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 4px 12px 8px;
   color: var(--text-muted);
+}
+
+.processes-empty p {
+  margin: 0;
+  max-width: 72ch;
 }
 
 .processes-list {
@@ -3510,9 +3514,6 @@ button.verification-pill {
   cursor: pointer;
 }
 
-.verification-panel {
-  width: min(760px, calc(100vw - 32px));
-}
 
 .verification-head {
   display: flex;

@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ToolCallEntry } from "../components/ToolCallCard";
-import { VerificationPanel } from "../components/VerificationPanel";
+import { RUN_CHECKS_PROMPT, VerificationPanel } from "../components/VerificationPanel";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import {
   findFailingTests,
@@ -146,8 +146,12 @@ describe("verification panel", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("says so when the turn ran no command", () => {
-    render(<VerificationPanel run={null} onClose={vi.fn()} onOpenLocation={vi.fn()} onAskFix={vi.fn()} />);
-    expect(screen.getByText(/ran no command/)).toBeInTheDocument();
+  it("explains what shows here and offers to run the tests when no check ran", async () => {
+    const user = userEvent.setup();
+    const onAskFix = vi.fn();
+    render(<VerificationPanel run={null} onClose={vi.fn()} onOpenLocation={vi.fn()} onAskFix={onAskFix} />);
+    expect(screen.getByText(/No check has run yet/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Ask the agent to run the tests" }));
+    expect(onAskFix).toHaveBeenCalledWith(RUN_CHECKS_PROMPT);
   });
 });
