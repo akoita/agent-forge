@@ -100,7 +100,7 @@ jobs:
           set +e
           out=$(agent-forge serve 2>&1); code=$?
           echo "$out"
-          [ "$code" = "1" ] && echo "$out" | grep -q "pip install agent-forge-cloud"
+          [ "$code" = "1" ] && echo "$out" | grep -q "pip install -e packages/agent-forge-cloud"
 
   integration:
     name: Integration Tests

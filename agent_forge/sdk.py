@@ -26,21 +26,27 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
+import shutil
+import tempfile
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 
+    from agent_forge.agent.approvals import ApprovalRequest
     from agent_forge.agent.journal import RunJournal
     from agent_forge.agent.models import AgentRun
     from agent_forge.config import ForgeConfig
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.events import EventBus
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
-    from agent_forge.tools.base import ToolRegistry
+    from agent_forge.sdk_session import Session
+    from agent_forge.stream import StreamEvent
+    from agent_forge.tools.base import Tool, ToolRegistry
 
 
 class SessionStore(ABC):
@@ -86,6 +92,10 @@ class RunResult:
         iterations: Loop steps used.
         total_tokens: Tokens used across all model calls.
         run: The full :class:`AgentRun`, for anything not summarized here.
+        output: For a run with ``output_type``: the validated result, or
+            ``None`` when the run ended without one.
+        workspace: The folder the run worked on: *repo*, or the scratch
+            folder (removed after the run unless kept).
     """
 
     run_id: str
@@ -98,6 +108,8 @@ class RunResult:
     total_tokens: int
     run: AgentRun = field(repr=False)
     artifacts: dict[str, bytes] = field(default_factory=dict, repr=False)
+    output: Any = None
+    workspace: str = ""
 
     @property
     def ok(self) -> bool:
@@ -105,8 +117,8 @@ class RunResult:
         return self.state == "completed"
 
     @classmethod
-    def from_run(cls, run: AgentRun) -> RunResult:
-        """Summarize a finished :class:`AgentRun`."""
+    def from_run(cls, run: AgentRun, *, output: Any = None, workspace: str = "") -> RunResult:
+        """Summarize a finished :class:`AgentRun`, with its structured *output* if any."""
         message = next(
             (
                 m.content
@@ -127,6 +139,8 @@ class RunResult:
             total_tokens=run.total_tokens.total_tokens,
             run=run,
             artifacts=verification.artifact_bytes() if verification is not None else {},
+            output=output,
+            workspace=workspace,
         )
 
 
@@ -149,6 +163,11 @@ class Agent:
         provider_factory: Callable[[str, str], LLMProvider] | None = None,
         session_store: SessionStore | None = None,
         react_loop_fn: Any = None,
+        tools: Sequence[Tool | Callable[..., Any]] | None = None,
+        on_approval: Callable[[ApprovalRequest], Awaitable[bool]] | None = None,
+        instructions: str | None = None,
+        profile: str | None = None,
+        profiles_dir: str | Path | None = None,
     ) -> None:
         """Configure the agent.
 
@@ -170,22 +189,37 @@ class Agent:
             provider_factory: Builds the model client from ``(provider, api_key)``.
             session_store: Where journals live. Defaults to local files.
             react_loop_fn: Replacement for :func:`agent_forge.react_loop`.
+            tools: Extra tools for every run, added to the default (or
+                ``tools_factory``) tools: :class:`Tool` objects, or typed
+                functions, which become :class:`FunctionTool` objects. Functions
+                run in your process, not in the sandbox.
+            on_approval: Asked before each gated tool call (a side-effecting
+                function tool, a destructive command); return ``True`` to allow
+                it. With it, ``approval_mode`` defaults to ``prompt``.
+            instructions: Your app's own instructions, added to the system
+                prompt after the built-in rules (which they do not replace).
+            profile: An agent profile id (built-in, such as ``general``, or
+                from *profiles_dir*). It sets the task guidance, scope, hooks
+                and defaults for provider, model, steps and effort.
+            profiles_dir: A folder of extra profile YAML files.
+
+        Raises:
+            ValueError: Two extra tools share a name.
+            KeyError: *profile* does not exist.
         """
         from agent_forge.config import load_config
 
+        self.profile = _load_profile(profile, profiles_dir) if profile else None
         cfg = config.model_copy(deep=True) if config is not None else load_config()
-        if provider:
-            cfg.agent.default_provider = provider
-            if not model and provider in cfg.providers:
-                cfg.agent.default_model = cfg.providers[provider].default_model
-        if model:
-            cfg.agent.default_model = model
-        if max_iterations is not None:
-            cfg.agent.max_iterations = max_iterations
-        if max_cost_usd is not None:
-            cfg.agent.max_cost_usd = max_cost_usd
-        if approval_mode is not None:
-            cfg.agent.approval_mode = approval_mode  # type: ignore[assignment]
+        _apply_settings(
+            cfg,
+            self.profile,
+            provider=provider,
+            model=model,
+            max_iterations=max_iterations,
+            max_cost_usd=max_cost_usd,
+            approval_mode=approval_mode or ("prompt" if on_approval is not None else None),
+        )
         self.config = cfg
         from agent_forge.observability.logger import setup_logging
 
@@ -202,6 +236,10 @@ class Agent:
         self.provider_factory = provider_factory
         self.session_store = session_store or FileSessionStore()
         self.react_loop_fn = react_loop_fn
+        self.tools = _as_tools(tools or ())
+        self.on_approval = on_approval
+        self.instructions = instructions
+        self._stream_text = False
 
     @property
     def provider(self) -> str:
@@ -225,11 +263,14 @@ class Agent:
         self,
         task: str,
         *,
-        repo: str | Path,
+        repo: str | Path | None = None,
         verify_command: str | None = None,
         base_revision: str | None = None,
         event_bus: EventBus | None = None,
         outputs: list[str] | None = None,
+        output_type: Any = None,
+        files: Mapping[str, str | bytes] | None = None,
+        keep_workspace: bool = False,
     ) -> RunResult:
         """Run *task* on the repository at *repo* and return its result.
 
@@ -243,30 +284,101 @@ class Agent:
         runs, and ``artifacts`` returns them. *repo* need not be a Git
         repository.
 
+        Without *repo*, the run works in a new scratch folder, seeded with
+        *files*, which is removed afterwards unless *keep_workspace* is set.
+        Without a profile, such a run uses the ``general`` task guidance
+        instead of the coding one.
+
         Args:
             task: What to do, in plain language.
-            repo: Path of the repository or folder.
+            repo: Path of the repository or folder. ``None`` for a scratch folder.
             verify_command: Shell command that must pass for the run to count.
             base_revision: Revision to verify against (defaults to ``HEAD``).
             event_bus: Receives lifecycle, tool and token events while running.
             outputs: Paths or globs, relative to *repo*, of the files the task
                 must produce. Requires *verify_command*.
+            output_type: A type the result must have (a Pydantic model, a
+                dataclass, ``list[str]``...). The agent submits it with a
+                ``submit_result`` tool; ``RunResult.output`` holds the validated
+                value. The run fails if it ends without a valid result.
+            files: For a scratch run: relative path to content, written
+                before the run starts.
+            keep_workspace: Keep the scratch folder; ``RunResult.workspace``
+                gives its path.
 
         Raises:
-            ValueError: *outputs* is given without *verify_command*, or a path
-                is not relative to *repo*.
+            ValueError: *outputs* is given without *verify_command*, a path
+                is not relative to *repo*, or *files* is given with *repo*.
+            TypeError: *output_type* has no JSON Schema.
         """
+        if files and repo is not None:
+            msg = "files seed a scratch folder; pass them without repo"
+            raise ValueError(msg)
+        scratch = _make_scratch(files or {}) if repo is None else None
+        target = scratch if scratch is not None else Path(repo or ".").expanduser().resolve()
+        repo_path = str(target)
+        try:
+            return await self._run_in(
+                task,
+                repo_path,
+                verify_command=verify_command,
+                base_revision=base_revision,
+                event_bus=event_bus,
+                outputs=outputs,
+                output_type=output_type,
+                scratch=scratch is not None,
+                stream_text=self._stream_text,
+            )
+        finally:
+            if scratch is not None and not keep_workspace:
+                shutil.rmtree(scratch, ignore_errors=True)
+
+    async def _run_in(
+        self,
+        task: str,
+        repo_path: str,
+        *,
+        verify_command: str | None,
+        base_revision: str | None,
+        event_bus: EventBus | None,
+        outputs: list[str] | None,
+        output_type: Any,
+        scratch: bool,
+        stream_text: bool = False,
+        dev_session: Any = None,
+    ) -> RunResult:
         from agent_forge.agent.runner import build_agent_config, run_agent_task
         from agent_forge.agent.verification import VerificationWorkspace, describe_outputs
 
-        agent_config = build_agent_config(self.config, self.provider)
+        agent_config = build_agent_config(self.config, self.provider, profile=self.profile)
         agent_config.model = self.model
         agent_config.hooks = [*agent_config.hooks, *self._hooks]
-        repo_path = str(Path(repo).expanduser().resolve())
+        if dev_session is not None:
+            agent_config.usage_notes = False  # a conversation, not a countdown
         if outputs and verify_command is None:
             msg = "outputs need a verify_command: the outputs are what it checks"
             raise ValueError(msg)
         task += describe_outputs(outputs)
+        extra_tools: list[Tool] = []
+        contract = None
+        submit = None
+        if output_type is not None:
+            from agent_forge.agent.contracts import artifact_task_contract, coding_fix_contract
+            from agent_forge.agent.structured_output import (
+                SubmitResultTool,
+                describe_result_request,
+                result_contract,
+            )
+
+            submit = SubmitResultTool(output_type)
+            extra_tools.append(submit)
+            base = None
+            if outputs:
+                base = artifact_task_contract()
+            elif verify_command is not None:
+                base = coding_fix_contract(has_verifier=True)
+            contract = result_contract(submit, base)
+            task += describe_result_request()
         workspace_cm: Any = (
             VerificationWorkspace(
                 repo_path, verify_command, base_revision=base_revision, outputs=outputs
@@ -280,6 +392,13 @@ class Agent:
             holder[run_id] = self.session_store.open_journal(run_id)
             return holder[run_id]
 
+        approval_gate = None
+        if self.on_approval is not None:
+            from agent_forge.agent.approvals import ApprovalGate
+
+            approval_gate = ApprovalGate(
+                mode=self.config.agent.approval_mode, callback=self.on_approval
+            )
         with workspace_cm as workspace:
             run = await run_agent_task(
                 task,
@@ -289,23 +408,130 @@ class Agent:
                 self.provider,
                 self._resolve_api_key(),
                 event_bus=event_bus,
-                tools_factory=self.tools_factory,
+                approval_gate=approval_gate,
+                completion_contract=contract,
+                tools_factory=self._run_tools_factory(extra_tools),
                 sandbox_factory=self.sandbox_factory,
                 provider_factory=self.provider_factory,
                 react_loop_fn=self.react_loop_fn,
+                stream_tokens=stream_text,
                 verification=workspace,
                 journal_factory=_journal_for,
+                prompt_scope=self.profile.prompt_scope if self.profile else None,
+                task_guidance=self._task_guidance(scratch=scratch),
+                instructions=self.instructions,
+                dev_session=dev_session,
             )
-        return RunResult.from_run(run)
+        output = submit.value if submit is not None and submit.submitted else None
+        return RunResult.from_run(run, output=output, workspace=repo_path)
+
+    def _task_guidance(self, *, scratch: bool) -> str | None:
+        """The profile's guidance; a scratch run without one uses ``general``."""
+        profile = self.profile
+        if profile is None and scratch:
+            profile = _load_profile("general", None)
+        guidance = getattr(profile, "task_guidance", None)
+        return guidance if isinstance(guidance, str) else None
+
+    def _run_tools_factory(self, run_tools: list[Tool]) -> Callable[[], ToolRegistry] | None:
+        """The tools factory for a run: the configured one plus :attr:`tools`."""
+        extra = [*self.tools, *run_tools]
+        if not extra:
+            return self.tools_factory
+        base = self.tools_factory
+
+        def _factory() -> ToolRegistry:
+            if base is None:
+                from agent_forge.tools import create_default_registry
+
+                registry = create_default_registry()
+            else:
+                registry = base()
+            for tool in extra:
+                if registry.has(tool.name):
+                    msg = (
+                        f"Tool name '{tool.name}' is already used by a built-in tool; "
+                        "give your tool another name."
+                    )
+                    raise ValueError(msg)
+                registry.register(tool)
+            return registry
+
+        return _factory
+
+    async def stream(self, task: str, **run_options: Any) -> AsyncIterator[StreamEvent]:
+        """Run *task* like :meth:`run`, yielding events while it works.
+
+        Takes the same keyword arguments as :meth:`run` (except ``event_bus``).
+        The last event is :class:`RunFinished`, which carries the
+        :class:`RunResult`. Leaving the loop early cancels the run.
+
+        Example::
+
+            async for event in agent.stream("Fix the test", repo="."):
+                if isinstance(event, TextDelta):
+                    print(event.text, end="")
+        """
+        from agent_forge.stream import stream_run
+
+        if "event_bus" in run_options:
+            msg = "stream() creates its own event bus; use run(event_bus=...) instead"
+            raise TypeError(msg)
+
+        async def _start(bus: EventBus) -> RunResult:
+            clone = copy.copy(self)
+            clone._stream_text = True
+            return await clone.run(task, event_bus=bus, **run_options)
+
+        async for event in stream_run(_start):
+            yield event
+
+    def session(
+        self,
+        *,
+        repo: str | Path | None = None,
+        files: Mapping[str, str | bytes] | None = None,
+        resume: str | None = None,
+        sessions_dir: str | Path | None = None,
+        persist: bool = True,
+    ) -> Session:
+        """Start, or resume, a multi-turn conversation with this agent.
+
+        Each :meth:`Session.send` is one turn that sees the earlier turns.
+        The agent edits *repo* in place (there is no verify step per turn).
+        Without *repo*, the session works in a scratch folder seeded with
+        *files*, removed by :meth:`Session.close`.
+
+        Args:
+            repo: The folder to work on, or ``None`` for a scratch folder.
+            files: Files for the scratch folder.
+            resume: Id of a saved session to continue; its folder is used.
+            sessions_dir: Where sessions are saved
+                (``~/.agent-forge/sessions`` by default).
+            persist: Save the session after every turn, so it can be resumed.
+        """
+        from agent_forge.sdk_session import Session
+
+        return Session.open(
+            self,
+            repo=repo,
+            files=files,
+            resume=resume,
+            sessions_dir=sessions_dir,
+            persist=persist,
+        )
 
     def run_sync(
         self,
         task: str,
         *,
-        repo: str | Path,
+        repo: str | Path | None = None,
         verify_command: str | None = None,
         base_revision: str | None = None,
         outputs: list[str] | None = None,
+        output_type: Any = None,
+        files: Mapping[str, str | bytes] | None = None,
+        keep_workspace: bool = False,
     ) -> RunResult:
         """Blocking form of :meth:`run`, for scripts without an event loop."""
         return asyncio.run(
@@ -315,18 +541,90 @@ class Agent:
                 verify_command=verify_command,
                 base_revision=base_revision,
                 outputs=outputs,
+                output_type=output_type,
+                files=files,
+                keep_workspace=keep_workspace,
             )
         )
+
+
+def _apply_settings(
+    cfg: ForgeConfig,
+    profile: Any,
+    *,
+    provider: str | None,
+    model: str | None,
+    max_iterations: int | None,
+    max_cost_usd: float | None,
+    approval_mode: str | None,
+) -> None:
+    """Apply explicit arguments, then the profile's defaults, to *cfg*."""
+    if profile is not None:
+        provider = provider or profile.llm_provider
+        model = model or profile.llm_model
+        max_iterations = max_iterations if max_iterations is not None else profile.max_iterations
+        if profile.reasoning_effort:
+            cfg.agent.reasoning_effort = profile.reasoning_effort
+    if provider:
+        cfg.agent.default_provider = provider
+        if not model and provider in cfg.providers:
+            cfg.agent.default_model = cfg.providers[provider].default_model
+    if model:
+        cfg.agent.default_model = model
+    if max_iterations is not None:
+        cfg.agent.max_iterations = max_iterations
+    if max_cost_usd is not None:
+        cfg.agent.max_cost_usd = max_cost_usd
+    if approval_mode is not None:
+        cfg.agent.approval_mode = approval_mode  # type: ignore[assignment]
+
+
+def _load_profile(name: str, profiles_dir: str | Path | None) -> Any:
+    from agent_forge.profiles import get_profile, load_profiles
+
+    extra = [Path(profiles_dir).expanduser()] if profiles_dir else None
+    return get_profile(name, load_profiles(extra))
+
+
+def _make_scratch(files: Mapping[str, str | bytes]) -> Path:
+    """A new temporary folder with *files* written into it."""
+    root = Path(tempfile.mkdtemp(prefix="agent-forge-run-")).resolve()
+    for name, content in files.items():
+        target = (root / name).resolve()
+        if not target.is_relative_to(root):
+            shutil.rmtree(root, ignore_errors=True)
+            msg = f"File path must be inside the workspace: {name!r}"
+            raise ValueError(msg)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(content, bytes):
+            target.write_bytes(content)
+        else:
+            target.write_text(content, encoding="utf-8")
+    return root
+
+
+def _as_tools(items: Sequence[Tool | Callable[..., Any]]) -> list[Tool]:
+    from agent_forge.tools.base import Tool
+    from agent_forge.tools.function_tool import FunctionTool
+
+    tools = [item if isinstance(item, Tool) else FunctionTool(item) for item in items]
+    names = [tool.name for tool in tools]
+    duplicates = sorted({n for n in names if names.count(n) > 1})
+    if duplicates:
+        msg = f"Two tools share a name: {', '.join(duplicates)}"
+        raise ValueError(msg)
+    return tools
 
 
 def run(
     task: str,
     *,
-    repo: str | Path,
+    repo: str | Path | None = None,
     verify_command: str | None = None,
     provider: str | None = None,
     model: str | None = None,
     outputs: list[str] | None = None,
+    output_type: Any = None,
     **agent_options: Any,
 ) -> RunResult:
     """Run one task with a one-off :class:`Agent` and block until it ends.
@@ -338,10 +636,13 @@ def run(
         provider: Model provider.
         model: Model id.
         outputs: Files the task must produce, checked instead of a patch.
+        output_type: Type of the structured result to return in ``output``.
         **agent_options: Any other :class:`Agent` argument.
     """
     agent = Agent(provider=provider, model=model, **agent_options)
-    return agent.run_sync(task, repo=repo, verify_command=verify_command, outputs=outputs)
+    return agent.run_sync(
+        task, repo=repo, verify_command=verify_command, outputs=outputs, output_type=output_type
+    )
 
 
 __all__ = ["Agent", "FileSessionStore", "RunResult", "SessionStore", "run"]

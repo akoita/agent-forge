@@ -73,6 +73,26 @@ def validate_ro_bind_path(raw_path: str) -> str:
 PROTECTED_WORKSPACE_PATHS: tuple[str, ...] = (".git/hooks", ".git/config", ".vscode", ".idea")
 
 
+def pinned_git_marker(repo_path: str) -> tuple[str, bool] | None:
+    """The workspace's own ``.git`` as ``(host path, is_dir)``, or ``None``.
+
+    Backends mount it at its own path so the agent cannot rename, remove or
+    replace it: a ``.git`` directory stays writable (commits still work) but
+    becomes a mount point, and a ``.git`` file (a linked worktree) is read-only.
+    Otherwise the agent could swap in a git dir whose config runs programs
+    when git next runs on the host. Calling this also tells
+    :mod:`agent_forge.host_git` which ``.git`` the folder had before the
+    sandbox could write it.
+    """
+    from agent_forge.host_git import remember_git_dir
+
+    remember_git_dir(repo_path)
+    marker = Path(repo_path) / ".git"
+    if marker.is_symlink() or not marker.exists():
+        return None
+    return str(marker), marker.is_dir()
+
+
 def protected_workspace_paths(repo_path: str) -> list[tuple[str, str]]:
     """Return ``(host path, relative path)`` for each protected path that exists.
 

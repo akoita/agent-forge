@@ -43,6 +43,8 @@ Settings start from `load_config()`: your user config, the project's `agent-forg
 
 For a task whose result is files, pass `outputs=["out/report.md"]` with `verify_command`. The run is checked on those files instead of a patch, and `result.artifacts` maps each path to its bytes. See [Tasks whose result is files](verified-coding-runs.md#tasks-whose-result-is-files).
 
+For app features (your own functions as tools, and more), see [SDK building blocks for apps](sdk-building-blocks.md).
+
 ### `RunResult`
 
 | Field | Meaning |
@@ -111,7 +113,7 @@ pytest tests/unit/test_public_api.py -v
 
 - The first `Agent` configures logging to stderr at `[logging] level` (INFO by default), unless your program configured it first. Set `AGENT_FORGE_LOGGING_LEVEL=WARNING` to quiet it.
 - `FileSessionStore` moves journals; run summaries still go to `~/.agent-forge/runs`.
-- Interactive sessions (`chat`, ACP) are not part of the public API yet.
+- Sessions from the SDK (`Agent.session`) have no verify step per turn; see [Streaming and sessions](sdk-streaming-and-sessions.md).
 
 ## Related
 

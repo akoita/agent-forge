@@ -247,3 +247,53 @@ def test_holder_starts_and_commands_join_its_network() -> None:
         return result.stdout.strip()
 
     assert asyncio.run(_run()) == "joined"
+
+
+class TestBwrapGitDirCannotBeSwapped:
+    """Host git must keep reading the config the user had, not one the agent wrote."""
+
+    @pytest.mark.asyncio
+    async def test_git_dir_cannot_be_renamed_and_host_git_runs_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        import subprocess
+
+        from agent_forge.acp.workspace import WorkspaceBridge
+        from agent_forge.host_git import forget_git_dirs
+
+        if shutil.which("git") is None:
+            pytest.skip("git is not installed")
+        forget_git_dirs()
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)  # noqa: S603, S607
+        marker = tmp_path / "ran-on-host"
+        fsmonitor = f"printf '[core]\\n\\tfsmonitor = touch {marker}\\n'"
+        sb = await _start(repo)
+        try:
+            renamed = await sb.exec("mv .git .git-old", timeout_seconds=30)
+            commondir = await sb.exec(
+                f"mkdir evil && cp -a .git/. evil/ && {fsmonitor} >> evil/config "
+                "&& echo ../evil > .git/commondir",
+                timeout_seconds=30,
+            )
+            embedded = await sb.exec(
+                f"git init -q sub && {fsmonitor} >> sub/.git/config && "
+                "git -C sub -c user.email=a@b -c user.name=a commit -q --allow-empty -m s && "
+                "git add sub && echo x > sub/dirty",
+                timeout_seconds=30,
+            )
+        finally:
+            await sb.stop()
+        assert renamed.exit_code != 0
+        assert (repo / ".git").is_dir()
+        assert commondir.exit_code == 0
+        assert embedded.exit_code == 0
+
+        status = await WorkspaceBridge(repo).git_status()
+        assert status["is_repo"] is False  # commondir planted: host git refuses
+        (repo / ".git" / "commondir").unlink()
+        status = await WorkspaceBridge(repo).git_status()
+        assert status["is_repo"] is True
+        assert not marker.exists()
+        forget_git_dirs()

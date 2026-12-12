@@ -180,8 +180,7 @@ def _missing_package_command(name: str, package: str) -> click.Command:
     def _missing() -> None:
         click.echo(
             f"`agent-forge {name}` is part of the optional {package} package, "
-            f"which is not installed. It is not on PyPI yet; from an Agent Forge "
-            f"checkout, install it with: pip install -e packages/{package}",
+            f"which is not installed. Install it with: pip install {package}",
             err=True,
         )
         raise SystemExit(1)
@@ -233,7 +232,7 @@ _SERVER_COMMANDS = frozenset({"serve"})
 )
 @click.pass_context
 def main(ctx: click.Context, verbose: int) -> None:
-    """Agent Forge — build, run and host sandboxed AI agents with verified results."""
+    """Agent Forge — build, run and host AI agents whose results are verified."""
     _configure_cli_logging(ctx.invoked_subcommand, verbose)
 
 

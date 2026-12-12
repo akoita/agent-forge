@@ -22,6 +22,7 @@ from docker.errors import APIError, ImageNotFound, NotFound
 
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
+from agent_forge.sandbox.backend_mixins import SessionDelegateMixin
 from agent_forge.sandbox.base import (
     GVISOR_RUNTIME,
     ExecResult,
@@ -32,6 +33,7 @@ from agent_forge.sandbox.base import (
     create_setup_cache_dir,
     linked_worktree_git_dir,
     parse_published_ports,
+    pinned_git_marker,
     protected_workspace_paths,
     sanitize_sandbox_env,
 )
@@ -82,7 +84,7 @@ def _network_gateway(network: Network) -> str:
     raise ValueError(msg)
 
 
-class DockerSandbox(Sandbox):
+class DockerSandbox(SessionDelegateMixin, Sandbox):
     """Docker-based sandbox for isolated tool execution.
 
     Each instance manages a single container with security constraints:
@@ -911,62 +913,6 @@ class DockerSandbox(Sandbox):
             max_bytes=max_bytes,
         )
 
-    async def poll_session(
-        self,
-        session_id: str,
-        *,
-        wait_seconds: float = 0.5,
-        offset: int | None = None,
-        max_bytes: int = 32 * 1024,
-    ) -> SessionSnapshot:
-        """Poll a container session for new or paginated output."""
-        self._ensure_running()
-        assert self._sessions is not None  # noqa: S101
-        return await self._sessions.poll(
-            session_id,
-            wait_seconds=wait_seconds,
-            offset=offset,
-            max_bytes=max_bytes,
-        )
-
-    async def write_session(
-        self,
-        session_id: str,
-        data: str,
-        *,
-        wait_seconds: float = 0.5,
-        max_bytes: int = 32 * 1024,
-    ) -> SessionSnapshot:
-        """Write input bytes to a running container session."""
-        self._ensure_running()
-        assert self._sessions is not None  # noqa: S101
-        return await self._sessions.write(
-            session_id,
-            data,
-            wait_seconds=wait_seconds,
-            max_bytes=max_bytes,
-        )
-
-    async def cancel_session(self, session_id: str) -> SessionSnapshot:
-        """Cancel a container session and kill its process group."""
-        self._ensure_running()
-        assert self._sessions is not None  # noqa: S101
-        return await self._sessions.cancel(session_id)
-
-    async def list_sessions(self) -> list[SessionSnapshot]:
-        """List snapshots of tracked container sessions."""
-        if self._sessions is None:
-            return []
-        return await self._sessions.list_sessions()
-
-    async def close_all_sessions(self) -> None:
-        """Cancel any active container sessions."""
-        if self._sessions is not None:
-            try:
-                await self._sessions.close_all()
-            finally:
-                self._sessions = None
-
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
@@ -1021,6 +967,13 @@ class DockerSandbox(Sandbox):
         git_dir = linked_worktree_git_dir(repo_path)
         if git_dir is not None:
             volumes[git_dir] = {"bind": git_dir, "mode": "ro"}
+        pinned = pinned_git_marker(repo_path)
+        if pinned is not None:
+            git_path, is_dir = pinned
+            volumes[git_path] = {
+                "bind": f"{cfg.workspace_path}/.git",
+                "mode": "rw" if is_dir else "ro",
+            }
         for host_path, rel in protected_workspace_paths(repo_path):
             volumes[host_path] = {"bind": f"{cfg.workspace_path}/{rel}", "mode": "ro"}
 

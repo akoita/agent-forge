@@ -12,7 +12,7 @@ import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import unquote
 
 try:
@@ -1115,7 +1115,8 @@ def create_acp_ws_app(
     app.state.provider_keys = provider_keys
     register_provider_key_routes(app, auth, provider_keys)
     app.state.sandbox_images = image_builder or SandboxImageBuilder(
-        registry=_image_registry(config_loader or load_config)
+        registry=_image_registry(config_loader or load_config),
+        signature_policy=_image_signature_policy(config_loader or load_config),
     )
     register_sandbox_image_routes(app, auth, app.state.sandbox_images)
     register_layout_routes(app, auth, layouts, lambda: workspace.root)
@@ -1133,6 +1134,15 @@ def create_acp_ws_app(
         swarm_service,
     )
     return app
+
+
+def _image_signature_policy(config_loader: Callable[..., Any]) -> Literal["auto", "require", "off"]:
+    """How pulled images' signatures are checked; ``require`` when config fails."""
+    try:
+        policy = config_loader().sandbox.image_signature
+    except Exception:  # noqa: BLE001 - a broken config must not stop Studio
+        return "require"
+    return policy if policy in ("auto", "require", "off") else "require"
 
 
 def _image_registry(config_loader: Callable[..., Any]) -> str:

@@ -108,6 +108,8 @@ class SeatbeltPolicy:
         workspace: Absolute, resolved project folder. Readable and writable.
         temp_dir: Absolute per-session temp folder. Readable and writable.
         protected: Absolute paths inside the workspace that stay read-only.
+        pinned: Absolute paths inside the workspace that cannot be renamed,
+            removed or replaced; what they contain stays writable (``.git``).
         read_paths: Extra read-only folders (toolchains, a linked worktree's
             git dir, user ``extra_ro_binds``).
         proxy_port: Loopback port of the egress proxy, or ``None`` for no network.
@@ -122,6 +124,7 @@ class SeatbeltPolicy:
     workspace: str
     temp_dir: str
     protected: tuple[str, ...] = ()
+    pinned: tuple[str, ...] = ()
     read_paths: tuple[str, ...] = ()
     proxy_port: int | None = None
     allow_loopback_listen: bool = False
@@ -129,7 +132,13 @@ class SeatbeltPolicy:
     system_read_paths: tuple[str, ...] = field(default=SYSTEM_READ_PATHS)
 
     def __post_init__(self) -> None:
-        for path in (self.workspace, self.temp_dir, *self.protected, *self.read_paths):
+        for path in (
+            self.workspace,
+            self.temp_dir,
+            *self.protected,
+            *self.pinned,
+            *self.read_paths,
+        ):
             _require_absolute(path)
         if self.proxy_port is not None and not 0 < self.proxy_port < 65536:
             msg = f"Invalid egress proxy port: {self.proxy_port}"
@@ -184,6 +193,10 @@ def build_profile(policy: SeatbeltPolicy) -> tuple[str, dict[str, str]]:
         key = f"PROTECTED_{index}"
         params[key] = path
         protected_refs.append(f'(require-not (subpath (param "{key}")))')
+    for index, path in enumerate(policy.pinned):
+        key = f"PINNED_{index}"
+        params[key] = path
+        protected_refs.append(f'(require-not (literal (param "{key}")))')
     workspace_rule = '(subpath (param "WORKSPACE"))'
     if protected_refs:
         workspace_rule = "(require-all " + workspace_rule + " " + " ".join(protected_refs) + ")"

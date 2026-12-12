@@ -17,6 +17,7 @@ from agent_forge.acp.git_repo import (
     pick_remote,
     remote_links,
 )
+from agent_forge.host_git import UnsafeGitDirError, safe_git_argv
 
 _IGNORED_DIRS = frozenset(
     {
@@ -308,9 +309,12 @@ class WorkspaceBridge:
         return {"added": added, "modified": modified, "deleted": deleted}
 
     async def _run_git(self, *args: str) -> tuple[int, str, str]:
+        try:
+            argv = safe_git_argv(self._root, *args)
+        except UnsafeGitDirError as exc:
+            return 1, "", str(exc)
         proc = await asyncio.create_subprocess_exec(
-            "git",
-            *args,
+            *argv,
             cwd=str(self._root),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,

@@ -1,0 +1,696 @@
+{
+  "$defs": {
+    "AgentBudget": {
+      "additionalProperties": false,
+      "description": "Per-agent execution limits enforced at runtime.",
+      "properties": {
+        "max_cost_usd": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Cost Usd"
+        },
+        "max_duration_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Duration Seconds"
+        },
+        "max_iterations": {
+          "default": 12,
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Max Iterations",
+          "type": "integer"
+        },
+        "max_tokens": {
+          "default": 80000,
+          "minimum": 1000,
+          "title": "Max Tokens",
+          "type": "integer"
+        }
+      },
+      "title": "AgentBudget",
+      "type": "object"
+    },
+    "AgentSpec": {
+      "additionalProperties": false,
+      "description": "Single agent node within a multi-agent system topology.",
+      "properties": {
+        "approvals": {
+          "$ref": "#/$defs/ApprovalPolicy"
+        },
+        "budget": {
+          "$ref": "#/$defs/AgentBudget"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "instructions": {
+          "default": "",
+          "title": "Instructions",
+          "type": "string"
+        },
+        "memory": {
+          "$ref": "#/$defs/MemoryBinding"
+        },
+        "model": {
+          "$ref": "#/$defs/ModelConfig"
+        },
+        "profile_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Profile Id"
+        },
+        "role": {
+          "enum": [
+            "router",
+            "worker",
+            "verifier",
+            "specialist"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "sandbox": {
+          "$ref": "#/$defs/SandboxPolicy"
+        },
+        "scope_globs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Scope Globs",
+          "type": "array"
+        },
+        "secrets": {
+          "items": {
+            "$ref": "#/$defs/SecretRef"
+          },
+          "title": "Secrets",
+          "type": "array"
+        },
+        "tools": {
+          "$ref": "#/$defs/ToolBindings"
+        },
+        "verify_command": {
+          "default": "",
+          "title": "Verify Command",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "role"
+      ],
+      "title": "AgentSpec",
+      "type": "object"
+    },
+    "ApprovalPolicy": {
+      "additionalProperties": false,
+      "description": "Human-in-the-loop approval and escalation policy.",
+      "properties": {
+        "escalate_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Escalate To"
+        },
+        "mode": {
+          "default": "prompt",
+          "enum": [
+            "auto",
+            "prompt",
+            "deny"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "require_approval_for": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Require Approval For",
+          "type": "array"
+        }
+      },
+      "title": "ApprovalPolicy",
+      "type": "object"
+    },
+    "EdgeSpec": {
+      "additionalProperties": false,
+      "description": "Directed handoff, delegation, verification, or escalation edge.",
+      "properties": {
+        "condition": {
+          "default": "",
+          "title": "Condition",
+          "type": "string"
+        },
+        "kind": {
+          "default": "handoff",
+          "enum": [
+            "handoff",
+            "delegate",
+            "verify",
+            "escalate"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "max_hops": {
+          "default": 3,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Max Hops",
+          "type": "integer"
+        },
+        "source": {
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        },
+        "target": {
+          "minLength": 1,
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "target"
+      ],
+      "title": "EdgeSpec",
+      "type": "object"
+    },
+    "EvalContractSpec": {
+      "additionalProperties": false,
+      "description": "Minimum verification and safety contract checked before promotion.",
+      "properties": {
+        "max_human_interrupts": {
+          "default": 3,
+          "minimum": 0,
+          "title": "Max Human Interrupts",
+          "type": "integer"
+        },
+        "min_verified_rate": {
+          "default": 1.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Min Verified Rate",
+          "type": "number"
+        },
+        "require_clean_worktrees": {
+          "default": true,
+          "title": "Require Clean Worktrees",
+          "type": "boolean"
+        },
+        "verify_command": {
+          "default": "",
+          "title": "Verify Command",
+          "type": "string"
+        }
+      },
+      "title": "EvalContractSpec",
+      "type": "object"
+    },
+    "MemoryBinding": {
+      "additionalProperties": false,
+      "description": "Scoped memory binding attached to an agent node.",
+      "properties": {
+        "max_entries": {
+          "default": 200,
+          "maximum": 5000,
+          "minimum": 1,
+          "title": "Max Entries",
+          "type": "integer"
+        },
+        "namespace": {
+          "default": "default",
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Namespace",
+          "type": "string"
+        },
+        "read_only": {
+          "default": false,
+          "title": "Read Only",
+          "type": "boolean"
+        },
+        "scope": {
+          "default": "repo",
+          "enum": [
+            "none",
+            "session",
+            "repo",
+            "shared"
+          ],
+          "title": "Scope",
+          "type": "string"
+        }
+      },
+      "title": "MemoryBinding",
+      "type": "object"
+    },
+    "ModelConfig": {
+      "additionalProperties": false,
+      "description": "Per-agent model and inference configuration.",
+      "properties": {
+        "fallback_models": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Fallback Models",
+          "type": "array"
+        },
+        "model": {
+          "default": "gemini-4-hydrogen",
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "provider": {
+          "default": "gemini",
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Provider",
+          "type": "string"
+        },
+        "reasoning_effort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reasoning Effort"
+        },
+        "temperature": {
+          "default": 0.0,
+          "maximum": 2.0,
+          "minimum": 0.0,
+          "title": "Temperature",
+          "type": "number"
+        }
+      },
+      "title": "ModelConfig",
+      "type": "object"
+    },
+    "SandboxPolicy": {
+      "additionalProperties": false,
+      "description": "Compute and egress isolation policy for an agent sandbox.",
+      "properties": {
+        "allowed_egress_domains": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Egress Domains",
+          "type": "array"
+        },
+        "backend": {
+          "default": "docker",
+          "enum": [
+            "docker",
+            "bwrap",
+            "native"
+          ],
+          "title": "Backend",
+          "type": "string"
+        },
+        "cpu_limit": {
+          "default": 1.0,
+          "exclusiveMinimum": 0.0,
+          "maximum": 32.0,
+          "title": "Cpu Limit",
+          "type": "number"
+        },
+        "image": {
+          "default": "agent-forge-sandbox:latest",
+          "minLength": 1,
+          "title": "Image",
+          "type": "string"
+        },
+        "memory_limit": {
+          "default": "512m",
+          "minLength": 2,
+          "title": "Memory Limit",
+          "type": "string"
+        },
+        "network_enabled": {
+          "default": false,
+          "title": "Network Enabled",
+          "type": "boolean"
+        },
+        "timeout_seconds": {
+          "default": 300,
+          "maximum": 7200,
+          "minimum": 10,
+          "title": "Timeout Seconds",
+          "type": "integer"
+        }
+      },
+      "title": "SandboxPolicy",
+      "type": "object"
+    },
+    "SecretRef": {
+      "additionalProperties": false,
+      "description": "Reference to a host-brokered secret environment variable.",
+      "properties": {
+        "env_var": {
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+          "title": "Env Var",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "required": {
+          "default": true,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "scope": {
+          "default": "host_only",
+          "enum": [
+            "host_only",
+            "mcp_auth"
+          ],
+          "title": "Scope",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "env_var"
+      ],
+      "title": "SecretRef",
+      "type": "object"
+    },
+    "SystemBudget": {
+      "additionalProperties": false,
+      "description": "Aggregate system-wide token, spend, concurrency, and runtime budgets.",
+      "properties": {
+        "max_concurrent_agents": {
+          "default": 4,
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Max Concurrent Agents",
+          "type": "integer"
+        },
+        "max_total_cost_usd": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Total Cost Usd"
+        },
+        "max_total_tokens": {
+          "default": 400000,
+          "minimum": 1000,
+          "title": "Max Total Tokens",
+          "type": "integer"
+        },
+        "max_wall_clock_seconds": {
+          "default": 900.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Max Wall Clock Seconds",
+          "type": "number"
+        }
+      },
+      "title": "SystemBudget",
+      "type": "object"
+    },
+    "SystemMetadata": {
+      "additionalProperties": false,
+      "description": "Identifying metadata for a declarative multi-agent system.",
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Labels",
+          "type": "object"
+        },
+        "name": {
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "owner": {
+          "default": "",
+          "title": "Owner",
+          "type": "string"
+        },
+        "version": {
+          "default": "0.1.0",
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "SystemMetadata",
+      "type": "object"
+    },
+    "ToolBindings": {
+      "additionalProperties": false,
+      "description": "Built-in tool, MCP server, and extension pack bindings per agent.",
+      "properties": {
+        "allow_tools": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allow Tools",
+          "type": "array"
+        },
+        "builtin": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Builtin",
+          "type": "array"
+        },
+        "deny_tools": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Deny Tools",
+          "type": "array"
+        },
+        "extensions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Extensions",
+          "type": "array"
+        },
+        "mcp_servers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Mcp Servers",
+          "type": "array"
+        }
+      },
+      "title": "ToolBindings",
+      "type": "object"
+    },
+    "TriggerSpec": {
+      "additionalProperties": false,
+      "description": "Inbound event or schedule binding that activates the topology.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "entry_agent": {
+          "minLength": 1,
+          "title": "Entry Agent",
+          "type": "string"
+        },
+        "events": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "cli",
+            "acp",
+            "webhook",
+            "github_event",
+            "schedule"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "schedule_cron": {
+          "default": "",
+          "title": "Schedule Cron",
+          "type": "string"
+        },
+        "secret_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Secret Ref"
+        },
+        "webhook_path": {
+          "default": "",
+          "title": "Webhook Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "entry_agent"
+      ],
+      "title": "TriggerSpec",
+      "type": "object"
+    }
+  },
+  "$id": "https://raw.githubusercontent.com/akoita/agent-forge/main/schemas/system.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Root specification parsed from a declarative ``system.yaml`` manifest.",
+  "properties": {
+    "agents": {
+      "items": {
+        "$ref": "#/$defs/AgentSpec"
+      },
+      "minItems": 1,
+      "title": "Agents",
+      "type": "array"
+    },
+    "api_version": {
+      "const": "agent-forge.io/v1alpha1",
+      "default": "agent-forge.io/v1alpha1",
+      "title": "Api Version",
+      "type": "string"
+    },
+    "budgets": {
+      "$ref": "#/$defs/SystemBudget"
+    },
+    "edges": {
+      "items": {
+        "$ref": "#/$defs/EdgeSpec"
+      },
+      "title": "Edges",
+      "type": "array"
+    },
+    "entry_agent": {
+      "minLength": 1,
+      "title": "Entry Agent",
+      "type": "string"
+    },
+    "eval_contract": {
+      "$ref": "#/$defs/EvalContractSpec"
+    },
+    "kind": {
+      "const": "AgentSystem",
+      "default": "AgentSystem",
+      "title": "Kind",
+      "type": "string"
+    },
+    "mcp_servers": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Mcp Servers",
+      "type": "object"
+    },
+    "memory_namespaces": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Memory Namespaces",
+      "type": "array"
+    },
+    "metadata": {
+      "$ref": "#/$defs/SystemMetadata"
+    },
+    "triggers": {
+      "items": {
+        "$ref": "#/$defs/TriggerSpec"
+      },
+      "title": "Triggers",
+      "type": "array"
+    }
+  },
+  "required": [
+    "metadata",
+    "entry_agent",
+    "agents"
+  ],
+  "title": "Agent Forge system (agent-forge.io/v1alpha1)",
+  "type": "object"
+}

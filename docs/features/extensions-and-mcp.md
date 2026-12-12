@@ -47,7 +47,7 @@ flowchart TD
 
 ## Authorizing an HTTP MCP server
 
-1. Mark the server as OAuth-protected in `agent-forge.toml` or `~/.agent-forge/config.toml`:
+1. Mark the server as OAuth-protected in `~/.agent-forge/config.toml`. A project's own `agent-forge.toml` can declare MCP servers only when you trust the folder ([configuration](../configuration.md#what-a-project-file-cannot-set)):
 
    ```toml
    [mcp.servers.tracker]

@@ -166,6 +166,7 @@ from agent_forge.sandbox.image_build import (  # noqa: E402
     dockerfile_digest,
     image_freshness,
 )
+from agent_forge.sandbox.image_signature import SignatureCheck  # noqa: E402
 
 _NODE = "agent-forge-sandbox:node"
 
@@ -174,6 +175,7 @@ class _Labeled:
     def __init__(self, labels: dict[str, str], tags: list[str] | None = None) -> None:
         self.labels = labels
         self.tags = tags if tags is not None else []
+        self.attrs = {"RepoDigests": [f"ghcr.io/akoita/agent-forge-sandbox@sha256:{'a' * 64}"]}
 
     def tag(self, repository: str, tag: str) -> None:
         self.tags.append(f"{repository}:{tag}")
@@ -182,6 +184,11 @@ class _Labeled:
 class _LabeledImages:
     def __init__(self, images: dict[str, _Labeled]) -> None:
         self.images = images
+        self.removed: list[str] = []
+
+    def remove(self, image: str, force: bool = False) -> None:
+        self.removed.append(image)
+        self.images.pop(image, None)
 
     def get(self, image: str) -> _Labeled:
         if image not in self.images:
@@ -243,9 +250,20 @@ async def _finish(builder: SandboxImageBuilder, image: str) -> dict[str, Any]:
 @pytest.mark.asyncio
 async def test_matching_published_image_is_pulled_and_tagged() -> None:
     client = _PullDocker(pulled_labels={DOCKERFILE_LABEL: dockerfile_digest(_NODE) or ""})
-    builder = SandboxImageBuilder(lambda: client, registry="ghcr.io/akoita/")
+    seen: list[tuple[str, str, str]] = []
+
+    def accept(ref: str, registry: str, policy: str) -> SignatureCheck:
+        seen.append((ref, registry, policy))
+        return SignatureCheck(True, "Signature verified.")
+
+    builder = SandboxImageBuilder(
+        lambda: client, registry="ghcr.io/akoita/", signature_checker=accept
+    )
     status = await _finish(builder, _NODE)
     remote = f"ghcr.io/akoita/agent-forge-sandbox:node-{(dockerfile_digest(_NODE) or '')[:12]}"
+    assert seen == [
+        (f"ghcr.io/akoita/agent-forge-sandbox@sha256:{'a' * 64}", "ghcr.io/akoita", "auto")
+    ]
     assert client.pulls == [remote]
     assert client.builds == []
     assert (status["state"], status["source"], status["stale"]) == ("done", "pull", False)
@@ -262,6 +280,27 @@ async def test_mismatched_or_failed_pull_builds_locally_with_the_label(
     status = await _finish(builder, _NODE)
     assert (status["state"], status["source"]) == ("done", "build")
     assert client.builds[0]["labels"] == {DOCKERFILE_LABEL: dockerfile_digest(_NODE)}
+    assert image_freshness(client, _NODE) == "fresh"
+
+
+@pytest.mark.asyncio
+async def test_unsigned_published_image_is_removed_and_built_locally() -> None:
+    client = _PullDocker(pulled_labels={DOCKERFILE_LABEL: dockerfile_digest(_NODE) or ""})
+
+    def reject(ref: str, registry: str, policy: str) -> SignatureCheck:
+        return SignatureCheck(False, "Signature check failed: no matching signatures")
+
+    builder = SandboxImageBuilder(
+        lambda: client,
+        registry="ghcr.io/akoita",
+        signature_policy="require",
+        signature_checker=reject,
+    )
+    status = await _finish(builder, _NODE)
+    remote = f"ghcr.io/akoita/agent-forge-sandbox:node-{(dockerfile_digest(_NODE) or '')[:12]}"
+    assert (status["state"], status["source"]) == ("done", "build")
+    assert client.images.removed == [remote]
+    assert any("no matching signatures" in line for line in status["log"])
     assert image_freshness(client, _NODE) == "fresh"
 
 

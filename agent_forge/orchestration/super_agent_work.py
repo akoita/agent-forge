@@ -23,6 +23,7 @@ from agent_forge.agent.subagent import (
     build_read_only_registry,
     build_worker_registry,
 )
+from agent_forge.host_git import safe_git_argv
 from agent_forge.orchestration.super_agent import (
     InboxItem,
     Ticket,
@@ -192,7 +193,7 @@ def _git_sync(
     timeout: int = 30,
 ) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(  # noqa: S603
-        ["git", "-c", f"core.hooksPath={os.devnull}", *args],  # noqa: S607
+        safe_git_argv(cwd, "-c", f"core.hooksPath={os.devnull}", *args),
         cwd=cwd,
         input=input_bytes,
         env=_git_sanitized_env(),

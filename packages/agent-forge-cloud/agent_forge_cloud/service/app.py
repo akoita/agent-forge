@@ -790,11 +790,9 @@ class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
     def _report_target(self, *, request: RunRequest) -> ReportTarget:
         target = request.target or TargetRef()
         return ReportTarget(
-            submission_kind=target.submission_kind,
-            network=target.network,
-            chain_id=target.chain_id,
-            contract_address=target.contract_address,
-            entry_contract=request.source.entry_contract,
+            kind=target.kind,
+            entry=request.source.entry,
+            attributes=dict(target.attributes),
         )
 
 

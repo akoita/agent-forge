@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Final
 
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
+from agent_forge.sandbox.backend_mixins import LiveEgressMixin, SessionDelegateMixin
 from agent_forge.sandbox.base import (
     PROTECTED_WORKSPACE_PATHS,
     WORKSPACE_CLEAN_ENV,
@@ -49,6 +50,7 @@ from agent_forge.sandbox.base import (
     SandboxState,
     linked_worktree_git_dir,
     parse_published_port,
+    pinned_git_marker,
     sanitize_sandbox_env,
     validate_ro_bind_path,
 )
@@ -90,7 +92,7 @@ _NO_WATCHDOG_DESCRIPTION: Final[str] = (
 _SYSTEM_TOOLCHAIN_DIRS: Final[tuple[str, ...]] = ("/opt/homebrew", "/usr/local", "/nix")
 
 
-class SeatbeltSandbox(Sandbox):
+class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
     """``sandbox-exec`` sandbox for macOS, with the agent on the real project path."""
 
     def __init__(self, *, sampler: MemorySampler | None = None) -> None:
@@ -335,11 +337,13 @@ class SeatbeltSandbox(Sandbox):
             for rel in (".git/hooks", ".git/config"):
                 if str(repo / rel) not in protected:
                     protected.append(str(repo / rel))
+        marker = pinned_git_marker(self._repo_path)
         proxy = self._egress_proxy
         return SeatbeltPolicy(
             workspace=self._repo_path,
             temp_dir=self._temp_dir,
             protected=tuple(protected),
+            pinned=(marker[0],) if marker is not None else (),
             read_paths=tuple(self._read_paths()),
             proxy_port=proxy.bound_port if proxy is not None else None,
             allow_loopback_listen=self._config.allow_local_servers,
@@ -512,34 +516,7 @@ class SeatbeltSandbox(Sandbox):
         if self._repo_path is None:
             msg = "Sandbox is not running"
             raise RuntimeError(msg)
-        policy = resolve_egress_policy(
-            mode,
-            network_enabled=False,
-            allowed_egress_domains=list(extra_domains),
-            repo_path=self._repo_path,
-        )
-        if policy is None:
-            await self._stop_egress_proxy()
-        elif self._egress_proxy is not None:
-            self._egress_proxy.update_policy(
-                policy.domains,
-                allow_any_public=policy.allow_any_public,
-                allowed_ports=policy.ports,
-                http_methods=policy.http_methods,
-            )
-            self._egress_policy = policy
-        else:
-            try:
-                await self._open_egress(policy)
-            except SandboxStartupError as exc:
-                raise ValueError(str(exc)) from exc
-        self._config = replace(
-            self._config,
-            network_mode=policy.mode if policy is not None else "off",
-            allowed_egress_domains=list(extra_domains),
-            network_enabled=False,
-        )
-        return policy
+        return await self._switch_network_mode(mode, extra_domains)
 
     @property
     def local_servers_allowed(self) -> bool:
@@ -604,61 +581,20 @@ class SeatbeltSandbox(Sandbox):
         if self._sessions is not None:
             self._sessions.annotate(session_id, f"\r\n{trip.message()}\r\n")
 
-    async def poll_session(
-        self,
-        session_id: str,
-        *,
-        wait_seconds: float = 0.5,
-        offset: int | None = None,
-        max_bytes: int = 32 * 1024,
-    ) -> SessionSnapshot:
-        """Poll a session for new or paginated output."""
-        self._ensure_running()
-        assert self._sessions is not None  # noqa: S101
-        return await self._sessions.poll(
-            session_id, wait_seconds=wait_seconds, offset=offset, max_bytes=max_bytes
-        )
-
-    async def write_session(
-        self,
-        session_id: str,
-        data: str,
-        *,
-        wait_seconds: float = 0.5,
-        max_bytes: int = 32 * 1024,
-    ) -> SessionSnapshot:
-        """Write input to a running session."""
-        self._ensure_running()
-        assert self._sessions is not None  # noqa: S101
-        return await self._sessions.write(
-            session_id, data, wait_seconds=wait_seconds, max_bytes=max_bytes
-        )
-
     async def cancel_session(self, session_id: str) -> SessionSnapshot:
-        """Terminate a session and its process group."""
+        """Terminate a session and its process group, and stop its memory watchdog."""
         self._ensure_running()
-        assert self._sessions is not None  # noqa: S101
         watcher = self._session_watchers.pop(session_id, None)
         if watcher is not None:
             watcher.cancel()
-        return await self._sessions.cancel(session_id)
-
-    async def list_sessions(self) -> list[SessionSnapshot]:
-        """List tracked sessions."""
-        if self._sessions is None:
-            return []
-        return await self._sessions.list_sessions()
+        return await super().cancel_session(session_id)
 
     async def close_all_sessions(self) -> None:
-        """Cancel and reap every session."""
+        """Cancel and reap every session and its memory watchdog."""
         for task in self._session_watchers.values():
             task.cancel()
         self._session_watchers.clear()
-        if self._sessions is not None:
-            try:
-                await self._sessions.close_all()
-            finally:
-                self._sessions = None
+        await super().close_all_sessions()
 
 
 def _validate_published_ports(cfg: SandboxConfig) -> None:

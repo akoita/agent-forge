@@ -1,14 +1,14 @@
 {
   "id": "agent-forge",
   "name": "Agent Forge",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Open, model-agnostic agent framework: a coding agent with sandboxed runs, verified results, durable sessions and a web Studio.",
   "repository": "https://github.com/akoita/agent-forge",
   "authors": ["Aboubakar Koïta"],
   "license": "MIT",
   "distribution": {
     "uvx": {
-      "package": "agent-forge==0.14.0",
+      "package": "agent-forge==0.15.0",
       "args": ["acp", "--approval-mode", "prompt"]
     }
   }

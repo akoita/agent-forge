@@ -9,7 +9,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Any
 
-__version__ = "0.14.0"
+__version__ = "0.15.0"
 
 #: Public name -> module that defines it. Covered by tests/unit/test_public_api.py.
 _PUBLIC: dict[str, str] = {
@@ -39,6 +39,7 @@ _PUBLIC: dict[str, str] = {
     "create_sandbox": "agent_forge.sandbox.factory",
     # Seam 3: the durable session log
     "SessionStore": "agent_forge.sdk",
+    "Session": "agent_forge.sdk_session",
     "FileSessionStore": "agent_forge.sdk",
     "RunJournal": "agent_forge.agent.journal",
     "replay_journal": "agent_forge.agent.journal",
@@ -48,6 +49,9 @@ _PUBLIC: dict[str, str] = {
     "ToolRegistry": "agent_forge.tools.base",
     "create_default_registry": "agent_forge.tools",
     "ApprovalGate": "agent_forge.agent.approvals",
+    "ApprovalRequest": "agent_forge.agent.approvals",
+    "FunctionTool": "agent_forge.tools.function_tool",
+    "function_tool": "agent_forge.tools.function_tool",
     "Hook": "agent_forge.agent.hooks",
     "HookRunner": "agent_forge.agent.hooks",
     "EventBus": "agent_forge.orchestration.events",
@@ -59,11 +63,13 @@ __all__ = [
     "AgentConfig",
     "AgentRun",
     "ApprovalGate",
+    "ApprovalRequest",
     "EventBus",
     "EventType",
     "ExecResult",
     "FileSessionStore",
     "ForgeConfig",
+    "FunctionTool",
     "Hook",
     "HookRunner",
     "LLMConfig",
@@ -76,6 +82,7 @@ __all__ = [
     "RunState",
     "Sandbox",
     "SandboxConfig",
+    "Session",
     "SessionStore",
     "TokenUsage",
     "Tool",
@@ -86,6 +93,7 @@ __all__ = [
     "__version__",
     "create_default_registry",
     "create_sandbox",
+    "function_tool",
     "load_config",
     "react_loop",
     "replay_journal",
@@ -93,7 +101,7 @@ __all__ = [
 ]
 
 if TYPE_CHECKING:
-    from agent_forge.agent.approvals import ApprovalGate
+    from agent_forge.agent.approvals import ApprovalGate, ApprovalRequest
     from agent_forge.agent.core import react_loop
     from agent_forge.agent.hooks import Hook, HookRunner
     from agent_forge.agent.journal import RunJournal, replay_journal
@@ -113,8 +121,10 @@ if TYPE_CHECKING:
     from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
     from agent_forge.sandbox.factory import create_sandbox
     from agent_forge.sdk import Agent, FileSessionStore, RunResult, SessionStore, run
+    from agent_forge.sdk_session import Session
     from agent_forge.tools import create_default_registry
     from agent_forge.tools.base import Tool, ToolRegistry, ToolResult
+    from agent_forge.tools.function_tool import FunctionTool, function_tool
 
 
 def __getattr__(name: str) -> Any:

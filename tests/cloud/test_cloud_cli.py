@@ -38,13 +38,13 @@ class TestServeCommand:
 
 
 class TestSystemRunLive:
-    """`system run --live` must not pretend to run a real system."""
+    """`system run --live` runs real agents; an invalid spec still fails first."""
 
-    def test_live_flag_exits_with_explanation(self, tmp_path: Path) -> None:
+    def test_live_flag_with_invalid_spec_fails(self, tmp_path: Path) -> None:
         spec = tmp_path / "system.yaml"
         spec.write_text("name: x\n")
         result = _runner().invoke(
             main, ["system", "run", str(spec), "--goal", "g", "--repo", str(tmp_path), "--live"]
         )
-        assert result.exit_code == 2
-        assert "not available yet" in result.output
+        assert result.exit_code == 1
+        assert "Invalid system spec" in result.output

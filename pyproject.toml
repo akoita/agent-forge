@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-forge"
-version = "0.14.0"
-description = "Open, self-hostable framework for building, running and hosting AI agents with sandboxed runs and verified results: a coding Studio, an app framework and multi-agent systems (alpha)"
+version = "0.15.0"
+description = "Open, self-hostable framework for building, running and hosting AI agents whose results are verified (alpha)"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"

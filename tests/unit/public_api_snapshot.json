@@ -2,11 +2,13 @@
   "Agent": {
     "kind": "class",
     "members": {
-      "__init__": "(self, *, provider: 'str | None' = None, model: 'str | None' = None, api_key: 'str | None' = None, config: 'ForgeConfig | None' = None, max_iterations: 'int | None' = None, max_cost_usd: 'float | None' = None, approval_mode: 'str | None' = None, hooks: 'list[dict[str, Any]] | None' = None, sandbox_factory: 'Callable[[SandboxConfig], Sandbox] | None' = None, tools_factory: 'Callable[[], ToolRegistry] | None' = None, provider_factory: 'Callable[[str, str], LLMProvider] | None' = None, session_store: 'SessionStore | None' = None, react_loop_fn: 'Any' = None) -> 'None'",
+      "__init__": "(self, *, provider: 'str | None' = None, model: 'str | None' = None, api_key: 'str | None' = None, config: 'ForgeConfig | None' = None, max_iterations: 'int | None' = None, max_cost_usd: 'float | None' = None, approval_mode: 'str | None' = None, hooks: 'list[dict[str, Any]] | None' = None, sandbox_factory: 'Callable[[SandboxConfig], Sandbox] | None' = None, tools_factory: 'Callable[[], ToolRegistry] | None' = None, provider_factory: 'Callable[[str, str], LLMProvider] | None' = None, session_store: 'SessionStore | None' = None, react_loop_fn: 'Any' = None, tools: 'Sequence[Tool | Callable[..., Any]] | None' = None, on_approval: 'Callable[[ApprovalRequest], Awaitable[bool]] | None' = None, instructions: 'str | None' = None, profile: 'str | None' = None, profiles_dir: 'str | Path | None' = None) -> 'None'",
       "model": "(self) -> 'str'",
       "provider": "(self) -> 'str'",
-      "run": "(self, task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, base_revision: 'str | None' = None, event_bus: 'EventBus | None' = None, outputs: 'list[str] | None' = None) -> 'RunResult'",
-      "run_sync": "(self, task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, base_revision: 'str | None' = None, outputs: 'list[str] | None' = None) -> 'RunResult'"
+      "run": "(self, task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, base_revision: 'str | None' = None, event_bus: 'EventBus | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, keep_workspace: 'bool' = False) -> 'RunResult'",
+      "run_sync": "(self, task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, base_revision: 'str | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, keep_workspace: 'bool' = False) -> 'RunResult'",
+      "session": "(self, *, repo: 'str | Path | None' = None, files: 'Mapping[str, str | bytes] | None' = None, resume: 'str | None' = None, sessions_dir: 'str | Path | None' = None, persist: 'bool' = True) -> 'Session'",
+      "stream": "(self, task: 'str', **run_options: 'Any') -> 'AsyncIterator[StreamEvent]'"
     }
   },
   "AgentConfig": {
@@ -27,6 +29,12 @@
       "__init__": "(self, mode: 'str' = 'auto', callback: 'ApprovalCallback | None' = None, *, review_every_step: 'bool' = False) -> 'None'",
       "evaluate": "(self, tool_name: 'str', arguments: 'dict[str, Any]', *, tool: 'Any' = None) -> 'tuple[ApprovalRequest | None, ApprovalDecision | None]'",
       "mode": "(self) -> 'str'"
+    }
+  },
+  "ApprovalRequest": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, tool_name: 'str', arguments: 'dict[str, Any]', category: 'str', reason: 'str', rule: 'str' = '') -> None"
     }
   },
   "EventBus": {
@@ -58,6 +66,21 @@
   "ForgeConfig": {
     "kind": "class",
     "members": {}
+  },
+  "FunctionTool": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, fn: 'Callable[..., Any]', *, name: 'str | None' = None, description: 'str | None' = None, read_only: 'bool' = False, timeout_seconds: 'float | None' = 60.0) -> 'None'",
+      "approval_category": "(self) -> 'str'",
+      "approval_summary": "(self, arguments: 'dict[str, Any]') -> 'str'",
+      "description": "(self) -> 'str'",
+      "execute": "(self, arguments: 'dict[str, Any]', sandbox: 'Sandbox') -> 'ToolResult'",
+      "from_function": "(cls, fn: 'Callable[..., Any]', **options: 'Any') -> 'FunctionTool'",
+      "name": "(self) -> 'str'",
+      "parameters": "(self) -> 'dict[str, Any]'",
+      "requires_approval": "(self) -> 'bool'",
+      "side_effecting": "(self) -> 'bool'"
+    }
   },
   "Hook": {
     "kind": "class",
@@ -128,8 +151,8 @@
   "RunResult": {
     "kind": "class",
     "members": {
-      "__init__": "(self, run_id: 'str', state: 'str', verified: 'bool', patch: 'str', message: 'str', error: 'str | None', iterations: 'int', total_tokens: 'int', run: 'AgentRun', artifacts: 'dict[str, bytes]' = <factory>) -> None",
-      "from_run": "(cls, run: 'AgentRun') -> 'RunResult'",
+      "__init__": "(self, run_id: 'str', state: 'str', verified: 'bool', patch: 'str', message: 'str', error: 'str | None', iterations: 'int', total_tokens: 'int', run: 'AgentRun', artifacts: 'dict[str, bytes]' = <factory>, output: 'Any' = None, workspace: 'str' = '') -> None",
+      "from_run": "(cls, run: 'AgentRun', *, output: 'Any' = None, workspace: 'str' = '') -> 'RunResult'",
       "ok": "(self) -> 'bool'"
     }
   },
@@ -169,6 +192,20 @@
     "members": {
       "__init__": "(self, backend: 'str' = 'docker', image: 'str' = 'agent-forge-sandbox:latest', runtime: 'str' = <factory>, toolchain: 'str' = 'auto', dockerfile: 'str' = '', build_context: 'str' = '', build_args: 'dict[str, str]' = <factory>, build_target: 'str | None' = None, setup_command: 'str' = '', toolchain_pins: 'list[str]' = <factory>, setup_timeout_seconds: 'int' = 300, workspace_path: 'str' = '/workspace', cpu_limit: 'float' = 1.0, memory_limit: 'str' = '512m', timeout_seconds: 'int' = 300, network_enabled: 'bool' = False, writable_cache_mounts: 'bool' = False, mount_host_toolchains: 'bool' = True, extra_ro_binds: 'list[str]' = <factory>, allowed_egress_domains: 'list[str]' = <factory>, network_mode: 'str' = '', published_ports: 'list[str]' = <factory>, env_vars: 'dict[str, str]' = <factory>, session_max_duration_seconds: 'int' = 0, allow_local_servers: 'bool' = False, remote_provider: 'str' = '', remote_template: 'str' = '', remote_lifetime_seconds: 'int' = 3600, remote_options: 'dict[str, str]' = <factory>) -> None",
       "session_duration_cap_seconds": "(self) -> 'int'"
+    }
+  },
+  "Session": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, agent: 'Agent', dev_session: 'DevSession', *, store: 'SessionStore | None', scratch: 'bool') -> 'None'",
+      "close": "(self) -> 'None'",
+      "id": "(self) -> 'str'",
+      "open": "(cls, agent: 'Agent', *, repo: 'str | Path | None', files: 'Mapping[str, str | bytes] | None', resume: 'str | None', sessions_dir: 'str | Path | None', persist: 'bool') -> 'Session'",
+      "send": "(self, prompt: 'str', *, output_type: 'Any' = None) -> 'RunResult'",
+      "send_sync": "(self, prompt: 'str', *, output_type: 'Any' = None) -> 'RunResult'",
+      "total_cost_usd": "(self) -> 'float'",
+      "turns": "(self) -> 'list[Turn]'",
+      "workspace": "(self) -> 'str'"
     }
   },
   "SessionStore": {
@@ -234,6 +271,10 @@
     "kind": "function",
     "signature": "(config: 'SandboxConfig | None' = None) -> 'Sandbox'"
   },
+  "function_tool": {
+    "kind": "function",
+    "signature": "(fn: 'Callable[..., Any] | None' = None, /, *, name: 'str | None' = None, description: 'str | None' = None, read_only: 'bool' = False, timeout_seconds: 'float | None' = 60.0) -> 'FunctionTool | Callable[[Callable[..., Any]], FunctionTool]'"
+  },
   "load_config": {
     "kind": "function",
     "signature": "(cli_overrides: 'dict[str, Any] | None' = None, *, project_path: 'Path | None' = None, user_path: 'Path | None' = None) -> 'ForgeConfig'"
@@ -248,7 +289,59 @@
   },
   "run": {
     "kind": "function",
-    "signature": "(task: 'str', *, repo: 'str | Path', verify_command: 'str | None' = None, provider: 'str | None' = None, model: 'str | None' = None, outputs: 'list[str] | None' = None, **agent_options: 'Any') -> 'RunResult'"
+    "signature": "(task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, provider: 'str | None' = None, model: 'str | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, **agent_options: 'Any') -> 'RunResult'"
+  },
+  "stream.Progress": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', text: 'str' = '') -> None"
+    }
+  },
+  "stream.RunFinished": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', result: 'RunResult | None' = None) -> None",
+      "to_dict": "(self) -> 'dict[str, Any]'"
+    }
+  },
+  "stream.RunStarted": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', task: 'str' = '', model: 'str' = '') -> None"
+    }
+  },
+  "stream.StreamEvent": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str') -> None",
+      "kind": "(self) -> 'str'",
+      "to_dict": "(self) -> 'dict[str, Any]'"
+    }
+  },
+  "stream.TextDelta": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', text: 'str' = '') -> None"
+    }
+  },
+  "stream.ToolFinished": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', tool: 'str' = '', call_id: 'str' = '', output: 'str' = '', error: 'str | None' = None, exit_code: 'int' = 0, duration_ms: 'int' = 0) -> None",
+      "ok": "(self) -> 'bool'"
+    }
+  },
+  "stream.ToolStarted": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', tool: 'str' = '', call_id: 'str' = '', arguments: 'dict[str, Any]' = <factory>) -> None"
+    }
+  },
+  "stream.Usage": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', total_tokens: 'int' = 0, cost_usd: 'float' = 0.0) -> None"
+    }
   },
   "testing.FolderSandbox": {
     "kind": "class",

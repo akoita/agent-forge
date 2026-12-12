@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -11,7 +11,7 @@ TASK_RESULT_SCHEMA = "agent-forge-task-result-v1"
 
 RunLifecycleStatus = Literal["accepted", "queued", "running", "completed", "failed", "cancelled"]
 SourceKind = Literal["archive_uri", "repository_uri", "git_repository", "local_path"]
-SubmissionKind = Literal["deployed_address", "source_bundle", "repository_url"]
+TargetAttribute = str | int | float | bool
 ConfidenceLevel = Literal["low", "medium", "high"]
 DeliveryMode = Literal["pull", "callback"]
 ArtifactKind = Literal["report", "logs", "run_metadata"]
@@ -61,26 +61,78 @@ class TaskRef(BaseModel):
 
 
 class SourceRef(BaseModel):
-    """Reference to the source material the service should analyze."""
+    """Reference to the source material the service should work on."""
 
     model_config = ConfigDict(extra="forbid")
 
     kind: SourceKind
     uri: str
     archive_format: Literal["zip", "tar.gz"] | None = None
-    entry_contract: str | None = None
+    entry: str | None = None
+    """File, module or symbol the run should start from."""
     source_digest: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_legacy_entry(cls, data: Any) -> Any:
+        # v1 clients sent the entry point as a domain-named field.
+        if isinstance(data, dict) and "entry_contract" in data:
+            data = dict(data)
+            legacy = data.pop("entry_contract")
+            data.setdefault("entry", legacy)
+        return data
+
+
+_LEGACY_TARGET_FIELDS = ("network", "chain_id", "contract_address")
+_MAX_TARGET_ATTRIBUTES = 20
+_MAX_ATTRIBUTE_KEY = 64
+_MAX_ATTRIBUTE_VALUE = 500
 
 
 class TargetRef(BaseModel):
-    """Optional metadata describing the target deployment."""
+    """Optional description of what the run targets, for extensions to interpret.
+
+    The core reads only ``kind`` and passes ``attributes`` through untouched:
+    a profile's extension gives them meaning.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    submission_kind: SubmissionKind | None = None
-    network: str | None = None
-    chain_id: int | None = None
-    contract_address: str | None = None
+    kind: str | None = Field(default=None, max_length=100)
+    attributes: dict[str, TargetAttribute] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_legacy_fields(cls, data: Any) -> Any:
+        # v1 clients sent deployment details as top-level fields; keep them working.
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        if "submission_kind" in data:
+            data.setdefault("kind", data.pop("submission_kind"))
+        attributes = dict(data.get("attributes") or {})
+        for key in _LEGACY_TARGET_FIELDS:
+            if key in data:
+                value = data.pop(key)
+                if value is not None:
+                    attributes.setdefault(key, value)
+        if attributes:
+            data["attributes"] = attributes
+        return data
+
+    @model_validator(mode="after")
+    def _bound_attributes(self) -> TargetRef:
+        if len(self.attributes) > _MAX_TARGET_ATTRIBUTES:
+            msg = f"target.attributes holds at most {_MAX_TARGET_ATTRIBUTES} entries"
+            raise ValueError(msg)
+        for key, value in self.attributes.items():
+            if not key or len(key) > _MAX_ATTRIBUTE_KEY or len(str(value)) > _MAX_ATTRIBUTE_VALUE:
+                msg = (
+                    f"target.attributes keys are 1-{_MAX_ATTRIBUTE_KEY} characters and "
+                    f"values at most {_MAX_ATTRIBUTE_VALUE}"
+                )
+                raise ValueError(msg)
+        return self
 
 
 class ArtifactPolicy(BaseModel):
@@ -169,15 +221,13 @@ class ErrorResponse(BaseModel):
 
 
 class ReportTarget(BaseModel):
-    """Identifies the report target in a downstream-friendly shape."""
+    """The request's target and entry point, added to a report that names none."""
 
     model_config = ConfigDict(extra="forbid")
 
-    submission_kind: str | None = None
-    network: str | None = None
-    chain_id: int | None = None
-    contract_address: str | None = None
-    entry_contract: str | None = None
+    kind: str | None = None
+    entry: str | None = None
+    attributes: dict[str, TargetAttribute] = Field(default_factory=dict)
 
 
 class ReportProvenance(BaseModel):
@@ -199,7 +249,8 @@ class RunReport(BaseModel):
     summary: str
     confidence: ConfidenceLevel | None = None
     benchmark_id: str | None = None
-    target: ReportTarget | None = None
+    target: dict[str, Any] | None = None
+    """The target the report covers; extensions define its fields."""
     provenance: ReportProvenance | None = None
 
 
