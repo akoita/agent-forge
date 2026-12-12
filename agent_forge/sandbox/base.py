@@ -69,8 +69,18 @@ def validate_ro_bind_path(raw_path: str) -> str:
 #: Workspace paths the sandbox mounts read-only, because tools on the host run
 #: what they hold: git runs hooks and config commands at the user's next commit,
 #: and editors run task files when the folder opens. Objects and refs stay
-#: writable, so the agent can still commit.
-PROTECTED_WORKSPACE_PATHS: tuple[str, ...] = (".git/hooks", ".git/config", ".vscode", ".idea")
+#: writable, so the agent can still commit. A project's hook file and plugin
+#: folders start host commands once the user allows them, so the agent must
+#: not be the one who writes them.
+PROTECTED_WORKSPACE_PATHS: tuple[str, ...] = (
+    ".git/hooks",
+    ".git/config",
+    ".vscode",
+    ".idea",
+    ".agent-forge/hooks.json",
+    ".agent-forge/plugins",
+    ".agents/plugins",
+)
 
 
 def pinned_git_marker(repo_path: str) -> tuple[str, bool] | None:

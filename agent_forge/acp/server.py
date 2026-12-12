@@ -411,6 +411,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
         sup_cfg.context.enabled = False
         sup_cfg.subagents.enabled = False
         sup_cfg.mcp.servers = {}
+        sup_cfg.plugins.enabled = False
         agent_cfg.context_enabled = False
         service = self.thread_service
         swarms = self.swarm_service
@@ -520,6 +521,10 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             thinking_budget_tokens=cfg.agent.thinking_budget_tokens,
             thinking_level=cfg.agent.thinking_level,
         )
+        if session.role != SUPERVISOR_ROLE:
+            from agent_forge.agent.runner import _hook_specs
+
+            agent_cfg.hooks = _hook_specs(cfg, None, session.cwd or None)
         return cfg, agent_cfg
 
     def _session_modes_and_config(self, session: ACPSession) -> dict[str, Any]:

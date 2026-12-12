@@ -24,6 +24,7 @@ A repository's own `agent-forge.toml` is read from a folder you may have just cl
 | `agent` | `approval_mode`, `system_prompt_path` |
 | `web` | `search_provider`, `search_url`, `search_api_key_env` |
 | `logging`, `queue`, `super_agent`, `skills`, `service` | `log_file`; `backend`, `redis_url`, `worktree_root`; `approval_mode`, `ledger_dir`, `worktree_root`; `extra_dirs`; `host`, `root_dir`, `auth_enabled`, `clients_path`, `allow_local_path_sources` |
+| `plugins` | the whole section: plugin servers and hooks run on your machine |
 | `security` | the whole section |
 
 A value equal to the one your user config or the defaults already give is dropped without a warning. Hooks keep their own opt-in, `hooks.allow_project`.
@@ -106,7 +107,7 @@ max_concurrent_runs = 4
 worktree_isolation = true       # isolate parallel queued runs in git worktrees
 ```
 
-### Skills, hooks and telemetry
+### Skills, hooks, plugins and telemetry
 
 ```toml
 [skills]
@@ -117,7 +118,16 @@ extra_dirs = []                 # more folders that hold skill subfolders (lowes
 
 [hooks]                         # lifecycle hooks (features/lifecycle-hooks.md, ADR-041)
 enabled = true
-allow_project = false           # user config only: run [hooks] from a project's agent-forge.toml
+allow_project = false           # user config only: run a project's [hooks] and .agent-forge/hooks.json
+user_file = true                # read ~/.agent-forge/hooks.json (cross-agent hooks.json format)
+files = []                      # more hooks.json files in that format
+
+[plugins]                       # plugin packages (features/plugins.md, ADR-051); user config only
+enabled = true
+user = true                     # load ~/.agent-forge/plugins and ~/.agents/plugins
+allow_project = false           # also load .agent-forge/plugins and .agents/plugins in the workspace
+paths = []                      # more plugin folders
+disabled = []                   # plugin names to leave unloaded
 
 [[hooks.pre_tool]]              # also session_start, post_tool, stop, session_end
 matcher = "run_shell"           # tool names (a|b), "*" for all, or a regex

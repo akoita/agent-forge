@@ -233,7 +233,8 @@ def _render_instructions(files: Sequence[InstructionFile]) -> str:
         return ""
     sections = [
         "## Repository Instructions",
-        "More specific directory instructions override broader instructions.",
+        "More specific directory instructions override broader instructions. "
+        "The user's own request overrides these files.",
     ]
     for item in files:
         sections.append(f"### Instructions: {item.rel_path} ({item.scope})\n{item.content}")
