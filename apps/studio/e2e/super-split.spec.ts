@@ -75,6 +75,14 @@ test("the Super-Agent keeps one header bar and a draggable thread divider", asyn
   const side = panel.locator(".agent-split-side");
   await expect(side).toBeVisible();
   const before = (await side.boundingBox())!.width;
+
+  // The two prompt boxes match: same height, same bottom edge, same width.
+  const chatBox = (await panel.locator(".agent-split-main .composer-box").boundingBox())!;
+  const threadBox = (await side.locator(".composer-box").boundingBox())!;
+  expect(Math.abs(chatBox.height - threadBox.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(chatBox.y - threadBox.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(chatBox.width - threadBox.width)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: "test-results/super-prompt-boxes.png" });
   const divider = panel.getByRole("separator", { name: "Resize thread panel" });
   const box = (await divider.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + 200);
