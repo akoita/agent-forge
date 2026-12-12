@@ -4,6 +4,8 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-12
+
 ### Added
 - **Skills, plugins and hooks in Studio (#626, [guide](docs/features/studio-extensions.md)):** a new **Extensions** view lists what the agent loads for the open folder and names the project plugins and hook files it does not load, with the setting that allows them. Skills appear in the `/` menu of the prompt box, and `/<skill-name> request` loads the skill for that turn in any ACP client.
 - **Plugins in the open Agent Plugins format (#624, [guide](docs/features/plugins.md), [ADR-051](docs/adr/051-open-standards-for-plugins-skills-and-hooks.md)):** a folder with `plugin.json`, `skills/` and `mcp.json` that follows the [Agent Plugins specification v1.0.0](https://agent-plugins.org/specification) now loads from `~/.agent-forge/plugins/`, `~/.agents/plugins/` or `[plugins] paths`. Its skills join the catalog and its MCP servers join the run, with `PLUGIN_ROOT` and `PLUGIN_DATA` set. Claude Code plugins (`.claude-plugin/plugin.json`, `.mcp.json`, `hooks/hooks.json`) load too. Plugins inside a project stay off until user config sets `plugins.allow_project`. New commands: `agent-forge plugins list` and `plugins validate <folder>`. `ForgeConfig` gains `plugins` (additive).

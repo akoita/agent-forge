@@ -9,7 +9,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Any
 
-__version__ = "0.15.0"
+__version__ = "0.16.0"
 
 #: Public name -> module that defines it. Covered by tests/unit/test_public_api.py.
 _PUBLIC: dict[str, str] = {
