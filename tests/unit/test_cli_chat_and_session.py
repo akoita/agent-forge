@@ -563,3 +563,126 @@ def test_cli_chat_command_resumes_latest_session(
     )
     assert res.exit_code == 0, res.output
     assert captured == {"session_id": "latest-sess-1", "idle_timeout": 300.0}
+
+
+# -- scripted one-turn mode (#629) -------------------------------------------
+
+
+def _scripted_chat_cli(
+    monkeypatch: pytest.MonkeyPatch, prompts_seen: list[list[str]]
+) -> list[_WarmDummySandbox]:
+    """Make ``agent-forge chat`` build a runtime with a scripted model and dummy sandbox."""
+    sandboxes: list[_WarmDummySandbox] = []
+
+    def _sb_factory(_cfg: SandboxConfig) -> _WarmDummySandbox:
+        sandboxes.append(_WarmDummySandbox())
+        return sandboxes[-1]
+
+    def _llm_factory(_cfg: ForgeConfig, _provider: str, _key: str) -> LLMProvider:
+        def _respond(messages: list[Message]) -> LLMResponse:
+            prompts_seen.append([m.content for m in messages if m.role != Role.SYSTEM])
+            return LLMResponse(
+                content=f"Ack #{len(prompts_seen)}",
+                tool_calls=[],
+                usage=TokenUsage(15, 10, 25),
+                finish_reason="stop",
+            )
+
+        return _ScriptedLLM(_respond)
+
+    def _create(cfg: Any, dev_session: Any, store: Any, **_kwargs: Any) -> ChatSessionRuntime:
+        return ChatSessionRuntime(
+            cfg,
+            dev_session,
+            store,
+            approval_mode="auto",
+            sandbox_factory=_sb_factory,
+            provider_factory=_llm_factory,
+            tools_factory=lambda: create_default_registry(load_plugins=False),
+            api_key_resolver=lambda _cfg, _prov: "test-key",
+        )
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setattr("agent_forge.cli.chat._create_chat_runtime", _create)
+    return sandboxes
+
+
+def _chat(args: list[str], repo: Path, store_dir: Path, **kwargs: Any) -> Any:
+    import inspect
+
+    options = (
+        {"mix_stderr": False} if "mix_stderr" in inspect.signature(CliRunner).parameters else {}
+    )
+    return CliRunner(**options).invoke(
+        main, ["chat", "--repo", str(repo), "--sessions-dir", str(store_dir), *args], **kwargs
+    )
+
+
+def test_cli_chat_message_runs_scripted_turns_in_one_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    store_dir = tmp_path / "sessions"
+    prompts_seen: list[list[str]] = []
+    sandboxes = _scripted_chat_cli(monkeypatch, prompts_seen)
+
+    first = _chat(["--message", "First request", "--output-format", "json"], repo, store_dir)
+    assert first.exit_code == 0, first.output
+    one = json.loads(first.stdout)
+    assert one["schema_version"] == "agent-forge-chat-turn-v1"
+    assert (one["state"], one["reply"], one["turns"]) == ("completed", "Ack #1", 1)
+    assert sandboxes[0].stop_calls == 1  # the turn's sandbox is closed on exit
+
+    second = _chat(
+        ["--resume", one["session_id"], "--message", "-", "--output-format", "stream-json"],
+        repo,
+        store_dir,
+        input="Second request\n",
+    )
+    assert second.exit_code == 0, second.output
+    lines = [json.loads(line) for line in second.stdout.splitlines()]
+    assert lines[0]["kind"] == "run_started"
+    assert lines[-1]["kind"] == "result"
+    assert lines[-1]["session_id"] == one["session_id"]
+    assert (lines[-1]["reply"], lines[-1]["turns"]) == ("Ack #2", 2)
+    # The second turn saw the first turn's conversation.
+    assert any("First request" in item for item in prompts_seen[-1])
+    assert any("Second request" in item for item in prompts_seen[-1])
+
+
+def test_cli_chat_message_text_prints_reply_and_session_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _scripted_chat_cli(monkeypatch, [])
+
+    res = _chat(["--message", "Hello", "--session-id", "scripted-1"], repo, tmp_path / "s")
+
+    assert res.exit_code == 0, res.output
+    assert res.stdout.strip() == "Ack #1"
+    assert "--resume scripted-1" in res.stderr.replace("\n", " ")
+
+
+def test_cli_chat_message_stops_at_the_session_spend_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    prompts_seen: list[list[str]] = []
+    _scripted_chat_cli(monkeypatch, prompts_seen)
+    monkeypatch.setattr(ChatSessionRuntime, "session_budget_left", lambda _self: 0.0)
+
+    res = _chat(["--message", "Hello", "--output-format", "json"], repo, tmp_path / "s")
+
+    assert res.exit_code == 1
+    assert json.loads(res.stdout)["state"] == "budget_exceeded"
+    assert prompts_seen == []
+
+
+def test_cli_chat_output_format_needs_a_message(tmp_path: Path) -> None:
+    res = _chat(["--output-format", "json"], tmp_path, tmp_path / "s")
+
+    assert res.exit_code == 2
+    assert "--output-format needs --message" in res.stderr
