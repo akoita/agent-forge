@@ -279,6 +279,16 @@ jobs:
         working-directory: apps/studio
         run: npm run test:e2e
 
+      - name: TEMP print swarm baselines
+        if: failure()
+        working-directory: apps/studio
+        run: |
+          for f in test-results/*/swarm-compare-*-actual.png; do
+            echo "BEGIN_B64 $(basename "$f")"
+            base64 -w 0 "$f"; echo
+            echo "END_B64"
+          done
+
       # Screenshot baselines render with the runner's fonts. On a failure, the
       # actual images here are what a new baseline should be.
       - name: Upload Playwright results on failure
