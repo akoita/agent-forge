@@ -194,6 +194,13 @@ def _scan_root(root: Path) -> list[Path]:
     return found
 
 
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        return path.resolve().is_relative_to(root)
+    except OSError:
+        return False
+
+
 def skill_roots(
     repo_path: Path | None,
     *,
@@ -258,7 +265,13 @@ def discover_skills(
         if resolved_root in seen_roots:
             continue
         seen_roots.add(resolved_root)
+        project_root = Path(repo_path).resolve() if scope == "project" and repo_path else None
         for skill_md in _scan_root(root):
+            if project_root is not None and not _inside(skill_md, project_root):
+                # A project, or an agent that wrote to it, could link a skill to
+                # a host file outside it; its text would reach the model.
+                catalog.diagnostics.append(f"{skill_md}: skipped, it links outside the project")
+                continue
             skill, notes = parse_skill(skill_md, scope)
             catalog.diagnostics.extend(notes)
             if skill is None:

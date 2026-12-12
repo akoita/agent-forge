@@ -113,7 +113,7 @@ pytest tests/unit/test_public_api.py -v
 
 - The first `Agent` configures logging to stderr at `[logging] level` (INFO by default), unless your program configured it first. Set `AGENT_FORGE_LOGGING_LEVEL=WARNING` to quiet it.
 - `FileSessionStore` moves journals; run summaries still go to `~/.agent-forge/runs`.
-- Interactive sessions (`chat`, ACP) are not part of the public API yet.
+- Sessions from the SDK (`Agent.session`) have no verify step per turn; see [Streaming and sessions](sdk-streaming-and-sessions.md).
 
 ## Related
 

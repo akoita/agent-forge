@@ -6,7 +6,9 @@
       "model": "(self) -> 'str'",
       "provider": "(self) -> 'str'",
       "run": "(self, task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, base_revision: 'str | None' = None, event_bus: 'EventBus | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, keep_workspace: 'bool' = False) -> 'RunResult'",
-      "run_sync": "(self, task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, base_revision: 'str | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, keep_workspace: 'bool' = False) -> 'RunResult'"
+      "run_sync": "(self, task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, base_revision: 'str | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, files: 'Mapping[str, str | bytes] | None' = None, keep_workspace: 'bool' = False) -> 'RunResult'",
+      "session": "(self, *, repo: 'str | Path | None' = None, files: 'Mapping[str, str | bytes] | None' = None, resume: 'str | None' = None, sessions_dir: 'str | Path | None' = None, persist: 'bool' = True) -> 'Session'",
+      "stream": "(self, task: 'str', **run_options: 'Any') -> 'AsyncIterator[StreamEvent]'"
     }
   },
   "AgentConfig": {
@@ -192,6 +194,20 @@
       "session_duration_cap_seconds": "(self) -> 'int'"
     }
   },
+  "Session": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, agent: 'Agent', dev_session: 'DevSession', *, store: 'SessionStore | None', scratch: 'bool') -> 'None'",
+      "close": "(self) -> 'None'",
+      "id": "(self) -> 'str'",
+      "open": "(cls, agent: 'Agent', *, repo: 'str | Path | None', files: 'Mapping[str, str | bytes] | None', resume: 'str | None', sessions_dir: 'str | Path | None', persist: 'bool') -> 'Session'",
+      "send": "(self, prompt: 'str', *, output_type: 'Any' = None) -> 'RunResult'",
+      "send_sync": "(self, prompt: 'str', *, output_type: 'Any' = None) -> 'RunResult'",
+      "total_cost_usd": "(self) -> 'float'",
+      "turns": "(self) -> 'list[Turn]'",
+      "workspace": "(self) -> 'str'"
+    }
+  },
   "SessionStore": {
     "kind": "class",
     "members": {
@@ -274,6 +290,58 @@
   "run": {
     "kind": "function",
     "signature": "(task: 'str', *, repo: 'str | Path | None' = None, verify_command: 'str | None' = None, provider: 'str | None' = None, model: 'str | None' = None, outputs: 'list[str] | None' = None, output_type: 'Any' = None, **agent_options: 'Any') -> 'RunResult'"
+  },
+  "stream.Progress": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', text: 'str' = '') -> None"
+    }
+  },
+  "stream.RunFinished": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', result: 'RunResult | None' = None) -> None",
+      "to_dict": "(self) -> 'dict[str, Any]'"
+    }
+  },
+  "stream.RunStarted": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', task: 'str' = '', model: 'str' = '') -> None"
+    }
+  },
+  "stream.StreamEvent": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str') -> None",
+      "kind": "(self) -> 'str'",
+      "to_dict": "(self) -> 'dict[str, Any]'"
+    }
+  },
+  "stream.TextDelta": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', text: 'str' = '') -> None"
+    }
+  },
+  "stream.ToolFinished": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', tool: 'str' = '', call_id: 'str' = '', output: 'str' = '', error: 'str | None' = None, exit_code: 'int' = 0, duration_ms: 'int' = 0) -> None",
+      "ok": "(self) -> 'bool'"
+    }
+  },
+  "stream.ToolStarted": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', tool: 'str' = '', call_id: 'str' = '', arguments: 'dict[str, Any]' = <factory>) -> None"
+    }
+  },
+  "stream.Usage": {
+    "kind": "class",
+    "members": {
+      "__init__": "(self, run_id: 'str', total_tokens: 'int' = 0, cost_usd: 'float' = 0.0) -> None"
+    }
   },
   "testing.FolderSandbox": {
     "kind": "class",

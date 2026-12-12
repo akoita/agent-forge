@@ -100,11 +100,10 @@ def _ensure_studio_ui_built(app_root: Path, out: Console) -> None:
 
 
 def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) -> tuple[str, ...]:
-    origins = [
-        f"http://{host}:{port}",
-        "http://127.0.0.1:5173",
-        "http://localhost:5173",
-    ]
+    # Only Studio's own origin. The Vite dev server's origin is not trusted by
+    # default: a server the agent starts on that port would otherwise be able
+    # to call Studio's API. Developers pass --allowed-origin for it.
+    origins = [f"http://{host}:{port}"]
     if host == "127.0.0.1":
         origins.append(f"http://localhost:{port}")
     elif host == "localhost":

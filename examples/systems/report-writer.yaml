@@ -1,0 +1,77 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/akoita/agent-forge/main/schemas/system.schema.json
+# A non-coding system: an analyst summarizes data, then a writer turns the summary
+# into a report. Each agent's own check must pass before its work is merged.
+#
+#   agent-forge system run examples/systems/report-writer.yaml --repo <folder with sales.csv> \
+#     --goal "Write the monthly sales report" --live
+api_version: agent-forge.io/v1alpha1
+kind: AgentSystem
+metadata:
+  name: report-writer
+  version: 0.1.0
+  description: "Analyst then writer: data summary, then a checked Markdown report."
+entry_agent: analyst
+agents:
+  - id: analyst
+    role: worker
+    description: Summarizes the data files into summary.json
+    instructions: >-
+      Read sales.csv and write summary.json with the keys "total", "best_month" and
+      "months" (a list of {"month", "total"}). Compute the numbers with a script; do
+      not estimate them.
+    model:
+      provider: anthropic
+      model: claude-haiku-5-5
+    secrets:
+      - name: anthropic
+        env_var: ANTHROPIC_API_KEY
+    tools:
+      builtin: [read_file, write_file, run_shell]
+    sandbox:
+      backend: native
+    approvals:
+      mode: auto
+    budget:
+      max_iterations: 12
+      max_tokens: 300000
+      max_cost_usd: 0.10
+    verify_command: >-
+      python3 -c "import json; d = json.load(open('summary.json'));
+      assert {'total', 'best_month', 'months'} <= set(d)"
+  - id: writer
+    role: worker
+    description: Writes report.md from summary.json
+    instructions: >-
+      Write report.md for a non-technical reader from summary.json: a title, a
+      "## Summary" section of three sentences, and a "## By month" table. Use only
+      numbers from summary.json.
+    model:
+      provider: anthropic
+      model: claude-haiku-5-5
+    secrets:
+      - name: anthropic
+        env_var: ANTHROPIC_API_KEY
+    tools:
+      builtin: [read_file, write_file]
+    sandbox:
+      backend: native
+    approvals:
+      mode: auto
+    budget:
+      max_iterations: 8
+      max_tokens: 200000
+      max_cost_usd: 0.10
+    scope_globs: ["report.md"]
+    verify_command: grep -q '^## Summary' report.md && grep -q '^## By month' report.md
+edges:
+  - source: analyst
+    target: writer
+    kind: handoff
+budgets:
+  max_total_tokens: 600000
+  max_total_cost_usd: 0.25
+  max_concurrent_agents: 1
+  max_wall_clock_seconds: 900
+eval_contract:
+  verify_command: test -s report.md && test -s summary.json
+  min_verified_rate: 1.0

@@ -1,6 +1,6 @@
 # SDK building blocks for apps
 
-Build an app on `agent_forge.Agent`: give the agent your own functions, decide what it may do, get typed results, and run tasks that need no repository. Start with the [Python SDK](python-sdk.md) page for `Agent`, `RunResult` and the seams; design decisions are in [ADR-050](../adr/050-sdk-for-agentic-apps.md).
+Build an app on `agent_forge.Agent`: give the agent your own functions, decide what it may do, get typed results and run tasks that need no repository. Start with the [Python SDK](python-sdk.md) page for `Agent`, `RunResult` and the seams; design decisions are in [ADR-050](../adr/050-sdk-for-agentic-apps.md).
 
 ```mermaid
 flowchart LR
@@ -101,6 +101,8 @@ print(result.artifacts["summary.md"].decode())
 | `Agent(profile="name", profiles_dir=...)` | An [agent profile](../extending.md#creating-agent-profiles): its task guidance, scope and hooks, and defaults for provider, model, steps and effort. Explicit arguments win. |
 
 A scratch run without a profile uses the built-in `general` task guidance instead of the coding one. A run on a `repo` keeps the coding guidance unless a profile replaces it.
+
+To show progress while a run works, or to hold a conversation over several turns, see [Streaming and sessions](sdk-streaming-and-sessions.md).
 
 ## How to test it
 

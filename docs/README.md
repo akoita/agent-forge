@@ -12,6 +12,7 @@ Find the one page that answers your question. Feature pages say what a capabilit
 | Set a config key, environment variable or CLI flag | [Configuration](configuration.md) |
 | Copy a setup for a provider, local model, editor or sandbox | [Configuration recipes](configuration-recipes.md) |
 | Connect Zed, JetBrains or Neovim over ACP | [ACP IDE interop](acp-ide-interop.md) |
+| Build an app with an agent inside | [Build an agentic app](features/agentic-apps.md) |
 | Call Agent Forge from Python or another agent | [Python SDK](features/python-sdk.md) · [MCP server](features/extensions-and-mcp.md#serving-verified-runs-over-mcp) |
 | Write a `system.yaml` multi-agent system | [System spec](system-spec.md) |
 | Deploy systems with the control plane | [Control plane](control-plane.md) |

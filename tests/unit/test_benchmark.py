@@ -109,6 +109,8 @@ class TestConfigDrivenModelProfiles:
     def test_run_applies_profile_api_key_env_base_url_and_temperature(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # The folder's own config sets host-affecting keys, so the user trusts it.
+        monkeypatch.setenv("AGENT_FORGE_SECURITY_TRUSTED_PROJECTS", str(tmp_path))
         (tmp_path / "agent-forge.toml").write_text(
             "[model_profiles.custom]\n"
             'provider = "openai"\n'

@@ -126,6 +126,8 @@ class TestFactoryAndConfig:
     def test_load_config_preserves_builtin_providers_and_env_overrides(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # The folder's own config sets host-affecting keys, so the user trusts it.
+        monkeypatch.setenv("AGENT_FORGE_SECURITY_TRUSTED_PROJECTS", str(tmp_path))
         project_toml = tmp_path / "agent-forge.toml"
         project_toml.write_text(
             '[providers.openai-compatible]\nbase_url = "http://localhost:8000/v1"\n',
@@ -558,6 +560,8 @@ class TestProbingAndCLI:
     def test_cli_models_capabilities_probe_and_keyless_run_and_validation(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # The folder's own config sets host-affecting keys, so the user trusts it.
+        monkeypatch.setenv("AGENT_FORGE_SECURITY_TRUSTED_PROJECTS", str(tmp_path))
         (tmp_path / "agent-forge.toml").write_text(
             '[model_profiles.local-ollama]\nprovider = "openai-compatible"\n'
             'model = "gemma3:12b"\nbase_url = "http://localhost:11434/v1"\n\n'
