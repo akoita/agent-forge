@@ -4,6 +4,8 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-12
+
 ### Added
 - **Build-an-app guide and tested examples (#577, [guide](docs/features/agentic-apps.md)):** `docs/features/agentic-apps.md` goes from install to a tested app. Five examples in `examples/apps/` (function tools with approval, typed extraction, a streaming console, a chat session, a FastAPI endpoint with a JSON and an event stream) and a two-agent `examples/systems/report-writer.yaml` all run with `--scripted` in CI. Live Haiku results: [App examples evaluation](docs/eval/app-examples-2026-12.md). The README's app framework link now points to the guide.
 - **Start a system in one command, with editor completion (#576, [guide](docs/system-spec.md#quick-start-cli)):** `agent-forge system init [PATH] --template single|pipeline|parallel` writes a commented, valid `system.yaml` for your configured provider and model. `agent-forge system schema` prints the JSON Schema of `system.yaml`, also committed at `schemas/system.schema.json` (a test keeps it current), and generated files and the examples point editors at it. Validation errors now list each problem with its field path.
