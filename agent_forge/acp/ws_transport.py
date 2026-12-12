@@ -37,6 +37,7 @@ from agent_forge.acp.super_swarms import SwarmService
 from agent_forge.acp.super_threads import ThreadService
 from agent_forge.acp.terminal import WorkspaceTerminalSession
 from agent_forge.acp.workspace import PayloadTooLargeError, WorkspaceBridge
+from agent_forge.acp.ws_extensions import register_extension_routes
 from agent_forge.acp.ws_super_routes import (
     _register_folder_routes,
     _register_swarm_action_routes,
@@ -1120,6 +1121,7 @@ def create_acp_ws_app(
     )
     register_sandbox_image_routes(app, auth, app.state.sandbox_images)
     register_layout_routes(app, auth, layouts, lambda: workspace.root)
+    register_extension_routes(app, auth, lambda: workspace.root, config_loader or load_config)
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)
     _register_websocket_routes(

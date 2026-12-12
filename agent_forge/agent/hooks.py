@@ -31,6 +31,12 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from agent_forge.agent.hook_compat import (
+    from_standard_input,
+    standard_tool_names,
+    to_standard_payload,
+)
+
 HookEvent = Literal["session_start", "pre_tool", "post_tool", "stop", "session_end"]
 HOOK_EVENTS: tuple[HookEvent, ...] = (
     "session_start",
@@ -60,6 +66,10 @@ class Hook:
             ``a|b`` or ``a,b`` for a list, anything else is a regular expression.
         timeout_seconds: Time limit for one call.
         name: Label used in the journal and in messages to the model.
+        wire: ``standard`` for a hook read from a cross-agent ``hooks.json``: its
+            matcher also sees the standard tool name and its event uses standard names.
+        source: Where the hook was configured, for listings.
+        env: Extra environment variables for the command, as pairs.
     """
 
     event: HookEvent
@@ -68,6 +78,9 @@ class Hook:
     matcher: str = ""
     timeout_seconds: float = 30.0
     name: str = ""
+    wire: Literal["native", "standard"] = "native"
+    source: str = ""
+    env: tuple[tuple[str, str], ...] = ()
 
     @property
     def label(self) -> str:
@@ -82,13 +95,19 @@ class Hook:
         pattern = self.matcher.strip()
         if tool_name is None or pattern in ("", "*"):
             return True
+        candidates = (tool_name, *(standard_tool_names(tool_name) if self.standard else ()))
         if _PLAIN_MATCHER.match(pattern):
             names = {p.strip() for p in re.split(r"[|,]", pattern) if p.strip()}
-            return tool_name in names
+            return any(c in names for c in candidates)
         try:
-            return re.search(pattern, tool_name) is not None
+            return any(re.search(pattern, c) is not None for c in candidates)
         except re.error:
             return False
+
+    @property
+    def standard(self) -> bool:
+        """Whether the hook speaks the cross-agent names."""
+        return self.wire == "standard"
 
 
 @dataclass(frozen=True)
@@ -166,6 +185,13 @@ def hooks_from_specs(specs: list[dict[str, Any]] | None) -> list[Hook]:
                 matcher=str(spec.get("matcher") or ""),
                 timeout_seconds=float(spec.get("timeout_seconds") or 30.0),
                 name=str(spec.get("name") or ""),
+                wire="standard" if spec.get("wire") == "standard" else "native",
+                source=str(spec.get("source") or ""),
+                env=tuple(
+                    (str(k), str(v))
+                    for k, v in (spec.get("env") or {}).items()
+                    if not _SCRUBBED_ENV.search(str(k))
+                ),
             )
         )
     return hooks
@@ -250,6 +276,23 @@ class HookRunner:
         return {"hook_event_name": event, "run_id": self.run_id, "cwd": self.cwd or "", **extra}
 
     async def _invoke(self, hook: Hook, payload: dict[str, Any]) -> HookDecision:
+        if not hook.standard:
+            return await self._invoke_wired(hook, payload)
+        decision = await self._invoke_wired(hook, to_standard_payload(payload))
+        original = payload.get("tool_input")
+        if decision.updated_input is not None and isinstance(original, dict):
+            updated = from_standard_input(decision.updated_input, original)
+            decision = HookDecision(
+                decision.hook,
+                decision.event,
+                decision.decision,
+                decision.reason,
+                updated,
+                decision.context,
+            )
+        return decision
+
+    async def _invoke_wired(self, hook: Hook, payload: dict[str, Any]) -> HookDecision:
         event = hook.event
         try:
             if hook.entry_point:
@@ -279,7 +322,7 @@ class HookRunner:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=self.cwd or None,
-            env=_hook_env(),
+            env={**_hook_env(), **dict(hook.env)},
         )
         try:
             out, err = await asyncio.wait_for(

@@ -85,9 +85,10 @@
   "Hook": {
     "kind": "class",
     "members": {
-      "__init__": "(self, event: 'HookEvent', command: 'str' = '', entry_point: 'str' = '', matcher: 'str' = '', timeout_seconds: 'float' = 30.0, name: 'str' = '') -> None",
+      "__init__": "(self, event: 'HookEvent', command: 'str' = '', entry_point: 'str' = '', matcher: 'str' = '', timeout_seconds: 'float' = 30.0, name: 'str' = '', wire: \"Literal['native', 'standard']\" = 'native', source: 'str' = '', env: 'tuple[tuple[str, str], ...]' = ()) -> None",
       "label": "(self) -> 'str'",
-      "matches": "(self, tool_name: 'str | None') -> 'bool'"
+      "matches": "(self, tool_name: 'str | None') -> 'bool'",
+      "standard": "(self) -> 'bool'"
     }
   },
   "HookRunner": {

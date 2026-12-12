@@ -1,4 +1,5 @@
 import {
+  Blocks,
   BookMarked,
   ChevronsLeft,
   ChevronsRight,
@@ -8,28 +9,27 @@ import {
   History,
   Keyboard,
   KeyRound,
-  ListChecks,
   MessageSquare,
   Network,
-  Search,
-  Server,
   SquareTerminal,
   SunMoon,
   type LucideIcon,
 } from "lucide-react";
 import { formatChord, type StudioAction } from "../utils/actions";
 
-/** Activity bar slots, top group then bottom group, each naming a registry action. */
+/**
+ * Activity bar slots, top group then bottom group, each naming a registry action.
+ * A view that already has a control on screen (the action palette shortcut in the
+ * header, the Verify pill and Processes in the status bar) gets no slot here.
+ */
 const TOP: { id: string; icon: LucideIcon; label: string }[] = [
   { id: "view.explorer", icon: Files, label: "Files" },
-  { id: "palette.open", icon: Search, label: "Search" },
   { id: "agent.reviewDiffs", icon: GitCompare, label: "Changes" },
   { id: "view.agent", icon: MessageSquare, label: "Agent" },
   { id: "view.sessions", icon: History, label: "Sessions" },
   { id: "view.terminal", icon: SquareTerminal, label: "Terminal" },
-  { id: "agent.verify", icon: ListChecks, label: "Runs" },
-  { id: "view.processes", icon: Server, label: "Ports" },
   { id: "view.memory", icon: BookMarked, label: "Memory" },
+  { id: "view.extensions", icon: Blocks, label: "Extensions" },
   { id: "view.superAgent", icon: Network, label: "Super-Agent" },
 ];
 const BOTTOM: { id: string; icon: LucideIcon; label: string }[] = [

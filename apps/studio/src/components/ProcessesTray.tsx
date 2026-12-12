@@ -10,7 +10,12 @@ interface ProcessesTrayProps {
   onStopPort: (port: PreviewPort) => Promise<void>;
   onStopProcess: (process: BackgroundProcess) => Promise<void>;
   loadLog: (process: BackgroundProcess) => Promise<ProcessLog>;
+  /** Puts a prompt in the prompt box, from the empty state. */
+  onAsk?: (prompt: string) => void;
 }
+
+/** Prompt put in the prompt box from the empty state. */
+export const START_SERVER_PROMPT = "Start this project's dev server in the background and tell me its port.";
 
 const LOG_REFRESH_MS = 2000;
 
@@ -40,6 +45,7 @@ export function ProcessesTray({
   onStopPort,
   onStopProcess,
   loadLog,
+  onAsk,
 }: ProcessesTrayProps) {
   const [openLog, setOpenLog] = useState<string | null>(null);
   const [log, setLog] = useState<ProcessLog | null>(null);
@@ -125,16 +131,24 @@ export function ProcessesTray({
       }}
     >
       <header className="processes-tray-head">
-        <strong>Running in the agent sandbox</strong>
+        <strong>Processes</strong>
         <button type="button" className="preview-icon-btn" aria-label="Close processes" onClick={onClose}>
           <X size={14} strokeWidth={2} aria-hidden="true" />
         </button>
       </header>
 
       {empty ? (
-        <p className="processes-empty">
-          Nothing is running. Servers and watchers the agent starts appear here.
-        </p>
+        <div className="processes-empty">
+          <p>
+            Nothing is running. When the agent starts a dev server or a background command, it shows here with its
+            port, a preview, its log and a Stop button.
+          </p>
+          {onAsk ? (
+            <button type="button" className="tray-btn" onClick={() => onAsk(START_SERVER_PROMPT)}>
+              Ask the agent to start the dev server
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       {ports.length > 0 ? (

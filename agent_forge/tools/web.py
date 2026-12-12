@@ -101,10 +101,14 @@ class WebAccess:
         settings: WebSettings,
         *,
         connector: Any = None,
+        allow_any_public: bool = False,
     ) -> None:
         self._domains = tuple(allowed_domains)
         self._settings = settings
         self._connector = connector
+        # Full access (#635): any public host. The proxy still refuses private,
+        # loopback, link-local and metadata addresses after DNS resolution.
+        self._allow_any_public = allow_any_public
 
     @property
     def settings(self) -> WebSettings:
@@ -123,6 +127,8 @@ class WebAccess:
             raise WebDeniedError(msg)
         if parts.username or parts.password:
             raise WebDeniedError("URLs with credentials are not allowed.")
+        if self._allow_any_public:
+            return host
         if not self._domains or not is_domain_allowed(host, self._domains):
             msg = (
                 f"{host or url} is not in the egress allowlist "
@@ -149,6 +155,7 @@ class WebAccess:
         token = secrets.token_urlsafe(16)
         proxy = EgressProxyServer(
             self._domains,
+            allow_any_public=self._allow_any_public,
             auth_token=token,
             allowed_ports=(80, 443),
             http_methods=("GET",),
@@ -362,11 +369,13 @@ def attach_web_tools(
     enabled: bool,
     connector: Any = None,
     access_factory: Callable[..., WebAccess] | None = None,
+    allow_any_public: bool = False,
 ) -> bool:
     """Register the web tools when the run's profile allows them.
 
     Returns whether tools were added. ``web_search`` is added only when a
-    search provider is configured.
+    search provider is configured. *allow_any_public* lets ``web_fetch`` reach
+    any public host instead of only the egress allowlist.
     """
     if not enabled:
         return False
@@ -376,7 +385,9 @@ def attach_web_tools(
     if not isinstance(settings, WebSettings):
         settings = WebSettings()
     domains = list(getattr(getattr(cfg, "sandbox", None), "allowed_egress_domains", []) or [])
-    access = (access_factory or WebAccess)(domains, settings, connector=connector)
+    access = (access_factory or WebAccess)(
+        domains, settings, connector=connector, allow_any_public=allow_any_public
+    )
     tools.register(WebFetchTool(access))
     if settings.search_provider:
         tools.register(WebSearchTool(access))

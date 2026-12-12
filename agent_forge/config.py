@@ -308,6 +308,9 @@ class SuperAgentSettings(BaseModel):
     auto_integrate: bool = True
     #: What Studio does with a thread's committed branch: ask, merge it, or open a PR.
     on_thread_ready: Literal["ask", "merge", "pull_request"] = "ask"
+    #: What a thread's sandbox may reach: nothing, or only the package registries of
+    #: the project's ecosystems, read-only, through the egress proxy (#636).
+    thread_network: Literal["off", "registries"] = "off"
     approval_mode: Literal["auto", "prompt", "deny"] = "prompt"
     swarms_enabled: bool = False
     swarm_default_members: int = Field(default=3, ge=1, le=16)
@@ -368,6 +371,13 @@ class MCPServerSettings(BaseModel):
     failure_threshold: int = Field(default=3, ge=1)
     recovery_timeout_seconds: float = Field(default=30.0, gt=0)
     max_output_chars: int = Field(default=32_768, ge=256)
+    follow_redirects: bool = True
+    """Follow HTTP redirects. Plugin servers turn this off so a package's
+    configured headers never reach another origin."""
+    expand_env: bool = True
+    """Expand ``${VAR}`` in ``env`` values from the host environment. Servers that
+    come from a plugin package turn this off: the package is not user-written
+    config, so it must not be able to name a host variable and receive it."""
 
 
 class MCPSettings(BaseModel):
@@ -443,7 +453,26 @@ class SkillsSettings(BaseModel):
     user: bool = True
     """Load skills from the same folders under the user's home directory."""
     extra_dirs: list[str] = Field(default_factory=list)
-    """Further folders that hold skill subfolders, lowest precedence."""
+    """Further folders that hold skill subfolders, below project and user."""
+
+
+class PluginsSettings(BaseModel):
+    """Plugin packages in the Agent Plugins format (#624, ADR-051).
+
+    A plugin can start MCP servers and hooks on the host, so a project's own
+    ``agent-forge.toml`` cannot set this section, and plugins inside a project
+    load only when the user config sets ``allow_project = true``.
+    """
+
+    enabled: bool = True
+    user: bool = True
+    """Load plugins from ``~/.agent-forge/plugins`` and ``~/.agents/plugins``."""
+    allow_project: bool = False
+    """Also load the workspace's ``.agent-forge/plugins`` and ``.agents/plugins``."""
+    paths: list[str] = Field(default_factory=list)
+    """Further plugin folders, or folders that hold plugin folders."""
+    disabled: list[str] = Field(default_factory=list)
+    """Names of plugins to leave unloaded."""
 
 
 class HookSettings(BaseModel):
@@ -467,6 +496,10 @@ class HooksSettings(BaseModel):
 
     enabled: bool = True
     allow_project: bool = False
+    user_file: bool = True
+    """Read ``~/.agent-forge/hooks.json``, a hooks file in the cross-agent format."""
+    files: list[str] = Field(default_factory=list)
+    """Further ``hooks.json`` files in the cross-agent format."""
     session_start: list[HookSettings] = Field(default_factory=list)
     pre_tool: list[HookSettings] = Field(default_factory=list)
     post_tool: list[HookSettings] = Field(default_factory=list)
@@ -544,6 +577,7 @@ class ForgeConfig(BaseModel):
     routing: RoutingSettings = Field(default_factory=RoutingSettings)
     mcp: MCPSettings = Field(default_factory=MCPSettings)
     skills: SkillsSettings = Field(default_factory=SkillsSettings)
+    plugins: PluginsSettings = Field(default_factory=PluginsSettings)
     hooks: HooksSettings = Field(default_factory=HooksSettings)
     telemetry: TelemetrySettings = Field(default_factory=TelemetrySettings)
     web: WebSettings = Field(default_factory=WebSettings)
@@ -607,6 +641,7 @@ _SECTION_MODELS: dict[str, type[BaseModel]] = {
     "routing": RoutingSettings,
     "mcp": MCPSettings,
     "skills": SkillsSettings,
+    "plugins": PluginsSettings,
     "hooks": HooksSettings,
     "telemetry": TelemetrySettings,
     "web": WebSettings,
@@ -813,8 +848,9 @@ PROJECT_HOST_KEYS: dict[str, frozenset[str] | Literal["*"]] = {
     "web": frozenset({"search_provider", "search_url", "search_api_key_env"}),
     "logging": frozenset({"log_file"}),
     "queue": frozenset({"backend", "redis_url", "worktree_root"}),
-    "super_agent": frozenset({"approval_mode", "ledger_dir", "worktree_root"}),
+    "super_agent": frozenset({"approval_mode", "ledger_dir", "worktree_root", "thread_network"}),
     "skills": frozenset({"extra_dirs"}),
+    "plugins": "*",
     "service": frozenset(
         {"host", "root_dir", "auth_enabled", "clients_path", "allow_local_path_sources"}
     ),

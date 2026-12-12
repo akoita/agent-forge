@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.super_agent import (
+    START_SNAPSHOT_KEY,
     AttentionBudget,
     Ticket,
     TicketKind,
@@ -107,6 +108,7 @@ class SuperAgentDispatcher:
         worktree_root: str | Path | None = None,
         worktree_branch_prefix: str = "agent-forge/super",
         allow_worker_remediation: bool = False,
+        thread_network: str = "off",
     ) -> None:
         if max_concurrent_workers < 1:
             msg = "max_concurrent_workers must be >= 1"
@@ -133,6 +135,7 @@ class SuperAgentDispatcher:
         self._auto_integrate = auto_integrate
         self._verify_command = verify_command
         self._sandbox_config = sandbox_config
+        self._thread_network = thread_network
         self._sandbox_factory = sandbox_factory
         self._allow_worker_remediation = allow_worker_remediation
 
@@ -141,6 +144,11 @@ class SuperAgentDispatcher:
         self._active_verification_sandboxes: set[Sandbox] = set()
         self._ticket_run_ids: dict[str, str] = {}
         self._ticket_patches: dict[str, str] = {}
+
+    def _base_ref_for(self, ticket: Ticket) -> str | None:
+        """Where the ticket's change starts: the user's files it began from, else the branch."""
+        snapshot = str(ticket.metadata.get(START_SNAPSHOT_KEY) or "")
+        return snapshot or self._target_branch
 
     async def _publish(self, event_type: EventType, run_id: str, data: dict[str, Any]) -> None:
         if self._event_bus is not None:
@@ -294,7 +302,7 @@ class SuperAgentDispatcher:
         try:
             resume_from = str(ticket.metadata.get("resume_from") or "") or None
             lease = await self.worktree_manager.create(
-                run_id, base_ref=self._target_branch, start_from=resume_from
+                run_id, base_ref=self._base_ref_for(ticket), start_from=resume_from
             )
             ctx = TicketExecutionContext(
                 ticket=dispatched,
@@ -401,7 +409,7 @@ class SuperAgentDispatcher:
         try:
             resume_from = str(ticket.metadata.get("resume_from") or "") or None
             lease = await self.worktree_manager.create(
-                run_id, base_ref=self._target_branch, start_from=resume_from
+                run_id, base_ref=self._base_ref_for(ticket), start_from=resume_from
             )
             await self._publish(
                 EventType.WORKTREE_CREATED,
@@ -675,6 +683,7 @@ class SuperAgentDispatcher:
                 verifier_fn=verifier_fn,
                 verify_command=command,
                 sandbox_config=self._sandbox_config,
+                thread_network=self._thread_network,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
             )
@@ -732,6 +741,7 @@ class SuperAgentDispatcher:
                 verifier_fn=verifier_fn,
                 verify_command=command,
                 sandbox_config=self._sandbox_config,
+                thread_network=self._thread_network,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
                 allow_empty=True,
@@ -877,6 +887,7 @@ class SuperAgentDispatcher:
                 verifier_fn=self._verifier_fn,
                 verify_command=self._verify_command,
                 sandbox_config=self._sandbox_config,
+                thread_network=self._thread_network,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
             )
@@ -1151,6 +1162,7 @@ class SuperAgentDispatcher:
                 verifier_fn=self._verifier_fn,
                 verify_command=command,
                 sandbox_config=self._sandbox_config,
+                thread_network=self._thread_network,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
                 allow_empty=True,

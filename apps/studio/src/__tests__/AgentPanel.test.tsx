@@ -251,3 +251,44 @@ describe("AgentPanel image attachments", () => {
     expect(screen.getByText("Match this mockup")).toBeInTheDocument();
   });
 });
+
+describe("AgentPanel side panel", () => {
+  it("resizes the side panel from the divider and reports the new width", () => {
+    const onSideWidthChange = vi.fn();
+    render(
+      <AgentPanel
+        connected
+        connectionState="connected"
+        sessions={[]}
+        activeSessionId={null}
+        configOptions={[]}
+        availableCommands={[]}
+        planEntries={[]}
+        timeline={[]}
+        pendingPermission={null}
+        promptRunning={false}
+        agentError=""
+        onDismissError={vi.fn()}
+        onSelectSession={vi.fn()}
+        onNewSession={vi.fn()}
+        onChangeConfig={vi.fn()}
+        onSendPrompt={vi.fn()}
+        onCancelTurn={vi.fn()}
+        onRespondPermission={vi.fn()}
+        onOpenLocation={vi.fn()}
+        headerMiddle={<span>thread summary</span>}
+        sidePanel={<p>one thread</p>}
+        sideWidth={40}
+        onSideWidthChange={onSideWidthChange}
+      />,
+    );
+    expect(document.querySelector(".agent-panel-header")).toHaveTextContent("thread summary");
+    const divider = screen.getByRole("separator", { name: "Resize thread panel" });
+    expect(divider).toHaveAttribute("aria-valuenow", "40");
+    // Moving the divider left widens the side panel.
+    fireEvent.keyDown(divider, { key: "ArrowLeft" });
+    expect(onSideWidthChange).toHaveBeenLastCalledWith(42);
+    fireEvent.doubleClick(divider);
+    expect(onSideWidthChange).toHaveBeenLastCalledWith(50);
+  });
+});

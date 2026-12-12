@@ -33,8 +33,10 @@ build-sandbox-universal:   ## Build the universal mise-based sandbox image
 test:                      ## Run all tests (excludes integration + e2e)
 	pytest --cov=agent_forge --cov-report=term-missing -m "not integration and not e2e"
 
-test-unit:                 ## Run unit tests only
-	pytest tests/unit tests/cloud -v
+COVERAGE_FLOOR ?= 86
+
+test-unit:                 ## Run unit tests with the coverage floor
+	pytest tests/unit tests/cloud -v --cov=agent_forge --cov=agent_forge_cloud --cov-report=term:skip-covered --cov-fail-under=$(COVERAGE_FLOOR)
 
 test-integration:          ## Run integration tests (requires Docker)
 	pytest tests/integration -v

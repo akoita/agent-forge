@@ -67,6 +67,7 @@ export function useStudioCommands(store: StudioStore) {
       if (!views.memory) void memory.load();
       dispatch({ type: "toggle", view: "memory" });
     },
+    toggleExtensions: () => dispatch({ type: "toggle", view: "extensions" }),
     toggleSuperAgent: () => {
       if (!views.superAgent) superAgent.open();
       dispatch({ type: "toggle", view: "superAgent" });
@@ -85,7 +86,12 @@ export function useStudioCommands(store: StudioStore) {
     toggleProcesses: () => dispatch({ type: "toggleTray", tray: "processes" }),
     canClearAgentLines: store.attribution.canClear,
     clearAgentLines: () => void store.attribution.clear(),
-    reviewDiffs: () => (store.changes.enabled ? store.openChanges() : set({ previewOpen: false, reviewingDiff: true })),
+    reviewDiffs: () => {
+      // The Changes button is a toggle: a second click goes back to the files.
+      if (views.changes || views.reviewingDiff) dispatch({ type: "showFiles" });
+      else if (store.changes.enabled) store.openChanges();
+      else set({ previewOpen: false, reviewingDiff: true });
+    },
     openApiKeys: () => store.openApiKeys(),
     newConversation: () => void agent.createNewSession(),
     stopTurn: agent.cancelTurn,

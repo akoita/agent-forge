@@ -119,6 +119,13 @@ export interface PromptComposerProps {
 }
 
 const MAX_MENU_ITEMS = 8;
+/** Commands and skills: the menu scrolls, so a project's skills are not cut off after the built-ins. */
+const MAX_COMMAND_ITEMS = 40;
+
+/** Keeps the keyboard selection visible when the menu is longer than its box. */
+function scrollSelectedIntoView(el: HTMLButtonElement | null): void {
+  el?.scrollIntoView?.({ block: "nearest" });
+}
 /** Config chips appear in this order; anything else follows. */
 const CHIP_ORDER = ["model", "access", "effort", "mode", "approval", "provider", "execution"];
 /** Chips shown by default; the rest sit behind "More". */
@@ -156,6 +163,11 @@ function chipRank(option: SessionConfigOption): number {
   const key = `${option.id} ${option.name}`.toLowerCase();
   const idx = CHIP_ORDER.findIndex((name) => key.includes(name));
   return idx === -1 ? CHIP_ORDER.length : idx;
+}
+
+/** Whether a slash command is an Agent Skill, not a built-in command. */
+function isSkill(cmd: AvailableCommand): boolean {
+  return cmd._meta?.agentForge?.kind === "skill";
 }
 
 /** The "@query" being typed just before the caret, if any. */
@@ -312,11 +324,11 @@ export function PromptComposer({
     if (slashQuery !== null) {
       return availableCommands
         .filter((cmd) => cmd.name.toLowerCase().startsWith(slashQuery))
-        .slice(0, MAX_MENU_ITEMS)
+        .slice(0, MAX_COMMAND_ITEMS)
         .map((cmd) => ({
           key: `cmd:${cmd.name}`,
-          label: `/${cmd.name}${cmd.input?.hint ? ` ${cmd.input.hint}` : ""}`,
-          detail: cmd.description,
+          label: `/${cmd.name}${cmd.input?.hint && !isSkill(cmd) ? ` ${cmd.input.hint}` : ""}`,
+          detail: isSkill(cmd) ? `Skill · ${cmd.description}` : cmd.description,
           apply: () => setDraft(`/${cmd.name} `),
         }));
     }
@@ -542,6 +554,7 @@ export function PromptComposer({
               type="button"
               role="option"
               aria-selected={idx === activeIndex}
+              ref={idx === activeIndex ? scrollSelectedIntoView : undefined}
               className={`slash-item${item.kind ? " is-context" : ""}${idx === activeIndex ? " is-selected" : ""}`}
               onMouseDown={(ev) => ev.preventDefault()}
               onClick={() => {

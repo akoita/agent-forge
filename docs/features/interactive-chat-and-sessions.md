@@ -22,6 +22,10 @@ agent-forge chat --repo . --subagents
 agent-forge chat --repo . --resume latest
 agent-forge chat --repo . --max-cost 0.50   # stop new turns after about $0.50
 
+# Run one turn from a script, then continue the same session
+agent-forge chat --repo . --message "Add a --dry-run flag" --output-format json
+agent-forge chat --repo . --resume latest --message "Now add a test for it"
+
 # Inspect or compact saved sessions offline
 agent-forge session list --repo .          # add --all to include sessions with no turns
 agent-forge session compact <session-id> --keep-recent 2
@@ -30,6 +34,8 @@ agent-forge session compact <session-id> --keep-recent 2
 agent-forge memory add "Run make test-unit before pushing" --category testing --repo .
 agent-forge memory list --repo .
 ```
+
+With `--message`, `chat` runs one turn and exits; see [Headless automation](headless-automation.md#hold-a-conversation-from-a-script).
 
 ## How to test it
 

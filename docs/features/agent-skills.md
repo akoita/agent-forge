@@ -37,7 +37,7 @@ EOF
 agent-forge run --task "Write release notes for the last 10 commits" --repo .
 ```
 
-In `agent-forge chat`, `/skills` lists what was found and `/skill <name> [request]` loads a skill yourself.
+In `agent-forge chat`, `/skills` lists what was found and `/skill <name> [request]` loads a skill yourself. From a shell, `agent-forge skills list` shows the same list, and `agent-forge skills validate <folder>` checks a skill against every rule of the specification (exit code 1 on a problem).
 
 ### Discovery order
 
@@ -48,6 +48,7 @@ Folders are scanned in this order. When two skills share a name, the first one w
 | 1 | Project (the workspace) | `.agent-forge/skills/`, `.agents/skills/`, `.claude/skills/` |
 | 2 | User (home directory) | `~/.agent-forge/skills/`, `~/.agents/skills/`, `~/.claude/skills/` |
 | 3 | Extra | each folder in `[skills] extra_dirs` |
+| 4 | Plugin | `skills/` of each enabled [plugin](plugins.md) |
 
 ### Front matter
 
@@ -56,6 +57,7 @@ Folders are scanned in this order. When two skills share a name, the first one w
 | `name`, `description` | Shown to the model. A skill without a description is skipped. |
 | `disable-model-invocation: true` | Hidden from the model; load it with `/skill`. |
 | `compatibility` | Shown with the instructions when the skill loads. |
+| `license`, `metadata` | Read and listed by `agent-forge skills list --output-format json`. |
 | `allowed-tools` | Read but not enforced. Approval policy still applies. |
 
 Parsing is lenient, as the spec's [client guide](https://agentskills.io/client-implementation/adding-skills-support) recommends. A name that breaks the naming rules loads with a warning, and an unquoted value with a colon is retried as a quoted string.
@@ -89,10 +91,11 @@ pytest tests/unit/test_skills_loader.py -v
 
 - Only immediate subfolders of each skills folder are scanned.
 - Context compaction keeps skill instructions out of tool-result pruning, but a long session can still summarize them away. The model is told to load the skill again in that case.
-- Skills are not shown in Studio's UI yet.
 
 ## Related
 
+- [Skills, plugins and hooks in Studio](studio-extensions.md): the list, and `/<skill-name>` in the prompt box
+- [Plugins](plugins.md) and [open standards conformance](open-standards.md)
 - [Extensions, MCP, and model qualification](extensions-and-mcp.md)
 - [Configuration](../configuration.md)
 - [Live check, December 2026](../eval/agent-skills-2026-12.md)

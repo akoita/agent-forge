@@ -107,6 +107,13 @@ _ANSWER_KINDS = _READ_ONLY_KINDS | {TicketKind.INVESTIGATE}
 """Kinds whose result is an answer, never a change to the user's branch."""
 
 
+START_SNAPSHOT_KEY = "start_snapshot"
+"""Ticket metadata: the commit of the user's files the thread started from (#633).
+
+When set, the ticket's worktree starts from this commit and its change is
+measured from it instead of from the target branch."""
+
+
 VALID_TICKET_TRANSITIONS: dict[TicketState, frozenset[TicketState]] = {
     TicketState.INTAKE: frozenset({TicketState.TRIAGED, TicketState.CANCELLED}),
     TicketState.TRIAGED: frozenset(
@@ -144,7 +151,8 @@ VALID_TICKET_TRANSITIONS: dict[TicketState, frozenset[TicketState]] = {
             TicketState.CANCELLED,
         }
     ),
-    TicketState.INTEGRATED: frozenset(),
+    # A landed thread can run again in place when the user follows up on it (#633).
+    TicketState.INTEGRATED: frozenset({TicketState.BLOCKED_ON_HUMAN}),
     TicketState.FAILED: frozenset(),
     TicketState.CANCELLED: frozenset(),
 }

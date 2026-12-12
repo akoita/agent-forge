@@ -11,6 +11,7 @@ import type {
   SandboxActivity,
   GitDiffResponse,
   GitStatusResponse,
+  ExtensionsResponse,
   MemoryResponse,
   SuperAdmissionMode,
   SuperDispatchOptions,
@@ -21,6 +22,7 @@ import type {
   SwarmsResponse,
   ThreadsResponse,
   OnReady,
+  ThreadNetwork,
   TreeEntry,
   WorkspaceChange,
   WorkspaceFile,
@@ -669,6 +671,17 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return (await resp.json()) as ProviderKeyResult;
   }
 
+  async listExtensions(): Promise<ExtensionsResponse> {
+    const resp = await this.send(this.url("/workspace/extensions"), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ExtensionsResponse;
+  }
+
   async listMemory(): Promise<MemoryResponse> {
     const resp = await this.send(this.url("/workspace/memory"), {
       method: "GET",
@@ -977,6 +990,19 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return (await resp.json()) as SwarmsResponse;
   }
 
+  async setSwarmsEnabled(enabled: boolean): Promise<SwarmsResponse> {
+    const resp = await this.send(this.url("/workspace/super/swarms/settings"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify({ enabled }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SwarmsResponse;
+  }
+
   async getSwarm(swarmId: string): Promise<SwarmDetailResponse> {
     const resp = await this.send(this.url(`/workspace/super/swarms/${encodeURIComponent(swarmId)}`), {
       method: "GET",
@@ -1017,12 +1043,20 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.swarmAction(swarmId, "cancel");
   }
 
-  async updateThreadSettings(settings: { verifyCommand: string | null; onReady?: OnReady }): Promise<ThreadsResponse> {
+  async updateThreadSettings(settings: {
+    verifyCommand: string | null;
+    onReady?: OnReady;
+    network?: ThreadNetwork;
+  }): Promise<ThreadsResponse> {
     const resp = await this.send(this.url("/workspace/super/threads/settings"), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
-      body: JSON.stringify({ verify_command: settings.verifyCommand, on_ready: settings.onReady }),
+      body: JSON.stringify({
+        verify_command: settings.verifyCommand,
+        on_ready: settings.onReady,
+        network: settings.network,
+      }),
     });
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));

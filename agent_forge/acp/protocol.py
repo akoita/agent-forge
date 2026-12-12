@@ -293,9 +293,14 @@ def build_session_config_options(
     ]
 
 
-def build_available_commands_update(session_id: str) -> dict[str, Any]:
-    """Build an ACP ``available_commands_update`` notification payload."""
-    commands = [dict(item) for item in ACP_AVAILABLE_COMMANDS]
+def build_available_commands_update(
+    session_id: str, extra: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """Build an ACP ``available_commands_update`` notification payload.
+
+    *extra* adds commands after the built-in ones, such as the folder's skills.
+    """
+    commands = [dict(item) for item in ACP_AVAILABLE_COMMANDS] + list(extra or [])
     return _update_payload(
         session_id,
         {"sessionUpdate": "available_commands_update", "availableCommands": commands},

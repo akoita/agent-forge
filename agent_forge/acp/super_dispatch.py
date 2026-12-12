@@ -61,6 +61,8 @@ class DispatchRequest:
     verify_command: str | None = None
     parent_input_id: str | None = None
     event_sink: EventSink | None = None
+    #: What the threads' sandboxes may reach: "off" or "registries"; None follows the config.
+    network: str | None = None
 
 
 DispatchFn = Callable[[DispatchRequest], Awaitable[DispatchResult]]
@@ -91,6 +93,8 @@ async def run_admitted_tickets(request: DispatchRequest) -> DispatchResult:
         overrides["agent.default_provider"] = request.provider
     if request.model:
         overrides["agent.default_model"] = request.model
+    if request.network:
+        overrides["super_agent.thread_network"] = request.network
     cfg = load_config(cli_overrides=overrides or None)
     ledger, _dir = await asyncio.to_thread(load_super_ledger, request.root, config=cfg)
     verify = (request.verify_command or "").strip() or None

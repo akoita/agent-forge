@@ -24,6 +24,7 @@ A repository's own `agent-forge.toml` is read from a folder you may have just cl
 | `agent` | `approval_mode`, `system_prompt_path` |
 | `web` | `search_provider`, `search_url`, `search_api_key_env` |
 | `logging`, `queue`, `super_agent`, `skills`, `service` | `log_file`; `backend`, `redis_url`, `worktree_root`; `approval_mode`, `ledger_dir`, `worktree_root`; `extra_dirs`; `host`, `root_dir`, `auth_enabled`, `clients_path`, `allow_local_path_sources` |
+| `plugins` | the whole section: plugin servers and hooks run on your machine |
 | `security` | the whole section |
 
 A value equal to the one your user config or the defaults already give is dropped without a warning. Hooks keep their own opt-in, `hooks.allow_project`.
@@ -92,7 +93,7 @@ allow_local_servers = false     # macOS: let servers listen on any port; user co
 writable_cache_mounts = true
 # allowed_egress_domains = ["docs.python.org"]  # also the only hosts web tools may reach
 
-[web]                           # web_fetch / web_search; on only for profiles with the "web" capability
+[web]                           # web_fetch / web_search: profiles with the "web" capability, and Studio's Super-Agent at Full access
 search_provider = ""            # "", "brave" or "searxng"; "" leaves web_search out
 search_url = ""                 # SearXNG base URL, or a Brave endpoint override
 search_api_key_env = "BRAVE_SEARCH_API_KEY"  # variable that holds the search key
@@ -106,7 +107,7 @@ max_concurrent_runs = 4
 worktree_isolation = true       # isolate parallel queued runs in git worktrees
 ```
 
-### Skills, hooks and telemetry
+### Skills, hooks, plugins and telemetry
 
 ```toml
 [skills]
@@ -117,7 +118,16 @@ extra_dirs = []                 # more folders that hold skill subfolders (lowes
 
 [hooks]                         # lifecycle hooks (features/lifecycle-hooks.md, ADR-041)
 enabled = true
-allow_project = false           # user config only: run [hooks] from a project's agent-forge.toml
+allow_project = false           # user config only: run a project's [hooks] and .agent-forge/hooks.json
+user_file = true                # read ~/.agent-forge/hooks.json (cross-agent hooks.json format)
+files = []                      # more hooks.json files in that format
+
+[plugins]                       # plugin packages (features/plugins.md, ADR-051); user config only
+enabled = true
+user = true                     # load ~/.agent-forge/plugins and ~/.agents/plugins
+allow_project = false           # also load .agent-forge/plugins and .agents/plugins in the workspace
+paths = []                      # more plugin folders
+disabled = []                   # plugin names to leave unloaded
 
 [[hooks.pre_tool]]              # also session_start, post_tool, stop, session_end
 matcher = "run_shell"           # tool names (a|b), "*" for all, or a regex
@@ -170,8 +180,9 @@ worktree_root = ""
 worktree_branch_prefix = "agent-forge/super"
 auto_integrate = true
 on_thread_ready = "ask"         # Studio threads: "ask", "merge", or "pull_request"
+thread_network = "off"          # Studio threads' sandbox network: "off" or "registries" (package registries only)
 approval_mode = "prompt"        # "auto", "prompt", or "deny"
-swarms_enabled = false          # opt-in agent swarms (experimental, RFC-007)
+swarms_enabled = false          # opt-in agent swarms (experimental, RFC-007); Studio's Swarms chip overrides it per folder
 swarm_default_members = 3       # members in a new swarm plan (1..16)
 swarm_max_members = 8           # largest swarm a plan may ask for (1..16)
 swarm_default_max_cost_usd = 1.0   # cost cap per swarm; never above max_total_cost_usd
@@ -337,7 +348,7 @@ agent-forge list
 agent-forge config        # Show resolved configuration
 ```
 
-Machine-readable `--output-format json` is available in direct mode; queue-backed runs emit human-oriented status.
+Machine-readable `--output-format json` and the live `stream-json` lines are available in direct mode; queue-backed runs emit human-oriented status. See [Headless automation](features/headless-automation.md).
 
 ## Common Setups
 

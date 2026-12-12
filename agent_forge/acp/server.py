@@ -105,6 +105,8 @@ from agent_forge.acp.supervisor import (
     build_supervisor_prompt,
     create_supervisor_registry,
     null_sandbox_factory,
+    supervisor_web_access,
+    with_supervisor_web_tools,
 )
 from agent_forge.agent.approvals import (
     ApprovalGate,
@@ -411,14 +413,17 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
         sup_cfg.context.enabled = False
         sup_cfg.subagents.enabled = False
         sup_cfg.mcp.servers = {}
+        sup_cfg.plugins.enabled = False
         agent_cfg.context_enabled = False
         service = self.thread_service
         swarms = self.swarm_service
         try:
-            swarms_on = bool(swarms.defaults()["enabled"])
+            swarms_on = swarms.enabled(thread_root(Path(session.cwd)))
         except Exception:  # noqa: BLE001 — a bad config must not break the supervisor
             swarms_on = False
         provider, model = agent_cfg.provider, agent_cfg.model
+        # Full access lets the Super-Agent read the web; every other level keeps it off (#635).
+        web = supervisor_web_access(cfg, full_access=session.permission_level == "full")
         return await run_agent_task(
             prompt_text,
             session.cwd,
@@ -432,19 +437,25 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             dev_session=session.dev_session,
             sandbox_factory=null_sandbox_factory,
             provider_factory=provider_factory,
-            tools_factory=lambda: create_supervisor_registry(
-                service,
-                thread_root(Path(session.cwd)),
-                provider=provider,
-                model=model,
-                swarms=swarms if swarms_on else None,
+            tools_factory=lambda: with_supervisor_web_tools(
+                create_supervisor_registry(
+                    service,
+                    thread_root(Path(session.cwd)),
+                    provider=provider,
+                    model=model,
+                    swarms=swarms if swarms_on else None,
+                ),
+                cfg,
+                web,
             ),
             discover_extensions=False,
             stream_tokens=True,
+            task_images=list(session.turn_images) or None,
             system_prompt=build_supervisor_prompt(
                 session.cwd,
                 swarms=swarms_on,
                 on_ready=service.on_ready(thread_root(Path(session.cwd))),
+                web=web,
             ),
         )
 
@@ -520,6 +531,10 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             thinking_budget_tokens=cfg.agent.thinking_budget_tokens,
             thinking_level=cfg.agent.thinking_level,
         )
+        if session.role != SUPERVISOR_ROLE:
+            from agent_forge.agent.runner import _hook_specs
+
+            agent_cfg.hooks = _hook_specs(cfg, None, session.cwd or None)
         return cfg, agent_cfg
 
     def _session_modes_and_config(self, session: ACPSession) -> dict[str, Any]:
@@ -987,6 +1002,11 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
         dev = session.dev_session
         if dev is None or session.role == SUPERVISOR_ROLE:
             return prompt_text
+        from agent_forge.acp.session_skills import expand_skill_command
+
+        # "/<skill> request" loads that skill's instructions for this turn (#626).
+        expanded = await expand_skill_command(self._config, session.cwd, prompt_text)
+        prompt_text = expanded or prompt_text
         plan = load_plan(dev)
         before = (plan["revision"], plan["agentRevision"])
         task = turn_task(prompt_text, plan, plan_mode=session.mode_id == PLAN_MODE_ID)

@@ -99,6 +99,17 @@ class ThreadSettingsBody(BaseModel):
     model: str | None = Field(default=None, max_length=128)
     #: What happens to a thread's committed branch; None keeps the current choice.
     on_ready: Literal["ask", "merge", "pull_request"] | None = None
+    #: What threads' sandboxes may reach; None keeps the current choice.
+    network: Literal["off", "registries"] | None = None
+
+
+class SwarmSettingsBody(BaseModel):
+    """Request body turning swarms on or off for the open folder."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    #: True or false; None follows ``super_agent.swarms_enabled``.
+    enabled: bool | None
 
 
 class SuperDispatchBody(BaseModel):
@@ -383,6 +394,7 @@ def _register_thread_routes(
             provider=body.provider,
             model=body.model,
             on_ready=body.on_ready,
+            network=body.network,
         )
         return await asyncio.to_thread(threads.snapshot, _root())
 
@@ -417,8 +429,18 @@ def _register_swarm_routes(
     @app.get("/workspace/super/swarms")
     async def super_swarms(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request)
-        items = await asyncio.to_thread(swarms.list_swarms, _root())
-        return {"enabled": bool(swarms.defaults()["enabled"]), "swarms": items}
+        root = _root()
+        items = await asyncio.to_thread(swarms.list_swarms, root)
+        return {"enabled": swarms.enabled(root), "swarms": items}
+
+    @app.post("/workspace/super/swarms/settings")
+    async def super_swarm_settings(request: Request, body: SwarmSettingsBody) -> dict[str, Any]:
+        """Turn swarms on or off for this folder; ``enabled: null`` follows the config."""
+        auth.authenticate_http(request, require_csrf=True)
+        root = _root()
+        swarms.set_enabled(root, body.enabled)
+        items = await asyncio.to_thread(swarms.list_swarms, root)
+        return {"enabled": swarms.enabled(root), "swarms": items}
 
     @app.get("/workspace/super/swarms/selection-log")
     async def super_swarm_selection_log(request: Request) -> dict[str, Any]:

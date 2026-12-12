@@ -29,7 +29,7 @@ import { contextAsText } from "../utils/mentions";
 import type { ToolCallEntry } from "./ToolCallCard";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import { SafeMarkdown } from "./SafeMarkdown";
-import { SwarmCard, SwarmList, SwarmView, swarmIdOf } from "./SwarmCard";
+import { SwarmCard, SwarmView, SwarmsPanel, SwarmsToggle, swarmIdOf } from "./SwarmCard";
 import type {
   InboxEntry,
   SuperSwarm,
@@ -39,6 +39,7 @@ import type {
   SuperThreadDetail,
   ThreadError,
   OnReady,
+  ThreadNetwork,
   ThreadFolder,
   ThreadIntegration,
   ThreadSettings,
@@ -158,33 +159,48 @@ function ThreadCounts({ counts }: { counts: Partial<Record<ThreadStatus, number>
   );
 }
 
-interface ThreadListProps {
-  threads: SuperThread[];
+interface ThreadsToggleProps {
+  total: number;
   counts: Partial<Record<ThreadStatus, number>>;
-  selectedId: string | null;
-  onSelect: (id: string) => void;
-  /** Start folded to one line of counts; the chat already shows each thread as a card. */
-  startCollapsed?: boolean;
+  open: boolean;
+  onToggle: () => void;
 }
 
-/** Every thread with its live status, folded to one line of counts until opened. */
-export function ThreadList({ threads, counts, selectedId, onSelect, startCollapsed = false }: ThreadListProps) {
-  const [collapsed, setCollapsed] = useState(startCollapsed);
+/**
+ * The thread summary that sits in the Super-Agent header: a count and live
+ * status chips. It opens the full list under the header, so the panel keeps
+ * one bar instead of two.
+ */
+export function ThreadsToggle({ total, counts, open, onToggle }: ThreadsToggleProps) {
+  return (
+    <button
+      type="button"
+      className="thread-list-head"
+      aria-expanded={open}
+      aria-controls="super-thread-list"
+      title={open ? "Hide the thread list" : "Show every thread with its status"}
+      onClick={onToggle}
+    >
+      {open ? <ChevronDown size={ICON} /> : <ChevronRight size={ICON} />}
+      <span className="thread-list-title">All threads</span>
+      <span className="thread-list-total">{total}</span>
+      <ThreadCounts counts={counts} />
+    </button>
+  );
+}
+
+interface ThreadListProps {
+  threads: SuperThread[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}
+
+/** Every thread with its live status; opened from the header's thread summary. */
+export function ThreadList({ threads, selectedId, onSelect }: ThreadListProps) {
   const now = useNow(threads.some(isActive));
   return (
-    <section className="thread-list" aria-label="Threads">
-      <button
-        type="button"
-        className="thread-list-head"
-        aria-expanded={!collapsed}
-        onClick={() => setCollapsed((prev) => !prev)}
-      >
-        {collapsed ? <ChevronRight size={ICON} /> : <ChevronDown size={ICON} />}
-        <span className="thread-list-title">All threads</span>
-        <span className="thread-list-total">{threads.length}</span>
-        <ThreadCounts counts={counts} />
-      </button>
-      {collapsed ? null : threads.length === 0 ? (
+    <section className="thread-list" id="super-thread-list" aria-label="Threads">
+      {threads.length === 0 ? (
         <p className="thread-empty">
           No threads yet. Ask for a change below and the Super-Agent starts threads here. Each one
           works in its own copy of the repo until you merge it.
@@ -729,7 +745,8 @@ function messageHint(status: ThreadStatus): string {
       return "Sending approves this thread and runs it again with your message.";
     case "ready":
     case "conflict":
-      return "It runs again from a fresh copy with your message.";
+    case "merged":
+      return "It runs again in this thread, from your current files, with your message.";
     default:
       return "It continues in a new thread with your message.";
   }
@@ -989,9 +1006,22 @@ export function ThreadView({
 interface SettingsProps {
   settings: ThreadSettings | null;
   modelLabel: string;
-  onSave: (verifyCommand: string | null, onReady: OnReady) => Promise<void> | void;
+  onSave: (verifyCommand: string | null, onReady: OnReady, network?: ThreadNetwork) => Promise<void> | void;
   onClose: () => void;
 }
+
+const NETWORK_CHOICES: { value: ThreadNetwork; label: string; hint: string }[] = [
+  {
+    value: "off",
+    label: "No network",
+    hint: "Threads build from what is already on this machine, such as your Maven repository, read-only.",
+  },
+  {
+    value: "registries",
+    label: "Package registries only",
+    hint: "Threads can download dependencies from the package registries of this project, read-only, through the sandbox proxy. Nothing else is reachable.",
+  },
+];
 
 const ON_READY_CHOICES: { value: OnReady; label: string; hint: string }[] = [
   { value: "ask", label: "Ask me", hint: "Finished threads wait, committed on their branch, until you choose Merge or Open PR." },
@@ -1003,13 +1033,14 @@ function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: Settings
   const [value, setValue] = useState(settings?.verify_command ?? settings?.configured_verify_command ?? "");
   const configured = settings?.configured_verify_command ?? "";
   const [onReady, setOnReady] = useState<OnReady>(settings?.on_ready ?? "ask");
+  const [network, setNetwork] = useState<ThreadNetwork>(settings?.network ?? "off");
   return (
     <form
       className="thread-settings"
       aria-label="Thread settings"
       onSubmit={(ev) => {
         ev.preventDefault();
-        void onSave(value.trim() === configured ? null : value.trim(), onReady);
+        void onSave(value.trim() === configured ? null : value.trim(), onReady, network);
         onClose();
       }}
     >
@@ -1051,6 +1082,24 @@ function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: Settings
         {ON_READY_CHOICES.find((c) => c.value === onReady)?.hint} Each thread commits its work on its own
         branch first, without asking. This choice is kept for this folder.
       </p>
+      <fieldset className="thread-settings-choice">
+        <legend>Thread network</legend>
+        {NETWORK_CHOICES.map((choice) => (
+          <label key={choice.value} className="thread-settings-toggle">
+            <input
+              type="radio"
+              name="thread-network"
+              value={choice.value}
+              checked={network === choice.value}
+              onChange={() => setNetwork(choice.value)}
+            />
+            {choice.label}
+          </label>
+        ))}
+      </fieldset>
+      <p className="super-muted">
+        {NETWORK_CHOICES.find((c) => c.value === network)?.hint} Threads stay sandboxed either way.
+      </p>
       <p className="super-muted">Threads use this chat's model{modelLabel ? ` (${modelLabel})` : ""}.</p>
     </form>
   );
@@ -1064,6 +1113,9 @@ export interface SuperAgentPanelProps {
   settings: ThreadSettings | null;
   selectedThreadId: string | null;
   threadDetail: SuperThreadDetail | null;
+  /** Width of the open-thread pane beside the chat, percent; saved with the layout. */
+  threadPaneWidth?: number;
+  onThreadPaneWidthChange?: (width: number) => void;
   busy: boolean;
   /** Integrate calls that did not merge, or merged with a note, by thread id. */
   integrations?: Record<string, ThreadIntegration>;
@@ -1092,10 +1144,18 @@ export interface SuperAgentPanelProps {
   /** Turn a plain folder into a git repository with a first commit. */
   onMakeGitRepository?: () => void;
   onReviewThreadDiff?: (thread: SuperThread) => void;
-  onSaveSettings?: (verifyCommand: string | null, onReady: OnReady) => Promise<void> | void;
+  onSaveSettings?: (
+    verifyCommand: string | null,
+    onReady: OnReady,
+    network?: ThreadNetwork,
+  ) => Promise<void> | void;
   onClose: () => void;
   /** Swarms of the folder (RFC-007), empty when swarms are off. */
   swarms?: SuperSwarm[];
+  /** Whether swarms are on in this folder. */
+  swarmsEnabled?: boolean;
+  /** Turn swarms on or off for this folder; absent when the bridge has no swarms. */
+  onSetSwarmsEnabled?: (enabled: boolean) => void;
   selectedSwarmId?: string | null;
   swarmDetail?: SwarmDetailResponse | null;
   onSelectSwarm?: (id: string | null) => void;
@@ -1123,6 +1183,8 @@ export function SuperAgentPanel({
   onSelectThread,
   onMessageThread,
   onApproveThread,
+  threadPaneWidth,
+  onThreadPaneWidthChange,
   inbox = [],
   onAnswerInbox,
   onFixInbox,
@@ -1140,6 +1202,8 @@ export function SuperAgentPanel({
   onSaveSettings,
   onClose,
   swarms = [],
+  swarmsEnabled = false,
+  onSetSwarmsEnabled,
   selectedSwarmId = null,
   swarmDetail = null,
   onSelectSwarm,
@@ -1149,6 +1213,8 @@ export function SuperAgentPanel({
   loadSwarmPatch,
 }: SuperAgentPanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [threadsOpen, setThreadsOpen] = useState(false);
+  const [swarmsOpen, setSwarmsOpen] = useState(false);
   // Threads open as tabs beside the chat, so several stay one click away.
   const [openIds, setOpenIds] = useState<string[]>([]);
   useEffect(() => {
@@ -1179,6 +1245,30 @@ export function SuperAgentPanel({
     () => (modelOption?.options ?? []).map((o) => ({ value: o.value, label: o.name || o.value })),
     [modelOption],
   );
+
+  // One header bar: the thread and swarm summaries sit beside New chat, not in bars of their own.
+  const showSwarmsToggle = Boolean(onSelectSwarm) && (Boolean(onSetSwarmsEnabled) || swarms.length > 0);
+  const headerMiddle =
+    threads.length > 0 || showSwarmsToggle ? (
+      <>
+        {threads.length > 0 ? (
+          <ThreadsToggle
+            total={threads.length}
+            counts={counts}
+            open={threadsOpen}
+            onToggle={() => setThreadsOpen((prev) => !prev)}
+          />
+        ) : null}
+        {showSwarmsToggle ? (
+          <SwarmsToggle
+            swarms={swarms}
+            enabled={swarmsEnabled}
+            open={swarmsOpen}
+            onToggle={() => setSwarmsOpen((prev) => !prev)}
+          />
+        ) : null}
+      </>
+    ) : null;
 
   const headerExtra = (
     <span className="super-header-tools">
@@ -1227,11 +1317,13 @@ export function SuperAgentPanel({
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}
-      {swarms.length > 0 && onSelectSwarm ? (
-        <SwarmList
+      {swarmsOpen && showSwarmsToggle && onSelectSwarm ? (
+        <SwarmsPanel
           swarms={swarms}
+          enabled={swarmsEnabled}
           selectedId={selectedSwarmId}
           onSelect={(id) => onSelectSwarm(id === selectedSwarmId ? null : id)}
+          onSetEnabled={onSetSwarmsEnabled}
         />
       ) : null}
       {onAnswerInbox ? (
@@ -1243,14 +1335,8 @@ export function SuperAgentPanel({
           onOpenThread={(id) => onSelectThread(id)}
         />
       ) : null}
-      {threads.length > 0 ? (
-        <ThreadList
-          threads={threads}
-          counts={counts}
-          selectedId={selectedThreadId}
-          startCollapsed
-          onSelect={(id) => onSelectThread(id)}
-        />
+      {threadsOpen && threads.length > 0 ? (
+        <ThreadList threads={threads} selectedId={selectedThreadId} onSelect={(id) => onSelectThread(id)} />
       ) : null}
     </>
   );
@@ -1440,10 +1526,13 @@ export function SuperAgentPanel({
       assistantLabel="Super-Agent"
       starterPrompts={SUPER_STARTERS}
       emptyIntro="Tell the Super-Agent what you want. It answers, or splits the work into threads that run in parallel, then follows them for you."
+      headerMiddle={headerMiddle}
       headerExtra={headerExtra}
       topSlot={topSlot}
       bodyOverride={swarmView}
       sidePanel={threadPanel}
+      sideWidth={threadPaneWidth}
+      onSideWidthChange={onThreadPaneWidthChange}
       minimalChrome
       renderToolCall={renderToolCall}
       timelineFooter={timelineFooter}

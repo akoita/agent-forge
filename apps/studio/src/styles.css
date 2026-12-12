@@ -3136,18 +3136,13 @@ details[open] > summary > .super-chevron {
   color: var(--text-main);
 }
 
+/* Docked between the workbench and the status bar, so it never covers the prompt box. */
 .processes-tray {
-  position: fixed;
-  bottom: calc(var(--statusbar-height) + 4px);
-  left: clamp(16px, 22vw, 360px);
-  z-index: 40;
-  width: min(620px, calc(100vw - 32px));
-  max-height: min(70vh, 560px);
+  flex: none;
+  max-height: min(40vh, 420px);
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-top: 1px solid var(--border);
   background: var(--bg-panel);
-  box-shadow: var(--elevation-2);
   padding: 4px 0 8px;
   font-size: 12px;
   outline: none;
@@ -3171,8 +3166,17 @@ details[open] > summary > .super-chevron {
 }
 
 .processes-empty {
-  margin: 8px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 4px 12px 8px;
   color: var(--text-muted);
+}
+
+.processes-empty p {
+  margin: 0;
+  max-width: 72ch;
 }
 
 .processes-list {
@@ -3510,9 +3514,6 @@ button.verification-pill {
   cursor: pointer;
 }
 
-.verification-panel {
-  width: min(760px, calc(100vw - 32px));
-}
 
 .verification-head {
   display: flex;
@@ -3846,6 +3847,12 @@ button.verification-pill {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  margin-left: auto;
+}
+
+/* Copy chat or the connection pill already push the tools to the right. */
+.agent-copy-chat ~ .super-header-tools,
+.agent-conn-pill ~ .super-header-tools {
   margin-left: 4px;
 }
 
@@ -3872,6 +3879,34 @@ button.verification-pill {
   font-size: 12px;
   cursor: pointer;
   text-align: left;
+}
+
+/* The thread summary lives in the Super-Agent header, beside New chat. */
+.agent-panel-header .thread-list-head {
+  display: inline-flex;
+  gap: 6px;
+  width: auto;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+}
+
+.agent-panel-header .thread-list-head:hover,
+.agent-panel-header .thread-list-head[aria-expanded="true"] {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+}
+
+.agent-panel-header .thread-list-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.agent-panel-header .thread-list-head .thread-counts {
+  margin-left: 2px;
+  flex-wrap: nowrap;
+  overflow: hidden;
 }
 
 .thread-list-title {
@@ -4006,8 +4041,7 @@ button.verification-pill {
 }
 
 .thread-view-head,
-.thread-actions,
-.thread-message > * {
+.thread-actions {
   width: 100%;
   max-width: calc(var(--agent-column) + 32px);
   margin-left: auto;
@@ -4201,11 +4235,16 @@ button.verification-pill {
   color: var(--text-muted);
 }
 
+/*
+ * The thread's prompt box matches the Super-Agent's beside it: the composer
+ * brings its own padding and both use the same reading column, so the two
+ * boxes share a height and a bottom edge.
+ */
 .thread-message {
   flex: none;
   border-top: 1px solid var(--border);
-  padding: 10px 16px 12px;
   background: var(--bg-panel);
+  --agent-column: 880px;
 }
 
 .thread-message-row {
@@ -5770,8 +5809,9 @@ a.super-btn {
   flex-direction: column;
 }
 
+/* The divider between the panes draws the border and can be dragged. */
 .agent-split-side {
-  border-left: 1px solid var(--border);
+  flex: 0 0 var(--side-width, 50%);
   background: var(--bg-panel);
   --agent-column: 640px;
 }
@@ -5782,14 +5822,21 @@ a.super-btn {
   }
 
   .agent-split-side {
-    border-left: none;
     border-top: 1px solid var(--border);
     flex-basis: 55%;
+  }
+
+  .agent-split > .resize-handle {
+    display: none;
   }
 }
 
 .thread-message-target {
-  margin: 0 auto 6px;
+  box-sizing: content-box;
+  width: auto;
+  max-width: var(--agent-column);
+  margin: 0 auto;
+  padding: 8px 24px 0;
   font-size: 12px;
   color: var(--text-main);
 }
@@ -8034,4 +8081,248 @@ a.super-btn {
   display: flex;
   gap: var(--space-2);
   flex-wrap: wrap;
+}
+
+/* Swarms: a header chip beside the thread summary opens the swarm menu (experimental). */
+.agent-panel-header .swarms-toggle svg {
+  flex: none;
+}
+
+.swarms-off {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.experimental-badge {
+  flex: none;
+  font-size: 10px;
+  line-height: 14px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--accent);
+  color: var(--accent-text);
+  letter-spacing: 0.02em;
+}
+
+.swarm-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+.swarm-intro p {
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.swarm-intro-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.swarm-state-line {
+  color: var(--text-muted);
+}
+
+.swarm-state-line.is-on {
+  color: var(--success);
+}
+
+.swarm-examples {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 10px;
+}
+
+.swarm-examples li {
+  display: contents;
+}
+
+.swarm-example-pattern {
+  color: var(--text-muted);
+}
+
+.swarm-example-ask {
+  color: var(--text-main);
+}
+
+/* Extensions (#626): skills, plugins and hooks in the Sessions / Repo memory slot. */
+.extension-tabs {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.extension-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-label);
+  cursor: pointer;
+}
+
+.extension-tab:hover,
+.extension-tab:focus-visible {
+  color: var(--text-main);
+}
+
+.extension-tab.is-active {
+  border-color: var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-main);
+}
+
+.extension-count {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-muted) 16%, transparent);
+  font-size: var(--font-size-xs);
+  line-height: 16px;
+  text-align: center;
+}
+
+.extension-card.is-off {
+  opacity: 0.6;
+}
+
+.extension-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-label);
+  color: var(--text-main);
+}
+
+.extension-tag {
+  flex-shrink: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+.extension-desc {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+
+.extension-meta {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+.extension-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.extension-command {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.extension-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.extension-actions .extension-meta {
+  margin-right: auto;
+}
+
+.extension-use {
+  padding: 2px 10px;
+  font-size: var(--font-size-xs);
+}
+
+.extension-notes {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+.extension-notes summary {
+  cursor: pointer;
+}
+
+.extension-notes ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  word-break: break-word;
+}
+
+.extension-blocked {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-2) var(--space-3) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--warning) 8%, var(--bg-panel));
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+}
+
+.extension-blocked svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--warning);
+}
+
+.extension-blocked ul {
+  margin: 2px 0;
+  padding-left: var(--space-4);
+  font-family: var(--font-mono);
+  word-break: break-all;
+}
+
+.extension-error {
+  margin: var(--space-2) var(--space-3) 0;
+  font-size: var(--font-size-sm);
+  color: var(--danger);
+}
+
+.extension-foot {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border);
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
 }

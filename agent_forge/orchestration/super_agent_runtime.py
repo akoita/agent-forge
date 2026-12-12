@@ -102,7 +102,7 @@ def build_super_dispatcher(
         api_key = resolve_worker_api_key(cfg, provider_name)
         prov_cfg = cfg.providers.get(provider_name)
         base_url = prov_cfg.base_url if prov_cfg is not None else ""
-        agent_cfg = build_agent_config(cfg, provider_name)
+        agent_cfg = build_agent_config(cfg, provider_name, repo_path=repo_str)
         sb_cfg = build_sandbox_config(cfg, repo_path=repo_str)
         extra_kwargs: dict[str, Any] = {}
         if base_url:
@@ -115,6 +115,7 @@ def build_super_dispatcher(
             parent_tools=create_default_registry(),
             event_bus=event_bus,
             session_store=session_store,
+            thread_network=sa.thread_network,
         )
 
     if approval_gate is None:
@@ -142,6 +143,7 @@ def build_super_dispatcher(
         sandbox_config=build_sandbox_config(cfg, repo_path=repo_str) if build_worker else None,
         worktree_root=sa.worktree_root or None,
         worktree_branch_prefix=sa.worktree_branch_prefix,
+        thread_network=sa.thread_network,
     )
     return dispatcher, event_bus
 

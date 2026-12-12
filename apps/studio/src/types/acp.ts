@@ -428,6 +428,8 @@ export interface AvailableCommand {
   name: string;
   description: string;
   input?: { hint: string } | null;
+  /** `kind: "skill"` marks an Agent Skill offered as a command (#626). */
+  _meta?: { agentForge?: { kind?: string; scope?: string } } | null;
 }
 
 export type ToolCallKind =

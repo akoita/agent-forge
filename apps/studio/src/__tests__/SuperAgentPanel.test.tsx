@@ -107,6 +107,11 @@ function renderWithTimeline(timeline: AgentPanelProps["timeline"], threads: Supe
 }
 
 describe("SuperAgentPanel", () => {
+  it("takes images in the chat prompt when the bridge accepts them (#634)", () => {
+    renderPanel({ chat: chat({ imageInputSupported: true }) });
+    expect(screen.getByTestId("agent-image-input")).toBeInTheDocument();
+  });
+
   it("is a normal chat with an empty threads list", async () => {
     const user = userEvent.setup();
     const sendPrompt = vi.fn();
@@ -142,15 +147,18 @@ describe("SuperAgentPanel", () => {
       ],
       counts: { running: 1, ready: 1, needs_you: 1 },
     });
+    // The summary sits in the header; the list stays closed until opened.
+    const toggle = screen.getByRole("button", { name: /All threads/ });
+    expect(screen.getByRole("complementary", { name: "Super-Agent" }).querySelector(".agent-panel-header")).toContainElement(toggle);
+    expect(screen.queryByRole("region", { name: "Threads" })).not.toBeInTheDocument();
+    expect(toggle).toHaveTextContent("1 working");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     const list = screen.getByRole("region", { name: "Threads" });
-    // Folded to one line of counts until opened.
-    expect(within(list).queryByText("shell pytest -q")).not.toBeInTheDocument();
-    await user.click(within(list).getByRole("button", { name: /All threads/ }));
     expect(within(list).getByText("shell pytest -q")).toBeInTheDocument();
     expect(within(list).getByText("Working")).toBeInTheDocument();
     expect(within(list).getByText("Committed, unchecked")).toBeInTheDocument();
     expect(within(list).getAllByText(/needs you/i).length).toBeGreaterThan(0);
-    expect(within(list).getByText("1 working")).toBeInTheDocument();
     await user.click(screen.getByLabelText("Open thread Write docs"));
     expect(handlers.onSelectThread).toHaveBeenCalledWith("tkt-bbbbbbbbbb");
   });
@@ -201,7 +209,7 @@ describe("SuperAgentPanel", () => {
     expect(handlers.onIntegrateThread).toHaveBeenCalledWith(summary.id);
     await user.click(within(view).getByRole("button", { name: /Open PR/ }));
     expect(handlers.onOpenThreadPullRequest).toHaveBeenCalledWith(summary.id);
-    expect(within(view).getByText(/runs again from a fresh copy/)).toBeInTheDocument();
+    expect(within(view).getByText(/runs again in this thread, from your current files/)).toBeInTheDocument();
     await user.type(within(view).getByLabelText("Message thread Add health route"), "Also add a test{Enter}");
     expect(handlers.onMessageThread).toHaveBeenCalledWith(summary.id, "Also add a test");
     await user.click(within(view).getByRole("button", { name: /Close/ }));
@@ -319,12 +327,19 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByText(/claude-haiku-5-5/)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Check each thread with"), "pytest -q");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(handlers.onSaveSettings).toHaveBeenCalledWith("pytest -q", "ask");
+    expect(handlers.onSaveSettings).toHaveBeenCalledWith("pytest -q", "ask", "off");
     await user.click(screen.getByRole("button", { name: "Thread settings" }));
     await user.click(screen.getByLabelText("Open a pull request"));
     expect(screen.getByText(/Your checkout is not touched/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(handlers.onSaveSettings).toHaveBeenLastCalledWith(null, "pull_request");
+    expect(handlers.onSaveSettings).toHaveBeenLastCalledWith(null, "pull_request", "off");
+    // Threads have no network unless the user picks the registries (#636).
+    await user.click(screen.getByRole("button", { name: "Thread settings" }));
+    expect(screen.getByLabelText("No network")).toBeChecked();
+    await user.click(screen.getByLabelText("Package registries only"));
+    expect(screen.getByText(/Nothing else is reachable/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(handlers.onSaveSettings).toHaveBeenLastCalledWith(null, "ask", "registries");
   });
 
   it("keeps a merged thread's diff one click away", async () => {

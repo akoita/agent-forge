@@ -118,6 +118,56 @@ export interface MemoryEntry {
   created_at: string;
 }
 
+/** One skill a run in this folder can load (`GET /workspace/extensions`). */
+export interface ExtensionSkill {
+  name: string;
+  description: string;
+  scope: "project" | "user" | "plugin" | "extra";
+  plugin: string;
+  location: string;
+  modelInvocable: boolean;
+  license: string;
+  compatibility: string;
+}
+
+export interface ExtensionPlugin {
+  name: string;
+  version: string;
+  description: string;
+  scope: "user" | "path" | "project";
+  format: "agent-plugins" | "claude-code";
+  enabled: boolean;
+  location: string;
+  skills: string[];
+  mcpServers: string[];
+  hooks: number;
+  notes: string[];
+}
+
+export interface ExtensionHook {
+  event: string;
+  standardEvent: string;
+  matcher: string;
+  command: string;
+  name: string;
+  source: string;
+}
+
+/** A project item left out until the user's own config allows it. */
+export interface BlockedExtension {
+  kind: "plugin" | "hooks";
+  path: string;
+  allow: string;
+}
+
+export interface ExtensionsResponse {
+  skills: ExtensionSkill[];
+  plugins: ExtensionPlugin[];
+  hooks: ExtensionHook[];
+  blocked: BlockedExtension[];
+  warnings: string[];
+}
+
 export interface MemoryResponse {
   path: string;
   entries: MemoryEntry[];
@@ -353,9 +403,14 @@ export interface ThreadSettings {
   /** What happens to a thread's committed branch: you choose, it merges, or a PR opens. */
   on_ready: OnReady;
   configured_on_ready: OnReady;
+  /** What threads' sandboxes may reach: nothing, or package registries only. */
+  network?: ThreadNetwork;
+  configured_network?: ThreadNetwork;
 }
 
 export type OnReady = "ask" | "merge" | "pull_request";
+
+export type ThreadNetwork = "off" | "registries";
 
 /** Why an integrate call did not merge, or a note about a merge that did. */
 export interface ThreadIntegration {
@@ -499,7 +554,7 @@ export interface SwarmCandidate {
 }
 
 export interface SwarmsResponse {
-  /** Whether `super_agent.swarms_enabled` is on. */
+  /** Whether swarms are on in this folder: Studio's choice, else `super_agent.swarms_enabled`. */
   enabled: boolean;
   swarms: SuperSwarm[];
 }
@@ -714,6 +769,7 @@ export interface WorkspaceTransport {
   writeFile(path: string, content: string): Promise<{ path: string; size: number; mtime_ns: number }>;
   getGitStatus(): Promise<GitStatusResponse>;
   getGitDiff(path?: string, staged?: boolean): Promise<GitDiffResponse>;
+  listExtensions?(): Promise<ExtensionsResponse>;
   listMemory?(): Promise<MemoryResponse>;
   addMemory?(text: string, category?: string): Promise<MemoryResponse>;
   removeMemory?(entryId: string): Promise<MemoryResponse>;
@@ -762,9 +818,15 @@ export interface WorkspaceTransport {
   pullBranch?(): Promise<ThreadsResponse>;
   /** Turn a plain folder into a git repository with a first commit. */
   makeGitRepository?(): Promise<ThreadsResponse>;
-  updateThreadSettings?(settings: { verifyCommand: string | null; onReady?: OnReady }): Promise<ThreadsResponse>;
+  updateThreadSettings?(settings: {
+    verifyCommand: string | null;
+    onReady?: OnReady;
+    network?: ThreadNetwork;
+  }): Promise<ThreadsResponse>;
   /** Swarms of the open folder (RFC-007). */
   listSwarms?(): Promise<SwarmsResponse>;
+  /** Turn swarms on or off for the open folder. */
+  setSwarmsEnabled?(enabled: boolean): Promise<SwarmsResponse>;
   getSwarm?(swarmId: string): Promise<SwarmDetailResponse>;
   selectSwarmMember?(swarmId: string, threadId: string): Promise<SwarmDetailResponse>;
   integrateSwarm?(swarmId: string): Promise<SwarmDetailResponse>;
@@ -810,6 +872,8 @@ export interface StudioLayout {
   /** Explorer width in px (160 to 480). */
   explorerWidth: number;
   explorerCollapsed: boolean;
+  /** Open-thread pane width beside the Super-Agent chat, percent of the split (25 to 75). */
+  threadPaneWidth?: number;
   /** `agent`: the conversation is primary. `editor`: files get the room. */
   focus: "agent" | "editor";
   /** Colour theme; "system" follows the OS. */

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,14 @@ from typing import Any
 import click
 
 from agent_forge.cli._console import console, err_console
+from agent_forge.cli.headless import (
+    MACHINE_FORMATS,
+    STREAM_JSON,
+    JsonlEventWriter,
+    read_prompt_text,
+    run_chat_turn,
+    run_headless,
+)
 from agent_forge.cli.run_support import (
     _apply_model_profile,
     _build_approval_gate,
@@ -100,6 +109,29 @@ def _create_chat_runtime(
     )
 
 
+def _run_one_turn(runtime: Any, prompt: str, output_format: str) -> None:
+    """Run one scripted turn, print it in *output_format*, and exit non-zero on failure."""
+    machine = output_format in MACHINE_FORMATS
+    writer = JsonlEventWriter(sys.stdout) if output_format == STREAM_JSON else None
+    summary = run_headless(
+        run_chat_turn(runtime, prompt, event_writer=writer),
+        diagnostics=sys.stderr if machine else sys.stdout,
+        event_writer=writer,
+    )
+    if writer is not None:
+        writer.write_result(summary)
+    elif machine:
+        click.echo(json.dumps(summary))
+    else:
+        click.echo(summary["reply"] or f"[{summary['state']}] {summary.get('error') or ''}".strip())
+        err_console.print(
+            f"[dim]Session {summary['session_id']}. Continue with: "
+            f"agent-forge chat --resume {summary['session_id']} --message ...[/dim]"
+        )
+    if summary["state"] != "completed":
+        sys.exit(1)
+
+
 @click.command("chat")
 @click.option(
     "--repo",
@@ -122,6 +154,23 @@ def _create_chat_runtime(
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
     help="Directory for durable session storage (default: ~/.agent-forge/sessions).",
+)
+@click.option(
+    "--message",
+    default=None,
+    help="Run one turn with this message and exit ('-' reads standard input).",
+)
+@click.option(
+    "--message-file",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Run one turn with the message in this file and exit.",
+)
+@click.option(
+    "--output-format",
+    default="text",
+    type=click.Choice(["text", "json", "stream-json"], case_sensitive=False),
+    help="With --message: the reply, one JSON object, or live JSON event lines.",
 )
 @click.option("--provider", default=None, help="LLM provider override.")
 @click.option("--model", default=None, help="LLM model override.")
@@ -188,6 +237,9 @@ def chat(
     resume: str | None,
     session_id: str | None,
     sessions_dir: Path | None,
+    message: str | None,
+    message_file: Path | None,
+    output_format: str,
     provider: str | None,
     model: str | None,
     base_url: str | None,
@@ -205,9 +257,20 @@ def chat(
     execution_mode: str | None,
     diagnostics: bool | None,
 ) -> None:
-    """Start or resume an interactive multi-turn terminal session with a warm sandbox."""
+    """Start or resume a multi-turn session with a warm sandbox.
+
+    Without --message this is an interactive terminal session. With --message
+    it runs one turn and exits, so a script can continue the session later
+    with --resume.
+    """
     from agent_forge.agent.chat import run_chat_repl
     from agent_forge.agent.session import SessionStore
+
+    output_format = output_format.lower()
+    one_turn = message is not None or message_file is not None
+    prompt = read_prompt_text(message, message_file, option="--message") if one_turn else None
+    if not one_turn and output_format != "text":
+        raise click.UsageError("--output-format needs --message or --message-file.")
 
     cfg = load_config(
         cli_overrides=_build_cli_overrides(
@@ -249,6 +312,9 @@ def chat(
         idle_timeout=idle_timeout,
         max_cost=max_cost,
     )
+    if prompt is not None:
+        _run_one_turn(runtime, prompt, output_format)
+        return
 
     def _write_stream_chunk(chunk: str) -> None:
         sys.stdout.write(chunk)

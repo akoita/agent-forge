@@ -237,7 +237,7 @@ class ChatSessionRuntime:
         else:
             tools = self._tools_factory()
         attach_skill_tool(self.cfg, tools, self.session.repo_path)
-        self._mcp_manager = await _attach_mcp_tools(self.cfg, tools)
+        self._mcp_manager = await _attach_mcp_tools(self.cfg, tools, self.session.repo_path)
         self._tools = tools
         return tools
 
@@ -946,19 +946,9 @@ class ChatSessionRuntime:
         )
 
     def _skill_catalog(self) -> Any:
-        from agent_forge.config import SkillsSettings
-        from agent_forge.skills.loader import discover_skills
+        from agent_forge.plugins import skills_for
 
-        raw = getattr(self.cfg, "skills", None)
-        settings = raw if isinstance(raw, SkillsSettings) else SkillsSettings()
-        if not settings.enabled:
-            return None
-        return discover_skills(
-            self.session.repo_path,
-            include_project=settings.project,
-            include_user=settings.user,
-            extra_dirs=settings.extra_dirs,
-        )
+        return skills_for(self.cfg, self.session.repo_path)
 
     async def _handle_skills_command(self) -> SlashCommandResult:
         catalog = self._skill_catalog()

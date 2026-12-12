@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 import logging
 import time
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.acp.checkout_snapshot import keep_snapshot, snapshot_checkout
 from agent_forge.acp.error_catalog import describe_error, strip_cli_advice
 from agent_forge.acp.preferences import remembered_model
 from agent_forge.acp.shadow_repo import (
@@ -69,6 +71,7 @@ from agent_forge.acp.thread_pr import (
 from agent_forge.agent.run_limits import strip_note
 from agent_forge.config import load_config
 from agent_forge.orchestration.super_agent import (
+    START_SNAPSHOT_KEY,
     AttentionBudget,
     InvalidTicketTransitionError,
     RiskLevel,
@@ -89,6 +92,7 @@ from agent_forge.orchestration.super_agent_store import (
     resolve_ledger_dir,
     validate_ticket_id,
 )
+from agent_forge.orchestration.super_agent_work import THREAD_NETWORK_MODES
 from agent_forge.token_budget import DEFAULT_THREAD_STEPS, DEFAULT_THREAD_TOKENS
 from agent_forge.tools.report_problem import REPORT_PROBLEM_TOOL
 
@@ -232,9 +236,13 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             with contextlib.suppress(OSError, ValueError, TypeError):
                 data = json.loads(path.read_text(encoding="utf-8")) if path else {}
                 on_ready = data.get("on_ready")
+                swarms = data.get("swarms")
+                network = data.get("network")
                 loaded = ThreadSettings(
                     verify_command=data.get("verify_command"),
                     on_ready=on_ready if on_ready in _ON_READY_VALUES else None,
+                    swarms=swarms if isinstance(swarms, bool) else None,
+                    network=network if network in THREAD_NETWORK_MODES else None,
                 )
             self._settings[key] = loaded
         return self._settings[key]
@@ -244,7 +252,12 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
         path = self._settings_file(root)
         if path is None:
             return
-        data = {"verify_command": settings.verify_command, "on_ready": settings.on_ready}
+        data = {
+            "verify_command": settings.verify_command,
+            "on_ready": settings.on_ready,
+            "swarms": settings.swarms,
+            "network": settings.network,
+        }
         with contextlib.suppress(OSError):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(data), encoding="utf-8")
@@ -256,6 +269,22 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             return chosen  # type: ignore[return-value]
         cfg = self._config()
         return cfg.super_agent.on_thread_ready if cfg is not None else "ask"
+
+    def swarms_choice(self, root: Path) -> bool | None:
+        """Studio's swarm choice for *root*: on, off, or ``None`` to follow the config."""
+        return self._current(root).swarms
+
+    def set_swarms(self, root: Path, enabled: bool | None) -> None:
+        """Turn swarms on or off for *root*, kept across restarts. ``None`` follows the config."""
+        self._save(root, dataclasses.replace(self._current(root), swarms=enabled))
+
+    def network(self, root: Path) -> str:
+        """What threads' sandboxes in *root* may reach: off, or the package registries."""
+        chosen = self._current(root).network
+        if chosen is not None and chosen in THREAD_NETWORK_MODES:
+            return chosen
+        cfg = self._config()
+        return cfg.super_agent.thread_network if cfg is not None else "off"
 
     def settings(self, root: Path) -> dict[str, Any]:
         """Return the thread defaults for *root*, with the configured verify command."""
@@ -272,6 +301,8 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             "model": current.model or "",
             "on_ready": self.on_ready(root),
             "configured_on_ready": cfg.super_agent.on_thread_ready if cfg is not None else "ask",
+            "network": self.network(root),
+            "configured_network": cfg.super_agent.thread_network if cfg is not None else "off",
         }
 
     def update_settings(
@@ -282,17 +313,22 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
         provider: str | None = None,
         model: str | None = None,
         on_ready: str | None = None,
+        network: str | None = None,
     ) -> dict[str, Any]:
         """Set the thread defaults for *root*. ``verify_command=None`` uses the config.
 
-        ``on_ready=None`` keeps the current choice. The settings are saved with
-        the folder's threads, so they outlast a Studio restart.
+        ``on_ready=None`` and ``network=None`` keep the current choice. The
+        settings are saved with the folder's threads, so they outlast a Studio
+        restart.
 
         Raises:
-            ThreadError: *on_ready* is not ask, merge, or pull_request.
+            ThreadError: *on_ready* is not ask, merge, or pull_request, or
+                *network* is not off or registries.
         """
         if on_ready is not None and on_ready not in _ON_READY_VALUES:
             raise ThreadError("When a thread is done: choose ask, merge, or pull_request.")
+        if network is not None and network not in THREAD_NETWORK_MODES:
+            raise ThreadError("Thread network: choose off or registries.")
         cleaned = verify_command.strip() if isinstance(verify_command, str) else None
         current = self._current(root)
         self._save(
@@ -302,6 +338,8 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
                 provider=(provider or "").strip() or None,
                 model=(model or "").strip() or None,
                 on_ready=current.on_ready if on_ready is None else on_ready,
+                swarms=current.swarms,
+                network=current.network if network is None else network,
             ),
         )
         return self.settings(root)
@@ -704,12 +742,7 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
                 )
             ]
 
-        if is_private_copy(root):
-            # A folder that is not a git repository: the thread starts from it as it is now.
-            try:
-                await asyncio.to_thread(refresh_copy, root)
-            except FolderCopyError as exc:
-                raise ThreadError(str(exc)) from exc
+        metadata = await self._starting_point(root, ticket_kind, metadata)
         async with self._lock:
             ledger = await asyncio.to_thread(self._load, root)
             router = build_super_router(root, ledger, config=self._config(), planner_fn=_planner)
@@ -717,8 +750,13 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
         if not route.tickets:
             raise ThreadError("The thread could not be created.", status_code=500)
         ticket = route.tickets[0]
+        snapshot = str(ticket.metadata.get(START_SNAPSHOT_KEY) or "")
+        if snapshot:
+            await asyncio.to_thread(keep_snapshot, root, ticket.ticket_id, snapshot)
         rt = self._rt(ticket.ticket_id)
         rt.add("state", "Thread created")
+        if snapshot:
+            rt.add("state", "Starts from your files as they are now, uncommitted edits included")
         if ticket.ticket_id in route.admitted_ids:
             self._launch(root, ticket.ticket_id, route.project_input.input_id, provider, model)
         else:
@@ -726,6 +764,35 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
         self._changed.set()
         fresh = self._load(root).get_ticket(ticket.ticket_id)
         return self._summary(fresh)
+
+    async def _starting_point(
+        self, root: Path, kind: TicketKind, metadata: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        """Prepare where a new thread starts: the user's files as they are now.
+
+        A folder that is not a git repository refreshes its private copy. In a
+        git repository with uncommitted edits, a thread that works in its own
+        worktree starts from a snapshot of them (#633), unless finished threads
+        merge or open a pull request on their own. Read-only threads read
+        the folder itself, and a thread resuming earlier work keeps its start.
+
+        Raises:
+            ThreadError: The private copy could not be refreshed.
+        """
+        if is_private_copy(root):
+            try:
+                await asyncio.to_thread(refresh_copy, root)
+            except FolderCopyError as exc:
+                raise ThreadError(str(exc)) from exc
+            return metadata
+        if kind in (TicketKind.RESEARCH, TicketKind.REVIEW) or (metadata or {}).get("resume_from"):
+            return metadata
+        if self.on_ready(root) != "ask":
+            # Threads that merge or open a pull request on their own build on the
+            # last commit: that is what lands, without the user's uncommitted edits.
+            return metadata
+        snapshot = await asyncio.to_thread(snapshot_checkout, root)
+        return {**(metadata or {}), START_SNAPSHOT_KEY: snapshot} if snapshot else metadata
 
     def _launch(
         self,
@@ -746,6 +813,7 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             provider=run_provider,
             model=run_model,
             verify_command=settings.verify_command,
+            network=self.network(root),
             parent_input_id=input_id,
             event_sink=lambda event: self._on_event(ticket_id, event),
         )

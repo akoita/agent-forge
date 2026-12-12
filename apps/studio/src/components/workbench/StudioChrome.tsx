@@ -43,6 +43,10 @@ export function StudioFooter() {
           onStopPort={sandbox.stopPort}
           onStopProcess={sandbox.stopProcess}
           loadLog={sandbox.loadLog}
+          onAsk={(prompt) => {
+            viewDispatch({ type: "set", patch: { processes: false } });
+            store.setDraft(prompt);
+          }}
         />
       ) : null}
 
@@ -63,7 +67,7 @@ export function StudioFooter() {
         processesOpen={views.processes}
         onToggleProcesses={
           client.listSandboxActivity && (sandbox.processes.length > 0 || sandbox.ports.length > 0 || views.processes)
-            ? () => viewDispatch({ type: "toggle", view: "processes" })
+            ? () => viewDispatch({ type: "toggleTray", tray: "processes" })
             : undefined
         }
         onSelectDiagnostic={(diag) => store.showFile(diag.path, diag.line)}

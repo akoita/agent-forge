@@ -5,8 +5,8 @@ and its client guide (https://agentskills.io/client-implementation/adding-skills
 
 - **Discovery** scans project and user scopes, each in ``.agent-forge/skills``,
   ``.agents/skills`` and ``.claude/skills``, plus configured extra folders.
-- **Precedence** is deterministic: project beats user beats extra folders, and
-  within one scope the first folder in that order wins. Shadowed skills are
+- **Precedence** is deterministic: project beats user beats extra folders beats
+  plugins, and within one scope the first folder in that order wins. Shadowed skills are
   recorded as diagnostics.
 - **Parsing is lenient**: a name that breaks the spec's naming rules loads with
   a warning; a missing description or unreadable YAML skips the skill.
@@ -17,15 +17,18 @@ and its client guide (https://agentskills.io/client-implementation/adding-skills
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import yaml
 
 from agent_forge.skills import split_front_matter
 
-SkillScope = Literal["project", "user", "extra"]
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+SkillScope = Literal["project", "user", "plugin", "extra"]
 
 #: Folder names scanned inside each scope root, in precedence order.
 SKILL_DIR_NAMES: tuple[str, ...] = (".agent-forge/skills", ".agents/skills", ".claude/skills")
@@ -33,8 +36,21 @@ SKILL_DIR_NAMES: tuple[str, ...] = (".agent-forge/skills", ".agents/skills", ".c
 _NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _MAX_NAME = 64
 _MAX_DESCRIPTION = 1024
+_MAX_COMPATIBILITY = 500
 _MAX_SKILLS_PER_ROOT = 200
 _MAX_RESOURCES_LISTED = 50
+#: Front matter fields the spec defines, plus the one client extension we read.
+_KNOWN_FIELDS = frozenset(
+    {
+        "name",
+        "description",
+        "license",
+        "compatibility",
+        "metadata",
+        "allowed-tools",
+        "disable-model-invocation",
+    }
+)
 _SKIP_DIRS = frozenset({".git", "node_modules", "__pycache__", ".venv", "venv"})
 
 
@@ -46,11 +62,14 @@ class Skill:
         name: The ``name`` from front matter (falls back to the folder name).
         description: The ``description`` from front matter.
         location: Absolute host path of the ``SKILL.md`` file.
-        scope: ``project``, ``user`` or ``extra``.
+        scope: ``project``, ``user``, ``plugin`` or ``extra``.
         model_invocable: ``False`` when the skill sets ``disable-model-invocation``;
             such skills stay out of the model's catalog and load only on request.
         compatibility: Optional environment requirements from front matter.
         allowed_tools: Optional ``allowed-tools`` value (informational only).
+        license: Optional ``license`` value from front matter.
+        metadata: Optional ``metadata`` mapping, keys and values as strings.
+        plugin: Name of the plugin that ships the skill, when ``scope`` is ``plugin``.
     """
 
     name: str
@@ -60,6 +79,9 @@ class Skill:
     model_invocable: bool = True
     compatibility: str = ""
     allowed_tools: str = ""
+    license: str = ""
+    metadata: tuple[tuple[str, str], ...] = ()
+    plugin: str = ""
 
     @property
     def directory(self) -> Path:
@@ -166,16 +188,71 @@ def parse_skill(skill_md: Path, scope: SkillScope) -> tuple[Skill | None, list[s
         notes.append(f"{skill_md}: name '{name}' breaks the spec's naming rules")
     if len(description) > _MAX_DESCRIPTION:
         notes.append(f"{skill_md}: description is over {_MAX_DESCRIPTION} characters")
+    compatibility = str(data.get("compatibility") or "").strip()
+    if len(compatibility) > _MAX_COMPATIBILITY:
+        notes.append(f"{skill_md}: compatibility is over {_MAX_COMPATIBILITY} characters")
+    raw_meta = data.get("metadata")
+    if raw_meta is not None and not isinstance(raw_meta, dict):
+        notes.append(f"{skill_md}: metadata is not a mapping, ignored")
+        raw_meta = None
+    if raw_meta and any(not isinstance(v, str) for v in raw_meta.values()):
+        notes.append(f"{skill_md}: metadata values should be strings")
     skill = Skill(
         name=name,
         description=description,
         location=skill_md.resolve(),
         scope=scope,
         model_invocable=not bool(data.get("disable-model-invocation", False)),
-        compatibility=str(data.get("compatibility") or "").strip(),
+        compatibility=compatibility,
         allowed_tools=str(data.get("allowed-tools") or "").strip(),
+        license=str(data.get("license") or "").strip(),
+        metadata=tuple((str(k), str(v)) for k, v in (raw_meta or {}).items()),
     )
     return skill, notes
+
+
+def validate_skill(folder: Path | str) -> list[str]:
+    """Check one skill folder against the Agent Skills specification, strictly.
+
+    Discovery stays lenient so a slightly wrong skill still loads. This is the
+    author's check, like ``skills-ref validate``: every rule the spec states.
+
+    Args:
+        folder: The skill folder, or its ``SKILL.md``.
+
+    Returns:
+        The problems found. Empty when the skill conforms.
+    """
+    path = Path(folder)
+    skill_md = path if path.name == "SKILL.md" else path / "SKILL.md"
+    if not skill_md.is_file():
+        return [f"{skill_md}: file is missing"]
+    try:
+        text = _normalize_newlines(skill_md.read_text(encoding="utf-8"))
+        data = _strict_front_matter(split_front_matter(text)[0])
+    except (OSError, UnicodeDecodeError, ValueError, yaml.YAMLError) as exc:
+        return [f"{skill_md}: cannot parse front matter ({exc})"]
+    problems: list[str] = []
+    for key in ("name", "description"):
+        value = data.get(key)
+        if not isinstance(value, str) or not value.strip():
+            problems.append(f"{skill_md}: required field '{key}' is missing or not text")
+    _skill, notes = parse_skill(skill_md, "extra")
+    problems.extend(n for n in notes if "skipped" not in n)
+    for key in sorted(set(map(str, data)) - _KNOWN_FIELDS):
+        problems.append(f"{skill_md}: unknown front matter field '{key}'")
+    for key in ("license", "compatibility", "allowed-tools"):
+        if key in data and not isinstance(data[key], str):
+            problems.append(f"{skill_md}: '{key}' must be text")
+    return list(dict.fromkeys(problems))
+
+
+def _strict_front_matter(raw: str) -> dict[str, object]:
+    data = yaml.safe_load(raw)
+    if not isinstance(data, dict):
+        msg = "front matter is not a mapping"
+        raise ValueError(msg)
+    return data
 
 
 def _scan_root(root: Path) -> list[Path]:
@@ -228,6 +305,21 @@ def skill_roots(
     return roots
 
 
+def _add_plugin_skills(catalog: SkillCatalog, plugin_skills: Sequence[Skill]) -> None:
+    """Add plugin skills last; a taken name stays reachable as ``<plugin>:<name>``."""
+    for skill in plugin_skills:
+        if skill.name in catalog.skills:
+            qualified = f"{skill.plugin}:{skill.name}"
+            taken = catalog.skills[skill.name]
+            catalog.diagnostics.append(
+                f"{skill.location}: name taken by {taken.location}, loaded as '{qualified}'"
+            )
+            skill = replace(skill, name=qualified)
+            if skill.name in catalog.skills:
+                continue
+        catalog.skills[skill.name] = skill
+
+
 def discover_skills(
     repo_path: Path | str | None,
     *,
@@ -235,6 +327,7 @@ def discover_skills(
     include_project: bool = True,
     include_user: bool = True,
     extra_dirs: list[str] | tuple[str, ...] = (),
+    plugin_skills: Sequence[Skill] = (),
 ) -> SkillCatalog:
     """Discover skills for a run, applying the precedence rules above.
 
@@ -243,7 +336,9 @@ def discover_skills(
         home: User home folder (defaults to :meth:`Path.home`).
         include_project: Scan the project scope.
         include_user: Scan the user scope.
-        extra_dirs: Extra skill folders, lowest precedence.
+        extra_dirs: Extra skill folders, below project and user.
+        plugin_skills: Skills shipped by enabled plugins, lowest precedence. One
+            whose name is taken stays reachable as ``<plugin>:<name>``.
 
     Returns:
         The catalog. It is empty when nothing is found.
@@ -284,6 +379,7 @@ def discover_skills(
                     )
                 continue
             catalog.skills[skill.name] = skill
+    _add_plugin_skills(catalog, plugin_skills)
     return catalog
 
 
@@ -295,4 +391,5 @@ __all__ = [
     "discover_skills",
     "parse_skill",
     "skill_roots",
+    "validate_skill",
 ]

@@ -6,6 +6,7 @@ import { ActivityBar } from "../ActivityBar";
 import { PlanPanel } from "../PlanPanel";
 import { AgentPanel } from "../AgentPanel";
 import { FileExplorer } from "../FileExplorer";
+import { ExtensionsPanel } from "../ExtensionsPanel";
 import { MemoryPanel } from "../MemoryPanel";
 import { ResizeHandle } from "../ResizeHandle";
 import { SessionSidebar } from "../SessionSidebar";
@@ -19,7 +20,7 @@ const EXPLORER_WIDTH_MAX = 480;
 /** The activity bar and the main row: files, agent, editor column and side panels. */
 export function Workbench() {
   const { store, actions } = useStudio();
-  const { views, viewDispatch, layout, updateLayout, agent, conn, editor, tree, memory, superAgent, sandbox, client } =
+  const { views, viewDispatch, layout, updateLayout, agent, conn, editor, tree, memory, superAgent, client } =
     store;
   const mainRowRef = useRef<HTMLDivElement>(null);
   const sandboxImages = useMemo<SandboxImageClient | undefined>(() => {
@@ -54,9 +55,8 @@ export function Workbench() {
           "view.agent": views.agent,
           "view.sessions": views.sessions && views.agent,
           "view.terminal": views.terminal,
-          "agent.verify": views.verification,
-          "view.processes": views.processes,
           "view.memory": views.memory,
+          "view.extensions": views.extensions,
           "view.superAgent": views.superAgent,
           "view.focus": layout.focus === "editor",
           "agent.reviewDiffs": views.reviewingDiff || views.changes,
@@ -69,7 +69,6 @@ export function Workbench() {
             : store.allDiffs.filter((d) => !d.applied).length,
           "view.superAgent": superAgent.waitingCount,
           "view.sessions": agent.waitingSessionIds.length,
-          "view.processes": sandbox.runningCount,
         }}
       />
       <div className="studio-main" ref={mainRowRef}>
@@ -99,6 +98,8 @@ export function Workbench() {
 
         {views.superAgent ? (
           <SuperAgentPanel
+            threadPaneWidth={layout.threadPaneWidth}
+            onThreadPaneWidthChange={(value) => updateLayout({ threadPaneWidth: value })}
             chat={{
               connected: conn.connected,
               connectionState: superSession.connectionState,
@@ -117,7 +118,11 @@ export function Workbench() {
               onSelectSession: (sessionId) => void superSession.selectSession(sessionId),
               onNewSession: () => void superSession.createNewSession(),
               onChangeConfig: (configId, value) => void superSession.changeConfigOption(configId, value),
-              onSendPrompt: (text) => void superSession.submitPrompt(text),
+              imageInputSupported: superSession.imageInputSupported,
+              files: tree.entries,
+              mentions: store.mentions,
+              onSendPrompt: (text, images, context) =>
+                void superSession.submitPrompt(text, images, {}, context),
               modelHealth: superSession.modelHealth,
               onRecheckModel: superSession.recheckModel,
               onCancelTurn: superSession.cancelTurn,
@@ -172,6 +177,10 @@ export function Workbench() {
             onSaveSettings={client.updateThreadSettings ? superAgent.saveSettings : undefined}
             onClose={() => viewDispatch({ type: "set", patch: { superAgent: false } })}
             swarms={superAgent.swarms}
+            swarmsEnabled={superAgent.swarmsEnabled}
+            onSetSwarmsEnabled={
+              client.setSwarmsEnabled && superAgent.swarmsAvailable ? superAgent.setSwarmsEnabled : undefined
+            }
             selectedSwarmId={superAgent.selectedSwarmId}
             swarmDetail={superAgent.swarmDetail}
             onSelectSwarm={superAgent.selectSwarm}
@@ -219,6 +228,15 @@ export function Workbench() {
           onRefresh={memory.load}
           onOpenRawFile={(path) => store.showFile(path)}
           onClose={() => viewDispatch({ type: "set", patch: { memory: false } })}
+        />
+
+        <ExtensionsPanel
+          open={views.extensions}
+          connected={conn.connected}
+          load={client.listExtensions ? () => client.listExtensions!() : undefined}
+          onUseSkill={(name) => store.setDraft(`/${name} `)}
+          onOpenFile={(path) => store.showFile(path)}
+          onClose={() => viewDispatch({ type: "set", patch: { extensions: false } })}
         />
 
         {views.superAgent ? null : views.agent ? (

@@ -8,6 +8,7 @@ import type {
   SwarmDetailResponse,
   SwarmsResponse,
   OnReady,
+  ThreadNetwork,
   ThreadIntegration,
   ThreadsResponse,
   WorkspaceTransport,
@@ -126,6 +127,19 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     [client, runSwarmAction],
   );
 
+  /** Turn swarms on or off for the open folder. */
+  const setSwarmsEnabled = useCallback(
+    async (enabled: boolean) => {
+      if (!client.setSwarmsEnabled) return;
+      try {
+        setSwarms(await client.setSwarmsEnabled(enabled));
+        setStatus(enabled ? "Swarms on for this folder" : "Swarms off for this folder");
+      } catch (err) {
+        reportError(err, "Failed to change the swarm setting.");
+      }
+    },
+    [client, reportError, setStatus],
+  );
   /** Open a swarm's compare view, or close it with `null`. Opening one closes an open thread. */
   const selectSwarm = useCallback((swarmId: string | null) => {
     setSelectedSwarmId(swarmId);
@@ -418,11 +432,11 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   }, [client, reloadWorkspace, reportError, setError, setStatus]);
 
   const saveSettings = useCallback(
-    async (verifyCommand: string | null, onReady?: OnReady) => {
+    async (verifyCommand: string | null, onReady?: OnReady, network?: ThreadNetwork) => {
       if (!client.updateThreadSettings) return;
       setError("");
       try {
-        setThreads(await client.updateThreadSettings({ verifyCommand, onReady }));
+        setThreads(await client.updateThreadSettings({ verifyCommand, onReady, network }));
         setStatus("Thread settings saved");
       } catch (err) {
         reportError(err, "Failed to save thread settings.");
@@ -559,6 +573,9 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     selectThread,
     swarms: swarms?.swarms ?? [],
     swarmsEnabled: swarms?.enabled ?? false,
+    /** Whether the bridge answered the swarm list, so it can run swarms. */
+    swarmsAvailable: swarms !== null,
+    setSwarmsEnabled,
     selectedSwarmId,
     selectSwarm,
     swarmDetail: swarmDetail && swarmDetail.swarm.id === selectedSwarmId ? swarmDetail : null,
