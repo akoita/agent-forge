@@ -277,7 +277,7 @@ Scaffolded extensions include a `Dockerfile` layering on `agent-forge-service:la
 docker build --build-arg AGENT_FORGE_IMAGE=agent-forge-service:latest -t agent-forge-my-security-scanner:latest .
 ```
 
-All domain-specific concepts belong in external extension packages (`pip install agent-forge-proof-of-audit`), never inside `agent_forge/*` (enforced by `scripts/check_boundaries.py`). Domain tests live with the extension package.
+All domain-specific concepts belong in external extension packages (for example `pip install my-agent-forge-extension`), never inside `agent_forge/*` (enforced by `scripts/check_boundaries.py`). Domain tests live with the extension package.
 
 ---
 

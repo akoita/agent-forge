@@ -37,7 +37,7 @@ This project adheres to the [Contributor Covenant Code of Conduct](CODE_OF_CONDU
    ```
 3. **Create a branch** for your work:
    ```bash
-   git checkout -b feature/your-feature-name
+   git checkout -b feat/<issue-number>-short-description
    ```
 
 ## Development Setup
@@ -45,7 +45,8 @@ This project adheres to the [Contributor Covenant Code of Conduct](CODE_OF_CONDU
 ### Prerequisites
 
 - Python 3.11+
-- Docker (for sandbox and integration tests)
+- Bubblewrap (Linux and WSL 2) or Docker, for the sandbox and integration tests
+- Node.js 22, for Studio (`apps/studio/`)
 - Redis (optional, for queue backend tests)
 
 ### Installation
@@ -87,9 +88,9 @@ make format
 
 Use descriptive branch names with a prefix:
 
-- `feature/` — New features (e.g., `feature/anthropic-adapter`)
-- `fix/` — Bug fixes (e.g., `fix/sandbox-timeout-handling`)
-- `docs/` — Documentation changes (e.g., `docs/update-readme`)
+- `feat/<issue>-` — New features (e.g., `feat/123-anthropic-adapter`)
+- `fix/<issue>-` — Bug fixes (e.g., `fix/124-sandbox-timeout`)
+- `docs/<issue>-` — Documentation changes (e.g., `docs/125-update-readme`)
 - `refactor/` — Code refactoring (e.g., `refactor/tool-registry`)
 - `test/` — Test additions or fixes (e.g., `test/llm-retry-logic`)
 

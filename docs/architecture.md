@@ -43,6 +43,7 @@ graph TD
         Gemini["Gemini API"]
         OpenAI["OpenAI API"]
         Anthropic["Anthropic API"]
+        OpenRouter["OpenRouter and<br/>OpenAI-compatible APIs"]
     end
 
     subgraph Tools["Tool Registry"]
@@ -58,11 +59,13 @@ graph TD
     end
 
     subgraph Sandbox["Sandbox Runtime"]
-        Factory["Sandbox Factory<br/>(auto / docker / bwrap)"]
-        Docker["Docker Container<br/>(ephemeral, per-run)"]
-        Bwrap["Bubblewrap<br/>(lightweight, Linux-native)"]
+        Factory["Sandbox Factory<br/>(auto / native / docker / remote)"]
+        Native["OS sandbox<br/>(Bubblewrap on Linux, Seatbelt on macOS)"]
+        Docker["Docker Container<br/>(ephemeral, optional gVisor runtime)"]
+        Remote["Remote microVM<br/>(E2B)"]
+        Factory --> Native
         Factory --> Docker
-        Factory --> Bwrap
+        Factory --> Remote
     end
 
     subgraph Plugins["Extension Layer"]
@@ -149,7 +152,7 @@ plugin directories and are loaded via `--profiles-dir` or auto-discovery from
 
 Unified interface `LLMProvider` with adapters for:
 
-- **Gemini** (primary) — REST API via httpx, retry with exponential backoff
+- **Gemini** — REST API via httpx, retry with exponential backoff
 - **OpenAI** — Responses API (`/v1/responses`) & Chat Completions API
 - **OpenRouter** — Multi-provider gateway (`/v1/chat/completions`) with routing/privacy preferences, `reasoning_details` continuity, and reported cost tracking
 - **Anthropic** — messages API with tool_use blocks
@@ -213,9 +216,12 @@ module:
 
 | Backend   | Module     | Description                                               |
 | --------- | ---------- | --------------------------------------------------------- |
-| `docker`  | `docker.py` | Ephemeral Docker containers — full isolation, cross-platform |
-| `bwrap`   | `bwrap.py`  | Linux bubblewrap — lightweight, no daemon, fast startup    |
-| `auto`    | `factory.py` | Prefer Docker, fallback to bwrap if Docker unavailable    |
+| `bwrap`   | `bwrap.py`  | Linux Bubblewrap — the OS sandbox on Linux and WSL 2: no daemon, fast startup |
+| `seatbelt` | `seatbelt.py` | macOS Seatbelt — the OS sandbox on macOS |
+| `docker`  | `docker.py` | Ephemeral Docker containers; `sandbox.runtime = "runsc"` runs them under gVisor |
+| `remote`  | `remote.py` | A remote microVM from a provider such as E2B |
+| `native`  | `factory.py` | The OS sandbox for this platform, or an error if it cannot run |
+| `auto`    | `factory.py` | The default: the OS sandbox, else Docker ([ADR-039](adr/039-os-native-sandbox-default.md)) |
 
 Common properties across backends:
 
@@ -245,7 +251,7 @@ core never imports it ([ADR-048](adr/048-core-and-cloud-package-split.md)).
 - `packages/agent-forge-cloud/agent_forge_cloud/service/app.py` builds the FastAPI app and `HostedRunService`; `runs_router.py` holds the `/v1/runs` routes
 - `HostedRunService` is split by concern: `access.py` (authentication, authorization, quotas), `sources.py` (source materialization) and `execution.py` (leased run execution)
 - `packages/agent-forge-cloud/agent_forge_cloud/service/security.py` loads client policy from the hosted client registry
-- `packages/agent-forge-cloud/agent_forge_cloud/service/client.py` provides the Proof-of-Audit compatibility harness
+- `packages/agent-forge-cloud/agent_forge_cloud/service/client.py` provides a typed Python client for the hosted API and control plane
 
 The hosted service auto-discovers plugin profiles from `plugins/*/profiles/`
 and merges them with core built-in profiles for the profile registry.

@@ -53,7 +53,7 @@ from agent_forge.observability import get_logger
 logger = get_logger("openai")
 
 _OPENAI_BASE_URL = "https://api.openai.com/v1"
-_DEFAULT_MODEL = "gpt-5.4"
+_DEFAULT_MODEL = "gpt-6-luna"
 
 # Retry config per spec § 7.2
 _MAX_RETRIES = 5

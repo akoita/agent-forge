@@ -436,7 +436,7 @@ class TestOptionalPackageCommands:
         monkeypatch.setattr(cli, "_plugin_commands", dict)
         result = _runner().invoke(main, ["serve", "--port", "1"])
         assert result.exit_code == 1
-        assert "pip install agent-forge-cloud" in result.output
+        assert "pip install -e packages/agent-forge-cloud" in result.output
         listing = _runner().invoke(main, ["--help"])
         assert "deploy" in listing.output
         assert "agent-forge-cloud" in listing.output
