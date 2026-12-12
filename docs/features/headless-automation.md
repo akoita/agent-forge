@@ -71,6 +71,35 @@ agent-forge run --task-file task.md --repo . --verify-command "pytest -q" \
 tail -n 1 run.jsonl | jq -e '.state == "completed"'
 ```
 
+## Hold a conversation from a script
+
+`agent-forge run` starts every run with an empty conversation. To keep one across calls, use `agent-forge chat --message`: it runs one turn in a saved session and exits.
+
+```bash
+SESSION=$(agent-forge chat --repo . --approval-mode auto \
+  --message "Add a --dry-run flag to the export command" \
+  --output-format json | jq -r .session_id)
+
+agent-forge chat --repo . --approval-mode auto --resume "$SESSION" \
+  --message "Now add a test for it" --output-format json
+```
+
+Each call prints one object, and the second turn sees the first:
+
+```json
+{"schema_version": "agent-forge-chat-turn-v1", "session_id": "d98e...", "run_id": "0bde...", "state": "completed", "reply": "Added the flag.", "error": null, "turn_cost_usd": 0.004, "turns": 1, "session_cost_usd": 0.004}
+```
+
+| Need | Option |
+| --- | --- |
+| Message from a pipe or a file | `--message -`, `--message-file PATH` |
+| Continue a session | `--resume SESSION_ID`, or `--resume latest` for this folder |
+| Choose the id yourself | `--session-id NAME` on the first call |
+| Live event lines | `--output-format stream-json`; the `result` line is the object above |
+| Cap the whole session | `--max-cost USD` on every call |
+
+The command exits non-zero when the turn does not complete. The turn's sandbox is closed on exit, so a server the agent started does not survive between calls. Files the agent changed stay in the folder.
+
 ## What instructions can change
 
 `--instructions` adds your text to the system prompt under an "Instructions from the app" heading, after the built-in rules. It cannot replace the built-in prompt, so the verification and sandbox rules always apply. Instructions that belong to a repository go in its `AGENTS.md`; reusable ones go in a [profile](../engineering/add-extension-or-profile.md).
@@ -82,11 +111,12 @@ tail -n 1 run.jsonl | jq -e '.state == "completed"'
 | `--task is empty` | The pipe or file had no text. Check the command before the pipe. |
 | `Use either --task or --task-file, not both` | Keep one source. |
 | `Machine-readable output is not supported in queue mode yet` | Remove `--queue`, or read events with `agent-forge status RUN_ID --follow --output-format json`. |
-| The run waits for an approval | A script has no terminal to answer. Set `--approval-mode auto` or `deny`. |
+| A tool call is refused in `prompt` mode | A script has no terminal to answer. Set `--approval-mode auto` or `deny`. |
+| `state` is `budget_exceeded` on a chat turn | The session reached `--max-cost`. Raise it or start a new session. |
 | Run ends `paused` | A budget was reached. Run `agent-forge resume RUN_ID` with a higher limit. |
 
 ## Verify
 
 ```bash
-pytest tests/unit/test_cli_headless.py -v
+pytest tests/unit/test_cli_headless.py tests/unit/test_cli_chat_and_session.py -v
 ```

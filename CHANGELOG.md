@@ -5,6 +5,7 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Scripted multi-turn sessions (#629, [guide](docs/features/headless-automation.md#hold-a-conversation-from-a-script)):** `agent-forge chat --message TEXT` (or `-` for standard input, or `--message-file PATH`) runs one turn in a saved session and exits. `--output-format json` prints one `agent-forge-chat-turn-v1` object with the `session_id`, reply, state and costs; `stream-json` prints the live event lines first. Continue with `--resume SESSION_ID` or `--resume latest`. The exit code is non-zero when the turn does not complete.
 - **Headless runs for scripts and CI (#628, [guide](docs/features/headless-automation.md)):** `agent-forge run` and `resume` accept `--output-format stream-json`, which prints one JSON line per event (`run_started`, `text_delta`, `progress`, `tool_started`, `tool_finished`, `usage`) and ends with a `result` line carrying the `--output-format json` object. `--task -` reads the task from standard input and `--task-file PATH` from a file. `--instructions`, `--instructions -` and `--instructions-file` add your own instructions to the system prompt, as `Agent(instructions=...)` does; they cannot replace the built-in rules.
 
 ## [0.15.0] - 2026-12-12

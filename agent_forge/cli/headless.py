@@ -139,3 +139,57 @@ def run_headless(
             raise
         finally:
             diagnostics.flush()
+
+
+#: Schema name of the object a scripted chat turn prints (#629).
+CHAT_TURN_SCHEMA = "agent-forge-chat-turn-v1"
+
+
+async def run_chat_turn(
+    runtime: Any,
+    prompt: str,
+    *,
+    event_writer: JsonlEventWriter | None = None,
+) -> dict[str, Any]:
+    """Run one turn of a saved chat session, close its sandbox, and summarize it.
+
+    Args:
+        runtime: The session's ``ChatSessionRuntime``.
+        prompt: The user's message for this turn.
+        event_writer: Receives the turn's live events, if given.
+
+    Returns:
+        A JSON-ready summary carrying the ``session_id`` to resume with.
+    """
+    from agent_forge.agent.chat import _extract_reply
+    from agent_forge.orchestration.events import EventBus
+
+    session = runtime.session
+    summary: dict[str, Any] = {"schema_version": CHAT_TURN_SCHEMA, "session_id": session.id}
+    try:
+        left = runtime.session_budget_left()
+        if left is not None and left <= 0:
+            summary.update(
+                state="budget_exceeded",
+                reply="",
+                error="Session spend cap reached. Raise --max-cost or start a new session.",
+            )
+        else:
+            bus = EventBus()
+            if event_writer is not None:
+                await event_writer.attach(bus)
+            run = await runtime.run_turn(
+                prompt, event_bus=bus, stream_tokens=event_writer is not None
+            )
+            summary.update(
+                run_id=run.id,
+                state=run.state.value,
+                reply=_extract_reply(run),
+                error=run.error,
+                turn_cost_usd=round(session.turns[-1].cost_usd, 6) if session.turns else 0.0,
+            )
+    finally:
+        await runtime.close()
+    summary["turns"] = len(session.turns)
+    summary["session_cost_usd"] = round(session.total_cost_usd, 6)
+    return summary
