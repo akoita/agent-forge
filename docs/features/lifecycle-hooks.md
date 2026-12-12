@@ -96,7 +96,7 @@ Every decision is a `hook_decision` entry in the run journal; `agent-forge event
 
 - Hooks are commands or Python functions; there is no HTTP hook transport.
 - Runs with `pre_tool` or `post_tool` hooks run tool calls one at a time.
-- Studio does not show hook decisions yet, beyond the tool error the model reads.
+- Studio lists the active hooks in its [Extensions view](studio-extensions.md). It does not show hook decisions yet, beyond the tool error the model reads.
 
 ## Related
 

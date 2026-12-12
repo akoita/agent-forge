@@ -1,4 +1,5 @@
 import {
+  Blocks,
   BookMarked,
   ChevronsLeft,
   ChevronsRight,
@@ -28,6 +29,7 @@ const TOP: { id: string; icon: LucideIcon; label: string }[] = [
   { id: "view.sessions", icon: History, label: "Sessions" },
   { id: "view.terminal", icon: SquareTerminal, label: "Terminal" },
   { id: "view.memory", icon: BookMarked, label: "Memory" },
+  { id: "view.extensions", icon: Blocks, label: "Extensions" },
   { id: "view.superAgent", icon: Network, label: "Super-Agent" },
 ];
 const BOTTOM: { id: string; icon: LucideIcon; label: string }[] = [

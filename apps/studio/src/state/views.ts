@@ -6,6 +6,8 @@ export interface ViewState {
   /** The session sidebar beside the chat. */
   sessions: boolean;
   memory: boolean;
+  /** Skills, plugins and hooks of the folder (#626). */
+  extensions: boolean;
   superAgent: boolean;
   terminal: boolean;
   verification: boolean;
@@ -45,6 +47,7 @@ export const INITIAL_VIEWS: ViewState = {
   agent: false,
   sessions: false,
   memory: false,
+  extensions: false,
   superAgent: false,
   terminal: false,
   verification: false,
@@ -72,14 +75,20 @@ function oneChat(next: ViewState, changed: Partial<ViewState>): ViewState {
   return next;
 }
 
+const SIDE_PANELS = ["sessions", "memory", "extensions"] as const;
+
 /**
- * Sessions and Repo memory share one side-panel slot beside the chat, so
- * opening one closes the other and the conversation keeps its width (#457).
+ * Sessions, Repo memory and Extensions share one side-panel slot beside the
+ * chat, so opening one closes the others and the conversation keeps its width (#457).
  */
 function oneSidePanel(next: ViewState, changed: Partial<ViewState>): ViewState {
-  if (changed.sessions === true && changed.memory === undefined) return { ...next, memory: false };
-  if (changed.memory === true && changed.sessions === undefined) return { ...next, sessions: false };
-  return next;
+  const opened = SIDE_PANELS.find((panel) => changed[panel] === true);
+  if (!opened) return next;
+  const closed = { ...next };
+  for (const panel of SIDE_PANELS) {
+    if (panel !== opened && changed[panel] === undefined) closed[panel] = false;
+  }
+  return closed;
 }
 
 export function viewsReducer(state: ViewState, action: ViewAction): ViewState {

@@ -91,10 +91,10 @@ pytest tests/unit/test_skills_loader.py -v
 
 - Only immediate subfolders of each skills folder are scanned.
 - Context compaction keeps skill instructions out of tool-result pruning, but a long session can still summarize them away. The model is told to load the skill again in that case.
-- Skills are not shown in Studio's UI yet.
 
 ## Related
 
+- [Skills, plugins and hooks in Studio](studio-extensions.md): the list, and `/<skill-name>` in the prompt box
 - [Plugins](plugins.md) and [open standards conformance](open-standards.md)
 - [Extensions, MCP, and model qualification](extensions-and-mcp.md)
 - [Configuration](../configuration.md)

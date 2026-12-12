@@ -37,6 +37,7 @@ export interface StudioActionDeps {
   activityExpanded: boolean;
   toggleActivityLabels: () => void;
   toggleMemory: () => void;
+  toggleExtensions: () => void;
   toggleSuperAgent: () => void;
   /** Swarms are on and the folder has at least one. */
   hasSwarms: boolean;
@@ -108,6 +109,7 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "view.terminal", category: "View", title: "Show or hide the terminal", keys: { mod: true, key: "`" }, enabled: d.connected, run: d.toggleTerminal },
       { id: "view.processes", category: "View", title: "Show running processes", enabled: d.connected && d.canListProcesses, run: d.toggleProcesses },
       { id: "view.memory", category: "View", title: "Show or hide memory", enabled: d.connected, run: d.toggleMemory },
+      { id: "view.extensions", category: "View", title: "Show skills, plugins and hooks", enabled: d.connected, run: d.toggleExtensions },
       { id: "view.superAgent", category: "View", title: "Show or hide Super-Agent", enabled: d.connected, run: d.toggleSuperAgent },
       { id: "view.swarms", category: "View", title: "Show swarms", enabled: d.connected && d.hasSwarms, run: d.showSwarms },
       {
