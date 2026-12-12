@@ -20,6 +20,7 @@ Every verified run ended in a Git patch on a base revision. Tasks whose result i
 6. **Same egress path as the sandbox.** Requests leave through the host-side egress proxy (ADR-019): ports 80 and 443, `GET` only, private, loopback and metadata addresses refused after DNS resolution. Redirects are followed by hand and each hop is checked again, which closes the redirect route to server-side request forgery ([OWASP SSRF Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)). Responses are capped by `[web] max_fetch_bytes`.
 7. **Fetched content is data.** Results are wrapped in `<untrusted-web-content>` markers, a closing marker inside the content is escaped, and the model is told not to follow instructions in it, as [OWASP LLM01](https://genai.owasp.org/llmrisk/llm01-prompt-injection/) advises for external content.
 8. **Search providers.** `brave` (key from `BRAVE_SEARCH_API_KEY`, sent only by the host) or a self-hosted `searxng`. The search host must also be allowlisted.
+9. **Studio's Super-Agent at Full access (#635).** The Super-Agent chat gets `web_fetch`, and `web_search` when a provider is set, only while its access level is **Full access**, the level where the user already allows network requests without asking. There the allowlist is replaced by "any public host"; decisions 6 and 7 still hold. Its threads get no web tools.
 
 ```mermaid
 flowchart LR
@@ -33,5 +34,5 @@ flowchart LR
 ## Consequences
 
 - **Positive:** Data, document and report tasks are verified as strictly as code changes. Two such tasks join the deterministic corpus (`summarize-sales-csv`, `draft-release-notes`).
-- **Accepted costs:** Web tools run on the host, not in the sandbox, so the proxy and allowlist are their only network boundary. A page can still carry prompt injection; the markers reduce the risk but do not remove it, so keep the allowlist narrow and approvals on for untrusted sites. Outputs are not supported with `--queue`, and web tools are not yet offered in `chat`, Studio or the SDK.
-- **Revisit when:** a task needs results over 5 MiB, or interactive sessions need web access.
+- **Accepted costs:** Web tools run on the host, not in the sandbox, so the proxy and allowlist are their only network boundary. A page can still carry prompt injection; the markers reduce the risk but do not remove it, so keep the allowlist narrow and approvals on for untrusted sites. At Full access the Super-Agent can read the folder and any public page in one turn, so an injected page could try to send file content out in a URL; that is the same trade the Full access level makes for a sandbox with open network, and the Super-Agent's file tools still refuse files that usually hold secrets. Outputs are not supported with `--queue`, and web tools are not yet offered in `chat`, Studio's coding agent or the SDK.
+- **Revisit when:** a task needs results over 5 MiB, or other interactive sessions need web access.

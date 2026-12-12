@@ -6,7 +6,7 @@ The Super-Agent is Studio's supervisor chat: it splits your goal into worker thr
 
 Open the Super-Agent from the activity bar on the left. It is a chat, like the Agent panel, and takes the Agent's place until you close it. Tell it what you want; it starts worker threads, follows them and reports back.
 
-Ask it about the code and it answers from the files itself, with three read-only tools: `read_file`, `list_directory` and `search_code`. They stay inside the folder and skip git-ignored files. They refuse `.git` and files that usually hold secrets, such as `.env`, `*.pem` and SSH keys. The Super-Agent cannot edit files or run commands, so changes and test runs still go to threads.
+Ask it about the code and it answers from the files itself, with three read-only tools: `read_file`, `list_directory` and `search_code`. They stay inside the folder and skip git-ignored files. They refuse `.git` and files that usually hold secrets, such as `.env`, `*.pem` and SSH keys. The Super-Agent cannot edit files or run commands, so changes and test runs still go to threads. It also reads pasted images and, at Full access, the web: see [Super-Agent web access and images](studio-super-agent-web.md).
 
 A **thread** is one ticket that a worker runs in its own git worktree. When the worker finishes, the check command runs and Studio commits the work on the thread's own branch, without asking. Landing that branch is a separate step: by default the thread waits as **Committed** until you choose **Merge** or **Open PR**.
 

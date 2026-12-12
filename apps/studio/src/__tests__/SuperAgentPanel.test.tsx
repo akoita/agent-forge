@@ -107,6 +107,11 @@ function renderWithTimeline(timeline: AgentPanelProps["timeline"], threads: Supe
 }
 
 describe("SuperAgentPanel", () => {
+  it("takes images in the chat prompt when the bridge accepts them (#634)", () => {
+    renderPanel({ chat: chat({ imageInputSupported: true }) });
+    expect(screen.getByTestId("agent-image-input")).toBeInTheDocument();
+  });
+
   it("is a normal chat with an empty threads list", async () => {
     const user = userEvent.setup();
     const sendPrompt = vi.fn();

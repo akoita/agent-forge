@@ -116,7 +116,11 @@ export function Workbench() {
               onSelectSession: (sessionId) => void superSession.selectSession(sessionId),
               onNewSession: () => void superSession.createNewSession(),
               onChangeConfig: (configId, value) => void superSession.changeConfigOption(configId, value),
-              onSendPrompt: (text) => void superSession.submitPrompt(text),
+              imageInputSupported: superSession.imageInputSupported,
+              files: tree.entries,
+              mentions: store.mentions,
+              onSendPrompt: (text, images, context) =>
+                void superSession.submitPrompt(text, images, {}, context),
               modelHealth: superSession.modelHealth,
               onRecheckModel: superSession.recheckModel,
               onCancelTurn: superSession.cancelTurn,

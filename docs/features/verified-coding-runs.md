@@ -81,7 +81,7 @@ A run gets them only when both of these hold:
 
 Every call also passes the approval gate (category `network`). Requests leave through the host-side egress proxy, on ports 80 and 443, with `GET` only. Each redirect is checked against the allowlist again. Fetched text is wrapped in `<untrusted-web-content>` markers, and the model is told to treat it as data.
 
-`web_search` needs `[web] search_provider` (`brave` or `searxng`) and the search host in the allowlist. See [Configuration](../configuration.md#agent-sandbox-and-queue).
+`web_search` needs `[web] search_provider` (`brave` or `searxng`) and the search host in the allowlist. Studio's Super-Agent gets the same tools at the Full access level, for any public host: see [Super-Agent in Studio](studio-super-agent-web.md). See [Configuration](../configuration.md#agent-sandbox-and-queue).
 
 ## Long runs
 
