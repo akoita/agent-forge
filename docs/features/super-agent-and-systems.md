@@ -63,7 +63,7 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_planner.py tests/uni
 
 - Status is `partial`, and the Super-Agent is **experimental**: use a single session (`agent-forge run`) by default. On the [orchestration comparison](../eval/orchestration-2026-12.md) (Haiku 5.5, 2026-12-11) it verified 21 of 21 runs, like a single session, at 1.4 times the cost and with no gain on these small tasks. See [status](../status.md).
 - `agent-forge super run` prints only the tickets of the input it just routed; `super status` lists the whole ledger. Its `--max-cost` caps each ticket attempt, not the whole input.
-- `agent-forge system run` runs the stub simulator unless a real worker and check are supplied, and so does a control-plane dispatch with `--dry-run` (the default). Reports then say `outcome: simulated` and never claim verification. `agent-forge deploy run --live` runs real agents and independent checks ([live runs](../control-plane.md#live-runs)). The Admin Console (`#254`) is paused.
+- `agent-forge system run` and a control-plane dispatch run the stub simulator by default (`--dry-run`). Reports then say `outcome: simulated` and never claim verification. `agent-forge system run --live` runs real agents and independent checks on this machine ([guide](../system-spec.md#live-runs-on-your-machine)), and `agent-forge deploy run --live` does so in the control plane ([live runs](../control-plane.md#live-runs)). The Admin Console (`#254`) is paused.
 
 ## Related
 

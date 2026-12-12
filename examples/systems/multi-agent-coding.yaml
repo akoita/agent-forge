@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/akoita/agent-forge/main/schemas/system.schema.json
 api_version: agent-forge.io/v1alpha1
 kind: AgentSystem
 metadata:

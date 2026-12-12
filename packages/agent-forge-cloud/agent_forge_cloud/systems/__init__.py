@@ -1,5 +1,6 @@
 """Declarative multi-agent system specification, typed SDK, validator, and dry-run simulator."""
 
+from agent_forge_cloud.systems.local_run import LocalRunError, run_system
 from agent_forge_cloud.systems.schema import (
     SYSTEM_API_VERSION,
     AgentBudget,
@@ -53,6 +54,7 @@ __all__ = [
     "EdgeSpec",
     "EvalContractSpec",
     "ExecutionStage",
+    "LocalRunError",
     "MemoryBinding",
     "ModelConfig",
     "MultiAgentSystemSpec",
@@ -73,6 +75,7 @@ __all__ = [
     "load_system_spec",
     "parse_system_yaml",
     "render_topology_mermaid",
+    "run_system",
     "simulate_system",
     "single_agent_system",
     "spec_digest",
