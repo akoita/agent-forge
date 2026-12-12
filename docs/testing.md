@@ -355,9 +355,14 @@ Triggered manually via GitHub Actions UI:
 
 ## Coverage
 
-Target: **90%+** line coverage on `agent_forge/` package.
+`make test-unit` fails when line coverage of `agent_forge` and `agent_forge_cloud` drops below the floor in the `Makefile` (`COVERAGE_FLOOR`, 86%). CI runs it on every pull request. The target is 90%.
+
+- **A PR fails the floor:** add tests for the code it adds, or for the uncovered lines the report lists.
+- **Coverage rose well above the floor:** raise `COVERAGE_FLOOR` in the same PR, so the gain is kept.
+
+See which lines are missing:
 
 ```bash
-pytest --cov=agent_forge --cov-report=term-missing --cov-report=html
+pytest tests/unit tests/cloud --cov=agent_forge --cov=agent_forge_cloud --cov-report=term-missing --cov-report=html
 open htmlcov/index.html
 ```
