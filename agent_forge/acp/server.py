@@ -105,6 +105,8 @@ from agent_forge.acp.supervisor import (
     build_supervisor_prompt,
     create_supervisor_registry,
     null_sandbox_factory,
+    supervisor_web_access,
+    with_supervisor_web_tools,
 )
 from agent_forge.agent.approvals import (
     ApprovalGate,
@@ -419,6 +421,8 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
         except Exception:  # noqa: BLE001 — a bad config must not break the supervisor
             swarms_on = False
         provider, model = agent_cfg.provider, agent_cfg.model
+        # Full access lets the Super-Agent read the web; every other level keeps it off (#635).
+        web = supervisor_web_access(cfg, full_access=session.permission_level == "full")
         return await run_agent_task(
             prompt_text,
             session.cwd,
@@ -432,19 +436,25 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             dev_session=session.dev_session,
             sandbox_factory=null_sandbox_factory,
             provider_factory=provider_factory,
-            tools_factory=lambda: create_supervisor_registry(
-                service,
-                thread_root(Path(session.cwd)),
-                provider=provider,
-                model=model,
-                swarms=swarms if swarms_on else None,
+            tools_factory=lambda: with_supervisor_web_tools(
+                create_supervisor_registry(
+                    service,
+                    thread_root(Path(session.cwd)),
+                    provider=provider,
+                    model=model,
+                    swarms=swarms if swarms_on else None,
+                ),
+                cfg,
+                web,
             ),
             discover_extensions=False,
             stream_tokens=True,
+            task_images=list(session.turn_images) or None,
             system_prompt=build_supervisor_prompt(
                 session.cwd,
                 swarms=swarms_on,
                 on_ready=service.on_ready(thread_root(Path(session.cwd))),
+                web=web,
             ),
         )
 

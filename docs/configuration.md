@@ -92,7 +92,7 @@ allow_local_servers = false     # macOS: let servers listen on any port; user co
 writable_cache_mounts = true
 # allowed_egress_domains = ["docs.python.org"]  # also the only hosts web tools may reach
 
-[web]                           # web_fetch / web_search; on only for profiles with the "web" capability
+[web]                           # web_fetch / web_search: profiles with the "web" capability, and Studio's Super-Agent at Full access
 search_provider = ""            # "", "brave" or "searxng"; "" leaves web_search out
 search_url = ""                 # SearXNG base URL, or a Brave endpoint override
 search_api_key_env = "BRAVE_SEARCH_API_KEY"  # variable that holds the search key
