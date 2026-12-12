@@ -37,6 +37,12 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
+from agent_forge.sandbox.jvm_env import (
+    MAVEN_HOST_REPOSITORY,
+    apply_maven_env,
+    host_maven_repository,
+    write_maven_settings,
+)
 from agent_forge.sandbox.limits import launch_env, limit_plan, limit_prefix, parse_memory
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.output_stream import OutputSink, current_sink
@@ -69,6 +75,8 @@ _USER_TOOLCHAIN_SUBDIRS: Final[tuple[str, ...]] = (
     ".local/share/mise",
     ".local/bin",
     ".cargo",
+    # Only the artifact cache: ~/.m2/settings.xml can hold credentials (#636).
+    MAVEN_HOST_REPOSITORY,
     ".rustup",
     ".go",
     "go",
@@ -650,10 +658,12 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             "--tmpfs",
             "/tmp",  # noqa: S108
         ]
+        if self._setup_cache_dir is None and net_on and self._config.writable_cache_mounts:
+            # One cache per sandbox, kept between commands so a download is not
+            # repeated by the next command, and removed when the sandbox stops.
+            self._setup_cache_dir = create_setup_cache_dir()
         if self._setup_cache_dir is not None:
             argv.extend(["--bind", self._setup_cache_dir, "/cache"])
-        elif net_on and self._config.writable_cache_mounts:
-            argv.extend(["--tmpfs", "/cache"])
 
         for host_path in _READ_ONLY_DIRS:
             if Path(host_path).exists():
@@ -699,8 +709,19 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         env_vars = {"PATH": raw_path}
         env_vars.update(sanitize_sandbox_env(self._config.env_vars))
         apply_sandbox_cache_env(env_vars, use_cache=use_cache or setup)
+        proxied = False
         if self._egress_proxy is not None and self._egress_proxy.bound_port is not None:
             env_vars.update(build_proxy_env_vars(self._egress_proxy.proxy_url))
+            # Maven reads its proxy from settings.xml, not from the environment (#636).
+            proxied = (
+                self._setup_cache_dir is not None
+                and env_vars.get("HOME") == "/cache/home"
+                and write_maven_settings(
+                    Path(self._setup_cache_dir) / "home", self._egress_proxy.proxy_url
+                )
+            )
+        tail = host_maven_repository() if self._config.mount_host_toolchains else None
+        apply_maven_env(env_vars, tail=tail, proxied=proxied)
         return env_vars
 
     def _ensure_running(self) -> None:

@@ -327,12 +327,19 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByText(/claude-haiku-5-5/)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Check each thread with"), "pytest -q");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(handlers.onSaveSettings).toHaveBeenCalledWith("pytest -q", "ask");
+    expect(handlers.onSaveSettings).toHaveBeenCalledWith("pytest -q", "ask", "off");
     await user.click(screen.getByRole("button", { name: "Thread settings" }));
     await user.click(screen.getByLabelText("Open a pull request"));
     expect(screen.getByText(/Your checkout is not touched/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(handlers.onSaveSettings).toHaveBeenLastCalledWith(null, "pull_request");
+    expect(handlers.onSaveSettings).toHaveBeenLastCalledWith(null, "pull_request", "off");
+    // Threads have no network unless the user picks the registries (#636).
+    await user.click(screen.getByRole("button", { name: "Thread settings" }));
+    expect(screen.getByLabelText("No network")).toBeChecked();
+    await user.click(screen.getByLabelText("Package registries only"));
+    expect(screen.getByText(/Nothing else is reachable/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(handlers.onSaveSettings).toHaveBeenLastCalledWith(null, "ask", "registries");
   });
 
   it("keeps a merged thread's diff one click away", async () => {

@@ -31,6 +31,7 @@ from agent_forge.orchestration.super_agent import (
 )
 from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
 from agent_forge.sandbox.factory import create_sandbox, workspace_dir_for
+from agent_forge.sandbox.network_policy import describe_egress
 from agent_forge.tools.base import ToolRegistry
 
 if TYPE_CHECKING:
@@ -203,12 +204,24 @@ def _git_sync(
     )
 
 
-def _isolated_sandbox_config(base: SandboxConfig | None) -> SandboxConfig:
+THREAD_NETWORK_MODES: tuple[str, ...] = ("off", "registries")
+"""What a ticket's sandbox may reach: nothing, or the package registries only."""
+
+
+def _isolated_sandbox_config(base: SandboxConfig | None, network: str = "off") -> SandboxConfig:
+    """Sandbox settings for a ticket's worker or check.
+
+    The session's own network settings never carry over. *network* is ``off``
+    or ``registries``: the package registries of the project's ecosystems,
+    read-only, through the egress proxy, with a cache for the downloads.
+    """
     cfg = replace(base) if base is not None else SandboxConfig()
+    registries = network == "registries"
     return replace(
         cfg,
         network_enabled=False,
-        writable_cache_mounts=False,
+        network_mode="registries" if registries else "off",
+        writable_cache_mounts=registries,
         published_ports=[],
         allowed_egress_domains=[],
         setup_command="",
@@ -300,10 +313,12 @@ class SubagentTicketWorker:
         react_loop_fn: Any = None,
         event_bus: EventBus | None = None,
         session_store: SessionStore | None = None,
+        thread_network: str = "off",
     ) -> None:
         self._parent_config = parent_config
         self._session_store = session_store
         self._sandbox_config = sandbox_config
+        self._thread_network = thread_network
         self._llm_factory = llm_factory
         self._sandbox_factory = sandbox_factory
         self._parent_tools = parent_tools
@@ -331,7 +346,7 @@ class SubagentTicketWorker:
             child_tools = _without_git_writes(
                 build_worker_registry(self._parent_tools, allow_nested_subagents=False)
             )
-        child_sb_cfg = _isolated_sandbox_config(self._sandbox_config)
+        child_sb_cfg = _isolated_sandbox_config(self._sandbox_config, self._thread_network)
         prompt = _format_ticket_prompt(ctx)
         scope_text = (
             "You are a read-only Super-Agent research worker. Gather factual evidence and return "
@@ -354,6 +369,7 @@ class SubagentTicketWorker:
             sandbox_backend=child_sb_cfg.backend,
             sandbox_image=child_sb_cfg.image,
             network_enabled=False,
+            network_egress=describe_egress(child_sb_cfg, ctx.worktree_path),
             command_timeout_seconds=child_sb_cfg.timeout_seconds,
             prompt_scope=scope_text,
             workspace_dir=workspace_dir_for(
@@ -460,6 +476,7 @@ async def verify_patch_independently(
     sandbox_factory: Callable[[SandboxConfig], Sandbox] | None = None,
     active_sandboxes: set[Sandbox] | None = None,
     allow_empty: bool = False,
+    thread_network: str = "off",
 ) -> TicketVerificationResult:
     """Apply *patch* to a clean detached checkout at *base_revision* and verify independently.
 
@@ -541,7 +558,7 @@ async def verify_patch_independently(
                 reason="no_verifier",
             )
 
-        ver_sb_cfg = _isolated_sandbox_config(sandbox_config)
+        ver_sb_cfg = _isolated_sandbox_config(sandbox_config, thread_network)
         sandbox = (sandbox_factory or create_sandbox)(ver_sb_cfg)
         if active_sandboxes is not None:
             active_sandboxes.add(sandbox)

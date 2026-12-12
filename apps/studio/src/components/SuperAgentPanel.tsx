@@ -39,6 +39,7 @@ import type {
   SuperThreadDetail,
   ThreadError,
   OnReady,
+  ThreadNetwork,
   ThreadFolder,
   ThreadIntegration,
   ThreadSettings,
@@ -1005,9 +1006,22 @@ export function ThreadView({
 interface SettingsProps {
   settings: ThreadSettings | null;
   modelLabel: string;
-  onSave: (verifyCommand: string | null, onReady: OnReady) => Promise<void> | void;
+  onSave: (verifyCommand: string | null, onReady: OnReady, network?: ThreadNetwork) => Promise<void> | void;
   onClose: () => void;
 }
+
+const NETWORK_CHOICES: { value: ThreadNetwork; label: string; hint: string }[] = [
+  {
+    value: "off",
+    label: "No network",
+    hint: "Threads build from what is already on this machine, such as your Maven repository, read-only.",
+  },
+  {
+    value: "registries",
+    label: "Package registries only",
+    hint: "Threads can download dependencies from the package registries of this project, read-only, through the sandbox proxy. Nothing else is reachable.",
+  },
+];
 
 const ON_READY_CHOICES: { value: OnReady; label: string; hint: string }[] = [
   { value: "ask", label: "Ask me", hint: "Finished threads wait, committed on their branch, until you choose Merge or Open PR." },
@@ -1019,13 +1033,14 @@ function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: Settings
   const [value, setValue] = useState(settings?.verify_command ?? settings?.configured_verify_command ?? "");
   const configured = settings?.configured_verify_command ?? "";
   const [onReady, setOnReady] = useState<OnReady>(settings?.on_ready ?? "ask");
+  const [network, setNetwork] = useState<ThreadNetwork>(settings?.network ?? "off");
   return (
     <form
       className="thread-settings"
       aria-label="Thread settings"
       onSubmit={(ev) => {
         ev.preventDefault();
-        void onSave(value.trim() === configured ? null : value.trim(), onReady);
+        void onSave(value.trim() === configured ? null : value.trim(), onReady, network);
         onClose();
       }}
     >
@@ -1066,6 +1081,24 @@ function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: Settings
       <p className="super-muted">
         {ON_READY_CHOICES.find((c) => c.value === onReady)?.hint} Each thread commits its work on its own
         branch first, without asking. This choice is kept for this folder.
+      </p>
+      <fieldset className="thread-settings-choice">
+        <legend>Thread network</legend>
+        {NETWORK_CHOICES.map((choice) => (
+          <label key={choice.value} className="thread-settings-toggle">
+            <input
+              type="radio"
+              name="thread-network"
+              value={choice.value}
+              checked={network === choice.value}
+              onChange={() => setNetwork(choice.value)}
+            />
+            {choice.label}
+          </label>
+        ))}
+      </fieldset>
+      <p className="super-muted">
+        {NETWORK_CHOICES.find((c) => c.value === network)?.hint} Threads stay sandboxed either way.
       </p>
       <p className="super-muted">Threads use this chat's model{modelLabel ? ` (${modelLabel})` : ""}.</p>
     </form>
@@ -1111,7 +1144,11 @@ export interface SuperAgentPanelProps {
   /** Turn a plain folder into a git repository with a first commit. */
   onMakeGitRepository?: () => void;
   onReviewThreadDiff?: (thread: SuperThread) => void;
-  onSaveSettings?: (verifyCommand: string | null, onReady: OnReady) => Promise<void> | void;
+  onSaveSettings?: (
+    verifyCommand: string | null,
+    onReady: OnReady,
+    network?: ThreadNetwork,
+  ) => Promise<void> | void;
   onClose: () => void;
   /** Swarms of the folder (RFC-007), empty when swarms are off. */
   swarms?: SuperSwarm[];

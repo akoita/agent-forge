@@ -108,6 +108,7 @@ class SuperAgentDispatcher:
         worktree_root: str | Path | None = None,
         worktree_branch_prefix: str = "agent-forge/super",
         allow_worker_remediation: bool = False,
+        thread_network: str = "off",
     ) -> None:
         if max_concurrent_workers < 1:
             msg = "max_concurrent_workers must be >= 1"
@@ -134,6 +135,7 @@ class SuperAgentDispatcher:
         self._auto_integrate = auto_integrate
         self._verify_command = verify_command
         self._sandbox_config = sandbox_config
+        self._thread_network = thread_network
         self._sandbox_factory = sandbox_factory
         self._allow_worker_remediation = allow_worker_remediation
 
@@ -681,6 +683,7 @@ class SuperAgentDispatcher:
                 verifier_fn=verifier_fn,
                 verify_command=command,
                 sandbox_config=self._sandbox_config,
+                thread_network=self._thread_network,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
             )
@@ -738,6 +741,7 @@ class SuperAgentDispatcher:
                 verifier_fn=verifier_fn,
                 verify_command=command,
                 sandbox_config=self._sandbox_config,
+                thread_network=self._thread_network,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
                 allow_empty=True,
@@ -883,6 +887,7 @@ class SuperAgentDispatcher:
                 verifier_fn=self._verifier_fn,
                 verify_command=self._verify_command,
                 sandbox_config=self._sandbox_config,
+                thread_network=self._thread_network,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
             )
@@ -1157,6 +1162,7 @@ class SuperAgentDispatcher:
                 verifier_fn=self._verifier_fn,
                 verify_command=command,
                 sandbox_config=self._sandbox_config,
+                thread_network=self._thread_network,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
                 allow_empty=True,
