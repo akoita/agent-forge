@@ -405,3 +405,39 @@ describe("AgentPanel starter prompts", () => {
     );
   });
 });
+
+describe("PromptComposer skills", () => {
+  it("offers a skill in the / menu, marked as a skill, and inserts its name", async () => {
+    const user = userEvent.setup();
+    render(
+      <PromptComposer
+        sessionId="s1"
+        enabled
+        promptRunning={false}
+        availableCommands={[
+          { name: "diff", description: "Show the diff." },
+          {
+            name: "release-notes",
+            description: "Write release notes.",
+            input: { hint: "what to do with this skill" },
+            _meta: { agentForge: { kind: "skill", scope: "project" } },
+          },
+        ]}
+        configOptions={[modelOption]}
+        imageInputSupported={false}
+        files={[]}
+        history={[]}
+        onChangeConfig={() => {}}
+        onSend={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    const box = screen.getByLabelText("Agent prompt");
+    await user.type(box, "/rel");
+    const option = screen.getByRole("option", { name: /\/release-notes/ });
+    expect(option).toHaveTextContent("Skill · Write release notes.");
+    expect(option).not.toHaveTextContent("what to do with this skill");
+    await user.click(option);
+    expect(box).toHaveValue("/release-notes ");
+  });
+});

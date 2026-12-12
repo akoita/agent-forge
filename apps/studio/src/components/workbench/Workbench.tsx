@@ -6,6 +6,7 @@ import { ActivityBar } from "../ActivityBar";
 import { PlanPanel } from "../PlanPanel";
 import { AgentPanel } from "../AgentPanel";
 import { FileExplorer } from "../FileExplorer";
+import { ExtensionsPanel } from "../ExtensionsPanel";
 import { MemoryPanel } from "../MemoryPanel";
 import { ResizeHandle } from "../ResizeHandle";
 import { SessionSidebar } from "../SessionSidebar";
@@ -55,6 +56,7 @@ export function Workbench() {
           "view.sessions": views.sessions && views.agent,
           "view.terminal": views.terminal,
           "view.memory": views.memory,
+          "view.extensions": views.extensions,
           "view.superAgent": views.superAgent,
           "view.focus": layout.focus === "editor",
           "agent.reviewDiffs": views.reviewingDiff || views.changes,
@@ -222,6 +224,15 @@ export function Workbench() {
           onRefresh={memory.load}
           onOpenRawFile={(path) => store.showFile(path)}
           onClose={() => viewDispatch({ type: "set", patch: { memory: false } })}
+        />
+
+        <ExtensionsPanel
+          open={views.extensions}
+          connected={conn.connected}
+          load={client.listExtensions ? () => client.listExtensions!() : undefined}
+          onUseSkill={(name) => store.setDraft(`/${name} `)}
+          onOpenFile={(path) => store.showFile(path)}
+          onClose={() => viewDispatch({ type: "set", patch: { extensions: false } })}
         />
 
         {views.superAgent ? null : views.agent ? (

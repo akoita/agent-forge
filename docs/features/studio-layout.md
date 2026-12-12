@@ -4,7 +4,7 @@ Arrange Studio's panes around the agent conversation, pick a light, dark or high
 
 ## What it does
 
-- The **activity bar** on the left lists the views: Files, Changes, Agent, Sessions, Terminal, Memory and Super-Agent, then Focus, Theme, API Keys and Shortcuts. Each button is a toggle: a second click closes its view.
+- The **activity bar** on the left lists the views: Files, Changes, Agent, Sessions, Terminal, Memory, [Extensions](studio-extensions.md) and Super-Agent, then Focus, Theme, API Keys and Shortcuts. Each button is a toggle: a second click closes its view.
 - Three views have no activity bar button because another control already opens them: the action palette (`Ctrl+Shift+P`, shown in the header), **Verification** (the **Verify** pill in the status bar) and **Processes** (the status bar button that appears once the agent starts a server or a background command, or **Show running processes** in the palette).
 - Verification and Processes open as a tray docked above the status bar, so they never cover the prompt box. An empty tray says what will show there and offers a button that writes the matching prompt.
 - Each icon runs the same action as the command palette, with the same title, shortcut and enabled state. Open views show as pressed, and counts show as badges.

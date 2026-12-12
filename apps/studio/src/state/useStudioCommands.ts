@@ -67,6 +67,7 @@ export function useStudioCommands(store: StudioStore) {
       if (!views.memory) void memory.load();
       dispatch({ type: "toggle", view: "memory" });
     },
+    toggleExtensions: () => dispatch({ type: "toggle", view: "extensions" }),
     toggleSuperAgent: () => {
       if (!views.superAgent) superAgent.open();
       dispatch({ type: "toggle", view: "superAgent" });

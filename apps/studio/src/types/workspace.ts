@@ -118,6 +118,56 @@ export interface MemoryEntry {
   created_at: string;
 }
 
+/** One skill a run in this folder can load (`GET /workspace/extensions`). */
+export interface ExtensionSkill {
+  name: string;
+  description: string;
+  scope: "project" | "user" | "plugin" | "extra";
+  plugin: string;
+  location: string;
+  modelInvocable: boolean;
+  license: string;
+  compatibility: string;
+}
+
+export interface ExtensionPlugin {
+  name: string;
+  version: string;
+  description: string;
+  scope: "user" | "path" | "project";
+  format: "agent-plugins" | "claude-code";
+  enabled: boolean;
+  location: string;
+  skills: string[];
+  mcpServers: string[];
+  hooks: number;
+  notes: string[];
+}
+
+export interface ExtensionHook {
+  event: string;
+  standardEvent: string;
+  matcher: string;
+  command: string;
+  name: string;
+  source: string;
+}
+
+/** A project item left out until the user's own config allows it. */
+export interface BlockedExtension {
+  kind: "plugin" | "hooks";
+  path: string;
+  allow: string;
+}
+
+export interface ExtensionsResponse {
+  skills: ExtensionSkill[];
+  plugins: ExtensionPlugin[];
+  hooks: ExtensionHook[];
+  blocked: BlockedExtension[];
+  warnings: string[];
+}
+
 export interface MemoryResponse {
   path: string;
   entries: MemoryEntry[];
@@ -714,6 +764,7 @@ export interface WorkspaceTransport {
   writeFile(path: string, content: string): Promise<{ path: string; size: number; mtime_ns: number }>;
   getGitStatus(): Promise<GitStatusResponse>;
   getGitDiff(path?: string, staged?: boolean): Promise<GitDiffResponse>;
+  listExtensions?(): Promise<ExtensionsResponse>;
   listMemory?(): Promise<MemoryResponse>;
   addMemory?(text: string, category?: string): Promise<MemoryResponse>;
   removeMemory?(entryId: string): Promise<MemoryResponse>;

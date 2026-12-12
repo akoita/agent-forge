@@ -11,6 +11,7 @@ import type {
   SandboxActivity,
   GitDiffResponse,
   GitStatusResponse,
+  ExtensionsResponse,
   MemoryResponse,
   SuperAdmissionMode,
   SuperDispatchOptions,
@@ -667,6 +668,17 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       throw new Error(await parseErrorDetail(resp));
     }
     return (await resp.json()) as ProviderKeyResult;
+  }
+
+  async listExtensions(): Promise<ExtensionsResponse> {
+    const resp = await this.send(this.url("/workspace/extensions"), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ExtensionsResponse;
   }
 
   async listMemory(): Promise<MemoryResponse> {
