@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -216,10 +217,20 @@ class SessionLifecycleMixin(_ServerState):
         return allowed_categories, mcp_servers, execution_mode, mode_id
 
     async def _send_available_commands(self, session_id: str) -> None:
-        if self._initialized:
-            await self._send_json(
-                make_notification("session/update", build_available_commands_update(session_id))
-            )
+        if not self._initialized:
+            return
+        session = self._sessions.get(session_id)
+        extra: list[dict[str, Any]] = []
+        if session is not None and session.role != SUPERVISOR_ROLE:
+            from agent_forge.acp.session_skills import skill_commands
+
+            try:
+                extra = await asyncio.to_thread(skill_commands, self._config, session.cwd)
+            except Exception as exc:  # noqa: BLE001 - a broken skill must not block the session
+                logger.warning("acp_skill_commands_failed", error=str(exc))
+        await self._send_json(
+            make_notification("session/update", build_available_commands_update(session_id, extra))
+        )
 
     async def _handle_session_new(
         self,

@@ -992,6 +992,11 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
         dev = session.dev_session
         if dev is None or session.role == SUPERVISOR_ROLE:
             return prompt_text
+        from agent_forge.acp.session_skills import expand_skill_command
+
+        # "/<skill> request" loads that skill's instructions for this turn (#626).
+        expanded = await expand_skill_command(self._config, session.cwd, prompt_text)
+        prompt_text = expanded or prompt_text
         plan = load_plan(dev)
         before = (plan["revision"], plan["agentRevision"])
         task = turn_task(prompt_text, plan, plan_mode=session.mode_id == PLAN_MODE_ID)
