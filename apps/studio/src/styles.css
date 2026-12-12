@@ -4040,8 +4040,7 @@ button.verification-pill {
 }
 
 .thread-view-head,
-.thread-actions,
-.thread-message > * {
+.thread-actions {
   width: 100%;
   max-width: calc(var(--agent-column) + 32px);
   margin-left: auto;
@@ -4235,11 +4234,16 @@ button.verification-pill {
   color: var(--text-muted);
 }
 
+/*
+ * The thread's prompt box matches the Super-Agent's beside it: the composer
+ * brings its own padding and both use the same reading column, so the two
+ * boxes share a height and a bottom edge.
+ */
 .thread-message {
   flex: none;
   border-top: 1px solid var(--border);
-  padding: 10px 16px 12px;
   background: var(--bg-panel);
+  --agent-column: 880px;
 }
 
 .thread-message-row {
@@ -5827,7 +5831,11 @@ a.super-btn {
 }
 
 .thread-message-target {
-  margin: 0 auto 6px;
+  box-sizing: content-box;
+  width: auto;
+  max-width: var(--agent-column);
+  margin: 0 auto;
+  padding: 8px 24px 0;
   font-size: 12px;
   color: var(--text-main);
 }
