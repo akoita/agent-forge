@@ -149,7 +149,7 @@ async def _run_agent(
 
     task += describe_outputs(outputs)
     sandbox_config = _build_sandbox_config(cfg, repo_path=repo)
-    agent_config = _build_agent_config(cfg, provider_name, profile=profile)
+    agent_config = _build_agent_config(cfg, provider_name, profile=profile, repo_path=repo)
     prompt_scope = profile.prompt_scope if profile else None
     completion_contract = resolve_completion_contract(
         profile=profile,
@@ -163,7 +163,7 @@ async def _run_agent(
     tools = create_default_registry()
     attach_skill_tool(cfg, tools, repo)
     attach_web_tools(cfg, tools, enabled=agent_config.web_tools)
-    mcp_manager = await _attach_mcp_tools(cfg, tools)
+    mcp_manager = await _attach_mcp_tools(cfg, tools, repo)
     try:
         run_holder: list[AgentRun] = []
         attach_subagent_tool(
@@ -383,7 +383,7 @@ async def _run_agent_queued(
     from agent_forge.orchestration.worker import Worker
     from agent_forge.orchestration.worktree import DEFAULT_BRANCH_PREFIX, is_git_repo
 
-    agent_config = _build_agent_config(cfg, provider_name)
+    agent_config = _build_agent_config(cfg, provider_name, repo_path=repo)
     raw_queue_cfg = getattr(cfg, "queue", None)
     queue_cfg = raw_queue_cfg if isinstance(raw_queue_cfg, QueueSettings) else None
     effective_concurrency = max(
@@ -522,11 +522,12 @@ def _build_agent_config(
     provider_name: str,
     *,
     profile: Any | None = None,
+    repo_path: str | Path | None = None,
 ) -> Any:
     """Build an ``AgentConfig`` from resolved settings (see ``runner.build_agent_config``)."""
     from agent_forge.agent.runner import build_agent_config
 
-    return build_agent_config(cfg, provider_name, profile=profile)
+    return build_agent_config(cfg, provider_name, profile=profile, repo_path=repo_path)
 
 
 def _provider_base_url(cfg: ForgeConfig, provider_name: str) -> str | None:

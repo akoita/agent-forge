@@ -350,7 +350,9 @@ class Agent:
         from agent_forge.agent.runner import build_agent_config, run_agent_task
         from agent_forge.agent.verification import VerificationWorkspace, describe_outputs
 
-        agent_config = build_agent_config(self.config, self.provider, profile=self.profile)
+        agent_config = build_agent_config(
+            self.config, self.provider, profile=self.profile, repo_path=repo_path
+        )
         agent_config.model = self.model
         agent_config.hooks = [*agent_config.hooks, *self._hooks]
         if dev_session is not None:

@@ -4,6 +4,18 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Plugins in the open Agent Plugins format (#624, [guide](docs/features/plugins.md), [ADR-051](docs/adr/051-open-standards-for-plugins-skills-and-hooks.md)):** a folder with `plugin.json`, `skills/` and `mcp.json` that follows the [Agent Plugins specification v1.0.0](https://agent-plugins.org/specification) now loads from `~/.agent-forge/plugins/`, `~/.agents/plugins/` or `[plugins] paths`. Its skills join the catalog and its MCP servers join the run, with `PLUGIN_ROOT` and `PLUGIN_DATA` set. Claude Code plugins (`.claude-plugin/plugin.json`, `.mcp.json`, `hooks/hooks.json`) load too. Plugins inside a project stay off until user config sets `plugins.allow_project`. New commands: `agent-forge plugins list` and `plugins validate <folder>`. `ForgeConfig` gains `plugins` (additive).
+- **Hook files from other agents (#625, [guide](docs/features/lifecycle-hooks.md#use-a-hooks-file-from-another-agent)):** `~/.agent-forge/hooks.json` and `[hooks] files` read the `hooks.json` format Claude Code, VS Code and plugins use. `PreToolUse`, `PostToolUse`, `Stop`, `SessionStart` and `SessionEnd` map to Agent Forge's events, matchers accept standard tool names (`Bash`, `Write|Edit`), and the hook receives the standard event, tool and argument names. `agent-forge hooks list` shows active hooks and their source.
+- **Agent Skills validator and remaining fields (#623, [conformance](docs/features/open-standards.md)):** `agent-forge skills validate <folder>` checks a skill against every rule of the [Agent Skills specification](https://agentskills.io/specification), and `agent-forge skills list` shows what a run loads. `license` and `metadata` are now read, and `compatibility` over 500 characters is reported. The new conformance page covers Agent Skills, Agent Plugins, AGENTS.md and hooks rule by rule.
+
+### Changed
+- **AGENTS.md precedence is stated to the model (#623):** the instructions block now says that the user's own request overrides the files, as [agents.md](https://agents.md/) defines.
+- **The sandbox mounts `.agent-forge/hooks.json`, `.agent-forge/plugins` and `.agents/plugins` read-only,** like `.git/hooks`, because they start host commands once you allow them.
+
+### Fixed
+- **Hooks now run in Studio and editor sessions (#625):** ACP sessions built their run settings without the configured hooks, so hooks only ran in `agent-forge run`, `chat` and the SDK.
+
 ## [0.15.0] - 2026-12-12
 
 ### Added

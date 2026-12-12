@@ -13,7 +13,7 @@ import pytest
 from agent_forge.agent.prompts import build_system_prompt
 from agent_forge.agent.runner import attach_skill_tool
 from agent_forge.config import ForgeConfig, SkillsSettings
-from agent_forge.skills.loader import discover_skills, parse_skill
+from agent_forge.skills.loader import discover_skills, parse_skill, validate_skill
 from agent_forge.tools import create_default_registry
 from agent_forge.tools.activate_skill import ActivateSkillTool
 
@@ -246,3 +246,83 @@ def test_user_skills_may_be_links(dirs: tuple[Path, Path], tmp_path: Path) -> No
     linked.parent.mkdir(parents=True)
     linked.symlink_to(outside, target_is_directory=True)
     assert "mine" in discover_skills(repo, home=home).skills
+
+
+# ---- specification fields and the strict validator (#623) -------------------
+
+
+def test_license_and_metadata_are_kept(dirs: tuple[Path, Path]) -> None:
+    repo, home = dirs
+    extra = 'license: Apache-2.0\nmetadata:\n  author: example-org\n  version: "1.0"\n'
+    _write_skill(repo / ".agents/skills", "pdf-processing", "Handle PDFs.", extra=extra)
+    skill = discover_skills(repo, home=home).skills["pdf-processing"]
+    assert skill.license == "Apache-2.0"
+    assert dict(skill.metadata) == {"author": "example-org", "version": "1.0"}
+
+
+def test_validate_accepts_a_conforming_skill(tmp_path: Path) -> None:
+    extra = "license: MIT\ncompatibility: Requires git\nallowed-tools: Bash(git:*) Read\n"
+    folder = _write_skill(tmp_path, "code-review", "Review code. Use on diffs.", extra=extra)
+    assert validate_skill(folder) == []
+    assert validate_skill(folder / "SKILL.md") == []
+
+
+@pytest.mark.parametrize(
+    ("name", "extra", "why"),
+    [
+        ("PDF-Processing", "", "naming rules"),
+        ("-pdf", "", "naming rules"),
+        ("pdf--processing", "", "naming rules"),
+        ("x" * 65, "", "naming rules"),
+        ("ok", "compatibility: " + "c" * 501 + "\n", "compatibility is over 500"),
+        ("ok", "metadata: text\n", "metadata is not a mapping"),
+        ("ok", "metadata:\n  version: 1\n", "metadata values should be strings"),
+        ("ok", "model: fast\n", "unknown front matter field 'model'"),
+        ("ok", "license: [a]\n", "'license' must be text"),
+    ],
+)
+def test_validate_reports_each_spec_rule(tmp_path: Path, name: str, extra: str, why: str) -> None:
+    folder = _write_skill(tmp_path, name, "A description.", extra=extra)
+    assert any(why in problem for problem in validate_skill(folder))
+
+
+def test_validate_reports_structure_problems(tmp_path: Path) -> None:
+    assert "file is missing" in validate_skill(tmp_path)[0]
+    folder = _write_skill(tmp_path, "renamed", "A description.")
+    folder.rename(tmp_path / "other")
+    assert any("does not match folder" in p for p in validate_skill(tmp_path / "other"))
+    long = _write_skill(tmp_path, "long", "d" * 1025)
+    assert any("description is over 1024" in p for p in validate_skill(long))
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    (empty / "SKILL.md").write_text("---\nname: empty\n---\nBody\n", encoding="utf-8")
+    assert any("'description' is missing" in p for p in validate_skill(empty))
+    loose = tmp_path / "loose"
+    loose.mkdir()
+    (loose / "SKILL.md").write_text(
+        "---\nname: loose\ndescription: Use when: needed\n---\n", encoding="utf-8"
+    )
+    assert "cannot parse front matter" in validate_skill(loose)[0]
+
+
+def test_skills_validate_command(tmp_path: Path) -> None:
+    from click.testing import CliRunner
+
+    from agent_forge.cli import main
+
+    good = _write_skill(tmp_path, "good", "A description.")
+    bad = _write_skill(tmp_path, "Bad", "A description.")
+    assert CliRunner().invoke(main, ["skills", "validate", str(good)]).exit_code == 0
+    assert CliRunner().invoke(main, ["skills", "validate", str(bad)]).exit_code == 1
+
+
+def test_agents_md_block_says_the_user_request_wins(tmp_path: Path) -> None:
+    from agent_forge.agent.instructions import discover_repo_instructions
+
+    (tmp_path / "AGENTS.md").write_text("Use tabs.", encoding="utf-8")
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "AGENTS.md").write_text("Use spaces here.", encoding="utf-8")
+    found = discover_repo_instructions(tmp_path, target_paths=["pkg/mod.py"])
+    assert [f.rel_path for f in found.files] == ["AGENTS.md", "pkg/AGENTS.md"]
+    assert "More specific directory instructions override broader" in found.rendered
+    assert "The user's own request overrides these files." in found.rendered

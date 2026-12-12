@@ -16,7 +16,7 @@ The approval policy (`auto`, `prompt`, `deny`) runs after your `pre_tool` hooks,
 
 ## Where it runs
 
-`agent-forge run`, `chat`, ACP sessions (Studio and editors) and Code Mode. Hooks run on your machine, in the workspace folder, not in the sandbox.
+`agent-forge run`, `chat`, ACP sessions (Studio and editors, except the Super-Agent's own chat) and Code Mode. Hooks run on your machine, in the workspace folder, not in the sandbox.
 
 ## How to use it
 
@@ -44,6 +44,17 @@ hooks:
     entry_point: my_package.hooks:lint_changed_file
 ```
 
+### Use a hooks file from another agent
+
+Agent Forge also reads `hooks.json` files in the format Claude Code, VS Code and plugin packages use. Put one at `~/.agent-forge/hooks.json`, or list files in `[hooks] files`:
+
+```json
+{"hooks": {"PreToolUse": [{"matcher": "Bash",
+  "hooks": [{"type": "command", "command": "~/hooks/no_rm.sh", "timeout": 10}]}]}}
+```
+
+Hooks from such a file use the standard names. `Bash` matches `run_shell`, `Write|Edit` matches the file tools, and the event carries `hook_event_name: "PreToolUse"`, `tool_name: "Bash"` and `file_path`. Unsupported events and `prompt` handlers are reported and skipped. `agent-forge hooks list` shows every active hook and its source. Details: [open standards conformance](open-standards.md#hooks).
+
 ### The protocol
 
 The hook reads one JSON event on stdin:
@@ -68,7 +79,7 @@ Claude Code's output shape (`hookSpecificOutput.permissionDecision`, `updatedInp
 
 ## Security model
 
-- **A repository cannot add hooks.** `[hooks]` in a project's `agent-forge.toml` is ignored unless your user config sets `hooks.allow_project = true`.
+- **A repository cannot add hooks.** `[hooks]` in a project's `agent-forge.toml` and a project's `.agent-forge/hooks.json` are ignored unless your user config sets `hooks.allow_project = true`. The sandbox mounts that file read-only, so the agent cannot write it.
 - **No secrets.** Environment variables named like keys, tokens, secrets or passwords are removed before a hook command starts.
 - **Fail closed before tools.** A `pre_tool` hook that crashes or times out denies the call.
 - **Bounded stop loops.** A stop hook can send the model back at most three times per run.

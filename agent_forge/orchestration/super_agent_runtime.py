@@ -102,7 +102,7 @@ def build_super_dispatcher(
         api_key = resolve_worker_api_key(cfg, provider_name)
         prov_cfg = cfg.providers.get(provider_name)
         base_url = prov_cfg.base_url if prov_cfg is not None else ""
-        agent_cfg = build_agent_config(cfg, provider_name)
+        agent_cfg = build_agent_config(cfg, provider_name, repo_path=repo_str)
         sb_cfg = build_sandbox_config(cfg, repo_path=repo_str)
         extra_kwargs: dict[str, Any] = {}
         if base_url:

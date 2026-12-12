@@ -163,7 +163,7 @@ def _build_stdio_env(settings: MCPServerSettings) -> dict[str, str]:
         if val is not None:
             env[key] = val
     for key, raw_val in settings.env.items():
-        env[key] = _expand_env_value(raw_val)
+        env[key] = _expand_env_value(raw_val) if settings.expand_env else raw_val
     return env
 
 
@@ -514,7 +514,8 @@ class HttpMCPTransport(MCPTransport):
         if self._client is None:
             # 307/308 keep the POST; httpx drops Authorization on cross-origin hops.
             self._client = httpx.AsyncClient(
-                timeout=self._settings.timeout_seconds, follow_redirects=True
+                timeout=self._settings.timeout_seconds,
+                follow_redirects=self._settings.follow_redirects,
             )
         return self._client
 
