@@ -18,6 +18,9 @@ interface VerificationPanelProps {
   onAskFix: (prompt: string) => void;
 }
 
+/** Prompt put in the prompt box from the empty state. */
+export const RUN_CHECKS_PROMPT = "Run the tests and summarize any failures with their likely cause.";
+
 function statusOf(run: VerificationRun): { label: string; tone: string } {
   if (run.running) return { label: "running", tone: "running" };
   if (run.exitCode === 0) return { label: "passed", tone: "passed" };
@@ -94,7 +97,15 @@ export function VerificationPanel({ run, onClose, onOpenLocation, onRerun, onAsk
       </header>
 
       {!shown || !status ? (
-        <p className="processes-empty">The latest turn ran no command. Checks the agent runs appear here.</p>
+        <div className="processes-empty">
+          <p>
+            No check has run yet. When the agent runs tests, a linter or a build, this shows the command, whether it
+            passed, and the failing tests with links to their lines.
+          </p>
+          <button type="button" className="tray-btn" onClick={() => onAskFix(RUN_CHECKS_PROMPT)}>
+            Ask the agent to run the tests
+          </button>
+        </div>
       ) : (
         <>
           <div className="verification-head">

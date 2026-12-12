@@ -200,7 +200,10 @@ export function MemoryPanel({
 
       <ul className="memory-list">
         {entries.length === 0 ? (
-          <li className="empty-hint">No learnings yet. They are saved in {memoryPath || DEFAULT_PATH}.</li>
+          <li className="empty-hint">
+            No notes yet. Add one above, such as a test command or a convention, and the agent reads it at the start
+            of every session. Notes are saved in {memoryPath || DEFAULT_PATH}.
+          </li>
         ) : filtered.length === 0 ? (
           <li className="empty-hint">No learning matches “{query.trim()}”.</li>
         ) : (

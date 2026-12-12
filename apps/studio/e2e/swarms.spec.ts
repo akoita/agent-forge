@@ -201,3 +201,36 @@ for (const theme of ["light", "contrast"] as const) {
     await expect(page).toHaveScreenshot(`swarm-compare-${theme}.png`, { animations: "disabled", caret: "hide" });
   });
 }
+
+test("the header's Swarms chip explains swarms and turns them on for the folder", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockBridge(page, { layout: { ...LAYOUT, theme: "dark" } });
+  let enabled = false;
+  const posted: unknown[] = [];
+  await page.route("**/workspace/super/swarms", (route) => json(route, { enabled, swarms: [] }));
+  await page.route("**/workspace/super/swarms/settings", (route) => {
+    const body = route.request().postDataJSON() as { enabled: boolean };
+    posted.push(body);
+    enabled = body.enabled;
+    return json(route, { enabled, swarms: [] });
+  });
+  await connect(page);
+  await page.getByRole("button", { name: "Super-Agent" }).click();
+
+  const panel = page.getByRole("complementary", { name: "Super-Agent" });
+  const chip = panel.getByRole("button", { name: /Swarms/ });
+  await expect(chip).toContainText("Experimental");
+  await expect(chip).toContainText("off");
+  // The chip sits in the header: no bar is added until it is opened.
+  await expect(panel.getByRole("region", { name: "Swarms" })).toHaveCount(0);
+
+  await chip.click();
+  const menu = panel.getByRole("region", { name: "Swarms" });
+  await expect(menu).toContainText("Off for this folder");
+  await menu.getByRole("button", { name: "Turn on swarms" }).click();
+  await expect(menu).toContainText("On for this folder");
+  await expect(menu.getByRole("list", { name: "Try asking" })).toContainText("Try this three ways");
+  await expect(chip).not.toContainText("off");
+  expect(posted).toEqual([{ enabled: true }]);
+  if (process.env.SWARM_SHOTS) await page.screenshot({ path: `${process.env.SWARM_SHOTS}/swarms-menu-on.png` });
+});

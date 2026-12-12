@@ -390,7 +390,70 @@ describe("SuperAgentPanel with swarms", () => {
     const card = screen.getByRole("region", { name: "Swarm Add clamp" });
     await user.click(within(card).getByRole("button", { name: /^Open$/ }));
     expect(onSelectSwarm).toHaveBeenCalledWith("swm-aaaaaaaaaa");
+    // The swarm summary lives in the header; the list opens from it.
+    const chip = screen.getByRole("button", { name: /Swarms/ });
+    expect(chip).toHaveTextContent("1 open");
+    expect(chip).toHaveTextContent("Experimental");
+    expect(screen.queryByRole("region", { name: "Swarms" })).toBeNull();
+    await user.click(chip);
     const list = screen.getByRole("region", { name: "Swarms" });
-    expect(list).toHaveTextContent("1 open");
+    expect(within(list).getByRole("button", { name: /Add clamp/ })).toBeInTheDocument();
+  });
+
+  it("shows the Swarms chip before any swarm exists and turns swarms on from it", async () => {
+    const user = userEvent.setup();
+    const onSetSwarmsEnabled = vi.fn();
+    const props = {
+      chat: chat([]),
+      threads: [],
+      counts: {},
+      settings: null,
+      selectedThreadId: null,
+      threadDetail: null,
+      busy: false,
+      modelLabel: "",
+      onSelectThread: vi.fn(),
+      onMessageThread: vi.fn(),
+      onClose: vi.fn(),
+      swarms: [],
+      onSelectSwarm: vi.fn(),
+      onSetSwarmsEnabled,
+    };
+    const { rerender } = render(<SuperAgentPanel {...props} swarmsEnabled={false} />);
+    const chip = screen.getByRole("button", { name: /Swarms/ });
+    expect(chip).toHaveTextContent("off");
+    expect(chip).toHaveTextContent("Experimental");
+    await user.click(chip);
+    const menu = screen.getByRole("region", { name: "Swarms" });
+    expect(menu).toHaveTextContent("Off for this folder");
+    await user.click(within(menu).getByRole("button", { name: "Turn on swarms" }));
+    expect(onSetSwarmsEnabled).toHaveBeenCalledWith(true);
+
+    rerender(<SuperAgentPanel {...props} swarmsEnabled />);
+    const on = screen.getByRole("region", { name: "Swarms" });
+    expect(on).toHaveTextContent("On for this folder");
+    expect(within(on).getByRole("list", { name: "Try asking" })).toHaveTextContent("Try this three ways");
+    expect(screen.getByRole("button", { name: /Swarms/ })).not.toHaveTextContent("off");
+    await user.click(within(on).getByRole("button", { name: "Turn off" }));
+    expect(onSetSwarmsEnabled).toHaveBeenLastCalledWith(false);
+  });
+
+  it("hides the Swarms chip when the bridge has no swarms", () => {
+    render(
+      <SuperAgentPanel
+        chat={chat([])}
+        threads={[]}
+        counts={{}}
+        settings={null}
+        selectedThreadId={null}
+        threadDetail={null}
+        busy={false}
+        modelLabel=""
+        onSelectThread={vi.fn()}
+        onMessageThread={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /Swarms/ })).toBeNull();
   });
 });

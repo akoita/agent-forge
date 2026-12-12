@@ -263,27 +263,95 @@ export function SwarmCard({ swarm, busy, onOpen, onOpenThread, onCancel }: Swarm
   );
 }
 
-/** Every swarm of the folder, one line each, above the chat. */
-export function SwarmList({
+/** The header chip that opens the swarm menu; swarms are experimental. */
+export function SwarmsToggle({
   swarms,
-  selectedId,
-  onSelect,
+  enabled,
+  open,
+  onToggle,
 }: {
   swarms: SuperSwarm[];
+  enabled: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const running = swarms.filter(isSwarmOpen).length;
+  return (
+    <button
+      type="button"
+      className="thread-list-head swarms-toggle"
+      aria-expanded={open}
+      aria-controls="super-swarm-list"
+      title={open ? "Hide swarms" : "Swarms: several threads on one goal (experimental)"}
+      onClick={onToggle}
+    >
+      {open ? <ChevronDown size={ICON} /> : <ChevronRight size={ICON} />}
+      <Users size={ICON} aria-hidden="true" />
+      <span className="thread-list-title">Swarms</span>
+      {swarms.length > 0 ? <span className="thread-list-total">{swarms.length}</span> : null}
+      {running > 0 ? <span className="thread-counts">{running} open</span> : null}
+      {enabled ? null : <span className="swarms-off">off</span>}
+      <span className="experimental-badge">Experimental</span>
+    </button>
+  );
+}
+
+/** Example asks that make the Super-Agent propose each swarm pattern. */
+const SWARM_EXAMPLES: { pattern: string; ask: string }[] = [
+  { pattern: "Best of N", ask: "Try this three ways and let me pick the best." },
+  { pattern: "Split", ask: "Build the endpoint and its docs in parallel." },
+  { pattern: "Review", ask: "Review my uncommitted changes with a swarm." },
+  { pattern: "Hypothesis", ask: "Find out why tests/test_api.py fails." },
+];
+
+/** The swarm menu: what swarms are, the folder's on/off switch, and every swarm. */
+export function SwarmsPanel({
+  swarms,
+  enabled,
+  selectedId,
+  onSelect,
+  onSetEnabled,
+}: {
+  swarms: SuperSwarm[];
+  enabled: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onSetEnabled?: (enabled: boolean) => void;
 }) {
-  const [collapsed, setCollapsed] = useState(true);
-  const open = swarms.filter(isSwarmOpen).length;
   return (
-    <section className="thread-list swarm-list" aria-label="Swarms">
-      <button type="button" className="thread-list-head" aria-expanded={!collapsed} onClick={() => setCollapsed((p) => !p)}>
-        {collapsed ? <ChevronRight size={ICON} /> : <ChevronDown size={ICON} />}
-        <span className="thread-list-title">Swarms</span>
-        <span className="thread-list-total">{swarms.length}</span>
-        {open > 0 ? <span className="thread-counts">{open} open</span> : null}
-      </button>
-      {collapsed ? null : (
+    <section className="thread-list swarm-list" id="super-swarm-list" aria-label="Swarms">
+      <div className="swarm-intro">
+        <p>
+          A swarm runs several threads on one goal and keeps one result. Each member costs about one thread, so the
+          Super-Agent proposes a swarm only when it is worth it, and you approve every plan with its cost estimate
+          first.
+        </p>
+        <div className="swarm-intro-row">
+          <span className={`swarm-state-line${enabled ? " is-on" : ""}`}>
+            {enabled ? "On for this folder" : "Off for this folder"}
+          </span>
+          {onSetEnabled ? (
+            <button
+              type="button"
+              className={enabled ? "super-btn" : "super-btn super-btn-primary"}
+              onClick={() => onSetEnabled(!enabled)}
+            >
+              {enabled ? "Turn off" : "Turn on swarms"}
+            </button>
+          ) : null}
+        </div>
+        {enabled ? (
+          <ul className="swarm-examples" aria-label="Try asking">
+            {SWARM_EXAMPLES.map((ex) => (
+              <li key={ex.pattern}>
+                <span className="swarm-example-pattern">{ex.pattern}</span>
+                <span className="swarm-example-ask">&ldquo;{ex.ask}&rdquo;</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      {swarms.length > 0 ? (
         <ul className="swarm-list-rows">
           {swarms.map((s) => {
             const look = swarmStateLook(s.state);
@@ -304,7 +372,7 @@ export function SwarmList({
             );
           })}
         </ul>
-      )}
+      ) : null}
     </section>
   );
 }

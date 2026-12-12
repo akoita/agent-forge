@@ -195,6 +195,8 @@ class ThreadSettings:
     model: str | None = None
     #: What to do with a thread's committed branch; None follows the config.
     on_ready: str | None = None
+    #: Whether the Super-Agent may propose swarms here; None follows the config.
+    swarms: bool | None = None
 
 
 def _git_out(root: Path, *args: str) -> subprocess.CompletedProcess[str]:

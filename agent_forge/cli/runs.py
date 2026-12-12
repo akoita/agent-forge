@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +13,13 @@ from rich.panel import Panel
 from rich.table import Table
 
 from agent_forge.cli._console import console, err_console
+from agent_forge.cli.headless import (
+    MACHINE_FORMATS,
+    STREAM_JSON,
+    JsonlEventWriter,
+    read_task_and_instructions,
+    run_headless,
+)
 from agent_forge.cli.run_support import (
     _apply_model_profile,
     _apply_resume_budget_overrides,
@@ -39,7 +45,24 @@ from agent_forge.config import USER_CONFIG_DIR, load_config
 
 
 @click.command()
-@click.option("--task", required=True, help="Coding task description")
+@click.option("--task", default=None, help="Task description ('-' reads standard input).")
+@click.option(
+    "--task-file",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Read the task description from a file.",
+)
+@click.option(
+    "--instructions",
+    default=None,
+    help="Your own instructions, added to the system prompt ('-' reads standard input).",
+)
+@click.option(
+    "--instructions-file",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Read your own instructions from a file.",
+)
 @click.option("--repo", required=True, help="Path to target repository")
 @click.option("--verify-command", help="Verify a coding patch from a fresh Git checkout.")
 @click.option(
@@ -195,8 +218,8 @@ from agent_forge.config import USER_CONFIG_DIR, load_config
 @click.option(
     "--output-format",
     default="text",
-    type=click.Choice(["text", "json"], case_sensitive=False),
-    help="Render a human summary or a machine-readable JSON result.",
+    type=click.Choice(["text", "json", "stream-json"], case_sensitive=False),
+    help="A human summary, one JSON result, or live JSON event lines ending with the result.",
 )
 @click.option(
     "--report-file",
@@ -254,7 +277,10 @@ from agent_forge.config import USER_CONFIG_DIR, load_config
     help="Restart from a handoff file once the conversation passes this many tokens.",
 )
 def run(
-    task: str,
+    task: str | None,
+    task_file: Path | None,
+    instructions: str | None,
+    instructions_file: Path | None,
     repo: str,
     model: str | None,
     provider: str | None,
@@ -297,6 +323,10 @@ def run(
     context_reset_tokens: int | None,
 ) -> None:
     """Run an agent task on a repository."""
+    task, instructions = read_task_and_instructions(
+        task, task_file, instructions, instructions_file
+    )
+    output_format = output_format.lower()
     # --- Resolve profile early so it can override provider/model ---
     resolved_profile = None
     if profile is not None:
@@ -364,7 +394,7 @@ def run(
     _validate_outputs(outputs, verify_command, queue_backend)
 
     if queue_backend is not None:
-        if output_format == "json" or report_file is not None:
+        if output_format in MACHINE_FORMATS or report_file is not None:
             err_console.print(
                 "[red]Machine-readable output is not supported in queue mode yet.[/red]"
             )
@@ -382,29 +412,31 @@ def run(
             )
         )
     else:
-        diag_stream = sys.stderr if output_format == "json" else sys.stdout
-        with redirect_stdout(diag_stream):
-            try:
-                result = asyncio.run(
-                    _run_agent(
-                        task,
-                        repo,
-                        cfg,
-                        provider_name,
-                        api_key,
-                        profile=resolved_profile,
-                        verify_command=verify_command,
-                        contract_mode=contract,
-                        outputs=list(outputs) or None,
-                    ),
-                )
-            finally:
-                diag_stream.flush()
+        diag_stream = sys.stderr if output_format in MACHINE_FORMATS else sys.stdout
+        event_writer = JsonlEventWriter(sys.stdout) if output_format == STREAM_JSON else None
+        result = run_headless(
+            _run_agent(
+                task,
+                repo,
+                cfg,
+                provider_name,
+                api_key,
+                profile=resolved_profile,
+                verify_command=verify_command,
+                contract_mode=contract,
+                outputs=list(outputs) or None,
+                instructions=instructions,
+                event_writer=event_writer,
+            ),
+            diagnostics=diag_stream,
+            event_writer=event_writer,
+        )
         _emit_run_output(
             result,
             output_format=output_format,
             report_file=report_file,
             profile=resolved_profile,
+            event_writer=event_writer,
         )
         _exit_on_verification_failure(verify_command, result.state.value)
 
@@ -552,8 +584,8 @@ def events(
 @click.option(
     "--output-format",
     default="text",
-    type=click.Choice(["text", "json"], case_sensitive=False),
-    help="Render a human summary or a machine-readable JSON result.",
+    type=click.Choice(["text", "json", "stream-json"], case_sensitive=False),
+    help="A human summary, one JSON result, or live JSON event lines ending with the result.",
 )
 @click.option(
     "--report-file",
@@ -606,26 +638,32 @@ def resume(
         cfg.sandbox.backend = sandbox_backend.lower()
     api_key = _require_provider_key(cfg, agent_run.config.provider)
     effective_verify = verify_command if verify_command is not None else checkpoint.verify_command
-    diagnostics = sys.stderr if output_format == "json" else sys.stdout
-    with redirect_stdout(diagnostics):
-        try:
-            result = asyncio.run(
-                _execute_with_workspace(
-                    agent_run,
-                    cfg,
-                    agent_run.config.provider,
-                    api_key,
-                    create_default_registry(),
-                    EventBus(),
-                    verify_command=effective_verify,
-                    base_revision=checkpoint.base_revision,
-                    initial_patch=checkpoint.partial_patch,
-                )
-            )
-        finally:
-            diagnostics.flush()
+    output_format = output_format.lower()
+    diagnostics = sys.stderr if output_format in MACHINE_FORMATS else sys.stdout
+    event_writer = JsonlEventWriter(sys.stdout) if output_format == STREAM_JSON else None
 
-    _emit_run_output(result, output_format=output_format, report_file=report_file)
+    async def _resume() -> Any:
+        event_bus = EventBus()
+        if event_writer is not None:
+            await event_writer.attach(event_bus)
+        return await _execute_with_workspace(
+            agent_run,
+            cfg,
+            agent_run.config.provider,
+            api_key,
+            create_default_registry(),
+            event_bus,
+            verify_command=effective_verify,
+            base_revision=checkpoint.base_revision,
+            initial_patch=checkpoint.partial_patch,
+            stream_tokens=event_writer is not None,
+        )
+
+    result = run_headless(_resume(), diagnostics=diagnostics, event_writer=event_writer)
+
+    _emit_run_output(
+        result, output_format=output_format, report_file=report_file, event_writer=event_writer
+    )
     _exit_on_verification_failure(effective_verify, result.state.value)
 
 

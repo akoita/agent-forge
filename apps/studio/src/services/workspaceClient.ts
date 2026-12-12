@@ -977,6 +977,19 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return (await resp.json()) as SwarmsResponse;
   }
 
+  async setSwarmsEnabled(enabled: boolean): Promise<SwarmsResponse> {
+    const resp = await this.send(this.url("/workspace/super/swarms/settings"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify({ enabled }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as SwarmsResponse;
+  }
+
   async getSwarm(swarmId: string): Promise<SwarmDetailResponse> {
     const resp = await this.send(this.url(`/workspace/super/swarms/${encodeURIComponent(swarmId)}`), {
       method: "GET",

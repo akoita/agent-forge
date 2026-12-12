@@ -4,7 +4,12 @@ Run several Super-Agent threads on one goal under one cost and time cap, and int
 
 ## What it does
 
-A swarm runs several threads on one goal and ends in one integration ([RFC-007](../rfcs/007-agent-swarms.md)). Swarms are off by default; turn them on with `super_agent.swarms_enabled = true` in `agent-forge.toml`.
+A swarm runs several threads on one goal and ends in one integration ([RFC-007](../rfcs/007-agent-swarms.md)). Swarms are off by default. Turn them on in one of two ways:
+
+- **In Studio, for one folder:** open the Super-Agent, click the **Swarms** chip in its header, then **Turn on swarms**. Studio remembers the choice for that folder, and it wins over the config. The chip also lists the folder's swarms.
+- **For every folder:** set `super_agent.swarms_enabled = true` in `agent-forge.toml`.
+
+The change applies from your next message to the Super-Agent.
 
 With swarms on, the Super-Agent gets six more tools and follows the bundled `swarm` skill ([`agent_forge/skills/swarm/SKILL.md`](../../agent_forge/skills/swarm/SKILL.md)) on when to swarm and which pattern fits. Four patterns can be started today: `best_of_n` (several attempts, keep one), `split` (disjoint parts, merge all), `review` (read-only critics, one checked report) and `hypothesis` (investigators test possible causes of a failure).
 

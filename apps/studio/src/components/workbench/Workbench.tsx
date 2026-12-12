@@ -19,7 +19,7 @@ const EXPLORER_WIDTH_MAX = 480;
 /** The activity bar and the main row: files, agent, editor column and side panels. */
 export function Workbench() {
   const { store, actions } = useStudio();
-  const { views, viewDispatch, layout, updateLayout, agent, conn, editor, tree, memory, superAgent, sandbox, client } =
+  const { views, viewDispatch, layout, updateLayout, agent, conn, editor, tree, memory, superAgent, client } =
     store;
   const mainRowRef = useRef<HTMLDivElement>(null);
   const sandboxImages = useMemo<SandboxImageClient | undefined>(() => {
@@ -54,8 +54,6 @@ export function Workbench() {
           "view.agent": views.agent,
           "view.sessions": views.sessions && views.agent,
           "view.terminal": views.terminal,
-          "agent.verify": views.verification,
-          "view.processes": views.processes,
           "view.memory": views.memory,
           "view.superAgent": views.superAgent,
           "view.focus": layout.focus === "editor",
@@ -69,7 +67,6 @@ export function Workbench() {
             : store.allDiffs.filter((d) => !d.applied).length,
           "view.superAgent": superAgent.waitingCount,
           "view.sessions": agent.waitingSessionIds.length,
-          "view.processes": sandbox.runningCount,
         }}
       />
       <div className="studio-main" ref={mainRowRef}>
@@ -174,6 +171,10 @@ export function Workbench() {
             onSaveSettings={client.updateThreadSettings ? superAgent.saveSettings : undefined}
             onClose={() => viewDispatch({ type: "set", patch: { superAgent: false } })}
             swarms={superAgent.swarms}
+            swarmsEnabled={superAgent.swarmsEnabled}
+            onSetSwarmsEnabled={
+              client.setSwarmsEnabled && superAgent.swarmsAvailable ? superAgent.setSwarmsEnabled : undefined
+            }
             selectedSwarmId={superAgent.selectedSwarmId}
             swarmDetail={superAgent.swarmDetail}
             onSelectSwarm={superAgent.selectSwarm}

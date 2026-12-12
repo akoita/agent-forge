@@ -181,7 +181,7 @@ worktree_branch_prefix = "agent-forge/super"
 auto_integrate = true
 on_thread_ready = "ask"         # Studio threads: "ask", "merge", or "pull_request"
 approval_mode = "prompt"        # "auto", "prompt", or "deny"
-swarms_enabled = false          # opt-in agent swarms (experimental, RFC-007)
+swarms_enabled = false          # opt-in agent swarms (experimental, RFC-007); Studio's Swarms chip overrides it per folder
 swarm_default_members = 3       # members in a new swarm plan (1..16)
 swarm_max_members = 8           # largest swarm a plan may ask for (1..16)
 swarm_default_max_cost_usd = 1.0   # cost cap per swarm; never above max_total_cost_usd
@@ -347,7 +347,7 @@ agent-forge list
 agent-forge config        # Show resolved configuration
 ```
 
-Machine-readable `--output-format json` is available in direct mode; queue-backed runs emit human-oriented status.
+Machine-readable `--output-format json` and the live `stream-json` lines are available in direct mode; queue-backed runs emit human-oriented status. See [Headless automation](features/headless-automation.md).
 
 ## Common Setups
 

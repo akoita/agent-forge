@@ -127,15 +127,20 @@ async def _run_agent(
     verify_command: str | None = None,
     contract_mode: str = "auto",
     outputs: list[str] | None = None,
+    instructions: str | None = None,
+    event_writer: Any | None = None,
 ) -> Any:
     """Execute the full agent pipeline (direct mode).
 
     Creates an ``EventBus`` so lifecycle events are emitted even in
-    direct mode — this enables observability subscribers.
+    direct mode — this enables observability subscribers. *instructions* is
+    the caller's own text, added to the system prompt; *event_writer* receives
+    the live stream events (``--output-format stream-json``).
     """
     from agent_forge.agent.contracts import resolve_completion_contract
     from agent_forge.agent.models import AgentRun
     from agent_forge.agent.runner import (
+        APP_INSTRUCTIONS_HEADER,
         _attach_mcp_tools,
         _resolve_context_engine_for_config,
         attach_skill_tool,
@@ -160,6 +165,8 @@ async def _run_agent(
     context_engine = _resolve_context_engine_for_config(repo, task, cfg, agent_config)
 
     event_bus = EventBus()
+    if event_writer is not None:
+        await event_writer.attach(event_bus)
     tools = create_default_registry()
     attach_skill_tool(cfg, tools, repo)
     attach_web_tools(cfg, tools, enabled=agent_config.web_tools)
@@ -187,6 +194,8 @@ async def _run_agent(
             discover_extensions=True,
             task_guidance=profile.task_guidance if profile else None,
         )
+        if instructions and instructions.strip():
+            agent_config.system_prompt += APP_INSTRUCTIONS_HEADER + instructions.strip()
         agent_run = AgentRun(task=task, repo_path=repo, config=agent_config)
         run_holder.append(agent_run)
         ws_kwargs: dict[str, Any] = {"verify_command": verify_command}
@@ -203,6 +212,7 @@ async def _run_agent(
             api_key,
             tools,
             event_bus,
+            stream_tokens=event_writer is not None,
             **ws_kwargs,
         )
     finally:
@@ -278,6 +288,7 @@ async def _execute_with_workspace(
     completion_contract: Any | None = None,
     context_engine: Any | None = None,
     outputs: list[str] | None = None,
+    stream_tokens: bool = False,
 ) -> Any:
     from functools import partial
 
@@ -339,6 +350,7 @@ async def _execute_with_workspace(
                             verify_command=verify_command,
                             completion_contract=completion_contract,
                             context_engine=context_engine,
+                            stream_tokens=stream_tokens,
                         ),
                         cancellation_token,
                     )
@@ -787,6 +799,7 @@ def _emit_run_output(
     output_format: str,
     report_file: Path | None,
     profile: Any | None = None,
+    event_writer: Any | None = None,
 ) -> None:
     """Emit either rich text or machine-readable JSON for a run."""
     payload = _run_output_payload(run, profile=profile)
@@ -795,6 +808,9 @@ def _emit_run_output(
         report_file.parent.mkdir(parents=True, exist_ok=True)
         report_file.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
+    if event_writer is not None:
+        event_writer.write_result(payload)
+        return
     if output_format == "json":
         click.echo(json.dumps(payload))
         return
