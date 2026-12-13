@@ -45,20 +45,20 @@ def test_prompt_names_the_folder_path_on_disk(tmp_path: Path) -> None:
 def test_web_access_needs_the_full_level() -> None:
     cfg = ForgeConfig()
     assert supervisor_web_access(cfg, full_access=False) == ""
-    assert supervisor_web_access(cfg, full_access=True) == "fetch"
-    cfg.web = WebSettings(search_provider="searxng", search_url="https://search.example")
     assert supervisor_web_access(cfg, full_access=True) == "search"
+    cfg.web = WebSettings(search_provider="none")
+    assert supervisor_web_access(cfg, full_access=True) == "fetch"
 
 
 def test_web_tools_follow_the_access(tmp_path: Path) -> None:
     cfg = ForgeConfig()
     none = with_supervisor_web_tools(ToolRegistry(), cfg, "")
     assert [d.name for d in none.list_definitions()] == []
+    keyless = with_supervisor_web_tools(ToolRegistry(), cfg, "search")
+    assert {d.name for d in keyless.list_definitions()} == {"web_fetch", "web_search"}
+    cfg.web = WebSettings(search_provider="none")
     fetch = with_supervisor_web_tools(ToolRegistry(), cfg, "fetch")
     assert [d.name for d in fetch.list_definitions()] == ["web_fetch"]
-    cfg.web = WebSettings(search_provider="searxng", search_url="https://search.example")
-    both = with_supervisor_web_tools(ToolRegistry(), cfg, "search")
-    assert {d.name for d in both.list_definitions()} == {"web_fetch", "web_search"}
     assert "Full access level turns on web access" in build_supervisor_prompt(tmp_path)
     assert "web_search searches the web" in build_supervisor_prompt(tmp_path, web="search")
     assert "you cannot search" in build_supervisor_prompt(tmp_path, web="fetch")
@@ -195,6 +195,6 @@ def test_supervisor_turn_gets_web_fetch_at_full_access(
     repo = _init_repo(tmp_path / "repo")
     seen = _run_turn(repo, tmp_path, full=True, monkeypatch=monkeypatch)
     assert "web_fetch" in seen["tools"]
-    assert "web_search" not in seen["tools"]
+    assert "web_search" in seen["tools"]  # keyless DuckDuckGo by default (#664)
     assert "start_thread" in seen["tools"]
     assert "shell" not in seen["tools"]
