@@ -36,6 +36,16 @@ A project's own `agent-forge.toml` cannot set it, unless you listed the folder i
 
 Set **Check each thread with** in the same settings, for example `mvn -q test`. The check runs in a fresh copy of the repository with the same thread network. A thread is ready only when it passes.
 
+## Other build tools
+
+Studio has no per-tool integrations. The agent's prompt states the sandbox's facts, and the model configures each tool from them:
+
+- It may write only in the workspace, `$HOME` and the temp directory. Both stay for the sandbox's lifetime and are private to it.
+- Toolchains and package caches from your home, such as `~/.gradle/caches`, are mounted read-only.
+- In registries mode, the proxy's host, port and credentials are in `HTTPS_PROXY`.
+
+For example, with the network off a thread runs a Gradle wrapper build by copying your Gradle cache into `$HOME` and pointing `GRADLE_USER_HOME` at it. When a tool is missing, the agent asks you to install it.
+
 ## Maven details
 
 Studio sets `MAVEN_OPTS` in the sandbox so Maven works without setup:
@@ -53,4 +63,5 @@ Options you set yourself in `MAVEN_OPTS` are kept after these.
 | Maven cannot resolve an artifact | The thread network is off and your `~/.m2/repository` lacks the artifact | Build once on your machine, or pick **Package registries only** |
 | `status code: 403` from the proxy | The host is not a package registry of this project | None for threads: other hosts stay blocked |
 | `Could not create local repository` | Maven older than 3.9 ignores some options, or the sandbox is not the native Linux one | Use Maven 3.9+, or run the build in the Agent panel |
-| A Gradle build cannot download | Gradle is not covered yet | Run it in the Agent panel with network access |
+| A Gradle build fails with "insufficient memory" | Gradle's JVMs need more than the default 512 MB per process | Set `[sandbox] memory_limit = "2g"` |
+| A Gradle wrapper build tries to download Gradle | The thread network is off and the wrapper's Gradle version is not in `~/.gradle/wrapper/dists` | Run `./gradlew --version` once on your machine |
