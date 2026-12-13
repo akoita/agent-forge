@@ -11,15 +11,15 @@ The Super-Agent runs on your machine, so it knows the folder's full path and tel
 | Tool | Available when | Reaches |
 | --- | --- | --- |
 | `web_fetch` | Full access | Any public host, ports 80 and 443, `GET` only |
-| `web_search` | Full access and `[web] search_provider` is set (`brave` or `searxng`) | The search provider |
+| `web_search` | Full access, unless `[web] search_provider = "none"` | DuckDuckGo with no key, or the provider you set |
 
 Requests leave through the host-side egress proxy, which refuses private, loopback and metadata addresses. Fetched text is marked as untrusted data. Threads never get web tools. See [Configuration](../configuration.md#agent-sandbox-and-queue) for `[web]` and [ADR-046](../adr/046-result-files-and-gated-web-tools.md) for the design.
 
-To turn on search with Brave, add this to `agent-forge.toml` and export `BRAVE_SEARCH_API_KEY` before starting Studio:
+Search works with no setup: an unset `search_provider` uses DuckDuckGo's HTML results page, which needs no key. DuckDuckGo may refuse automated searches when they come too often. For steadier search, use Brave: add this to `agent-forge.toml` and export `BRAVE_SEARCH_API_KEY` before starting Studio.
 
 ```toml
 [web]
-search_provider = "brave"
+search_provider = "brave"     # or "searxng" with search_url; "none" turns search off
 ```
 
 ## When it fails
@@ -28,5 +28,6 @@ search_provider = "brave"
 | --- | --- | --- |
 | "does not accept images" on the turn | The chosen model cannot read images | Pick a vision model on the model chip |
 | The Super-Agent says it has no web access | The access chip is not **Full access** | Switch the chip to **Full access** |
-| It can fetch but not search | No search provider is set | Set `[web] search_provider` and restart Studio |
+| It can fetch but not search | `[web] search_provider = "none"` | Remove that line and restart Studio |
+| "DuckDuckGo refused the search" | DuckDuckGo answered with a bot check | Wait a minute, or set `search_provider = "brave"` or `"searxng"` |
 | A fetch answers HTTP 403 from the proxy | The address is private, loopback or metadata | None: these stay blocked |
