@@ -6,7 +6,7 @@
 
 ## Context
 
-A successful patch check tells a release owner that a command passed for a particular change. The owner also needs to know which requirements and decisions the change affects, who must review them, and which checks still block release. This pilot builds on [verified local completion](004-verified-local-completion.md) and the [core package boundary](032-evidence-gated-orchestration-and-core-package-boundary.md).
+A successful patch check tells a release owner that a command passed for a particular change. The owner also needs to see which decisions need review, who owns them, and which checks still block release. This pilot builds on [verified local completion](004-verified-local-completion.md) and the [core package boundary](032-evidence-gated-orchestration-and-core-package-boundary.md).
 
 - [Decision](#decision)
 - [Verified Run evidence](#verified-run-evidence)
@@ -40,11 +40,22 @@ flowchart TD
 
 Ingest the saved direct-mode JSON produced by `agent-forge run` with `--verify-command` and `--report-file`. The existing [payload builder](../../agent_forge/cli/run_support.py) emits `agent-forge-run-result-v1` and serializes the [verification result](../../agent_forge/agent/verification.py). The pilot accepts patch evidence for one configured check.
 
-Read the expected full base revision, exact submitted patch bytes, and approved verifier command from the candidate and check definition independently of the report. Require exact equality with `verification.base_revision`, the bytes represented by `verification.patch`, and `verification.command`. Compare the inline patch after JSON decoding using UTF-8 with `surrogateescape`, as in [patch persistence](../../agent_forge/agent/persistence.py). Preserve byte differences such as line endings. The evaluator reads the command as data.
+Take the expected full base revision and submitted patch bytes from the candidate. Take the approved command from the check definition. Both sources are independent of the report. Require exact equality with `verification.base_revision`, the bytes represented by `verification.patch`, and `verification.command`.
 
-Require the supported schema version, `state` of `completed`, `verification.kind` of `patch`, a nonempty patch, `verification.reason` of `verified`, and an integer `verification.exit_code` of zero. If a completion contract is present, require its `passed` value to be true. Missing, malformed, failed, unsupported, or mismatched evidence leaves the technical check blocked. A mismatch names the input that differed.
+Decode the JSON and encode the inline patch with UTF-8 and `surrogateescape`, as in [patch persistence](../../agent_forge/agent/persistence.py). Preserve byte differences such as line endings. The evaluator reads the command as data.
 
-The base revision identifies the source commit and the inline patch carries the checked diff. The top-level `artifacts.patch` value is a local path. Hashes under `verification.artifacts` cover declared output files. The report has no dedicated patch digest, signature, or authenticated repository identity. A match establishes what the file claims about the candidate. Use controlled synthetic fixtures in the pilot and establish trusted report custody before operational use. Deployment provenance, compliance, and release approval each require their own evidence.
+Require these values in the report:
+
+- `schema_version` is `agent-forge-run-result-v1` and `state` is `completed`.
+- `verification.kind` is `patch` and `verification.patch` is nonempty.
+- `verification.reason` is `verified` and `verification.exit_code` is the integer `0`.
+- If `completion_contract` is present, its `passed` value is `true`.
+
+Missing, malformed, failed, unsupported, or mismatched evidence leaves the technical check blocked. A mismatch names the input that differed.
+
+The base revision identifies the source commit and the inline patch carries the checked diff. The top-level `artifacts.patch` value is a local path. Hashes under `verification.artifacts` cover declared output files. The report has no dedicated patch digest, signature, or authenticated repository identity.
+
+A match establishes what the file claims about the candidate. Use controlled synthetic fixtures in the pilot and establish trusted report custody before operational use. Deployment provenance, compliance, and release approval each require their own evidence.
 
 ## Acceptance cases
 
