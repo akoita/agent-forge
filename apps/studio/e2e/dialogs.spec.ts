@@ -73,3 +73,38 @@ test("API keys dialog shows each provider's key source", async ({ page }) => {
   await dialog.getByRole("button", { name: "Close API keys" }).click();
   await expect(dialog).toBeHidden();
 });
+
+test.describe("without a folder", () => {
+  test.beforeEach(async ({ page }) => {
+    // Studio started without --workspace: the bridge reports no folder.
+    await page.route("**/auth/session", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ csrfToken: "e2e-csrf", expiresIn: 3600, workspaceRoot: null }),
+      }),
+    );
+  });
+
+  test("Studio suggests a folder without blocking the UI", async ({ page }) => {
+    await page.goto("/");
+    await page.getByLabel("ACP Bridge Token").fill("e2e-token");
+    await page.keyboard.press("Enter");
+    const welcome = page.getByRole("region", { name: "Welcome to Agent Forge Studio" });
+    await expect(welcome.getByRole("button", { name: "Open folder" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Open a folder" })).toHaveCount(0);
+
+    // The rest of Studio works before a folder is picked.
+    await page.getByRole("button", { name: "API keys" }).first().click();
+    const keys = page.getByRole("dialog", { name: "API keys" });
+    await expect(keys).toBeVisible();
+    await keys.getByRole("button", { name: "Close API keys" }).click();
+
+    // The picker opens on request and closes without a folder.
+    await welcome.getByRole("button", { name: "Open folder" }).click();
+    const picker = page.getByRole("dialog", { name: "Open a folder" });
+    await expect(picker).toBeVisible();
+    await picker.getByRole("button", { name: "Cancel" }).click();
+    await expect(picker).toBeHidden();
+  });
+});

@@ -236,12 +236,11 @@ export function useStudioStore({
         }
         if (host && !project) {
           // The launcher only signs in. Open projects get a view each; with none
-          // open, it asks for a folder below.
+          // open, the welcome screen suggests a folder without blocking the UI.
           conn.setConnected(true);
           const listed = await host.refresh();
           if (listed.projects.length > 0) return;
           void keys.load();
-          viewDispatch({ type: "set", patch: { folderPicker: true } });
           notices.setStatus("Connected. Open a folder to start.");
           return;
         }
@@ -249,9 +248,9 @@ export function useStudioStore({
         conn.setWorkspaceRoot(root);
         void keys.load();
         if (!root && client.openWorkspace) {
-          // Studio started without a folder: ask for one before loading anything.
+          // Studio started without a folder: the welcome screen suggests one,
+          // and the rest of the UI stays usable until the user picks it.
           conn.setConnected(true);
-          viewDispatch({ type: "set", patch: { folderPicker: true } });
           notices.setStatus("Connected. Open a folder to start.");
           return;
         }
