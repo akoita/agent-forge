@@ -307,3 +307,8 @@ def test_switching_to_full_access_mid_chat_turns_on_the_web(
     assert {"web_search", "web_fetch"} <= second["tools"]
     assert "web_search searches the web" in second["system"]
     assert "Full access level turns on web access" not in second["system"]
+
+
+def test_supervisor_checks_what_it_points_workers_to(tmp_path: Path) -> None:
+    prompt = build_supervisor_prompt(tmp_path)
+    assert "cannot find, ask them instead of" in " ".join(prompt.split())

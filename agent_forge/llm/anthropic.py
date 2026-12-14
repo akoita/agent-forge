@@ -62,6 +62,7 @@ _MAX_RETRIES = 5
 _BACKOFF_BASE = 2.0  # seconds
 _BACKOFF_MAX = 30.0  # cap delay at 30s
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 529}  # 529 = overloaded
+_EMPTY_ERROR_RESULT = "[ERROR] The tool failed and returned no output."
 
 
 # Models that reject ``temperature``/``top_p`` (removed, or non-default values
@@ -433,6 +434,10 @@ class AnthropicProvider(LLMProvider):
         }
         if msg.is_error:
             block["is_error"] = True
+            if not msg.content.strip():
+                # The API rejects an empty error result with HTTP 400, which
+                # would end the run. Sessions saved earlier can still hold one.
+                block["content"] = _EMPTY_ERROR_RESULT
         previous = api_messages[-1] if api_messages else None
         if (
             previous is not None
