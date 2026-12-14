@@ -190,3 +190,14 @@ async def test_bwrap_offers_only_the_maven_artifact_cache_read_only(
     assert "-Duser.home=/tmp/home" in env_vars["MAVEN_OPTS"]
     assert "threads=1" not in env_vars["MAVEN_OPTS"]
     assert closed_env["MAVEN_OPTS"] == "-Duser.home=/tmp/home"
+
+
+def test_offline_worker_is_told_how_the_user_opens_registries() -> None:
+    from agent_forge.orchestration.super_agent_work import _worker_scope
+
+    offline = _worker_scope(is_read_only=False, is_investigation=False, thread_network="off")
+    online = _worker_scope(is_read_only=False, is_investigation=False, thread_network="registries")
+    research = _worker_scope(is_read_only=True, is_investigation=False, thread_network="off")
+    assert "Package registries only" in offline
+    assert "Package registries only" not in online
+    assert "Package registries only" not in research

@@ -52,6 +52,37 @@ _INVESTIGATE_SCOPE = (
     "when you finish. Return a concise answer backed by what you ran and read."
 )
 
+_OFFLINE_THREAD_NOTE = (
+    " Your sandbox has no network. When a build or check cannot run because a dependency "
+    "or plugin is not in the host's caches, do not retry it offline: say in your report "
+    "that the user can pick Package registries only under Thread network in the "
+    "Super-Agent's Thread settings, then ask for a rerun."
+)
+"""Worker note for threads that run with the network off (ADR-052)."""
+
+_WORKER_SCOPE = (
+    "You are an isolated Super-Agent worker executing in your own Git worktree. "
+    "Complete only the assigned ticket goal within its scope; "
+    "never push branches or open PRs. Leave your changes uncommitted: the "
+    "harness commits them on this ticket's branch when you finish, so do not "
+    "run git add or git commit, and do not report a missing commit as a problem. "
+    "Read-only git commands such as git status and git diff work."
+)
+
+_READ_ONLY_SCOPE = (
+    "You are a read-only Super-Agent research worker. Gather factual evidence and return "
+    "a concise summary without modifying workspace files."
+)
+
+
+def _worker_scope(*, is_read_only: bool, is_investigation: bool, thread_network: str) -> str:
+    """Return the prompt scope of a thread's worker for its kind and network."""
+    if is_read_only:
+        return _READ_ONLY_SCOPE
+    scope = _INVESTIGATE_SCOPE if is_investigation else _WORKER_SCOPE
+    return scope + _OFFLINE_THREAD_NOTE if thread_network == "off" else scope
+
+
 FOLLOW_UPS_KEY = "follow_ups"
 """Ticket metadata key holding instructions added after the ticket was created."""
 
@@ -348,20 +379,10 @@ class SubagentTicketWorker:
             )
         child_sb_cfg = _isolated_sandbox_config(self._sandbox_config, self._thread_network)
         prompt = _format_ticket_prompt(ctx)
-        scope_text = (
-            "You are a read-only Super-Agent research worker. Gather factual evidence and return "
-            "a concise summary without modifying workspace files."
-            if is_read_only
-            else _INVESTIGATE_SCOPE
-            if is_investigation
-            else (
-                "You are an isolated Super-Agent worker executing in your own Git worktree. "
-                "Complete only the assigned ticket goal within its scope; "
-                "never push branches or open PRs. Leave your changes uncommitted: the "
-                "harness commits them on this ticket's branch when you finish, so do not "
-                "run git add or git commit, and do not report a missing commit as a problem. "
-                "Read-only git commands such as git status and git diff work."
-            )
+        scope_text = _worker_scope(
+            is_read_only=is_read_only,
+            is_investigation=is_investigation,
+            thread_network=self._thread_network,
         )
         system_prompt = build_system_prompt(
             prompt,

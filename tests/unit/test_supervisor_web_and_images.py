@@ -198,3 +198,8 @@ def test_supervisor_turn_gets_web_fetch_at_full_access(
     assert "web_search" in seen["tools"]  # keyless DuckDuckGo by default (#664)
     assert "start_thread" in seen["tools"]
     assert "shell" not in seen["tools"]
+
+
+def test_supervisor_checks_what_it_points_workers_to(tmp_path: Path) -> None:
+    prompt = build_supervisor_prompt(tmp_path)
+    assert "cannot find, ask them instead of" in " ".join(prompt.split())

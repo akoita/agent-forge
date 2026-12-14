@@ -60,7 +60,7 @@ Options you set yourself in `MAVEN_OPTS` are kept after these.
 
 | You see | Cause | Fix |
 | --- | --- | --- |
-| Maven cannot resolve an artifact | The thread network is off and your `~/.m2/repository` lacks the artifact | Build once on your machine, or pick **Package registries only** |
+| Maven cannot resolve an artifact or plugin | The thread network is off and your `~/.m2/repository` lacks it, for example a test plugin when you never ran the tests | Build and test once on your machine, or pick **Package registries only**. The thread's report says so instead of retrying offline |
 | `status code: 403` from the proxy | The host is not a package registry of this project | None for threads: other hosts stay blocked |
 | `Could not create local repository` | Maven older than 3.9 ignores some options, or the sandbox is not the native Linux one | Use Maven 3.9+, or run the build in the Agent panel |
 | A Gradle build fails with "insufficient memory" | Gradle's JVMs need more than the default 512 MB per process | Set `[sandbox] memory_limit = "2g"` |
