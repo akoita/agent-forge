@@ -200,6 +200,115 @@ def test_supervisor_turn_gets_web_fetch_at_full_access(
     assert "shell" not in seen["tools"]
 
 
+def test_continued_chat_gets_the_current_prompt(tmp_path: Path) -> None:
+    """A chat started under an older prompt still learns the folder path (#634 follow-up)."""
+    from agent_forge.agent.models import AgentConfig
+    from agent_forge.agent.runner import _prepare_agent_run_for_task
+    from agent_forge.agent.session import DevSession
+    from agent_forge.llm.base import Message, Role
+    from agent_forge.sandbox.base import SandboxConfig
+
+    stale = Message(role=Role.SYSTEM, content="Old prompt without the folder path.")
+    session = DevSession(repo_path=str(tmp_path))
+    session.messages = [
+        stale,
+        Message(role=Role.USER, content="project path"),
+        Message(role=Role.ASSISTANT, content="I can't see the full path."),
+    ]
+    fresh = build_supervisor_prompt(tmp_path, web="search")
+    run = _prepare_agent_run_for_task(
+        "project path",
+        str(tmp_path),
+        ToolRegistry(),
+        SandboxConfig(),
+        AgentConfig(),
+        run_id=None,
+        active_context=None,
+        prompt_scope=None,
+        report_schema=None,
+        discover_extensions=False,
+        dev_session=session,
+        system_prompt=fresh,
+    )
+    assert run.messages[0].content == fresh
+    assert f"Folder on disk: {tmp_path.resolve()}" in run.messages[0].content
+    assert [m.content for m in run.messages[1:]] == [
+        "project path",
+        "I can't see the full path.",
+        "project path",
+    ]
+    assert session.messages[0] is stale  # the stored conversation is not rewritten
+
+
+def test_switching_to_full_access_mid_chat_turns_on_the_web(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Raising the access level in an ongoing chat gives the next turn web tools and says so."""
+    repo = _init_repo(tmp_path / "repo")
+    monkeypatch.setattr(
+        "agent_forge.orchestration.super_agent_store.USER_CONFIG_DIR", tmp_path / "user-cfg"
+    )
+    monkeypatch.setenv("AGENT_FORGE_ACP_PREFERENCES_FILE", str(tmp_path / "prefs.json"))
+    calls: list[dict[str, Any]] = []
+
+    async def _complete(messages: list[Any], **kwargs: Any) -> LLMResponse:
+        calls.append(
+            {
+                "system": messages[0].content,
+                "tools": {getattr(t, "name", None) for t in kwargs.get("tools") or []},
+            }
+        )
+        return LLMResponse(
+            content="Done.", tool_calls=[], usage=TokenUsage(1, 1, 2), finish_reason="stop"
+        )
+
+    llm = AsyncMock()
+    llm.complete.side_effect = _complete
+
+    async def scenario() -> None:
+        server = ACPServer(
+            config=ForgeConfig(),
+            session_store=SessionStore(base_dir=tmp_path / "sessions"),
+            provider_factory=lambda _p, _k: llm,
+            provider_override="anthropic",
+            model_override="claude-haiku-5-5",
+        )
+        server.share_thread_service(ThreadService(dispatch_fn=_FakeWorkers()))
+        reader, writer = _QueueReader(), _QueueWriter()
+        task = asyncio.create_task(server.serve(reader, writer))
+
+        async def call(rid: int, method: str, params: dict[str, Any]) -> dict[str, Any]:
+            await reader.feed({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+            _, reply = await _collect_until_id(writer, rid)
+            return reply
+
+        await call(1, "initialize", {})
+        created = await call(
+            2,
+            "session/new",
+            {"cwd": str(repo), "_meta": {"agentForge": {"role": "supervisor"}}},
+        )
+        sid = created["result"]["sessionId"]
+        text = [{"type": "text", "text": "Find a lion picture."}]
+        await call(3, "session/prompt", {"sessionId": sid, "prompt": text})
+        await call(
+            4,
+            "session/set_config_option",
+            {"sessionId": sid, "configId": "access", "value": "full"},
+        )
+        await call(5, "session/prompt", {"sessionId": sid, "prompt": text})
+        await reader.close()
+        await task
+
+    asyncio.run(scenario())
+    first, second = calls[0], calls[-1]
+    assert "web_search" not in first["tools"]
+    assert "Full access level turns on web access" in first["system"]
+    assert {"web_search", "web_fetch"} <= second["tools"]
+    assert "web_search searches the web" in second["system"]
+    assert "Full access level turns on web access" not in second["system"]
+
+
 def test_supervisor_checks_what_it_points_workers_to(tmp_path: Path) -> None:
     prompt = build_supervisor_prompt(tmp_path)
     assert "cannot find, ask them instead of" in " ".join(prompt.split())

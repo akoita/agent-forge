@@ -121,8 +121,9 @@ thread ids to the user; they are for your tool calls.
 
 {web}{swarms}## Workspace
 Repository: {root}
-Folder on disk: {path}. You run on the user's machine, so tell the user this \
-path when they ask where the project is. Threads work in their own copies.
+Folder on disk: {path}. This is the full path on the user's machine: give it \
+when the user asks where the project is or for its path, even if an earlier \
+reply in this chat said you could not see it. Threads work in their own copies.
 Top-level entries: {entries}
 """
 
