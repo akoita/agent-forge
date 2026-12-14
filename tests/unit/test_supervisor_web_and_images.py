@@ -198,3 +198,43 @@ def test_supervisor_turn_gets_web_fetch_at_full_access(
     assert "web_search" in seen["tools"]  # keyless DuckDuckGo by default (#664)
     assert "start_thread" in seen["tools"]
     assert "shell" not in seen["tools"]
+
+
+def test_continued_chat_gets_the_current_prompt(tmp_path: Path) -> None:
+    """A chat started under an older prompt still learns the folder path (#634 follow-up)."""
+    from agent_forge.agent.models import AgentConfig
+    from agent_forge.agent.runner import _prepare_agent_run_for_task
+    from agent_forge.agent.session import DevSession
+    from agent_forge.llm.base import Message, Role
+    from agent_forge.sandbox.base import SandboxConfig
+
+    stale = Message(role=Role.SYSTEM, content="Old prompt without the folder path.")
+    session = DevSession(repo_path=str(tmp_path))
+    session.messages = [
+        stale,
+        Message(role=Role.USER, content="project path"),
+        Message(role=Role.ASSISTANT, content="I can't see the full path."),
+    ]
+    fresh = build_supervisor_prompt(tmp_path, web="search")
+    run = _prepare_agent_run_for_task(
+        "project path",
+        str(tmp_path),
+        ToolRegistry(),
+        SandboxConfig(),
+        AgentConfig(),
+        run_id=None,
+        active_context=None,
+        prompt_scope=None,
+        report_schema=None,
+        discover_extensions=False,
+        dev_session=session,
+        system_prompt=fresh,
+    )
+    assert run.messages[0].content == fresh
+    assert f"Folder on disk: {tmp_path.resolve()}" in run.messages[0].content
+    assert [m.content for m in run.messages[1:]] == [
+        "project path",
+        "I can't see the full path.",
+        "project path",
+    ]
+    assert session.messages[0] is stale  # the stored conversation is not rewritten
