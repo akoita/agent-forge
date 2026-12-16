@@ -8,6 +8,19 @@ Run it as a command, or call the library: `load_inputs(Path(...))` validates an 
 
 A small follow-up trial ([#699](https://github.com/akoita/agent-forge/issues/699)) adds [probe facts](#read-facts-from-a-probe-command), which see a change in behaviour that leaves every file value untouched. It adds no gate, signing or UI.
 
+**Probe trial result: stopped (2026-12-16).** One reviewer reviewed eight changes to a real TypeScript project blind, in two rounds, before seeing the pilot's report. Five changes hid a change in behaviour and three were controls.
+
+| Detector | Hidden changes found (of 5) | False alerts (of 3 controls) |
+| --- | --- | --- |
+| Blind review | 5 | 0 |
+| Pilot with three probes | 3 | 0 |
+
+- The pilot flagged nothing the reviewer had missed. Both of its misses fell outside every probe.
+- The project's own unit tests already failed on the three hidden changes of the first round. A probe on a decision that already has a test repeats that test.
+- Review took 38 minutes. Writing the decisions, probes and changes took about 75.
+
+The stop rule of ADR-053 is met again. Limits: one reviewer who knew a change might be hidden, and a well-tested project. Tracking: ABO-109.
+
 ## Run the pilot command
 
 Run from the root of a repository checkout. The `plugins/` folder is not part of the installed package, so there is no console script.
