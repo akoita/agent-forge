@@ -120,4 +120,6 @@ flowchart LR
 | v2 | Fail a pull request check or hold a Super-Agent integration while a decision is open. List open decisions in the existing inbox. | [#683](https://github.com/akoita/agent-forge/issues/683) |
 | Trust | Verify signed evidence in an existing attestation format and bind approvals to identities. Reviewer roles are unauthenticated labels until then. | [#684](https://github.com/akoita/agent-forge/issues/684) |
 
+**Probe trial (2026-12-16, [#699](https://github.com/akoita/agent-forge/issues/699)).** The v1 replay could only compare file values, so it could not measure a change in behaviour that leaves settings untouched. A probe fact runs a declared command at the base revision and with the patch, and compares the two values. This changes one guarantee: the pilot stays offline, but with `--run-probes` it executes repository code. The command therefore runs only in the sandbox with the network off, never on the host, and only when the flag is given. Without the flag a probed fact is unavailable and its decisions stay open. The trial adds no gate, signing or UI.
+
 **Stop rule.** End the extension if the dogfood report shows no review that normal PR review missed, or if writing the records takes longer than the reviews they replace.

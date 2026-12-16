@@ -9,20 +9,28 @@ from plugins.software_factory.evidence import EVIDENCE_LABEL, evaluate_checks
 from plugins.software_factory.impact import evaluate_impact
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from plugins.software_factory.inputs import PilotInputs
+    from plugins.software_factory.probes import ProbeRecord
     from plugins.software_factory.sources import SourcedFacts
 
 REPORT_VERSION = "software-factory-report-v0"
 
 
 def build_report(
-    inputs: PilotInputs, run_report: object | None, sourced: SourcedFacts | None = None
+    inputs: PilotInputs,
+    run_report: object | None,
+    sourced: SourcedFacts | None = None,
+    probes: Sequence[ProbeRecord] = (),
 ) -> dict[str, Any]:
     """Return the pilot report for validated inputs and an optional parsed run report.
 
     Pass ``sourced`` from ``resolve_sources`` when facts are read from the
     repository. The report keeps decision impact, human approvals and
     technical checks in separate sections. It holds no timestamps or local paths.
+    Pass ``probes`` from ``resolve_probes``; the report then lists what each
+    probed value is bound to.
     """
     if sourced is not None:
         inputs = sourced.inputs
@@ -33,7 +41,7 @@ def build_report(
     open_decisions = list(impact.open_decision_ids)
     blocking_checks = [check.check_id for check in checks if not check.satisfied]
     impact_dict = impact.to_dict()
-    return {
+    report: dict[str, Any] = {
         "schema_version": REPORT_VERSION,
         "evidence": EVIDENCE_LABEL,
         "summary": {
@@ -45,6 +53,9 @@ def build_report(
         "approvals": impact_dict["approvals"],
         "checks": [check.to_dict() for check in checks],
     }
+    if probes:
+        report["probes"] = [probe.to_dict() for probe in probes]
+    return report
 
 
 def render_report(report: dict[str, Any]) -> str:

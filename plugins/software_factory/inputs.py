@@ -100,6 +100,12 @@ class FactSource(IdentifiedRecord):
         return pointer
 
 
+class FactProbe(IdentifiedRecord):
+    """A command whose single JSON value is the fact, read before and after the patch."""
+
+    command: Text
+
+
 class Candidate(Record):
     """Independent expectations for verifying a submitted patch."""
 
@@ -162,6 +168,7 @@ class PilotInputs(Record):
     prior_approvals: list[PriorApproval]
     candidate: Candidate
     fact_sources: list[FactSource] = Field(default_factory=list)
+    fact_probes: list[FactProbe] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_references(self) -> PilotInputs:
@@ -172,7 +179,15 @@ class PilotInputs(Record):
         _index(self.prior_approvals, "prior_approvals")
         sources = _index(self.fact_sources, "fact_sources")
         _check_references([self.candidate.check_id], checks, "candidate.check_id")
-        facts = self.baseline.keys() | self.proposed.keys() | sources.keys()
+        probes = _index(self.fact_probes, "fact_probes")
+        for fact_id in sorted(probes):
+            if fact_id in sources:
+                msg = f"fact_probes: {fact_id!r} also has a fact source"
+                raise ValueError(msg)
+            if fact_id in self.baseline or fact_id in self.proposed:
+                msg = f"fact_probes: {fact_id!r} must not have a declared value"
+                raise ValueError(msg)
+        facts = self.baseline.keys() | self.proposed.keys() | sources.keys() | probes.keys()
 
         for decision in self.decisions:
             field = f"decisions[{decision.id}]"
