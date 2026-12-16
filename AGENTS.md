@@ -125,6 +125,12 @@ EXTENSION LAYER              Domain features loaded at runtime:
    markdown under `.agents/workflows/`.
 4. **Test accordingly.** Core tests must not depend on any domain profile or
    plugin existing; domain tests live with the plugin.
+5. **Technology-agnostic: the model is the brain.** Do not add support for a
+   specific language, framework or build tool (npm, Maven, Gradle, cargo, uv,
+   ...) to the core or Studio. Expose generic facts instead (writable folders,
+   read-only host caches, network mode, proxy in `HTTPS_PROXY`) and let the
+   model configure each tool, or ask the user to install one. Data tables such
+   as registry hosts per ecosystem are allowed; tool-specific code is not.
 
 **Enforcement is mechanical.** `scripts/check_boundaries.py` runs in CI.
 `scripts/boundary_baseline.txt` lists the historical violations being extracted

@@ -1,6 +1,6 @@
 # Agent Forge roadmap
 
-Agent Forge delivers an open, self-hostable agent runtime with verified results and enforced policy. Earlier milestones built the harness, Studio, the Router–Worker **Super-Agent**, and a reference control plane. Milestones 20–27 opened the runtime to extension, hardened isolation, gated orchestration on live results and polished Studio. Milestone 19, the live public benchmark, is the open evidence gap. The [vision](vision.md) describes the user outcomes, and the [strategy](strategy.md) defines how progress is measured.
+Agent Forge delivers an open, self-hostable agent runtime with verified results and enforced policy. Earlier milestones built the harness, Studio, the Router–Worker **Super-Agent**, and a reference control plane. Milestones 20–29 opened the runtime to extension, hardened isolation, gated orchestration on live results, polished Studio and made apps and systems easier to build. Milestones 30 and 31 pilot the optional Software Factory extension. Milestone 19, the live public benchmark, is the open evidence gap. The [vision](vision.md) describes the user outcomes, and the [strategy](strategy.md) defines how progress is measured.
 
 [ADR-002](adr/002-harness-first-reset.md) established independent evaluation and a domain-agnostic core. [ADR-003](adr/003-local-agent-and-hosted-pilot.md), now superseded, staged the local and hosted pilot path. [ADR-031](adr/031-multi-agent-cloud-platform-and-super-agent.md) added multi-agent systems and Super-Agent orchestration while retaining every quality and boundary gate. [ADR-032](adr/032-evidence-gated-orchestration-and-core-package-boundary.md) sets the current order: live evidence first, orchestration opt-in until measured, and hosted code outside the core package. [ADR-033](adr/033-execution-targets-for-interactive-sessions.md) adds execution targets for interactive sessions: sandboxed by default, host only for trusted folders. [ADR-034](adr/034-checkpoints-rewind-and-staged-mode.md) adds checkpoints and rewind for interactive sessions, with live review by default and staged mode opt-in. [ADR-035](adr/035-agent-swarms-pattern-runtime.md) runs agent swarms as named patterns under a fixed runtime with hard caps, experimental until a cost-matched eval supports them. [ADR-036](adr/036-worktree-sessions.md) lets an interactive session work on its own git worktree, so sessions run side by side and merge back one by one. [ADR-037](adr/037-plan-documents.md) makes the plan an editable session document whose step comments reach the agent before the step runs and whose checks the turn receipt proves from the journal. [ADR-038](adr/038-multi-project-studio.md) keeps several projects open in one Studio, each request scoped to its project, so agents in background projects keep working. [ADR-039](adr/039-os-native-sandbox-default.md) adds a `native` sandbox backend that fails closed; it is now the default, after matching Docker on the containment evals. [ADR-040](adr/040-universal-image-and-pinned-toolchains.md) moves Docker sandboxes to one universal image that installs the toolchain versions a project pins, through a proxied setup step. [ADR-041](adr/041-lifecycle-hooks.md) adds lifecycle hooks, with the approval policy as the last pre-tool step and no hooks from a repository's own config. [ADR-042](adr/042-public-python-api.md) defines the public Python API, its three replaceable seams and the snapshot test that guards it.
 
@@ -35,6 +35,10 @@ Agent Forge delivers an open, self-hostable agent runtime with verified results 
 | [25. Studio polish](https://github.com/akoita/agent-forge/milestone/25) | *Delivered:* fixes for the Studio bugs found after Milestone 23. |
 | [26. OS-native sandbox default](https://github.com/akoita/agent-forge/milestone/26) | *Delivered ([ADR-039](adr/039-os-native-sandbox-default.md)):* Studio uses the OS sandbox by default after it matched Docker on the containment suite; Docker is opt-in with automatic image builds. |
 | [27. Unhobbled harness: limits, effort, plain prompts](https://github.com/akoita/agent-forge/milestone/27) | *Delivered:* the model sees its real limits, and each harness change was kept only after a before-and-after eval ([harness ablation](eval/harness-ablation-2026-12.md), [token budget](eval/token-budget-2026-12.md)). |
+| [28. App & System Framework DevX](https://github.com/akoita/agent-forge/milestone/28) | *Delivered (Epic [#578](https://github.com/akoita/agent-forge/issues/578)):* a developer can build an agentic app or a multi-agent system with function tools, structured results, streaming, sessions, scripted-model tests, `system run --live`, templates and runnable examples. |
+| [29. Open standards: plugins, skills, hooks, AGENTS.md](https://github.com/akoita/agent-forge/milestone/29) | *Delivered (Epic [#627](https://github.com/akoita/agent-forge/issues/627), [ADR-051](adr/051-open-standards-for-plugins-skills-and-hooks.md)):* a plugin, skill or hook written to the public specifications loads unchanged, and Studio lists them. |
+| [30. Software Factory v0](https://github.com/akoita/agent-forge/milestone/30) | *In progress ([ADR-053](adr/053-software-factory-offline-impact-and-evidence.md), Epic [#673](https://github.com/akoita/agent-forge/issues/673)):* a release owner runs one offline command and sees which decisions a change reopens, who must approve them, and whether the saved run evidence matches the candidate. The input contract is done ([#675](https://github.com/akoita/agent-forge/issues/675)). Experimental and optional, under `plugins/software_factory/`. |
+| [31. Software Factory v1: repository facts and dogfood](https://github.com/akoita/agent-forge/milestone/31) | *Planned, after Milestone 30:* facts are read from the repository instead of declared by hand ([#680](https://github.com/akoita/agent-forge/issues/680)), the run report carries a patch digest ([#682](https://github.com/akoita/agent-forge/issues/682)), and a dogfood report on this repository's own change history decides whether the extension continues ([#681](https://github.com/akoita/agent-forge/issues/681)). |
 
 The [delivery plan](delivery-plan.md) records prerequisites, issue order, and exit criteria. GitHub tracks current assignments. Use the documented criteria and observed evidence to close a milestone.
 
@@ -60,10 +64,24 @@ flowchart LR
 
 ## Current and later work
 
-Milestones 11–15, 17 and 20–27 have landed, and Milestone 18 has delivered the system spec and control plane. Open work, in order:
+Milestones 11–15, 17 and 20–29 have landed, and Milestone 18 has delivered the system spec and control plane. Open work, in order:
 
 1. **Milestone 19** finishes the live public benchmark on two vendors' models ([#279](https://github.com/akoita/agent-forge/issues/279)–[#281](https://github.com/akoita/agent-forge/issues/281)). The runs need a model budget and are not yet scheduled.
 2. **Milestone 16** and the Admin Console ([#254](https://github.com/akoita/agent-forge/issues/254)) stay paused until Milestone 19 closes ([ADR-032](adr/032-evidence-gated-orchestration-and-core-package-boundary.md)).
+3. **Milestones 30 and 31** pilot the Software Factory extension. The work is offline and deterministic and needs no model budget, so it runs alongside Milestone 19.
+
+### Software Factory stages
+
+The Software Factory is an optional extension that links requirements and decisions to evidence and human approvals. It supports the Verified property of the [vision](vision.md). Each stage starts only after the previous one records its results.
+
+| Stage | Outcome | Tracking |
+| --- | --- | --- |
+| v0 | An offline command explains which decisions to reopen and checks saved evidence against the candidate. | Milestone 30 |
+| v1 | Facts come from the repository. A dogfood report measures correct, false and missed reopens and authoring time. | Milestone 31 |
+| v2 | Open decisions gate pull requests and Super-Agent integration, using the existing inbox. | [#683](https://github.com/akoita/agent-forge/issues/683), not scheduled |
+| Trust | Evidence is signed and approvals are bound to identities, using existing attestation standards. | [#684](https://github.com/akoita/agent-forge/issues/684), not scheduled |
+
+**Stop rule:** end the extension if the dogfood report shows no review that normal PR review missed, or if writing the records takes longer than the reviews they replace.
 
 Not planned: umbrella [#142](https://github.com/akoita/agent-forge/issues/142) and the hosted-platform issues [#28](https://github.com/akoita/agent-forge/issues/28), [#30](https://github.com/akoita/agent-forge/issues/30), [#35](https://github.com/akoita/agent-forge/issues/35)–[#39](https://github.com/akoita/agent-forge/issues/39), and [#41](https://github.com/akoita/agent-forge/issues/41) are closed. Milestone 6 is recorded as not run.
 

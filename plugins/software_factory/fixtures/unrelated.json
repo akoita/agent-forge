@@ -1,0 +1,78 @@
+{
+  "schema_version": "software-factory-input-v0",
+  "baseline": {
+    "price_microusd": 1000,
+    "retention_days": 7
+  },
+  "proposed": {
+    "price_microusd": 1000,
+    "retention_days": 7
+  },
+  "requirements": [
+    {
+      "id": "provider-budget",
+      "description": "Review the synthetic provider price against the budget."
+    },
+    {
+      "id": "provider-retention",
+      "description": "Review the synthetic provider's retention terms."
+    }
+  ],
+  "decisions": [
+    {
+      "id": "budget",
+      "requirement_ids": [
+        "provider-budget"
+      ],
+      "fact_ids": [
+        "price_microusd"
+      ],
+      "check_ids": [
+        "provider-check"
+      ],
+      "reviewer_role": "budget-owner"
+    },
+    {
+      "id": "data-handling",
+      "requirement_ids": [
+        "provider-retention"
+      ],
+      "fact_ids": [
+        "retention_days"
+      ],
+      "check_ids": [
+        "provider-check"
+      ],
+      "reviewer_role": "data-reviewer"
+    }
+  ],
+  "checks": [
+    {
+      "id": "provider-check",
+      "command": "python -m pytest -q"
+    }
+  ],
+  "prior_approvals": [
+    {
+      "id": "previous-budget",
+      "decision_id": "budget",
+      "reviewer_role": "budget-owner",
+      "reviewed_inputs": {
+        "price_microusd": 1000
+      }
+    },
+    {
+      "id": "previous-data",
+      "decision_id": "data-handling",
+      "reviewer_role": "data-reviewer",
+      "reviewed_inputs": {
+        "retention_days": 7
+      }
+    }
+  ],
+  "candidate": {
+    "base_revision": "1234567890abcdef1234567890abcdef12345678",
+    "patch": "diff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n-Example notes\n+Synthetic example notes\n",
+    "check_id": "provider-check"
+  }
+}

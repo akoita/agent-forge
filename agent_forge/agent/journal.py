@@ -166,6 +166,11 @@ def format_tool_output(result: ToolResult) -> str:
         # that text is not an error, so it must not read like one.
         label = "[ERROR]" if result.exit_code != 0 else "[STDERR]"
         content += f"\n{label} {result.error}" if content else f"{label} {result.error}"
+    if not content.strip() and result.exit_code != 0:
+        # A failed command can print nothing (grep with no match, a killed
+        # process). Say so: an empty failed result reads as nothing to the model,
+        # and some providers reject it outright.
+        content = f"[ERROR] Exited with code {result.exit_code} and printed no output."
     return content
 
 

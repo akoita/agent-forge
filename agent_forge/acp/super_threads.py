@@ -944,7 +944,8 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             rt.steps += 1
             rt.add("step", text)
         elif kind == "tool.completed" and data.get("has_error"):
-            rt.add("error", f"{data.get('tool_name', 'tool')} failed: {_short(data.get('error'))}")
+            reason = data.get("error") or f"exit code {data.get('exit_code', '?')}"
+            rt.add("error", f"{data.get('tool_name', 'tool')} failed: {_short(reason)}")
         elif kind == "iteration.started":
             rt.current_step = "Thinking"
         elif kind == "worktree.created":
