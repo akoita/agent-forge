@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Patch digest in the run report (#682, [guide](docs/features/verified-coding-runs.md#how-to-use-it)):** `verification.patch_sha256` in the `agent-forge-run-result-v1` report is the SHA-256 of the exact `change.patch` bytes for every patch run. The field is additive. It identifies the checked change but is not a signature.
+
 ## [0.17.0] - 2026-12-16
 
 ### Added
