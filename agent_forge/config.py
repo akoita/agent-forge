@@ -536,8 +536,14 @@ class WebSettings(BaseModel):
     reach only hosts in ``sandbox.allowed_egress_domains``.
     """
 
-    search_provider: Literal["", "brave", "searxng"] = ""
-    """Search API behind ``web_search``; empty leaves the tool out."""
+    search_provider: Literal["", "brave", "searxng", "duckduckgo", "none"] = ""
+    """Search provider behind ``web_search``.
+
+    ``brave`` and ``searxng`` are APIs; ``duckduckgo`` needs no key (#664).
+    Empty uses ``duckduckgo`` where any public host is allowed (the Studio
+    Super-Agent at Full access) and leaves the tool out of allowlisted runs.
+    ``none`` always leaves the tool out.
+    """
     search_url: str = ""
     """SearXNG base URL, or a Brave endpoint override."""
     search_api_key_env: str = "BRAVE_SEARCH_API_KEY"
