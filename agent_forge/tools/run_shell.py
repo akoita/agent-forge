@@ -74,7 +74,9 @@ class RunShellTool(Tool):
             "Run one shell command in the sandbox and return its "
             "output and exit status. Output past 50 KB is cut and marked. The command is "
             "stopped after timeout_seconds (default 30). For servers or watchers that keep "
-            "running, use shell_start where it is available instead."
+            "running, use shell_start where it is available instead. A pipeline's status "
+            "is its last command's (`make test | tail` reports tail's), so use "
+            "`set -o pipefail` or `${PIPESTATUS[0]}` when the first command's status matters."
         )
 
     @property
