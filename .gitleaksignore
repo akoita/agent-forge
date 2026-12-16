@@ -1,5 +1,0 @@
-# Reviewed gitleaks false positives, one fingerprint per line.
-# Fake keys in a redaction test. They surface when CI runs on a
-# workflow_dispatch, which scans the whole history.
-41bd7cc3d7ec062411bb83d624e7ec6920f46f1b:tests/unit/test_observability.py:generic-api-key:136
-41bd7cc3d7ec062411bb83d624e7ec6920f46f1b:tests/unit/test_observability.py:generic-api-key:137
