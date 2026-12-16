@@ -1,0 +1,78 @@
+name: Dependabot rebase
+
+# Keeps auto-merging Dependabot PRs moving. Main's branch protection requires a
+# PR to be up to date before it merges, and Dependabot rebases only on a
+# conflict, so an auto-merge PR stalls as "behind" once main moves.
+#
+# After each push to main, this asks Dependabot to rebase the oldest stalled
+# PR, one at a time, so each rebase runs CI once. Dependabot does the rebase
+# itself, so CI keeps running under its restricted pull_request context. This
+# job checks out no code and runs nothing from a PR.
+on:
+  push:
+    branches: [main, claude/project-thread-915lk3]
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dependabot-rebase
+  cancel-in-progress: false
+
+jobs:
+  rebase:
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: write
+      checks: read
+    steps:
+      - name: Ask Dependabot to rebase the oldest stalled auto-merge PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          # A rebase that has not shown up after this long is asked again.
+          RETRY_MINUTES: "60"
+        run: |
+          set -euo pipefail
+          prs=$(gh api "repos/$REPO/pulls?state=open&sort=created&direction=asc&per_page=100" \
+            --jq '.[] | select(.user.login == "dependabot[bot]" and .auto_merge != null) | "\(.number) \(.head.sha) \(.head.ref)"')
+          if [ -z "$prs" ]; then
+            echo "No Dependabot PR has auto-merge on."
+            exit 0
+          fi
+
+          target=""
+          while read -r number sha ref; do
+            behind=$(gh api "repos/$REPO/compare/main...$sha" --jq '.behind_by')
+            failed=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")] | length')
+            if [ "$failed" -gt 0 ]; then
+              echo "#$number has failed checks; it needs a person."
+              continue
+            fi
+            if [ "$behind" -eq 0 ]; then
+              echo "#$number is up to date and on its way to merge; waiting for it."
+              exit 0
+            fi
+            if [ -z "$target" ]; then
+              target="$number"
+            fi
+          done <<< "$prs"
+
+          if [ -z "$target" ]; then
+            echo "No stalled PR to rebase."
+            exit 0
+          fi
+
+          since=$(date -u -d "-$RETRY_MINUTES minutes" +%Y-%m-%dT%H:%M:%SZ)
+          recent=$(gh api "repos/$REPO/issues/$target/comments?since=$since&per_page=100" \
+            --jq '[.[] | select(.body == "@dependabot rebase")] | length')
+          if [ "$recent" -gt 0 ]; then
+            echo "#$target already has a rebase request from the last $RETRY_MINUTES minutes."
+            exit 0
+          fi
+
+          echo "Asking Dependabot to rebase #$target."
+          gh api "repos/$REPO/issues/$target/comments" -f body="@dependabot rebase" > /dev/null
