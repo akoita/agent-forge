@@ -102,7 +102,7 @@ export function StudioDialogs({ history, onPickHistory }: { history: HistoryItem
         busy={conn.openingWorkspace}
         browse={browse}
         onOpenFolder={store.openWorkspace}
-        onCancel={conn.workspaceRoot ? () => close("folderPicker") : undefined}
+        onCancel={() => close("folderPicker")}
       />
       <ApiKeysDialog
         open={conn.connected && views.apiKeys.open}

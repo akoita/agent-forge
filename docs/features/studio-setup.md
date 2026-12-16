@@ -4,17 +4,21 @@ Pick the folder the agent works in, give Studio your model keys, and keep the ed
 
 ## Choosing the workspace folder
 
-`--workspace` is optional. Without it, Studio starts with no folder open:
+`--workspace` is optional. Without it, Studio starts with no folder open. The welcome screen suggests one, and the rest of Studio (API keys, settings, extensions) stays usable until you pick it:
 
 ```mermaid
 flowchart LR
     A[agent-forge studio] --> B[Browser opens connected]
     B -->|--workspace given| D[Load files, start agent session]
-    B -->|no folder open| C[Open a folder picker]
+    B -->|no folder open| W[Welcome screen suggests a folder]
+    W -->|Open folder or Open Folder in top bar| C[Folder picker]
+    C -->|Cancel or Esc| W
     C -->|Open existing folder| D
     C -->|Create and open new folder| D
     D -->|Open Folder in top bar| C
 ```
+
+- The agent starts its session once a folder is open, because it works only inside that folder.
 
 - The picker starts in the directory where you ran `agent-forge studio` and lists its visible subfolders.
 - **Open** accepts any absolute path, including `~/...`. **Create and open** makes the folder first.

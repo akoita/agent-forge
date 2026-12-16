@@ -60,7 +60,7 @@ pip install -e "packages/agent-forge-cloud[redis]"  # Redis queue backend
 
 The current hosted deployment model uses a long-running `agent-forge serve` process, access to Docker for per-run sandboxes, persistent disk for `service.root_dir` and `~/.agent-forge/runs`, and optional Redis for queue-backed execution.
 
-Checked-in deployment artifacts: `Dockerfile.service`, `docker-compose.yml`, `Dockerfile.extension`, and `docker-compose.extensions.yml`. `Dockerfile.extension` installs extension distributions via the `EXTENSIONS` build arg, and `docker-compose.extensions.yml` runs multiple persona-bound instances. `.github/workflows/deploy-dev.yml` deploys the hosted service to the dev GCE VM on push to `main` when the `DEV_DEPLOY_ENABLED` repository variable is `true`, and always via `workflow_dispatch`.
+Checked-in deployment artifacts: `Dockerfile.service`, `docker-compose.yml`, `Dockerfile.extension`, and `docker-compose.extensions.yml`. `Dockerfile.extension` installs extension distributions via the `EXTENSIONS` build arg, and `docker-compose.extensions.yml` runs multiple persona-bound instances.
 
 ### Multi-Instance Mode
 
@@ -109,34 +109,9 @@ The override starts `agent-reentrancy` (`8001`), `agent-access-control` (`8002`)
 
 Export only the provider API keys your personas require before running compose (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`).
 
-## GitHub Actions Dev Deployment
+## Dev Deployment
 
-`.github/workflows/deploy-dev.yml` deploys to the dev GCE VM using Workload Identity Federation and `gcloud compute ssh --tunnel-through-iap`. It runs in two cases:
-
-- **Push to `main`:** only when the repository variable `DEV_DEPLOY_ENABLED` is `true`. Otherwise the job is skipped, not failed.
-- **Manual `workflow_dispatch`:** always, with an optional `ref` input.
-
-Leave `DEV_DEPLOY_ENABLED` unset while the dev GCP project has no billing account. Auth then fails with `Consumer 'projects/<n>' has been suspended`. To turn push deploys back on after billing is restored:
-
-```bash
-gh variable set DEV_DEPLOY_ENABLED --body true --repo akoita/agent-forge
-```
-
-`DEV_DEPLOY_ENABLED` is a repository variable, not a `dev` environment variable, because a job-level `if` cannot read environment variables.
-
-Required configuration on the `dev` GitHub environment:
-
-| Kind | Name | Purpose / Example |
-| --- | --- | --- |
-| Secret | `GCP_WORKLOAD_IDENTITY_PROVIDER` | Full Workload Identity Provider resource for GitHub Actions |
-| Secret | `GCP_SERVICE_ACCOUNT` | Service account email used for deploy authentication |
-| Variable | `DEV_GCP_PROJECT` | `agent-forge-dev` |
-| Variable | `DEV_GCP_ZONE` | `europe-west1-b` |
-| Variable | `DEV_GCP_VM_NAME` | `agent-forge-dev-vm` |
-| Variable | `DEV_DEPLOY_SCRIPT_PATH` | `/opt/agent-forge-deploy.sh` |
-| Variable | `DEV_DEPLOY_HEALTHCHECK_URL` | `http://localhost:8080/healthz` |
-
-Operational contract: the VM must expose `DEV_DEPLOY_SCRIPT_PATH`, `iap.googleapis.com` must be enabled with `roles/iap.tunnelResourceAccessor` and `roles/compute.osAdminLogin` on the deploy service account, and direct external-IP SSH from GitHub runners is not supported.
+There is no automatic dev deployment. Deploy the hosted service yourself with the compose files above, on any host that runs Docker.
 
 ## Hosted Configuration
 
