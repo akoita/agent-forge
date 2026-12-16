@@ -2,7 +2,7 @@
 
 Run from a repository checkout::
 
-    python -m plugins.software_factory --inputs CASE.json [--report RUN.json]
+    python -m plugins.software_factory --inputs CASE.json [--report RUN.json] [--repo PATH]
 
 Exit codes: ``0`` clear, ``1`` a decision is open or a check is blocked or
 not evaluated, ``2`` an input or evidence file is invalid.
@@ -17,6 +17,7 @@ from pathlib import Path
 from plugins.software_factory.evidence import EvidenceError, load_report
 from plugins.software_factory.inputs import InputError, load_inputs
 from plugins.software_factory.report import build_report, render_report
+from plugins.software_factory.sources import SourceError, resolve_sources
 
 EXIT_CLEAR = 0
 EXIT_ATTENTION = 1
@@ -39,6 +40,12 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="saved agent-forge run report (agent-forge-run-result-v1); omit if none",
     )
+    parser.add_argument(
+        "--repo",
+        type=Path,
+        default=Path(),
+        help="Git repository to read sourced facts from (default: current directory)",
+    )
     return parser
 
 
@@ -48,10 +55,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         inputs = load_inputs(args.inputs)
         run_report = load_report(args.report) if args.report is not None else None
-    except (InputError, EvidenceError) as exc:
+        sourced = resolve_sources(inputs, args.repo)
+    except (InputError, EvidenceError, SourceError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_INVALID
-    report = build_report(inputs, run_report)
+    report = build_report(inputs, run_report, sourced)
     sys.stdout.write(render_report(report))
     return EXIT_CLEAR if report["summary"]["clear"] else EXIT_ATTENTION
 

@@ -11,6 +11,8 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from plugins.software_factory.inputs import Decision, Fact, PilotInputs, PriorApproval
 
 
@@ -21,12 +23,14 @@ class FactChange(StrEnum):
     CHANGED = "changed"
     ADDED = "added"
     REMOVED = "removed"
+    UNAVAILABLE = "unavailable"
 
 
 class DecisionReason(StrEnum):
     """Why a decision is open or closed, in priority order for open decisions."""
 
     APPROVED = "approved"
+    SOURCE_UNAVAILABLE = "source_unavailable"
     FACT_ADDED_OR_REMOVED = "fact_added_or_removed"
     FACT_CHANGED = "fact_changed"
     APPROVAL_STALE = "approval_stale"
@@ -41,14 +45,17 @@ class FactImpact:
     change: FactChange
     old: Fact = None
     new: Fact = None
+    note: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        """Return a JSON-ready mapping that omits an absent side."""
+        """Return a JSON-ready mapping that omits an absent or unreadable side."""
         result: dict[str, Any] = {"fact_id": self.fact_id, "change": str(self.change)}
-        if self.change is not FactChange.ADDED:
+        if self.change not in {FactChange.ADDED, FactChange.UNAVAILABLE}:
             result["old"] = self.old
-        if self.change is not FactChange.REMOVED:
+        if self.change not in {FactChange.REMOVED, FactChange.UNAVAILABLE}:
             result["new"] = self.new
+        if self.note is not None:
+            result["note"] = self.note
         return result
 
 
@@ -118,15 +125,18 @@ def same_fact(left: Fact, right: Fact) -> bool:
     return type(left) is type(right) and left == right
 
 
-def _fact_impact(fact_id: str, inputs: PilotInputs) -> FactImpact:
+def _fact_impact(fact_id: str, inputs: PilotInputs, context: _Context) -> FactImpact:
+    if fact_id in context.unavailable:
+        return FactImpact(fact_id, FactChange.UNAVAILABLE, note=context.unavailable[fact_id])
+    note = context.notes.get(fact_id)
     in_old, in_new = fact_id in inputs.baseline, fact_id in inputs.proposed
     old, new = inputs.baseline.get(fact_id), inputs.proposed.get(fact_id)
     if not in_old:
-        return FactImpact(fact_id, FactChange.ADDED, new=new)
+        return FactImpact(fact_id, FactChange.ADDED, new=new, note=note)
     if not in_new:
-        return FactImpact(fact_id, FactChange.REMOVED, old=old)
+        return FactImpact(fact_id, FactChange.REMOVED, old=old, note=note)
     change = FactChange.UNCHANGED if same_fact(old, new) else FactChange.CHANGED
-    return FactImpact(fact_id, change, old, new)
+    return FactImpact(fact_id, change, old, new, note)
 
 
 def _covers(approval: PriorApproval, inputs: PilotInputs) -> bool:
@@ -138,13 +148,15 @@ def _covers(approval: PriorApproval, inputs: PilotInputs) -> bool:
 
 
 def _evaluate(
-    decision: Decision, approvals: list[PriorApproval], inputs: PilotInputs
+    decision: Decision, approvals: list[PriorApproval], inputs: PilotInputs, context: _Context
 ) -> DecisionImpact:
-    facts = tuple(_fact_impact(fact_id, inputs) for fact_id in sorted(decision.fact_ids))
+    facts = tuple(_fact_impact(fact_id, inputs, context) for fact_id in sorted(decision.fact_ids))
     changes = {fact.change for fact in facts}
     covering = sorted(a.id for a in approvals if _covers(a, inputs))
 
-    if changes & {FactChange.ADDED, FactChange.REMOVED}:
+    if FactChange.UNAVAILABLE in changes:
+        reason = DecisionReason.SOURCE_UNAVAILABLE
+    elif changes & {FactChange.ADDED, FactChange.REMOVED}:
         reason = DecisionReason.FACT_ADDED_OR_REMOVED
     elif covering:
         reason = DecisionReason.APPROVED
@@ -166,26 +178,42 @@ def _evaluate(
     )
 
 
-def evaluate_impact(inputs: PilotInputs) -> ImpactResult:
+@dataclass(frozen=True)
+class _Context:
+    unavailable: Mapping[str, str]
+    notes: Mapping[str, str]
+
+
+def evaluate_impact(
+    inputs: PilotInputs,
+    *,
+    unavailable: Mapping[str, str] | None = None,
+    notes: Mapping[str, str] | None = None,
+) -> ImpactResult:
     """Evaluate every decision against the proposed values of its facts.
 
     A decision is closed only when a prior approval for it reviewed inputs
     equal, by type and value, to the proposed values of its facts. A decision
-    that depends on an added or removed fact is open. The baseline only
-    supplies the old value for the report.
+    that depends on an added, removed or unreadable fact is open. The
+    baseline only supplies the old value for the report.
 
     Args:
-        inputs: Validated pilot inputs from ``load_inputs``.
+        inputs: Validated pilot inputs from ``load_inputs``, or the merged
+            inputs from ``resolve_sources``.
+        unavailable: Fact IDs that could not be read, with the reason.
+        notes: Fact IDs with a note to report, such as where an absent side
+            was looked for.
 
     Returns:
         The decision states and approval scopes, sorted by stable IDs.
     """
+    context = _Context(unavailable or {}, notes or {})
     by_decision: dict[str, list[PriorApproval]] = {}
     for approval in inputs.prior_approvals:
         by_decision.setdefault(approval.decision_id, []).append(approval)
 
     decisions = tuple(
-        _evaluate(decision, by_decision.get(decision.id, []), inputs)
+        _evaluate(decision, by_decision.get(decision.id, []), inputs, context)
         for decision in sorted(inputs.decisions, key=lambda d: d.id)
     )
     closed = {d.decision_id for d in decisions if not d.open}
