@@ -11,7 +11,7 @@ name: Dependabot rebase
 # check. This job checks out no code and runs nothing from the PR.
 on:
   push:
-    branches: [main, claude/project-thread-915lk3]
+    branches: [main]
   schedule:
     - cron: "17 6 * * *"
   workflow_dispatch:

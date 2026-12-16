@@ -1,6 +1,7 @@
 version: 2
 # Patch and minor bumps land as one weekly PR per group and auto-merge once the
 # required `build` check passes (.github/workflows/dependabot-auto-merge.yml).
+# dependabot-rebase.yml keeps them up to date with main so they do not stall.
 # Majors stay one PR each for review. Security fixes skip the groups and the
 # cooldown, so they open at once.
 updates:
