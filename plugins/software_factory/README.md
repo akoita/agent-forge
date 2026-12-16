@@ -4,6 +4,8 @@ An offline pilot that tells a release owner which decisions a change reopens, wh
 
 Run it as a command, or call the library: `load_inputs(Path(...))` validates an input file (raising `InputError`), `evaluate_impact(...)` scopes decisions and approvals, and `evaluate_checks(...)` matches saved evidence.
 
+**Status: stopped after v1.** Replayed over 234 changes of this repository, the evaluator surfaced no review that normal PR review missed, which meets the stop rule of ADR-053. See the [dogfood report](../../docs/eval/software-factory-dogfood-2026-12.md). The code stays as a documented experiment, and `dogfood/` reproduces the result.
+
 ## Run the pilot command
 
 Run from the root of a repository checkout. The `plugins/` folder is not part of the installed package, so there is no console script.
@@ -90,7 +92,7 @@ The price change reopens the budget decision for the budget owner, keeps the dat
 | `1` | A decision is open, or a check is blocked or not evaluated. |
 | `2` | The input or report file is missing or invalid. The error goes to stderr and nothing to stdout. |
 
-Omit `--report` when there is no saved run: the check is then blocked as `missing`. The command never calls a model, never runs a command taken from a report, and never writes approvals. A CI step can use the exit code ([#683](https://github.com/akoita/agent-forge/issues/683)).
+Omit `--report` when there is no saved run: the check is then blocked as `missing`. `--repo PATH` names the Git repository for sourced facts (default: the current directory). The command never calls a model, never runs a command taken from a report, and never writes approvals. A CI step can use the exit code ([#683](https://github.com/akoita/agent-forge/issues/683)).
 
 ## Input contract
 
@@ -99,12 +101,35 @@ Omit `--report` when there is no saved run: the check is then blocked as `missin
 | `schema_version` | Required literal `software-factory-input-v0`. |
 | `baseline`, `proposed` | Fact maps. A fact may appear on one side only, when it is added or removed. Values are strings, integers, booleans, or null. Consumers should compare values by both type and value. The synthetic example represents price in integer microdollars and retention in integer days. |
 | `requirements` | Each record has an `id` and a `description`. |
-| `decisions` | Each record has an `id`, `requirement_ids`, `fact_ids`, `check_ids`, and a `reviewer_role`. References are unique and resolve within the file. Fact IDs resolve against `baseline` or `proposed`. |
+| `decisions` | Each record has an `id`, `requirement_ids`, `fact_ids`, `check_ids`, and a `reviewer_role`. References are unique and resolve within the file. Fact IDs resolve against `baseline`, `proposed` or `fact_sources`. |
 | `checks` | Each record has an `id` and the approved `command`. Commands are stored as data. |
 | `prior_approvals` | Each record has an `id`, `decision_id`, `reviewer_role`, and `reviewed_inputs`. The role matches the decision and the reviewed inputs cover exactly its fact IDs. Values describe what the reviewer saw and can differ from current facts. |
 | `candidate` | The expected `base_revision` (full lowercase 40- or 64-character Git object ID), submitted `patch` (inline diff string), and selected `check_id`. The three expectations come from the input records independently of any saved evidence. Use `candidate.patch_bytes` for byte comparison. |
+| `fact_sources` | Optional. Each record has an `id` (the fact ID), a repository-relative `path`, and an RFC 6901 JSON `pointer`. See [Read facts from the repository](#read-facts-from-the-repository). |
 
-IDs start with a lowercase letter and use lowercase letters, digits, hyphens, or underscores. Record IDs are unique within their collection. The loader rejects duplicate JSON keys, unsupported versions, unknown fields, invalid references, and malformed records. Reading inputs does not check whether the Git revision exists or the patch applies. Fixtures use invented revisions and terms.
+IDs start with a lowercase letter and use lowercase letters, digits, hyphens, or underscores. Record IDs are unique within their collection. The loader rejects duplicate JSON keys, unsupported versions, unknown fields, invalid references, and malformed records. Loading inputs does not check whether the Git revision exists or the patch applies; reading sourced facts does. Fixtures use invented revisions and terms.
+
+## Read facts from the repository
+
+Hand-written facts can disagree with the patch. Give a fact a source instead, and the command reads it from the repository:
+
+```json
+"fact_sources": [
+  {"id": "price_microusd", "path": "provider.json", "pointer": "/price_microusd"}
+]
+```
+
+- The baseline value comes from `candidate.base_revision`. The proposed value comes from that revision with `candidate.patch` applied to a temporary Git index. The working tree is never read or changed.
+- `path` is relative to the repository root. Files ending in `.toml` are read as TOML, all others as JSON. `pointer` follows [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901): `""` is the whole file, `~1` stands for `/` and `~0` for `~`.
+- The value must be a string, integer, boolean or null.
+- A sourced fact may also appear in `baseline` or `proposed`. The command then checks it and exits `2` if it differs from the repository, naming the fact and both values.
+
+| Situation | Result |
+| --- | --- |
+| The file or pointer exists on one side only | The fact is `added` or `removed`, with a `note`, and dependent decisions open. |
+| The file or pointer exists on neither side | `unavailable`, decision reason `source_unavailable`. |
+| The patch does not apply, the file is not valid JSON or TOML, or the value has another type | `unavailable`, decision reason `source_unavailable`. |
+| The repository is not a Git repository or lacks the base revision | Exit code `2`. |
 
 ## Evaluate decision impact
 
@@ -115,12 +140,13 @@ A decision is closed only when one of its prior approvals has `reviewed_inputs` 
 | `reason` | Status | Meaning |
 | --- | --- | --- |
 | `approved` | closed | A prior approval covers the proposed values. A revert to an approved value lands here. |
+| `source_unavailable` | open | A sourced fact could not be read. The fact's `note` says why. |
 | `fact_added_or_removed` | open | A fact the decision depends on exists on one side only. |
 | `fact_changed` | open | A fact changed and no approval covers the new value. |
 | `approval_stale` | open | No fact changed, but no approval covers the current values. |
 | `no_approval` | open | The decision has no prior approval. |
 
-Each decision lists its facts with `change` (`unchanged`, `changed`, `added` or `removed`), `old` and `new`. An absent side is omitted, so a removed fact differs from a `null` value. The `approvals` section lists the reviews `required`, the approval IDs `preserved` and those now `stale`.
+Each decision lists its facts with `change` (`unchanged`, `changed`, `added`, `removed` or `unavailable`), `old` and `new`. An absent side is omitted, so a removed fact differs from a `null` value. A sourced fact absent on one side, or unreadable, carries a `note`. The `approvals` section lists the reviews `required`, the approval IDs `preserved` and those now `stale`.
 
 Output sorts by decision, fact and approval ID. It holds no timestamps or local paths, so repeated runs give identical JSON.
 
@@ -150,4 +176,4 @@ Run from the repository root with the development dependencies installed. `make 
 python -m pytest -q plugins/software_factory/tests
 ```
 
-The tests use the [price-only](fixtures/price-only.json), [retention-only](fixtures/retention-only.json), and [unrelated](fixtures/unrelated.json) cases, plus variants for combined changes, a revert, a stale approval, and added or removed facts. `tests/test_cli.py` runs the command above on each acceptance case twice and checks the output is byte-identical. Each case has a matching saved report (`fixtures/<case>.run.json`). The unrelated candidate also pairs with successful reports for a [different base revision](fixtures/wrong-revision.run.json), a [different patch](fixtures/wrong-patch.run.json) and a [different command](fixtures/wrong-command.run.json).
+The tests use the [price-only](fixtures/price-only.json), [retention-only](fixtures/retention-only.json), and [unrelated](fixtures/unrelated.json) cases, plus variants for combined changes, sourced facts read from a temporary Git repository, a revert, a stale approval, and added or removed facts. `tests/test_cli.py` runs the command above on each acceptance case twice and checks the output is byte-identical. Each case has a matching saved report (`fixtures/<case>.run.json`). The unrelated candidate also pairs with successful reports for a [different base revision](fixtures/wrong-revision.run.json), a [different patch](fixtures/wrong-patch.run.json) and a [different command](fixtures/wrong-command.run.json).

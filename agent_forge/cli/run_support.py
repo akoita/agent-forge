@@ -767,10 +767,13 @@ def _run_output_payload(run: Any, *, profile: Any | None = None) -> dict[str, ob
 
     verification = getattr(run, "verification", None)
     if isinstance(verification, VerificationResult):
-        payload["verification"] = {
+        verification_payload: dict[str, object] = {
             **asdict(verification),
             "artifacts": verification.artifact_manifest(),
         }
+        if verification.patch_sha256 is not None:
+            verification_payload["patch_sha256"] = verification.patch_sha256
+        payload["verification"] = verification_payload
         artifacts = payload["artifacts"]
         if verification.patch and isinstance(artifacts, dict):
             artifacts["patch"] = str(run_dir / "change.patch")
