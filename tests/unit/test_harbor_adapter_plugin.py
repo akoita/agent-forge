@@ -152,6 +152,7 @@ async def test_oracle_run_solves_smoke_task_and_records_reproduction_metadata(
         "workdir": "/app",
         "network_enabled": False,
         "command_timeout_seconds": 600,
+        "isolate_git_history": False,
     }
     assert meta["budget"]["max_iterations"] == 5
     assert set(meta["reasoning"]) == {

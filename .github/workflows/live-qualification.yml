@@ -1,0 +1,145 @@
+name: Live Qualification
+
+# Small live suite on each configured provider: the in-repo smoke corpus plus a
+# pinned Terminal-Bench 2.0 subset, under a hard spend cap per provider and run.
+# The schedule spends money only when the repository variable
+# LIVE_QUALIFICATION_ENABLED is "true". See docs/eval/live-qualification.md.
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      spend_cap_usd:
+        description: "Hard spend cap per provider for this run (USD)"
+        required: false
+        default: "0.25"
+
+# No pull_request trigger: secrets never reach pull-request code.
+permissions:
+  contents: read
+
+concurrency:
+  group: live-qualification
+  cancel-in-progress: false
+
+env:
+  TB_REPO: https://github.com/harbor-framework/terminal-bench-2
+  TB_COMMIT: 2fd12b88aafdd04a52c298e3940bcb189f9766d6
+  TB_TASKS: "fix-git prove-plus-comm distribution-search"
+  DEFAULT_CAP_USD: "0.25"
+
+jobs:
+  qualify:
+    name: Qualify ${{ matrix.profile }}
+    if: >-
+      (github.event_name == 'schedule' && vars.LIVE_QUALIFICATION_ENABLED == 'true') ||
+      (github.event_name == 'workflow_dispatch' && github.actor == 'akoita')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: gemini-4-hydrogen
+            key_env: GEMINI_API_KEY
+          - profile: anthropic-haiku55
+            key_env: ANTHROPIC_API_KEY
+    steps:
+      - name: Check for the provider secret
+        id: key
+        env:
+          # Each job receives only its own provider's secret.
+          GEMINI_KEY: ${{ matrix.key_env == 'GEMINI_API_KEY' && secrets.GEMINI_API_KEY || '' }}
+          ANTHROPIC_KEY: ${{ matrix.key_env == 'ANTHROPIC_API_KEY' && secrets.ANTHROPIC_API_KEY || '' }}
+        run: |
+          if [ -z "${GEMINI_KEY}${ANTHROPIC_KEY}" ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "### ${{ matrix.profile }}: skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "Secret \`${{ matrix.key_env }}\` is not set." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.key.outputs.present == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        if: steps.key.outputs.present == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Install Agent Forge, Harbor and bubblewrap
+        if: steps.key.outputs.present == 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          # Ubuntu 24.04 runners block unprivileged user namespaces by default.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          pip install -e ".[dev]" "harbor>=0.28,<0.29"
+
+      - name: Fetch the pinned Terminal-Bench tasks
+        if: steps.key.outputs.present == 'true'
+        run: |
+          git init -q tb2 && cd tb2
+          git remote add origin "$TB_REPO"
+          git fetch -q --depth 1 origin "$TB_COMMIT"
+          git checkout -q FETCH_HEAD
+
+      - name: Run the live suite
+        id: run
+        if: steps.key.outputs.present == 'true'
+        env:
+          GEMINI_API_KEY: ${{ matrix.key_env == 'GEMINI_API_KEY' && secrets.GEMINI_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ matrix.key_env == 'ANTHROPIC_API_KEY' && secrets.ANTHROPIC_API_KEY || '' }}
+          CAP: ${{ inputs.spend_cap_usd || env.DEFAULT_CAP_USD }}
+        run: |
+          tasks=()
+          for t in $TB_TASKS; do tasks+=(--tb-task "$t"); done
+          set +e
+          python scripts/live_qualification.py \
+            --profile "${{ matrix.profile }}" \
+            --spend-cap-usd "$CAP" \
+            --out-dir "live-qual/${{ matrix.profile }}" \
+            --tb-dir tb2 "${tasks[@]}" \
+            --sandbox-backend bwrap \
+            --baseline docs/eval/live-qualification-baseline.json
+          code=$?
+          set -e
+          cat "live-qual/${{ matrix.profile }}/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+          if [ "$code" = "3" ]; then echo "regression=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          exit "$code"
+
+      - name: Upload results
+        if: always() && steps.key.outputs.present == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-qual-${{ matrix.profile }}
+          path: |
+            live-qual/${{ matrix.profile }}/summary.json
+            live-qual/${{ matrix.profile }}/summary.md
+            live-qual/${{ matrix.profile }}/corpus.json
+            live-qual/${{ matrix.profile }}/ledger.json
+          if-no-files-found: ignore
+
+      - name: Log the run and flag regressions
+        if: steps.key.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REGRESSION: ${{ steps.run.outputs.regression }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body="$(cat "live-qual/${{ matrix.profile }}/summary.md")"$'\n\n'"Run: $RUN_URL"
+          history=$(gh issue list --label live-qualification --state open --search "Live qualification history in:title" --json number --jq '.[0].number')
+          if [ -n "$history" ]; then gh issue comment "$history" --body "$body"; fi
+          if [ "$REGRESSION" = "true" ]; then
+            gh label create live-qualification --color FBCA04 \
+              --description "Scheduled live qualification" 2>/dev/null || true
+            gh issue create --label live-qualification \
+              --title "Live qualification regression: ${{ matrix.profile }}" --body "$body"
+          fi
+    permissions:
+      contents: read
+      issues: write
