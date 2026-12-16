@@ -66,6 +66,22 @@ class VerificationResult:
         """Return whether the independent check succeeded."""
         return self.reason == "verified"
 
+    @property
+    def patch_bytes(self) -> bytes:
+        """Return the patch exactly as it is written to ``change.patch``."""
+        return self.patch.encode("utf-8", errors="surrogateescape")
+
+    @property
+    def patch_sha256(self) -> str | None:
+        """Return the SHA-256 of the patch bytes for a patch run, else ``None``.
+
+        A digest identifies the checked change. It is not a signature and
+        does not prove who produced the report.
+        """
+        if self.kind != "patch":
+            return None
+        return hashlib.sha256(self.patch_bytes).hexdigest()
+
     def artifact_manifest(self) -> dict[str, dict[str, object]]:
         """Return each output's size and SHA-256, without its content."""
         manifest: dict[str, dict[str, object]] = {}
