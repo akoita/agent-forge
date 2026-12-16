@@ -1,0 +1,8 @@
+{
+  "anthropic-haiku55": {
+    "date": "2026-12-16",
+    "harness_commit": "7542d85",
+    "corpus_verified_rate": 1.0,
+    "tb_pass_rate": 1.0
+  }
+}
