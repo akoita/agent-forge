@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING, Annotated, Literal, TypeVar
 
 from pydantic import (
@@ -70,6 +71,35 @@ class PriorApproval(IdentifiedRecord):
     reviewed_inputs: dict[Identifier, Fact]
 
 
+class FactSource(IdentifiedRecord):
+    """Where to read one fact: a repository file and a JSON Pointer into it."""
+
+    path: Text
+    pointer: str
+
+    @field_validator("path")
+    @classmethod
+    def validate_path(cls, path: str) -> str:
+        """Keep the path relative and inside the repository."""
+        parts = path.split("/")
+        if path.startswith("/") or "\\" in path or any(p in {"", ".", ".."} for p in parts):
+            msg = "path must be a relative POSIX path without '.', '..' or empty parts"
+            raise ValueError(msg)
+        return path
+
+    @field_validator("pointer")
+    @classmethod
+    def validate_pointer(cls, pointer: str) -> str:
+        """Accept an RFC 6901 JSON Pointer."""
+        if pointer and not pointer.startswith("/"):
+            msg = "pointer must be empty or start with '/'"
+            raise ValueError(msg)
+        if re.search(r"~(?![01])", pointer):
+            msg = "pointer has an invalid '~' escape"
+            raise ValueError(msg)
+        return pointer
+
+
 class Candidate(Record):
     """Independent expectations for verifying a submitted patch."""
 
@@ -131,6 +161,7 @@ class PilotInputs(Record):
     checks: list[Check]
     prior_approvals: list[PriorApproval]
     candidate: Candidate
+    fact_sources: list[FactSource] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_references(self) -> PilotInputs:
@@ -139,8 +170,9 @@ class PilotInputs(Record):
         decisions = _index(self.decisions, "decisions")
         checks = _index(self.checks, "checks")
         _index(self.prior_approvals, "prior_approvals")
+        sources = _index(self.fact_sources, "fact_sources")
         _check_references([self.candidate.check_id], checks, "candidate.check_id")
-        facts = self.baseline.keys() | self.proposed.keys()
+        facts = self.baseline.keys() | self.proposed.keys() | sources.keys()
 
         for decision in self.decisions:
             field = f"decisions[{decision.id}]"
