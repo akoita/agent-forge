@@ -1,4 +1,9 @@
 version: 2
+# Patch and minor bumps land as one weekly PR per group and auto-merge once the
+# required `build` check passes (.github/workflows/dependabot-auto-merge.yml).
+# dependabot-rebase.yml keeps them up to date with main so they do not stall.
+# Majors stay one PR each for review. Security fixes skip the groups and the
+# cooldown, so they open at once.
 updates:
   - package-ecosystem: "pip"
     directory: "/"
@@ -6,6 +11,11 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    groups:
+      python-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "npm"
     directory: "/apps/studio"
@@ -13,6 +23,17 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    groups:
+      studio-dev-dependencies:
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"
+      studio-production-dependencies:
+        dependency-type: "production"
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -20,3 +41,8 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    groups:
+      github-actions:
+        update-types:
+          - "minor"
+          - "patch"

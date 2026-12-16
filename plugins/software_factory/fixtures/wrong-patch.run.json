@@ -1,0 +1,16 @@
+{
+  "schema_version": "agent-forge-run-result-v1",
+  "run_id": "synthetic-wrong-patch",
+  "state": "completed",
+  "verification": {
+    "base_revision": "1234567890abcdef1234567890abcdef12345678",
+    "patch": "diff --git a/provider.json b/provider.json\n--- a/provider.json\n+++ b/provider.json\n@@ -1,4 +1,4 @@\n {\n-  \"price_microusd\": 1000,\n+  \"price_microusd\": 1250,\n   \"retention_days\": 7\n }\n",
+    "reason": "verified",
+    "command": "python -m pytest -q",
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": "",
+    "kind": "patch",
+    "artifacts": {}
+  }
+}

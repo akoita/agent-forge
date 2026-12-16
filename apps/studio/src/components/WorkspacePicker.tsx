@@ -12,8 +12,8 @@ interface WorkspacePickerProps {
   busy: boolean;
   browse: (path: string) => Promise<FolderListing>;
   onOpenFolder: (path: string, create: boolean) => Promise<void>;
-  /** Close without changing folder. Omitted while no folder is open. */
-  onCancel?: () => void;
+  /** Close without changing folder, even while no folder is open. */
+  onCancel: () => void;
 }
 
 /**
@@ -56,7 +56,7 @@ export function WorkspacePicker({
   }, [initialPath, loadListing, open]);
 
   useEffect(() => {
-    if (!open || !onCancel) {
+    if (!open) {
       return undefined;
     }
     const onKey = (ev: KeyboardEvent): void => {
@@ -239,11 +239,9 @@ export function WorkspacePicker({
             {browsing}
           </span>
           <div className="dialog-footer-actions">
-            {onCancel ? (
-              <button type="button" className="btn-secondary" onClick={onCancel}>
-                Cancel
-              </button>
-            ) : null}
+            <button type="button" className="btn-secondary" onClick={onCancel}>
+              Cancel
+            </button>
             <button
               type="submit"
               form="workspace-path-form"
