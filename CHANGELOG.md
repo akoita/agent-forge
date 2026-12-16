@@ -4,6 +4,21 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-16
+
+### Added
+- **Software Factory pilot (#673, [guide](plugins/software_factory/README.md), [ADR-053](docs/adr/053-software-factory-offline-impact-and-evidence.md)):** an optional, offline extension that tells a release owner which decisions a change reopens, which human approvals still hold, and whether a saved Verified Run report matches the candidate. Run `python -m plugins.software_factory --inputs CASE.json --report RUN.json` from a checkout. It prints `software-factory-report-v0` JSON and exits `0` when clear, `1` when a decision is open or a check is blocked, and `2` for an invalid file. A decision closes only when an approval reviewed exactly the proposed values. Evidence is labelled unsigned. The core is unchanged. Results on the synthetic acceptance cases are in #673.
+- **Keyless web search for the Super-Agent (#664):** `[web] search_provider` gains `duckduckgo` (no key) and `none`. With no provider set, the Super-Agent at Full access searches with DuckDuckGo through the same egress proxy; allowlisted runs keep search off unless their allowlist names the host.
+
+### Changed
+- **Generic sandbox facts instead of per-tool build support (#665):** the system prompt says where the agent may write, that host toolchains and caches are read-only, and how to give the proxy to tools that ignore `HTTPS_PROXY`. The model configures any build tool itself, or asks you to install it.
+- **`make test-unit` runs every `plugins/*/tests` folder (#678).**
+
+### Fixed
+- **Studio opens without a project folder (#668):** the folder picker no longer blocks the UI at start, and it always has Cancel.
+- **Super-Agent chats see the current folder path and access level on every turn (#670).** A continued chat reused its first system prompt.
+- **A failed tool call with no output no longer ends a Super-Agent thread on Anthropic models (#672).** The tool result now says the exit code and that nothing was printed.
+
 ## [0.16.0] - 2026-12-12
 
 ### Added
