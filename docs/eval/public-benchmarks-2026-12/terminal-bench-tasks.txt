@@ -1,0 +1,15 @@
+caffe-cifar-10
+code-from-image
+compile-compcert
+distribution-search
+dna-assembly
+extract-moves-from-video
+financial-document-processor
+kv-store-grpc
+mailman
+make-mips-interpreter
+mteb-retrieve
+multi-source-data-merger
+protein-assembly
+prove-plus-comm
+reshard-c4-data

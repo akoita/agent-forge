@@ -366,6 +366,9 @@ def _prepare_turn_context(
 ) -> tuple[list[Message], bool, int]:
     if context_engine is None:
         maybe_reset_context(run, None, journal)
+        # Without a context engine the history only grows, so the run id is a
+        # stable cache key: providers can reuse the prefix from the last turn.
+        llm_config.cache_key = llm_config.cache_key or run.id.replace("-", "")[:32]
         return run.messages, False, estimate_messages_tokens(run.messages)
     maybe_reset_context(run, context_engine, journal)
     scoped_msg = context_engine.pop_scoped_instruction_message(run)

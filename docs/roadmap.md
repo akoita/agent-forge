@@ -66,7 +66,7 @@ flowchart LR
 
 Milestones 11–15, 17 and 20–29 have landed, and Milestone 18 has delivered the system spec and control plane. Open work, in order:
 
-1. **Milestone 19** finishes the live public benchmark on two vendors' models ([#279](https://github.com/akoita/agent-forge/issues/279)–[#281](https://github.com/akoita/agent-forge/issues/281)). The runs need a model budget and are not yet scheduled.
+1. **Milestone 19** finishes the live public benchmark on two vendors' models ([#279](https://github.com/akoita/agent-forge/issues/279)–[#281](https://github.com/akoita/agent-forge/issues/281)). Seeded Terminal-Bench 2.0 and SWE-bench Pro subsets ran on Claude Haiku 5.5 on 2026-12-16 ([report](eval/public-benchmarks-2026-12.md)), and the scheduled workflow is in place. A second vendor still needs a key with quota.
 2. **Milestone 16** and the Admin Console ([#254](https://github.com/akoita/agent-forge/issues/254)) stay paused until Milestone 19 closes ([ADR-032](adr/032-evidence-gated-orchestration-and-core-package-boundary.md)).
 3. **Milestones 30 and 31** pilot the Software Factory extension. The work is offline and deterministic and needs no model budget, so it runs alongside Milestone 19.
 
