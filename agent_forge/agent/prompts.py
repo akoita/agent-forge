@@ -29,6 +29,7 @@ You are Agent Forge. {task_guidance}
 - Backend: {sandbox_backend}
 - Runtime image: {sandbox_image}
 - Network: {network_status}{toolchains_section}
+- Files: {files_status}
 - Max shell command timeout: {command_timeout_seconds}s{published_ports_section}
 
 {workspace_facts}{repo_context}
@@ -94,7 +95,9 @@ def _format_network_rule(network_enabled: bool, network_egress: str = "") -> tup
         return (
             "Network access goes through an enforced egress proxy, so only these hosts "
             f"are reachable ({network_egress}). Other hosts get HTTP 403, and tools must "
-            "honour HTTP_PROXY/HTTPS_PROXY (pip, npm, cargo, go and curl do). Use the "
+            "honour HTTP_PROXY/HTTPS_PROXY (pip, npm, cargo, go and curl do). A tool that "
+            "ignores those variables, such as Maven or Gradle, needs the proxy in its own "
+            "settings: take the host, port, user and password from HTTPS_PROXY. Use the "
             "network only when the task needs it, such as installing dependencies.",
             f"proxied ({network_egress})",
         )
@@ -106,10 +109,21 @@ def _format_network_rule(network_enabled: bool, network_egress: str = "") -> tup
         )
     return (
         "The sandbox network is off. Do not try to reach the internet or external services "
-        "directly. If the task needs the network, for example to install dependencies, call "
+        "directly. Builds can still use dependencies already in the host's read-only caches. "
+        "If the task needs the network, for example to install dependencies, call "
         "request_sandbox_permission when that tool is available, so the user can open it; "
         "otherwise explain what you need.",
         "disabled",
+    )
+
+
+def _files_status(root: str) -> str:
+    """What the agent may write, so it can configure any build tool itself (#665)."""
+    return (
+        f"write only in {root}, $HOME and the temp directory. The rest, including "
+        "toolchains and package caches mounted from the host, is read-only. When a tool "
+        "writes to a fixed home or cache folder, point it at a folder under $HOME. When "
+        "a tool the task needs is missing, ask the user to install it."
     )
 
 
@@ -254,6 +268,7 @@ def render_system_prompt(
         "network_status": network_status,
         "command_timeout_seconds": command_timeout_seconds,
         "toolchains_section": f"\n- Toolchains: {toolchains}" if toolchains else "",
+        "files_status": _files_status(root),
         "repo_context": _format_repo_context(repo_instructions, repo_map, repo_memory),
         "task_description": task,
         "workspace_root": root,
@@ -376,6 +391,7 @@ The active profile or the extension instructions below may require more fields.
 - Backend: {sandbox_backend}
 - Runtime image: {sandbox_image}
 - Network: {network_status}{toolchains_section}
+- Files: {files_status}
 - Max shell command timeout: {command_timeout_seconds}s{published_ports_section}{repo_context}
 
 ## Task

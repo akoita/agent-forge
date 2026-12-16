@@ -75,8 +75,11 @@ _USER_TOOLCHAIN_SUBDIRS: Final[tuple[str, ...]] = (
     ".local/share/mise",
     ".local/bin",
     ".cargo",
-    # Only the artifact cache: ~/.m2/settings.xml can hold credentials (#636).
+    # Only artifact caches: ~/.m2/settings.xml and ~/.gradle/gradle.properties
+    # can hold credentials (#636, #665).
     MAVEN_HOST_REPOSITORY,
+    ".gradle/caches/modules-2",
+    ".gradle/wrapper/dists",
     ".rustup",
     ".go",
     "go",
@@ -635,7 +638,6 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         assert self._holder is not None  # noqa: S101
         assert self._nsenter_path is not None  # noqa: S101
 
-        net_on = self._egress_proxy is not None
         argv = [
             *self._limit_prefix,
             *self._holder.nsenter_prefix(self._nsenter_path),
@@ -658,9 +660,10 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             "--tmpfs",
             "/tmp",  # noqa: S108
         ]
-        if self._setup_cache_dir is None and net_on and self._config.writable_cache_mounts:
-            # One cache per sandbox, kept between commands so a download is not
-            # repeated by the next command, and removed when the sandbox stops.
+        if self._setup_cache_dir is None and self._config.writable_cache_mounts:
+            # One cache and home per sandbox, network on or off, kept between
+            # commands so a tool's setup or download is not lost after each
+            # command, private to this sandbox and removed when it stops (#665).
             self._setup_cache_dir = create_setup_cache_dir()
         if self._setup_cache_dir is not None:
             argv.extend(["--bind", self._setup_cache_dir, "/cache"])
@@ -699,10 +702,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         return argv
 
     def _build_env_vars(self, *, setup: bool = False) -> dict[str, str]:
-        net_on = self._egress_proxy is not None
-        use_cache = self._setup_cache_dir is not None or (
-            net_on and self._config.writable_cache_mounts
-        )
+        use_cache = self._setup_cache_dir is not None or self._config.writable_cache_mounts
         raw_path = os.environ.get("PATH", "/usr/bin:/bin")
         if use_cache and "/cache/mise/shims" not in raw_path:
             raw_path = f"/cache/mise/shims:/cache/home/.local/bin:{raw_path}"

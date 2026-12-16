@@ -463,12 +463,20 @@ describe("StudioApp web code editor shell", () => {
     await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
     await user.click(screen.getByRole("button", { name: "Connect" }));
 
-    expect(await screen.findByRole("dialog", { name: "Open a folder" })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "projects/" })).toBeInTheDocument();
+    // Studio suggests a folder on the welcome screen but does not block the UI with a dialog.
+    expect(await screen.findByText("Connected. Open a folder to start.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Open a folder" })).not.toBeInTheDocument();
     expect(transport.listTree).not.toHaveBeenCalled();
     expect(acpTransport.newSession).not.toHaveBeenCalled();
-    // Without a folder there is nothing to cancel back to.
-    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+
+    // The picker can be dismissed even while no folder is open.
+    await user.click(screen.getByRole("button", { name: "Open folder" }));
+    expect(await screen.findByRole("dialog", { name: "Open a folder" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Open a folder" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Open folder" }));
+    expect(await screen.findByRole("button", { name: "projects/" })).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("New folder name"), "scratch-app");
     await user.click(screen.getByRole("button", { name: "Create and open" }));

@@ -38,5 +38,6 @@ This follows the allowlist model that other coding agents document for unattende
 
 - **Positive:** `mvn test` runs in a thread with the network off when the host already has the artifacts, and in registries mode otherwise. Both were run in the native sandbox for this change.
 - **Accepted costs:** A thread can read the host's Maven artifact cache, including private artifacts the user downloaded. A registry still serves any public package, so registries mode trusts the project's build files, as a local build does. Each sandbox downloads what the host cache lacks again. Serial downloads are slower.
-- **Limits:** The Maven help covers the native Linux sandbox. Other sandbox backends get registries mode where they support network modes, but not the generated `settings.xml` or the read-only tail. Gradle is not covered.
-- **Revisit when:** Gradle or Docker users need the same help, or a shared, verified cache becomes worth its cost.
+- **Limits:** The Maven help covers the native Linux sandbox. Other sandbox backends get registries mode where they support network modes, but not the generated `settings.xml` or the read-only tail.
+- **Amended 2026-12-13 ([#665](https://github.com/akoita/agent-forge/issues/665)):** no further per-tool integrations. Other build tools, Gradle included, rely on the model: the prompt states the writable folders, the read-only host caches and the proxy in `HTTPS_PROXY`, and the native sandbox keeps a private `$HOME` and `/cache` for its lifetime with the network off too.
+- **Revisit when:** a shared, verified cache becomes worth its cost.

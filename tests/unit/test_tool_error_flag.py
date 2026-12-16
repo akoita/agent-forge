@@ -48,3 +48,22 @@ def test_flag_survives_persistence_and_journal() -> None:
     plain = _conversation(failed=False)[-1]
     assert "is_error" not in serialize_message(plain)
     assert deserialize_message(serialize_message(plain)).is_error is False
+
+
+def test_anthropic_never_sends_empty_error_result() -> None:
+    """The API rejects an empty ``tool_result`` with ``is_error`` (HTTP 400)."""
+    conversation = _conversation(failed=True)
+    conversation[-1].content = ""
+    _system, api = AnthropicProvider._messages_to_anthropic(conversation)
+    block = api[-1]["content"][0]
+    assert block["is_error"] is True
+    assert block["content"].strip()
+
+
+def test_failed_tool_without_output_says_so() -> None:
+    from agent_forge.agent.journal import format_tool_output
+    from agent_forge.tools.base import ToolResult
+
+    text = format_tool_output(ToolResult(output="", error=None, exit_code=1))
+    assert text == "[ERROR] Exited with code 1 and printed no output."
+    assert format_tool_output(ToolResult(output="", error=None, exit_code=0)) == ""

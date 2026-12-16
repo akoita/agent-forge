@@ -222,3 +222,15 @@ def test_integration_note_only_for_ready_or_merged() -> None:
         rt = _ThreadRuntime(integration=note)
         card = _service(runtime=rt, ticket=ticket)._summary(ticket)
         assert (card["integration"] == note) is shown
+
+
+async def test_failed_step_without_stderr_shows_exit_code() -> None:
+    """A failed command with no stderr reads "exit code N", not "None"."""
+    from agent_forge.orchestration.events import Event, EventType
+
+    rt = _ThreadRuntime()
+    svc = ThreadService(dispatch_fn=None)
+    svc._runtime["t1"] = rt
+    data = {"tool_name": "run_shell", "exit_code": 2, "error": None, "has_error": True}
+    await svc._on_event("t1", Event(type=EventType.TOOL_COMPLETED, run_id="r1", data=data))
+    assert rt.activity[-1].text == "run_shell failed: exit code 2"
