@@ -48,9 +48,11 @@ jobs:
       - name: Check for the provider secret
         id: key
         env:
-          KEY_VALUE: ${{ secrets[matrix.key_env] }}
+          # Each job receives only its own provider's secret.
+          GEMINI_KEY: ${{ matrix.key_env == 'GEMINI_API_KEY' && secrets.GEMINI_API_KEY || '' }}
+          ANTHROPIC_KEY: ${{ matrix.key_env == 'ANTHROPIC_API_KEY' && secrets.ANTHROPIC_API_KEY || '' }}
         run: |
-          if [ -z "$KEY_VALUE" ]; then
+          if [ -z "${GEMINI_KEY}${ANTHROPIC_KEY}" ]; then
             echo "present=false" >> "$GITHUB_OUTPUT"
             echo "### ${{ matrix.profile }}: skipped" >> "$GITHUB_STEP_SUMMARY"
             echo "Secret \`${{ matrix.key_env }}\` is not set." >> "$GITHUB_STEP_SUMMARY"
@@ -89,11 +91,10 @@ jobs:
         id: run
         if: steps.key.outputs.present == 'true'
         env:
-          PROVIDER_KEY: ${{ secrets[matrix.key_env] }}
+          GEMINI_API_KEY: ${{ matrix.key_env == 'GEMINI_API_KEY' && secrets.GEMINI_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ matrix.key_env == 'ANTHROPIC_API_KEY' && secrets.ANTHROPIC_API_KEY || '' }}
           CAP: ${{ inputs.spend_cap_usd || env.DEFAULT_CAP_USD }}
         run: |
-          export "${{ matrix.key_env }}=$PROVIDER_KEY"
-          unset PROVIDER_KEY
           tasks=()
           for t in $TB_TASKS; do tasks+=(--tb-task "$t"); done
           set +e
