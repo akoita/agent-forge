@@ -140,16 +140,12 @@ class PilotInputs(Record):
         checks = _index(self.checks, "checks")
         _index(self.prior_approvals, "prior_approvals")
         _check_references([self.candidate.check_id], checks, "candidate.check_id")
-        if self.baseline.keys() != self.proposed.keys():
-            missing = sorted(self.baseline.keys() - self.proposed.keys())
-            added = sorted(self.proposed.keys() - self.baseline.keys())
-            msg = f"proposed facts must match baseline IDs (missing: {missing}, extra: {added})"
-            raise ValueError(msg)
+        facts = self.baseline.keys() | self.proposed.keys()
 
         for decision in self.decisions:
             field = f"decisions[{decision.id}]"
             _check_references(decision.requirement_ids, requirements, f"{field}.requirement_ids")
-            _check_references(decision.fact_ids, self.baseline, f"{field}.fact_ids")
+            _check_references(decision.fact_ids, facts, f"{field}.fact_ids")
             _check_references(decision.check_ids, checks, f"{field}.check_ids")
 
         for approval in self.prior_approvals:
