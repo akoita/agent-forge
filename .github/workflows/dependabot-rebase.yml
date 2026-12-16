@@ -1,0 +1,87 @@
+name: Dependabot rebase
+
+# Keeps auto-merging Dependabot PRs moving. Main's branch protection requires a
+# PR to be up to date before it merges, and Dependabot rebases only on a
+# conflict, so an auto-merge PR stalls as "behind" once main moves. Dependabot
+# ignores "@dependabot rebase" from a bot, so this updates the branch itself.
+#
+# After each push to main, this merges main into the oldest stalled PR, one at
+# a time, then starts CI on it: a push made with GITHUB_TOKEN starts no
+# pull_request run. GitHub's auto-merge still waits for the required `build`
+# check. This job checks out no code and runs nothing from the PR.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dependabot-rebase
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      checks: read
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Bring the oldest stalled auto-merge PR up to date
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          prs=$(gh api "repos/$REPO/pulls?state=open&sort=created&direction=asc&per_page=100" \
+            --jq '.[] | select(.user.login == "dependabot[bot]" and .auto_merge != null and .base.ref == "main") | "\(.number) \(.head.sha) \(.head.ref)"')
+          if [ -z "$prs" ]; then
+            echo "No Dependabot PR has auto-merge on."
+            exit 0
+          fi
+
+          target=""
+          while read -r number sha ref; do
+            failed=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")] | length')
+            if [ "$failed" -gt 0 ]; then
+              echo "#$number has failed checks; it needs a person."
+              continue
+            fi
+            behind=$(gh api "repos/$REPO/compare/main...$sha" --jq '.behind_by')
+            if [ "$behind" -eq 0 ]; then
+              echo "#$number is up to date and waiting for its checks; one at a time."
+              exit 0
+            fi
+            if [ -z "$target" ]; then
+              target="$number $sha $ref"
+            fi
+          done <<< "$prs"
+
+          if [ -z "$target" ]; then
+            echo "No stalled PR to update."
+            exit 0
+          fi
+
+          read -r number sha ref <<< "$target"
+          echo "Merging main into #$number ($ref)."
+          gh api -X PUT "repos/$REPO/pulls/$number/update-branch" \
+            -f expected_head_sha="$sha" > /dev/null
+          # update-branch is asynchronous: wait for the new head before CI.
+          for _ in $(seq 1 30); do
+            head=$(gh api "repos/$REPO/pulls/$number" --jq '.head.sha')
+            if [ "$head" != "$sha" ]; then
+              break
+            fi
+            sleep 5
+          done
+          if [ "$head" = "$sha" ]; then
+            echo "::error::#$number did not update within 150 seconds."
+            exit 1
+          fi
+          echo "Starting CI on $ref at $head."
+          gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref="$ref"

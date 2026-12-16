@@ -94,8 +94,8 @@ writable_cache_mounts = true
 # allowed_egress_domains = ["docs.python.org"]  # also the only hosts web tools may reach
 
 [web]                           # web_fetch / web_search: profiles with the "web" capability, and Studio's Super-Agent at Full access
-search_provider = ""            # "", "brave" or "searxng"; "" leaves web_search out
-search_url = ""                 # SearXNG base URL, or a Brave endpoint override
+search_provider = ""            # "", "brave", "searxng", "duckduckgo" (no key) or "none"; "" = duckduckgo for the Super-Agent, off for allowlisted runs
+search_url = ""                 # SearXNG base URL, or a Brave or DuckDuckGo endpoint override
 search_api_key_env = "BRAVE_SEARCH_API_KEY"  # variable that holds the search key
 max_fetch_bytes = 1000000       # larger responses are cut
 timeout_seconds = 20.0

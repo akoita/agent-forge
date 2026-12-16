@@ -1,0 +1,16 @@
+{
+  "schema_version": "agent-forge-run-result-v1",
+  "run_id": "synthetic-wrong-command",
+  "state": "completed",
+  "verification": {
+    "base_revision": "1234567890abcdef1234567890abcdef12345678",
+    "patch": "diff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n-Example notes\n+Synthetic example notes\n",
+    "reason": "verified",
+    "command": "python -m pytest -q -k smoke",
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": "",
+    "kind": "patch",
+    "artifacts": {}
+  }
+}

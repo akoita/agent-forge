@@ -7,6 +7,7 @@ hooks, and cleanup stay uniform across entry points.
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, cast
@@ -16,6 +17,7 @@ from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.prompts import build_hosted_system_prompt, build_system_prompt
 from agent_forge.config import ContextSettings
 from agent_forge.extensions.discovery import discover_extension_prompt_fragments
+from agent_forge.llm.base import Role
 from agent_forge.llm.capabilities import query_provider_capabilities
 from agent_forge.sandbox.base import (
     SandboxConfig,
@@ -409,6 +411,15 @@ def _resolve_context_engine_for_config(
 APP_INSTRUCTIONS_HEADER = "\n\n## Instructions from the app\n"
 
 
+def _refresh_system_message(run: AgentRun, system_prompt: str) -> None:
+    """Replace a carried-over system message with *system_prompt*.
+
+    The session's own message list is left untouched; only the run's copy changes.
+    """
+    if run.messages and run.messages[0].role == Role.SYSTEM:
+        run.messages[0] = dataclasses.replace(run.messages[0], content=system_prompt)
+
+
 def render_task_system_prompt(
     task: str,
     tools: ToolRegistry,
@@ -793,6 +804,15 @@ def _prepare_agent_run_for_task(
     instructions: str | None = None,
 ) -> AgentRun:
     if dev_session is not None and dev_session.messages:
+        if system_prompt:
+            # A caller-built prompt describes this turn (folder, access level, web);
+            # refresh it so a conversation started under an older prompt sees it.
+            agent_config.system_prompt = system_prompt
+            run = dev_session.prepare_next_run(
+                task, config=agent_config, run_id=run_id, images=task_images
+            )
+            _refresh_system_message(run, system_prompt)
+            return run
         if dev_session.system_prompt and agent_config.system_prompt is None:
             agent_config.system_prompt = dev_session.system_prompt
         return dev_session.prepare_next_run(

@@ -38,6 +38,8 @@ agent-forge list
 
 A run with `--verify-command` works on a copy and leaves your repository unchanged. The summary prints the patch path and the `git apply` command to apply it.
 
+The JSON report (`agent-forge-run-result-v1`) carries the check's evidence under `verification`: `base_revision`, the inline `patch`, `command`, `reason` and `exit_code`. For a patch run, `verification.patch_sha256` is the SHA-256 of the exact bytes written to `change.patch`, line endings included, so a consumer can identify the checked change without comparing whole patches. A digest is not a signature: it does not prove who produced the report.
+
 The patch leaves out untracked test and tool caches, such as `__pycache__/`, `*.pyc` and `.pytest_cache/`, even when the repository has no `.gitignore`.
 
 `agent-forge resume` reuses the provider, model and OpenAI-compatible `--base-url` saved with the run. Pass `--base-url` or `--sandbox-backend` to change them. A run paused by a budget pauses again unless you raise that budget, for example with `--max-duration`.
@@ -81,7 +83,7 @@ A run gets them only when both of these hold:
 
 Every call also passes the approval gate (category `network`). Requests leave through the host-side egress proxy, on ports 80 and 443, with `GET` only. Each redirect is checked against the allowlist again. Fetched text is wrapped in `<untrusted-web-content>` markers, and the model is told to treat it as data.
 
-`web_search` needs `[web] search_provider` (`brave` or `searxng`) and the search host in the allowlist. Studio's Super-Agent gets the same tools at the Full access level, for any public host: see [Super-Agent in Studio](studio-super-agent-web.md). See [Configuration](../configuration.md#agent-sandbox-and-queue).
+`web_search` needs `[web] search_provider` (`brave`, `searxng`, or `duckduckgo` with no key) and the search host in the allowlist. Studio's Super-Agent gets the same tools at the Full access level, for any public host: see [Super-Agent in Studio](studio-super-agent-web.md). See [Configuration](../configuration.md#agent-sandbox-and-queue).
 
 ## Long runs
 
