@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Software Factory probe facts (#699, [guide](plugins/software_factory/README.md#read-facts-from-a-probe-command)):** a fact can come from a command that prints one JSON value. With `--run-probes` the pilot runs it in the sandbox, network off, at the base revision and with the patch, so a code-only change in behaviour reopens the dependent decision. Without the flag no command runs and the decision stays open.
+
 ## [0.18.0] - 2026-12-16
 
 ### Added
