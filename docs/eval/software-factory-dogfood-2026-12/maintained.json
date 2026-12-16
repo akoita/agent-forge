@@ -1,0 +1,180 @@
+{
+  "range": "b2619f7a2403..0cfd92407c10",
+  "commits": 234,
+  "decisions": 5,
+  "records": "records-maintained.json",
+  "totals": {
+    "effective": {
+      "correct": 4,
+      "quiet": 1166
+    },
+    "code": {
+      "correct": 4,
+      "quiet": 1166
+    }
+  },
+  "flagged_commits": [
+    {
+      "commit": "929bd2a2883a",
+      "subject": "fix(super): size thread budgets for real tasks and keep work a limit stops (#414)",
+      "decisions": [
+        {
+          "decision_id": "super-agent-budget",
+          "verdict": {
+            "effective": "correct",
+            "code": "correct"
+          },
+          "reason": "fact_changed",
+          "facts": [
+            {
+              "fact_id": "super-agent-max-total-tokens",
+              "change": "changed",
+              "old": 400000,
+              "new": 4000000
+            }
+          ],
+          "value_changes": {
+            "effective": [
+              {
+                "setting": "super_agent/max_total_tokens",
+                "old": 400000,
+                "new": 4000000
+              }
+            ],
+            "code": [
+              {
+                "setting": "super_agent/max_total_tokens",
+                "old": 400000,
+                "new": 4000000
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "commit": "291558d07ec8",
+      "subject": "feat(#479): containment parity eval, and make auto (native first) the default sandbox (#486)",
+      "decisions": [
+        {
+          "decision_id": "sandbox-isolation",
+          "verdict": {
+            "effective": "correct",
+            "code": "correct"
+          },
+          "reason": "fact_changed",
+          "facts": [
+            {
+              "fact_id": "sandbox-backend",
+              "change": "changed",
+              "old": "docker",
+              "new": "auto"
+            }
+          ],
+          "value_changes": {
+            "effective": [
+              {
+                "setting": "sandbox/backend",
+                "old": "docker",
+                "new": "auto"
+              }
+            ],
+            "code": [
+              {
+                "setting": "sandbox/backend",
+                "old": "docker",
+                "new": "auto"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "commit": "f55c9dbc5ae5",
+      "subject": "fix: size default token budgets from the step limit (#522)",
+      "decisions": [
+        {
+          "decision_id": "run-budget",
+          "verdict": {
+            "effective": "correct",
+            "code": "correct"
+          },
+          "reason": "fact_changed",
+          "facts": [
+            {
+              "fact_id": "agent-max-tokens-per-run",
+              "change": "changed",
+              "old": 200000,
+              "new": 1000000
+            }
+          ],
+          "value_changes": {
+            "effective": [
+              {
+                "setting": "agent/max_tokens_per_run",
+                "old": 200000,
+                "new": 1000000
+              }
+            ],
+            "code": [
+              {
+                "setting": "agent/max_tokens_per_run",
+                "old": 200000,
+                "new": 1000000
+              }
+            ]
+          }
+        },
+        {
+          "decision_id": "super-agent-budget",
+          "verdict": {
+            "effective": "correct",
+            "code": "correct"
+          },
+          "reason": "fact_changed",
+          "facts": [
+            {
+              "fact_id": "super-agent-default-ticket-max-tokens",
+              "change": "changed",
+              "old": 80000,
+              "new": 480000
+            },
+            {
+              "fact_id": "super-agent-max-total-tokens",
+              "change": "changed",
+              "old": 4000000,
+              "new": 6000000
+            }
+          ],
+          "value_changes": {
+            "effective": [
+              {
+                "setting": "super_agent/max_total_tokens",
+                "old": 4000000,
+                "new": 6000000
+              },
+              {
+                "setting": "super_agent/default_ticket_max_tokens",
+                "old": 80000,
+                "new": 480000
+              }
+            ],
+            "code": [
+              {
+                "setting": "super_agent/max_total_tokens",
+                "old": 4000000,
+                "new": 6000000
+              },
+              {
+                "setting": "super_agent/default_ticket_max_tokens",
+                "old": 80000,
+                "new": 480000
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
