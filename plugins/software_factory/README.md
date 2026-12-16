@@ -7,7 +7,7 @@ Use `load_inputs(Path(...))` to load a local pilot input file and get validated 
 | Field | Meaning |
 | --- | --- |
 | `schema_version` | Required literal `software-factory-input-v0`. |
-| `baseline`, `proposed` | Maps with the same fact IDs. Values are strings, integers, booleans, or null. Consumers should compare values by both type and value. The synthetic example represents price in integer microdollars and retention in integer days. |
+| `baseline`, `proposed` | Maps with the same fact IDs in this version. [#677](https://github.com/akoita/agent-forge/issues/677) allows added and removed facts. Values are strings, integers, booleans, or null. Consumers should compare values by both type and value. The synthetic example represents price in integer microdollars and retention in integer days. |
 | `requirements` | Each record has an `id` and a `description`. |
 | `decisions` | Each record has an `id`, `requirement_ids`, `fact_ids`, `check_ids`, and a `reviewer_role`. References are unique and resolve within the file. |
 | `checks` | Each record has an `id` and the approved `command`. Commands are stored as data. |
