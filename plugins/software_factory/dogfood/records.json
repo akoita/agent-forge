@@ -1,0 +1,206 @@
+{
+  "requirements": [
+    {
+      "id": "default-model",
+      "description": "Default to an economical provider and model."
+    },
+    {
+      "id": "run-budget",
+      "description": "Bound the steps and tokens one run may spend by default."
+    },
+    {
+      "id": "sandbox-isolation",
+      "description": "Run agent commands in an isolated sandbox with no network and bounded resources by default."
+    },
+    {
+      "id": "super-agent-budget",
+      "description": "Bound what the Super-Agent and its tickets may spend by default."
+    },
+    {
+      "id": "super-agent-integration",
+      "description": "Decide how the Super-Agent admits work and integrates finished threads."
+    },
+    {
+      "id": "tool-approval",
+      "description": "Decide which tool calls need a human approval by default."
+    }
+  ],
+  "decisions": [
+    {
+      "id": "default-model",
+      "requirement_ids": [
+        "default-model"
+      ],
+      "fact_ids": [
+        "agent-default-provider",
+        "agent-default-model"
+      ],
+      "check_ids": [
+        "unit-tests"
+      ],
+      "reviewer_role": "budget-owner"
+    },
+    {
+      "id": "run-budget",
+      "requirement_ids": [
+        "run-budget"
+      ],
+      "fact_ids": [
+        "agent-max-tokens-per-run",
+        "agent-max-iterations"
+      ],
+      "check_ids": [
+        "unit-tests"
+      ],
+      "reviewer_role": "budget-owner"
+    },
+    {
+      "id": "sandbox-isolation",
+      "requirement_ids": [
+        "sandbox-isolation"
+      ],
+      "fact_ids": [
+        "sandbox-backend",
+        "sandbox-network-enabled",
+        "sandbox-memory-limit",
+        "sandbox-cpu-limit"
+      ],
+      "check_ids": [
+        "unit-tests"
+      ],
+      "reviewer_role": "security-owner"
+    },
+    {
+      "id": "super-agent-budget",
+      "requirement_ids": [
+        "super-agent-budget"
+      ],
+      "fact_ids": [
+        "super-agent-max-total-tokens",
+        "super-agent-default-ticket-max-tokens",
+        "super-agent-default-ticket-max-iterations"
+      ],
+      "check_ids": [
+        "unit-tests"
+      ],
+      "reviewer_role": "budget-owner"
+    },
+    {
+      "id": "super-agent-integration",
+      "requirement_ids": [
+        "super-agent-integration"
+      ],
+      "fact_ids": [
+        "super-agent-admission-mode",
+        "super-agent-auto-integrate",
+        "super-agent-merge-strategy"
+      ],
+      "check_ids": [
+        "unit-tests"
+      ],
+      "reviewer_role": "security-owner"
+    },
+    {
+      "id": "tool-approval",
+      "requirement_ids": [
+        "tool-approval"
+      ],
+      "fact_ids": [
+        "agent-approval-mode",
+        "super-agent-approval-mode"
+      ],
+      "check_ids": [
+        "unit-tests"
+      ],
+      "reviewer_role": "security-owner"
+    }
+  ],
+  "checks": [
+    {
+      "id": "unit-tests",
+      "command": "make test-unit"
+    }
+  ],
+  "fact_sources": [
+    {
+      "id": "agent-approval-mode",
+      "path": "agent-forge.toml",
+      "pointer": "/agent/approval_mode"
+    },
+    {
+      "id": "agent-default-model",
+      "path": "agent-forge.toml",
+      "pointer": "/agent/default_model"
+    },
+    {
+      "id": "agent-default-provider",
+      "path": "agent-forge.toml",
+      "pointer": "/agent/default_provider"
+    },
+    {
+      "id": "agent-max-iterations",
+      "path": "agent-forge.toml",
+      "pointer": "/agent/max_iterations"
+    },
+    {
+      "id": "agent-max-tokens-per-run",
+      "path": "agent-forge.toml",
+      "pointer": "/agent/max_tokens_per_run"
+    },
+    {
+      "id": "sandbox-backend",
+      "path": "agent-forge.toml",
+      "pointer": "/sandbox/backend"
+    },
+    {
+      "id": "sandbox-cpu-limit",
+      "path": "agent-forge.toml",
+      "pointer": "/sandbox/cpu_limit"
+    },
+    {
+      "id": "sandbox-memory-limit",
+      "path": "agent-forge.toml",
+      "pointer": "/sandbox/memory_limit"
+    },
+    {
+      "id": "sandbox-network-enabled",
+      "path": "agent-forge.toml",
+      "pointer": "/sandbox/network_enabled"
+    },
+    {
+      "id": "super-agent-admission-mode",
+      "path": "agent-forge.toml",
+      "pointer": "/super_agent/admission_mode"
+    },
+    {
+      "id": "super-agent-approval-mode",
+      "path": "agent-forge.toml",
+      "pointer": "/super_agent/approval_mode"
+    },
+    {
+      "id": "super-agent-auto-integrate",
+      "path": "agent-forge.toml",
+      "pointer": "/super_agent/auto_integrate"
+    },
+    {
+      "id": "super-agent-default-ticket-max-iterations",
+      "path": "agent-forge.toml",
+      "pointer": "/super_agent/default_ticket_max_iterations"
+    },
+    {
+      "id": "super-agent-default-ticket-max-tokens",
+      "path": "agent-forge.toml",
+      "pointer": "/super_agent/default_ticket_max_tokens"
+    },
+    {
+      "id": "super-agent-max-total-tokens",
+      "path": "agent-forge.toml",
+      "pointer": "/super_agent/max_total_tokens"
+    },
+    {
+      "id": "super-agent-merge-strategy",
+      "path": "agent-forge.toml",
+      "pointer": "/super_agent/merge_strategy"
+    }
+  ]
+}

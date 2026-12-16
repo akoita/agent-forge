@@ -4,6 +4,13 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-16
+
+### Added
+- **Software Factory reads facts from the repository (#680, [guide](plugins/software_factory/README.md#read-facts-from-the-repository)):** a fact can name a file and a JSON Pointer. The pilot reads it at the base revision and with the patch applied to a temporary Git index, and rejects hand-written values that disagree.
+- **Software Factory dogfood report (#681, [report](docs/eval/software-factory-dogfood-2026-12.md)):** replayed over 234 changes of this repository, the evaluator surfaced no review that PR review missed. The stop rule is met and the extension stops after v1.
+- **Patch digest in the run report (#682, [guide](docs/features/verified-coding-runs.md#how-to-use-it)):** `verification.patch_sha256` in the `agent-forge-run-result-v1` report is the SHA-256 of the exact `change.patch` bytes for every patch run. The field is additive. It identifies the checked change but is not a signature.
+
 ## [0.17.0] - 2026-12-16
 
 ### Added

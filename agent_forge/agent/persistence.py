@@ -211,7 +211,7 @@ def save_run(run: AgentRun, *, base_dir: Path | str | None = None) -> Path:
     if run.verification and run.verification.patch:
         _atomic_write_bytes(
             run_dir / "change.patch",
-            run.verification.patch.encode(errors="surrogateescape"),
+            run.verification.patch_bytes,
         )
     if run.verification and run.verification.artifacts:
         out_root = (run_dir / "artifacts").resolve()

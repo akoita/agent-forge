@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
 import json
 import subprocess
@@ -145,6 +146,8 @@ def test_cli_reports_verified_outcome(
     if edit:
         patch_file = Path(payload["artifacts"]["patch"])
         assert patch_file.read_text() == payload["verification"]["patch"]
+        digest = hashlib.sha256(patch_file.read_bytes()).hexdigest()
+        assert payload["verification"]["patch_sha256"] == digest
         assert "+agent change" in patch_file.read_text()
         assert "+new file" in patch_file.read_text()
         verifier_sandbox.exec.assert_awaited_once_with("check fixture", timeout_seconds=300)
@@ -211,3 +214,46 @@ def test_captured_patch_skips_untracked_test_caches(dirty_repository: Path) -> N
     assert "new_module.py" in patch_text
     assert "__pycache__" not in patch_text
     assert ".pytest_cache" not in patch_text
+
+
+def test_patch_digest_covers_exact_bytes() -> None:
+    from agent_forge.agent.verification import VerificationResult
+
+    patch_text = "diff --git a/f b/f\r\n+café\udcff\r\n"
+    result = VerificationResult(
+        base_revision="a" * 40, patch=patch_text, reason="verified", command="check"
+    )
+    expected = b"diff --git a/f b/f\r\n+caf\xc3\xa9\xff\r\n"
+
+    assert result.patch_bytes == expected
+    assert result.patch_sha256 == hashlib.sha256(expected).hexdigest()
+    lf_only = VerificationResult(
+        base_revision="a" * 40,
+        patch=patch_text.replace("\r\n", "\n"),
+        reason="verified",
+        command="check",
+    )
+    assert lf_only.patch_sha256 != result.patch_sha256
+
+
+@pytest.mark.parametrize(("kind", "patch_text"), [("patch", "diff\n"), ("artifacts", "")])
+def test_run_report_lists_patch_digest_only_for_patch_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, patch_text: str
+) -> None:
+    from agent_forge.agent.models import AgentConfig, AgentRun
+    from agent_forge.agent.verification import VerificationResult
+    from agent_forge.cli.run_support import _run_output_payload
+
+    monkeypatch.setattr("agent_forge.cli.run_support.USER_CONFIG_DIR", tmp_path)
+    run = AgentRun(task="t", repo_path=str(tmp_path), config=AgentConfig())
+    run.verification = VerificationResult(
+        base_revision="a" * 40, patch=patch_text, reason="verified", command="check", kind=kind
+    )
+
+    verification = _run_output_payload(run)["verification"]
+
+    assert isinstance(verification, dict)
+    if kind == "patch":
+        assert verification["patch_sha256"] == hashlib.sha256(b"diff\n").hexdigest()
+    else:
+        assert "patch_sha256" not in verification

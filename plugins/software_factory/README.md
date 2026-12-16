@@ -4,6 +4,8 @@ An offline pilot that tells a release owner which decisions a change reopens, wh
 
 Run it as a command, or call the library: `load_inputs(Path(...))` validates an input file (raising `InputError`), `evaluate_impact(...)` scopes decisions and approvals, and `evaluate_checks(...)` matches saved evidence.
 
+**Status: stopped after v1.** Replayed over 234 changes of this repository, the evaluator surfaced no review that normal PR review missed, which meets the stop rule of ADR-053. See the [dogfood report](../../docs/eval/software-factory-dogfood-2026-12.md). The code stays as a documented experiment, and `dogfood/` reproduces the result.
+
 ## Run the pilot command
 
 Run from the root of a repository checkout. The `plugins/` folder is not part of the installed package, so there is no console script.
