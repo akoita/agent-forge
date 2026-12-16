@@ -69,6 +69,19 @@ def test_loader_preserves_exact_patch_bytes_and_stale_approval(
     assert case.prior_approvals[0].reviewed_inputs == {"price_microusd": 900}
 
 
+def test_loader_allows_added_and_removed_facts(tmp_path: Path, sample: dict[str, Any]) -> None:
+    source = tmp_path / "facts.json"
+    sample["proposed"] = {"retention_days": 7, "region": "eu"}
+    sample["decisions"][1]["fact_ids"].append("region")
+    sample["prior_approvals"][1]["reviewed_inputs"]["region"] = "eu"
+    source.write_text(json.dumps(sample), encoding="utf-8")
+
+    case = load_inputs(source)
+
+    assert case.baseline.keys() - case.proposed.keys() == {"price_microusd"}
+    assert case.proposed.keys() - case.baseline.keys() == {"region"}
+
+
 @pytest.mark.parametrize("collection", ["requirements", "decisions", "checks", "prior_approvals"])
 def test_rejects_duplicate_record_ids(
     tmp_path: Path, sample: dict[str, Any], collection: str
@@ -91,7 +104,6 @@ def test_rejects_duplicate_record_ids(
         (("candidate", "check_id"), "unknown", "candidate.check_id: unknown IDs unknown"),
         (("checks", 0, "command"), "", r"checks\.0\.command"),
         (("baseline", "price_microusd"), 1.5, r"baseline\.price_microusd"),
-        (("proposed",), {"price_microusd": 1250}, "proposed facts must match baseline IDs"),
         (("decisions", 0, "requirement_ids"), ["unknown"], "requirement_ids: unknown IDs"),
         (("decisions", 0, "check_ids"), ["unknown"], "check_ids: unknown IDs"),
         (("decisions", 0, "fact_ids"), ["unknown"], "fact_ids: unknown IDs"),
