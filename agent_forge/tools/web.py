@@ -20,7 +20,7 @@ import re
 import secrets
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from agent_forge.sandbox.egress_proxy import EgressProxyServer, is_domain_allowed
 from agent_forge.tools.base import Tool, ToolResult
@@ -92,6 +92,73 @@ def wrap_untrusted(source: str, body: str) -> str:
     )
 
 
+#: Keyless search (#664): DuckDuckGo's HTML results page, read with a plain GET.
+DUCKDUCKGO_URL = "https://html.duckduckgo.com/html/"
+
+
+class _DuckDuckGoParser(HTMLParser):
+    """Collect titles, links and snippets from DuckDuckGo's HTML results page."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.results: list[dict[str, str]] = []
+        self._field = ""
+        self._depth = 0
+        self._text: list[str] = []
+        self.blocked = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
+        classes = (values.get("class") or "").split()
+        if "anomaly-modal" in " ".join(classes) or values.get("id") == "challenge-form":
+            self.blocked = True
+        if self._field:
+            if tag == "a":
+                self._depth += 1
+            return
+        if tag != "a":
+            return
+        if "result__a" in classes:
+            url = _ddg_target(values.get("href"))
+            self.results.append({"title": "", "url": url, "snippet": ""})
+            self._field, self._depth, self._text = "title", 1, []
+        elif "result__snippet" in classes and self.results:
+            self._field, self._depth, self._text = "snippet", 1, []
+
+    def handle_endtag(self, tag: str) -> None:
+        if not self._field or tag != "a":
+            return
+        self._depth -= 1
+        if self._depth == 0:
+            self.results[-1][self._field] = " ".join("".join(self._text).split())
+            self._field = ""
+
+    def handle_data(self, data: str) -> None:
+        if self._field:
+            self._text.append(data)
+
+
+def _ddg_target(href: str | None) -> str:
+    """The result's real URL: DuckDuckGo wraps it as ``/l/?uddg=<url>``."""
+    if not href:
+        return ""
+    parts = urlsplit(urljoin("https://duckduckgo.com/", href))
+    if parts.hostname in {"duckduckgo.com", "html.duckduckgo.com"} and parts.path == "/l/":
+        return parse_qs(parts.query).get("uddg", [""])[0]
+    if parts.hostname and parts.hostname.endswith("duckduckgo.com"):
+        return ""  # an ad or an internal link
+    return parts.geturl()
+
+
+def parse_duckduckgo(markup: str) -> tuple[list[dict[str, str]], bool]:
+    """Parse a DuckDuckGo HTML results page; return the results and whether it was a bot check."""
+    parser = _DuckDuckGoParser()
+    parser.feed(markup)
+    parser.close()
+    results = [r for r in parser.results if r["url"].startswith(("http://", "https://"))]
+    return results, parser.blocked
+
+
 class WebAccess:
     """Fetches through a short-lived egress proxy limited to the allowlist."""
 
@@ -114,6 +181,11 @@ class WebAccess:
     def settings(self) -> WebSettings:
         """The ``[web]`` settings in force."""
         return self._settings
+
+    @property
+    def allow_any_public(self) -> bool:
+        """Whether any public host is allowed, not only the allowlist."""
+        return self._allow_any_public
 
     def check_url(self, url: str) -> str:
         """Return the URL's host if the policy allows it, else raise :class:`WebDeniedError`."""
@@ -269,7 +341,11 @@ class WebFetchTool(_WebTool):
 
 
 class WebSearchTool(_WebTool):
-    """Search the web through the configured search API."""
+    """Search the web through the configured search provider."""
+
+    def __init__(self, access: WebAccess, provider: str = "") -> None:
+        super().__init__(access)
+        self._provider = provider or access.settings.search_provider
 
     @property
     def name(self) -> str:
@@ -302,7 +378,9 @@ class WebSearchTool(_WebTool):
             return ToolResult(output="", error="web_search needs a query", exit_code=1)
         count = max(1, min(10, int(arguments.get("count") or 5)))
         try:
-            results = await search(self._access, self._access.settings, query, count)
+            results = await search(
+                self._access, self._access.settings, query, count, provider=self._provider
+            )
         except WebDeniedError as exc:
             return ToolResult(output="", error=f"web_search denied: {exc}", exit_code=1)
         except Exception as exc:  # noqa: BLE001 - network errors become tool errors
@@ -317,14 +395,35 @@ class WebSearchTool(_WebTool):
         )
 
 
+def effective_search_provider(settings: WebSettings, *, allow_any_public: bool) -> str:
+    """The provider behind ``web_search``, or ``""`` when the tool stays out.
+
+    An unset provider means the keyless ``duckduckgo`` where any public host is
+    allowed; an allowlisted run must name a provider whose host it allows.
+    """
+    provider = settings.search_provider
+    if provider == "none":
+        return ""
+    if not provider and allow_any_public:
+        return "duckduckgo"
+    return provider
+
+
 async def search(
-    access: WebAccess, settings: WebSettings, query: str, count: int
+    access: WebAccess,
+    settings: WebSettings,
+    query: str,
+    count: int,
+    *,
+    provider: str = "",
 ) -> list[dict[str, str]]:
-    """Run *query* on the configured provider and normalize the results."""
+    """Run *query* on *provider* (default: the configured one) and normalize the results."""
     import json
     import os
 
-    provider = settings.search_provider
+    provider = provider or settings.search_provider
+    if provider == "duckduckgo":
+        return await _search_duckduckgo(access, settings, query, count)
     if provider == "brave":
         key = os.environ.get(settings.search_api_key_env, "").strip()
         if not key:
@@ -362,6 +461,27 @@ async def search(
     ]
 
 
+async def _search_duckduckgo(
+    access: WebAccess, settings: WebSettings, query: str, count: int
+) -> list[dict[str, str]]:
+    status, _ctype, body, _ = await access.get(
+        settings.search_url or DUCKDUCKGO_URL,
+        params={"q": query},
+        headers={"Accept": "text/html", "Accept-Language": "en"},
+    )
+    results, blocked = parse_duckduckgo(body.decode("utf-8", errors="replace"))
+    if blocked or (status >= 400 and not results):
+        msg = (
+            f"DuckDuckGo refused the search (HTTP {status}). Try again later, or set "
+            'web.search_provider = "brave" or "searxng" in agent-forge.toml.'
+        )
+        raise WebDeniedError(msg)
+    return [
+        {"title": r["title"][:300], "url": r["url"][:500], "snippet": r["snippet"][:500]}
+        for r in results[:count]
+    ]
+
+
 def attach_web_tools(
     cfg: Any,
     tools: Any,
@@ -373,9 +493,10 @@ def attach_web_tools(
 ) -> bool:
     """Register the web tools when the run's profile allows them.
 
-    Returns whether tools were added. ``web_search`` is added only when a
-    search provider is configured. *allow_any_public* lets ``web_fetch`` reach
-    any public host instead of only the egress allowlist.
+    Returns whether tools were added. ``web_search`` is added when a search
+    provider is configured, or, with *allow_any_public*, on the keyless default
+    unless it is set to ``none``. *allow_any_public* lets the tools reach any
+    public host instead of only the egress allowlist.
     """
     if not enabled:
         return False
@@ -389,6 +510,7 @@ def attach_web_tools(
         domains, settings, connector=connector, allow_any_public=allow_any_public
     )
     tools.register(WebFetchTool(access))
-    if settings.search_provider:
-        tools.register(WebSearchTool(access))
+    provider = effective_search_provider(settings, allow_any_public=allow_any_public)
+    if provider:
+        tools.register(WebSearchTool(access, provider))
     return True
