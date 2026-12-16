@@ -1,6 +1,96 @@
 # Software Factory v0
 
-Use `load_inputs(Path(...))` to load a local pilot input file and get validated records. Pass them to `evaluate_impact(...)` to see which decisions are open and which approvals still hold, and to `evaluate_checks(...)` to see whether saved evidence clears the required checks. Both implement the input contract in [ADR-053](../../docs/adr/053-software-factory-offline-impact-and-evidence.md). The loader reads one UTF-8 JSON file and raises `InputError` with the filename and problem if the input is invalid.
+An offline pilot that tells a release owner which decisions a change reopens, which human approvals still hold, and whether saved Verified Run evidence clears the required checks. It implements [ADR-053](../../docs/adr/053-software-factory-offline-impact-and-evidence.md).
+
+Run it as a command, or call the library: `load_inputs(Path(...))` validates an input file (raising `InputError`), `evaluate_impact(...)` scopes decisions and approvals, and `evaluate_checks(...)` matches saved evidence.
+
+## Run the pilot command
+
+Run from the root of a repository checkout. The `plugins/` folder is not part of the installed package, so there is no console script.
+
+```sh
+python -m plugins.software_factory --inputs plugins/software_factory/fixtures/price-only.json --report plugins/software_factory/fixtures/price-only.run.json
+```
+
+The price change reopens the budget decision for the budget owner, keeps the data approval, and the saved report matches the candidate. The command prints this JSON and exits with exit code `1`:
+
+```json
+{
+  "schema_version": "software-factory-report-v0",
+  "evidence": "unsigned",
+  "summary": {
+    "clear": false,
+    "open_decisions": [
+      "budget"
+    ],
+    "blocking_checks": []
+  },
+  "decisions": [
+    {
+      "decision_id": "budget",
+      "status": "open",
+      "reason": "fact_changed",
+      "reviewer_role": "budget-owner",
+      "approval_id": null,
+      "facts": [
+        {
+          "fact_id": "price_microusd",
+          "change": "changed",
+          "old": 1000,
+          "new": 1250
+        }
+      ]
+    },
+    {
+      "decision_id": "data-handling",
+      "status": "closed",
+      "reason": "approved",
+      "reviewer_role": "data-reviewer",
+      "approval_id": "previous-data",
+      "facts": [
+        {
+          "fact_id": "retention_days",
+          "change": "unchanged",
+          "old": 7,
+          "new": 7
+        }
+      ]
+    }
+  ],
+  "approvals": {
+    "required": [
+      {
+        "decision_id": "budget",
+        "reviewer_role": "budget-owner"
+      }
+    ],
+    "preserved": [
+      "previous-data"
+    ],
+    "stale": [
+      "previous-budget"
+    ]
+  },
+  "checks": [
+    {
+      "check_id": "provider-check",
+      "status": "satisfied",
+      "reason": "verified",
+      "detail": "report matches the candidate revision, patch and approved command",
+      "mismatches": [],
+      "evidence": "unsigned"
+    }
+  ]
+}
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | No decision is open and every required check is satisfied (`summary.clear` is `true`). |
+| `1` | A decision is open, or a check is blocked or not evaluated. |
+| `2` | The input or report file is missing or invalid. The error goes to stderr and nothing to stdout. |
+
+Omit `--report` when there is no saved run: the check is then blocked as `missing`. The command never calls a model, never runs a command taken from a report, and never writes approvals. A CI step can use the exit code ([#683](https://github.com/akoita/agent-forge/issues/683)).
 
 ## Input contract
 
@@ -54,14 +144,10 @@ Every result carries `"evidence": "unsigned"`. A match shows what the file claim
 
 ## Run the tests
 
-Run from the repository root with the development dependencies installed.
+Run from the repository root with the development dependencies installed. `make test-unit` also discovers every `plugins/*/tests` folder.
 
 ```sh
 python -m pytest -q plugins/software_factory/tests
 ```
 
-The tests use the [price-only](fixtures/price-only.json), [retention-only](fixtures/retention-only.json), and [unrelated](fixtures/unrelated.json) cases, plus variants for combined changes, a revert, a stale approval, and added or removed facts. Each case has a matching saved report (`fixtures/<case>.run.json`). The unrelated candidate also pairs with successful reports for a [different base revision](fixtures/wrong-revision.run.json), a [different patch](fixtures/wrong-patch.run.json) and a [different command](fixtures/wrong-command.run.json).
-
-## Follow-up interfaces
-
-- [#678](https://github.com/akoita/agent-forge/issues/678) can compose `evaluate_impact` and `evaluate_checks`, using `load_inputs` and `load_report` at the file boundary, and exercise the offline command.
+The tests use the [price-only](fixtures/price-only.json), [retention-only](fixtures/retention-only.json), and [unrelated](fixtures/unrelated.json) cases, plus variants for combined changes, a revert, a stale approval, and added or removed facts. `tests/test_cli.py` runs the command above on each acceptance case twice and checks the output is byte-identical. Each case has a matching saved report (`fixtures/<case>.run.json`). The unrelated candidate also pairs with successful reports for a [different base revision](fixtures/wrong-revision.run.json), a [different patch](fixtures/wrong-patch.run.json) and a [different command](fixtures/wrong-command.run.json).
