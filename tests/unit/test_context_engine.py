@@ -596,3 +596,41 @@ class TestContextLoopIntegrationAndConfig:
             await sb.stop()
         assert res.state == RunState.COMPLETED
         assert "## Repository Instructions" not in res.messages[0].content
+
+
+@pytest.mark.asyncio
+async def test_run_without_context_engine_still_sends_a_stable_cache_key(tmp_path: Path) -> None:
+    """Context-free runs (Harbor trials, for example) keep prompt caching on (#279)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "a.py").write_text("x = 1\n")
+    llm = _RecordingMockLLM(
+        [
+            LLMResponse(
+                content="",
+                tool_calls=[ToolCall(id="c1", name="read_file", arguments={"path": "a.py"})],
+                usage=TokenUsage(50, 5, 55),
+                finish_reason="tool_calls",
+            ),
+            LLMResponse(content="Done.", usage=TokenUsage(60, 5, 65), finish_reason="stop"),
+        ]
+    )
+    sb = SubprocessEvalSandbox()
+    await sb.start(repo_path=str(repo))
+    run = AgentRun(
+        task="Read a.py",
+        repo_path=str(repo),
+        config=AgentConfig(max_iterations=4, context_enabled=False),
+    )
+    try:
+        await react_loop(
+            run,
+            llm,
+            create_default_registry(load_plugins=False),
+            sb,
+            journal=RunJournal(run.id, base_dir=tmp_path / "runs"),
+        )
+    finally:
+        await sb.stop()
+    keys = {cfg.cache_key for cfg in llm.recorded_configs if cfg is not None}
+    assert keys == {run.id.replace("-", "")[:32]}

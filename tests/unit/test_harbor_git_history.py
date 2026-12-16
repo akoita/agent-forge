@@ -72,6 +72,9 @@ def repo_with_future_fix(tmp_path: Path) -> tuple[Path, str, str]:
     _git(repo, "commit", "-qam", "the fix")
     fix = _git(repo, "rev-parse", "HEAD")
     _git(repo, "tag", "v1")
+    # A clone's symbolic origin/HEAD must not break the prune.
+    _git(repo, "update-ref", "refs/remotes/origin/main", fix)
+    _git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     _git(repo, "checkout", "-q", "--detach", base)
     return repo, base, fix
 

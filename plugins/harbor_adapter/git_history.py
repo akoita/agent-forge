@@ -28,7 +28,7 @@ _PRUNE = r"""
 set -e
 head_ref=$(git symbolic-ref -q HEAD || true)
 git for-each-ref --format='%(refname)' | while read -r ref; do
-  [ "$ref" = "$head_ref" ] || git update-ref -d "$ref"
+  [ "$ref" = "$head_ref" ] || git update-ref --no-deref -d "$ref"
 done
 for remote in $(git remote); do git remote remove "$remote"; done
 rm -f .git/FETCH_HEAD .git/ORIG_HEAD .git/MERGE_HEAD .git/info/refs
