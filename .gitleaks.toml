@@ -1,0 +1,10 @@
+# gitleaks settings for CI and the pre-commit hook. Keeps the default rules.
+[extend]
+useDefault = true
+
+# The redaction test is made of fake keys. CI runs dispatched on Dependabot
+# branches scan the whole history, merge commits included, so the file is
+# allowed by path rather than by commit fingerprint.
+[allowlist]
+description = "Fake keys in the redaction test"
+paths = ['''^tests/unit/test_observability\.py$''']
