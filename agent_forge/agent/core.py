@@ -349,7 +349,7 @@ async def react_loop(
             },
         )
 
-    if logging.getLogger().isEnabledFor(logging.INFO):
+    if logging.getLogger("agent_forge").isEnabledFor(logging.INFO):
         # The detailed box is a diagnostic; front ends print their own result.
         print_run_summary(run, tracker)
     save_summary(run, tracker)

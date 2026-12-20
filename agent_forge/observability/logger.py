@@ -77,12 +77,16 @@ def redact_secrets(_logger: Any, _method_name: str, event_dict: dict[str, Any]) 
 
 _CONFIGURED = False
 
+LIBRARY_LOGGER = "agent_forge"
+"""The stdlib logger every Agent Forge module logs under."""
+
 
 def setup_logging(
     *,
     level: str = "INFO",
     log_file: str = "",
     console_format: str = "text",
+    library: bool = False,
 ) -> None:
     """Configure structlog + stdlib logging for the entire application.
 
@@ -92,6 +96,12 @@ def setup_logging(
         level: Log level name (DEBUG, INFO, WARNING, ERROR).
         log_file: Path to a JSON-lines log file.  Empty string ⇒ no file.
         console_format: ``"text"`` for colored console, ``"json"`` for JSON.
+        library: Configure Agent Forge as a library inside another program
+            (the Python SDK). The root logger is left alone: handlers go on the
+            ``agent_forge`` logger, whose level is set only if the host has not
+            set one. When the host already configured logging (the root logger
+            has handlers), no console handler is added and records propagate
+            to the host's handlers.
     """
     global _CONFIGURED
     if _CONFIGURED:
@@ -112,14 +122,26 @@ def setup_logging(
         redact_secrets,
     ]
 
-    # --- stdlib root logger setup ------------------------------------------
+    # --- stdlib logger setup -----------------------------------------------
     root = logging.getLogger()
-    root.setLevel(numeric_level)
+    add_console = True
+    if library:
+        target = logging.getLogger(LIBRARY_LOGGER)
+        if target.level == logging.NOTSET:
+            target.setLevel(numeric_level)
+        add_console = not root.handlers
+        # With our own console handler, stop records also reaching Python's
+        # last-resort handler; otherwise let the host's handlers get them.
+        target.propagate = not add_console
+    else:
+        target = root
+        root.setLevel(numeric_level)
 
-    # Console handler (stderr) — always present
+    # Console handler (stderr), unless the host program already logs somewhere
     console_handler = logging.StreamHandler(sys.stderr)
     console_handler.setLevel(numeric_level)
-    root.addHandler(console_handler)
+    if add_console:
+        target.addHandler(console_handler)
 
     # File handler (JSON lines) — optional
     if log_file:
@@ -135,7 +157,7 @@ def setup_logging(
             foreign_pre_chain=shared_processors,
         )
         file_handler.setFormatter(file_formatter)
-        root.addHandler(file_handler)
+        target.addHandler(file_handler)
 
     # Console formatter
     console_renderer: Any
@@ -188,4 +210,8 @@ def reset_logging() -> None:
     _CONFIGURED = False
     root = logging.getLogger()
     root.handlers.clear()
+    library = logging.getLogger(LIBRARY_LOGGER)
+    library.handlers.clear()
+    library.setLevel(logging.NOTSET)
+    library.propagate = True
     structlog.reset_defaults()
