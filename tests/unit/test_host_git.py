@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from typing import TYPE_CHECKING
@@ -13,6 +14,7 @@ from agent_forge.host_git import (
     check_git_dir,
     forget_git_dirs,
     git_argv,
+    isolated_git_env,
     remember_git_dir,
     safe_git_argv,
 )
@@ -153,3 +155,23 @@ def test_git_argv_puts_overrides_before_the_command() -> None:
     assert argv[-1] == "status"
     assert "core.fsmonitor=false" in argv
     assert "diff.ignoreSubmodules=all" in argv
+
+
+def test_isolated_git_env_keeps_only_path_and_ignores_user_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PATH", "/usr/bin")
+    monkeypatch.setenv("GIT_DIR", "/elsewhere")
+    monkeypatch.setenv("HOME", "/home/someone")
+
+    env = isolated_git_env({"GIT_AUTHOR_NAME": "Agent Forge"})
+
+    assert env == {
+        "PATH": "/usr/bin",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_AUTHOR_NAME": "Agent Forge",
+    }
+    # Each call returns a fresh dict that callers may change.
+    assert isolated_git_env() is not isolated_git_env()

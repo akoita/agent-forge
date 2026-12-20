@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any, Literal
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.super_agent import (
+    _ANSWER_KINDS,
+    _READ_ONLY_KINDS,
     START_SNAPSHOT_KEY,
     AttentionBudget,
     Ticket,
@@ -19,9 +21,7 @@ from agent_forge.orchestration.super_agent import (
 )
 from agent_forge.orchestration.super_agent_store import keep_ticket_change
 from agent_forge.orchestration.super_agent_work import (
-    _ANSWER_KINDS,
     _MAX_WORKER_ANSWER,
-    _READ_ONLY_KINDS,
     CHECK_COMMAND_KEY,
     FOLLOW_UPS_KEY,
     INPUT_CHECK_KEY,

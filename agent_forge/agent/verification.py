@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_forge.host_git import safe_git_argv
+from agent_forge.host_git import isolated_git_env, safe_git_argv
 from agent_forge.llm.errors import SandboxError
 from agent_forge.sandbox.factory import create_sandbox
 
@@ -155,14 +155,7 @@ def _git(
     patch: bytes | None = None,
     extra_env: dict[str, str] | None = None,
 ) -> bytes:
-    env = {
-        "PATH": os.environ.get("PATH", os.defpath),
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_TERMINAL_PROMPT": "0",
-    }
-    if extra_env:
-        env.update(extra_env)
+    env = isolated_git_env(extra_env)
     result = subprocess.run(  # noqa: S603
         safe_git_argv(directory, "-c", "core.hooksPath=" + os.devnull, *args),
         cwd=directory,
