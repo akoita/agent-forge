@@ -23,8 +23,9 @@ from agent_forge.agent.subagent import (
     build_read_only_registry,
     build_worker_registry,
 )
-from agent_forge.host_git import safe_git_argv
+from agent_forge.host_git import isolated_git_env, safe_git_argv
 from agent_forge.orchestration.super_agent import (
+    _READ_ONLY_KINDS,
     InboxItem,
     Ticket,
     TicketKind,
@@ -40,10 +41,6 @@ if TYPE_CHECKING:
     from agent_forge.orchestration.worktree import IntegrationResult
     from agent_forge.sandbox.base import Sandbox
 
-
-_READ_ONLY_KINDS = frozenset({TicketKind.RESEARCH, TicketKind.REVIEW})
-_ANSWER_KINDS = _READ_ONLY_KINDS | {TicketKind.INVESTIGATE}
-"""Kinds whose result is an answer, never a change to merge."""
 
 _INVESTIGATE_SCOPE = (
     "You are a Super-Agent investigator in a throwaway copy of the repository. Gather "
@@ -209,15 +206,6 @@ TicketVerifierFn = Callable[["Ticket", "Path", str, str], Awaitable[TicketVerifi
 ConflictRemediatorFn = Callable[[TicketExecutionContext], Awaitable[WorkerExecutionResult]]
 
 
-def _git_sanitized_env() -> dict[str, str]:
-    return {
-        "PATH": os.environ.get("PATH", os.defpath),
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_TERMINAL_PROMPT": "0",
-    }
-
-
 def _git_sync(
     cwd: Path,
     *args: str,
@@ -228,7 +216,7 @@ def _git_sync(
         safe_git_argv(cwd, "-c", f"core.hooksPath={os.devnull}", *args),
         cwd=cwd,
         input=input_bytes,
-        env=_git_sanitized_env(),
+        env=isolated_git_env(),
         capture_output=True,
         timeout=timeout,
         check=False,

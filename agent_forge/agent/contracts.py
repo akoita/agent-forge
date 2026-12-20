@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib
 import json
-import os
 import re
 import subprocess
 from abc import ABC, abstractmethod
@@ -15,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_forge.host_git import safe_git_argv
+from agent_forge.host_git import isolated_git_env, safe_git_argv
 from agent_forge.workspace_root import sandbox_root, under_root
 
 if TYPE_CHECKING:
@@ -99,16 +98,10 @@ class ContractClause(ABC):
 def _workspace_has_uncommitted_diff(workspace: Path | None) -> bool:
     if workspace is None or not (workspace / ".git").exists():
         return False
-    env = {
-        "PATH": os.environ.get("PATH", os.defpath),
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_TERMINAL_PROMPT": "0",
-    }
     res = subprocess.run(  # noqa: S603
         safe_git_argv(workspace, "status", "--porcelain", "--untracked-files=all"),
         cwd=workspace,
-        env=env,
+        env=isolated_git_env(),
         capture_output=True,
         text=True,
         timeout=10,
