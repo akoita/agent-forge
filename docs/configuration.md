@@ -300,6 +300,7 @@ CLI commands write runtime logs to stderr. Interactive commands such as `run`, `
 - Pass `-v` for INFO logs or `-vv` for DEBUG: `agent-forge -v run ...`.
 - Set `AGENT_FORGE_LOGGING_LEVEL` to apply `logging.level` to every command.
 - At INFO or lower, `run` also prints the detailed token, cost and tool summary box.
+- Python apps that use the SDK show warnings and errors only, under the `agent_forge` logger. They keep the app's own logging setup. `AGENT_FORGE_LOGGING_LEVEL`, or a `config` passed to `Agent` with `logging.level` set, raises the level.
 
 For hosted-mode client policy and deployment settings, see the [Hosted Service Guide](hosted-service.md) and the [Managed Multi-Agent Control Plane Guide](control-plane.md). Hosted client registry entries must include `allowed_report_schemas` alongside `api_key_env`, `allowed_profiles`, and quota/source/RBAC policy fields. Remote CLI deploys also read `AGENT_FORGE_CONTROL_PLANE_URL` (default `http://127.0.0.1:8000`) and `AGENT_FORGE_API_KEY`.
 
