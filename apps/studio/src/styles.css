@@ -1261,6 +1261,8 @@ body.is-resizing .studio-editor-column {
 
 .timeline-assistant {
   padding: 2px 2px;
+  /* Contains the floated copy button. */
+  display: flow-root;
 }
 
 /* Rows off screen skip layout and paint, so long turns scroll smoothly. */
@@ -6242,12 +6244,12 @@ a.super-btn {
   position: relative;
 }
 
+/* Floats so the first line wraps around the copy button instead of under it (#712). */
 .timeline-msg > .timeline-role {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
+  position: relative;
+  float: right;
   z-index: 1;
-  margin: 0;
+  margin: 0 0 var(--space-1) var(--space-2);
   text-transform: none;
   letter-spacing: normal;
   font-size: var(--font-size-xs);

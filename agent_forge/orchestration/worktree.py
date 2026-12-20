@@ -435,6 +435,14 @@ class WorktreeManager:
         changed = _git(self.repo_root, "diff", "--name-only", f"{target}...{branch}")
         touched = set(changed.decode(errors="replace").splitlines())
         overlap = [path for path in dirty if path in touched]
+        if overlap and self._matches_branch_sync(branch, overlap):
+            # A thread starts from a snapshot of uncommitted work (#633), so its
+            # branch can hold the user's own edits unchanged (#714).
+            return (
+                f"This thread started from your uncommitted changes to {_join_files(overlap)}. "
+                "Commit them first; the merge then brings in only the thread's own work.",
+                overlap,
+            )
         if overlap:
             return (
                 f"Your uncommitted changes to {_join_files(overlap)} overlap this change. "
@@ -442,6 +450,11 @@ class WorktreeManager:
                 overlap,
             )
         return None
+
+    def _matches_branch_sync(self, branch: str, paths: list[str]) -> bool:
+        """Return whether every file in *paths* is the same in the checkout and *branch*."""
+        proc = _git_raw(self.repo_root, "diff", "--quiet", branch, "--", *paths)
+        return proc.returncode == 0
 
     def _branch_commit_count_sync(self, base_revision: str, branch: str) -> int:
         if not self._branch_exists_sync(branch):

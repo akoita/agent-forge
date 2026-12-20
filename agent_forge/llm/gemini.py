@@ -36,6 +36,7 @@ from agent_forge.llm.errors import (
     LLMRateLimitError,
     LLMResponseError,
     LLMTimeoutError,
+    forbidden_message,
     is_quota_exhausted,
     retries_exhausted_message,
 )
@@ -483,10 +484,12 @@ class GeminiProvider(LLMProvider):
     def _check_status(resp: httpx.Response) -> None:
         """Raise specific errors for non-retryable status codes."""
         status_code = resp.status_code
-        if status_code == 401 or status_code == 403:
+        if status_code == 401:
             raise LLMAuthError(
-                f"Gemini authentication failed (HTTP {status_code}). Check your GEMINI_API_KEY."
+                "Gemini authentication failed (HTTP 401). Check your GEMINI_API_KEY."
             )
+        if status_code == 403:
+            raise LLMAuthError(forbidden_message("Gemini", resp, "GEMINI_API_KEY"))
         if status_code >= 400:
             # Include response body for debugging
             try:

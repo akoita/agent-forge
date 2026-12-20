@@ -101,18 +101,16 @@ class InvalidStateTransitionError(AgentForgeError):
     """Invalid run state transition attempted."""
 
 
-def retries_exhausted_message(provider: str, resp: Any, max_retries: int) -> str:
-    """Describe a retryable HTTP failure that outlived its retries.
+def provider_error_detail(resp: Any, *, limit: int = 200) -> str:
+    """Return the first line of a provider's own error message, or ``""``.
 
     Args:
-        provider: Display name, for example ``"Gemini"``.
-        resp: The last ``httpx.Response``; its body must already be read.
-        max_retries: Retries attempted.
+        resp: An ``httpx.Response`` whose body has been read.
+        limit: Longest detail returned; longer text is cut with ``...``.
 
     Returns:
-        A message with the status, the provider's own explanation, and a next step.
+        ``error.message`` from a JSON body, else the start of the body text.
     """
-    status = resp.status_code
     detail = ""
     try:
         body = resp.json()
@@ -128,6 +126,51 @@ def retries_exhausted_message(provider: str, resp: Any, max_retries: int) -> str
             detail = resp.text.strip()
         except Exception:  # noqa: BLE001 — streamed body may be unread
             detail = ""
+    detail = detail.strip().splitlines()[0].strip() if detail.strip() else ""
+    # Some providers echo the request URL, which can hold a key: never repeat one.
+    detail = re.sub(r"(?i)(key=)[^&\s]+", r"\1***", detail)
+    if len(detail) > limit:
+        detail = detail[: limit - 3].rstrip() + "..."
+    return detail
+
+
+def forbidden_message(provider: str, resp: Any, env_var: str) -> str:
+    """Describe an HTTP 403 without calling the key invalid.
+
+    A 403 often comes from a network policy, a region rule or a key that lacks a
+    permission; the key itself may be right. The provider's own words say which.
+
+    Args:
+        provider: Display name, for example ``"Anthropic"``.
+        resp: The ``httpx.Response``; its body must already be read.
+        env_var: Environment variable that holds the key, for the hint.
+
+    Returns:
+        A message that names HTTP 403, the provider's explanation and a next step.
+    """
+    detail = provider_error_detail(resp)
+    message = f"{provider} refused the request (HTTP 403)"
+    if detail:
+        message += f": {detail.rstrip('.')}"
+    return (
+        f"{message}. The key may still be valid: a network policy, region or key "
+        f"permission can cause this. Check {env_var} and where the request comes from."
+    )
+
+
+def retries_exhausted_message(provider: str, resp: Any, max_retries: int) -> str:
+    """Describe a retryable HTTP failure that outlived its retries.
+
+    Args:
+        provider: Display name, for example ``"Gemini"``.
+        resp: The last ``httpx.Response``; its body must already be read.
+        max_retries: Retries attempted.
+
+    Returns:
+        A message with the status, the provider's own explanation, and a next step.
+    """
+    status = resp.status_code
+    detail = provider_error_detail(resp)
     if is_quota_exhausted(resp):
         what = "quota exhausted"
     elif status == 429:
@@ -135,9 +178,6 @@ def retries_exhausted_message(provider: str, resp: Any, max_retries: int) -> str
     else:
         what = f"API returned HTTP {status} after {max_retries} retries"
     message = f"{provider} {what}"
-    detail = detail.strip().splitlines()[0].strip() if detail.strip() else ""
-    if len(detail) > 200:
-        detail = detail[:197].rstrip() + "..."
     if detail:
         message += f": {detail.rstrip('.')}"
     return f"{message}. Try again later, or choose another model with --model."

@@ -70,6 +70,14 @@ def _quota_message() -> str:
             ["add_key", "switch_provider"],
         ),
         (
+            "Anthropic refused the request (HTTP 403): Access restricted by network policy. "
+            "The key may still be valid: a network policy, region or key permission can "
+            "cause this. Check ANTHROPIC_API_KEY and where the request comes from.",
+            "LLMAuthError",
+            "request_refused",
+            ["switch_provider", "add_key"],
+        ),
+        (
             "Missing API key environment variable 'GEMINI_API_KEY' for 'gemini'",
             "RuntimeError",
             "missing_key",

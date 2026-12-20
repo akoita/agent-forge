@@ -268,7 +268,7 @@ _BILLING_MARKERS = (
 
 
 def _classify_account(lower: str) -> tuple[str, str, str, list[str]] | None:
-    """Name a provider account that refuses work until it has credit or quota again."""
+    """Name a provider account that refuses work: no credit, no quota, or HTTP 403."""
     if _has(lower, *_BILLING_MARKERS):
         return (
             "out_of_credit",
@@ -285,6 +285,15 @@ def _classify_account(lower: str) -> tuple[str, str, str, list[str]] | None:
             "The provider refused the request until the quota resets. Choose another model "
             "or provider, or try again later.",
             ["switch_model", "switch_provider", "retry"],
+        )
+    if _has(lower, "refused the request (http 403)"):
+        return (
+            "request_refused",
+            "The provider refused the request",
+            "It answered 403 Forbidden. The key may still be valid: a network policy, "
+            "region rule or missing key permission also causes this. The provider's "
+            "message below says which.",
+            ["switch_provider", "add_key", "retry"],
         )
     return None
 

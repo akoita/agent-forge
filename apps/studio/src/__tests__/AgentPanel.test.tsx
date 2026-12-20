@@ -291,4 +291,50 @@ describe("AgentPanel side panel", () => {
     fireEvent.doubleClick(divider);
     expect(onSideWidthChange).toHaveBeenLastCalledWith(50);
   });
+
+  it("keeps the dry run offer when the model has no API key (#711)", async () => {
+    const user = userEvent.setup();
+    const onDryRun = vi.fn();
+    render(
+      <AgentPanel
+        connected
+        connectionState="connected"
+        sessions={[{ sessionId: "sess_1", cwd: "/tmp/repo", title: "Session 1" }]}
+        activeSessionId="sess_1"
+        configOptions={[]}
+        availableCommands={[]}
+        planEntries={[]}
+        timeline={[]}
+        pendingPermission={null}
+        promptRunning={false}
+        agentError=""
+        onDismissError={vi.fn()}
+        onSelectSession={vi.fn()}
+        onNewSession={vi.fn()}
+        onChangeConfig={vi.fn()}
+        onSendPrompt={vi.fn()}
+        onCancelTurn={vi.fn()}
+        onRespondPermission={vi.fn()}
+        onOpenLocation={vi.fn()}
+        missingKey={{ provider: "anthropic", label: "Anthropic", envVar: "ANTHROPIC_API_KEY" }}
+        onAddKey={vi.fn()}
+        onDryRun={onDryRun}
+        modelHealth={{
+          status: "error",
+          model: "claude-haiku-5-5",
+          error: {
+            code: "missing_key",
+            title: "No API key is set for this provider",
+            cause: "Add a key in Studio.",
+            actions: [],
+            detail: "",
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText(/Anthropic needs an API key/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try a dry run" }));
+    expect(onDryRun).toHaveBeenCalled();
+  });
 });
