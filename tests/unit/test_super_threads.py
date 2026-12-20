@@ -589,6 +589,21 @@ def test_merge_blocked_by_overlapping_edits_keeps_the_work_and_never_stashes(rep
     asyncio.run(scenario())
 
 
+def test_merge_blocker_names_a_snapshot_of_the_users_own_edits(repo: Path) -> None:
+    """Identical edits on both sides are the user's own work, not an overlap (#714)."""
+
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        (repo / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+        blocked = service.list_threads(repo)[0]["merge_blocked"]
+        assert "started from your uncommitted changes to app.py" in blocked
+        assert "overlap" not in blocked
+
+    asyncio.run(scenario())
+
+
 def test_finished_thread_is_committed_and_waits_by_default(repo: Path) -> None:
     async def scenario() -> None:
         service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))

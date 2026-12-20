@@ -66,7 +66,7 @@ flowchart LR
 - **When lines clash.** The card offers two ways forward:
   - **Resolve with the thread** runs the thread again from its own work, with your current version of each clashing file merged in and conflict markers where lines clash. The thread resolves them in its worktree and commits. Your files and index are not touched. When the thread is ready again, **Apply to my files** merges cleanly.
   - **Apply with conflict markers** writes the change into your files, with `<<<<<<< your files` and `>>>>>>> thread` markers around the clashing lines. Fix them, then commit. A file that one side added or removed still blocks this; resolve it with the thread instead.
-- **Merge.** Studio never stashes or rewrites your uncommitted changes. When they would block a merge, because they overlap the thread's files or some are staged, **Merge** is disabled and the card says why under **Merge waits**. Apply still works.
+- **Merge.** Studio never stashes or rewrites your uncommitted changes. When they would block a merge, because they overlap the thread's files or some are staged, **Merge** is disabled and the card says why under **Merge waits**. Apply still works. When the overlapping files match the thread's copy exactly, the thread started from those uncommitted edits: commit them and the merge brings in only the thread's own work.
 
 ## Folders that are not git repositories
 

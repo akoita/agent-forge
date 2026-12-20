@@ -7,6 +7,11 @@ All notable changes to Agent Forge are documented in this file.
 ### Added
 - **Software Factory probe facts (#699, [guide](plugins/software_factory/README.md#read-facts-from-a-probe-command)):** a fact can come from a command that prints one JSON value. With `--run-probes` the pilot runs it in the sandbox, network off, at the base revision and with the patch, so a code-only change in behaviour reopens the dependent decision. Without the flag no command runs and the decision stays open. A blind-review trial found no catch that review missed, so the extension stays a documented experiment ([result](plugins/software_factory/README.md)).
 
+### Fixed
+- **OpenAI answers no longer show twice (#709):** a streamed Responses API turn repeated the whole answer from `response.completed`, in Studio and in stored history.
+- **HTTP 403 is not called a bad key (#710, [guide](docs/features/studio-setup.md#setting-api-keys)):** the key check and run errors quote the provider and name the refusal `request_refused`; a key that answers 403 is still saved.
+- **Studio walkthrough polish (#711-#714):** the dry run stays offered when the model has no key, the message copy button no longer covers text, reopening a chat restores the Verify pill, and Merge waits says when a thread only carries your own uncommitted edits.
+
 ## [0.18.0] - 2026-12-16
 
 ### Added

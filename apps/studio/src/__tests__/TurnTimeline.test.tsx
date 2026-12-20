@@ -317,6 +317,8 @@ describe("reopened chats", () => {
         error: expect.objectContaining({ code: "refused" }),
       }),
     ]);
+    // The Verify pill shows the replayed turn's outcome, not "idle" (#713).
+    expect(result.current.verification.status).toBe("failed");
   });
 });
 
