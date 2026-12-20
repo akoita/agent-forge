@@ -9,6 +9,7 @@ spec § 4.1 and § 7.2.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import random
 import re
@@ -39,6 +40,7 @@ from agent_forge.llm.errors import (
     LLMRateLimitError,
     LLMResponseError,
     LLMTimeoutError,
+    forbidden_message,
     is_quota_exhausted,
     retries_exhausted_message,
 )
@@ -803,7 +805,13 @@ class OpenAIProvider(LLMProvider):
     async def _iter_responses_stream(
         self, response: httpx.Response, model: str
     ) -> AsyncIterator[LLMResponse]:
-        """Yield parsed Responses API stream events."""
+        """Yield parsed Responses API stream events.
+
+        ``response.completed`` repeats the whole answer. Once text deltas have
+        streamed it, the final chunk carries no text, or callers that join the
+        chunks would show and store the answer twice (#709).
+        """
+        streamed_text = False
         async for line in response.aiter_lines():
             if not line.startswith("data: "):
                 continue
@@ -815,8 +823,13 @@ class OpenAIProvider(LLMProvider):
             except json.JSONDecodeError:
                 continue
             parsed = self._parse_responses_stream_event(chunk, model)
-            if parsed is not None:
-                yield parsed
+            if parsed is None:
+                continue
+            if chunk.get("type") == "response.output_text.delta":
+                streamed_text = streamed_text or bool(parsed.content)
+            elif streamed_text and parsed.content:
+                parsed = dataclasses.replace(parsed, content=None)
+            yield parsed
 
     async def _iter_chat_stream(
         self, response: httpx.Response, model: str
@@ -1012,10 +1025,10 @@ class OpenAIProvider(LLMProvider):
     def _check_status(resp: httpx.Response) -> None:
         """Raise specific errors for non-retryable status codes."""
         status_code = resp.status_code
-        if status_code == 401 or status_code == 403:
-            raise LLMAuthError(
-                f"OpenAI authentication failed (HTTP {status_code}). Check your API key."
-            )
+        if status_code == 401:
+            raise LLMAuthError("OpenAI authentication failed (HTTP 401). Check your API key.")
+        if status_code == 403:
+            raise LLMAuthError(forbidden_message("OpenAI", resp, "OPENAI_API_KEY"))
         if status_code >= 400:
             try:
                 body = resp.json()

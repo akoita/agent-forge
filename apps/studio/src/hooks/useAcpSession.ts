@@ -216,6 +216,8 @@ export function useAcpSession({
           const keptReceipt = parseReceipt(update._meta);
           const keptError = parseAgentError(update._meta);
           if (keptReceipt || keptError) {
+            // The last replayed turn sets the Verify pill, as the live turn did (#713).
+            if (isActive) setVerification(turnVerification(keptReceipt, keptError?.title ?? null, "end_turn"));
             setTimeline((prev) => {
               const prompt = [...prev].reverse().find((entry) => entry.kind === "user");
               return [

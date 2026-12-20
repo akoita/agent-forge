@@ -268,7 +268,8 @@ Registry hosts: Python `pypi.org`, `files.pythonhosted.org`; Node `registry.npmj
 
 Rules that hold in every proxied mode:
 
-- **Private, loopback, link-local and metadata addresses are blocked** after DNS resolution.
+- **Private, loopback, link-local and metadata addresses are blocked** after DNS resolution. Any address that is not globally routable is blocked too, such as the shared range `100.64.0.0/10` where some clouds serve metadata.
+- **Plain-HTTP requests are framed strictly** ([RFC 9112](https://www.rfc-editor.org/rfc/rfc9112)). The proxy sends the upstream the host it checked, never the client's `Host` header. It refuses duplicate `Host` headers, bare CR or LF, folded headers and bad ports with `400`, and chunked request bodies with `411`.
 - **A process cannot opt out.** Tools that ignore `HTTP_PROXY` get "network unreachable". `pip`, `npm`, `cargo`, `go` and `curl` honour it.
 - **Docker needs a Linux engine on the same machine,** because the proxy binds the network's gateway. Docker Desktop fails to start with a clear error instead of opening the network.
 - **bwrap serves the proxy inside the sandbox's own network namespace,** which has only loopback. The legacy `network_enabled = true` becomes `open` through the proxy; the host network is never shared.

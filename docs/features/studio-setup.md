@@ -31,15 +31,16 @@ Click **API Keys** in the top bar to add, test, replace or remove a key for Anth
 ```mermaid
 flowchart LR
     A[Paste key in API Keys] --> B[Bridge tests it: one read-only model-list call]
-    B -->|rejected| C[Not saved, error shown]
-    B -->|accepted or unreachable| D[Saved to ~/.agent-forge/credentials.json, mode 0600]
+    B -->|rejected: HTTP 401| C[Not saved, error shown]
+    B -->|accepted, refused 403 or unreachable| D[Saved to ~/.agent-forge/credentials.json, mode 0600]
     D --> E[Next prompt uses it]
 ```
 
 - **Precedence:** an environment variable such as `ANTHROPIC_API_KEY` always wins. A saved key applies only when the variable is unset or empty. The dialog says which one is in use.
 - **What Studio shows:** whether a key is set, where it comes from, and its last four characters. The bridge never sends a key back, and the browser never stores one.
 - **Where it lives:** the key file sits on the computer that runs `agent-forge studio`, readable only by your user. Set `AGENT_FORGE_CREDENTIALS_FILE` to use another path. `agent-forge run` and `chat` read the same file.
-- **Test** sends one request that lists models, so it costs no tokens. Save tests first and refuses a key the provider rejects.
+- **Test** sends one request that lists models, so it costs no tokens. Save tests first and refuses a key the provider rejects with HTTP 401.
+- **HTTP 403** means the provider refused the request, not the key: a network policy, region rule or missing key permission also answers 403. The key is saved, and the dialog quotes the provider's own message.
 - Removing a saved key does not unset an environment variable; restart Studio without it to stop using it.
 
 ## Live file sync

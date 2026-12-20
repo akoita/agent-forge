@@ -104,6 +104,7 @@ class RiskLevel(StrEnum):
 
 _READ_ONLY_KINDS = frozenset({TicketKind.RESEARCH, TicketKind.REVIEW})
 _ANSWER_KINDS = _READ_ONLY_KINDS | {TicketKind.INVESTIGATE}
+"""Kinds whose result is an answer, never a change to merge."""
 """Kinds whose result is an answer, never a change to the user's branch."""
 
 

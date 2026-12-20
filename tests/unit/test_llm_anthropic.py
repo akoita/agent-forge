@@ -302,6 +302,30 @@ class TestAnthropicErrors:
 
     @respx.mock
     @pytest.mark.asyncio
+    async def test_forbidden_is_not_called_a_bad_key(self) -> None:
+        """A 403 quotes the provider instead of blaming the key (#710)."""
+        respx.post(_MESSAGES_URL).respond(
+            403,
+            json={
+                "error": {
+                    "type": "permission_error",
+                    "message": "Access restricted by network policy.",
+                }
+            },
+        )
+
+        provider = AnthropicProvider(api_key="good-key")
+        messages = [Message(role=Role.USER, content="Hello")]
+
+        with pytest.raises(LLMAuthError) as exc:
+            await provider.complete(messages, config=LLMConfig(model=_MODEL))
+        assert "refused the request (HTTP 403): Access restricted by network policy" in str(
+            exc.value
+        )
+        assert "authentication failed" not in str(exc.value)
+
+    @respx.mock
+    @pytest.mark.asyncio
     async def test_rate_limit_exhausts_retries(self) -> None:
         respx.post(_MESSAGES_URL).respond(
             429,

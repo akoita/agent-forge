@@ -307,6 +307,8 @@ export function AgentPanel({
   const composer = composerRef ?? localComposerRef;
   const composerEnabled = connected && Boolean(activeSessionId);
   const currentProvider = configOptions.find((opt) => opt.id === "provider")?.currentValue ?? "";
+  // The "Add key" notice above the prompt box shows whenever the model has no key.
+  const keyNoticeShown = Boolean(missingKey && onAddKey);
   // Turn number of each user message and receipt, for rewinding.
   const turnOf = useMemo(() => {
     const map = new Map<string, number>();
@@ -456,7 +458,7 @@ export function AgentPanel({
                 <ModelHealthNotice
                   health={
                     // The "Add key" notice above the prompt box already says this.
-                    missingKey && modelHealth.status === "error" && modelHealth.error.code === "missing_key"
+                    keyNoticeShown && modelHealth.status === "error" && modelHealth.error.code === "missing_key"
                       ? { status: "unknown" }
                       : modelHealth
                   }
@@ -481,7 +483,8 @@ export function AgentPanel({
                     </button>
                   ))}
                 </div>
-                {onDryRun && modelHealth.status !== "error" ? (
+                {/* Without a key the dry run is the way to try Studio, so it stays offered (#711). */}
+                {onDryRun && (modelHealth.status !== "error" || keyNoticeShown) ? (
                   <p className="model-health-dry">
                     New here?{" "}
                     <button type="button" className="link-button" onClick={onDryRun}>

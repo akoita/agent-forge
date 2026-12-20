@@ -20,6 +20,11 @@ _STRIPPED_PROXY_HEADERS = frozenset(
 )
 _MAX_HEAD_TIMEOUT_S = 10.0
 
+
+class _MalformedRequestError(Exception):
+    """A request head that the proxy must refuse with HTTP 400."""
+
+
 ConnectorFn = Callable[[str, int], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]]
 
 
@@ -88,8 +93,11 @@ def is_domain_allowed(host: str, allowed_domains: Iterable[str]) -> bool:
 
 def _is_blocked_ip(ip_str: str) -> bool:
     addr = ipaddress.ip_address(ip_str)
+    # ``is_global`` also covers shared address space such as 100.64.0.0/10,
+    # where some clouds serve instance metadata (for example 100.100.100.200).
     return (
-        addr.is_private
+        not addr.is_global
+        or addr.is_private
         or addr.is_loopback
         or addr.is_link_local
         or addr.is_multicast
@@ -145,9 +153,13 @@ def _parse_connect_target(target: str) -> tuple[str, int] | None:
 def _parse_http_target(target: str, headers: dict[str, str]) -> tuple[str, int, str] | None:
     if target.startswith(("http://", "https://")):
         parsed = urlsplit(target)
+        try:
+            explicit_port = parsed.port
+        except ValueError:
+            return None
         if not parsed.hostname:
             return None
-        port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+        port = explicit_port or (443 if parsed.scheme.lower() == "https" else 80)
         origin_path = parsed.path or "/"
         if parsed.query:
             origin_path = f"{origin_path}?{parsed.query}"
@@ -360,6 +372,14 @@ class EgressProxyServer:
     async def _read_http_head(
         reader: asyncio.StreamReader,
     ) -> tuple[str, str, str, list[tuple[str, str]], dict[str, str]] | None:
+        """Read and parse one request head.
+
+        Returns ``None`` when the client sent no complete head in time.
+
+        Raises:
+            _MalformedRequestError: If the head breaks the RFC 9112 framing
+                rules that a proxy must enforce.
+        """
         try:
             raw_head = await asyncio.wait_for(
                 reader.readuntil(b"\r\n\r\n"),
@@ -370,18 +390,31 @@ class EgressProxyServer:
 
         text = raw_head[:-4].decode("latin-1", errors="replace")
         lines = text.split("\r\n")
+        # A bare CR or LF would let a client hide a second header line from
+        # this proxy that a lenient upstream still reads (RFC 9112 section 2.2).
+        if any("\r" in line or "\n" in line for line in lines):
+            raise _MalformedRequestError
         parts = lines[0].split(" ")
         if len(parts) != 3:
-            return None
+            raise _MalformedRequestError
         method, target, version = parts[0].upper(), parts[1], parts[2]
         raw_headers: list[tuple[str, str]] = []
         headers_map: dict[str, str] = {}
+        host_count = 0
         for line in lines[1:]:
-            if ":" not in line:
-                continue
-            name, value = line.split(":", 1)
-            raw_headers.append((name.strip(), value.strip()))
-            headers_map[name.strip().lower()] = value.strip()
+            name, sep, value = line.partition(":")
+            # Folded lines and spaces before the colon must be rejected
+            # (RFC 9112 sections 5.1 and 5.2).
+            if not sep or not name or name != name.strip() or line[0] in " \t":
+                raise _MalformedRequestError
+            lower = name.lower()
+            if lower == "host":
+                host_count += 1
+            raw_headers.append((name, value.strip()))
+            headers_map[lower] = value.strip()
+        # More than one Host header must be rejected (RFC 9112 section 3.2).
+        if host_count > 1:
+            raise _MalformedRequestError
         return method, target, version, raw_headers, headers_map
 
     async def _handle_client(
@@ -389,7 +422,11 @@ class EgressProxyServer:
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
     ) -> None:
-        parsed = await self._read_http_head(reader)
+        try:
+            parsed = await self._read_http_head(reader)
+        except _MalformedRequestError:
+            await _write_http_error(writer, 400, "Bad Request")
+            return
         if parsed is None:
             return
         method, target, version, raw_headers, headers_map = parsed
@@ -485,6 +522,16 @@ class EgressProxyServer:
             await _write_http_error(writer, 400, "Bad Request")
             return
         host, port, origin_path = parsed_target
+        # The proxy reads a request body only by Content-Length. A chunked body
+        # would hang the request, and a body framed both ways can be read
+        # differently upstream, so refuse it before dialing.
+        if "transfer-encoding" in headers_map:
+            await _write_http_error(writer, 411, "Length Required")
+            return
+        raw_len = headers_map.get("content-length", "0")
+        if not raw_len.isdigit():
+            await _write_http_error(writer, 400, "Bad Request")
+            return
         if self._http_methods is not None and method.upper() not in self._http_methods:
             self._blocked_requests.append(host)
             await _write_http_error(writer, 403, "Forbidden")
@@ -496,23 +543,21 @@ class EgressProxyServer:
         up_reader, up_writer = upstream
         try:
             body = b""
-            raw_len = headers_map.get("content-length")
-            if raw_len and raw_len.isdigit() and int(raw_len) > 0:
+            if int(raw_len) > 0:
                 body = await reader.readexactly(int(raw_len))
 
-            header_lines = [f"{method} {origin_path} {version}"]
-            has_host = False
+            # Send the Host the allowlist checked, never the client's own: for an
+            # absolute-form target a proxy must replace it (RFC 9112 section
+            # 3.2.2), or a shared CDN could route the request to another site.
+            header_lines = [
+                f"{method} {origin_path} {version}",
+                f"Host: {host}:{port}" if port not in (80, 443) else f"Host: {host}",
+            ]
             for name, value in raw_headers:
                 lower = name.lower()
-                if lower in _STRIPPED_PROXY_HEADERS:
+                if lower in _STRIPPED_PROXY_HEADERS or lower == "host":
                     continue
-                if lower == "host":
-                    has_host = True
                 header_lines.append(f"{name}: {value}")
-            if not has_host:
-                header_lines.append(
-                    f"Host: {host}:{port}" if port not in (80, 443) else f"Host: {host}"
-                )
             header_lines.append("Connection: close")
             head_bytes = ("\r\n".join(header_lines) + "\r\n\r\n").encode("latin-1")
 

@@ -411,9 +411,34 @@ class TestOpenAIComplete:
         ]
 
         assert [c.content for c in chunks[:-1]] == ["Hel", "lo!"]
+        # The completed event repeats the text; it must not be streamed twice (#709).
+        assert chunks[-1].content is None
+        assert "".join(c.content or "" for c in chunks) == "Hello!"
         assert chunks[-1].finish_reason == "stop"
         assert chunks[-1].response_id == "resp_stream"
         assert chunks[-1].usage.cached_prompt_tokens == 2
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_responses_sse_completed_text_kept_without_deltas(self) -> None:
+        sse_body = (
+            'data: {"type":"response.completed","response":{"id":"resp_only",'
+            '"status":"completed","output":[{"type":"message","role":"assistant",'
+            '"content":[{"type":"output_text","text":"Whole answer"}]}]}}\n\n'
+            "data: [DONE]\n\n"
+        )
+        respx.post(_RESPONSES_URL).respond(200, text=sse_body)
+
+        provider = OpenAIProvider(api_key="test-key")
+        chunks = [
+            chunk
+            async for chunk in provider.stream(
+                [Message(role=Role.USER, content="Hi")],
+                config=LLMConfig(model=_MODEL),
+            )
+        ]
+
+        assert [c.content for c in chunks] == ["Whole answer"]
 
 
 # ---------------------------------------------------------------------------
