@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **`edit_file` refuses an ambiguous match (#722):** when `old_text` occurs more than once, the call fails, changes nothing and lists the matching lines, instead of editing the first match. Set `replace_all` to change every occurrence. `apply_patch` already worked this way.
+
 ## [0.19.0] - 2026-12-20
 
 ### Added
