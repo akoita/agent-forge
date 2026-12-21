@@ -1155,3 +1155,30 @@ def test_a_failed_whole_check_becomes_a_fix_thread_from_the_inbox(repo: Path) ->
             await service.fix_inbox(repo, item.item_id)
 
     asyncio.run(scenario())
+
+
+def test_thread_over_the_token_budget_waits_then_starts_on_its_own(repo: Path) -> None:
+    """A thread that does not fit the reserved budget queues instead of asking (petstore)."""
+    from agent_forge.config import ForgeConfig
+
+    cfg = ForgeConfig()
+    cfg.super_agent.thread_max_tokens = 10_000
+    cfg.super_agent.max_total_tokens = 20_000
+
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        service = ThreadService(dispatch_fn=workers, config_loader=lambda: cfg)
+        first = await service.start_thread(repo, title="One", instructions="Do one.")
+        second = await service.start_thread(repo, title="Two", instructions="Do two.")
+        third = await service.start_thread(repo, title="Three", instructions="Do three.")
+        assert third["status"] == "queued"
+        assert "starts on its own" in third["detail"]
+        ledger, _ = load_super_ledger(repo)
+        assert not ledger.list_inbox(unresolved_only=True), "a budget wait is not a question"
+        workers.gate.set()
+        for item in (first, second, third):
+            done = await _settle(service, repo, item["id"])
+            assert done["status"] == "ready"
+        assert len(workers.calls) == 3
+
+    asyncio.run(scenario())

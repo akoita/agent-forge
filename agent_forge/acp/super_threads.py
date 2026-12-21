@@ -40,6 +40,8 @@ from agent_forge.acp.super_inbox import (
 from agent_forge.acp.super_thread_landing import ThreadLandingMixin
 from agent_forge.acp.super_thread_state import (
     _ACTIVE_STATUSES,
+    _BUDGET_WAIT_DETAIL,
+    _BUDGET_WAIT_KEY,
     _FOLDER_TTL_SECONDS,
     _NOT_STARTED_DETAIL,
     _ON_READY_VALUES,
@@ -93,7 +95,11 @@ from agent_forge.orchestration.super_agent_store import (
     validate_ticket_id,
 )
 from agent_forge.orchestration.super_agent_work import THREAD_NETWORK_MODES
-from agent_forge.token_budget import DEFAULT_THREAD_STEPS, DEFAULT_THREAD_TOKENS
+from agent_forge.token_budget import (
+    DEFAULT_SUPER_AGENT_TOKENS,
+    DEFAULT_THREAD_STEPS,
+    DEFAULT_THREAD_TOKENS,
+)
 from agent_forge.tools.report_problem import REPORT_PROBLEM_TOOL
 
 if TYPE_CHECKING:
@@ -423,6 +429,8 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             status, detail = "cancelled", _RETRIED_DETAIL
         elif status == "merged":
             detail = _landed_detail(ticket, landed, pulled=pulled)
+        elif status == "needs_you" and ticket.metadata.get(_BUDGET_WAIT_KEY):
+            status, detail = "queued", _BUDGET_WAIT_DETAIL
         elif status == "queued" and not live:
             # Nothing will pick it up on its own, for example after a restart.
             status, detail = "needs_you", _not_started_detail(ticket)
@@ -759,6 +767,17 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             rt.add("state", "Starts from your files as they are now, uncommitted edits included")
         if ticket.ticket_id in route.admitted_ids:
             self._launch(root, ticket.ticket_id, route.project_input.input_id, provider, model)
+        elif ticket.metadata.get("admission_category") == "budget_limit":
+            # Running threads hold the token budget; this one starts when one ends.
+            rt.provider, rt.model = provider, model
+            ledger = await asyncio.to_thread(self._load, root)
+            self._close_ticket_inbox(ledger, ticket.ticket_id, "waits for a running thread")
+            ledger.transition_ticket(
+                ticket.ticket_id,
+                TicketState.BLOCKED_ON_HUMAN,
+                metadata_update={_BUDGET_WAIT_KEY: True},
+            )
+            rt.add("state", _BUDGET_WAIT_DETAIL)
         else:
             rt.add("state", "Waiting for your approval before it runs")
         self._changed.set()
@@ -867,6 +886,50 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             rt.current_step = ""
             self._changed.set()
         await self._after_run(root, ticket_id)
+        await self._start_waiting(root)
+
+    async def _start_waiting(self, root: Path) -> None:
+        """Start threads that wait for token budget, oldest first, while it lasts.
+
+        A thread reserves its whole token budget while it may still run. When
+        the folder's total is reserved, a new thread waits instead of asking the
+        user, and starts here once a running thread ends.
+        """
+        cfg = self._config()
+        limit = cfg.super_agent.max_total_tokens if cfg is not None else DEFAULT_SUPER_AGENT_TOKENS
+        async with self._lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            waiting = sorted(
+                (
+                    t
+                    for t in ledger.list_tickets(state=TicketState.BLOCKED_ON_HUMAN)
+                    if t.metadata.get(_BUDGET_WAIT_KEY)
+                ),
+                key=lambda t: t.created_at,
+            )
+            started: list[Ticket] = []
+            started_ids: set[str] = set()
+            for ticket in waiting:
+                # Waiting tickets count as reserved; the ones after this one must not.
+                later = sum(t.budget.max_tokens for t in waiting if t.ticket_id not in started_ids)
+                reserved = ledger.allocated_active_tokens() - later + ticket.budget.max_tokens
+                if reserved > limit:
+                    break
+                started.append(
+                    ledger.transition_ticket(
+                        ticket.ticket_id,
+                        TicketState.ADMITTED,
+                        blocked_reason="",
+                        metadata_update={_BUDGET_WAIT_KEY: False},
+                    )
+                )
+                started_ids.add(ticket.ticket_id)
+        for ticket in started:
+            rt = self._rt(ticket.ticket_id)
+            rt.add("state", "A running thread finished, so this one starts now")
+            self._launch(root, ticket.ticket_id, ticket.parent_input_id, rt.provider, rt.model)
+        if started:
+            self._changed.set()
 
     def _fail_if_stuck(self, root: Path, ticket_id: str, error: str) -> None:
         ledger = self._load(root)
