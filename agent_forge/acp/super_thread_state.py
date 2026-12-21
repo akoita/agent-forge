@@ -61,6 +61,8 @@ _STATUS_BY_STATE: dict[TicketState, ThreadStatus] = {
 
 _QUEUED_STATES = frozenset({TicketState.INTAKE, TicketState.TRIAGED, TicketState.ADMITTED})
 _NOT_STARTED_DETAIL = "Not running. Choose Let it run to start it."
+#: Ticket metadata: the branch a re-run replaces, deleted once the re-run commits its own.
+REPLACED_BRANCH_KEY = "replaced_branch"
 #: Ticket metadata: the thread waits for running threads to free the token budget.
 _BUDGET_WAIT_KEY = "waits_for_budget"
 _BUDGET_WAIT_DETAIL = (

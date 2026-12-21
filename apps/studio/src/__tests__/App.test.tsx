@@ -290,6 +290,7 @@ describe("StudioApp web code editor shell", () => {
     await waitFor(() => {
       expect(screen.getByText("feat/237-studio-web-shell")).toBeInTheDocument();
     });
+    await user.click(screen.getByRole("button", { name: "src" }));
     expect(screen.getByRole("button", { name: /main\.py/i })).toHaveTextContent("M");
     expect(screen.getByRole("button", { name: /helper\.py/i })).toHaveTextContent("U");
 
@@ -407,6 +408,7 @@ describe("StudioApp web code editor shell", () => {
 
     await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
     await user.click(screen.getByRole("button", { name: "Connect" }));
+    await user.click(await screen.findByRole("button", { name: "src" }));
     await user.click(await screen.findByRole("button", { name: /main\.py/i }));
     const editor = await screen.findByLabelText("Code Editor");
     expect(editor).toHaveValue("print('hello')\n");
@@ -589,6 +591,7 @@ describe("StudioApp web code editor shell", () => {
     );
     await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
     await user.click(screen.getByRole("button", { name: "Connect" }));
+    await user.click(await screen.findByRole("button", { name: "src" }));
     await user.click(await screen.findByRole("button", { name: /main\.py/i }));
     const editor = await screen.findByLabelText("Code Editor");
     await waitFor(() => expect(emit).not.toBeNull());
@@ -745,6 +748,7 @@ describe("StudioApp web code editor shell", () => {
     expect(screen.getByRole("button", { name: "Preview" })).toHaveAttribute("aria-pressed", "true");
 
     // Non-Markdown tabs have no view toggle.
+    await user.click(screen.getByRole("button", { name: "src" }));
     await user.click(screen.getByRole("button", { name: /main\.py/i }));
     await screen.findByLabelText("Code Editor");
     expect(screen.queryByRole("group", { name: "Markdown view" })).toBeNull();
@@ -818,6 +822,7 @@ describe("StudioApp web code editor shell", () => {
     expect(editorColumn).not.toBeVisible();
     expect(screen.queryByRole("separator", { name: "Resize file pane" })).not.toBeInTheDocument();
 
+    await user.click(await screen.findByRole("button", { name: "src" }));
     await user.click(await screen.findByRole("button", { name: /main\.py/i }));
     await screen.findByLabelText("Code Editor");
     expect(editorColumn).toBeVisible();
@@ -845,6 +850,7 @@ describe("StudioApp web code editor shell", () => {
     );
     await user.type(screen.getByLabelText("ACP Bridge Token"), "fixture-secret");
     await user.click(screen.getByRole("button", { name: "Connect" }));
+    await user.click(await screen.findByRole("button", { name: "src" }));
     await user.click(await screen.findByRole("button", { name: /main\.py/i }));
     await screen.findByLabelText("Code Editor");
     await user.keyboard("{Control>}l{/Control}");
