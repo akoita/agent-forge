@@ -1,6 +1,6 @@
 # Builds and dependencies in Super-Agent threads
 
-This page is for Studio users whose threads must build or test a project that needs downloaded dependencies, such as a Maven project. The Super-Agent itself is covered in [Super-Agent in Studio](studio-super-agent.md); the design is [ADR-052](../adr/052-dependencies-for-thread-builds.md).
+This page is for Studio users whose threads must build or test a project that needs downloaded dependencies or one public host, such as a Maven project or a test that fetches an image. The Super-Agent itself is covered in [Super-Agent in Studio](studio-super-agent.md). The designs are [ADR-052](../adr/052-dependencies-for-thread-builds.md) (thread network) and [ADR-055](../adr/055-thread-host-requests.md) (host requests).
 
 ## What a thread can reach
 
@@ -9,7 +9,7 @@ This page is for Studio users whose threads must build or test a project that ne
 | **No network** (default) | Nothing. Maven still resolves from your `~/.m2/repository`, mounted read-only. | You already built the project on this machine. |
 | **Package registries only** | The package registries of the project's ecosystems, `GET` and `HEAD` only, through the sandbox proxy. | A thread adds a dependency, or this machine never built the project. |
 
-Threads stay sandboxed in both modes. They never reach other hosts, your LAN or cloud metadata addresses, and they cannot change your Maven repository or read `~/.m2/settings.xml`.
+Threads stay sandboxed in both modes. They never reach other hosts unless you allow one (see below), never reach your LAN or cloud metadata addresses, and cannot change your Maven repository or read `~/.m2/settings.xml`.
 
 ```mermaid
 flowchart LR
@@ -31,6 +31,18 @@ thread_network = "registries"   # "off" (default) or "registries"
 ```
 
 A project's own `agent-forge.toml` cannot set it, unless you listed the folder in `security.trusted_projects`.
+
+## Allow one more host for a run
+
+When a thread's command needs a public host its sandbox blocks, the thread asks you. It shows **Needs you**, and the open thread shows a card:
+
+> **Wants to reach upload.wikimedia.org.** Fetch the test image.
+
+- **Allow for this run** adds only the named hosts to this thread's sandbox. The thread retries its command. The hosts stay allowed until this run ends; the next run, other threads and the thread's check start without them.
+- **Decline** keeps them blocked. The thread goes on and reports what it could not check.
+- If you do not answer within 10 minutes, the request counts as declined.
+
+A thread asks for exact hostnames only, at most five at a time, never a wildcard or the whole network. The Super-Agent chat cannot answer for you. An allowed host can receive what the thread sends it, so allow only hosts you trust with this project's code.
 
 ## Check each thread with a build
 
@@ -61,7 +73,8 @@ Options you set yourself in `MAVEN_OPTS` are kept after these.
 | You see | Cause | Fix |
 | --- | --- | --- |
 | Maven cannot resolve an artifact or plugin | The thread network is off and your `~/.m2/repository` lacks it, for example a test plugin when you never ran the tests | Build and test once on your machine, or pick **Package registries only**. The thread's report says so instead of retrying offline |
-| `status code: 403` from the proxy | The host is not a package registry of this project | None for threads: other hosts stay blocked |
+| `status code: 403` from the proxy | The host is not a package registry of this project | Answer the thread's network request with **Allow for this run**, or tell the thread which host it needs |
+| The thread says it cannot ask for network access | It is a read-only thread, which has no shell | Ask the Super-Agent to rerun the goal as an investigate thread |
 | `Could not create local repository` | Maven older than 3.9 ignores some options, or the sandbox is not the native Linux one | Use Maven 3.9+, or run the build in the Agent panel |
 | A Gradle build fails with "insufficient memory" | Gradle's JVMs need more than the default 512 MB per process | Set `[sandbox] memory_limit = "2g"` |
 | A Gradle wrapper build tries to download Gradle | The thread network is off and the wrapper's Gradle version is not in `~/.gradle/wrapper/dists` | Run `./gradlew --version` once on your machine |

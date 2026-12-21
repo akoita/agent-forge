@@ -304,7 +304,17 @@ class ApprovalGate:
         callback: ApprovalCallback | None = None,
         *,
         review_every_step: bool = False,
+        callback_categories: frozenset[str] | None = None,
     ) -> None:
+        """Create a gate.
+
+        Args:
+            mode: ``auto``, ``prompt`` or ``deny``.
+            callback: Asks a person; without one, prompted calls are refused.
+            review_every_step: Ask before every tool call, not only destructive ones.
+            callback_categories: When set, only requests in these categories
+                reach *callback*; the rest are refused as if no one could answer.
+        """
         normalized = mode.strip().lower()
         if normalized not in VALID_APPROVAL_MODES:
             allowed = ", ".join(sorted(VALID_APPROVAL_MODES))
@@ -313,6 +323,13 @@ class ApprovalGate:
         self._mode = normalized
         self._callback = callback
         self._review_every_step = review_every_step
+        self._callback_categories = callback_categories
+
+    def can_ask(self, category: str) -> bool:
+        """Whether a prompted request in *category* reaches a person."""
+        if self._callback is None or self._mode == "deny":
+            return False
+        return self._callback_categories is None or category in self._callback_categories
 
     @property
     def mode(self) -> str:
@@ -343,14 +360,15 @@ class ApprovalGate:
                 reason="Operation denied by policy.",
             )
 
-        if self._callback is None:
+        callback = self._callback
+        if callback is None or not self.can_ask(request.category):
             return request, ApprovalDecision(
                 approved=False,
                 decided_by="policy:no_approver",
                 reason="No interactive approver available.",
             )
 
-        approved = bool(await self._callback(request))
+        approved = bool(await callback(request))
         return request, ApprovalDecision(
             approved=approved,
             decided_by="human",

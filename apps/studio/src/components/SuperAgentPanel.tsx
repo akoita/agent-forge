@@ -1,4 +1,5 @@
 import { NeedsYou } from "./NeedsYou";
+import { ThreadHostRequestCard } from "./ThreadHostRequest";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -707,6 +708,8 @@ interface ThreadViewProps {
   onBack: () => void;
   onMessage: (text: string) => Promise<void> | void;
   onApprove?: () => void;
+  /** Answer the running worker's request to reach named hosts. */
+  onAnswerHostRequest?: (allow: boolean, requestId: string) => void;
   onCancel?: () => void;
   onIntegrate?: () => void;
   onOpenPullRequest?: () => void;
@@ -770,6 +773,7 @@ export function ThreadView({
   onBack,
   onMessage,
   onApprove,
+  onAnswerHostRequest,
   onCancel,
   onIntegrate,
   onOpenPullRequest,
@@ -785,6 +789,8 @@ export function ThreadView({
   composer,
 }: ThreadViewProps) {
   const base = thread ?? summary;
+  // The list refreshes live, so it shows a new network request before the detail does.
+  const hostRequest = (summary ? summary.host_request : thread?.host_request) ?? null;
   const stepsRef = useRef<HTMLOListElement>(null);
   const now = useNow(Boolean(base && isActive(base)));
   const activity = thread?.activity ?? [];
@@ -840,7 +846,7 @@ export function ThreadView({
       </div>
 
       <div className="thread-actions">
-        {base.status === "needs_you" && onApprove ? (
+        {base.status === "needs_you" && !hostRequest && onApprove ? (
           <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={onApprove}>
             <Play size={ICON} /> Let it run
           </button>
@@ -872,6 +878,9 @@ export function ThreadView({
       </div>
 
       <div className="thread-view-body">
+        {hostRequest ? (
+          <ThreadHostRequestCard request={hostRequest} busy={busy} onAnswer={onAnswerHostRequest} />
+        ) : null}
         <CommittedNote thread={base} />
         {integration ? (
           <IntegrationNote
@@ -1134,6 +1143,8 @@ export interface SuperAgentPanelProps {
   onSelectThread: (id: string | null) => void;
   onMessageThread: (id: string, text: string) => Promise<void> | void;
   onApproveThread?: (id: string) => void;
+  /** Allow or decline a running thread's request to reach named hosts. */
+  onAnswerHostRequest?: (id: string, allow: boolean, requestId: string) => void;
   /** Decisions the Super-Agent waits on that no thread card asks for (#564). */
   inbox?: InboxEntry[];
   onAnswerInbox?: (itemId: string, decision: "approve" | "reject", done: string) => void;
@@ -1194,6 +1205,7 @@ export function SuperAgentPanel({
   onSelectThread,
   onMessageThread,
   onApproveThread,
+  onAnswerHostRequest,
   threadPaneWidth,
   onThreadPaneWidthChange,
   inbox = [],
@@ -1471,6 +1483,11 @@ export function SuperAgentPanel({
       onBack={() => closeTab(selectedThreadId)}
       onMessage={(text) => onMessageThread(selectedThreadId, text)}
       onApprove={onApproveThread ? () => onApproveThread(selectedThreadId) : undefined}
+      onAnswerHostRequest={
+        onAnswerHostRequest
+          ? (allow, requestId) => onAnswerHostRequest(selectedThreadId, allow, requestId)
+          : undefined
+      }
       onCancel={onCancelThread ? () => onCancelThread(selectedThreadId) : undefined}
       onIntegrate={onIntegrateThread ? () => onIntegrateThread(selectedThreadId) : undefined}
       onOpenPullRequest={onOpenThreadPullRequest ? () => onOpenThreadPullRequest(selectedThreadId) : undefined}

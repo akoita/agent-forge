@@ -34,6 +34,7 @@ from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
 from agent_forge.sandbox.factory import create_sandbox, workspace_dir_for
 from agent_forge.sandbox.network_policy import describe_egress
 from agent_forge.tools.base import ToolRegistry
+from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY, RequestHostAccessTool
 
 if TYPE_CHECKING:
     from agent_forge.llm.base import LLMProvider
@@ -76,12 +77,28 @@ _READ_ONLY_SCOPE = (
 )
 
 
-def _worker_scope(*, is_read_only: bool, is_investigation: bool, thread_network: str) -> str:
+_HOST_ACCESS_NOTE = (
+    " When a command needs a specific public host that the sandbox blocks, such as an API "
+    "or a file download, call request_host_access with the exact hostnames and why; the "
+    "user approves or declines, and a grant lasts until this run ends."
+)
+"""Worker note for threads whose user can answer a host request (ADR-055)."""
+
+
+def _worker_scope(
+    *,
+    is_read_only: bool,
+    is_investigation: bool,
+    thread_network: str,
+    can_request_hosts: bool = False,
+) -> str:
     """Return the prompt scope of a thread's worker for its kind and network."""
     if is_read_only:
         return _READ_ONLY_SCOPE
     scope = _INVESTIGATE_SCOPE if is_investigation else _WORKER_SCOPE
-    return scope + _OFFLINE_THREAD_NOTE if thread_network == "off" else scope
+    if thread_network == "off":
+        scope += _OFFLINE_THREAD_NOTE
+    return scope + _HOST_ACCESS_NOTE if can_request_hosts else scope
 
 
 FOLLOW_UPS_KEY = "follow_ups"
@@ -369,12 +386,18 @@ class SubagentTicketWorker:
             child_tools = _without_git_writes(
                 build_worker_registry(self._parent_tools, allow_nested_subagents=False)
             )
+        # A thread may ask for named hosts only when someone can answer (ADR-055).
+        # A fresh tool per run keeps one run's grants out of every other run.
+        can_request_hosts = not is_read_only and ctx.approval_gate.can_ask(HOST_ACCESS_CATEGORY)
+        if can_request_hosts:
+            child_tools.register(RequestHostAccessTool(), replace=True)
         child_sb_cfg = _isolated_sandbox_config(self._sandbox_config, self._thread_network)
         prompt = _format_ticket_prompt(ctx)
         scope_text = _worker_scope(
             is_read_only=is_read_only,
             is_investigation=is_investigation,
             thread_network=self._thread_network,
+            can_request_hosts=can_request_hosts,
         )
         system_prompt = build_system_prompt(
             prompt,

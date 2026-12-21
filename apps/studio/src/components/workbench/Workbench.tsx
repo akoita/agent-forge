@@ -146,6 +146,7 @@ export function Workbench() {
             onSelectThread={superAgent.selectThread}
             onMessageThread={superAgent.message}
             onApproveThread={client.approveThread ? superAgent.approve : undefined}
+            onAnswerHostRequest={client.answerHostRequest ? superAgent.answerHostRequest : undefined}
             inbox={superAgent.inbox}
             onAnswerInbox={client.resolveInboxItem ? (id, decision, done) => void superAgent.resolveInbox(id, decision, done) : undefined}
             onFixInbox={client.fixInboxItem ? (id) => void superAgent.fixInbox(id) : undefined}

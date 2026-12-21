@@ -141,6 +141,10 @@ class _ThreadRuntime:
     #: The finished run is merging into the current branch right now.
     merging: bool = False
     usage_by_run: dict[str, tuple[int, float]] = field(default_factory=dict)
+    #: The worker's open request to reach named hosts, shown for the user to answer (ADR-055).
+    host_request: dict[str, Any] | None = None
+    #: Resolved with the user's answer to :attr:`host_request`.
+    host_answer: asyncio.Future[bool] | None = None
 
     @property
     def tokens(self) -> int:

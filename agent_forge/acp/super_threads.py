@@ -38,6 +38,7 @@ from agent_forge.acp.super_inbox import (
     resolve_item,
 )
 from agent_forge.acp.super_thread_landing import ThreadLandingMixin
+from agent_forge.acp.super_thread_network import ThreadNetworkMixin, host_request_view
 from agent_forge.acp.super_thread_state import (
     _ACTIVE_STATUSES,
     _FOLDER_TTL_SECONDS,
@@ -166,7 +167,7 @@ def _error_card(ticket: Ticket, rt: Any, status: str) -> dict[str, Any] | None:
     return describe_error(cause).to_meta() if cause else None
 
 
-class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
+class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin):
     """Start, follow, steer, cancel, and integrate Super-Agent threads.
 
     Args:
@@ -368,6 +369,11 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             str(ticket.metadata.get("merged_revision") or "")
         )
         status, detail = self._status_and_detail(ticket, live=live, landed=landed, pulled=pulled)
+        host_request = host_request_view(rt) if live else None
+        if host_request is not None:
+            # The worker waits for the user's answer to its network request (ADR-055).
+            status = "needs_you"
+            detail = f"Asks to reach {', '.join(host_request['hosts'])}: {host_request['reason']}"
         reason = str(ticket.metadata.get("verification_reason") or "")
         return {
             "id": ticket.ticket_id,
@@ -395,6 +401,8 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             # A pull request merged on GitHub that the user's branch does not have yet.
             "needs_pull": landed == "pr_merged" and not pulled,
             "live": live,
+            # The worker's open request to reach named hosts, for the user to answer.
+            "host_request": host_request,
             # The change stays viewable after a merge, from refs kept for it.
             "has_diff": bool(ticket.branch)
             or (ticket.state == TicketState.INTEGRATED and landed == "merged"),
@@ -816,6 +824,7 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             network=self.network(root),
             parent_input_id=input_id,
             event_sink=lambda event: self._on_event(ticket_id, event),
+            host_approver=self.host_approver(ticket_id),
         )
         rt.error = ""
         rt.finished_at = None
