@@ -452,7 +452,6 @@ class WorktreeManager:
             "Commit them first.",
             clashing,
         )
-        return None
 
     def _differs_from_branch_sync(self, branch: str, paths: list[str]) -> list[str]:
         """The files in *paths* whose checkout copy differs from *branch*'s."""
