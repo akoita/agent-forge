@@ -10,6 +10,7 @@ import platform
 import secrets
 import shlex
 import shutil
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -37,6 +38,7 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
+from agent_forge.sandbox.host_cache_view import link_host_caches
 from agent_forge.sandbox.jvm_env import (
     MAVEN_HOST_REPOSITORY,
     apply_maven_env,
@@ -64,6 +66,8 @@ _READ_ONLY_DIRS: Final[tuple[str, ...]] = (
     "/sbin",
     "/usr",
 )
+#: The sandbox's $HOME without the writable cache (see ``apply_sandbox_cache_env``).
+_OFFLINE_HOME: Final = "/tmp/home"  # noqa: S108
 _SYSTEM_TOOLCHAIN_DIRS: Final[tuple[str, ...]] = ("/nix",)
 _USER_TOOLCHAIN_SUBDIRS: Final[tuple[str, ...]] = (
     ".pyenv",
@@ -125,6 +129,8 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         self._state = SandboxState.IDLE
         self._repo_path: str | None = None
         self._setup_cache_dir: str | None = None
+        self._cache_views: frozenset[str] | None = None
+        self._home_dir: str | None = None
         self._egress_proxy: EgressProxyServer | None = None
         self._egress_policy: EgressPolicy | None = None
         self._holder: NamespaceHolder | None = None
@@ -301,6 +307,8 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         self._config = cfg
         self._repo_path = str(Path(repo_path).resolve())
         self._setup_cache_dir = None
+        self._cache_views = None
+        self._home_dir = None
         self._limit_prefix = limit_prefix(cpu_limit=cfg.cpu_limit, memory_limit=cfg.memory_limit)
         self._launch_env = launch_env() if self._limit_prefix else {}
         self._holder = NamespaceHolder(self._bwrap_path)
@@ -460,6 +468,10 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         if self._setup_cache_dir is not None:
             shutil.rmtree(self._setup_cache_dir, ignore_errors=True)
             self._setup_cache_dir = None
+        if self._home_dir is not None:
+            shutil.rmtree(self._home_dir, ignore_errors=True)
+            self._home_dir = None
+        self._cache_views = None
 
     async def stop(self) -> None:
         """Kill active child processes and reset the logical sandbox state."""
@@ -625,6 +637,32 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             binds.append(resolved)
         return binds
 
+    def _home_binds(self) -> list[str]:
+        """Bind the sandbox's private cache or home, with views of the host caches."""
+        binds: list[str] = []
+        if self._setup_cache_dir is None and self._config.writable_cache_mounts:
+            # One cache and home per sandbox, network on or off, kept between
+            # commands so a tool's setup or download is not lost after each
+            # command, private to this sandbox and removed when it stops (#665).
+            self._setup_cache_dir = create_setup_cache_dir()
+        if self._setup_cache_dir is not None:
+            binds.extend(["--bind", self._setup_cache_dir, "/cache"])
+            home = Path(self._setup_cache_dir) / "home"
+        else:
+            # Without the cache, $HOME is still one private folder kept between
+            # commands and removed when the sandbox stops, as the prompt says.
+            if self._home_dir is None:
+                self._home_dir = tempfile.mkdtemp(prefix="agent-forge-home-")
+            binds.extend(["--bind", self._home_dir, _OFFLINE_HOME])
+            home = Path(self._home_dir)
+        if self._cache_views is None:
+            # Host package caches at their usual place in the sandbox home, so
+            # every tool finds what the user already downloaded.
+            self._cache_views = (
+                link_host_caches(home) if self._config.mount_host_toolchains else frozenset()
+            )
+        return binds
+
     def _build_bwrap_argv(self, command: str, *, seccomp_fd: int, setup: bool = False) -> list[str]:
         """Argv that runs *command* in the sandbox.
 
@@ -660,13 +698,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             "--tmpfs",
             "/tmp",  # noqa: S108
         ]
-        if self._setup_cache_dir is None and self._config.writable_cache_mounts:
-            # One cache and home per sandbox, network on or off, kept between
-            # commands so a tool's setup or download is not lost after each
-            # command, private to this sandbox and removed when it stops (#665).
-            self._setup_cache_dir = create_setup_cache_dir()
-        if self._setup_cache_dir is not None:
-            argv.extend(["--bind", self._setup_cache_dir, "/cache"])
+        argv.extend(self._home_binds())
 
         for host_path in _READ_ONLY_DIRS:
             if Path(host_path).exists():
@@ -720,7 +752,15 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
                     Path(self._setup_cache_dir) / "home", self._egress_proxy.proxy_url
                 )
             )
-        tail = host_maven_repository() if self._config.mount_host_toolchains else None
+        viewed = env_vars.get("HOME") in (
+            "/cache/home",
+            _OFFLINE_HOME,
+        ) and MAVEN_HOST_REPOSITORY in (self._cache_views or ())
+        # Maven's read-only tail only when the home holds no view of the host cache:
+        # some resolvers, such as Quarkus's, ignore the tail.
+        tail = (
+            host_maven_repository() if self._config.mount_host_toolchains and not viewed else None
+        )
         apply_maven_env(env_vars, tail=tail, proxied=proxied)
         return env_vars
 
