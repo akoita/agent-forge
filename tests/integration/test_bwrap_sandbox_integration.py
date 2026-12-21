@@ -297,3 +297,31 @@ class TestBwrapGitDirCannotBeSwapped:
         assert status["is_repo"] is True
         assert not marker.exists()
         forget_git_dirs()
+
+
+@pytest.mark.skipif(not _bwrap_userns_works(), reason="bwrap user namespaces unavailable")
+@pytest.mark.asyncio
+async def test_bwrap_home_shows_the_host_maven_cache_read_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "home"
+    (fake_home / ".m2" / "repository").mkdir(parents=True)
+    (fake_home / ".m2" / "repository" / "a.jar").write_text("host", encoding="utf-8")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.setattr("pathlib.Path.home", classmethod(lambda _cls: fake_home))
+    sandbox = BwrapSandbox()
+    await sandbox.start(str(repo), SandboxConfig(backend="bwrap", network_mode="off"))
+    try:
+        read = await sandbox.exec("cat $HOME/.m2/repository/a.jar")
+        add = await sandbox.exec(
+            "echo new > $HOME/.m2/repository/b.jar && cat $HOME/.m2/repository/b.jar"
+        )
+        change = await sandbox.exec("echo changed > $HOME/.m2/repository/a.jar")
+    finally:
+        await sandbox.stop()
+    assert read.stdout.strip() == "host", read.stderr
+    assert add.stdout.strip() == "new"
+    assert change.exit_code != 0
+    assert (fake_home / ".m2" / "repository" / "a.jar").read_text(encoding="utf-8") == "host"
+    assert not (fake_home / ".m2" / "repository" / "b.jar").exists()

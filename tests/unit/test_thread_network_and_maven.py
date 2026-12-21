@@ -186,7 +186,8 @@ async def test_bwrap_offers_only_the_maven_artifact_cache_read_only(
     assert cache in ro_binds
     assert cache not in binds
     assert str((fake_home / ".m2").resolve()) not in ro_binds + binds
-    assert f"-Dmaven.repo.local.tail={cache}" in env_vars["MAVEN_OPTS"]
+    # The sandbox home shows the host cache, so Maven needs no tail: Quarkus ignores it.
+    assert "maven.repo.local.tail" not in env_vars["MAVEN_OPTS"]
     assert "-Duser.home=/tmp/home" in env_vars["MAVEN_OPTS"]
     assert "threads=1" not in env_vars["MAVEN_OPTS"]
     assert closed_env["MAVEN_OPTS"] == "-Duser.home=/tmp/home"

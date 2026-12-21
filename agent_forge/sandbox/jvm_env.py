@@ -9,10 +9,11 @@ This module builds the ``MAVEN_OPTS`` that fix that:
 
 * ``user.home`` points at the sandbox's writable home, so the local
   repository and ``settings.xml`` live there.
-* The host's ``~/.m2/repository``, when the sandbox mounts it read-only, is a
-  read-only *tail* of the local repository (Maven 3.9+). Artifacts the user
-  already downloaded resolve with the network off, and nothing in the host
-  cache can be changed.
+* The host's ``~/.m2/repository`` shows in that home as a view of symlinks
+  (:mod:`agent_forge.sandbox.host_cache_view`), so every resolver, Quarkus's
+  included, finds what the user already downloaded. Only when no view could
+  be built is the host repository a read-only *tail* (Maven 3.9+), which some
+  plugins ignore. Nothing in the host cache can be changed.
 * With the egress proxy on, a generated ``settings.xml`` names the proxy.
   Downloads run one at a time, because Maven's parallel transfers race on
   proxy authentication and fail with HTTP 407.
