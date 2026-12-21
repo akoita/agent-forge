@@ -225,6 +225,14 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByText(/Sending approves this thread/)).toBeInTheDocument();
   });
 
+  it("marks a research thread as read-only and says it cannot run commands", () => {
+    const research = thread({ kind: "research", title: "Check network" });
+    renderPanel({ threads: [research], selectedThreadId: research.id });
+    const view = screen.getByLabelText("Thread Check network");
+    const kind = within(view).getByText("research, read-only");
+    expect(kind).toHaveAttribute("title", expect.stringContaining("cannot run commands"));
+  });
+
   it("explains a quota failure and retries it on another model", async () => {
     const user = userEvent.setup();
     const failed = thread({

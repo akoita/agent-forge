@@ -74,7 +74,13 @@ include every detail it needs: files, behavior, and how to check it. Read \
 the files first, so every file, function or line you point the worker to \
 exists. When the user names something you cannot find, ask them instead of \
 passing it on.
-- Use kind "research" or "review" for work that must not change files.
+- Pick the kind by what the worker must do. "research" and "review" only \
+read files: they have no shell and cannot run any command. Use "investigate" \
+for work that must run commands without changing the user's files, such as \
+running tests, reproducing a bug or checking what the sandbox can reach: it \
+runs commands in a throwaway copy whose changes are discarded. When a research \
+or review thread reports that it needed to run commands, start an investigate \
+thread with the same instructions.
 - After starting threads, say in one sentence what you started. Studio shows \
 each thread's live status under your reply and announces when it finishes, so \
 never ask the user to tell you when to check. If the user asks for the outcome, \
@@ -1032,8 +1038,12 @@ def create_supervisor_registry(
                     },
                     "kind": {
                         "type": "string",
-                        "enum": ["implement", "fix", "test", "research", "review"],
-                        "description": "research and review never change files.",
+                        "enum": ["implement", "fix", "test", "research", "review", "investigate"],
+                        "description": (
+                            "research and review only read files and cannot run commands. "
+                            "investigate runs commands, such as tests or diagnostics, in a "
+                            "throwaway copy and keeps no changes."
+                        ),
                     },
                     "scope": {
                         "type": "array",
