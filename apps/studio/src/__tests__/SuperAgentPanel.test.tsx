@@ -217,6 +217,25 @@ describe("SuperAgentPanel", () => {
     expect(handlers.onSelectThread).toHaveBeenCalledWith(null);
   });
 
+  it("shows why a thread's check failed, not only its exit code", () => {
+    const summary = thread({ status: "needs_you", live: false, detail: "Verification failed after 2 attempt(s)" });
+    const detail: SuperThreadDetail = {
+      ...summary,
+      goal: "Fix it.",
+      follow_ups: [],
+      pending_notes: [],
+      verification_summary: "Independent check failed (exit 1): `mvn -q test`",
+      check_output: "[ERROR] Tests run: 5, Failures: 1",
+      blocked_reason: "",
+      activity: [],
+      conversation: [],
+    };
+    renderPanel({ threads: [summary], selectedThreadId: summary.id, threadDetail: detail });
+    const view = screen.getByLabelText("Thread Add health route");
+    expect(within(view).getByText("Check output")).toBeInTheDocument();
+    expect(within(view).getByText("[ERROR] Tests run: 5, Failures: 1")).toBeInTheDocument();
+  });
+
   it("lets the user approve a waiting thread and stop a running one", async () => {
     const user = userEvent.setup();
     const waiting = thread({ status: "needs_you", live: false, detail: "Needs approval" });

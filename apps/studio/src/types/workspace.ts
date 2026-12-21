@@ -390,6 +390,8 @@ export interface SuperThreadDetail extends SuperThread {
   follow_ups: string[];
   pending_notes: string[];
   verification_summary: string;
+  /** The end of a failed check's output. */
+  check_output?: string;
   blocked_reason: string;
   activity: ThreadActivity[];
   conversation: ThreadConversationRow[];

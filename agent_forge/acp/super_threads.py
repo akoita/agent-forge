@@ -645,6 +645,8 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin):
             "follow_ups": list(ticket.metadata.get(FOLLOW_UPS_KEY) or []),
             "pending_notes": list(rt.pending_notes) if rt is not None else [],
             "verification_summary": ticket.verification_summary,
+            # The end of a failed check's output, so the thread shows why it failed.
+            "check_output": str(ticket.metadata.get("check_output") or ""),
             "blocked_reason": ticket.blocked_reason,
             "activity": [item.to_json() for item in rt.activity] if rt is not None else [],
             "conversation": self._conversation(ticket),
