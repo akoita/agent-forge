@@ -54,6 +54,7 @@ Studio has no per-tool integrations. The agent's prompt states the sandbox's fac
 
 - It may write only in the workspace, `$HOME` and the temp directory. Both stay for the sandbox's lifetime and are private to it.
 - Toolchains and package caches from your home, such as `~/.gradle/caches`, are mounted read-only.
+- Your `~/.m2/repository` also shows in the sandbox's `$HOME`, at the same place. Every file there is a link to your copy, so any tool that reads it finds what you downloaded, and new downloads stay in the sandbox.
 - In registries mode, the proxy's host, port and credentials are in `HTTPS_PROXY`.
 
 For example, with the network off a thread runs a Gradle wrapper build by copying your Gradle cache into `$HOME` and pointing `GRADLE_USER_HOME` at it. When a tool is missing, the agent asks you to install it.
@@ -62,8 +63,8 @@ For example, with the network off a thread runs a Gradle wrapper build by copyin
 
 Studio sets `MAVEN_OPTS` in the sandbox so Maven works without setup:
 
-- Maven's home is the sandbox's writable home, so the local repository is created there.
-- Your `~/.m2/repository` is a read-only tail of that repository. This needs Maven 3.9 or newer.
+- Maven's home is the sandbox's writable home, so its local repository is the view of yours described above. Plugins with their own resolver, such as Quarkus's test bootstrap, find your artifacts too.
+- A repository of more than 100,000 files gets no view. It becomes a read-only tail of the sandbox's empty repository instead, which needs Maven 3.9 or newer and which some plugins ignore.
 - In registries mode a generated `settings.xml` names the sandbox proxy, and downloads run one at a time.
 
 Options you set yourself in `MAVEN_OPTS` are kept after these.
@@ -73,6 +74,7 @@ Options you set yourself in `MAVEN_OPTS` are kept after these.
 | You see | Cause | Fix |
 | --- | --- | --- |
 | Maven cannot resolve an artifact or plugin | The thread network is off and your `~/.m2/repository` lacks it, for example a test plugin when you never ran the tests | Build and test once on your machine, or pick **Package registries only**. The thread's report says so instead of retrying offline |
+| `quarkus-bom ... (absent)` although you built the project | Your repository has more than 100,000 files, so it is only a tail, which Quarkus ignores | Pick **Package registries only**, or clean old versions out of `~/.m2/repository` |
 | `status code: 403` from the proxy | The host is not a package registry of this project | Answer the thread's network request with **Allow for this run**, or tell the thread which host it needs |
 | The thread says it cannot ask for network access | It is a read-only thread, which has no shell | Ask the Super-Agent to rerun the goal as an investigate thread |
 | `Could not create local repository` | Maven older than 3.9 ignores some options, or the sandbox is not the native Linux one | Use Maven 3.9+, or run the build in the Agent panel |
