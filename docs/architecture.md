@@ -180,7 +180,7 @@ roles without a shell get the last two
 | ----------------- | ------------------------------- |
 | `read_file`       | Read file contents from sandbox |
 | `write_file`      | Create/overwrite files          |
-| `edit_file`       | Replace one exact text block    |
+| `edit_file`       | Replace one exact, unique text block (or every match with `replace_all`) |
 | `apply_patch`     | Atomic multi-file patch transactions |
 | `list_directory`  | List files and directories      |
 | `run_shell`       | Execute shell commands          |

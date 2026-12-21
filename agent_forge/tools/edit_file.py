@@ -23,10 +23,11 @@ class EditFileTool(Tool):
     def description(self) -> str:
         return (
             "Replace one block of text in an existing file. old_text must match the file "
-            "exactly, whitespace included, and only its first occurrence is replaced, so "
-            "include enough surrounding lines to make it unique. If old_text is not found "
-            "the call fails and shows the start of the file. To create a file or replace "
-            "all of it, use write_file."
+            "exactly, whitespace included, and must occur once: if it occurs more than "
+            "once the call fails and lists the matching lines, so add surrounding lines "
+            "to make it unique, or set replace_all to change every occurrence. If "
+            "old_text is not found the call fails and shows the start of the file. To "
+            "create a file or replace all of it, use write_file."
         )
 
     @property
@@ -46,15 +47,20 @@ class EditFileTool(Tool):
                     "type": "string",
                     "description": "Replacement text",
                 },
+                "replace_all": {
+                    "type": "boolean",
+                    "description": "Replace every occurrence of old_text (default false)",
+                },
             },
             "required": ["path", "old_text", "new_text"],
         }
 
     async def execute(self, arguments: dict[str, Any], sandbox: Sandbox) -> ToolResult:
-        """Read file, replace first occurrence of old_text with new_text, write back."""
+        """Replace the single occurrence of old_text (or every one with replace_all)."""
         path = arguments.get("path", "")
         old_text = arguments.get("old_text", "")
         new_text = arguments.get("new_text", "")
+        replace_all = arguments.get("replace_all") is True
 
         if not path:
             return ToolResult(output="", error="Missing required argument: path", exit_code=1)
@@ -92,9 +98,18 @@ class EditFileTool(Tool):
                 execution_time_ms=elapsed_ms,
             )
 
-        # Replace first occurrence
+        occurrences = content.count(old_text)
         start_line = content[: content.index(old_text)].count("\n") + 1
-        new_content = content.replace(old_text, new_text, 1)
+        if occurrences > 1 and not replace_all:
+            # Editing the first match silently is how a model changes the wrong
+            # block; Anthropic's text editor tool refuses the same way.
+            return ToolResult(
+                output="",
+                error=_ambiguous_match_error(resolved, content, old_text, occurrences),
+                exit_code=1,
+                execution_time_ms=int((time.monotonic() - start) * 1000),
+            )
+        new_content = content.replace(old_text, new_text)
         try:
             await sandbox.write_file(resolved, new_content)
         except OSError as exc:
@@ -107,7 +122,10 @@ class EditFileTool(Tool):
 
         elapsed_ms = int((time.monotonic() - start) * 1000)
         return ToolResult(
-            output=f"Successfully edited {resolved}",
+            output=(
+                f"Successfully edited {resolved}"
+                + (f" ({occurrences} occurrences replaced)" if occurrences > 1 else "")
+            ),
             exit_code=0,
             execution_time_ms=elapsed_ms,
             metadata={
@@ -119,3 +137,22 @@ class EditFileTool(Tool):
                 "locations": [{"path": resolved, "line": start_line}],
             },
         )
+
+
+_MAX_LISTED_MATCHES = 10
+
+
+def _ambiguous_match_error(path: str, content: str, old_text: str, occurrences: int) -> str:
+    """Name the lines where old_text starts so the model can widen it."""
+    lines: list[int] = []
+    index = content.find(old_text)
+    while index != -1 and len(lines) < _MAX_LISTED_MATCHES:
+        lines.append(content[:index].count("\n") + 1)
+        index = content.find(old_text, index + len(old_text))
+    listed = ", ".join(str(line) for line in lines)
+    more = "" if occurrences <= len(lines) else f" (first {len(lines)} shown)"
+    return (
+        f"old_text occurs {occurrences} times in {path}, at lines {listed}{more}. "
+        "Nothing was changed. Include more surrounding lines so it matches once, "
+        "or set replace_all to true to change every occurrence."
+    )
