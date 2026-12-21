@@ -102,7 +102,7 @@ class SuperAgentDispatcher:
         merge_strategy: Literal["merge", "rebase"] = "merge",
         target_branch: str | None = None,
         auto_integrate: bool = True,
-        verify_command: str = "",
+        verify_command: str | Callable[[], str] = "",
         sandbox_config: SandboxConfig | None = None,
         sandbox_factory: Callable[[SandboxConfig], Sandbox] | None = None,
         worktree_root: str | Path | None = None,
@@ -133,7 +133,8 @@ class SuperAgentDispatcher:
         self._merge_strategy: Literal["merge", "rebase"] = merge_strategy
         self._target_branch = target_branch
         self._auto_integrate = auto_integrate
-        self._verify_command = verify_command
+        # A callable is read at check time, so a command saved mid-run still applies.
+        self._verify_source = verify_command
         self._sandbox_config = sandbox_config
         self._thread_network = thread_network
         self._sandbox_factory = sandbox_factory
@@ -654,6 +655,12 @@ class SuperAgentDispatcher:
         return TicketDispatchOutcome(
             ticket=ready, worker_result=worker_result, verification=verification
         )
+
+    @property
+    def _verify_command(self) -> str:
+        """The folder's verify command as it is now."""
+        source = self._verify_source
+        return (source() if callable(source) else source) or ""
 
     def _ticket_check(self, ticket: Ticket) -> tuple[TicketVerifierFn | None, str]:
         """The verifier and command that check *ticket*'s own change.
