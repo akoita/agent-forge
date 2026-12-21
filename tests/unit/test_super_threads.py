@@ -605,6 +605,29 @@ def test_merge_blocker_names_a_snapshot_of_the_users_own_edits(repo: Path) -> No
     asyncio.run(scenario())
 
 
+def test_merge_blocker_names_only_files_that_clash_with_the_thread(repo: Path) -> None:
+    """The user's other snapshot edits are not listed as an overlap (#734)."""
+
+    async def scenario() -> None:
+        (repo / "README.md").write_text("Original\n", encoding="utf-8")
+        _git(repo, "add", "README.md")
+        _git(repo, "commit", "-q", "-m", "readme")
+        workers = _FakeWorkers(change={"app.py": "VALUE = 2\n", "README.md": "Mine\n"})
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        # README.md matches the branch, like the user's own edit in a snapshot;
+        # app.py differs from it and clashes with the thread's change.
+        (repo / "README.md").write_text("Mine\n", encoding="utf-8")
+        (repo / "app.py").write_text("VALUE = 1\nOTHER = 3\n", encoding="utf-8")
+        blocked = service.list_threads(repo)[0]["merge_blocked"]
+        assert (
+            blocked == "Your uncommitted changes to app.py overlap this change. Commit them first."
+        )
+
+    asyncio.run(scenario())
+
+
 def test_finished_thread_is_committed_and_waits_by_default(repo: Path) -> None:
     async def scenario() -> None:
         service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))

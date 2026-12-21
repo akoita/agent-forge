@@ -435,26 +435,29 @@ class WorktreeManager:
         changed = _git(self.repo_root, "diff", "--name-only", f"{target}...{branch}")
         touched = set(changed.decode(errors="replace").splitlines())
         overlap = [path for path in dirty if path in touched]
-        if overlap and self._matches_branch_sync(branch, overlap):
-            # A thread starts from a snapshot of uncommitted work (#633), so its
-            # branch can hold the user's own edits unchanged (#714).
+        if not overlap:
+            return None
+        # A thread starts from a snapshot of uncommitted work (#633), so its
+        # branch can hold the user's own edits unchanged (#714). Only the files
+        # where the checkout and the branch differ clash with the thread (#734).
+        clashing = self._differs_from_branch_sync(branch, overlap)
+        if not clashing:
             return (
                 f"This thread started from your uncommitted changes to {_join_files(overlap)}. "
                 "Commit them first; the merge then brings in only the thread's own work.",
                 overlap,
             )
-        if overlap:
-            return (
-                f"Your uncommitted changes to {_join_files(overlap)} overlap this change. "
-                "Commit them first.",
-                overlap,
-            )
-        return None
+        return (
+            f"Your uncommitted changes to {_join_files(clashing)} overlap this change. "
+            "Commit them first.",
+            clashing,
+        )
 
-    def _matches_branch_sync(self, branch: str, paths: list[str]) -> bool:
-        """Return whether every file in *paths* is the same in the checkout and *branch*."""
-        proc = _git_raw(self.repo_root, "diff", "--quiet", branch, "--", *paths)
-        return proc.returncode == 0
+    def _differs_from_branch_sync(self, branch: str, paths: list[str]) -> list[str]:
+        """The files in *paths* whose checkout copy differs from *branch*'s."""
+        proc = _git_raw(self.repo_root, "diff", "--name-only", branch, "--", *paths)
+        differ = set(proc.stdout.decode(errors="replace").splitlines())
+        return [path for path in paths if path in differ]
 
     def _branch_commit_count_sync(self, base_revision: str, branch: str) -> int:
         if not self._branch_exists_sync(branch):
