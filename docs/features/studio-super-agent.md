@@ -41,6 +41,10 @@ While finished threads wait for you (the default **ask** policy), a thread start
 - With the **merge** or **pull_request** policy, threads land on their own, so they start from your last commit as before.
 - Research and review threads read your folder directly.
 
+## What each thread kind can do
+
+`implement`, `fix` and `test` threads run commands and keep their changes. `investigate` threads run commands, such as tests or a network check, in a throwaway copy whose changes are discarded. `research` and `review` threads only read files and have no shell; asked to run commands, they say so. Hover a thread's kind for this. Every thread's sandbox keeps the thread network setting (off or package registries only), whatever the chat's access level.
+
 ## Bring a thread's work into your checkout
 
 A committed thread lands in one of three ways. Studio picks the first button for your folder:

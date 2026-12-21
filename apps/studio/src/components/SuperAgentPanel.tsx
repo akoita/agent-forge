@@ -734,6 +734,15 @@ export type ThreadComposerProps = Pick<
 /** The setting a thread's run takes from the prompt box; the rest are chat-only. */
 const THREAD_CHIPS = new Set(["model"]);
 
+/** What each thread kind may do, shown on hover so a read-only thread's limits are clear. */
+const KIND_HINTS: Record<string, string> = {
+  research: "Reads files only: it cannot run commands. Ask for an investigate thread to run them.",
+  review: "Reads files only: it cannot run commands. Ask for an investigate thread to run them.",
+  investigate: "Runs commands in a throwaway copy. Its changes are discarded.",
+};
+
+const READ_ONLY_KINDS = new Set(["research", "review"]);
+
 function messageHint(status: ThreadStatus): string {
   switch (status) {
     case "running":
@@ -819,7 +828,9 @@ export function ThreadView({
               {look.icon}
               {look.label}
             </span>
-            <span>{base.kind}</span>
+            <span title={KIND_HINTS[base.kind]}>
+              {READ_ONLY_KINDS.has(base.kind) ? `${base.kind}, read-only` : base.kind}
+            </span>
             {base.attempts > 0 ? <span>attempt {base.attempts}</span> : null}
             {base.started_at ? (
               <span>{formatElapsed(base.started_at, base.finished_at, now)}</span>
