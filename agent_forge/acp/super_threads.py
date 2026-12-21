@@ -142,6 +142,10 @@ def _not_started_detail(ticket: Ticket) -> str:
     return _NOT_STARTED_DETAIL
 
 
+#: Ticket metadata: problems the worker reported on its last run (#733).
+REPORTED_PROBLEMS_KEY = "reported_problems"
+
+
 def _runtime_fields(rt: Any, status: str) -> dict[str, Any]:
     """Live progress, timing and spend; zeros when the thread is not running here."""
     if rt is None:
@@ -399,6 +403,8 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
             "updated_at": ticket.updated_at,
             "swarm_id": str(ticket.metadata.get("swarm_id") or ""),
             "pr_url": str(ticket.metadata.get("pr_url") or ""),
+            # What the worker reported with report_problem on its last run (#733).
+            "problems": list(ticket.metadata.get(REPORTED_PROBLEMS_KEY) or []),
             "pr_state": str(
                 ticket.metadata.get("pr_state") or ("open" if ticket.metadata.get("pr_url") else "")
             ),
@@ -647,6 +653,8 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
             "follow_ups": list(ticket.metadata.get(FOLLOW_UPS_KEY) or []),
             "pending_notes": list(rt.pending_notes) if rt is not None else [],
             "verification_summary": ticket.verification_summary,
+            # The end of a failed check's output, so the thread shows why it failed.
+            "check_output": str(ticket.metadata.get("check_output") or ""),
             "blocked_reason": ticket.blocked_reason,
             "activity": [item.to_json() for item in rt.activity] if rt is not None else [],
             "conversation": self._conversation(ticket),
@@ -662,6 +670,23 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
         except Exception:  # noqa: BLE001 — no stored transcript yet
             return []
         return list(session.messages)
+
+    def _record_problems(self, root: Path, ticket: Ticket) -> Ticket:
+        """Keep the problems the last run's worker reported on its ticket (#733).
+
+        The card, the Super-Agent's update and ``read_thread`` then show them
+        without reading the worker's conversation again.
+        """
+        problems = self._problems(ticket)
+        if problems == list(ticket.metadata.get(REPORTED_PROBLEMS_KEY) or []):
+            return ticket
+        try:
+            return self._load(root).update_ticket_metadata(
+                ticket.ticket_id, {REPORTED_PROBLEMS_KEY: problems}
+            )
+        except (KeyError, OSError) as exc:
+            _logger.warning("Could not record problems for %s: %s", ticket.ticket_id, exc)
+            return ticket
 
     def _problems(self, ticket: Ticket) -> list[dict[str, str]]:
         """Problems the worker reported with ``report_problem`` (#506)."""
@@ -968,6 +993,10 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
             self._changed.set()
             return
         rt.add("state", _outcome_text(ticket))
+        async with self._lock:
+            ticket = await asyncio.to_thread(self._record_problems, root, ticket)
+        for problem in ticket.metadata.get(REPORTED_PROBLEMS_KEY) or []:
+            rt.add("error", f"The worker reported a problem: {problem['detail']}")
         if rt.pending_notes and ticket.state not in (TicketState.CANCELLED,):
             notes, rt.pending_notes = rt.pending_notes, []
             with contextlib.suppress(ThreadError):

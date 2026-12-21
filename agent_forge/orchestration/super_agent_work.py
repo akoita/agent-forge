@@ -157,6 +157,8 @@ NO_VERIFIER_SUMMARY = "Not checked: no verify command is set. Review the diff be
 """Summary for a ticket whose change ran with no verifier or verify command."""
 
 UNVERIFIED_REASON = "unverified"
+#: Ticket metadata: the end of a failed check's output.
+CHECK_OUTPUT_KEY = "check_output"
 """``verification_reason`` metadata for a ticket that is ready but was never checked."""
 
 CHECK_COMMAND_KEY = "check_command"
@@ -634,13 +636,16 @@ def is_unverified(ticket: Ticket) -> bool:
 _FAILURE_OUTPUT_TAIL = 1500
 
 
+def check_output_tail(verification: TicketVerificationResult) -> str:
+    """The end of the check's output, which usually names what failed, or ``""``."""
+    output = "\n".join(part.strip() for part in (verification.stdout, verification.stderr) if part)
+    return output.strip()[-_FAILURE_OUTPUT_TAIL:]
+
+
 def _failure_detail(verification: TicketVerificationResult) -> str:
     """Summary plus the end of the check output, which usually names what failed."""
-    output = "\n".join(part.strip() for part in (verification.stdout, verification.stderr) if part)
-    if not output.strip():
-        return verification.summary
-    tail = output.strip()[-_FAILURE_OUTPUT_TAIL:]
-    return f"{verification.summary}\n\n{tail}"
+    tail = check_output_tail(verification)
+    return f"{verification.summary}\n\n{tail}" if tail else verification.summary
 
 
 def _review_bundle_summary(ready_tickets: Sequence[Ticket]) -> str:

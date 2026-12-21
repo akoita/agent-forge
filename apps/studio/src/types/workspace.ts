@@ -327,6 +327,8 @@ export interface SuperThread {
   no_change?: boolean;
   /** Check result, failure reason, or why it waits. */
   detail: string;
+  /** Problems the worker reported on its last run, such as a check it could not run. */
+  problems?: { kind: string; detail: string }[];
   /** What the worker is doing now, while it runs. */
   current_step: string;
   steps: number;
@@ -400,6 +402,8 @@ export interface SuperThreadDetail extends SuperThread {
   follow_ups: string[];
   pending_notes: string[];
   verification_summary: string;
+  /** The end of a failed check's output. */
+  check_output?: string;
   blocked_reason: string;
   activity: ThreadActivity[];
   conversation: ThreadConversationRow[];

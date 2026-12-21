@@ -23,6 +23,7 @@ from agent_forge.orchestration.super_agent_store import keep_ticket_change
 from agent_forge.orchestration.super_agent_work import (
     _MAX_WORKER_ANSWER,
     CHECK_COMMAND_KEY,
+    CHECK_OUTPUT_KEY,
     FOLLOW_UPS_KEY,
     INPUT_CHECK_KEY,
     NO_CHANGE_SUMMARY,
@@ -45,6 +46,7 @@ from agent_forge.orchestration.super_agent_work import (
     _failure_detail,
     _git_sync,
     _review_bundle_summary,
+    check_output_tail,
     is_unverified,
     verify_patch_independently,
     worker_session_id,
@@ -608,7 +610,11 @@ class SuperAgentDispatcher:
                 summary=f"{verifying.title}: verification failed",
                 detail=_failure_detail(verification),
                 verification_summary=verification.summary,
-                metadata_update={"verification_reason": verification.reason},
+                # The card shows why the check failed, not only its exit code.
+                metadata_update={
+                    "verification_reason": verification.reason,
+                    CHECK_OUTPUT_KEY: check_output_tail(verification),
+                },
             )
             return TicketDispatchOutcome(
                 ticket=blocked,
