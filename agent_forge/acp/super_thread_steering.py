@@ -15,6 +15,7 @@ from agent_forge.acp.super_thread_state import (
     _RESUME_NOTE,
     _STALE_DETAIL,
     _STATUS_BY_STATE,
+    REPLACED_BRANCH_KEY,
     ThreadError,
     _short,
     _ThreadServiceState,
@@ -93,6 +94,9 @@ class ThreadSteeringMixin(_ThreadServiceState):
             # this thread's own work once it was applied or merged (#633). An earlier
             # resolution's start no longer holds.
             update.update(await self._rerun_start(root, ticket))
+            if ticket.branch:
+                # Superseded once the re-run commits its own branch (see _after_run).
+                update[REPLACED_BRANCH_KEY] = ticket.branch
             ledger.transition_ticket(
                 ticket.ticket_id,
                 TicketState.BLOCKED_ON_HUMAN,

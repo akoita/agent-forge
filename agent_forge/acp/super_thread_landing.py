@@ -15,6 +15,7 @@ from agent_forge.acp.super_thread_state import (
     _NOT_GIT_DETAIL,
     _RESOLVE_NOTE,
     _STATUS_BY_STATE,
+    REPLACED_BRANCH_KEY,
     ThreadError,
     _files_phrase,
     _git_out,
@@ -41,6 +42,7 @@ from agent_forge.orchestration.super_agent_store import (
     keep_ticket_change,
     ticket_diff_revisions,
 )
+from agent_forge.orchestration.worktree import WorktreeManager
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -49,6 +51,9 @@ if TYPE_CHECKING:
 
 
 _logger = logging.getLogger(__name__)
+
+# The default thread branch prefix, when no config is loaded.
+_THREAD_PREFIX = "agent-forge/super"
 
 
 class ThreadLandingMixin(_ThreadServiceState):
@@ -222,7 +227,7 @@ class ThreadLandingMixin(_ThreadServiceState):
                 self._changed.set()
                 return self._summary(ledger.get_ticket(ticket.ticket_id))
             if ticket.branch:
-                await asyncio.to_thread(
+                kept = await asyncio.to_thread(
                     lambda: keep_ticket_change(
                         root,
                         ticket.ticket_id,
@@ -230,6 +235,8 @@ class ThreadLandingMixin(_ThreadServiceState):
                         start=str(ticket.metadata.get(START_SNAPSHOT_KEY) or ""),
                     )
                 )
+                if kept:
+                    await self._drop_thread_branch(root, ticket.branch)
             final = ledger.transition_ticket(
                 ticket.ticket_id,
                 TicketState.INTEGRATED,
@@ -375,9 +382,11 @@ class ThreadLandingMixin(_ThreadServiceState):
                 continue
             if state["state"] == "merged":
                 if ticket.branch:
-                    await asyncio.to_thread(
+                    kept = await asyncio.to_thread(
                         keep_ticket_change, root, ticket.ticket_id, ticket.branch
                     )
+                    if kept:
+                        await self._drop_thread_branch(root, ticket.branch)
                 updated = ledger.transition_ticket(
                     ticket.ticket_id,
                     TicketState.INTEGRATED,
@@ -398,6 +407,52 @@ class ThreadLandingMixin(_ThreadServiceState):
             await asyncio.to_thread(close_settled_inbox_items, ledger)
             self._changed.set()
         return changed
+
+    async def _drop_thread_branch(self, root: Path, branch: str) -> None:
+        """Delete a thread's local branch that no longer holds anything to land.
+
+        Called once the change is kept under private refs (its diff stays
+        viewable) or a newer run replaced it. Only branches under the thread
+        prefix are touched, so the user's own branches are never deleted, and
+        nothing is pushed or deleted on a remote.
+        """
+        cfg = self._config()
+        prefix = cfg.super_agent.worktree_branch_prefix if cfg is not None else _THREAD_PREFIX
+        manager = WorktreeManager(
+            root,
+            worktrees_root=(cfg.super_agent.worktree_root or None) if cfg is not None else None,
+            branch_prefix=prefix,
+        )
+        try:
+            await manager.remove_branch(branch)
+        except Exception as exc:  # noqa: BLE001 — cleanup is best effort, logged
+            _logger.warning("Could not delete thread branch %s: %s", branch, exc)
+
+    async def _drop_replaced_branch(
+        self, root: Path, ledger: TicketLedger, ticket: Ticket
+    ) -> Ticket:
+        """Delete the branch an earlier run left, once a re-run committed a new one.
+
+        A re-run starts again from the user's files, so the earlier branch is
+        superseded. It is deleted only after the new run produced its own
+        branch: a re-run that fails keeps the earlier work.
+        """
+        replaced = str(ticket.metadata.get(REPLACED_BRANCH_KEY) or "")
+        if (
+            not replaced
+            or not ticket.branch
+            or ticket.state
+            not in (
+                TicketState.READY_FOR_REVIEW,
+                TicketState.CONFLICT,
+            )
+        ):
+            return ticket
+        if replaced != ticket.branch:
+            await self._drop_thread_branch(root, replaced)
+        return await asyncio.to_thread(
+            ledger.update_ticket_metadata, ticket.ticket_id, {REPLACED_BRANCH_KEY: ""}
+        )
 
     async def pull(self, root: Path) -> str:
         """Fast-forward the user's branch from ``origin``, after a pull request merged.

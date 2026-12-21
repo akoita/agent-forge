@@ -995,6 +995,7 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
         rt.add("state", _outcome_text(ticket))
         async with self._lock:
             ticket = await asyncio.to_thread(self._record_problems, root, ticket)
+        ticket = await self._drop_replaced_branch(root, ledger, ticket)
         for problem in ticket.metadata.get(REPORTED_PROBLEMS_KEY) or []:
             rt.add("error", f"The worker reported a problem: {problem['detail']}")
         if rt.pending_notes and ticket.state not in (TicketState.CANCELLED,):
