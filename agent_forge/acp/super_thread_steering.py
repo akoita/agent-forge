@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from agent_forge.acp.checkout_snapshot import keep_snapshot
 from agent_forge.acp.protocol import model_providers
 from agent_forge.acp.super_thread_state import (
+    _BUDGET_WAIT_KEY,
     _QUEUED_STATES,
     _RESUME_NOTE,
     _STALE_DETAIL,
@@ -252,7 +253,7 @@ class ThreadSteeringMixin(_ThreadServiceState):
                 ticket.ticket_id,
                 TicketState.ADMITTED,
                 blocked_reason="",
-                metadata_update={FOLLOW_UPS_KEY: notes},
+                metadata_update={FOLLOW_UPS_KEY: notes, _BUDGET_WAIT_KEY: False},
             )
         self._close_ticket_inbox(ledger, ticket.ticket_id, "approved")
         rt.add("state", "Approved to run")
