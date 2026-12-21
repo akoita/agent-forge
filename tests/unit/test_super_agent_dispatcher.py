@@ -912,6 +912,8 @@ class TestSuperAgentDispatcher:
         assert seen_gate == [gate]
         assert {"read_file", "apply_patch", "run_shell"}.issubset(seen_tool_names[0])
         assert {"git_push", "create_pr", "spawn_subagent"}.isdisjoint(seen_tool_names[0])
+        # A gate that reaches a person lets the thread ask for named hosts (ADR-055).
+        assert "request_host_access" in seen_tool_names[0]
         assert sandboxes[0].started_configs[0].network_enabled is False
         assert sandboxes[0].started_configs[0].writable_cache_mounts is False
         assert sandboxes[0].stop_calls == 1

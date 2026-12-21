@@ -202,6 +202,19 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     (threadId: string) => void runAction(threadId, client.approveThread, "The thread is running"),
     [client, runAction],
   );
+  /** Allow or decline a running thread's request to reach named hosts (ADR-055). */
+  const answerHostRequest = useCallback(
+    (threadId: string, allow: boolean, requestId: string) => {
+      const answer = client.answerHostRequest;
+      if (!answer) return;
+      void runAction(
+        threadId,
+        (id) => answer.call(client, id, allow, requestId),
+        allow ? "The thread can reach that host until its run ends" : "The thread will go on without that host",
+      );
+    },
+    [client, runAction],
+  );
   /** Answer a Needs you item, then refresh the list (#564). */
   const resolveInbox = useCallback(
     async (itemId: string, decision: "approve" | "reject", done: string) => {
@@ -589,6 +602,7 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     load,
     open,
     approve,
+    answerHostRequest,
     resolveInbox,
     fixInbox,
     retry,

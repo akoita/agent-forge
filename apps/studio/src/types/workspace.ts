@@ -360,8 +360,20 @@ export interface SuperThread {
   swarm_id?: string;
   /** For a failed thread: what went wrong and how to recover. */
   error?: ThreadError | null;
+  /** The running worker asks to reach these hosts and waits for your answer (ADR-055). */
+  host_request?: ThreadHostRequest | null;
   tokens?: number;
   cost_usd?: number;
+}
+
+/** A running thread's request to reach named hosts until its run ends. */
+export interface ThreadHostRequest {
+  id: string;
+  hosts: string[];
+  reason: string;
+  asked_at: number;
+  /** When the request counts as declined if nobody answers, in epoch seconds. */
+  expires_at: number;
 }
 
 /** A failed thread's error, explained, with the recovery actions it offers. */
@@ -802,6 +814,8 @@ export interface WorkspaceTransport {
   getThread?(threadId: string): Promise<SuperThreadDetail>;
   messageThread?(threadId: string, text: string): Promise<ThreadsResponse>;
   approveThread?(threadId: string): Promise<ThreadsResponse>;
+  /** Allow or decline a running thread's request to reach named hosts. */
+  answerHostRequest?(threadId: string, allow: boolean, requestId: string): Promise<ThreadsResponse>;
   /** Answer a Needs you item; approving a review bundle merges its tickets. */
   resolveInboxItem?(itemId: string, decision: "approve" | "reject"): Promise<ThreadsResponse>;
   /** Start a thread that fixes a failed whole check, and close the item. */

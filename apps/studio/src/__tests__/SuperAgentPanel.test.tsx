@@ -67,6 +67,7 @@ function renderPanel(props: Partial<Parameters<typeof SuperAgentPanel>[0]> = {})
     onSelectThread: vi.fn(),
     onMessageThread: vi.fn(),
     onApproveThread: vi.fn(),
+    onAnswerHostRequest: vi.fn(),
     onCancelThread: vi.fn(),
     onIntegrateThread: vi.fn(),
     onOpenThreadPullRequest: vi.fn(),
@@ -243,6 +244,32 @@ describe("SuperAgentPanel", () => {
     await user.click(screen.getByRole("button", { name: /Let it run/ }));
     expect(handlers.onApproveThread).toHaveBeenCalledWith(waiting.id);
     expect(screen.getByText(/Sending approves this thread/)).toBeInTheDocument();
+  });
+
+  it("shows a thread's network request and passes the answer with its id", async () => {
+    const user = userEvent.setup();
+    const asking = thread({
+      status: "needs_you",
+      live: true,
+      detail: "Asks to reach upload.wikimedia.org: Fetch the test image.",
+      host_request: {
+        id: "req123",
+        hosts: ["upload.wikimedia.org"],
+        reason: "Fetch the test image.",
+        asked_at: 1,
+        expires_at: 601,
+      },
+    });
+    const handlers = renderPanel({ threads: [asking], selectedThreadId: asking.id });
+    const card = screen.getByRole("alert", { name: "Network request" });
+    expect(within(card).getByText(/Wants to reach upload.wikimedia.org/)).toBeInTheDocument();
+    expect(within(card).getByText(/only until this run ends/)).toBeInTheDocument();
+    // Its own answer replaces "Let it run", which would not apply to a running thread.
+    expect(screen.queryByRole("button", { name: /Let it run/ })).toBeNull();
+    await user.click(within(card).getByRole("button", { name: /Allow for this run/ }));
+    expect(handlers.onAnswerHostRequest).toHaveBeenCalledWith(asking.id, true, "req123");
+    await user.click(within(card).getByRole("button", { name: /Decline/ }));
+    expect(handlers.onAnswerHostRequest).toHaveBeenCalledWith(asking.id, false, "req123");
   });
 
   it("marks a research thread as read-only and says it cannot run commands", () => {

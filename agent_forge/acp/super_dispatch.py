@@ -22,6 +22,7 @@ from agent_forge.orchestration.super_agent_store import load_super_ledger
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from agent_forge.agent.approvals import ApprovalCallback
     from agent_forge.orchestration.events import Event
 
 _logger = logging.getLogger(__name__)
@@ -65,6 +66,9 @@ class DispatchRequest:
     event_sink: EventSink | None = None
     #: What the threads' sandboxes may reach: "off" or "registries"; None follows the config.
     network: str | None = None
+    #: Asks the user about a thread's request to reach named hosts (ADR-055).
+    #: Only that request reaches it; other prompted actions stay refused.
+    host_approver: ApprovalCallback | None = None
 
 
 def _command_text(command: str | Callable[[], str | None] | None) -> str:
@@ -91,9 +95,11 @@ async def run_admitted_tickets(request: DispatchRequest) -> DispatchResult:
     Raises:
         RuntimeError: Workers need an API key that is not set.
     """
+    from agent_forge.agent.approvals import ApprovalGate
     from agent_forge.agent.session import SessionStore
     from agent_forge.orchestration.events import EventType
     from agent_forge.orchestration.super_agent_runtime import build_super_dispatcher
+    from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY
 
     overrides: dict[str, Any] = {}
     if request.provider:
@@ -111,10 +117,18 @@ async def run_admitted_tickets(request: DispatchRequest) -> DispatchResult:
         current = source() if callable(source) else source
         return (current or "").strip() or fallback
 
+    gate: ApprovalGate | None = None
+    if request.host_approver is not None:
+        gate = ApprovalGate(
+            mode=cfg.super_agent.approval_mode,
+            callback=request.host_approver,
+            callback_categories=frozenset({HOST_ACCESS_CATEGORY}),
+        )
     dispatcher, bus = build_super_dispatcher(
         request.root,
         ledger,
         cfg,
+        approval_gate=gate,
         provider_override=request.provider,
         verify_command=verify,
         auto_integrate=False,

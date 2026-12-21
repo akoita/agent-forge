@@ -80,6 +80,15 @@ class ThreadApplyBody(BaseModel):
     """Write clashing lines with conflict markers instead of refusing."""
 
 
+class ThreadNetworkBody(BaseModel):
+    """The user's answer to a thread's request to reach named hosts (ADR-055)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    allow: bool
+    request_id: str = Field(default="", max_length=64)
+
+
 class ThreadRetryBody(BaseModel):
     """Options for retrying a failed thread."""
 
@@ -602,6 +611,21 @@ def _register_thread_inbox_routes(
         root = _root()
         try:
             thread = await threads.fix_inbox(root, item_id)
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return {"thread": thread, **await asyncio.to_thread(threads.snapshot, root)}
+
+    @app.post("/workspace/super/threads/{thread_id}/network")
+    async def super_thread_network(
+        request: Request, thread_id: str, body: ThreadNetworkBody
+    ) -> dict[str, Any]:
+        """Allow or decline a running thread's request to reach named hosts (ADR-055)."""
+        auth.authenticate_http(request, require_csrf=True)
+        root = _root()
+        try:
+            thread = await threads.answer_host_request(
+                root, thread_id, allow=body.allow, request_id=body.request_id
+            )
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
         return {"thread": thread, **await asyncio.to_thread(threads.snapshot, root)}
