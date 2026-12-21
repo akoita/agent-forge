@@ -7,6 +7,7 @@ import {
   cardsAfterReply,
   formatElapsed,
   threadIdOf,
+  ThreadsToggle,
   updateSentence,
 } from "../components/SuperAgentPanel";
 import type { ToolCallEntry } from "../components/ToolCallCard";
@@ -566,6 +567,21 @@ describe("SuperAgentPanel", () => {
     expect(note).toHaveTextContent("mvn test could not run offline.");
     expect(screen.getByLabelText("Thread update")).toHaveTextContent("1 worker reported a problem: see its card.");
     expect(updateSentence([thread({ status: "ready", live: false })])).not.toContain("reported a problem");
+  });
+
+  it("never counts unchecked work as plain committed", () => {
+    const threads = [
+      thread({ status: "ready", live: false }),
+      thread({ status: "ready", unchecked: true, live: false }),
+      thread({ status: "ready", unchecked: true, live: false }),
+    ];
+    expect(updateSentence(threads)).toBe(
+      "Threads finished. Waiting for you: 1 committed, to open a PR, merge or apply, " +
+        "2 committed but unchecked, to review before you merge.",
+    );
+    render(<ThreadsToggle total={3} counts={{ ready: 3 }} unchecked={2} open={false} onToggle={() => {}} />);
+    expect(screen.getByTitle("1 committed")).toHaveTextContent("1 committed");
+    expect(screen.getByTitle("2 unchecked")).toHaveTextContent("2 unchecked");
   });
 
   it("formats elapsed time", () => {
