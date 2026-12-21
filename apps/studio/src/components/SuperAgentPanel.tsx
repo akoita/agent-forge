@@ -917,6 +917,12 @@ export function ThreadView({
         ) : base.detail && !live ? (
           <p className={`thread-detail tone-${look.tone}`}>{base.detail}</p>
         ) : null}
+        {thread?.check_output && !live ? (
+          <details className="thread-check-output" open>
+            <summary>Check output</summary>
+            <pre>{thread.check_output}</pre>
+          </details>
+        ) : null}
 
         <section className="thread-section">
           <h3>
