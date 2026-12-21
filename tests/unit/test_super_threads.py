@@ -447,7 +447,8 @@ def test_thread_routes_drive_a_thread(repo: Path, monkeypatch: pytest.MonkeyPatc
         assert cancel.json()["thread"]["status"] == "cancelled"
         again = client.post(f"/workspace/super/threads/{tid}/integrate", headers=headers)
         assert again.status_code == 409
-        assert workers.calls[0].verify_command == "pytest -q"
+        command = workers.calls[0].verify_command
+        assert (command() if callable(command) else command) == "pytest -q"
 
 
 def test_supervisor_chat_turn_starts_a_thread_with_only_thread_tools(
@@ -1180,5 +1181,27 @@ def test_thread_over_the_token_budget_waits_then_starts_on_its_own(repo: Path) -
             done = await _settle(service, repo, item["id"])
             assert done["status"] == "ready"
         assert len(workers.calls) == 3
+
+    asyncio.run(scenario())
+
+
+def test_check_command_saved_while_a_thread_runs_applies_to_it(repo: Path) -> None:
+    """The worker run reads the check command when it checks, not when it started."""
+
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="T", instructions="Do it.")
+        for _ in range(200):
+            if workers.calls:
+                break
+            await asyncio.sleep(0.01)
+        command = workers.calls[0].verify_command
+        assert callable(command)
+        assert not command()
+        service.update_settings(repo, verify_command="mvn -q test")
+        assert command() == "mvn -q test"
+        workers.gate.set()
+        await _settle(service, repo, item["id"])
 
     asyncio.run(scenario())

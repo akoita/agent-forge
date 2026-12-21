@@ -1137,6 +1137,8 @@ body.is-resizing .studio-editor-column {
 }
 
 .agent-panel-title {
+  flex: none;
+  white-space: nowrap;
   margin-right: var(--space-1);
   font-size: var(--font-size-lg);
   font-weight: var(--weight-title);
@@ -3911,6 +3913,29 @@ button.verification-pill {
   overflow: hidden;
 }
 
+.agent-panel-header .thread-count,
+.agent-panel-header .thread-list-title {
+  white-space: nowrap;
+}
+
+/* A narrow header keeps each count's icon and number; the label moves to its tooltip. */
+.agent-panel-header {
+  container: panel-header / inline-size;
+}
+
+@container panel-header (max-width: 760px) {
+  /* Hidden from sight only: the button keeps its "All threads" name. */
+  .thread-list-title,
+  .thread-count-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 .thread-list-title {
   font-weight: 600;
   text-transform: uppercase;
@@ -4040,6 +4065,8 @@ button.verification-pill {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  /* Too short for its header, steps and message box: the view scrolls, not the page. */
+  overflow-y: auto;
 }
 
 .thread-view-head,
@@ -4102,7 +4129,7 @@ button.verification-pill {
 
 .thread-view-body {
   flex: 1;
-  min-height: 0;
+  min-height: 96px;
   overflow-y: auto;
   padding: 12px 16px;
   display: flex;
@@ -4259,6 +4286,9 @@ button.verification-pill {
 
 .thread-settings {
   flex: none;
+  /* A short window scrolls the settings instead of pushing the page past it. */
+  max-height: 45%;
+  overflow-y: auto;
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-elevated);
@@ -4300,6 +4330,7 @@ button.verification-pill {
 
 
 .thread-card {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -4314,6 +4345,17 @@ button.verification-pill {
   grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: start;
   gap: 10px;
+}
+
+/* In a narrow chat column the status goes under the title, so the title keeps its width. */
+@container (max-width: 360px) {
+  .thread-card-main {
+    grid-template-columns: 18px minmax(0, 1fr);
+  }
+
+  .thread-card-main .thread-card-status {
+    grid-column: 2;
+  }
 }
 
 .thread-card-main .thread-row-icon {

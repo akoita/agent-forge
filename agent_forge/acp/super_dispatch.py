@@ -59,7 +59,9 @@ class DispatchRequest:
     root: Path
     provider: str | None = None
     model: str | None = None
-    verify_command: str | None = None
+    #: The check command, or a callable read when each ticket is checked, so a
+    #: command saved while threads run still applies to them.
+    verify_command: str | Callable[[], str | None] | None = None
     parent_input_id: str | None = None
     event_sink: EventSink | None = None
     #: What the threads' sandboxes may reach: "off" or "registries"; None follows the config.
@@ -67,6 +69,11 @@ class DispatchRequest:
     #: Asks the user about a thread's request to reach named hosts (ADR-055).
     #: Only that request reaches it; other prompted actions stay refused.
     host_approver: ApprovalCallback | None = None
+
+
+def _command_text(command: str | Callable[[], str | None] | None) -> str:
+    """The check command as text, reading a callable now."""
+    return (command() if callable(command) else command) or ""
 
 
 DispatchFn = Callable[[DispatchRequest], Awaitable[DispatchResult]]
@@ -103,7 +110,13 @@ async def run_admitted_tickets(request: DispatchRequest) -> DispatchResult:
         overrides["super_agent.thread_network"] = request.network
     cfg = load_config(cli_overrides=overrides or None)
     ledger, _dir = await asyncio.to_thread(load_super_ledger, request.root, config=cfg)
-    verify = (request.verify_command or "").strip() or None
+    source = request.verify_command
+    fallback = cfg.super_agent.verify_command
+
+    def verify() -> str:
+        current = source() if callable(source) else source
+        return (current or "").strip() or fallback
+
     gate: ApprovalGate | None = None
     if request.host_approver is not None:
         gate = ApprovalGate(
@@ -211,7 +224,7 @@ class SuperDispatchRunner:
             "running": self.running,
             "provider": record.request.provider or "",
             "model": record.request.model or "",
-            "verify_command": record.request.verify_command or "",
+            "verify_command": _command_text(record.request.verify_command),
             "started_at": record.started_at,
             "finished_at": record.finished_at,
             "error": record.error,

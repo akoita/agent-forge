@@ -78,8 +78,10 @@ The Software Factory prepares the decisions around a change for a named person t
 | --- | --- | --- |
 | Evaluator v0 and v1 | An offline command explains which decisions a change reopens and checks saved evidence against the candidate. | Delivered in Milestones 30 and 31, then stopped by its own rule. The gate ([#683](https://github.com/akoita/agent-forge/issues/683)) and signed evidence ([#684](https://github.com/akoita/agent-forge/issues/684)) are not planned. |
 | Direction record | An agent drafts why the product exists, for whom and when to stop, and argues the opposite case. | Available as the `product-file` skill. |
-| Release record | The owner decides keep, adjust or roll back against signals written before the release. | Planned, after a trial by hand. |
-| Obligations, retirement, architecture horizons | Legal and security triage, a retire plan, and a three-horizon architecture note. | Planned, one at a time. |
+| Release record | The owner decides keep, adjust or roll back against signals written before the release and frozen. | Available after a trial on v0.20.0: the release note missed that the published wheel lacks the Studio UI. |
+| Obligations record | Which legal, regulatory and security duties apply, each with a dated source and one person who decides. | Available after a trial that caught a duty whose grace period had ended. |
+| Retire record | A checklist for stopping a product, service or deployment, with what only the owner can confirm. | Available after a replay of the retired dev deployment. |
+| Architecture horizons, standards map | A three-horizon architecture note, and a standards map from record headers. | Planned, one at a time. |
 
 **Stop rule:** drop a record type when its trial adds nothing to a plain checklist or costs the owner more time than the decision is worth. Stop the approach if the first three record types all stop.
 

@@ -142,20 +142,40 @@ function useNow(active: boolean): number {
 /** Order of the counts in the threads bar: what needs the user first. */
 const COUNT_ORDER: ThreadStatus[] = ["needs_you", "running", "checking", "queued", "ready", "conflict", "failed"];
 
-function ThreadCounts({ counts }: { counts: Partial<Record<ThreadStatus, number>> }) {
-  const parts = COUNT_ORDER.filter((status) => (counts[status] ?? 0) > 0);
-  if (parts.length === 0) return null;
+interface ThreadCountsProps {
+  counts: Partial<Record<ThreadStatus, number>>;
+  /** Committed threads no check ran on: counted apart, never as plain "committed". */
+  unchecked?: number;
+}
+
+function ThreadCounts({ counts, unchecked = 0 }: ThreadCountsProps) {
+  const shown = (status: ThreadStatus) => (counts[status] ?? 0) - (status === "ready" ? unchecked : 0);
+  const parts = COUNT_ORDER.filter((status) => shown(status) > 0);
+  if (parts.length === 0 && unchecked === 0) return null;
+  const uncheckedLook = statusLook("ready", true);
   return (
     <span className="thread-counts">
       {parts.map((status) => {
         const look = statusLook(status);
         return (
-          <span key={status} className={`thread-count tone-${look.tone}`}>
+          <span
+            key={status}
+            className={`thread-count tone-${look.tone}`}
+            title={`${shown(status)} ${look.label.toLowerCase()}`}
+          >
             {look.icon}
-            {counts[status]} {look.label.toLowerCase()}
+            {shown(status)}
+            <span className="thread-count-label"> {look.label.toLowerCase()}</span>
           </span>
         );
       })}
+      {unchecked > 0 ? (
+        <span className={`thread-count tone-${uncheckedLook.tone}`} title={`${unchecked} unchecked`}>
+          {uncheckedLook.icon}
+          {unchecked}
+          <span className="thread-count-label"> unchecked</span>
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -163,6 +183,8 @@ function ThreadCounts({ counts }: { counts: Partial<Record<ThreadStatus, number>
 interface ThreadsToggleProps {
   total: number;
   counts: Partial<Record<ThreadStatus, number>>;
+  /** Committed threads that no check ran on. */
+  unchecked?: number;
   open: boolean;
   onToggle: () => void;
 }
@@ -172,7 +194,7 @@ interface ThreadsToggleProps {
  * status chips. It opens the full list under the header, so the panel keeps
  * one bar instead of two.
  */
-export function ThreadsToggle({ total, counts, open, onToggle }: ThreadsToggleProps) {
+export function ThreadsToggle({ total, counts, unchecked = 0, open, onToggle }: ThreadsToggleProps) {
   return (
     <button
       type="button"
@@ -185,7 +207,7 @@ export function ThreadsToggle({ total, counts, open, onToggle }: ThreadsTogglePr
       {open ? <ChevronDown size={ICON} /> : <ChevronRight size={ICON} />}
       <span className="thread-list-title">All threads</span>
       <span className="thread-list-total">{total}</span>
-      <ThreadCounts counts={counts} />
+      <ThreadCounts counts={counts} unchecked={unchecked} />
     </button>
   );
 }
@@ -639,8 +661,11 @@ export function updateSentence(threads: SuperThread[]): string {
   if (working > 0) return `${working} ${working === 1 ? "thread is" : "threads are"} working.`;
   const count = (status: ThreadStatus) => threads.filter((t) => t.status === status).length;
   const toPull = threads.filter((t) => t.needs_pull).length;
+  const uncheckedReady = threads.filter((t) => t.status === "ready" && t.unchecked).length;
+  const checkedReady = count("ready") - uncheckedReady;
   const parts = [
-    count("ready") ? `${count("ready")} committed, to open a PR, merge or apply` : "",
+    checkedReady ? `${checkedReady} committed, to open a PR, merge or apply` : "",
+    uncheckedReady ? `${uncheckedReady} committed but unchecked, to review before you merge` : "",
     toPull ? `${toPull} merged on GitHub, to pull` : "",
     count("needs_you") ? `${count("needs_you")} ${count("needs_you") === 1 ? "needs" : "need"} you` : "",
     count("conflict") ? `${count("conflict")} with a merge conflict` : "",
@@ -1278,6 +1303,7 @@ export function SuperAgentPanel({
           <ThreadsToggle
             total={threads.length}
             counts={counts}
+            unchecked={threads.filter((t) => t.status === "ready" && t.unchecked).length}
             open={threadsOpen}
             onToggle={() => setThreadsOpen((prev) => !prev)}
           />
