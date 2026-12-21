@@ -95,6 +95,10 @@ To decide once what happens to finished threads, open the gear button and pick u
 
 Workers can run read-only git commands such as `git status` and `git diff` in their sandbox. Studio commits their changes for them. Tool caches such as `__pycache__/`, `*.pyc`, `.pytest_cache/` and `node_modules/` are never committed, even without a `.gitignore`, so parallel threads do not conflict on them.
 
+When you name a test or build command in the chat, for example "run mvn test in each thread", the Super-Agent passes it to those threads as their own check. The command runs in a clean copy when the worker finishes, and the card shows whether it passed. Other threads use the folder's check below.
+
+When a worker reports a problem, such as a check it could not run with the network off, the card and the thread show it in an amber note, and the update at the end of the chat says how many workers reported one.
+
 The gear button holds the settings: the check command and what happens when a thread is done. A check command you save applies to threads already running, when they reach their check. When a check fails, the thread shows the end of its output under **Check output**. It also names the model threads use. The settings are kept for the folder. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Committed, unchecked**.
 
 The Super-Agent cannot let a thread that waits for your approval run; only you can, with **Let it run**.

@@ -28,6 +28,7 @@ from agent_forge.acp.swarm_plans import (
     load_plan,
     merge_plan,
 )
+from agent_forge.orchestration.super_agent_work import CHECK_COMMAND_KEY
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
 from agent_forge.skills import bundled_skill_body
 from agent_forge.tools.base import Tool, ToolRegistry, ToolResult
@@ -74,6 +75,11 @@ include every detail it needs: files, behavior, and how to check it. Read \
 the files first, so every file, function or line you point the worker to \
 exists. When the user names something you cannot find, ask them instead of \
 passing it on.
+- When the user names a test or build command for the threads, such as "run \
+the tests in each thread", pass it as the thread's check_command. The check \
+runs when the worker finishes and its result shows on the card. Without one, a \
+thread is checked with the folder's setting or arrives unchecked, so never tell \
+the user a thread will run a command you did not pass.
 - Pick the kind by what the worker must do. "research" and "review" only \
 read files: they have no shell and cannot run any command. Use "investigate" \
 for work that must run commands without changing the user's files, such as \
@@ -260,6 +266,8 @@ def _thread_line(item: dict[str, Any]) -> str:
     parts = [f"`{item['id']}`", item["status"], item["title"]]
     if item.get("unchecked"):
         parts.append("unchecked (no check command)")
+    for problem in item.get("problems") or []:
+        parts.append(f"worker reported a problem: {problem['detail']}")
     if item.get("current_step"):
         parts.append(f"now: {item['current_step']}")
     if item.get("detail") and item["status"] not in ("running", "queued"):
@@ -268,6 +276,9 @@ def _thread_line(item: dict[str, Any]) -> str:
 
 
 Action = Callable[[dict[str, Any]], Awaitable[str]]
+
+#: Thread kinds whose kept changes a check command can check.
+_CHECKED_KINDS = frozenset({"implement", "fix", "test"})
 
 _WHEN_DONE_TEXT = {
     "ask": "wait for the user to choose Merge or Open PR",
@@ -370,14 +381,26 @@ class _Actions:
 
     async def start(self, args: dict[str, Any]) -> str:
         scope = args.get("scope")
+        kind = _str_arg(args, "kind") or "implement"
+        instructions = _str_arg(args, "instructions")
+        check = _str_arg(args, "check_command").strip()
+        metadata: dict[str, Any] | None = None
+        if check and kind in _CHECKED_KINDS:
+            # The thread's own check: it passes or fails on the card (#733).
+            metadata = {CHECK_COMMAND_KEY: check}
+            instructions += (
+                f"\n\nYour work is checked with `{check}` when you finish. Run it "
+                "yourself first and fix what fails."
+            )
         item = await self.service.start_thread(
             self.workspace,
             title=_str_arg(args, "title"),
-            instructions=_str_arg(args, "instructions"),
-            kind=_str_arg(args, "kind") or "implement",
+            instructions=instructions,
+            kind=kind,
             scope=scope if isinstance(scope, list) else None,
             provider=self.provider,
             model=self.model,
+            metadata=metadata,
         )
         return f"Started thread: {_thread_line(item)}"
 
@@ -397,6 +420,9 @@ class _Actions:
             lines += ["", "Follow-ups:", *[f"- {n}" for n in item["follow_ups"]]]
         if item["verification_summary"]:
             lines += ["", f"Checks: {item['verification_summary']}"]
+        if item.get("problems"):
+            lines += ["", "Problems the worker reported:"]
+            lines += [f"- {p['kind']}: {p['detail']}" for p in item["problems"]]
         steps = [a["text"] for a in item["activity"] if a["kind"] != "state"][-12:]
         if steps:
             lines += ["", "Recent steps:", *[f"- {s}" for s in steps]]
@@ -1049,6 +1075,15 @@ def create_supervisor_registry(
                         "type": "array",
                         "items": {"type": "string"},
                         "description": "Optional repo-relative globs the thread owns.",
+                    },
+                    "check_command": {
+                        "type": "string",
+                        "description": (
+                            "Optional command that checks this thread's work, run in a clean "
+                            "copy when the worker finishes. Pass the test or build command "
+                            "the user asked threads to run; the card shows whether it "
+                            "passed. Leave it out to use the folder's check setting."
+                        ),
                     },
                 },
                 "required": ["title", "instructions"],
