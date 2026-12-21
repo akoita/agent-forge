@@ -539,6 +539,35 @@ describe("SuperAgentPanel", () => {
     );
   });
 
+  it("shows a problem the worker reported on its card and in the update", () => {
+    const started: ToolCallEntry = {
+      kind: "tool",
+      id: "t1",
+      toolCallId: "call-1",
+      title: "start_thread",
+      toolKind: "other",
+      status: "completed",
+      rawInput: { title: "Add health route" },
+      content: [{ type: "content", content: { type: "text", text: "Started thread: `tkt-aaaaaaaaaa` | queued | Add health route" } }],
+      locations: [],
+    };
+    const reported = thread({
+      status: "ready",
+      live: false,
+      unchecked: true,
+      branch: "agent-forge/super/tkt-aaaaaaaaaa",
+      problems: [{ kind: "environment", detail: "mvn test could not run offline." }],
+    });
+    renderWithTimeline([started], [reported]);
+    const note = within(screen.getByLabelText("Thread card Add health route")).getByRole("note", {
+      name: "Problems the worker reported",
+    });
+    expect(note).toHaveTextContent("The worker reported a problem");
+    expect(note).toHaveTextContent("mvn test could not run offline.");
+    expect(screen.getByLabelText("Thread update")).toHaveTextContent("1 worker reported a problem: see its card.");
+    expect(updateSentence([thread({ status: "ready", live: false })])).not.toContain("reported a problem");
+  });
+
   it("formats elapsed time", () => {
     expect(formatElapsed(null, null, 100)).toBe("");
     expect(formatElapsed(100, 145, 0)).toBe("45s");

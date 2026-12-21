@@ -327,6 +327,8 @@ export interface SuperThread {
   no_change?: boolean;
   /** Check result, failure reason, or why it waits. */
   detail: string;
+  /** Problems the worker reported on its last run, such as a check it could not run. */
+  problems?: { kind: string; detail: string }[];
   /** What the worker is doing now, while it runs. */
   current_step: string;
   steps: number;

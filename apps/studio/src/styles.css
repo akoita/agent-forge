@@ -5777,6 +5777,36 @@ button.swarm-lane-title:focus-visible {
   color: var(--warning-text, var(--text-muted));
 }
 
+/* A problem the worker reported, such as a check it could not run (#733). */
+.thread-problem {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--warning-border);
+  border-radius: 8px;
+  background: var(--warning-soft-bg);
+  color: var(--warning-text, var(--text-main));
+  font-size: 12.5px;
+}
+
+.thread-problem > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.thread-problem-title {
+  display: block;
+  font-weight: 600;
+}
+
+.thread-problem-detail {
+  display: block;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
 .thread-settings-choice {
   display: flex;
   flex-direction: column;

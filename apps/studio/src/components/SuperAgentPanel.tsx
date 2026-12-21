@@ -389,6 +389,25 @@ function CommittedNote({ thread }: { thread: SuperThread }) {
   );
 }
 
+/** What the worker reported with report_problem, such as a check it could not run (#733). */
+function ProblemNote({ thread }: { thread: SuperThread }) {
+  const problems = thread.problems ?? [];
+  if (problems.length === 0 || isActive(thread)) return null;
+  return (
+    <div className="thread-problem" role="note" aria-label="Problems the worker reported">
+      <AlertTriangle size={ICON} />
+      <div>
+        <span className="thread-problem-title">The worker reported a problem</span>
+        {problems.map((problem, idx) => (
+          <span key={idx} className="thread-problem-detail">
+            {problem.detail}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Why the last Merge, Open PR or Apply did not go through, and a way past a clash. */
 function IntegrationNote({
   integration,
@@ -584,6 +603,7 @@ export function ThreadCard({
         />
       </div>
       <CommittedNote thread={thread} />
+      <ProblemNote thread={thread} />
       {integration ? (
         <IntegrationNote
           integration={integration}
@@ -651,7 +671,11 @@ export function updateSentence(threads: SuperThread[]): string {
     (merged ? ` ${merged} merged into your branch.` : "") +
     (applied ? ` ${applied} applied to your files, not committed.` : "");
   const waiting = parts.length ? ` Waiting for you: ${parts.join(", ")}.` : "";
-  return `Threads finished.${done}${waiting}`;
+  const reported = threads.filter((t) => (t.problems ?? []).length > 0).length;
+  const problems = reported
+    ? ` ${reported === 1 ? "1 worker" : `${reported} workers`} reported a problem: see ${reported === 1 ? "its card" : "their cards"}.`
+    : "";
+  return `Threads finished.${done}${waiting}${problems}`;
 }
 
 interface ThreadUpdateProps {
@@ -873,6 +897,7 @@ export function ThreadView({
 
       <div className="thread-view-body">
         <CommittedNote thread={base} />
+        <ProblemNote thread={base} />
         {integration ? (
           <IntegrationNote
             integration={integration}
