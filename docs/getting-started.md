@@ -19,7 +19,11 @@ This guide is for a developer trying Agent Forge for the first time. Install onc
 
 ## Install once
 
-**You need** Linux or macOS. On Windows, use [WSL 2](https://learn.microsoft.com/windows/wsl/install) and run every command inside it.
+**You need** Linux or macOS. On Windows, use [WSL 2](https://learn.microsoft.com/windows/wsl/install) and run every command inside it:
+
+- Clone inside WSL's own disk, such as `~/agent-forge`. A clone under `/mnt/c` or `/mnt/f` is slow, and one made with Windows Git may have Windows line endings.
+- Install Python, Git and Node.js inside WSL. A Windows Node.js that WSL finds under `/mnt/c` cannot build Studio, and `agent-forge doctor` says so.
+- Open Studio in your Windows browser: WSL forwards `localhost`, so the connect link works there.
 
 | Requirement | Needed for | How to get it |
 | --- | --- | --- |
@@ -48,7 +52,7 @@ The agent runs its commands in a sandbox. By default Agent Forge uses your opera
 | --- | --- | --- |
 | Linux or WSL2 | `sudo apt install bubblewrap` (or your distro's package) | Nothing: the OS sandbox is the default |
 | macOS | Nothing: Seatbelt ships with macOS | Nothing: the OS sandbox is the default |
-| Windows without WSL2 | Start Docker, then run `make build-sandbox-universal` from the clone | Nothing: Docker is used when the OS sandbox is not available |
+| Windows | Use WSL 2 and follow the Linux row. Agent Forge does not run on Windows outside WSL | Nothing: the OS sandbox is the default |
 
 Run `agent-forge doctor` to see which sandbox works on your machine. To force one, set `AGENT_FORGE_SANDBOX_BACKEND` to `native` or `docker`. If neither works, a run refuses to start and names the fix. It never runs commands unsandboxed.
 

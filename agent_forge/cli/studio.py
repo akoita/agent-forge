@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -68,11 +66,14 @@ def _ensure_studio_ui_built(app_root: Path, out: Console) -> None:
     if (dist / "index.html").is_file() and not _studio_ui_is_stale(dist):
         return
     command = f"cd {app_root} && npm ci && npm run build"
-    npm = shutil.which("npm")
-    if npm is None:
+    from agent_forge.doctor import WINDOWS_NODE_HINT, find_node_tools
+
+    node, npm, windows_only = find_node_tools()
+    if node is None or npm is None:
+        install = WINDOWS_NODE_HINT if windows_only else "Install Node.js 22 or newer."
         out.print(
             "[bold yellow]Studio UI is missing or older than its source[/bold yellow], "
-            f"and npm is not installed. Install Node 22, then run:\n  {command}"
+            f"and npm is not installed. {install} Then run:\n  {command}"
         )
         return
     installed = app_root / "node_modules" / ".package-lock.json"
@@ -83,7 +84,12 @@ def _ensure_studio_ui_built(app_root: Path, out: Console) -> None:
     ):
         steps.append([npm, "ci", "--no-audit", "--no-fund"])  # boundary-ok: npm flag
     steps.append([npm, "run", "build"])
-    out.print("Studio UI is missing or older than its source; rebuilding it (npm run build)...")
+    if (dist / "index.html").is_file():
+        out.print("Studio UI is older than its source; rebuilding it (npm run build)...")
+    else:
+        out.print(
+            "Building the Studio UI for its first start (npm ci, npm run build, about a minute)..."
+        )
     for step in steps:
         result = subprocess.run(  # noqa: S603 — fixed npm argv, no shell
             step, cwd=app_root, capture_output=True, text=True, check=False
@@ -236,6 +242,10 @@ def studio_launch(
     )
     env_token = os.environ.get(auth_token_env, "").strip()
     bearer_token = env_token or secrets.token_urlsafe(32)
+    # The browser opens on a single-use token, never the real one: a launcher's
+    # command line is readable by other local users, and a sandboxed browser
+    # (snap, Flatpak, WSL) cannot open a private file under /tmp.
+    launch_token = secrets.token_urlsafe(32)
     if studio_dist is None and rebuild_ui:
         _ensure_studio_ui_built(_REPO_STUDIO_APP, console)
     resolved_dist = _resolve_studio_dist_dir(studio_dist)
@@ -250,6 +260,7 @@ def studio_launch(
         browse_start=Path.cwd(),
         sandbox_idle_timeout_seconds=cfg.sandbox.session_idle_timeout_seconds,
         config_loader=lambda: cfg,
+        launch_token=launch_token,
     )
     url = f"http://{host}:{port}"
     # The token rides in the URL fragment, which browsers never send to a server.
@@ -264,35 +275,7 @@ def studio_launch(
     if not env_token:
         # A token generated for this launch only; showing it is how the user connects.
         console.print(f"Connect link (valid until Studio stops): {connect_url}")
-    redirect_file: Path | None = None
-    if open_browser:
-        redirect_file = _write_studio_redirect_file(connect_url)
-        webbrowser.open(redirect_file.as_uri())
-    try:
-        uvicorn.run(app, host=host, port=port)
-    finally:
-        if redirect_file is not None:
-            redirect_file.unlink(missing_ok=True)
-
-
-def _write_studio_redirect_file(connect_url: str) -> Path:
-    """Write a private local page that forwards the browser to ``connect_url``.
-
-    Opening this file instead of the URL keeps the token out of the browser
-    launcher's command line, where other local users could read it.
-    """
-    import html
-    import tempfile
-
-    fd, raw_path = tempfile.mkstemp(prefix="agent-forge-studio-", suffix=".html")
-    path = Path(raw_path)
-    os.chmod(path, 0o600)
-    target = json.dumps(connect_url)
-    page = (
-        "<!doctype html><meta charset='utf-8'><title>Opening Agent Forge Studio</title>"
-        f"<script>location.replace({target});</script>"
-        f"<p><a href='{html.escape(connect_url, quote=True)}'>Open Agent Forge Studio</a></p>"
-    )
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(page)
-    return path
+    if open_browser and not webbrowser.open(f"{url}/#token={launch_token}"):
+        hint = "the connect link above" if not env_token else f"{url} and enter ${auth_token_env}"
+        console.print(f"No browser opened. Open {hint} in your browser.")
+    uvicorn.run(app, host=host, port=port)

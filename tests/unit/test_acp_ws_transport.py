@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import pathlib
 import shutil
 import subprocess
 import sys
@@ -881,39 +880,61 @@ class TestStudioAutoConnect:
         evil = client.post("/auth/session/resume", headers={"Origin": "https://evil.example.com"})
         assert evil.status_code == 403
 
-    def test_cli_studio_opens_a_private_redirect_with_the_token_in_the_fragment(
+    def test_cli_studio_opens_an_http_link_with_a_single_use_token(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # A snap or Flatpak browser cannot read a private file under /tmp, so
+        # Studio opens a plain http link whose token works once (first-run fix).
         called: dict[str, Any] = {}
         fake_uvicorn = types.ModuleType("uvicorn")
-
-        def _fake_run(app: Any, *, host: str, port: int) -> None:
-            called["app"] = app
-            opened = pathlib.Path(called["opened"].removeprefix("file://"))
-            called["page"] = opened.read_text(encoding="utf-8")
-            called["mode"] = opened.stat().st_mode & 0o777
-            called["file"] = opened
-
-        fake_uvicorn.run = _fake_run  # type: ignore[attr-defined]
+        fake_uvicorn.run = lambda app, **_kw: called.setdefault("app", app)  # type: ignore[attr-defined]
         monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
-        monkeypatch.setattr("webbrowser.open", lambda url: called.setdefault("opened", url))
+        monkeypatch.setattr("webbrowser.open", lambda url: bool(called.setdefault("opened", url)))
         monkeypatch.delenv("AGENT_FORGE_ACP_TOKEN", raising=False)
         monkeypatch.chdir(tmp_path)
 
         with patch("agent_forge.cli.runs.load_config", return_value=ForgeConfig()):
             result = CliRunner().invoke(main, ["studio", "--no-rebuild-ui"])
         assert result.exit_code == 0, result.output
-        assert called["opened"].startswith("file://")
-        assert "#token=" not in called["opened"]
-        assert "http://127.0.0.1:8765/#token=" in called["page"]
-        assert called["mode"] == 0o600
-        assert not called["file"].exists()
+        assert called["opened"].startswith("http://127.0.0.1:8765/#token=")
+        launch = called["opened"].split("#token=")[1]
+        printed = result.output.split("#token=")[1].split()[0]
+        # The printed link carries the real token; the opened one does not.
+        assert launch != printed
+        assert "No browser opened" not in result.output
 
-        token = called["page"].split("#token=")[1].split('"')[0]
-        # The generated token is shown once, since nothing else reveals it.
-        assert token in result.output
-        login = TestClient(called["app"]).post(
-            "/auth/session",
-            headers={"Authorization": f"Bearer {token}", "Origin": "http://127.0.0.1:8765"},
-        )
-        assert login.status_code == 200
+        client = TestClient(called["app"])
+        headers = {"Authorization": f"Bearer {launch}", "Origin": "http://127.0.0.1:8765"}
+        assert client.post("/auth/session", headers=headers).status_code == 200
+        # Used once, the launch token is dead.
+        assert client.post("/auth/session", headers=headers).status_code == 401
+        real = {"Authorization": f"Bearer {printed}", "Origin": "http://127.0.0.1:8765"}
+        assert client.post("/auth/session", headers=real).status_code == 200
+
+    def test_cli_studio_says_so_when_no_browser_opens(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake_uvicorn = types.ModuleType("uvicorn")
+        fake_uvicorn.run = lambda *_a, **_kw: None  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
+        monkeypatch.setattr("webbrowser.open", lambda _url: False)
+        monkeypatch.delenv("AGENT_FORGE_ACP_TOKEN", raising=False)
+        monkeypatch.chdir(tmp_path)
+
+        with patch("agent_forge.cli.runs.load_config", return_value=ForgeConfig()):
+            result = CliRunner().invoke(main, ["studio", "--no-rebuild-ui"])
+        assert result.exit_code == 0, result.output
+        assert "No browser opened. Open the connect link above" in " ".join(result.output.split())
+
+    def test_launch_token_expires(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from agent_forge.acp.ws_transport import ACPTransportAuth
+
+        auth = ACPTransportAuth(bearer_token="real")  # noqa: S106
+        auth.add_launch_token("once", ttl_seconds=5)
+        clock = [1000.0]
+        monkeypatch.setattr("agent_forge.acp.ws_transport.time.monotonic", lambda: clock[0])
+        auth.add_launch_token("later", ttl_seconds=5)
+        clock[0] += 6
+        assert not auth.consume_launch_token("Bearer later")
+        assert not auth.consume_launch_token("Basic once")
+        assert not auth.consume_launch_token(None)

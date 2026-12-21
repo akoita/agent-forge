@@ -76,6 +76,10 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     """Run deterministic evaluation and optionally enforce quality gates."""
     args = _build_parser().parse_args(argv)
+    # Per-step agent logs bury the report; warnings and errors still show.
+    from agent_forge.observability.logger import setup_logging
+
+    setup_logging(level="WARNING")
     output_json: Path | None = args.output_json
     output_md: Path | None = args.output_md
     trajectory_dir: Path | None = args.trajectory_dir
