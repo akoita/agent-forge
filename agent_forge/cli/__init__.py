@@ -99,7 +99,6 @@ _LEGACY_NAMES: dict[str, str] = {
     "_tool_call_counts": "run_support",
     "_validate_fix_options": "models",
     "_validate_verification_mode": "run_support",
-    "_write_studio_redirect_file": "studio",
     "acp_serve": "acp",
     "auth": "auth",
     "auth_import_gh": "auth",

@@ -205,6 +205,7 @@ class ACPTransportAuth:
             origin.rstrip("/") for origin in allowed_origins if origin.strip() and origin != "*"
         )
         self._sessions: dict[str, _SessionRecord] = {}
+        self._launch_tokens: dict[str, float] = {}
 
     @property
     def bearer_token(self) -> str:
@@ -244,6 +245,34 @@ class ACPTransportAuth:
         if scheme.lower() != "bearer" or not token.strip():
             return False
         return hmac.compare_digest(token.strip(), self._bearer_token)
+
+    def add_launch_token(self, token: str, ttl_seconds: float = 300.0) -> None:
+        """Accept ``token`` once, within ``ttl_seconds``, in place of the bearer token.
+
+        ``agent-forge studio`` opens the browser on a link that carries this
+        single-use token instead of the real one. A sandboxed browser (snap,
+        Flatpak, WSL) can open an ``http://`` link but often not a private file,
+        and a token seen on the launcher's command line is dead once used.
+        """
+        if token.strip():
+            self._launch_tokens[token.strip()] = time.monotonic() + max(1.0, ttl_seconds)
+
+    def consume_launch_token(self, auth_header: str | None) -> bool:
+        """Accept a ``Bearer`` launch token once and forget it; False otherwise."""
+        if not auth_header or not self._launch_tokens:
+            return False
+        scheme, _, token = auth_header.partition(" ")
+        token = token.strip()
+        if scheme.lower() != "bearer" or not token:
+            return False
+        now = time.monotonic()
+        for candidate, expires_at in list(self._launch_tokens.items()):
+            if now >= expires_at:
+                self._launch_tokens.pop(candidate, None)
+            elif hmac.compare_digest(candidate, token):
+                self._launch_tokens.pop(candidate, None)
+                return True
+        return False
 
     def create_session(self) -> tuple[str, str]:
         """Issue a CSPRNG session token and bound CSRF token."""
@@ -488,7 +517,8 @@ def _register_auth_and_health_routes(
     async def create_auth_session(request: Request) -> JSONResponse:
         if auth.has_forbidden_query_token(request.query_params.keys()):
             raise HTTPException(status_code=401, detail="Credentials in URL query are forbidden")
-        if not auth.verify_bearer(request.headers.get("authorization")):
+        header = request.headers.get("authorization")
+        if not (auth.verify_bearer(header) or auth.consume_launch_token(header)):
             raise HTTPException(status_code=401, detail="Bearer token required")
         return _session_response(auth, workspace)
 
@@ -1015,6 +1045,7 @@ def create_acp_ws_app(
     config_loader: Callable[[], ForgeConfig] | None = None,
     credential_store: CredentialStore | None = None,
     image_builder: SandboxImageBuilder | None = None,
+    launch_token: str | None = None,
 ) -> FastAPI:
     """Create the authenticated FastAPI app hosting ACP WebSocket and workspace routes.
 
@@ -1024,6 +1055,7 @@ def create_acp_ws_app(
     ``config_loader`` returns the provider list for the API key routes, and
     ``credential_store`` is where Studio saves keys (default: the user key file).
     ``image_builder`` builds the bundled sandbox images Studio offers to build.
+    ``launch_token`` signs in one browser once, as the link Studio opens does.
     """
     origins = tuple(allowed_origins) if allowed_origins is not None else DEFAULT_ALLOWED_ORIGINS
     auth = ACPTransportAuth(
@@ -1033,6 +1065,8 @@ def create_acp_ws_app(
         tls_enabled=tls_enabled,
         allowed_origins=origins,
     )
+    if launch_token:
+        auth.add_launch_token(launch_token)
     limiter = SlidingWindowRateLimiter(
         max_requests=rate_limit_requests,
         window_seconds=rate_limit_window_seconds,

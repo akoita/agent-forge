@@ -81,7 +81,7 @@ pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py te
 
 - `agent-forge acp --transport ws` and `agent-forge studio` require `agent-forge[service]` and bind to `127.0.0.1` by default.
 - Anyone holding the bridge token can open any folder the server user can read, the same reach the Studio terminal already has. Keep the bridge on loopback.
-- `agent-forge studio` generates a token per start unless `AGENT_FORGE_ACP_TOKEN` is set. It opens a private local page (mode `0600`, deleted on exit) that forwards to `http://127.0.0.1:8765/#token=...`, so the token stays out of process arguments and server logs. Studio removes the fragment after connecting. `POST /auth/session/resume` rotates a valid session cookie so a reload reconnects without the token.
+- `agent-forge studio` generates a token per start unless `AGENT_FORGE_ACP_TOKEN` is set. It opens the browser on `http://127.0.0.1:8765/#token=...` with a separate launch token that signs in once and expires after five minutes, so the real token never reaches process arguments. A snap, Flatpak or WSL browser opens this link too, which a private file under `/tmp` did not allow. The fragment never reaches server logs, and Studio removes it after connecting. When no browser opens, the terminal says to use the printed connect link. `POST /auth/session/resume` rotates a valid session cookie so a reload reconnects without the token.
 
 ### When the bridge restarts
 
