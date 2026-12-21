@@ -355,6 +355,10 @@ class TestSuperAgentDispatcher:
         assert item.options == ["retry", "cancel"]
         assert item.detail.startswith("always failing")
         assert "FAILED tests/test_bad.py::test_bad" in item.detail
+        # The thread card shows the same output, not only the exit code (#744).
+        assert ledger.get_ticket(bad_id).metadata["check_output"] == (
+            "FAILED tests/test_bad.py::test_bad"
+        )
         assert feedback_seen and "AssertionError" in feedback_seen[0]
         readmitted = AttentionBudget().resolve_item(ledger, item.item_id, "approve")
         assert [t.verification_summary for t in readmitted] == [""]
