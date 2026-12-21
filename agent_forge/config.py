@@ -122,7 +122,7 @@ class SandboxSettings(BaseModel):
     setup_command: str = ""
     setup_timeout_seconds: int = Field(default=300, gt=0)
     cpu_limit: float = 1.0
-    memory_limit: str = "512m"
+    memory_limit: str = "2g"
     timeout_seconds: int = 300
     network_enabled: bool = False
     writable_cache_mounts: bool = True

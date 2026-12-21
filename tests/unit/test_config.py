@@ -187,7 +187,7 @@ class TestDefaults:
         assert cfg.agent.temperature == 0.0
         assert cfg.sandbox.backend == "auto"
         assert cfg.sandbox.image == "agent-forge-sandbox:latest"
-        assert cfg.sandbox.memory_limit == "512m"
+        assert cfg.sandbox.memory_limit == "2g"
         assert cfg.sandbox.timeout_seconds == 300
         assert cfg.sandbox.network_enabled is False
         assert cfg.sandbox.writable_cache_mounts is True

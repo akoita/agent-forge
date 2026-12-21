@@ -413,7 +413,7 @@ class SandboxConfig:
     setup_timeout_seconds: int = 300
     workspace_path: str = "/workspace"
     cpu_limit: float = 1.0
-    memory_limit: str = "512m"
+    memory_limit: str = "2g"
     timeout_seconds: int = 300
     network_enabled: bool = False
     writable_cache_mounts: bool = False
