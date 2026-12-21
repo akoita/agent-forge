@@ -85,7 +85,7 @@ remote_options = {}             # provider settings, e.g. { domain = "..." } for
 image_registry = "ghcr.io/akoita"  # Prebuilt bundled images; "" always builds locally
 image_signature = "auto"        # "require": use pulled images only when cosign verifies CI's signature; "off" skips
 cpu_limit = 1.0
-memory_limit = "512m"
+memory_limit = "2g"                # JVM, Gradle and large Node builds need more than 512m
 timeout_seconds = 300
 network_enabled = false
 network_mode = ""               # "off", "registries", "allowlist" or "open"; see Network Modes

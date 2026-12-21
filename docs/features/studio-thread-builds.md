@@ -78,5 +78,5 @@ Options you set yourself in `MAVEN_OPTS` are kept after these.
 | `status code: 403` from the proxy | The host is not a package registry of this project | Answer the thread's network request with **Allow for this run**, or tell the thread which host it needs |
 | The thread says it cannot ask for network access | It is a read-only thread, which has no shell | Ask the Super-Agent to rerun the goal as an investigate thread |
 | `Could not create local repository` | Maven older than 3.9 ignores some options, or the sandbox is not the native Linux one | Use Maven 3.9+, or run the build in the Agent panel |
-| A Gradle build fails with "insufficient memory" | Gradle's JVMs need more than the default 512 MB per process | Set `[sandbox] memory_limit = "2g"` |
+| A JVM build fails with "insufficient memory" or "Not enough space" | The build needs more than `[sandbox] memory_limit` (default 2 GB). Without a user systemd manager, as on some WSL setups, the cap applies to each process | Raise `[sandbox] memory_limit`, for example to `"4g"` |
 | A Gradle wrapper build tries to download Gradle | The thread network is off and the wrapper's Gradle version is not in `~/.gradle/wrapper/dists` | Run `./gradlew --version` once on your machine |
