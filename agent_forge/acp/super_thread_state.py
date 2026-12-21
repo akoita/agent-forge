@@ -61,6 +61,11 @@ _STATUS_BY_STATE: dict[TicketState, ThreadStatus] = {
 
 _QUEUED_STATES = frozenset({TicketState.INTAKE, TicketState.TRIAGED, TicketState.ADMITTED})
 _NOT_STARTED_DETAIL = "Not running. Choose Let it run to start it."
+#: Ticket metadata: the thread waits for running threads to free the token budget.
+_BUDGET_WAIT_KEY = "waits_for_budget"
+_BUDGET_WAIT_DETAIL = (
+    "Waits for a running thread to finish, then starts on its own. Let it run starts it now."
+)
 _NO_CHANGE_DETAIL = "Nothing to change: the work was already done."
 _RESOLVE_NOTE = (
     "The user's files changed the same lines as your work, so your change could not be "

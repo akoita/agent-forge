@@ -7,18 +7,28 @@ All notable changes to Agent Forge are documented in this file.
 ### Added
 - **Threads ask to reach a named host (#730, [guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run), [ADR-055](docs/adr/055-thread-host-requests.md)):** a Super-Agent worker or investigate thread calls `request_host_access` with exact hostnames and a reason. Studio shows the request on the thread with **Allow for this run** and **Decline**. An allowed host joins only that thread's sandbox until the run ends; no answer within 10 minutes is a decline. `ApprovalGate` takes `callback_categories` and has `can_ask()`, so only that request reaches Studio.
 
+## [0.20.0] - 2026-12-21
+
+This release fixes what a first run on Windows (WSL) and Ubuntu, and a new developer's walkthrough of the app and system frameworks, tripped over.
+
+### Added
+- **`agent-forge system init --provider/--model` (#717, [guide](docs/system-spec.md#quick-start-cli)):** pick the model every agent in the starter file uses, for example `--provider anthropic --model claude-haiku-5-5`. An unknown provider is refused.
+- **Investigate threads for the Super-Agent (#726, [guide](docs/features/studio-super-agent.md)):** `start_thread` offers the `investigate` kind, which runs commands such as tests or a network check in a throwaway copy and keeps no changes. `research` and `review` threads say they have no shell instead of inventing workarounds, and the thread view marks them read-only. Thread sandboxes keep the thread network setting.
+
 ### Changed
 - **`edit_file` refuses an ambiguous match (#722):** when `old_text` occurs more than once, the call fails, changes nothing and lists the matching lines, instead of editing the first match. Set `replace_all` to change every occurrence. `apply_patch` already worked this way.
+
+### Fixed
+- **Studio first run on WSL and snap browsers (#724, [guide](docs/getting-started.md)):** Studio opens the browser on an `http` link with a single-use launch token instead of a private `/tmp` file that snap, Flatpak and WSL browsers cannot read, and says so when no browser opens. A Windows Node.js seen from WSL counts as missing in Studio and `agent-forge doctor` instead of hanging, and `.gitattributes` keeps shell scripts LF on Windows clones.
+- **Python apps keep their own log output (#717, [guide](docs/features/agentic-apps.md#ship-it)):** an `Agent` no longer configures the root logger at INFO. Apps see Agent Forge's warnings and errors only, under the `agent_forge` logger, and the run summary box appears only at INFO. `AGENT_FORGE_LOGGING_LEVEL` raises the level.
+- **App and system docs name every install step (#717):** `agent-forge system` needs `pip install -e packages/agent-forge-cloud`, and `examples/apps/web_endpoint.py` names its install command instead of failing with a traceback.
 
 ## [0.19.0] - 2026-12-20
 
 ### Added
-- **`agent-forge system init --provider/--model` (#717, [guide](docs/system-spec.md#quick-start-cli)):** pick the model every agent in the starter file uses, for example `--provider anthropic --model claude-haiku-5-5`. An unknown provider is refused.
 - **Software Factory probe facts (#699, [guide](plugins/software_factory/README.md#read-facts-from-a-probe-command)):** a fact can come from a command that prints one JSON value. With `--run-probes` the pilot runs it in the sandbox, network off, at the base revision and with the patch, so a code-only change in behaviour reopens the dependent decision. Without the flag no command runs and the decision stays open. A blind-review trial found no catch that review missed, so the extension stays a documented experiment ([result](plugins/software_factory/README.md)).
 
 ### Fixed
-- **Python apps keep their own log output (#717, [guide](docs/features/agentic-apps.md#ship-it)):** an `Agent` no longer configures the root logger at INFO. Apps see Agent Forge's warnings and errors only, under the `agent_forge` logger, and the run summary box appears only at INFO. `AGENT_FORGE_LOGGING_LEVEL` raises the level.
-- **App and system docs name every install step (#717):** `agent-forge system` needs `pip install -e packages/agent-forge-cloud`, and `examples/apps/web_endpoint.py` names its install command instead of failing with a traceback.
 - **OpenAI answers no longer show twice (#709):** a streamed Responses API turn repeated the whole answer from `response.completed`, in Studio and in stored history.
 - **HTTP 403 is not called a bad key (#710, [guide](docs/features/studio-setup.md#setting-api-keys)):** the key check and run errors quote the provider and name the refusal `request_refused`; a key that answers 403 is still saved.
 - **Studio walkthrough polish (#711-#714):** the dry run stays offered when the model has no key, the message copy button no longer covers text, reopening a chat restores the Verify pill, and Merge waits says when a thread only carries your own uncommitted edits.

@@ -1344,6 +1344,8 @@ class SuperAgentRouter:
                     triaged.ticket_id,
                     TicketState.BLOCKED_ON_HUMAN,
                     blocked_reason=decision.reason,
+                    # Callers tell a budget wait from an approval by the category.
+                    metadata_update={"admission_category": decision.category},
                 )
                 blocked_ids.append(blocked_ticket.ticket_id)
                 final_tickets.append(blocked_ticket)
