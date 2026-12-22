@@ -70,12 +70,12 @@ While a turn runs, a meter under the prompt box shows it against its limits. It 
 | Gauge | What it counts | Limit |
 | --- | --- | --- |
 | context | Prompt tokens of the latest model call | Context engine budget, else the model's input limit |
-| tokens | All tokens of the turn | `max_tokens_per_run` |
+| tokens | Tokens of the turn, with cached input at a tenth. Without a limit, all tokens | `max_tokens_per_run` |
 | cost | Estimated USD of the turn | `max_cost_usd` |
 | time | Seconds since the turn started | `max_duration_seconds` |
 
 - Past 80 percent of any limit, the meter says so. If a cheaper priced model is configured for the same provider, it offers **Use <model> next**, which switches the model for later turns.
-- Totals match the `llm_response` usage in the run journal.
+- Totals match the `llm_response` usage in the run journal. `budget_tokens` is the weighted count that the token limit uses.
 - Other ACP clients get the same values in the `_agentforge/usage` extension notification, which clients that do not know it ignore.
 
 ## Reading the turn receipt

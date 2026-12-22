@@ -51,7 +51,7 @@ async def test_meter_values_match_the_run_journal(tmp_path: Path) -> None:
         LLMResponse(
             content="Done.",
             tool_calls=[],
-            usage=TokenUsage(1500, 40, 1540),
+            usage=TokenUsage(1500, 40, 1540, cached_prompt_tokens=1000),
             finish_reason="stop",
             model="claude-haiku-5-5",
         ),
@@ -73,6 +73,8 @@ async def test_meter_values_match_the_run_journal(tmp_path: Path) -> None:
     assert last["prompt_tokens"] == sum(u["prompt_tokens"] for u in usage) == 2700
     assert last["completion_tokens"] == sum(u["completion_tokens"] for u in usage) == 120
     assert last["total_tokens"] == sum(u["total_tokens"] for u in usage) == 2820
+    # 1,000 cached prompt tokens count as 100 against the budget.
+    assert last["budget_tokens"] == 2820 - 1000 + 100
     assert last["llm_calls"] == len(usage) == 2
     # The context fill is the latest prompt, not the running total.
     assert last["context_tokens"] == 1500

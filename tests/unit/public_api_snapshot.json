@@ -220,7 +220,8 @@
   "TokenUsage": {
     "kind": "class",
     "members": {
-      "__init__": "(self, prompt_tokens: 'int', completion_tokens: 'int', total_tokens: 'int', cached_prompt_tokens: 'int' = 0, reasoning_tokens: 'int' = 0, reported_cost_usd: 'float | None' = None) -> None"
+      "__init__": "(self, prompt_tokens: 'int', completion_tokens: 'int', total_tokens: 'int', cached_prompt_tokens: 'int' = 0, reasoning_tokens: 'int' = 0, reported_cost_usd: 'float | None' = None) -> None",
+      "budget_tokens": "(self) -> 'int'"
     }
   },
   "Tool": {

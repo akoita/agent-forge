@@ -202,6 +202,34 @@ class TestReactLoopTermination:
         assert "budget" in (result.error or "").lower()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("cached", "steps", "error"),
+        [(0, 2, "Token budget exceeded"), (900, 6, "Max iterations")],
+    )
+    async def test_cached_prompt_tokens_weigh_a_tenth_of_the_token_budget(
+        self, cached: int, steps: int, error: str
+    ) -> None:
+        run = _make_run(config=AgentConfig(max_iterations=6, max_tokens_per_run=1_500))
+        llm = AsyncMock()
+        llm.complete.side_effect = [
+            LLMResponse(
+                content="Working...",
+                tool_calls=[
+                    ToolCall(id=f"call_{n}", name="read_file", arguments={"path": f"{n}.py"}),
+                ],
+                usage=TokenUsage(990, 10, 1_000, cached_prompt_tokens=cached),
+                finish_reason="tool_calls",
+            )
+            for n in range(6)
+        ]
+
+        result = await react_loop(run, llm, _mock_tools(), AsyncMock())
+
+        assert result.iterations == steps
+        assert error in (result.error or "")
+        assert result.total_tokens.total_tokens == steps * 1_000
+
+    @pytest.mark.asyncio
     async def test_unrecoverable_error(self) -> None:
         run = _make_run()
         llm = AsyncMock()

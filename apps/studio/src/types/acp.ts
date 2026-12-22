@@ -551,6 +551,8 @@ export type ACPUpdateListener = (sessionId: string, update: SessionUpdate) => vo
 /** Totals and limits of the running turn, from the `_agentforge/usage` extension. */
 export interface RunUsage {
   totalTokens: number;
+  /** What counts against `maxTokens`: cached prompt tokens weigh a tenth. */
+  budgetTokens: number;
   promptTokens: number;
   completionTokens: number;
   costUsd: number;

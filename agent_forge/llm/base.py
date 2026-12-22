@@ -12,6 +12,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.llm.capabilities import ProviderCapabilities
+from agent_forge.token_budget import weighted_tokens
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -55,6 +56,11 @@ class TokenUsage:
     cached_prompt_tokens: int = 0
     reasoning_tokens: int = 0
     reported_cost_usd: float | None = None
+
+    @property
+    def budget_tokens(self) -> int:
+        """Tokens to count against a token budget: cached prompt tokens weigh a tenth."""
+        return weighted_tokens(self.total_tokens, self.cached_prompt_tokens)
 
     def __add__(self, other: TokenUsage) -> TokenUsage:
         """Combine two TokenUsage instances."""
