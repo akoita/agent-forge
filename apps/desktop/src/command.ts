@@ -1,0 +1,33 @@
+/** The command that starts Studio on this computer. */
+
+export interface LaunchCommand {
+  file: string;
+  args: string[];
+}
+
+const STUDIO_ARGS = "studio --ready-json --port 0";
+
+/**
+ * Apps started from a desktop icon get a bare PATH, so Studio runs through a
+ * login shell. Agent Forge does not run on Windows itself: there the shell is
+ * the one in WSL 2.
+ */
+export function defaultCommand(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): LaunchCommand {
+  const script = `exec agent-forge ${STUDIO_ARGS}`;
+  if (platform === "win32") {
+    return { file: "wsl.exe", args: ["--cd", "~", "-e", "bash", "-lc", script] };
+  }
+  return { file: env.SHELL || "/bin/sh", args: ["-lc", script] };
+}
+
+/** Read `{"command": ["program", "arg", ...]}` from the settings file; null when it sets none. */
+export function commandFromSettings(text: string): LaunchCommand | null {
+  const settings: unknown = JSON.parse(text);
+  if (typeof settings !== "object" || settings === null || !("command" in settings)) return null;
+  const { command } = settings;
+  if (!Array.isArray(command) || command.length === 0 || !command.every((part) => typeof part === "string")) {
+    throw new Error('"command" must be a list of strings, such as ["/path/to/agent-forge", "studio"].');
+  }
+  const [file, ...args] = command as [string, ...string[]];
+  return { file, args };
+}
