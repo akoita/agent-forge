@@ -7,6 +7,9 @@ All notable changes to Agent Forge are documented in this file.
 ### Added
 - **Threads ask to reach a named host (#730, [guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run), [ADR-055](docs/adr/055-thread-host-requests.md)):** a Super-Agent worker or investigate thread calls `request_host_access` with exact hostnames and a reason. Studio shows the request on the thread with **Allow for this run** and **Decline**. An allowed host joins only that thread's sandbox until the run ends; no answer within 10 minutes is a decline. `ApprovalGate` takes `callback_categories` and has `can_ask()`, so only that request reaches Studio.
 
+### Security
+- **Sandbox proxy password masked in output (#753, [guide](docs/configuration-recipes.md)):** command and tool output masks the per-run egress proxy password (plain, in proxy URLs and base64 in `Proxy-Authorization`) before the model, the saved transcript or Studio sees it. A worker that printed a generated Maven `settings.xml` had stored it in its run. `Sandbox.secret_values()` lists a sandbox's own credentials; every backend's `exec` result is masked.
+
 ## [0.20.0] - 2026-12-21
 
 This release fixes what a first run on Windows (WSL) and Ubuntu, and a new developer's walkthrough of the app and system frameworks, tripped over.

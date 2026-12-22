@@ -276,6 +276,7 @@ Rules that hold in every proxied mode:
 - **No `published_ports` on Docker.** They need the open bridge network. Use the Studio preview tunnel, which works without network. bwrap relays published ports from the host's `127.0.0.1` into its namespace in every mode, and Seatbelt relays them on the Mac's loopback.
 - **Setup runs through the proxy too.** Installing pinned toolchains may reach the registries plus the toolchain download hosts. `setup_command` gets the session's mode, or the read-only registries when the network is `off` ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)).
 - **The agent prompt names the mode and the reachable hosts.**
+- **The proxy password never reaches a transcript.** Each sandbox's proxy has its own per-run password, in `HTTPS_PROXY` and generated tool settings. Command and tool output masks it as `***REDACTED***` before the model, the saved session or Studio sees it.
 
 HTTPS is tunnelled, so the proxy checks the host and port but cannot see the method. `registry.npmjs.org` also accepts `npm publish`; so a prompt-injected command with a token planted by an attacker could publish data there. Keep Node projects in `off` mode when that matters. Auto never opens `registries` by itself when the folder has an `.npmrc` or `.yarnrc` with an auth token; it asks instead. Cursor's default registry list and Codex's domain rules share this limit.
 
