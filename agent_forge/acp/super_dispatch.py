@@ -96,6 +96,7 @@ async def run_admitted_tickets(request: DispatchRequest) -> DispatchResult:
         RuntimeError: Workers need an API key that is not set.
     """
     from agent_forge.agent.approvals import ApprovalGate
+    from agent_forge.agent.permission_levels import WORKSPACE_REVERSIBLE_CATEGORIES
     from agent_forge.agent.session import SessionStore
     from agent_forge.orchestration.events import EventType
     from agent_forge.orchestration.super_agent_runtime import build_super_dispatcher
@@ -123,6 +124,8 @@ async def run_admitted_tickets(request: DispatchRequest) -> DispatchResult:
             mode=cfg.super_agent.approval_mode,
             callback=request.host_approver,
             callback_categories=frozenset({HOST_ACCESS_CATEGORY}),
+            # A thread deletes only in its own worktree, and its diff is reviewed (#754).
+            allowed_categories=WORKSPACE_REVERSIBLE_CATEGORIES,
         )
     dispatcher, bus = build_super_dispatcher(
         request.root,

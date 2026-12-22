@@ -88,6 +88,7 @@ def build_super_dispatcher(
         RuntimeError: Workers need an API key that is not set.
     """
     from agent_forge.agent.approvals import ApprovalGate
+    from agent_forge.agent.permission_levels import WORKSPACE_REVERSIBLE_CATEGORIES
     from agent_forge.sandbox.factory import create_sandbox
     from agent_forge.tools import create_default_registry
 
@@ -122,7 +123,9 @@ def build_super_dispatcher(
 
     if approval_gate is None:
         mode = sa.approval_mode if isinstance(sa.approval_mode, str) else "auto"
-        approval_gate = ApprovalGate(mode=mode)
+        # Workers delete only in their own worktree, and the diff is reviewed
+        # before it reaches the user's files: the rule Auto uses with checkpoints (#754).
+        approval_gate = ApprovalGate(mode=mode, allowed_categories=WORKSPACE_REVERSIBLE_CATEGORIES)
     attention = AttentionBudget(
         max_active_interrupts=sa.max_active_interrupts,
         window_seconds=sa.interrupt_window_seconds,
