@@ -42,7 +42,7 @@ export function EditorColumn({ visible }: { visible: boolean }) {
   const showsDiffs = !showsChanges && views.reviewingDiff && store.allDiffs.length > 0;
   const showsPreview = !showsChanges && !showsDiffs && views.previewOpen && sandbox.preview;
   // Once a conversation has started, the getting-started steps are over.
-  const started = chatOpen && agent.timeline.length > 0;
+  const started = chatOpen && Boolean(conn.workspaceRoot) && agent.timeline.length > 0;
   const terminalFills =
     views.terminal &&
     chatOpen &&

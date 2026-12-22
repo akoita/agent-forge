@@ -76,6 +76,8 @@ export interface StudioActionDeps {
  */
 export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
   const d = deps;
+  // Every view works on the open folder. A bridge that cannot open one always has its own.
+  const inFolder = d.connected && (d.hasFolder || !d.canOpenFolder);
   return useMemo<StudioAction[]>(
     () => [
       { id: "palette.open", category: "View", title: "Show all actions", keys: { mod: true, shift: true, key: "p" }, enabled: true, run: d.openPalette },
@@ -86,7 +88,7 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "file.close", category: "File", title: "Close file", enabled: d.hasActiveTab, run: d.closeActiveTab },
       { id: "file.markdownView", category: "File", title: "Toggle Markdown preview", keys: { mod: true, shift: true, key: "v" }, enabled: d.activeIsMarkdown, run: d.toggleMarkdownView },
       { id: "file.refresh", category: "File", title: "Refresh files", enabled: d.connected && d.hasFolder, run: d.refresh },
-      { id: "agent.focus", category: "Agent", title: "Focus prompt box", keys: { mod: true, key: "l" }, enabled: d.connected, run: d.focusPrompt },
+      { id: "agent.focus", category: "Agent", title: "Focus prompt box", keys: { mod: true, key: "l" }, enabled: inFolder, run: d.focusPrompt },
       { id: "agent.new", category: "Agent", title: "New conversation", enabled: d.connected && d.hasFolder && !d.promptRunning, run: d.newConversation },
       {
         id: "agent.switch",
@@ -110,22 +112,22 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "agent.checkModel", category: "Agent", title: "Check the model again", enabled: d.hasSession, run: d.recheckModel },
       { id: "agent.reviewDiffs", category: "Agent", title: "Review the agent's changes", enabled: d.hasDiffs, run: d.reviewDiffs },
       { id: "agent.clearLineMarks", category: "Agent", title: "Clear the agent's line marks", enabled: d.canClearAgentLines, run: d.clearAgentLines },
-      { id: "agent.verify", category: "Agent", title: "Show verification", enabled: d.connected, run: d.toggleVerification },
-      { id: "view.agent", category: "View", title: "Show or hide the chat", enabled: d.connected, run: d.toggleAgent },
-      { id: "view.sessions", category: "View", title: "Show or hide sessions", keys: { mod: true, shift: true, key: "s" }, enabled: d.connected, run: d.toggleSessions },
-      { id: "view.explorer", category: "View", title: "Show or hide files", keys: { mod: true, key: "b" }, enabled: true, run: d.toggleExplorer },
+      { id: "agent.verify", category: "Agent", title: "Show verification", enabled: inFolder, run: d.toggleVerification },
+      { id: "view.agent", category: "View", title: "Show or hide the chat", enabled: inFolder, run: d.toggleAgent },
+      { id: "view.sessions", category: "View", title: "Show or hide sessions", keys: { mod: true, shift: true, key: "s" }, enabled: inFolder, run: d.toggleSessions },
+      { id: "view.explorer", category: "View", title: "Show or hide files", keys: { mod: true, key: "b" }, enabled: inFolder || !d.connected, run: d.toggleExplorer },
       {
         id: "view.focus",
         category: "View",
         title: d.focus === "agent" ? "Focus the editor" : "Focus the agent",
         keys: { mod: true, shift: true, key: "e" },
-        enabled: d.connected,
+        enabled: inFolder,
         run: d.toggleFocus,
       },
-      { id: "view.terminal", category: "View", title: "Show or hide the terminal", keys: { mod: true, key: "`" }, enabled: d.connected, run: d.toggleTerminal },
+      { id: "view.terminal", category: "View", title: "Show or hide the terminal", keys: { mod: true, key: "`" }, enabled: inFolder, run: d.toggleTerminal },
       { id: "view.processes", category: "View", title: "Show running processes", enabled: d.connected && d.canListProcesses, run: d.toggleProcesses },
-      { id: "view.memory", category: "View", title: "Show or hide memory", enabled: d.connected, run: d.toggleMemory },
-      { id: "view.extensions", category: "View", title: "Show skills, plugins and hooks", enabled: d.connected, run: d.toggleExtensions },
+      { id: "view.memory", category: "View", title: "Show or hide memory", enabled: inFolder, run: d.toggleMemory },
+      { id: "view.extensions", category: "View", title: "Show skills, plugins and hooks", enabled: inFolder, run: d.toggleExtensions },
       { id: "view.swarms", category: "View", title: "Show swarms", enabled: d.connected && d.hasSwarms, run: d.showSwarms },
       {
         id: "view.activityBar",

@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Studio before a folder is open ([guide](docs/features/studio-layout.md)):** only the welcome page shows, and the chat and panels wait for a folder. Before, **Files** said the folder was empty, and the chat stayed on "Starting a session…".
+
 ### Added
 - **Apply every finished thread in one step (#791, [guide](docs/features/studio-land-threads.md#apply-all), [ADR-060](docs/adr/060-apply-finished-threads-together.md)):** without a GitHub remote, one line under the threads offers **Review** and **Apply all**. The threads are combined and checked once before your files change, and one **Undo** takes the batch back. A thread that clashes resolves it itself and comes back. **Apply as they finish** is an optional folder setting.
 
