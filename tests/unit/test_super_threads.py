@@ -401,7 +401,7 @@ def test_session_new_reads_the_supervisor_role(tmp_path: Path) -> None:
     assert session.approval_mode == "prompt"
     summary = store.list_sessions(repo_path=tmp_path)[0]
     assert summary.role == SUPERVISOR_ROLE
-    assert summary.title == "Super-Agent"
+    assert summary.title == ""  # its first prompt names it
     restored = ACPServer(session_store=store)._restore_acp_session(
         session_id="sess_sup", raw_cwd=str(tmp_path), incoming_mcp={}
     )

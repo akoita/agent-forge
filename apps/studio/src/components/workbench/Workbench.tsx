@@ -5,13 +5,12 @@ import { EDITOR_WIDTH_MAX } from "../../state/useStudioCommands";
 import { DEFAULT_LAYOUT, type SandboxImageClient } from "../../types/workspace";
 import { ActivityBar } from "../ActivityBar";
 import { PlanPanel } from "../PlanPanel";
-import { AgentPanel } from "../AgentPanel";
+import { ChatPanel } from "../ChatPanel";
 import { FileExplorer } from "../FileExplorer";
 import { ExtensionsPanel } from "../ExtensionsPanel";
 import { MemoryPanel } from "../MemoryPanel";
 import { ResizeHandle } from "../ResizeHandle";
 import { SessionSidebar } from "../SessionSidebar";
-import { SuperAgentPanel } from "../SuperAgentPanel";
 import { EditorColumn } from "./EditorColumn";
 
 const EDITOR_WIDTH_MIN = 20;
@@ -35,8 +34,7 @@ export function Workbench() {
 
   // With the agent open, the file pane shows only when it has something in it.
   // Editor focus keeps the file pane open, with the welcome screen when it is empty.
-  const chatOpen = views.agent || views.superAgent;
-  const superSession = superAgent.session;
+  const chatOpen = views.agent;
   // One side panel at a time: the file tree gives way to the panel opened over it.
   const filesShown = !layout.explorerCollapsed && !sidePanelOpen(views);
   const editorVisible =
@@ -59,12 +57,11 @@ export function Workbench() {
           "view.sessions": views.sessions && views.agent,
           "view.memory": views.memory,
           "view.extensions": views.extensions,
-          "view.superAgent": views.superAgent,
         }}
-        live={{ "view.superAgent": superAgent.workingCount }}
+        live={{ "view.agent": superAgent.workingCount }}
         expanded={layout.activityExpanded}
         badges={{
-          "view.superAgent": superAgent.waitingCount,
+          "view.agent": superAgent.waitingCount,
           "view.sessions": agent.waitingSessionIds.length,
         }}
       />
@@ -93,105 +90,7 @@ export function Workbench() {
           />
         ) : null}
 
-        {views.superAgent ? (
-          <SuperAgentPanel
-            threadPaneWidth={layout.threadPaneWidth}
-            onThreadPaneWidthChange={(value) => updateLayout({ threadPaneWidth: value })}
-            chat={{
-              connected: conn.connected,
-              connectionState: superSession.connectionState,
-              sessions: superSession.sessions,
-              activeSessionId: superSession.activeSessionId,
-              configOptions: superSession.configOptions,
-              availableCommands: [],
-              planEntries: superSession.planEntries,
-              timeline: superSession.timeline,
-              pendingPermission: superSession.pendingPermission,
-              pendingPermissionCount: superSession.pendingPermissionCount,
-              usage: superSession.usage,
-              promptRunning: superSession.promptRunning,
-              agentError: superSession.agentError,
-              onDismissError: () => superSession.setAgentError(""),
-              onSelectSession: (sessionId) => void superSession.selectSession(sessionId),
-              onNewSession: () => void superSession.createNewSession(),
-              onChangeConfig: (configId, value) => void superSession.changeConfigOption(configId, value),
-              imageInputSupported: superSession.imageInputSupported,
-              files: tree.entries,
-              mentions: store.mentions,
-              onSendPrompt: (text, images, context) =>
-                void superSession.submitPrompt(text, images, {}, context),
-              modelHealth: superSession.modelHealth,
-              onRecheckModel: superSession.recheckModel,
-              onCancelTurn: superSession.cancelTurn,
-              onRespondPermission: superSession.respondPermission,
-              onOpenLocation: store.openAgentLocation,
-              draftStore: store.draftStore,
-              missingKey: store.missingKey,
-              onAddKey: store.openApiKeys,
-            }}
-            threads={superAgent.threads}
-            counts={superAgent.counts}
-            settings={superAgent.settings}
-            selectedThreadId={superAgent.selectedThreadId}
-            threadDetail={superAgent.detail}
-            busy={superAgent.busy}
-            integrations={superAgent.integrations}
-            modelLabel={["provider", "model"]
-              .map((id) => superSession.configOptions.find((opt) => opt.id === id)?.currentValue)
-              .filter(Boolean)
-              .join(" / ")}
-            onSelectThread={superAgent.selectThread}
-            onMessageThread={superAgent.message}
-            onApproveThread={client.approveThread ? superAgent.approve : undefined}
-            onAnswerHostRequest={client.answerHostRequest ? superAgent.answerHostRequest : undefined}
-            inbox={superAgent.inbox}
-            onAnswerInbox={client.resolveInboxItem ? (id, decision, done) => void superAgent.resolveInbox(id, decision, done) : undefined}
-            onFixInbox={client.fixInboxItem ? (id) => void superAgent.fixInbox(id) : undefined}
-            onRetryThread={
-              client.retryThread
-                ? (id, model, fresh) => {
-                    // Keep the chat's model chip, and later runs, on the model picked here.
-                    if (model) void superSession.changeConfigOption("model", model);
-                    void superAgent.retry(id, model, fresh);
-                  }
-                : undefined
-            }
-            onCancelThread={client.cancelThread ? superAgent.cancel : undefined}
-            onIntegrateThread={client.integrateThread ? (id) => void superAgent.integrate(id) : undefined}
-            onOpenThreadPullRequest={
-              client.openThreadPullRequest ? (id) => void superAgent.openPullRequest(id) : undefined
-            }
-            onApplyThread={client.applyThread ? (id) => void superAgent.apply(id) : undefined}
-            onResolveThread={client.resolveThread ? (id) => void superAgent.resolve(id) : undefined}
-            onApplyThreadWithMarkers={
-              client.applyThread ? (id) => void superAgent.apply(id, undefined, true) : undefined
-            }
-            onPull={client.pullBranch ? () => void superAgent.pull() : undefined}
-            folder={superAgent.folder}
-            onMakeGitRepository={
-              client.makeGitRepository ? () => void superAgent.makeGitRepository() : undefined
-            }
-            onReviewThreadDiff={client.getSuperTicketDiff ? (thread) => void superAgent.reviewThreadDiff(thread) : undefined}
-            onSaveSettings={client.updateThreadSettings ? superAgent.saveSettings : undefined}
-            onClose={() => viewDispatch({ type: "set", patch: { superAgent: false } })}
-            swarms={superAgent.swarms}
-            swarmsEnabled={superAgent.swarmsEnabled}
-            onSetSwarmsEnabled={
-              client.setSwarmsEnabled && superAgent.swarmsAvailable ? superAgent.setSwarmsEnabled : undefined
-            }
-            selectedSwarmId={superAgent.selectedSwarmId}
-            swarmDetail={superAgent.swarmDetail}
-            onSelectSwarm={superAgent.selectSwarm}
-            onChooseSwarmMember={client.selectSwarmMember ? superAgent.chooseSwarmMember : undefined}
-            onIntegrateSwarm={client.integrateSwarm ? superAgent.integrateSwarm : undefined}
-            onCancelSwarm={client.cancelSwarm ? superAgent.cancelSwarm : undefined}
-            loadSwarmPatch={
-              client.getSuperTicketDiff ? async (id) => (await client.getSuperTicketDiff!(id)).patch : undefined
-            }
-          />
-        ) : null}
-
-        {views.agent && views.sessions && !views.superAgent ? (
+        {views.agent && views.sessions ? (
           <SessionSidebar
             sessions={agent.sessions}
             activeSessionId={agent.activeSessionId}
@@ -237,17 +136,19 @@ export function Workbench() {
           onClose={() => viewDispatch({ type: "set", patch: { extensions: false } })}
         />
 
-        {views.superAgent ? null : views.agent ? (
-          <AgentPanel
-            connected={conn.connected}
-            connectionState={agent.connectionState}
-            sessions={agent.sessions}
-            activeSessionId={agent.activeSessionId}
-            configOptions={agent.configOptions}
-            availableCommands={agent.availableCommands}
-            planEntries={agent.planEntries}
-            planSlot={
-              agent.canEditPlan && (agent.plan || store.planMode) ? (
+        {views.agent ? (
+          <ChatPanel
+            threadPaneWidth={layout.threadPaneWidth}
+            onThreadPaneWidthChange={(value) => updateLayout({ threadPaneWidth: value })}
+            chat={{
+              connected: conn.connected,
+              connectionState: agent.connectionState,
+              sessions: agent.sessions,
+              activeSessionId: agent.activeSessionId,
+              configOptions: agent.configOptions,
+              availableCommands: agent.availableCommands,
+              planEntries: agent.planEntries,
+              planSlot: agent.canEditPlan && (agent.plan || store.planMode) ? (
                 <PlanPanel
                   plan={agent.plan}
                   planMode={store.planMode}
@@ -257,40 +158,38 @@ export function Workbench() {
                   onRemoveComment={agent.removePlanComment}
                   onRun={() => void store.runPlan()}
                 />
-              ) : undefined
-            }
-            timeline={agent.timeline}
-            pendingPermission={agent.pendingPermission}
-            pendingPermissionCount={agent.pendingPermissionCount}
-            usage={agent.usage}
-            network={agent.network}
-            onNetworkOff={() => void agent.turnNetworkOff()}
-            promptRunning={agent.promptRunning}
-            agentError={agent.agentError}
-            onDismissError={() => agent.setAgentError("")}
-            onSelectSession={(sessionId) => void agent.selectSession(sessionId)}
-            onNewSession={() => void agent.createNewSession()}
-            onChangeConfig={(configId, value) => void agent.changeConfigOption(configId, value)}
-            imageInputSupported={agent.imageInputSupported}
-            onSendPrompt={(text, images, context) => void agent.submitPrompt(text, images, {}, context)}
-            modelHealth={agent.modelHealth}
-            onRecheckModel={agent.recheckModel}
-            onDryRun={agent.promptRunning ? undefined : store.runDryRun}
-            onCancelTurn={agent.cancelTurn}
-            onRespondPermission={agent.respondPermission}
-            onOpenLocation={store.openAgentLocation}
-            onReviewDiff={store.openAgentDiff}
-            files={tree.entries}
-            mentions={store.mentions}
-            draftStore={store.draftStore}
-            composerRef={store.composerRef}
-            missingKey={store.missingKey}
-            onAddKey={store.openApiKeys}
-            sandboxImages={sandboxImages}
-            onRewindTurn={agent.canRewind ? (turn, scope) => void store.rewindTurn(turn, scope) : undefined}
-            onForkTurn={agent.canFork ? (turn, code) => void store.forkTurn(turn, code) : undefined}
-            headerExtra={
-              agent.activeWorktree ? (
+              ) : undefined,
+              timeline: agent.timeline,
+              pendingPermission: agent.pendingPermission,
+              pendingPermissionCount: agent.pendingPermissionCount,
+              usage: agent.usage,
+              network: agent.network,
+              onNetworkOff: () => void agent.turnNetworkOff(),
+              promptRunning: agent.promptRunning,
+              agentError: agent.agentError,
+              onDismissError: () => agent.setAgentError(""),
+              onSelectSession: (sessionId) => void agent.selectSession(sessionId),
+              onNewSession: () => void agent.createNewSession(),
+              onChangeConfig: (configId, value) => void agent.changeConfigOption(configId, value),
+              imageInputSupported: agent.imageInputSupported,
+              onSendPrompt: (text, images, context, role) => void agent.submitPrompt(text, images, { role }, context),
+              modelHealth: agent.modelHealth,
+              onRecheckModel: agent.recheckModel,
+              onDryRun: agent.promptRunning ? undefined : store.runDryRun,
+              onCancelTurn: agent.cancelTurn,
+              onRespondPermission: agent.respondPermission,
+              onOpenLocation: store.openAgentLocation,
+              onReviewDiff: store.openAgentDiff,
+              files: tree.entries,
+              mentions: store.mentions,
+              draftStore: store.draftStore,
+              composerRef: store.composerRef,
+              missingKey: store.missingKey,
+              onAddKey: store.openApiKeys,
+              sandboxImages: sandboxImages,
+              onRewindTurn: agent.canRewind ? (turn, scope) => void store.rewindTurn(turn, scope) : undefined,
+              onForkTurn: agent.canFork ? (turn, code) => void store.forkTurn(turn, code) : undefined,
+              headerExtra: agent.activeWorktree ? (
                 <button
                   type="button"
                   className="staged-pill"
@@ -309,7 +208,67 @@ export function Workbench() {
                 >
                   Staged · {store.changes.hunkCount}
                 </button>
-              ) : undefined
+              ) : undefined,
+              turnRole: agent.turnRole,
+              onTurnRoleChange: agent.setTurnRole,
+            }}
+            threads={superAgent.threads}
+            counts={superAgent.counts}
+            settings={superAgent.settings}
+            selectedThreadId={superAgent.selectedThreadId}
+            threadDetail={superAgent.detail}
+            busy={superAgent.busy}
+            integrations={superAgent.integrations}
+            modelLabel={["provider", "model"]
+              .map((id) => agent.configOptions.find((opt) => opt.id === id)?.currentValue)
+              .filter(Boolean)
+              .join(" / ")}
+            onSelectThread={superAgent.selectThread}
+            onMessageThread={superAgent.message}
+            onApproveThread={client.approveThread ? superAgent.approve : undefined}
+            onAnswerHostRequest={client.answerHostRequest ? superAgent.answerHostRequest : undefined}
+            inbox={superAgent.inbox}
+            onAnswerInbox={client.resolveInboxItem ? (id, decision, done) => void superAgent.resolveInbox(id, decision, done) : undefined}
+            onFixInbox={client.fixInboxItem ? (id) => void superAgent.fixInbox(id) : undefined}
+            onRetryThread={
+              client.retryThread
+                ? (id, model, fresh) => {
+                    // Keep the chat's model chip, and later runs, on the model picked here.
+                    if (model) void agent.changeConfigOption("model", model);
+                    void superAgent.retry(id, model, fresh);
+                  }
+                : undefined
+            }
+            onCancelThread={client.cancelThread ? superAgent.cancel : undefined}
+            onIntegrateThread={client.integrateThread ? (id) => void superAgent.integrate(id) : undefined}
+            onOpenThreadPullRequest={
+              client.openThreadPullRequest ? (id) => void superAgent.openPullRequest(id) : undefined
+            }
+            onApplyThread={client.applyThread ? (id) => void superAgent.apply(id) : undefined}
+            onResolveThread={client.resolveThread ? (id) => void superAgent.resolve(id) : undefined}
+            onApplyThreadWithMarkers={
+              client.applyThread ? (id) => void superAgent.apply(id, undefined, true) : undefined
+            }
+            onPull={client.pullBranch ? () => void superAgent.pull() : undefined}
+            folder={superAgent.folder}
+            onMakeGitRepository={
+              client.makeGitRepository ? () => void superAgent.makeGitRepository() : undefined
+            }
+            onReviewThreadDiff={client.getSuperTicketDiff ? (thread) => void superAgent.reviewThreadDiff(thread) : undefined}
+            onSaveSettings={client.updateThreadSettings ? superAgent.saveSettings : undefined}
+            swarms={superAgent.swarms}
+            swarmsEnabled={superAgent.swarmsEnabled}
+            onSetSwarmsEnabled={
+              client.setSwarmsEnabled && superAgent.swarmsAvailable ? superAgent.setSwarmsEnabled : undefined
+            }
+            selectedSwarmId={superAgent.selectedSwarmId}
+            swarmDetail={superAgent.swarmDetail}
+            onSelectSwarm={superAgent.selectSwarm}
+            onChooseSwarmMember={client.selectSwarmMember ? superAgent.chooseSwarmMember : undefined}
+            onIntegrateSwarm={client.integrateSwarm ? superAgent.integrateSwarm : undefined}
+            onCancelSwarm={client.cancelSwarm ? superAgent.cancelSwarm : undefined}
+            loadSwarmPatch={
+              client.getSuperTicketDiff ? async (id) => (await client.getSuperTicketDiff!(id)).patch : undefined
             }
           />
         ) : null}

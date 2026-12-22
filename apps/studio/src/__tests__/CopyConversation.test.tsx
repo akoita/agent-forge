@@ -6,7 +6,7 @@ import type { TimelineEntry } from "../hooks/useAcpSession";
 import { conversationMarkdown } from "../utils/conversation";
 
 const timeline: TimelineEntry[] = [
-  { kind: "user", id: "u-1", text: "merge" },
+  { kind: "user", id: "u-1", text: "merge", role: "supervisor" },
   { kind: "thought", id: "th-1", text: "thinking" },
   {
     kind: "tool",
@@ -43,14 +43,13 @@ function renderPanel() {
       onCancelTurn={vi.fn()}
       onRespondPermission={vi.fn()}
       onOpenLocation={vi.fn()}
-      assistantLabel="Super-Agent"
     />,
   );
 }
 
 describe("copying conversation content", () => {
   it("builds Markdown with speakers and tool lines, without thoughts", () => {
-    const md = conversationMarkdown(timeline, "Super-Agent");
+    const md = conversationMarkdown(timeline);
     expect(md).toBe(
       "**You:**\n\nmerge\n\n_integrate_thread (completed)_\n\n**Super-Agent:**\n\nThe merge is **blocked**.",
     );
@@ -67,6 +66,6 @@ describe("copying conversation content", () => {
     expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Copy the whole conversation as Markdown" }));
-    expect(writeText).toHaveBeenLastCalledWith(conversationMarkdown(timeline, "Super-Agent"));
+    expect(writeText).toHaveBeenLastCalledWith(conversationMarkdown(timeline));
   });
 });

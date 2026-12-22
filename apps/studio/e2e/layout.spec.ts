@@ -156,7 +156,7 @@ for (const [width, height] of [[1024, 768], [1440, 900]]) {
     // The chat's own controls sit in the top bar, so the conversation starts right under it.
     const bar = (await page.locator(".studio-topbar").boundingBox())!;
     expect(bar.height).toBeLessThanOrEqual(41);
-    await expect(page.locator(".studio-topbar").getByRole("group", { name: "Agent controls" })).toBeVisible();
+    await expect(page.locator(".studio-topbar").getByRole("group", { name: "Chat controls" })).toBeVisible();
     const conversation = (await page.locator(".agent-conversation").boundingBox())!;
     expect(conversation.y).toBeLessThanOrEqual(bar.y + bar.height + 1);
 

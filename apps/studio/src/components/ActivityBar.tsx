@@ -1,4 +1,4 @@
-import { Blocks, BookMarked, Files, History, MessageSquare, Network, type LucideIcon } from "lucide-react";
+import { Blocks, BookMarked, Files, History, MessageSquare, type LucideIcon } from "lucide-react";
 import { formatChord, type StudioAction } from "../utils/actions";
 import { SettingsMenu } from "./SettingsMenu";
 
@@ -8,11 +8,8 @@ interface Slot {
   label: string;
 }
 
-/** Who you talk to: the two chats, which share the main column. */
-const CHATS: Slot[] = [
-  { id: "view.agent", icon: MessageSquare, label: "Agent" },
-  { id: "view.superAgent", icon: Network, label: "Super-Agent" },
-];
+/** The one chat, where both agents answer. */
+const CHAT: Slot = { id: "view.agent", icon: MessageSquare, label: "Chat" };
 /** The side panels, which share the one slot beside the chat. */
 const PANELS: Slot[] = [
   { id: "view.sessions", icon: History, label: "Sessions" },
@@ -34,7 +31,7 @@ interface ActivityBarProps {
 }
 
 /**
- * The rail on the left picks what the left of the window shows: a chat, then
+ * The rail on the left picks what the left of the window shows: the chat, then
  * the one panel beside it. What opens on the right (Changes, Terminal) is
  * toggled in the top bar, and preferences sit in the Settings menu. Every slot
  * is a registry action, so its title, shortcut and enabled state match the
@@ -72,7 +69,7 @@ export function ActivityBar({ actions, pressed, badges = {}, live = {}, expanded
   return (
     <nav className={`activity-bar${expanded ? " is-expanded" : ""}`} aria-label="Views">
       <div className="activity-bar-group">
-        {CHATS.map(slot)}
+        {slot(CHAT)}
         <div className="activity-bar-divider" aria-hidden="true" />
         {PANELS.map(slot)}
       </div>

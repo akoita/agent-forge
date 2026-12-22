@@ -1,6 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAcpSession } from "../hooks/useAcpSession";
-import type { ACPTransport } from "../types/acp";
+import { useCallback, useEffect, useState } from "react";
 import type {
   PendingDiffItem,
   SuperThread,
@@ -23,8 +21,8 @@ const PR_POLL_MS = 60000;
 
 interface SuperAgentDeps {
   client: WorkspaceTransport;
-  /** The Super-Agent chat's own connection, so its turns never block the Agent's. */
-  acp: ACPTransport;
+  /** A turn is running in the open conversation, so threads may be starting. */
+  promptRunning: boolean;
   notices: Notices;
   reloadWorkspace: () => Promise<void>;
   /** The open folder; threads load and poll only while one is open. */
@@ -35,10 +33,8 @@ interface SuperAgentDeps {
 
 type ThreadAction = (threadId: string) => Promise<ThreadsResponse>;
 
-/** The Super-Agent chat, its worker threads, and the calls that steer them. */
-export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspaceRoot, reviewDiff }: SuperAgentDeps) {
-  const reauthenticate = useMemo(() => client.reauthenticate?.bind(client), [client]);
-  const session = useAcpSession({ acp, onTurnCompleted: reloadWorkspace, role: "supervisor", reauthenticate });
+/** The Super-Agent's worker threads, and the calls that steer them. */
+export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace, workspaceRoot, reviewDiff }: SuperAgentDeps) {
   const [threads, setThreads] = useState<ThreadsResponse | null>(null);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [detail, setDetail] = useState<SuperThreadDetail | null>(null);
@@ -47,7 +43,6 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   const [swarms, setSwarms] = useState<SwarmsResponse | null>(null);
   const [selectedSwarmId, setSelectedSwarmId] = useState<string | null>(null);
   const [swarmDetail, setSwarmDetail] = useState<SwarmDetailResponse | null>(null);
-  const startedFor = useRef<string | null>(null);
   const { setStatus, setError, reportError } = notices;
 
   const load = useCallback(async () => {
@@ -161,23 +156,6 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     },
     [client, reportError],
   );
-
-  /** Start, or resume, the Super-Agent conversation for the open folder once. */
-  const { startSessionFlow, setAgentError } = session;
-  const ensureSession = useCallback(() => {
-    if (!workspaceRoot || startedFor.current === workspaceRoot) return;
-    startedFor.current = workspaceRoot;
-    startSessionFlow(workspaceRoot).catch((err: unknown) => {
-      startedFor.current = null;
-      setAgentError(err instanceof Error ? err.message : "Failed to start the Super-Agent.");
-    });
-  }, [setAgentError, startSessionFlow, workspaceRoot]);
-
-  /** Opening the panel: refresh threads and make sure the conversation is there. */
-  const open = useCallback(() => {
-    void load();
-    ensureSession();
-  }, [ensureSession, load]);
 
   /** Run one thread action with the busy flag, then refresh the list and the open thread. */
   const runAction = useCallback(
@@ -492,7 +470,7 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
 
   // Keep thread states fresh: fast while a thread or the Super-Agent works, slow otherwise.
   const active =
-    session.promptRunning ||
+    promptRunning ||
     (threads?.threads ?? []).some(
       (t) => t.live || t.status === "running" || t.status === "checking" || t.status === "queued",
     ) ||
@@ -553,7 +531,6 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     else setSwarmDetail(null);
   }, [loadSwarm, selectedSwarmId, swarmStamp]);
 
-  const { reset: resetSession } = session;
   const reset = useCallback(() => {
     setThreads(null);
     setSelectedThreadId(null);
@@ -562,16 +539,13 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     setSwarms(null);
     setSelectedSwarmId(null);
     setSwarmDetail(null);
-    resetSession();
-    startedFor.current = null;
-  }, [resetSession]);
+  }, []);
 
   const counts = threads?.counts ?? {};
   /** Merges that did not happen, or happened with a note, by thread. */
   const integrations: Record<string, ThreadIntegration> = {};
   for (const t of threads?.threads ?? []) if (t.integration) integrations[t.id] = t.integration;
   return {
-    session,
     threads: threads?.threads ?? [],
     counts,
     /** Threads with a worker on them, for the activity bar. */
@@ -600,7 +574,6 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     diffs,
     integrations,
     load,
-    open,
     approve,
     answerHostRequest,
     resolveInbox,

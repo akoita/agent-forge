@@ -76,16 +76,11 @@ export function useStudioCommands(store: StudioStore) {
       dispatch({ type: "toggle", view: "memory" });
     },
     toggleExtensions: () => dispatch({ type: "toggle", view: "extensions" }),
-    toggleSuperAgent: () => {
-      if (!views.superAgent) superAgent.open();
-      dispatch({ type: "toggle", view: "superAgent" });
-    },
+    turnRole: agent.turnRole,
+    switchAgent: store.switchAgent,
     hasSwarms: superAgent.swarms.length > 0,
     showSwarms: () => {
-      if (!views.superAgent) {
-        superAgent.open();
-        dispatch({ type: "set", patch: { superAgent: true } });
-      }
+      set({ agent: true });
       const newest = superAgent.swarms[0];
       if (newest) superAgent.selectSwarm(newest.id);
     },

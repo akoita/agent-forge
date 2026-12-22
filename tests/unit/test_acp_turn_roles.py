@@ -378,3 +378,18 @@ def test_a_turn_cut_off_by_a_crash_still_says_who_took_it() -> None:
     )
     first = build_replay_updates(dev)[0]["update"]
     assert first["_meta"]["agentForge"]["role"] == SUPERVISOR_ROLE
+
+
+def test_an_older_super_agent_chat_is_listed_by_its_first_prompt(
+    repo: Path, tmp_path: Path
+) -> None:
+    async def scenario() -> list[str]:
+        async with _Chat(repo, tmp_path) as chat:
+            await chat.new(SUPERVISOR_ROLE)
+            await chat.ask("Split the exports")
+            old = await chat.saved()
+            old.title = "Super-Agent"  # what every such chat was called
+            chat.store.save(old)
+            return [s.title for s in chat.store.list_sessions()]
+
+    assert asyncio.run(scenario()) == ["Split the exports"]

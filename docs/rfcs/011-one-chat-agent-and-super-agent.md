@@ -89,10 +89,9 @@ A client that sends no role gets the session's role, so other ACP clients keep w
 ## Delivery plan
 
 1. **Bridge:** a role per turn, with the safety tests. No visible change.
-2. **Studio:** the switch, the shared timeline and one Chat button.
-3. **Move:** open old Super-Agent chats in the shared list, and update the docs and shortcuts.
+2. **Studio:** the switch, the shared timeline, one Chat button, and old Super-Agent chats in the shared list.
 
-Each step is one PR and can be reverted on its own.
+Each step is one PR.
 
 ## Verification
 
@@ -101,7 +100,8 @@ Each step is one PR and can be reverted on its own.
 - "Do the same for the other module" works right after a switch, in both directions, on a low-cost live model.
 - Every supported provider accepts a history that holds the other agent's tool calls.
 
-## Open questions
+## Settled while building
 
-- **Rewind.** Rewinding past a Super-Agent turn should leave its threads running and say so. The design must also cover a thread that was applied to your files after that point.
-- **Panel width.** An open thread shares the row with the chat. The narrow-window layout needs a check with a terminal open too.
+- **Rewind.** Rewinding past a Super-Agent turn leaves its threads running, and the menu says so. Work already applied to your files is part of the folder, so rewinding files undoes it.
+- **Panel width.** At 1024 px with files, chat and a thread open, the switch shows the other agent as an icon and the prompt settings take two rows.
+- **Connections.** The Super-Agent no longer has its own connection. Its turns are short because threads do the work, and a message sent meanwhile waits in the queue for the agent it was written for.

@@ -377,6 +377,8 @@ export interface PromptContext {
 /** Options for one prompt. `dryRun` runs the keyless scripted tour model. */
 export interface PromptOptions {
   dryRun?: boolean;
+  /** Who takes this turn, when it is not the session's own role (ADR-058). */
+  role?: SessionRole;
   /** ACP content blocks sent after the text: the prompt's attached context. */
   context?: Array<Record<string, unknown>>;
 }
@@ -449,6 +451,8 @@ export type SessionUpdate =
   | {
       sessionUpdate: "user_message_chunk";
       content: TextContent;
+      /** Who took the turn, when it was not the session's own role. */
+      _meta?: { agentForge?: { role?: SessionRole } };
     }
   | {
       sessionUpdate: "agent_message_chunk";

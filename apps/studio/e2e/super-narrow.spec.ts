@@ -29,8 +29,8 @@ test("the Super-Agent fits a 1024x768 window with threads, a thread open and set
   );
   await connect(page);
   await page.getByRole("button", { name: "Super-Agent" }).click();
-  const panel = page.getByRole("complementary", { name: "Super-Agent" });
-  const header = page.getByRole("group", { name: "Super-Agent controls" });
+  const panel = page.getByRole("complementary", { name: "Chat" });
+  const header = page.getByRole("group", { name: "Chat controls" });
   const toggle = header.getByRole("button", { name: /All threads/ });
   await toggle.click();
   await panel.getByRole("button", { name: `Open thread ${THREADS[0].title}` }).click();

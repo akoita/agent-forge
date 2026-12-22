@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ToolCallEntry } from "../components/ToolCallCard";
 import type {
   ACPConnectionState,
@@ -50,7 +50,15 @@ export interface TurnOutcome {
 }
 
 export type TimelineEntry =
-  | { kind: "user"; id: string; text: string; images?: PromptImageInput[]; context?: PromptContext[] }
+  | {
+      kind: "user";
+      id: string;
+      text: string;
+      images?: PromptImageInput[];
+      context?: PromptContext[];
+      /** Who took the turn; the Agent when absent. */
+      role?: SessionRole;
+    }
   | { kind: "assistant"; id: string; text: string }
   | { kind: "thought"; id: string; text: string }
   | { kind: "receipt"; id: string; receipt: TurnReceipt }
@@ -62,19 +70,19 @@ interface UseAcpSessionOptions {
   acp: ACPTransport;
   onTurnCompleted?: () => Promise<void> | void;
   readFileBuffer?: ACPReadFileHandler;
-  /**
-   * "supervisor" drives the Super-Agent chat: it resumes the folder's latest
-   * Super-Agent conversation and lists only those. Default "agent".
-   */
-  role?: SessionRole;
   /** Sign in again after the bridge dropped, before reopening the socket. */
   reauthenticate?: () => Promise<ReauthResult>;
   /** The bridge came back with another token: the page must connect again. */
   onSignedOut?: () => void;
 }
 
-function sessionRole(info: SessionInfo): SessionRole {
-  return info._meta?.role === "supervisor" ? "supervisor" : "agent";
+function sessionRole(info: SessionInfo | undefined): SessionRole {
+  return info?._meta?.role === "supervisor" ? "supervisor" : "agent";
+}
+
+/** Older Studios opened a Super-Agent chat before you wrote in it: leave those out. */
+function listed(sessions: SessionInfo[]): SessionInfo[] {
+  return sessions.filter((info) => sessionRole(info) === "agent" || info._meta?.turnCount !== 0);
 }
 
 function normalizeDiffPath(rawPath: string, workspaceRoot: string): string {
@@ -98,19 +106,9 @@ export function useAcpSession({
   acp,
   onTurnCompleted,
   readFileBuffer,
-  role = "agent",
   reauthenticate,
   onSignedOut,
 }: UseAcpSessionOptions) {
-  const ofRole = useCallback(
-    (list: SessionInfo[]) => list.filter((info) => sessionRole(info) === role),
-    [role],
-  );
-  const openSession = useCallback(
-    (cwd: string) =>
-      role === "supervisor" ? acp.newSession(cwd, { role }) : acp.newSession(cwd),
-    [acp, role],
-  );
   const [connectionState, setConnectionState] = useState<ACPConnectionState>(
     acp.getConnectionState(),
   );
@@ -133,6 +131,8 @@ export function useAcpSession({
   /** Each tool call's title and kind, so a diff it produces can be labelled. */
   const toolTitlesRef = useRef<Map<string, { title: string; kind: string }>>(new Map());
   const [permissionQueue, setPermissionQueue] = useState<PermissionRequest[]>([]);
+  /** Who you picked for the next message, by session; until you pick, the last turn's agent. */
+  const [pickedRoles, setPickedRoles] = useState<Record<string, SessionRole>>({});
   const [usage, setUsage] = useState<UsageReport | null>(null);
   const [network, setNetwork] = useState<NetworkStatus | null>(null);
   const [agentError, setAgentError] = useState("");
@@ -141,6 +141,8 @@ export function useAcpSession({
   const [healthNonce, setHealthNonce] = useState(0);
 
   const activeSessionRef = useRef<string | null>(null);
+  const sessionsRef = useRef<SessionInfo[]>(sessions);
+  sessionsRef.current = sessions;
   /** Sessions loaded on this connection: switching back to one needs no replay. */
   const loadedRef = useRef<Map<string, SessionConfigOption[]>>(new Map());
   /** Worktree of each session that has one, from session/new and session/load. */
@@ -158,7 +160,6 @@ export function useAcpSession({
   }, [activeSessionId]);
 
   useEffect(() => {
-    // A chat without editor buffers (the Super-Agent) leaves the handler alone.
     if (!readFileBuffer) return undefined;
     acp.setReadFileHandler(readFileBuffer);
     return () => acp.setReadFileHandler(null);
@@ -206,7 +207,8 @@ export function useAcpSession({
             if (last && last.kind === "user") {
               return [...prev.slice(0, -1), { ...last, text: last.text + text }];
             }
-            return [...prev, { kind: "user", id: nextId("usr"), text }];
+            const by = update._meta?.agentForge?.role;
+            return [...prev, { kind: "user", id: nextId("usr"), text, ...(by ? { role: by } : {}) }];
           });
           break;
         }
@@ -486,11 +488,11 @@ export function useAcpSession({
       setImageInputSupported(promptCaps?.image === true);
 
       const listResp = await acp.listSessions(workspaceRoot || undefined);
-      setSessions(ofRole(listResp.sessions));
+      setSessions(listed(listResp.sessions));
 
       // Reopen the newest session for this folder, so a reload keeps the
       // conversation instead of starting another empty one (#452).
-      const resume = ofRole(listResp.sessions)[0];
+      const resume = listed(listResp.sessions)[0];
       if (workspaceRoot && resume) {
         activeSessionRef.current = resume.sessionId;
         setActiveSessionId(resume.sessionId);
@@ -505,16 +507,16 @@ export function useAcpSession({
             .catch(() => undefined);
         }
       } else if (workspaceRoot) {
-        const created = await openSession(workspaceRoot);
+        const created = await acp.newSession(workspaceRoot);
         activeSessionRef.current = created.sessionId;
         setActiveSessionId(created.sessionId);
         remember(created.sessionId, created);
         setConfigOptions(created.configOptions);
         const refreshed = await acp.listSessions(workspaceRoot);
-        setSessions(ofRole(refreshed.sessions));
+        setSessions(listed(refreshed.sessions));
       }
     },
-    [acp, ofRole, openSession, remember, role],
+    [acp, remember],
   );
 
   /**
@@ -573,18 +575,18 @@ export function useAcpSession({
     setVerification({ status: "idle", detail: "New session ready" });
     try {
       const created = options.worktree
-        ? await acp.newSession(cwd, { role, worktree: true })
-        : await openSession(cwd);
+        ? await acp.newSession(cwd, { worktree: true })
+        : await acp.newSession(cwd);
       activeSessionRef.current = created.sessionId;
       setActiveSessionId(created.sessionId);
       remember(created.sessionId, created);
       setConfigOptions(created.configOptions);
       const listResp = await acp.listSessions(cwd);
-      setSessions(ofRole(listResp.sessions));
+      setSessions(listed(listResp.sessions));
     } catch (err) {
       setAgentError(err instanceof Error ? err.message : "Failed to create ACP session.");
     }
-  }, [acp, ofRole, openSession, remember, role]);
+  }, [acp, remember]);
 
   const submitPrompt = useCallback(
     async (
@@ -601,6 +603,9 @@ export function useAcpSession({
       if (context.length > 0) {
         options = { ...options, context: contextBlocks(context, workspaceRootRef.current ?? "") };
       }
+      const by = options.role ?? "agent";
+      const ownRole = sessionRole(sessionsRef.current.find((info) => info.sessionId === sessionId));
+      options = { ...options, role: by === ownRole ? undefined : by };
       const sentImages = images.map(({ mimeType, data }) => ({ mimeType, data }));
       setAgentError("");
       setVerification({ status: "running", detail: "Running agent turn" });
@@ -610,6 +615,7 @@ export function useAcpSession({
           kind: "user",
           id: nextId("usr"),
           text: trimmed,
+          role: by,
           ...(sentImages.length > 0 ? { images: sentImages } : {}),
           ...(context.length > 0 ? { context } : {}),
         },
@@ -617,7 +623,7 @@ export function useAcpSession({
       setSessionRunning(sessionId, true);
       try {
         const res =
-          options.dryRun || options.context
+          options.dryRun || options.context || options.role
           ? await acp.sendPrompt(sessionId, trimmed, sentImages, options)
           : sentImages.length
             ? await acp.sendPrompt(sessionId, trimmed, sentImages)
@@ -646,7 +652,7 @@ export function useAcpSession({
         }
         if (workspaceRootRef.current) {
           const listResp = await acp.listSessions(workspaceRootRef.current);
-          setSessions(ofRole(listResp.sessions));
+          setSessions(listed(listResp.sessions));
         }
         await onTurnCompleted?.();
         return { stopReason: res.stopReason, receipt, failed: Boolean(runError) };
@@ -666,7 +672,7 @@ export function useAcpSession({
         setPermissionQueue((prev) => prev.filter((item) => item.sessionId !== sessionId));
       }
     },
-    [acp, nextId, ofRole, onTurnCompleted, setSessionRunning, updateTimeline],
+    [acp, nextId, onTurnCompleted, setSessionRunning, updateTimeline],
   );
 
   const cancelTurn = useCallback(() => {
@@ -753,14 +759,14 @@ export function useAcpSession({
       }
       if (workspaceRootRef.current) {
         const listResp = await acp.listSessions(workspaceRootRef.current);
-        setSessions(ofRole(listResp.sessions));
+        setSessions(listed(listResp.sessions));
       }
       return result;
     } catch (err) {
       setAgentError(err instanceof Error ? err.message : "Could not merge the session.");
       return null;
     }
-  }, [acp, ofRole]);
+  }, [acp]);
 
   /** Rename a session; the list reloads so every view shows the new title. */
   /** Run a plan change on the open session and keep the document it returns. */
@@ -831,7 +837,7 @@ export function useAcpSession({
         await selectSession(result.sessionId, true);
         if (workspaceRootRef.current) {
           const listResp = await acp.listSessions(workspaceRootRef.current);
-          setSessions(ofRole(listResp.sessions));
+          setSessions(listed(listResp.sessions));
         }
         return result;
       } catch (err) {
@@ -839,7 +845,7 @@ export function useAcpSession({
         return null;
       }
     },
-    [acp, ofRole, selectSession],
+    [acp, selectSession],
   );
 
   const markDiffApplied = useCallback((diffId: string, applied: boolean) => {
@@ -917,6 +923,7 @@ export function useAcpSession({
     setPlanEntries([]);
     setPlans({});
     setTimelines({});
+    setPickedRoles({});
     loadedRef.current.clear();
     setWorktrees({});
     setDiffs([]);
@@ -930,7 +937,26 @@ export function useAcpSession({
     setModelHealth({ status: "unknown" });
   }, [acp]);
 
-  const timeline = (activeSessionId && timelines[activeSessionId]) || EMPTY_TIMELINE;
+  const stored = (activeSessionId && timelines[activeSessionId]) || EMPTY_TIMELINE;
+  const ownRole = sessionRole(sessions.find((info) => info.sessionId === activeSessionId));
+  // The bridge names a turn's agent only when it differs from the session's own.
+  const timeline = useMemo(
+    () =>
+      ownRole === "agent"
+        ? stored
+        : stored.map((entry) => (entry.kind === "user" && !entry.role ? { ...entry, role: ownRole } : entry)),
+    [ownRole, stored],
+  );
+  const lastTurnRole = useMemo(() => {
+    const last = timeline.filter((entry) => entry.kind === "user").at(-1);
+    return last?.kind === "user" ? (last.role ?? "agent") : ownRole;
+  }, [ownRole, timeline]);
+  const turnRole = (activeSessionId && pickedRoles[activeSessionId]) || lastTurnRole;
+  /** Pick who takes the next message of the open conversation; nothing is sent. */
+  const setTurnRole = useCallback((next: SessionRole) => {
+    const sessionId = activeSessionRef.current;
+    if (sessionId) setPickedRoles((all) => ({ ...all, [sessionId]: next }));
+  }, []);
   const promptRunning = Boolean(activeSessionId && running[activeSessionId]);
   const activeQueue = permissionQueue.filter((item) => item.sessionId === activeSessionId);
 
@@ -948,6 +974,8 @@ export function useAcpSession({
     removePlanComment,
     canEditPlan: Boolean(acp.editPlan && acp.commentOnPlan),
     timeline,
+    turnRole,
+    setTurnRole,
     diffs,
     verification,
     pendingPermission: activeQueue[0] ?? null,

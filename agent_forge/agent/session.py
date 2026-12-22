@@ -111,6 +111,17 @@ class SessionTurn:
         )
 
 
+#: Every supervisor chat had this one title before it shared the list with the others.
+_OLD_SUPERVISOR_TITLE = "Super-Agent"
+
+
+def _listed_title(title: str, turns: list[Any]) -> str:
+    """The saved title, or the first prompt where the title says nothing."""
+    first = turns[0] if turns and isinstance(turns[0], dict) else {}
+    prompt = str(first.get("prompt") or "")
+    return _summarize_title(prompt) if title == _OLD_SUPERVISOR_TITLE and prompt else title
+
+
 @dataclass(frozen=True)
 class SessionSummary:
     """Lightweight session metadata returned when listing stored sessions."""
@@ -531,7 +542,7 @@ class SessionStore:
                 SessionSummary(
                     id=str(meta["id"]),
                     repo_path=entry_repo,
-                    title=str(meta.get("title", "")),
+                    title=_listed_title(str(meta.get("title", "")), turns),
                     provider=str(meta.get("provider", "gemini")),
                     model=str(meta.get("model", "")),
                     turn_count=len(turns),

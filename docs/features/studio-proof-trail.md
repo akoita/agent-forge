@@ -12,6 +12,7 @@ Each prompt opens a chapter: it reads as a heading, with the work it led to belo
 | Cross | Failed its verify command, or ended in an error |
 | Dashed ring | Changed files, and no verify command ran |
 | Small dot | Changed no files |
+| Diamond | Started threads (Super-Agent); their cards carry the proof |
 | Pulsing dot | Is running |
 | Exclamation mark | Waits for your approval |
 
@@ -19,7 +20,7 @@ A blue ring shows the turn you are reading.
 
 ## Where it runs
 
-The Agent conversation in Agent Forge Studio (`agent-forge studio`), with every execution target. The Super-Agent chat has no trail; its thread cards carry each thread's state.
+The conversation in Agent Forge Studio (`agent-forge studio`), with every execution target. A Super-Agent turn that started threads gets a diamond; its thread cards carry each thread's state.
 
 ## How to use it
 

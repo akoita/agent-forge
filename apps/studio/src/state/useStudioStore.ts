@@ -39,8 +39,6 @@ const CODE_MODE = "code";
 export interface StudioStoreOptions {
   client: WorkspaceTransport;
   acpClient: ACPTransport;
-  /** The Super-Agent chat's connection. */
-  superAcpClient: ACPTransport;
   diagnostics: EditorDiagnostic[];
   /** The multi-project shell, when Studio can keep several projects open. */
   host?: ProjectHost;
@@ -55,7 +53,6 @@ export interface StudioStoreOptions {
 export function useStudioStore({
   client,
   acpClient,
-  superAcpClient,
   diagnostics,
   host,
   active = true,
@@ -111,7 +108,7 @@ export function useStudioStore({
   const memory = useMemoryStore(client, notices, tree.loadWorkspace);
   const superAgent = useSuperAgent({
     client,
-    acp: superAcpClient,
+    promptRunning: agent.promptRunning,
     notices,
     reloadWorkspace: tree.loadWorkspace,
     workspaceRoot: conn.connected ? conn.workspaceRoot : "",
@@ -121,10 +118,7 @@ export function useStudioStore({
     client,
     conn,
     notices,
-    resumeChats: () => {
-      agent.resumeConnection();
-      superAgent.session.resumeConnection();
-    },
+    resumeChats: agent.resumeConnection,
   });
   const sandbox = useSandboxActivity({
     client,
@@ -453,6 +447,13 @@ export function useStudioStore({
     [viewDispatch],
   );
 
+  /** Hand the next message to the other agent; the draft, panels and scroll stay as they are. */
+  const { turnRole, setTurnRole } = agent;
+  const switchAgent = useCallback(() => {
+    setTurnRole(turnRole === "supervisor" ? "agent" : "supervisor");
+    focusPrompt();
+  }, [focusPrompt, setTurnRole, turnRole]);
+
   const rewindTurn = useCallback(
     async (turn: number, scope: RewindScope) => {
       const result = await agent.rewindTurn(turn, scope);
@@ -618,6 +619,7 @@ export function useStudioStore({
     openApiKeys,
     closeApiKeys,
     focusPrompt,
+    switchAgent,
     setDraft,
     rewindTurn,
     forkTurn,

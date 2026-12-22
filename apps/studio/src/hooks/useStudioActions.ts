@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { nextTheme, THEME_LABELS, THEME_PREFERENCES, type ThemePreference } from "../theme/theme";
+import type { SessionRole } from "../types/acp";
 import type { StudioAction } from "../utils/actions";
 
 /** What the registry needs from the app: state flags and the handlers actions call. */
@@ -38,10 +39,12 @@ export interface StudioActionDeps {
   toggleActivityLabels: () => void;
   toggleMemory: () => void;
   toggleExtensions: () => void;
-  toggleSuperAgent: () => void;
+  /** Who takes the next message, for the action's title. */
+  turnRole: SessionRole;
+  switchAgent: () => void;
   /** Swarms are on and the folder has at least one. */
   hasSwarms: boolean;
-  /** Open the Super-Agent on the newest swarm. */
+  /** Open the chat on the newest swarm. */
   showSwarms: () => void;
   toggleTerminal: () => void;
   toggleVerification: () => void;
@@ -81,6 +84,14 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "file.refresh", category: "File", title: "Refresh files", enabled: d.connected && d.hasFolder, run: d.refresh },
       { id: "agent.focus", category: "Agent", title: "Focus prompt box", keys: { mod: true, key: "l" }, enabled: d.connected, run: d.focusPrompt },
       { id: "agent.new", category: "Agent", title: "New conversation", enabled: d.connected && d.hasFolder && !d.promptRunning, run: d.newConversation },
+      {
+        id: "agent.switch",
+        category: "Agent",
+        title: d.turnRole === "supervisor" ? "Switch to the Agent" : "Switch to the Super-Agent",
+        keys: { mod: true, shift: true, key: "a" },
+        enabled: d.hasSession,
+        run: d.switchAgent,
+      },
       { id: "agent.stop", category: "Agent", title: "Stop the running turn", enabled: d.promptRunning, run: d.stopTurn },
       {
         id: "agent.planMode",
@@ -95,7 +106,7 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "agent.reviewDiffs", category: "Agent", title: "Review the agent's changes", enabled: d.hasDiffs, run: d.reviewDiffs },
       { id: "agent.clearLineMarks", category: "Agent", title: "Clear the agent's line marks", enabled: d.canClearAgentLines, run: d.clearAgentLines },
       { id: "agent.verify", category: "Agent", title: "Show verification", enabled: d.connected, run: d.toggleVerification },
-      { id: "view.agent", category: "View", title: "Show or hide the agent", enabled: d.connected, run: d.toggleAgent },
+      { id: "view.agent", category: "View", title: "Show or hide the chat", enabled: d.connected, run: d.toggleAgent },
       { id: "view.sessions", category: "View", title: "Show or hide sessions", keys: { mod: true, shift: true, key: "s" }, enabled: d.connected, run: d.toggleSessions },
       { id: "view.explorer", category: "View", title: "Show or hide files", keys: { mod: true, key: "b" }, enabled: true, run: d.toggleExplorer },
       {
@@ -110,7 +121,6 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "view.processes", category: "View", title: "Show running processes", enabled: d.connected && d.canListProcesses, run: d.toggleProcesses },
       { id: "view.memory", category: "View", title: "Show or hide memory", enabled: d.connected, run: d.toggleMemory },
       { id: "view.extensions", category: "View", title: "Show skills, plugins and hooks", enabled: d.connected, run: d.toggleExtensions },
-      { id: "view.superAgent", category: "View", title: "Show or hide Super-Agent", enabled: d.connected, run: d.toggleSuperAgent },
       { id: "view.swarms", category: "View", title: "Show swarms", enabled: d.connected && d.hasSwarms, run: d.showSwarms },
       {
         id: "view.activityLabels",

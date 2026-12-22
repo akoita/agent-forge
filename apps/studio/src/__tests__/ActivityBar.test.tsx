@@ -8,18 +8,18 @@ const action = (id: string, title: string): StudioAction =>
   ({ id, title, category: "View", enabled: true, run: vi.fn() }) as unknown as StudioAction;
 
 describe("ActivityBar", () => {
-  it("shows live work and a waiting count on the Super-Agent slot", () => {
+  it("shows live work and a waiting count on the chat slot", () => {
     render(
       <ActivityBar
-        actions={[action("view.superAgent", "Show or hide Super-Agent")]}
-        pressed={{ "view.superAgent": false }}
-        badges={{ "view.superAgent": 1 }}
-        live={{ "view.superAgent": 2 }}
+        actions={[action("view.agent", "Show or hide the chat")]}
+        pressed={{ "view.agent": false }}
+        badges={{ "view.agent": 1 }}
+        live={{ "view.agent": 2 }}
       />,
     );
-    const button = screen.getByRole("button", { name: "Super-Agent" });
-    expect(button).toHaveAttribute("title", "Show or hide Super-Agent · 2 working · 1 need you");
-    expect(screen.getByTestId("live-view.superAgent")).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Chat" });
+    expect(button).toHaveAttribute("title", "Show or hide the chat · 2 working · 1 need you");
+    expect(screen.getByTestId("live-view.agent")).toBeInTheDocument();
     expect(button).toHaveTextContent("1");
   });
 
