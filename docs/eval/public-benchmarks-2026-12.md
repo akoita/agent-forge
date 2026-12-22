@@ -1,6 +1,8 @@
 # Public benchmarks: Terminal-Bench 2.0 and SWE-bench Pro, December 2026
 
-**Result:** on Claude Haiku 5.5, Agent Forge passed 8 of 15 Terminal-Bench 2.0 tasks (53%, 95% CI 27% to 80%) and 27 of 50 SWE-bench Pro tasks (54%, 95% CI 40% to 68%). Both are seeded subsets, run locally through the [Harbor adapter](../../plugins/harbor_adapter/README.md), and are not leaderboard submissions. Gemini 4 Hydrogen, the second vendor, could not be measured: its free-tier quota ran out after 5 model calls. The campaign settled $1.64 of a $5 cap; trials cancelled mid-run count at their full per-trial caps, so the ledger's upper bound is $3.19.
+**Result:** on Claude Haiku 5.5, Agent Forge passed 8 of 15 Terminal-Bench 2.0 tasks (53%, 95% CI 27% to 80%) and 27 of the 43 SWE-bench Pro tasks that were graded correctly (63%, 95% CI 49% to 77%). Both are seeded subsets, run locally through the [Harbor adapter](../../plugins/harbor_adapter/README.md), and are not leaderboard submissions. Gemini 4 Hydrogen, the second vendor, could not be measured: its free-tier quota ran out after 5 model calls. The campaign settled $1.64 of a $5 cap; trials cancelled mid-run count at their full per-trial caps, so the ledger's upper bound is $3.19.
+
+> **Corrected on 2026-12-22.** This report first gave SWE-bench Pro as 27 of 50 (54%). Seven of the 23 failures were not the agent's: a bug in our adapter made the verifier fail them whatever the agent did. They are now excluded. See [the restore bug](#findings-that-changed-the-harness).
 
 This report answers [#279](https://github.com/akoita/agent-forge/issues/279) and [#280](https://github.com/akoita/agent-forge/issues/280) in part. It is the first public-benchmark evidence for Agent Forge. It is not yet the two-vendor baseline those issues ask for.
 
@@ -51,7 +53,7 @@ Task lists, per-trial outcomes, tokens and cost are in [`public-benchmarks-2026-
 
 | Model | Passed (95% CI) | Cost | Cost per solved task | Tokens per solved task | Cache hit rate |
 | --- | --- | --- | --- | --- | --- |
-| Claude Haiku 5.5 | 27/50, 54% (40% to 68%) | $0.69 | $0.026 | 797,000 | 91% |
+| Claude Haiku 5.5 | 27/43, 63% (49% to 77%) | $0.61 | $0.023 | 706,000 | 92% |
 | Gemini 4 Hydrogen | not run (no quota) | n/a | n/a | n/a | n/a |
 
 | Repository | Passed |
@@ -64,22 +66,23 @@ Task lists, per-trial outcomes, tokens and cost are in [`public-benchmarks-2026-
 | future-architect/vuls | 2/4 |
 | navidrome | 2/5 |
 | nodebb | 2/3 |
-| protonmail/webclients | 1/4 |
-| gravitational/teleport | 1/8 |
+| protonmail/webclients | 1/1 (3 excluded) |
+| gravitational/teleport | 1/4 (4 excluded) |
 | flipt-io/flipt | 0/1 |
 
 | Run outcome | Passed | Failed |
 | --- | --- | --- |
-| Agent finished on its own | 24 | 19 |
+| Agent finished on its own | 24 | 12 |
 | Agent hit the 1,000,000-token budget | 3 | 4 |
 
-**Diagnosis.** As on Terminal-Bench, most failures (19 of 23) are the agent finishing with a patch that fails the hidden tests. The median run used 13.5 of its 75 turns. Go repositories did worst: `teleport` passed 1 of 8. Seven runs hit the token budget, and three of those still passed because the patch was already in place.
+**Diagnosis.** As on Terminal-Bench, most failures (12 of 16) are the agent finishing with a patch that fails the hidden tests. The median run used 14 of its 75 turns. Go repositories did worst: `teleport`, `vuls`, `navidrome` and `flipt` passed 5 of 14. Seven runs hit the token budget, and three of those still passed because the patch was already in place.
 
 **Integrity checks.**
 
 - **Later history hidden:** every trial ran with `isolate_git_history`. Between 223 and 57,975 commits were hidden per task. Spot checks of trajectories found `git log` and `git diff` only on the task's own history.
 - **Verifier audit:** Harbor's `nop` agent, which changes nothing, ran on 10 of the 27 passed tasks, sampled with `random.Random(2801)`. It failed all 10, so the verifier does not pass an untouched repository. The list is in `swe-bench-pro-null-audit.json`.
-- **Infrastructure reruns:** three trials failed outside the agent (two on a full disk while hiding history, one Docker Compose failure) and were rerun once. The first graded trial without an infrastructure error counts. No task was excluded.
+- **Infrastructure reruns:** three trials failed outside the agent (two on a full disk while hiding history, one Docker Compose failure) and were rerun once. The first graded trial without an infrastructure error counts.
+- **Seven tasks excluded:** their verifier could not check out its own tests, so it always reported a failure (finding 4). The patches were not kept, so they could not be graded again. `swe-bench-pro-haiku.json` lists them under `invalid`.
 
 ## Gemini 4 Hydrogen: not measured
 
@@ -90,11 +93,12 @@ The Gemini run started right after the Haiku run. The first trial got HTTP 503 (
 1. **Later Git history was visible.** SWE-bench Pro images ship the full upstream clone. In the first task, `git log --all` reached 16,032 commits past the task's base, including the fixing commit. The adapter's new `isolate_git_history` option hides them while the agent runs and restores the objects for the verifier. Every SWE-bench Pro trial here ran with it; the deterministic oracle still scores 1.0 with it on.
 2. **Prompt caching was off.** Harbor trials run without the context engine, so no cache key was sent and Anthropic cached nothing: 0% cache hits over 2.4 million input tokens on Terminal-Bench. Commit `7542d85` sends the run id as the cache key when there is no context engine. On SWE-bench Pro, the cache hit rate went from 0% to 88%, and the cost per task fell about four times. Ten SWE-bench Pro trials that ran before the fix were discarded and rerun, so the reported subset is all on one harness.
 3. **Cost is the ledger's estimate.** It prices tokens with the repository's table. Cache writes are priced as plain input, which understates them by 25% of a small share; the real invoice may be slightly higher.
+4. **Hidden Git history was not restored on Alpine images.** The adapter put the pruned objects back with `cp -n`. BusyBox `cp`, used by Alpine, skips the whole tree and still exits 0. The verifier then failed to check out its tests and graded the trial as a wrong answer. Seven of the 50 SWE-bench Pro tasks use such an image. The adapter now restores with `tar` and checks that every original ref is readable. A failed restore stops the trial with an error instead of a false failure. The bug was found on 2026-12-22, during a second run.
 
 ## Limits of this evidence
 
 - **One vendor.** Every result is Claude Haiku 5.5, an economy model. A frontier model would likely score higher.
-- **Subsets.** 15 of 89 Terminal-Bench tasks and 50 of 731 SWE-bench Pro tasks, one attempt each. The intervals are wide.
+- **Subsets.** 15 of 89 Terminal-Bench tasks and 43 of 731 SWE-bench Pro tasks, one attempt each. The intervals are wide.
 - **Not leaderboard-eligible.** The run used a local network shim, below, and a subset.
 - **No network in most SWE-bench Pro containers.** The proxy's port changed when the cloud container restarted, so 40 of the 50 graded SWE-bench Pro trials ran with no working network inside the task container. The agent still reached the model; only commands in the container were offline. SWE-bench Pro images ship their dependencies, and the official harness also runs offline.
 - **Network shim.** The cloud container that ran this campaign reaches only allowlisted hosts through a proxy. Task containers used host networking with the proxy and its CA, and the agent wrapper copied `uv` into the container after the agent finished, because the official verifier installs `uv` from `astral.sh`, which is blocked. Test assertions were unchanged. Plain-HTTP `apt` was refused by the proxy, in the agent's commands and in verifier setup.
