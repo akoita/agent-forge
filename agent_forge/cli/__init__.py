@@ -69,7 +69,7 @@ _LEGACY_NAMES: dict[str, str] = {
     "_ensure_run_or_stream_exists": "run_support",
     "_ensure_studio_ui_built": "studio",
     "_execute_with_workspace": "run_support",
-    "_exit_on_verification_failure": "run_support",
+    "_exit_unless_completed": "run_support",
     "_follow_event_stream": "run_support",
     "_format_stream_event_text": "run_support",
     "_grade_model_fix": "models",

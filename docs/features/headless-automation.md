@@ -24,7 +24,7 @@ git diff main | agent-forge run --task - --repo . \
   --output-format stream-json
 ```
 
-The command exits `0` when the run completes and verification passes, and non-zero otherwise. Logs and summaries go to stderr, so stdout holds JSON only.
+The command exits `0` when the run completes and verification passes. A failed, paused, cancelled or timed-out run exits `1`, with or without a verify command. Logs and summaries go to stderr, so stdout holds JSON only.
 
 | Need | Option |
 | --- | --- |

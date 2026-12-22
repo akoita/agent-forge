@@ -28,7 +28,7 @@ from agent_forge.cli.run_support import (
     _emit_run_output,
     _ensure_run_or_stream_exists,
     _execute_with_workspace,
-    _exit_on_verification_failure,
+    _exit_unless_completed,
     _follow_event_stream,
     _format_stream_event_text,
     _require_provider_key,
@@ -439,7 +439,7 @@ def run(
             profile=resolved_profile,
             event_writer=event_writer,
         )
-        _exit_on_verification_failure(verify_command, result.state.value)
+        _exit_unless_completed(result.state.value)
 
 
 @click.command()
@@ -670,7 +670,7 @@ def resume(
     _emit_run_output(
         result, output_format=output_format, report_file=report_file, event_writer=event_writer
     )
-    _exit_on_verification_failure(effective_verify, result.state.value)
+    _exit_unless_completed(result.state.value)
 
 
 @click.command()

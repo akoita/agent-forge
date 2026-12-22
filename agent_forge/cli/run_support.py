@@ -111,8 +111,9 @@ def _validate_verification_mode(command: str | None, queue_backend: str | None) 
         raise click.UsageError(msg)
 
 
-def _exit_on_verification_failure(command: str | None, state: str) -> None:
-    if state == "verification_failed" or (command is not None and state != "completed"):
+def _exit_unless_completed(state: str) -> None:
+    """Exit 1 for a failed, unverified, cancelled or timed-out run, so scripts can tell."""
+    if state != "completed":
         raise click.exceptions.Exit(1)
 
 
