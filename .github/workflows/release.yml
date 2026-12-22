@@ -113,6 +113,20 @@ jobs:
       - name: Verify release tag matches package version
         run: python scripts/check_release.py --tag "${GITHUB_REF_NAME}"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          # A cached package could put untrusted code in the released UI.
+          package-manager-cache: false
+
+      # The wheel and sdist ship this build, so Studio works from the release.
+      - name: Build the Studio UI
+        working-directory: apps/studio
+        run: |
+          npm ci
+          npm run build
+
       - name: Build distribution artifacts
         run: |
           pip install build
@@ -126,6 +140,11 @@ jobs:
           /tmp/release-smoke/bin/agent-forge --version | grep -F "${GITHUB_REF_NAME#v}"
           /tmp/release-smoke/bin/pip install dist/agent_forge_cloud-*.whl
           /tmp/release-smoke/bin/agent-forge system --help
+
+      - name: Smoke-test Studio from the built wheel
+        run: |
+          /tmp/release-smoke/bin/pip install "$(ls dist/agent_forge-*.whl)[service]"
+          /tmp/release-smoke/bin/python scripts/studio_wheel_smoke.py /tmp/release-smoke/bin/agent-forge
 
       - name: Generate artifact checksums
         run: cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS.txt

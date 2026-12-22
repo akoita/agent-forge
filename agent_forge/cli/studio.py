@@ -16,19 +16,40 @@ if TYPE_CHECKING:
     from rich.console import Console
 
 from agent_forge.cli._console import console, err_console
+from agent_forge.cli._extras import missing_extra_message
 from agent_forge.cli.acp import _build_acp_server_factory
 from agent_forge.cli.run_support import _build_cli_overrides
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _REPO_STUDIO_APP = Path(__file__).resolve().parents[2] / "apps" / "studio"
 
+#: The built UI inside an installed wheel (``hatch_build.py`` puts it there).
+_PACKAGED_STUDIO_DIST = Path(__file__).resolve().parents[1] / "studio_dist"
+
 
 def _resolve_studio_dist_dir(explicit: Path | None) -> Path | None:
     if explicit is not None:
         resolved = explicit.expanduser().resolve()
         return resolved if (resolved / "index.html").is_file() else None
-    repo_dist = _REPO_STUDIO_APP / "dist"
-    return repo_dist if (repo_dist / "index.html").is_file() else None
+    for dist in (_REPO_STUDIO_APP / "dist", _PACKAGED_STUDIO_DIST):
+        if (dist / "index.html").is_file():
+            return dist
+    return None
+
+
+def _require_studio_ui(dist: Path | None) -> None:
+    """Exit when an installed package has no UI to serve; every page would be a 404.
+
+    A repo checkout may run without a built UI, for the Vite dev server.
+    """
+    if dist is not None or (_REPO_STUDIO_APP / "package.json").is_file():
+        return
+    err_console.print(
+        "[red]This Agent Forge install has no Studio UI.[/red]\n"
+        "Install a newer release wheel, which includes it, run Studio from a "
+        "checkout, or pass --studio-dist with a built UI folder."
+    )
+    sys.exit(1)
 
 
 _STUDIO_SOURCE_INPUTS = ("src", "index.html", "package.json", "package-lock.json")
@@ -158,7 +179,7 @@ def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) 
     "--studio-dist",
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
-    help="Optional built Studio dist/ directory (defaults to apps/studio/dist if present).",
+    help="Built Studio UI folder (default: apps/studio/dist, or the UI in the wheel).",
 )
 @click.option(
     "--rebuild-ui/--no-rebuild-ui",
@@ -229,10 +250,7 @@ def studio_launch(
         from agent_forge.acp.browser_signin import BrowserSignInStore
         from agent_forge.acp.ws_transport import create_acp_ws_app
     except ImportError as exc:
-        err_console.print(
-            "[red]Agent Forge Studio bridge requires optional dependencies.[/red]\n"
-            f"Install them with: pip install 'agent-forge[service]' ({exc})"
-        )
+        err_console.print(missing_extra_message("Agent Forge Studio", "service", exc))
         sys.exit(1)
 
     cfg = load_config(
@@ -267,6 +285,7 @@ def studio_launch(
     if studio_dist is None and rebuild_ui:
         _ensure_studio_ui_built(_REPO_STUDIO_APP, console)
     resolved_dist = _resolve_studio_dist_dir(studio_dist)
+    _require_studio_ui(resolved_dist)
     origins = _build_studio_allowed_origins(host, port, allowed_origins)
     app = create_acp_ws_app(
         workspace_root=resolved_workspace,
