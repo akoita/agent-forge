@@ -408,6 +408,32 @@ class TestSuperAgentDispatcher:
         assert meta["usage_cost_usd"] == pytest.approx(0.003)
 
     @pytest.mark.asyncio
+    async def test_an_answer_tickets_usage_is_recorded(self, tmp_path: Path) -> None:
+        """Read-only threads cost money too; their cards showed none (petstore run 3)."""
+        repo = _init_repo(tmp_path / "repo")
+        ledger = TicketLedger(tmp_path / "ledger")
+
+        async def _planner(*_args: Any) -> list[TicketDraft]:
+            return [TicketDraft(title="Look", goal="Explain fix.py", kind=TicketKind.INVESTIGATE)]
+
+        router = SuperAgentRouter(repo_path=repo, ledger=ledger, planner_fn=_planner)
+        (ticket,) = (await router.route_input("Look at it")).tickets
+
+        async def _worker(_ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            usage = {"prompt_tokens": 500, "completion_tokens": 50, "cost_usd": 0.0007}
+            return WorkerExecutionResult(success=True, summary="It is fine.", metadata=usage)
+
+        dispatcher = SuperAgentDispatcher(
+            repo_path=repo, ledger=ledger, worker_fn=_worker, worktree_root=tmp_path / "wts"
+        )
+        await dispatcher.run_until_idle()
+
+        done = ledger.get_ticket(ticket.ticket_id)
+        assert done.state == TicketState.READY_FOR_REVIEW
+        assert done.metadata["usage_prompt_tokens"] == 500
+        assert done.metadata["usage_cost_usd"] == pytest.approx(0.0007)
+
+    @pytest.mark.asyncio
     async def test_reported_environment_problem_skips_the_retry(self, tmp_path: Path) -> None:
         """A retry would hit the same broken environment at full cost (#755)."""
         repo = _init_repo(tmp_path / "repo")

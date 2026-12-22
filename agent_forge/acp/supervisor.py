@@ -19,6 +19,7 @@ from agent_forge.acp.checkout_git import (
     commit_checkout,
     unstage_checkout,
 )
+from agent_forge.acp.super_thread_state import CHAT_ID_KEY
 from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.acp.supervisor_files import workspace_read_tools
 from agent_forge.acp.swarm_plans import (
@@ -379,6 +380,8 @@ class _Actions:
     workspace: Path
     provider: str | None
     model: str | None
+    #: The Super-Agent chat whose tools these are; its new threads carry it (#741).
+    chat_id: str = ""
 
     async def start(self, args: dict[str, Any]) -> str:
         scope = args.get("scope")
@@ -404,6 +407,8 @@ class _Actions:
                 f"\n\nYour work is checked with `{check}` when you finish. Run it "
                 "yourself first and fix what fails."
             )
+        if self.chat_id:
+            metadata = {**(metadata or {}), CHAT_ID_KEY: self.chat_id}
         item = await self.service.start_thread(
             self.workspace,
             title=_str_arg(args, "title"),
@@ -1042,6 +1047,7 @@ def create_supervisor_registry(
     provider: str | None = None,
     model: str | None = None,
     swarms: SwarmService | None = None,
+    chat_id: str = "",
 ) -> ToolRegistry:
     """Build the supervisor's tools for the workspace at *root*.
 
@@ -1051,8 +1057,9 @@ def create_supervisor_registry(
         provider: Provider for new threads' workers, by default the session's.
         model: Model for new threads' workers, by default the session's.
         swarms: Swarm service; its tools are added when swarms are enabled.
+        chat_id: The Super-Agent chat's session id, kept on the threads it starts.
     """
-    acts = _Actions(service, Path(root).resolve(), provider, model)
+    acts = _Actions(service, Path(root).resolve(), provider, model, chat_id)
     registry = ToolRegistry()
     for tool in workspace_read_tools(root):
         registry.register(tool)

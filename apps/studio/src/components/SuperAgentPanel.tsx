@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleSlash,
+  MessageSquareText,
   Clock,
   FileDiff,
   GitMerge,
@@ -99,6 +100,8 @@ export function statusLook(
       return unchecked
         ? { label: "Committed, unchecked", tone: "warn", icon: <AlertTriangle size={ICON} /> }
         : { label: "Committed", tone: "success", icon: <CheckCircle2 size={ICON} /> };
+    case "answered":
+      return { label: "Answered", tone: "success", icon: <MessageSquareText size={ICON} /> };
     case "conflict":
       return { label: "Conflict", tone: "warn", icon: <GitMerge size={ICON} /> };
     case "merged":
@@ -140,7 +143,16 @@ function useNow(active: boolean): number {
 }
 
 /** Order of the counts in the threads bar: what needs the user first. */
-const COUNT_ORDER: ThreadStatus[] = ["needs_you", "running", "checking", "queued", "ready", "conflict", "failed"];
+const COUNT_ORDER: ThreadStatus[] = [
+  "needs_you",
+  "running",
+  "checking",
+  "queued",
+  "ready",
+  "answered",
+  "conflict",
+  "failed",
+];
 
 interface ThreadCountsProps {
   counts: Partial<Record<ThreadStatus, number>>;
@@ -266,7 +278,7 @@ export function ThreadList({ threads, selectedId, onSelect }: ThreadListProps) {
 
 
 /** Statuses that wait on the user, in the order the update card lists them. */
-const NEEDS_USER: ReadonlySet<ThreadStatus> = new Set(["needs_you", "conflict", "ready", "failed"]);
+const NEEDS_USER: ReadonlySet<ThreadStatus> = new Set(["needs_you", "conflict", "ready", "answered", "failed"]);
 
 /** The thread id a supervisor tool call is about: from its output, else its input. */
 export function threadIdOf(entry: ToolCallEntry): string {
@@ -413,6 +425,17 @@ function CommittedNote({ thread }: { thread: SuperThread }) {
 }
 
 /** What the worker reported with report_problem, such as a check it could not run (#733). */
+/** A problem report's first sentence, cut to one line; the card shows the rest on demand. */
+export function problemSummary(detail: string, max = 160): string {
+  const text = detail.trim();
+  const end = text.search(/[.!?](\s|$)/);
+  const first = end >= 0 ? text.slice(0, end + 1) : text;
+  if (first.length <= max) return first;
+  const cut = first.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
 function ProblemNote({ thread }: { thread: SuperThread }) {
   const problems = thread.problems ?? [];
   if (problems.length === 0 || isActive(thread)) return null;
@@ -421,11 +444,19 @@ function ProblemNote({ thread }: { thread: SuperThread }) {
       <AlertTriangle size={ICON} />
       <div>
         <span className="thread-problem-title">The worker reported a problem</span>
-        {problems.map((problem, idx) => (
-          <span key={idx} className="thread-problem-detail">
-            {problem.detail}
-          </span>
-        ))}
+        {problems.map((problem, idx) => {
+          const short = problemSummary(problem.detail);
+          return short === problem.detail ? (
+            <span key={idx} className="thread-problem-detail">
+              {problem.detail}
+            </span>
+          ) : (
+            <details key={idx} className="thread-problem-more">
+              <summary className="thread-problem-detail">{short}</summary>
+              <span className="thread-problem-detail">{problem.detail}</span>
+            </details>
+          );
+        })}
       </div>
     </div>
   );
@@ -704,6 +735,7 @@ export function updateSentence(threads: SuperThread[]): string {
   const parts = [
     checkedReady ? `${checkedReady} committed, to open a PR, merge or apply` : "",
     uncheckedReady ? `${uncheckedReady} committed but unchecked, to review before you merge` : "",
+    count("answered") ? `${count("answered")} answered, to read` : "",
     toPull ? `${toPull} merged on GitHub, to pull` : "",
     count("needs_you") ? `${count("needs_you")} ${count("needs_you") === 1 ? "needs" : "need"} you` : "",
     count("conflict") ? `${count("conflict")} with a merge conflict` : "",
@@ -729,20 +761,59 @@ interface ThreadUpdateProps {
   busy: boolean;
   integrations: Record<string, ThreadIntegration>;
   actions: (thread: SuperThread) => Omit<ThreadActionsProps, "thread" | "busy" | "integration">;
+  /**
+   * The chat this update belongs to. Waiting threads another chat started stay
+   * folded under one line instead of reading as this chat's problems (#741).
+   * Leave it out to show every thread.
+   */
+  chatId?: string | null;
+}
+
+/** Whether a finished thread waiting for the user belongs to the chat with *chatId*. */
+function inChat(thread: SuperThread, chatId: string | null | undefined, shownInline?: ReadonlySet<string>): boolean {
+  if (chatId === undefined) return true;
+  return Boolean(shownInline?.has(thread.id)) || (Boolean(thread.chat_id) && thread.chat_id === chatId);
 }
 
 /**
  * The Super-Agent's own report at the end of the chat: what is still working,
  * then what finished and waits for the user. It updates live, without a turn.
  */
-export function ThreadUpdate({ threads, shownInline, busy, integrations, actions }: ThreadUpdateProps) {
+export function ThreadUpdate({ threads, shownInline, busy, integrations, actions, chatId }: ThreadUpdateProps) {
+  const [showEarlier, setShowEarlier] = useState(false);
   const working = threads.filter(isActive);
-  const waiting = threads.filter(
+  const allWaiting = threads.filter(
     (t) => !isActive(t) && (NEEDS_USER.has(t.status) || justMerged(t) || Boolean(t.needs_pull)),
   );
+  const waiting = allWaiting.filter((t) => inChat(t, chatId, shownInline));
+  const earlier = allWaiting.filter((t) => !inChat(t, chatId, shownInline));
   const shown = working.length > 0 ? [...working, ...waiting] : waiting;
-  if (shown.length === 0) return null;
+  if (shown.length === 0 && earlier.length === 0) return null;
   const cards = shown.filter((t) => !shownInline?.has(t.id));
+  const earlierNote =
+    earlier.length === 0 ? null : (
+      <div className="thread-update-earlier">
+        <span>
+          {earlier.length === 1
+            ? "1 thread from an earlier chat still waits for you."
+            : `${earlier.length} threads from earlier chats still wait for you.`}{" "}
+          They stay in All threads.
+        </span>
+        <button type="button" className="link-button" onClick={() => setShowEarlier((v) => !v)}>
+          {showEarlier ? "Hide them" : "Show them"}
+        </button>
+      </div>
+    );
+  if (shown.length === 0) {
+    return (
+      <section className="thread-update" aria-label="Thread update">
+        {earlierNote}
+        {showEarlier ? (
+          <EarlierCards threads={earlier} busy={busy} integrations={integrations} actions={actions} />
+        ) : null}
+      </section>
+    );
+  }
   return (
     <section className="thread-update" aria-label="Thread update">
       <div className="timeline-role">
@@ -762,7 +833,33 @@ export function ThreadUpdate({ threads, shownInline, busy, integrations, actions
         ))}
       </div>
       )}
+      {earlierNote}
+      {showEarlier ? (
+        <EarlierCards threads={earlier} busy={busy} integrations={integrations} actions={actions} />
+      ) : null}
     </section>
+  );
+}
+
+/** The folded cards of threads that earlier chats started, marked as such. */
+function EarlierCards({
+  threads,
+  busy,
+  integrations,
+  actions,
+}: Pick<ThreadUpdateProps, "threads" | "busy" | "integrations" | "actions">) {
+  return (
+    <div className="thread-update-cards thread-update-cards-earlier" aria-label="From earlier chats">
+      {threads.map((thread) => (
+        <ThreadCard
+          key={thread.id}
+          thread={thread}
+          busy={busy}
+          integration={integrations[thread.id]}
+          {...actions(thread)}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -823,6 +920,7 @@ function messageHint(status: ThreadStatus): string {
     case "needs_you":
       return "Sending approves this thread and runs it again with your message.";
     case "ready":
+    case "answered":
     case "conflict":
     case "merged":
       return "It runs again in this thread, from your current files, with your message.";
@@ -1520,6 +1618,7 @@ export function SuperAgentPanel({
   const timelineFooter = chat.promptRunning ? null : (
     <ThreadUpdate
       threads={threads}
+      chatId={chat.activeSessionId}
       shownInline={shownInline}
       busy={busy}
       integrations={integrations}

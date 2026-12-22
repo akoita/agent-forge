@@ -53,6 +53,8 @@ from agent_forge.acp.super_thread_state import (
     _STATUS_BY_STATE,
     _THREAD_SOURCE_TAG,
     _WORK_LOST_DETAIL,
+    ANSWER_KINDS,
+    CHAT_ID_KEY,
     OnReady,
     ThreadError,
     ThreadSettings,
@@ -409,6 +411,8 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
             "created_at": ticket.created_at,
             "updated_at": ticket.updated_at,
             "swarm_id": str(ticket.metadata.get("swarm_id") or ""),
+            # The chat that started it, so another chat's update leaves it out (#741).
+            "chat_id": str(ticket.metadata.get(CHAT_ID_KEY) or ""),
             "pr_url": str(ticket.metadata.get("pr_url") or ""),
             # What the worker reported with report_problem on its last run (#733).
             "problems": list(ticket.metadata.get(REPORTED_PROBLEMS_KEY) or []),
@@ -440,6 +444,9 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
         """The card's status and its one-line explanation."""
         status = _STATUS_BY_STATE.get(ticket.state, "queued")
         detail = ticket.blocked_reason or ticket.verification_summary
+        if status == "ready" and ticket.kind in ANSWER_KINDS:
+            # Its result is an answer: nothing was committed, so nothing lands.
+            status = "answered"
         if status in ("running", "checking") and not live:
             status = "failed"
             detail = _STALE_DETAIL

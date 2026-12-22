@@ -307,6 +307,7 @@ export type ThreadStatus =
   | "checking"
   | "needs_you"
   | "ready"
+  | "answered"
   | "conflict"
   | "merged"
   | "failed"
@@ -358,6 +359,8 @@ export interface SuperThread {
   needs_pull?: boolean;
   /** The swarm this thread is a member of, if any. */
   swarm_id?: string;
+  /** The Super-Agent chat that started the thread; empty for older threads (#741). */
+  chat_id?: string;
   /** For a failed thread: what went wrong and how to recover. */
   error?: ThreadError | null;
   /** The running worker asks to reach these hosts and waits for your answer (ADR-055). */
