@@ -4,6 +4,15 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **One Threads button, and one line above an open thread ([guide](docs/features/studio-layout.md)):** the thread list, swarms and thread settings share one menu in the top bar. An open thread shows its state and actions on one line under its tab, without a second Close, and an answered thread no longer offers **Cancel**. The check result moved beside **Changes**, so the bottom bar is gone unless something needs it.
+- **The desktop window's title bar is Studio's top bar ([guide](docs/features/studio-desktop.md)):** on Windows and Linux, the separate title and menu bars are gone. Tap **Alt** for the menu.
+
+### Fixed
+- **The desktop window no longer stays blank on Windows ([guide](docs/features/studio-desktop.md)):** it opened the page before Windows could reach the port Studio opened in WSL. It now waits, and shows the error when a page cannot load.
+- **The count of threads that need you agrees everywhere ([guide](docs/features/studio-super-agent.md)):** the line about earlier chats counted answers you had already been given. It now names what each thread waits for.
+- **Two Studio windows on one folder no longer clash ([guide](docs/features/studio-rewind.md)):** both could write the checkpoint store at once and show "agentforge-index.lock: File exists".
+
 ## [0.21.0] - 2026-12-22
 
 Studio now runs from the release itself: the wheel ships the interface, the Agent and the Super-Agent share one chat, and a browser stays signed in. This release also publishes benchmark results on two vendors' models.
@@ -12,13 +21,12 @@ Studio now runs from the release itself: the wheel ships the interface, the Agen
 - **One chat for the Agent and the Super-Agent ([guide](docs/features/studio-super-agent.md), [ADR-058](docs/adr/058-one-chat-with-a-role-per-turn.md)):** a switch in the prompt box, or `Ctrl+Shift+A`, picks who takes your next message. The conversation, your draft and open panels stay in place, and both agents see the same history. Each turn gets its own agent's tools and approvals, and landing a thread's work always asks once the Agent has taken a turn. Older Super-Agent chats open from the same session list. ACP clients choose with `_meta.agentForge.role` on each prompt.
 - **Public benchmark results on two vendors' models (#279, #280, [report](docs/eval/public-benchmarks-2026-12.md)):** gpt-6-luna passed 6 of 15 Terminal-Bench 2.0 tasks and 24 of 50 SWE-bench Pro tasks, next to 8 of 15 and 27 of 43 for Claude Haiku 5.5. More than half of gpt-6-luna's SWE-bench Pro runs stopped at the token budget.
 - **The proof trail in Studio ([guide](docs/features/studio-proof-trail.md)):** a strip beside the Agent conversation marks what each turn proved (verified, failed, unchecked, no changes) and jumps to it.
-- **Studio in its own desktop window (#240, [guide](docs/features/studio-desktop.md), [ADR-057](docs/adr/057-electron-desktop-window.md)):** `apps/desktop/` starts `agent-forge studio`, signs in and stops it on quit. On Windows and Linux, Studio's top bar is also the title bar. Run it from source for now; macOS is untested. `agent-forge studio --ready-json` serves such host programs.
+- **Studio in its own desktop window (#240, [guide](docs/features/studio-desktop.md), [ADR-057](docs/adr/057-electron-desktop-window.md)):** `apps/desktop/` starts `agent-forge studio`, signs in and stops it on quit. Run it from source for now; Windows and macOS are untested. `agent-forge studio --ready-json` serves such host programs.
 - **Threads ask to reach a named host (#730, [guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run), [ADR-055](docs/adr/055-thread-host-requests.md)):** a Super-Agent worker or investigate thread calls `request_host_access` with exact hostnames and a reason. Studio shows the request on the thread with **Allow for this run** and **Decline**. An allowed host joins only that thread's sandbox until the run ends; no answer within 10 minutes is a decline. `ApprovalGate` takes `callback_categories` and has `can_ask()`, so only that request reaches Studio.
 
 - **Studio stays signed in (#764, [guide](docs/features/acp-and-studio.md#staying-signed-in), [ADR-056](docs/adr/056-remembered-studio-browsers.md)):** sign in once per browser, and restarts, updates and reloads reconnect without the link. On a loopback address it has no time limit. **Disconnect** forgets the browser; `agent-forge studio --no-remember-browser` signs every browser out.
 
 ### Changed
-- **One Threads button, and one line above an open thread ([guide](docs/features/studio-layout.md)):** the thread list, swarms and thread settings share one menu in the top bar. An open thread shows its state and actions on one line under its tab, without a second Close, and an answered thread no longer offers **Cancel**. The check result moved beside **Changes**, so the bottom bar is gone unless something needs it.
 - **One thin top bar in Studio ([guide](docs/features/studio-layout.md)):** the open chat's controls moved into the top bar, so the conversation starts right under it. Each column has one header at most, **Save** and **Revert** show only with unsaved edits, and errors float instead of adding a bar.
 - **One place for each control in Studio ([guide](docs/features/studio-layout.md)):** the activity bar picks a chat and one side panel, **Changes** and **Terminal** toggle at the top right, and the theme, API keys, shortcuts and **Disconnect** sit in **Settings**. The status bar shows only what needs a look, and a receipt with nothing to read is one line.
 - **`agent-forge run` and `resume` exit 1 unless the run completed (#767, [guide](docs/features/headless-automation.md)):** a failed, paused, cancelled or timed-out run exited 0 without `--verify-command`, so a script could not tell. The documented contract was already non-zero.
@@ -26,8 +34,6 @@ Studio now runs from the release itself: the wheel ships the interface, the Agen
 - **No retry into a broken environment (#755, [guide](docs/features/studio-super-agent.md)):** when a Super-Agent worker reported an `environment` problem with `report_problem`, a failed check goes straight to you instead of a second full-cost attempt that would fail the same way. The block reason says why it was not retried. Workers return their reported problems in `WorkerExecutionResult.metadata["reported_problems"]`.
 
 ### Fixed
-- **The count of threads that need you agrees everywhere ([guide](docs/features/studio-super-agent.md)):** the line about earlier chats counted answers you had already been given. It now names what each thread waits for.
-- **Two Studio windows on one folder no longer clash ([guide](docs/features/studio-rewind.md)):** both could write the checkpoint store at once and show "agentforge-index.lock: File exists".
 - **The Studio terminal signs in again by itself:** opened after its sign-in expired, it failed with "Terminal WebSocket error". It now renews the sign-in and retries once, then offers **Reconnect**.
 - **A signed-out Studio tab says so and stops polling (#764):** a tab the bridge no longer knew kept asking for threads and swarms every minute and got 401 each time. It now shows how to sign in, and reconnects when you sign in from any tab. A reload that interrupted a renewal could also lose the sign-in; it no longer does.
 - **Old threads no longer read as the new chat's problems (#741, [guide](docs/features/studio-super-agent.md)):** each thread keeps the chat that started it (`chat_id`). A new chat's update folds waiting threads from earlier chats under one line with **Show them**; they stay in **All threads**.
