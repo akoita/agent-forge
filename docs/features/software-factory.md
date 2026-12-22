@@ -2,7 +2,7 @@
 
 Agent Forge executes and verifies a change. The Software Factory prepares the decisions around it: why the product exists, for whom, and when to stop. An agent drafts each decision as a Markdown record and argues the opposite case. A named person decides.
 
-**Status: partial and experimental.** Four record types exist today; two are planned. [ADR-054](../adr/054-software-factory-decision-records-as-portable-skills.md) records the design and Epic [#704](https://github.com/akoita/agent-forge/issues/704) tracks the rest.
+**Status: partial and experimental.** Five record types exist today. [ADR-054](../adr/054-software-factory-decision-records-as-portable-skills.md) records the design and Epic [#704](https://github.com/akoita/agent-forge/issues/704) tracks the rest.
 
 ## What it does
 
@@ -12,7 +12,7 @@ Agent Forge executes and verifies a change. The Software Factory prepares the de
 | Release | Did the release do its job: keep, adjust or roll back? | ISO/IEC/IEEE 12207 validation and transition | available |
 | Obligations and delegation | Which legal and security duties apply, and who decides each? | ISO/IEC 27001:2022 control 5.31, NIST SSDF PO.1 | available |
 | Retire | How does the product, service or deployment stop without leaving anything behind? | ISO/IEC/IEEE 12207 disposal, ITIL service retirement | available |
-| Architecture horizons | Does the architecture still serve the goals now and later? | TOGAF transition architectures | planned |
+| Architecture horizons | Does the architecture still serve the goals now and later? | TOGAF transition architectures | available |
 
 Every record names its owner, audience, limits and review date. Records say "aligned with" a standard. They are not a certification and not legal advice.
 
@@ -79,7 +79,7 @@ Keep a record outside the repository when it holds strategy you do not publish. 
 
 ## Limits
 
-- Architecture horizons and the standards map are planned.
+- There is no generated standards map. The table above is maintained by hand: in a trial, a generated map showed nothing a plain chat missed.
 - The skill has unit tests for its checker and one recorded live Agent Forge run.
 - A record cites evidence by path or link. Nothing ties a record to a Verified Run report automatically.
 - The earlier evaluator in [`plugins/software_factory/`](../../plugins/software_factory/README.md) is a separate, stopped experiment ([ADR-053](../adr/053-software-factory-offline-impact-and-evidence.md)).

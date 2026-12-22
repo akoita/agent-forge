@@ -81,7 +81,8 @@ The Software Factory prepares the decisions around a change for a named person t
 | Release record | The owner decides keep, adjust or roll back against signals written before the release and frozen. | Available after a trial on v0.20.0: the release note missed that the published wheel lacks the Studio UI. |
 | Obligations record | Which legal, regulatory and security duties apply, each with a dated source and one person who decides. | Available after a trial that caught a duty whose grace period had ended. |
 | Retire record | A checklist for stopping a product, service or deployment, with what only the owner can confirm. | Available after a replay of the retired dev deployment. |
-| Architecture horizons, standards map | A three-horizon architecture note, and a standards map from record headers. | Planned, one at a time. |
+| Architecture horizons | A three-horizon architecture note: does what is built fit the direction now, in six months and in eighteen? | Delivered. |
+| Standards map | A map of standards generated from record headers. | Tried and stopped: it showed nothing a plain chat missed. |
 
 **Stop rule:** drop a record type when its trial adds nothing to a plain checklist or costs the owner more time than the decision is worth. Stop the approach if the first three record types all stop.
 
