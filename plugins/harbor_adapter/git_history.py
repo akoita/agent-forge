@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from plugins.harbor_adapter.sandbox import HarborEnvironmentLike
 
 _CONTAINER_TAR = "/tmp/af-git-history.tar"  # noqa: S108 - path inside the task container
+_CONTAINER_TIPS = "/tmp/af-git-tips"  # noqa: S108 - path inside the task container
 _HOST_TAR = "git-history.tar"
 
 # Delete every ref except the branch HEAD points to, then drop what HEAD cannot reach.
@@ -47,6 +48,7 @@ class HiddenHistory:
     host_tar: Path
     commits_before: int
     commits_after: int
+    tips: tuple[str, ...] = ()
 
 
 async def _run(env: HarborEnvironmentLike, command: str, timeout: int) -> str:
@@ -73,6 +75,7 @@ async def hide_git_history(
         return None
     q_root = shlex.quote(root)
     before = int((await _run(env, f"cd {q_root} && git rev-list --all --count", 300)) or 0)
+    refs = await _run(env, f"cd {q_root} && git for-each-ref --format='%(objectname)'", 300)
     await _run(env, f"tar -C {q_root} -cf {_CONTAINER_TAR} .git", timeout)
     host_dir.mkdir(parents=True, exist_ok=True)
     host_tar = host_dir / _HOST_TAR
@@ -85,24 +88,52 @@ async def hide_git_history(
         msg = f"Refs still reach {reachable_all - reachable_head} commits beyond HEAD."
         raise RuntimeError(msg)
     return HiddenHistory(
-        repo_root=root, host_tar=host_tar, commits_before=before, commits_after=reachable_all
+        repo_root=root,
+        host_tar=host_tar,
+        commits_before=before,
+        commits_after=reachable_all,
+        tips=tuple(sorted(set(refs.split()))),
     )
+
+
+def _write_tips(hidden: HiddenHistory) -> Path:
+    path = hidden.host_tar.with_name("git-tips.txt")
+    path.write_text("".join(f"{tip}\n" for tip in hidden.tips), encoding="utf-8")
+    return path
 
 
 async def restore_git_objects(
     env: HarborEnvironmentLike, hidden: HiddenHistory, *, timeout: int = 900
 ) -> None:
-    """Put the pruned objects back without touching the agent's HEAD, index or branches."""
+    """Put the pruned objects back without touching the agent's HEAD, index or branches.
+
+    Object files are named after their content, so extracting over ``.git/objects``
+    never changes one the agent created. The verifier reads later commits, so a
+    restore that leaves an original ref unreadable must fail the trial as an
+    infrastructure error instead of letting it be graded as a wrong answer.
+
+    Raises:
+        RuntimeError: The objects could not be restored, or an original ref is still missing.
+    """
     await env.upload_file(hidden.host_tar, _CONTAINER_TAR)
     q_root = shlex.quote(hidden.repo_root)
-    staging = "/tmp/af-git-restore"  # noqa: S108 - path inside the task container
+    # Not `cp -n`: BusyBox (Alpine images) skips the whole tree and still exits 0.
     await _run(
         env,
-        f"rm -rf {staging} && mkdir -p {staging} && tar -C {staging} -xf {_CONTAINER_TAR} "
-        f".git/objects && cp -Rn {staging}/.git/objects/. {q_root}/.git/objects/ "
-        f"&& rm -rf {staging} {_CONTAINER_TAR}",
+        f"tar -C {q_root} -xf {_CONTAINER_TAR} .git/objects && rm -f {_CONTAINER_TAR}",
         timeout,
     )
+    if hidden.tips:
+        await env.upload_file(_write_tips(hidden), _CONTAINER_TIPS)
+        readable = await _run(
+            env,
+            f"cd {q_root} && git cat-file --batch-check < {_CONTAINER_TIPS} "
+            f"| grep -vc ' missing$'; rm -f {_CONTAINER_TIPS}",
+            300,
+        )
+        if readable != str(len(hidden.tips)):
+            msg = f"Git history restore: {readable} of {len(hidden.tips)} original refs readable."
+            raise RuntimeError(msg)
     hidden.host_tar.unlink(missing_ok=True)
 
 

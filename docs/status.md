@@ -2,7 +2,7 @@
 
 This page tells users and evaluators which Agent Forge capabilities have live-model evidence, which are only tested deterministically, and which are planned. Check it before you rely on a claim elsewhere in the docs.
 
-**Current answer:** live-model evidence exists on one vendor only, Claude Haiku 5.5. The in-repo benchmark corpus ran live on 2026-12-09 and 2026-12-10 (88% to 91% verified), and most features added since 2026-12-08 have a dated live check. On 2026-12-16, seeded subsets of two public benchmarks ran on Haiku 5.5: Terminal-Bench 2.0, 8 of 15, and SWE-bench Pro, 27 of 50 ([report](eval/public-benchmarks-2026-12.md)). No second vendor has been measured: the free-tier Gemini key ran out of quota. Milestone 19 ([#274](https://github.com/akoita/agent-forge/issues/274)) stays open for the second vendor.
+**Current answer:** live-model evidence exists on one vendor only, Claude Haiku 5.5. The in-repo benchmark corpus ran live on 2026-12-09 and 2026-12-10 (88% to 91% verified), and most features added since 2026-12-08 have a dated live check. On 2026-12-16, seeded subsets of two public benchmarks ran on Haiku 5.5: Terminal-Bench 2.0, 8 of 15, and SWE-bench Pro, 27 of 43 ([report](eval/public-benchmarks-2026-12.md)). No second vendor has been measured: the free-tier Gemini key ran out of quota. Milestone 19 ([#274](https://github.com/akoita/agent-forge/issues/274)) stays open for the second vendor.
 
 ## Status values
 
@@ -48,7 +48,7 @@ flowchart LR
 | Frontier model profiles in `agent-forge.toml` | planned: configured, not yet qualified | — | No checked-in run of `agent-forge models validate <profile> --live` |
 | Harbor benchmark adapter | measured live, one vendor | 2026-12-16 | Ran both public subsets below; spend ledger and Git history isolation in the [adapter README](../plugins/harbor_adapter/README.md). The oracle smoke task still scores 1.0 with no model call. |
 | Live Terminal-Bench baseline | measured live, one vendor, subset | 2026-12-16 | [Report](eval/public-benchmarks-2026-12.md): 8/15 (53%, 95% CI 27% to 80%) on Claude Haiku 5.5, 15 of 89 tasks, not a leaderboard run. [#279](https://github.com/akoita/agent-forge/issues/279) stays open for a second vendor. |
-| Live SWE-bench Pro or DeepSWE subset | measured live, one vendor, subset | 2026-12-16 | [Report](eval/public-benchmarks-2026-12.md): SWE-bench Pro 27/50 (54%, 95% CI 40% to 68%) on Claude Haiku 5.5, later Git history hidden. [#280](https://github.com/akoita/agent-forge/issues/280) stays open for a second vendor. |
+| Live SWE-bench Pro or DeepSWE subset | measured live, one vendor, subset | 2026-12-16 | [Report](eval/public-benchmarks-2026-12.md): SWE-bench Pro 27/43 (63%, 95% CI 49% to 77%) on Claude Haiku 5.5, later Git history hidden, 7 wrongly graded tasks excluded. [#280](https://github.com/akoita/agent-forge/issues/280) stays open for a second vendor. |
 | Second vendor's models | planned, blocked on a key | — | Every live row above ran on Claude Haiku 5.5 only. The free-tier Gemini 4 Hydrogen key ran out of quota after 5 calls on 2026-12-16. |
 | Scheduled live qualification | tested deterministically; off until enabled | 2026-12-16 | [`live-qualification.yml`](eval/live-qualification.md) runs weekly once `LIVE_QUALIFICATION_ENABLED` is set; its script passed a local Haiku 5.5 run. [#281](https://github.com/akoita/agent-forge/issues/281) |
 

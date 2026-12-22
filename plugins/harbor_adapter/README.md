@@ -121,9 +121,9 @@ Some benchmark images ship the full upstream clone, so the fixing commit is reac
 
 1. Before the run, the adapter copies `.git` to the host, then deletes every ref except the branch `HEAD` is on, and prunes what `HEAD` cannot reach.
 2. The agent runs and sees only `HEAD` and its ancestors.
-3. After the run, the adapter copies the pruned objects back, without touching `HEAD`, the index or branches, so a verifier can still check out files from later commits.
+3. After the run, the adapter puts the pruned objects back, without touching `HEAD`, the index or branches, so a verifier can still check out files from later commits.
 
-The result records `git_history.commits_before` and `commits_visible`. The trial fails at start if refs still reach commits beyond `HEAD`.
+The result records `git_history.commits_before` and `commits_visible`. The trial fails at start if refs still reach commits beyond `HEAD`, and fails at the end if an original ref is still unreadable. Rerun such a trial: its grade would be wrong.
 
 ## Recorded metadata
 

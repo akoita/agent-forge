@@ -26,7 +26,7 @@
 Agent Forge gives an AI model a task, lets it work in an isolated sandbox, and checks the result with your own command before the run succeeds. It powers an [agentic coding Studio](docs/features/acp-and-studio.md), a [framework for agentic apps](docs/features/agentic-apps.md), and [multi-agent systems](docs/system-spec.md) you can [host](docs/hosted-service.md). Coding is the first and most mature use case.
 
 > [!IMPORTANT]
-> **Alpha software.** The harness is built and tested, and live checks so far use one model (Claude Haiku 5.5). No public benchmark has run yet. The [status page](docs/status.md) says what is measured, what is only tested, and what is planned.
+> **Alpha software.** The harness is built and tested, and live checks so far mostly use one model (Claude Haiku 5.5), including [subsets of two public benchmarks](docs/eval/public-benchmarks-2026-12.md). The [status page](docs/status.md) says what is measured, what is only tested, and what is planned.
 
 ## Quick start
 
@@ -114,7 +114,7 @@ Agent Forge is **alpha**. The [status page](docs/status.md) has every capability
 | Verified runs, chat, Studio, ACP, hosted API | Available. Tested in CI with scripted models. |
 | Super-Agent | Experimental and opt-in. |
 | `system.yaml` and control-plane deployments | Experimental. Dry runs are simulated and say so; `--live` runs real agents. |
-| Live benchmarks (Terminal-Bench, SWE-bench subsets) | Planned in [milestone 19](https://github.com/akoita/agent-forge/issues/274). |
+| Live benchmarks (Terminal-Bench, SWE-bench subsets) | Subsets measured on Claude Haiku 5.5. [Report](docs/eval/public-benchmarks-2026-12.md). |
 
 ## Architecture
 
