@@ -117,6 +117,7 @@ def _run_one_turn(runtime: Any, prompt: str, output_format: str) -> None:
         run_chat_turn(runtime, prompt, event_writer=writer),
         diagnostics=sys.stderr if machine else sys.stdout,
         event_writer=writer,
+        json_errors=machine,
     )
     if writer is not None:
         writer.write_result(summary)

@@ -44,6 +44,19 @@ pip install -e ".[service]"        # [service] adds the web editor and HTTP API
 
 Run `source .venv/bin/activate` again in each new terminal. If `python3 -m venv` says `ensurepip is not available`, install `python3-venv` as shown above, delete `.venv`, and run the line again. The virtual environment is also why you never need `pip install --break-system-packages`.
 
+### Install a release instead of a checkout
+
+From the release after 0.20.0, the wheel includes the built Studio, so you need neither Git nor Node.js. Pick a version on the [releases page](https://github.com/akoita/agent-forge/releases), then:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+VERSION=<X.Y.Z>
+pip install "agent-forge[service] @ https://github.com/akoita/agent-forge/releases/download/v$VERSION/agent_forge-$VERSION-py3-none-any.whl"
+agent-forge studio
+```
+
+Expected: your browser opens Studio. `This Agent Forge install has no Studio UI` means the wheel is 0.20.0 or older, or you installed from the Git URL: pick a newer wheel or use the checkout above. For `agent-forge system`, `serve` and `deploy`, install the `agent_forge_cloud` wheel of the same version too.
+
 ### Set up a sandbox
 
 The agent runs its commands in a sandbox. By default Agent Forge uses your operating system's own sandbox and falls back to Docker ([ADR-039](adr/039-os-native-sandbox-default.md)):

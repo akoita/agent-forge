@@ -167,6 +167,9 @@ _OPTIONAL_COMMANDS: dict[str, str] = {
 }
 
 
+_RELEASES_URL = "https://github.com/akoita/agent-forge/releases"
+
+
 def _plugin_commands() -> dict[str, str]:
     """``name -> "module:attribute"`` for commands registered by installed packages."""
     return {ep.name: ep.value for ep in entry_points(group=COMMAND_ENTRY_POINT_GROUP)}
@@ -184,8 +187,10 @@ def _missing_package_command(name: str, package: str) -> click.Command:
     def _missing() -> None:
         click.echo(
             f"`agent-forge {name}` is part of the optional {package} package, "
-            f"which is not installed. It is not on PyPI yet; from an Agent Forge "
-            f"checkout, install it with: pip install -e packages/{package}",
+            f"which is not installed. It is not on PyPI yet. From an Agent Forge "
+            f"checkout, run: pip install -e packages/{package}\n"
+            f"With a release wheel, install the {package.replace('-', '_')} wheel of the "
+            f"same version: {_RELEASES_URL}",
             err=True,
         )
         raise SystemExit(1)

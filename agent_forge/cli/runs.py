@@ -430,6 +430,7 @@ def run(
             ),
             diagnostics=diag_stream,
             event_writer=event_writer,
+            json_errors=output_format == "json",
         )
         _emit_run_output(
             result,
@@ -659,7 +660,12 @@ def resume(
             stream_tokens=event_writer is not None,
         )
 
-    result = run_headless(_resume(), diagnostics=diagnostics, event_writer=event_writer)
+    result = run_headless(
+        _resume(),
+        diagnostics=diagnostics,
+        event_writer=event_writer,
+        json_errors=output_format == "json",
+    )
 
     _emit_run_output(
         result, output_format=output_format, report_file=report_file, event_writer=event_writer

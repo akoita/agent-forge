@@ -21,13 +21,33 @@ from agent_forge.cli.run_support import _build_cli_overrides
 
 _REPO_STUDIO_APP = Path(__file__).resolve().parents[2] / "apps" / "studio"
 
+#: The built UI inside an installed wheel (``hatch_build.py`` puts it there).
+_PACKAGED_STUDIO_DIST = Path(__file__).resolve().parents[1] / "studio_dist"
+
 
 def _resolve_studio_dist_dir(explicit: Path | None) -> Path | None:
     if explicit is not None:
         resolved = explicit.expanduser().resolve()
         return resolved if (resolved / "index.html").is_file() else None
-    repo_dist = _REPO_STUDIO_APP / "dist"
-    return repo_dist if (repo_dist / "index.html").is_file() else None
+    for dist in (_REPO_STUDIO_APP / "dist", _PACKAGED_STUDIO_DIST):
+        if (dist / "index.html").is_file():
+            return dist
+    return None
+
+
+def _require_studio_ui(dist: Path | None) -> None:
+    """Exit when an installed package has no UI to serve; every page would be a 404.
+
+    A repo checkout may run without a built UI, for the Vite dev server.
+    """
+    if dist is not None or (_REPO_STUDIO_APP / "package.json").is_file():
+        return
+    err_console.print(
+        "[red]This Agent Forge install has no Studio UI.[/red]\n"
+        "Install a newer release wheel, which includes it, run Studio from a "
+        "checkout, or pass --studio-dist with a built UI folder."
+    )
+    sys.exit(1)
 
 
 _STUDIO_SOURCE_INPUTS = ("src", "index.html", "package.json", "package-lock.json")
@@ -157,7 +177,7 @@ def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) 
     "--studio-dist",
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
-    help="Optional built Studio dist/ directory (defaults to apps/studio/dist if present).",
+    help="Built Studio UI folder (default: apps/studio/dist, or the UI in the wheel).",
 )
 @click.option(
     "--rebuild-ui/--no-rebuild-ui",
@@ -249,6 +269,7 @@ def studio_launch(
     if studio_dist is None and rebuild_ui:
         _ensure_studio_ui_built(_REPO_STUDIO_APP, console)
     resolved_dist = _resolve_studio_dist_dir(studio_dist)
+    _require_studio_ui(resolved_dist)
     origins = _build_studio_allowed_origins(host, port, allowed_origins)
     app = create_acp_ws_app(
         workspace_root=resolved_workspace,

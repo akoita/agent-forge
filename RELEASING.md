@@ -63,7 +63,7 @@ gh run list --repo akoita/agent-forge --workflow release.yml --limit 3
 gh release view v<X.Y.Z> --repo akoita/agent-forge
 ```
 
-Expected: both runs succeed, the wheel smoke test prints `<X.Y.Z>`, and the release has the `agent_forge` and `agent_forge_cloud` `.whl` and `.tar.gz` files and `SHA256SUMS.txt`.
+Expected: both runs succeed, the wheel smoke test prints `<X.Y.Z>`, the Studio smoke test loads the UI from the wheel, and the release has the `agent_forge` and `agent_forge_cloud` `.whl` and `.tar.gz` files and `SHA256SUMS.txt`.
 
 ## When it fails
 
