@@ -477,6 +477,12 @@ describe("StudioApp web code editor shell", () => {
     expect(transport.listTree).not.toHaveBeenCalled();
     expect(acpTransport.newSession).not.toHaveBeenCalled();
 
+    // Nothing talks about a folder before there is one.
+    for (const name of ["Chat", "Sessions", "Files", "Memory", "Extensions"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+    expect(screen.queryByRole("complementary", { name: "Workspace Explorer" })).not.toBeInTheDocument();
+
     // The picker can be dismissed even while no folder is open.
     await user.click(screen.getByRole("button", { name: "Open folder" }));
     expect(await screen.findByRole("dialog", { name: "Open a folder" })).toBeInTheDocument();

@@ -47,6 +47,20 @@ export function Workbench() {
     Boolean(views.compareWith) ||
     views.terminal;
 
+  // Every panel works on a folder, so until one is open only the welcome page shows.
+  if (conn.connected && conn.canOpenFolder && !conn.workspaceRoot) {
+    return (
+      <div className="studio-body">
+        {layout.activityHidden ? null : (
+          <ActivityBar actions={actions} pressed={{}} expanded={layout.activityExpanded} />
+        )}
+        <div className="studio-main" ref={mainRowRef}>
+          <EditorColumn visible />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="studio-body">
       {layout.activityHidden ? null : (

@@ -22,7 +22,7 @@ The window has three zones, and each control sits beside what it opens:
 - How the latest turn was checked shows beside **Changes** once a turn has run. Click it for the log.
 - The status bar shows only what needs a look: problems in open files, running servers and **Processes**. With none of these and no file open, it is not there. A message about your last action leaves after 6 seconds.
 - Verification and Processes open as a tray docked above the status bar, so they never cover the prompt box. An empty tray says what will show there and offers a button that writes the matching prompt.
-- The getting-started steps show until the first conversation starts. The terminal fills the right column when nothing else is open in it.
+- Until a folder is open, only the getting-started steps show, and the chat and panel buttons are off. The steps stay until the first conversation starts. The terminal fills the right column when nothing else is open in it.
 - When its sign-in expired, the terminal signs in again by itself. If it still cannot connect, it says so and offers **Reconnect**.
 - The **Files** tree opens with every folder closed, so a large project (build output, dependencies) loads as a short list. The folders of the open file open by themselves; a click opens or closes any folder.
 - Drag the handle between panes, or focus it and press the arrow keys, to resize the files pane or the editor.
