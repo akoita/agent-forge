@@ -178,6 +178,7 @@
       "open_port": "(self, port: 'int') -> 'PortStream'",
       "poll_session": "(self, session_id: 'str', *, wait_seconds: 'float' = 0.5, offset: 'int | None' = None, max_bytes: 'int' = 32768) -> 'SessionSnapshot'",
       "read_file": "(self, path: 'str') -> 'str'",
+      "secret_values": "(self) -> 'tuple[str, ...]'",
       "set_network_mode": "(self, mode: 'str', *, extra_domains: 'Sequence[str]' = ()) -> 'EgressPolicy | None'",
       "start": "(self, repo_path: 'str', config: 'SandboxConfig | None' = None) -> 'None'",
       "start_session": "(self, command: 'str', *, pty: 'bool' = True, max_duration_seconds: 'int | None' = None, wait_seconds: 'float' = 0.5, max_bytes: 'int' = 32768) -> 'SessionSnapshot'",

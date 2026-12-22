@@ -29,6 +29,7 @@ from agent_forge.observability import (
 )
 from agent_forge.orchestration.events import EventBus, EventType
 from agent_forge.sandbox import output_stream
+from agent_forge.sandbox.base import mask_secrets
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -767,15 +768,17 @@ async def _execute_with_retry(
             if getattr(tool, "name", "") == "execute_code":
                 call_args.setdefault("_tool_call_id", getattr(tool_call, "id", ""))
             if event_bus is not None and getattr(tool, "streams_output", False):
-                async with _live_tool_output(event_bus, run.id, tool_call):
-                    return await tool.execute(  # type: ignore[attr-defined, no-any-return]
+                async with _live_tool_output(event_bus, run.id, tool_call, sandbox):
+                    result = await tool.execute(  # type: ignore[attr-defined]
                         call_args,
                         sandbox,
                     )
-            return await tool.execute(  # type: ignore[attr-defined, no-any-return]
-                call_args,
-                sandbox,
-            )
+            else:
+                result = await tool.execute(  # type: ignore[attr-defined]
+                    call_args,
+                    sandbox,
+                )
+            return _masked(result, sandbox)
 
         except ToolExecutionError as exc:
             if attempt < _TOOL_MAX_RETRIES:
@@ -851,11 +854,38 @@ _LIVE_OUTPUT_FLUSH_S = 0.1
 _LIVE_OUTPUT_MAX_CHARS = 64_000
 
 
+def _sandbox_secrets(sandbox: object) -> tuple[str, ...]:
+    """The sandbox's own credentials; none for a sandbox that keeps none."""
+    reader = getattr(sandbox, "secret_values", None)
+    values = reader() if callable(reader) else ()
+    if not isinstance(values, (tuple, list)):
+        return ()  # a test double, not a real sandbox
+    return tuple(v for v in values if isinstance(v, str) and v)
+
+
+def _masked(result: ToolResult, sandbox: Sandbox) -> ToolResult:
+    """*result* with the sandbox's own credentials masked (#753).
+
+    A process can print its environment or a generated settings file that
+    holds the per-run egress proxy password; it must not reach the model,
+    the transcript or a client.
+    """
+    secrets = _sandbox_secrets(sandbox)
+    if not secrets:
+        return result
+    output = mask_secrets(result.output, secrets)
+    error = mask_secrets(result.error, secrets) if result.error else result.error
+    if output == result.output and error == result.error:
+        return result
+    return replace(result, output=output, error=error)
+
+
 @contextlib.asynccontextmanager
 async def _live_tool_output(
     bus: EventBus,
     run_id: str,
     tool_call: object,
+    sandbox: Sandbox | None = None,
 ) -> AsyncIterator[None]:
     """Publish ``TOOL_OUTPUT`` deltas for the output a tool streams while it runs.
 
@@ -884,6 +914,8 @@ async def _live_tool_output(
         if pending:
             delta = "".join(pending)
             pending.clear()
+            if sandbox is not None:
+                delta = mask_secrets(delta, _sandbox_secrets(sandbox))
             await _emit(bus, EventType.TOOL_OUTPUT, run_id, {**base, "delta": delta})
 
     async def _pump() -> None:

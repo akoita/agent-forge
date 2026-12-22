@@ -280,6 +280,18 @@ class EgressProxyServer:
         return self._bound_port
 
     @property
+    def secret_values(self) -> tuple[str, ...]:
+        """Credentials sandbox processes see, in every form they may print them.
+
+        The per-run token appears in the proxy URL (``HTTPS_PROXY``, generated
+        tool settings) and base64-encoded in ``Proxy-Authorization`` headers.
+        """
+        if not self._auth_token:
+            return ()
+        encoded = base64.b64encode(f"af:{self._auth_token}".encode()).decode()
+        return (self._auth_token, encoded)
+
+    @property
     def proxy_url(self) -> str:
         """Proxy URL advertised to sandbox processes."""
         if self._bound_port is None:
