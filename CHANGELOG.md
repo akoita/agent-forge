@@ -4,8 +4,13 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-22
+
+Studio now runs from the release itself: the wheel ships the interface, the Agent and the Super-Agent share one chat, and a browser stays signed in. This release also publishes benchmark results on two vendors' models.
+
 ### Added
 - **One chat for the Agent and the Super-Agent ([guide](docs/features/studio-super-agent.md), [ADR-058](docs/adr/058-one-chat-with-a-role-per-turn.md)):** a switch in the prompt box, or `Ctrl+Shift+A`, picks who takes your next message. The conversation, your draft and open panels stay in place, and both agents see the same history. Each turn gets its own agent's tools and approvals, and landing a thread's work always asks once the Agent has taken a turn. Older Super-Agent chats open from the same session list. ACP clients choose with `_meta.agentForge.role` on each prompt.
+- **Public benchmark results on two vendors' models (#279, #280, [report](docs/eval/public-benchmarks-2026-12.md)):** gpt-6-luna passed 6 of 15 Terminal-Bench 2.0 tasks and 24 of 50 SWE-bench Pro tasks, next to 8 of 15 and 27 of 43 for Claude Haiku 5.5. More than half of gpt-6-luna's SWE-bench Pro runs stopped at the token budget.
 - **The proof trail in Studio ([guide](docs/features/studio-proof-trail.md)):** a strip beside the Agent conversation marks what each turn proved (verified, failed, unchecked, no changes) and jumps to it.
 - **Studio in its own desktop window (#240, [guide](docs/features/studio-desktop.md), [ADR-057](docs/adr/057-electron-desktop-window.md)):** `apps/desktop/` starts `agent-forge studio`, signs in and stops it on quit. On Windows and Linux, Studio's top bar is also the title bar. Run it from source for now; macOS is untested. `agent-forge studio --ready-json` serves such host programs.
 - **Threads ask to reach a named host (#730, [guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run), [ADR-055](docs/adr/055-thread-host-requests.md)):** a Super-Agent worker or investigate thread calls `request_host_access` with exact hostnames and a reason. Studio shows the request on the thread with **Allow for this run** and **Decline**. An allowed host joins only that thread's sandbox until the run ends; no answer within 10 minutes is a decline. `ApprovalGate` takes `callback_categories` and has `can_ask()`, so only that request reaches Studio.
