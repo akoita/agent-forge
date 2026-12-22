@@ -174,7 +174,7 @@ Type a request, such as `fix the failing test`. Then use `/diff` to see the chan
 
 ### 4. Use the web editor (Studio)
 
-Agent Forge Studio is a browser editor with a file tree, Monaco editor, terminal and agent panel. It runs locally on your machine. There is no separate desktop app.
+Agent Forge Studio is a browser editor with a file tree, Monaco editor, terminal and agent panel. It runs locally on your machine. To skip the setup below, install the [desktop app](features/studio-desktop.md#install-it).
 
 **You also need:** Node.js 22 or newer, and the `[service]` extra from the install step.
 

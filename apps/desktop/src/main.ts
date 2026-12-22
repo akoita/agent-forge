@@ -2,8 +2,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, dialog, Menu, session, shell, type MenuItemConstructorOptions, type Session } from "electron";
 import { StudioBridge, type StudioAddress } from "./bridge.js";
-import { commandFromSettings, defaultCommand, type LaunchCommand } from "./command.js";
+import { commandFromSettings, defaultCommand, SETTINGS_TEMPLATE, type LaunchCommand } from "./command.js";
 import { isWebLink, linkLimiter, mayUsePermission, originOf } from "./policy.js";
+import { shippedRuntime } from "./runtime.js";
 import { altTap, overlayColors } from "./titlebar.js";
 
 /** Studio's top bar without its bottom line. */
@@ -18,9 +19,11 @@ let quitting = false;
 const mayOpenLink = linkLimiter();
 const bridge = new StudioBridge((log) => void recover("Studio stopped.", log));
 
-function launchCommand(): LaunchCommand {
+const runtime = app.isPackaged ? shippedRuntime(process.resourcesPath, process.platform, process.env) : null;
+
+async function launchCommand(): Promise<LaunchCommand> {
   const custom = existsSync(settingsPath()) ? commandFromSettings(readFileSync(settingsPath(), "utf8")) : null;
-  return custom ?? defaultCommand(process.platform, process.env);
+  return custom ?? (await runtime?.prepare()) ?? defaultCommand(process.platform, process.env);
 }
 
 /** In memory only: the sign-in cookie ends with the app and never reaches the disk. */
@@ -92,12 +95,20 @@ async function show(window: BrowserWindow): Promise<void> {
 
 async function startStudio(): Promise<void> {
   try {
-    const started = await bridge.start(launchCommand(), app.getPath("home"));
+    const command = await launchCommand();
+    if (quitting) return;
+    const started = await bridge.start(command, app.getPath("home"));
     address = started;
     for (const window of BrowserWindow.getAllWindows()) void show(window);
   } catch (error) {
     if (!quitting) await recover("Studio could not start.", (error as Error).message);
   }
+}
+
+function startHint(): string {
+  if (!runtime) return "Install Agent Forge first, or set the command that starts it in the settings file.";
+  if (process.platform !== "win32") return "The settings file can name another Agent Forge to start.";
+  return "Studio runs in WSL 2. If you do not have it, run wsl --install in PowerShell, restart Windows, and try again.";
 }
 
 async function recover(title: string, detail: string): Promise<void> {
@@ -108,7 +119,7 @@ async function recover(title: string, detail: string): Promise<void> {
     type: "error",
     title: "Agent Forge Studio",
     message: title,
-    detail: `${detail.slice(-1_500)}\n\nInstall Agent Forge first, or set the command that starts it in the settings file.`,
+    detail: `${detail.slice(-1_500)}\n\n${startHint()}`,
     buttons: ["Try Again", "Open Settings File", "Quit"],
     defaultId: 0,
     cancelId: 2,
@@ -123,8 +134,7 @@ async function recover(title: string, detail: string): Promise<void> {
 
 function openSettings(): void {
   if (!existsSync(settingsPath())) {
-    const { file, args } = defaultCommand(process.platform, process.env);
-    writeFileSync(settingsPath(), `${JSON.stringify({ command: [file, ...args] }, null, 2)}\n`);
+    writeFileSync(settingsPath(), `${JSON.stringify(SETTINGS_TEMPLATE, null, 2)}\n`);
   }
   void shell.openPath(settingsPath());
 }
