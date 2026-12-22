@@ -7,6 +7,7 @@ Open Studio in its own window instead of a browser tab. The app starts Studio fo
 - Starts `agent-forge studio`, signs in, and shows Studio. You need no terminal, link or token.
 - Stops Studio and its sandboxes when you quit, also after a crash.
 - **File → New Window** opens a second window on the same Studio. Starting the app twice does the same.
+- On Windows and Linux, Studio's top bar is also the title bar, in Studio's own theme. Tap **Alt** for the menu. macOS keeps its usual bars.
 - Opens links, pull requests and previews in your normal browser.
 - When Studio cannot start, shows the reason, with **Try Again** and **Open Settings File**.
 
@@ -24,7 +25,7 @@ npm start
 
 A window opens with **Starting Agent Forge Studio…**, then Studio.
 
-On Windows, run these commands in Windows, not in WSL. The app starts the `agent-forge` installed in your default WSL 2 distribution. This path has unit tests only and has not been run on Windows yet.
+On Windows, run these commands in Windows, not in WSL. The app starts the `agent-forge` installed in your default WSL 2 distribution. The window waits until Windows can reach Studio, about a second after it starts in WSL.
 
 ## Choose the command
 
@@ -40,6 +41,7 @@ The command must keep `--ready-json`. Add any other [`agent-forge studio`](acp-a
 
 - There is no installer or automatic update yet ([#242](https://github.com/akoita/agent-forge/issues/242)).
 - The app does not install Agent Forge.
+- It has not been run on macOS yet.
 - The folder picker is Studio's own, not the system's. It shows the folders where Studio runs, which on Windows is WSL.
 
 ## How to test it

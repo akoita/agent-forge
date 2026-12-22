@@ -9,7 +9,8 @@ import {
   formatElapsed,
   problemSummary,
   threadIdOf,
-  ThreadsToggle,
+  ThreadsMenu,
+  earlierSentence,
   updateSentence,
 } from "../components/SuperAgentPanel";
 import type { ToolCallEntry } from "../components/ToolCallCard";
@@ -148,10 +149,11 @@ describe("SuperAgentPanel", () => {
       counts: { running: 1, ready: 1, needs_you: 1 },
     });
     // The summary sits in the header; the list stays closed until opened.
-    const toggle = screen.getByRole("button", { name: /All threads/ });
+    const toggle = screen.getByRole("button", { name: /^Threads/ });
     expect(screen.getByRole("complementary", { name: "Chat" }).querySelector(".agent-panel-header")).toContainElement(toggle);
     expect(screen.queryByRole("region", { name: "Threads" })).not.toBeInTheDocument();
-    expect(toggle).toHaveTextContent("1 working");
+    // What needs you comes first; the other counts are in the menu.
+    expect(toggle).toHaveTextContent("1 needs you");
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     const list = screen.getByRole("region", { name: "Threads" });
@@ -212,7 +214,9 @@ describe("SuperAgentPanel", () => {
     expect(within(view).getByText(/runs again in this thread, from your current files/)).toBeInTheDocument();
     await user.type(within(view).getByLabelText("Message thread Add health route"), "Also add a test{Enter}");
     expect(handlers.onMessageThread).toHaveBeenCalledWith(summary.id, "Also add a test");
-    await user.click(within(view).getByRole("button", { name: /Close/ }));
+    // The tab names and closes the thread: the view repeats neither.
+    expect(within(view).queryByRole("button", { name: /Close/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Close thread Add health route" }));
     expect(handlers.onSelectThread).toHaveBeenCalledWith(null);
   });
 
@@ -386,18 +390,18 @@ describe("SuperAgentPanel", () => {
       },
     });
     expect(screen.queryByLabelText("Check each thread with")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Thread settings" }));
+    await user.click(screen.getByRole("button", { name: /^Threads/ }));
     expect(screen.getByText(/claude-haiku-5-5/)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Check each thread with"), "pytest -q");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(handlers.onSaveSettings).toHaveBeenCalledWith("pytest -q", "ask", "off");
-    await user.click(screen.getByRole("button", { name: "Thread settings" }));
+    await user.click(screen.getByRole("button", { name: /^Threads/ }));
     await user.click(screen.getByLabelText("Open a pull request"));
     expect(screen.getByText(/Your checkout is not touched/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(handlers.onSaveSettings).toHaveBeenLastCalledWith(null, "pull_request", "off");
     // Threads have no network unless the user picks the registries (#636).
-    await user.click(screen.getByRole("button", { name: "Thread settings" }));
+    await user.click(screen.getByRole("button", { name: /^Threads/ }));
     expect(screen.getByLabelText("No network")).toBeChecked();
     await user.click(screen.getByLabelText("Package registries only"));
     expect(screen.getByText(/Nothing else is reachable/)).toBeInTheDocument();
@@ -633,7 +637,17 @@ describe("SuperAgentPanel", () => {
       "Threads finished. Waiting for you: 1 committed, to open a PR, merge or apply, " +
         "2 committed but unchecked, to review before you merge.",
     );
-    render(<ThreadsToggle total={3} counts={{ ready: 3 }} unchecked={2} open={false} onToggle={() => {}} />);
+    expect(earlierSentence(threads)).toBe("From earlier chats: 1 to merge or apply, 2 unchecked, to review.");
+    render(
+      <ThreadsMenu
+        tab="threads"
+        onTab={() => {}}
+        onClose={() => {}}
+        counts={{ ready: 3 }}
+        unchecked={2}
+        parts={{ threads: <p>list</p> }}
+      />,
+    );
     expect(screen.getByTitle("1 committed")).toHaveTextContent("1 committed");
     expect(screen.getByTitle("2 unchecked")).toHaveTextContent("2 unchecked");
   });
@@ -741,9 +755,11 @@ describe("thread tabs", () => {
     });
     const legacy = thread({ id: "tkt-legacy0001", title: "Legacy thread", status: "failed", live: false, chat_id: "" });
     const mine = thread({ id: "tkt-mine000001", title: "This chat's work", status: "failed", live: false });
-    renderPanel({ threads: [old, legacy, mine] });
+    // An answer another chat already gave waits for nothing.
+    const read = thread({ id: "tkt-read000001", title: "Old answer", status: "answered", live: false, chat_id: "sess_old" });
+    renderPanel({ threads: [old, legacy, mine, read] });
     const update = screen.getByLabelText("Thread update");
-    expect(update).toHaveTextContent("2 threads from earlier chats still wait for you.");
+    expect(update).toHaveTextContent("From earlier chats: 1 needs you, 1 failed.");
     expect(within(update).getByLabelText("Thread card This chat's work")).toBeInTheDocument();
     expect(within(update).queryByLabelText("Thread card Old blocked work")).toBeNull();
     await user.click(within(update).getByRole("button", { name: "Show them" }));
@@ -767,6 +783,12 @@ describe("thread tabs", () => {
     expect(card).not.toHaveTextContent("Committed");
     expect(within(card).queryByRole("button", { name: /Apply|Merge|Open PR/ })).toBeNull();
     expect(updateSentence([answered])).toBe("Threads finished. Waiting for you: 1 answered, to read.");
+    cleanup();
+    // It is over, so its view offers no Cancel, and no empty Steps section.
+    renderPanel({ threads: [answered], selectedThreadId: answered.id });
+    const view = screen.getByLabelText("Thread Test sandbox internet access");
+    expect(within(view).queryByRole("button", { name: /Cancel|Stop/ })).toBeNull();
+    expect(within(view).queryByText("Steps")).toBeNull();
     cleanup();
   });
 

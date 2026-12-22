@@ -4,6 +4,11 @@ import { app, BrowserWindow, dialog, Menu, session, shell, type MenuItemConstruc
 import { StudioBridge, type StudioAddress } from "./bridge.js";
 import { commandFromSettings, defaultCommand, type LaunchCommand } from "./command.js";
 import { isWebLink, linkLimiter, mayUsePermission, originOf } from "./policy.js";
+import { altTap, overlayColors } from "./titlebar.js";
+
+/** Studio's top bar without its bottom line. */
+const BAR_HEIGHT = 39;
+const mergedBar = process.platform !== "darwin";
 
 const settingsPath = (): string => path.join(app.getPath("userData"), "desktop.json");
 const startingPage = path.join(import.meta.dirname, "..", "static", "starting.html");
@@ -37,6 +42,8 @@ function openWindow(): BrowserWindow {
     minWidth: 720,
     minHeight: 480,
     title: "Agent Forge Studio",
+    // Studio's top bar is the title bar. macOS keeps its own.
+    ...(mergedBar ? { titleBarStyle: "hidden" as const, titleBarOverlay: { height: BAR_HEIGHT } } : {}),
     webPreferences: { session: studioSession(), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   const { webContents } = window;
@@ -47,6 +54,17 @@ function openWindow(): BrowserWindow {
   webContents.on("will-navigate", (event) => {
     if (originOf(event.url) !== address?.origin) event.preventDefault();
   });
+  if (mergedBar) {
+    webContents.on("did-change-theme-color", (_event, color) => {
+      if (color) window.setTitleBarOverlay({ ...overlayColors(color), height: BAR_HEIGHT });
+    });
+    // The menu bar is hidden with the title bar: Alt opens the menu instead.
+    const tapped = altTap();
+    webContents.on("before-input-event", (_event, input) => {
+      if (tapped(input)) Menu.getApplicationMenu()?.popup({ window, x: 8, y: BAR_HEIGHT });
+    });
+    window.on("blur", () => tapped(null));
+  }
   webContents.on("will-attach-webview", (event) => event.preventDefault());
   void show(window);
   return window;
@@ -61,8 +79,14 @@ async function show(window: BrowserWindow): Promise<void> {
       if (originOf(window.webContents.getURL()) === address.origin) await window.loadFile(startingPage);
       await window.loadURL(address.connectUrl);
     }
-  } catch {
-    // A newer load replaced this one, or the window closed.
+  } catch (error) {
+    const { code } = error as { code?: string };
+    // A newer load replaced this one, the window closed, or another window reported it already.
+    if (code === "ERR_ABORTED" || window.isDestroyed() || !address || quitting) return;
+    address = null;
+    await bridge.stop();
+    // Only the code: the message holds the address with its token.
+    await recover("The window could not load Studio.", code ?? "Unknown error");
   }
 }
 
@@ -123,6 +147,7 @@ function buildMenu(): Menu {
       submenu: [
         {
           label: "Reload",
+          accelerator: "CmdOrCtrl+R",
           click: () => {
             const window = BrowserWindow.getFocusedWindow();
             if (window) void show(window);

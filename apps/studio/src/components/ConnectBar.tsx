@@ -1,7 +1,7 @@
-import { Columns2, FolderOpen, GitCompare, Search, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Columns2, FolderOpen, GitCompare, PanelLeft, Search, SquareTerminal, type LucideIcon } from "lucide-react";
 import { formatChord, type StudioAction } from "../utils/actions";
 import { useState, type FormEvent } from "react";
-import type { GitStatusResponse } from "../types/workspace";
+import type { GitStatusResponse, VerificationSummary } from "../types/workspace";
 import { GitRepoChip } from "./GitRepoChip";
 import { ProjectTabs } from "./ProjectTabs";
 import type { ProjectHost } from "../state/projects";
@@ -26,6 +26,13 @@ interface ConnectBarProps {
   pressed?: Record<string, boolean>;
   /** Hunks or diffs waiting for review. */
   changeCount?: number;
+  /** How the latest turn was checked; opens the verification log. */
+  verification?: VerificationSummary;
+  verificationOpen?: boolean;
+  onOpenVerification?: () => void;
+  /** The side bar is hidden: its button then carries what needs you. */
+  sideBarHidden?: boolean;
+  waitingCount?: number;
   /** Receives the element the open chat puts its header in. */
   headerSlotRef?: (element: HTMLElement | null) => void;
 }
@@ -50,10 +57,16 @@ export function ConnectBar({
   actions = [],
   pressed = {},
   changeCount = 0,
+  verification,
+  verificationOpen = false,
+  onOpenVerification,
+  sideBarHidden = false,
+  waitingCount = 0,
   headerSlotRef,
 }: ConnectBarProps) {
   const byId = new Map(actions.map((action) => [action.id, action]));
   const palette = byId.get("palette.open");
+  const sideBar = byId.get("view.activityBar");
   const [tokenInput, setTokenInput] = useState("");
   const folderName = workspaceRoot.split(/[\\/]/).filter(Boolean).pop() ?? "";
   const waitingForFolder = connected && Boolean(onOpenFolder) && !workspaceRoot;
@@ -68,8 +81,26 @@ export function ConnectBar({
   return (
     <header className="studio-topbar">
       <div className="studio-brand">
-        <span className="studio-brand-mark" title="Agent Forge Studio">
-          <SquareTerminal className="studio-brand-icon" size={18} aria-hidden="true" />
+        <span className="studio-brand-mark" title={connected ? undefined : "Agent Forge Studio"}>
+          {connected && sideBar ? (
+            <button
+              type="button"
+              className="topbar-toggle"
+              aria-label="Side bar"
+              aria-pressed={!sideBarHidden}
+              title={`${sideBar.title}${sideBar.keys ? ` (${formatChord(sideBar.keys)})` : ""}${
+                sideBarHidden && waitingCount > 0 ? ` · ${waitingCount} need you` : ""
+              }`}
+              onClick={sideBar.run}
+            >
+              <PanelLeft size={18} strokeWidth={1.75} aria-hidden="true" />
+              {sideBarHidden && waitingCount > 0 ? (
+                <span className="topbar-count">{waitingCount > 99 ? "99+" : waitingCount}</span>
+              ) : null}
+            </button>
+          ) : (
+            <SquareTerminal className="studio-brand-icon" size={18} aria-hidden="true" />
+          )}
           <span className={connected ? "sr-only" : "studio-brand-title"}>Agent Forge Studio</span>
         </span>
         {host && connected ? (
@@ -108,6 +139,19 @@ export function ConnectBar({
               <button type="button" className="studio-topbar-hint" title={`Search every action${palette.keys ? ` (${formatChord(palette.keys)})` : ""}`} aria-label="Actions" onClick={palette.run}>
                 <Search size={14} aria-hidden="true" />
                 <span className="topbar-label">Actions</span>
+              </button>
+            ) : null}
+            {/* Before the first check there is no result to show. */}
+            {verification && onOpenVerification && (verification.status !== "idle" || verificationOpen) ? (
+              <button
+                type="button"
+                className={`verification-pill verification-${verification.status}`}
+                aria-label={`Verify: ${verification.status}`}
+                title={`${verification.detail}. Open the verification log`}
+                aria-expanded={verificationOpen}
+                onClick={onOpenVerification}
+              >
+                {verification.status}
               </button>
             ) : null}
             <div className="topbar-toggles" role="group" aria-label="Right column">

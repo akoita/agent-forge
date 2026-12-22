@@ -903,6 +903,8 @@ export interface StudioLayout {
   theme: ThemePreference;
   /** Activity bar shows labels beside its icons. Shared by every folder, like the theme. */
   activityExpanded: boolean;
+  /** Activity bar is hidden; the top bar's first button brings it back. Shared by every folder. */
+  activityHidden?: boolean;
   /** Browser notifications when a turn ends or needs the user. Shared by every folder. */
   notifications?: boolean;
 }

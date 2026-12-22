@@ -92,7 +92,7 @@ Every turn that called a tool ends with a receipt. It is one line: a check or a 
 
 ## Checking a failed command
 
-The **Verify** pill in the status bar shows how the latest turn was checked:
+The pill beside **Changes** in the top bar shows how the latest turn was checked:
 
 | Pill | Meaning |
 | --- | --- |

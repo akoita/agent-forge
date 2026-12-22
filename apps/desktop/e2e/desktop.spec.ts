@@ -30,6 +30,16 @@ test("starts Studio, signs in, survives a reload and stops Studio on quit", asyn
 
   const origin = new URL(page.url()).origin;
   expect(page.url()).not.toContain("token");
+  if (process.platform !== "darwin") {
+    // Studio's top bar is the title bar, and its controls stay clear of the window buttons.
+    const clear = await page.evaluate(() => {
+      const overlay = (navigator as unknown as { windowControlsOverlay: { getTitlebarAreaRect(): DOMRect } }).windowControlsOverlay;
+      const buttons = [...document.querySelectorAll(".studio-topbar button")].map((b) => b.getBoundingClientRect().right);
+      return { free: innerWidth - overlay.getTitlebarAreaRect().right, over: Math.max(...buttons) - overlay.getTitlebarAreaRect().right };
+    });
+    expect(clear.free).toBeGreaterThan(0);
+    expect(clear.over).toBeLessThanOrEqual(0);
+  }
   // The page is plain web content: no Node.js, and no way out of Studio's origin.
   expect(await page.evaluate(() => typeof (globalThis as { require?: unknown }).require)).toBe("undefined");
   await page.evaluate(() => {

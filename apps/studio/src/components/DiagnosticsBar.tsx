@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { EditorDiagnostic, PreviewPort, VerificationSummary } from "../types/workspace";
+import type { EditorDiagnostic, PreviewPort } from "../types/workspace";
 
 interface DiagnosticsBarProps {
   activePath: string | null;
@@ -7,7 +7,6 @@ interface DiagnosticsBarProps {
   dirty: boolean;
   diagnostics: EditorDiagnostic[];
   statusMessage: string;
-  verification?: VerificationSummary;
   onSelectDiagnostic: (diag: EditorDiagnostic) => void;
   /** Servers the agent started in its sandbox. */
   previewPorts?: PreviewPort[];
@@ -15,9 +14,6 @@ interface DiagnosticsBarProps {
   runningProcesses?: number;
   processesOpen?: boolean;
   onToggleProcesses?: () => void;
-  /** Opens the verification panel from the Verify pill. */
-  onOpenVerification?: () => void;
-  verificationOpen?: boolean;
 }
 
 export function DiagnosticsBar({
@@ -26,25 +22,19 @@ export function DiagnosticsBar({
   dirty,
   diagnostics,
   statusMessage,
-  verification,
   onSelectDiagnostic,
   previewPorts = [],
   runningProcesses = 0,
   processesOpen = false,
   onToggleProcesses,
   onOpenPreview,
-  onOpenVerification,
-  verificationOpen = false,
 }: DiagnosticsBarProps) {
   const [expanded, setExpanded] = useState(false);
   const errors = diagnostics.filter((d) => d.severity === "error").length;
-  // Before the first check there is no result to show.
-  const checked = verification && (verification.status !== "idle" || verificationOpen);
   const warnings = diagnostics.filter((d) => d.severity === "warning").length;
 
   const lasting =
     diagnostics.length > 0 ||
-    Boolean(checked) ||
     (Boolean(onOpenPreview) && previewPorts.length > 0) ||
     Boolean(onToggleProcesses) ||
     Boolean(activePath);
@@ -86,24 +76,6 @@ export function DiagnosticsBar({
               {warnings > 0 ? <span>Warnings: {warnings}</span> : null}
               {errors + warnings === 0 ? <span>Notes: {diagnostics.length}</span> : null}
             </button>
-          ) : null}
-          {checked && onOpenVerification ? (
-            <button
-              type="button"
-              className={`verification-pill verification-${verification.status}`}
-              title={`${verification.detail}. Open the verification log`}
-              aria-expanded={verificationOpen}
-              onClick={onOpenVerification}
-            >
-              Verify: {verification.status}
-            </button>
-          ) : checked ? (
-            <span
-              className={`verification-pill verification-${verification.status}`}
-              title={verification.detail}
-            >
-              Verify: {verification.status}
-            </span>
           ) : null}
           {onOpenPreview && previewPorts.length > 0 ? (
             <span className="ports-tray" role="group" aria-label="Agent servers">

@@ -13,7 +13,6 @@ interface SettingsMenuProps {
 const ITEMS: { id: string; label: string; danger?: boolean }[] = [
   { id: "settings.apiKeys", label: "API keys…" },
   { id: "help.shortcuts", label: "Keyboard shortcuts" },
-  { id: "view.activityLabels", label: "" },
   { id: "session.disconnect", label: "Disconnect", danger: true },
 ];
 

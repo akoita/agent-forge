@@ -5,7 +5,6 @@ import {
   ArrowDownToLine,
   FileDown,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   CircleSlash,
   MessageSquareText,
@@ -13,6 +12,7 @@ import {
   FileDiff,
   GitMerge,
   Wand2,
+  Layers,
   Loader2,
   Play,
   RotateCcw,
@@ -170,33 +170,93 @@ function ThreadCounts({ counts, unchecked = 0 }: ThreadCountsProps) {
 
 interface ThreadsToggleProps {
   total: number;
-  counts: Partial<Record<ThreadStatus, number>>;
-  /** Committed threads that no check ran on. */
-  unchecked?: number;
+  /** Threads and decisions waiting for an answer; the same number as on the Chat button. */
+  waiting: number;
+  working: number;
   open: boolean;
   onToggle: () => void;
 }
 
+/** The parts of the threads menu, which share one place under the top bar. */
+export type ThreadsTab = "threads" | "swarms" | "settings";
+
 /**
- * The thread summary that sits in the Super-Agent header: a count and live
- * status chips. It opens the full list under the header, so the panel keeps
- * one bar instead of two.
+ * The one thread control in the top bar: how many need you, else how many
+ * work. Everything else about threads is in the menu it opens.
  */
-export function ThreadsToggle({ total, counts, unchecked = 0, open, onToggle }: ThreadsToggleProps) {
+export function ThreadsToggle({ total, waiting, working, open, onToggle }: ThreadsToggleProps) {
   return (
     <button
       type="button"
       className="thread-list-head"
       aria-expanded={open}
-      aria-controls="super-thread-list"
-      title={open ? "Hide the thread list" : "Show every thread with its status"}
+      aria-controls="super-threads-menu"
+      title={open ? "Close the threads menu" : "Every thread with its status, swarms and thread settings"}
       onClick={onToggle}
     >
-      {open ? <ChevronDown size={ICON} /> : <ChevronRight size={ICON} />}
-      <span className="thread-list-title">All threads</span>
-      <span className="thread-list-total">{total}</span>
-      <ThreadCounts counts={counts} unchecked={unchecked} />
+      <Layers size={15} strokeWidth={1.75} aria-hidden="true" />
+      <span>Threads</span>
+      {total > 0 ? <span className="thread-list-total">{total}</span> : null}
+      {waiting > 0 ? (
+        <span className="thread-count tone-warn" title={`${waiting} ${waiting === 1 ? "needs" : "need"} you`}>
+          <ShieldAlert size={ICON} aria-hidden="true" />
+          {waiting}
+          <span className="thread-count-label">{waiting === 1 ? " needs you" : " need you"}</span>
+        </span>
+      ) : working > 0 ? (
+        <span className="thread-count tone-info" title={`${working} working`}>
+          <Loader2 size={ICON} className="super-spin" aria-hidden="true" />
+          {working}
+          <span className="thread-count-label"> working</span>
+        </span>
+      ) : null}
     </button>
+  );
+}
+
+interface ThreadsMenuProps {
+  tab: ThreadsTab;
+  onTab: (tab: ThreadsTab) => void;
+  onClose: () => void;
+  counts: Partial<Record<ThreadStatus, number>>;
+  unchecked?: number;
+  /** The menu's parts; one without content has no tab. */
+  parts: Partial<Record<ThreadsTab, ReactNode>>;
+  /** Whether swarms are on in this folder, shown on their tab. */
+  swarmsEnabled?: boolean;
+}
+
+/** What the top bar's Threads button opens: the threads, the swarms and the thread settings. */
+export function ThreadsMenu({ tab, onTab, onClose, counts, unchecked, parts, swarmsEnabled = false }: ThreadsMenuProps) {
+  return (
+    <div className="threads-menu" id="super-threads-menu">
+      <div className="threads-menu-head">
+        <div className="threads-menu-tabs" role="group" aria-label="Threads menu">
+          {parts.threads ? (
+            <button type="button" aria-pressed={tab === "threads"} onClick={() => onTab("threads")}>
+              All threads
+            </button>
+          ) : null}
+          {parts.swarms ? (
+            <button type="button" aria-pressed={tab === "swarms"} onClick={() => onTab("swarms")}>
+              Swarms
+              {swarmsEnabled ? null : <span className="swarms-off">off</span>}
+              <span className="experimental-badge">Experimental</span>
+            </button>
+          ) : null}
+          {parts.settings ? (
+            <button type="button" aria-pressed={tab === "settings"} onClick={() => onTab("settings")}>
+              Thread settings
+            </button>
+          ) : null}
+        </div>
+        {tab === "threads" ? <ThreadCounts counts={counts} unchecked={unchecked} /> : null}
+        <button type="button" className="super-icon-btn" aria-label="Close the threads menu" onClick={onClose}>
+          <X size={ICON} />
+        </button>
+      </div>
+      {parts[tab]}
+    </div>
   );
 }
 
@@ -206,7 +266,7 @@ interface ThreadListProps {
   onSelect: (id: string) => void;
 }
 
-/** Every thread with its live status; opened from the header's thread summary. */
+/** Every thread with its live status; opened from the top bar's Threads button. */
 export function ThreadList({ threads, selectedId, onSelect }: ThreadListProps) {
   const now = useNow(threads.some(isActive));
   return (
@@ -252,6 +312,9 @@ export function ThreadList({ threads, selectedId, onSelect }: ThreadListProps) {
   );
 }
 
+
+/** Statuses that need an action. An answer from an earlier chat was already given there. */
+const NEEDS_ACTION: ReadonlySet<ThreadStatus> = new Set(["needs_you", "conflict", "ready", "failed"]);
 
 /** Statuses that wait on the user, in the order the update card lists them. */
 const NEEDS_USER: ReadonlySet<ThreadStatus> = new Set(["needs_you", "conflict", "ready", "answered", "failed"]);
@@ -730,6 +793,22 @@ export function updateSentence(threads: SuperThread[]): string {
   return `Threads finished.${done}${waiting}${problems}`;
 }
 
+/** "From earlier chats: 4 need you, 2 to merge or apply, 1 failed." The first number matches the badge. */
+export function earlierSentence(threads: SuperThread[]): string {
+  const count = (status: ThreadStatus) => threads.filter((t) => t.status === status).length;
+  const toPull = threads.filter((t) => t.needs_pull).length;
+  const unchecked = threads.filter((t) => t.status === "ready" && t.unchecked).length;
+  const parts = [
+    count("needs_you") ? `${count("needs_you")} ${count("needs_you") === 1 ? "needs" : "need"} you` : "",
+    count("ready") > unchecked ? `${count("ready") - unchecked} to merge or apply` : "",
+    unchecked ? `${unchecked} unchecked, to review` : "",
+    count("conflict") ? `${count("conflict")} with a merge conflict` : "",
+    toPull ? `${toPull} to pull` : "",
+    count("failed") ? `${count("failed")} failed` : "",
+  ].filter(Boolean);
+  return `From earlier chats: ${parts.join(", ")}.`;
+}
+
 interface ThreadUpdateProps {
   threads: SuperThread[];
   /** Threads the chat already shows as cards; the update names them without repeating the card. */
@@ -762,7 +841,9 @@ export function ThreadUpdate({ threads, shownInline, busy, integrations, actions
     (t) => !isActive(t) && (NEEDS_USER.has(t.status) || justMerged(t) || Boolean(t.needs_pull)),
   );
   const waiting = allWaiting.filter((t) => inChat(t, chatId, shownInline));
-  const earlier = allWaiting.filter((t) => !inChat(t, chatId, shownInline));
+  const earlier = allWaiting.filter(
+    (t) => !inChat(t, chatId, shownInline) && (NEEDS_ACTION.has(t.status) || Boolean(t.needs_pull)),
+  );
   const shown = working.length > 0 ? [...working, ...waiting] : waiting;
   if (shown.length === 0 && earlier.length === 0) return null;
   const cards = shown.filter((t) => !shownInline?.has(t.id));
@@ -770,10 +851,7 @@ export function ThreadUpdate({ threads, shownInline, busy, integrations, actions
     earlier.length === 0 ? null : (
       <div className="thread-update-earlier">
         <span>
-          {earlier.length === 1
-            ? "1 thread from an earlier chat still waits for you."
-            : `${earlier.length} threads from earlier chats still wait for you.`}{" "}
-          They stay in All threads.
+          {earlierSentence(earlier)}
         </span>
         <button type="button" className="link-button" onClick={() => setShowEarlier((v) => !v)}>
           {showEarlier ? "Hide them" : "Show them"}
@@ -845,7 +923,6 @@ interface ThreadViewProps {
   summary: SuperThread | null;
   busy: boolean;
   integration?: ThreadIntegration;
-  onBack: () => void;
   onMessage: (text: string) => Promise<void> | void;
   onApprove?: () => void;
   /** Answer the running worker's request to reach named hosts. */
@@ -911,7 +988,6 @@ export function ThreadView({
   summary,
   busy,
   integration,
-  onBack,
   onMessage,
   onApprove,
   onAnswerHostRequest,
@@ -947,29 +1023,23 @@ export function ThreadView({
   if (!base) {
     return (
       <div className="thread-view">
-        <div className="thread-view-head">
-          <button type="button" className="super-btn super-btn-quiet" onClick={onBack}>
-            <X size={ICON} /> Close
-          </button>
-        </div>
         <p className="thread-empty">This thread is no longer listed.</p>
       </div>
     );
   }
   const look = statusLook(base.status, base.unchecked, base.no_change, base.landed, base.needs_pull);
   const live = isActive(base);
-  const canCancel = !["merged", "failed", "cancelled"].includes(base.status);
+  // An answered thread is over: there is nothing left to cancel.
+  const canCancel = !["merged", "failed", "cancelled", "answered"].includes(base.status);
 
   const chips = (composer?.configOptions ?? []).filter((opt) => THREAD_CHIPS.has(opt.id));
 
   return (
     <div className="thread-view" aria-label={`Thread ${base.title}`}>
-      <div className="thread-view-head">
-        <button type="button" className="super-btn super-btn-quiet" onClick={onBack}>
-          <X size={ICON} /> Close
-        </button>
-        <div className="thread-view-title">
-          <h2>{base.title}</h2>
+      {/* The tab above names the thread and closes it, so its state and actions share the first line. */}
+      <h2 className="sr-only">{base.title}</h2>
+      <div className="thread-view-body">
+        <div className="thread-view-head">
           <div className="thread-view-meta">
             <span className={`thread-badge tone-${look.tone}`}>
               {look.icon}
@@ -978,15 +1048,12 @@ export function ThreadView({
             <span title={KIND_HINTS[base.kind]}>
               {READ_ONLY_KINDS.has(base.kind) ? `${base.kind}, read-only` : base.kind}
             </span>
-            {base.attempts > 0 ? <span>attempt {base.attempts}</span> : null}
+            {base.attempts > 1 ? <span>attempt {base.attempts}</span> : null}
             {base.started_at ? (
               <span>{formatElapsed(base.started_at, base.finished_at, now)}</span>
             ) : null}
           </div>
-        </div>
-      </div>
-
-      <div className="thread-actions">
+          <div className="thread-actions">
         {base.status === "needs_you" && !hostRequest && onApprove ? (
           <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={onApprove}>
             <Play size={ICON} /> Let it run
@@ -1016,9 +1083,8 @@ export function ThreadView({
             <X size={ICON} /> {live ? "Stop" : "Cancel"}
           </button>
         ) : null}
-      </div>
-
-      <div className="thread-view-body">
+          </div>
+        </div>
         {hostRequest ? (
           <ThreadHostRequestCard request={hostRequest} busy={busy} onAnswer={onAnswerHostRequest} />
         ) : null}
@@ -1050,6 +1116,7 @@ export function ThreadView({
           </details>
         ) : null}
 
+        {live || activity.length > 0 ? (
         <section className="thread-section">
           <h3>
             {live ? <Loader2 size={ICON} className="super-spin" /> : null}
@@ -1057,7 +1124,7 @@ export function ThreadView({
           </h3>
           {activity.length === 0 ? (
             <p className="super-muted">
-              {live ? "Starting…" : "No steps recorded in this Studio session."}
+              Starting…
             </p>
           ) : (
             <ol className="thread-steps" ref={stepsRef}>
@@ -1074,6 +1141,7 @@ export function ThreadView({
             </p>
           ) : null}
         </section>
+        ) : null}
 
         {base.status === "failed" && base.branch ? (
           <p className="thread-committed">

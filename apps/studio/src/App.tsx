@@ -78,6 +78,11 @@ export function StudioApp({
             conn.canOpenFolder ? () => viewDispatch({ type: "set", patch: { folderPicker: true } }) : undefined
           }
           onConnect={store.connectWithToken}
+          verification={store.agent.verification}
+          verificationOpen={views.verification}
+          onOpenVerification={() => viewDispatch({ type: "toggleTray", tray: "verification" })}
+          sideBarHidden={layout.activityHidden ?? false}
+          waitingCount={store.superAgent.waitingCount + store.agent.waitingSessionIds.length}
           headerSlotRef={setHeaderSlot}
           actions={actions}
           pressed={{

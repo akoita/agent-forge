@@ -56,9 +56,6 @@ export function StudioFooter() {
         dirty={activeTab?.dirty ?? false}
         diagnostics={store.diagnostics}
         statusMessage={store.notices.statusMessage}
-        verification={agent.verification}
-        verificationOpen={views.verification}
-        onOpenVerification={() => viewDispatch({ type: "toggleTray", tray: "verification" })}
         previewPorts={sandbox.ports}
         onOpenPreview={client.forwardPreviewPort ? (p) => void sandbox.openPreview(p) : undefined}
         runningProcesses={sandbox.runningCount}

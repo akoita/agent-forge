@@ -4,6 +4,16 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **One Threads button, and one line above an open thread ([guide](docs/features/studio-layout.md)):** the thread list, swarms and thread settings share one menu in the top bar. An open thread shows its state and actions on one line under its tab, without a second Close, and an answered thread no longer offers **Cancel**. The check result moved beside **Changes**, so the bottom bar is gone unless something needs it.
+- **Hide or collapse the side bar ([guide](docs/features/studio-layout.md)):** **Collapse** on the bar keeps only icons, and the first button of the top bar (`Ctrl+Shift+B`) hides it. Studio remembers both, and shows what needs you on that button while the bar is hidden.
+- **The desktop window's title bar is Studio's top bar ([guide](docs/features/studio-desktop.md)):** on Windows and Linux, the separate title and menu bars are gone. Tap **Alt** for the menu.
+
+### Fixed
+- **The desktop window no longer stays blank on Windows ([guide](docs/features/studio-desktop.md)):** it opened the page before Windows could reach the port Studio opened in WSL. It now waits, and shows the error when a page cannot load.
+- **The count of threads that need you agrees everywhere ([guide](docs/features/studio-super-agent.md)):** the line about earlier chats counted answers you had already been given. It now names what each thread waits for.
+- **Two Studio windows on one folder no longer clash ([guide](docs/features/studio-rewind.md)):** both could write the checkpoint store at once and show "agentforge-index.lock: File exists".
+
 ## [0.21.0] - 2026-12-22
 
 Studio now runs from the release itself: the wheel ships the interface, the Agent and the Super-Agent share one chat, and a browser stays signed in. This release also publishes benchmark results on two vendors' models.

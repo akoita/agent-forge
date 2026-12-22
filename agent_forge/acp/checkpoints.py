@@ -107,6 +107,16 @@ def _safe_ref_part(value: str) -> str:
     return "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in value)[:80] or "_"
 
 
+_STORE_LOCKS: dict[Path, threading.Lock] = {}
+_STORE_LOCKS_GUARD = threading.Lock()
+
+
+def _store_lock(git_dir: Path) -> threading.Lock:
+    """The one lock for a store folder: two windows on one project share its git index."""
+    with _STORE_LOCKS_GUARD:
+        return _STORE_LOCKS.setdefault(git_dir, threading.Lock())
+
+
 class CheckpointStore:
     """Snapshots of one workspace folder in a private git store.
 
@@ -118,7 +128,7 @@ class CheckpointStore:
         digest = hashlib.sha256(str(self.workspace).encode()).hexdigest()[:16]
         base = Path(root) if root is not None else default_checkpoint_root()
         self.git_dir = base / digest
-        self._lock = threading.Lock()
+        self._lock = _store_lock(self.git_dir)
         self._ready = False
         self._pruned = False
 

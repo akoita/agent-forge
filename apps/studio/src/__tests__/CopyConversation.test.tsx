@@ -55,7 +55,7 @@ describe("copying conversation content", () => {
     );
   });
 
-  it("copies one message or the whole chat", async () => {
+  it("copies one message", async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     renderPanel();
@@ -64,8 +64,5 @@ describe("copying conversation content", () => {
     await user.click(perMessage[1]);
     expect(writeText).toHaveBeenLastCalledWith("The merge is **blocked**.");
     expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Copy the whole conversation as Markdown" }));
-    expect(writeText).toHaveBeenLastCalledWith(conversationMarkdown(timeline));
   });
 });
