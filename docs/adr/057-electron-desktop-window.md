@@ -67,7 +67,7 @@ The test machine had no GPU, so a real desktop will narrow the scrolling gap. Wi
 - Every Studio feature works in the desktop app at once, including the folder picker, live file sync and the terminal.
 - On Windows the bridge runs in WSL 2 while the window is a Windows app. Closing stdin ends the bridge there too, which killing `wsl.exe` does not guarantee.
 - The download is about 100 MB, and Electron needs a major upgrade about every eight weeks. Dependabot opens the updates.
-- The app needs Agent Forge installed. Bundling it is part of [#242](https://github.com/akoita/agent-forge/issues/242).
+- The installers bring their own Agent Forge ([ADR-059](059-desktop-installers-ship-agent-forge.md)).
 - [#241](https://github.com/akoita/agent-forge/issues/241) no longer needs an stdio host or `node-pty`. Launching other ACP agents belongs in the bridge, where the browser gets it too.
 - The shell is small, so replacing it stays cheap.
 

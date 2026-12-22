@@ -1,0 +1,153 @@
+name: Desktop installers
+
+# Builds each installer, installs it, and starts the installed app. The Release
+# workflow calls this one and attaches the results.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/desktop/**"
+      - "scripts/build_desktop_runtime.py"
+      - "hatch_build.py"
+      - "pyproject.toml"
+      - ".github/workflows/desktop-installers.yml"
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.11.32"
+  # The macOS app is signed ad hoc, which uses no certificate or secret.
+  CSC_FOR_PULL_REQUEST: "true"
+
+jobs:
+  unix:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest, file: deb }
+          - { name: macOS, os: macos-latest, file: dmg }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          # A cached package could put untrusted code in the installers.
+          package-manager-cache: false
+
+      - name: Build Studio and the Agent Forge that the app ships
+        run: |
+          pip install "uv==${UV_VERSION}"
+          npm --prefix apps/studio ci
+          npm --prefix apps/studio run build
+          python scripts/build_desktop_runtime.py --archive
+
+      - name: Build the installer
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          version="$(python -c 'import tomllib; print(tomllib.load(open("../../pyproject.toml", "rb"))["project"]["version"])')"
+          npm run package -- "-c.extraMetadata.version=${version}"
+
+      - name: Install it and start the app (Linux)
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./release/*.deb
+          DESKTOP_APP="/opt/Agent Forge Studio/agent-forge-studio" xvfb-run -a npx playwright test installed
+
+      - name: Install it and start the app (macOS)
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/studio-dmg release/*.dmg
+          cp -R "/tmp/studio-dmg/Agent Forge Studio.app" /Applications/
+          hdiutil detach /tmp/studio-dmg
+          codesign --verify --deep --strict "/Applications/Agent Forge Studio.app"
+          DESKTOP_APP="/Applications/Agent Forge Studio.app/Contents/MacOS/Agent Forge Studio" npx playwright test installed
+          codesign --verify --deep --strict "/Applications/Agent Forge Studio.app"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-${{ matrix.file }}
+          path: apps/desktop/release/*.${{ matrix.file }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Hand the Linux runtime to the Windows build
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wsl-runtime
+          path: apps/desktop/build/runtime-*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  windows:
+    name: Windows
+    needs: [unix]
+    if: ${{ !cancelled() }} # A macOS failure must not hide a Windows one.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: wsl-runtime
+          path: apps/desktop/build
+
+      - name: Build the installer
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          npm ci
+          version="$(python -c 'import tomllib; print(tomllib.load(open("../../pyproject.toml", "rb"))["project"]["version"])')"
+          npm run package -- "-c.extraMetadata.version=${version}"
+
+      # The runner has no WSL distribution, so this stops at the starting page.
+      - name: Install it and open the app
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          Start-Process -Wait (Get-ChildItem release\*.exe).FullName -ArgumentList "/S"
+          $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "Agent Forge Studio.exe"
+          $env:DESKTOP_APP = $app.FullName
+          npx playwright test installed
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $left = Get-ChildItem $env:LOCALAPPDATA -Filter "*-updater"
+          if ($left) { throw "The installer left a copy of itself in $left" }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-exe
+          path: apps/desktop/release/*.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

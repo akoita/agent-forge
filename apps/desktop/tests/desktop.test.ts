@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { parseReadyLine, StudioBridge, waitUntilReachable } from "../src/bridge.js";
-import { commandFromSettings, defaultCommand } from "../src/command.js";
+import { commandFromSettings, defaultCommand, SETTINGS_TEMPLATE } from "../src/command.js";
 import { isWebLink, linkLimiter, mayUsePermission } from "../src/policy.js";
+import { shippedRuntime, type Runner } from "../src/runtime.js";
 import { altTap, overlayColors } from "../src/titlebar.js";
 
 const READY = { event: "agent-forge-studio-ready", connect_url: "http://127.0.0.1:4100/#token=t" };
@@ -22,7 +26,50 @@ describe("launch command", () => {
   it("reads a custom command and refuses a malformed one", () => {
     expect(commandFromSettings('{"command":["af","studio"]}')).toEqual({ file: "af", args: ["studio"] });
     expect(commandFromSettings("{}")).toBeNull();
+    expect(commandFromSettings(JSON.stringify(SETTINGS_TEMPLATE))).toBeNull();
     expect(() => commandFromSettings('{"command":"af studio"}')).toThrow(/list of strings/);
+  });
+});
+
+describe("shipped Agent Forge", () => {
+  const folder = () => mkdtempSync(path.join(tmpdir(), "af it's-"));
+
+  it("is absent from a checkout", () => {
+    expect(shippedRuntime(folder(), "linux", {})).toBeNull();
+    expect(shippedRuntime(folder(), "win32", {})).toBeNull();
+  });
+
+  it("runs from the app's own folder through the login shell", async () => {
+    const resources = folder();
+    mkdirSync(path.join(resources, "runtime/bin"), { recursive: true });
+    writeFileSync(path.join(resources, "runtime/bin/python3"), "");
+    const command = await shippedRuntime(resources, "linux", { SHELL: "/bin/bash" })!.prepare();
+    expect(command.file).toBe("/bin/bash");
+    const quoted = path.join(resources, "runtime/bin/python3").replace("'", "'\\''");
+    expect(command.args[1]).toBe(`exec '${quoted}' -I -B -m agent_forge.cli studio --ready-json --port 0`);
+  });
+
+  it("is unpacked in WSL once, and reports why it could not be", async () => {
+    const resources = folder();
+    const archive = path.join(resources, "runtime-0.22.0-0123456789ab.tar.gz");
+    writeFileSync(archive, "");
+    const runtime = shippedRuntime(resources, "win32", {})!;
+    const calls: { script: string; input: string | undefined }[] = [];
+    const answers = (...codes: number[]): Runner => async (command, input) => {
+      calls.push({ script: command.args.slice(3).join(" "), input });
+      return { code: codes.shift()!, output: "no space left" };
+    };
+    const python = ".local/share/agent-forge-desktop/0.22.0-0123456789ab/bin/python3";
+    const command = await runtime.prepare(answers(1, 0));
+    expect(calls[0]!.script).toBe(`test -x ${python}`);
+    expect(calls[1]!.input).toBe(archive);
+    expect(calls[1]!.script).not.toContain('"');
+    expect(command.args.at(-1)).toContain(`exec ~/${python} -I -B`);
+
+    calls.length = 0;
+    expect(await runtime.prepare(answers(0))).toEqual(command);
+    expect(calls).toHaveLength(1);
+    await expect(runtime.prepare(answers(1, 2))).rejects.toThrow(/exit code 2[^]*no space left/);
   });
 });
 
