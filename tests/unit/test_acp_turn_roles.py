@@ -260,6 +260,7 @@ def test_every_way_to_land_work_asks_in_a_shared_chat(repo: Path) -> None:
     landing = {
         "integrate_thread",
         "apply_thread",
+        "apply_threads",
         "open_pull_request",
         "pull_branch",
         "set_when_done",

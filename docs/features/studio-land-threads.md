@@ -1,0 +1,75 @@
+# Land Super-Agent threads
+
+Bring the work of finished [Super-Agent threads](studio-super-agent.md) into your files or your branch, in any folder.
+
+## What it does
+
+A committed thread lands in one of three ways. Studio picks the first button for your folder:
+
+| Button | What it does | Your checkout | First when |
+| --- | --- | --- | --- |
+| **Open PR** | Pushes the branch to `origin` and opens a GitHub pull request into your current branch. Needs a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN`, or `agent-forge auth login github`). | Not touched until you **Pull**. | `origin` is on GitHub |
+| **Apply all** | Adds every finished thread to your files as uncommitted edits, merged line by line with your own edits. | Changed files are updated; nothing is staged or committed. | No GitHub remote |
+| **Merge** | Merges the branch into your current branch with `git merge`. | Files the thread changed are updated; your other edits stay. | Never first; always offered in a git folder |
+
+```mermaid
+flowchart LR
+  C[Committed on its branch] -->|Open PR| P[Pull request on GitHub]
+  P -->|merged on GitHub| L[Card offers Pull]
+  L -->|Pull: fast-forward only| B[In your branch]
+  C -->|Apply all| A[Uncommitted edits in your files]
+  A -->|you review and commit| B
+  C -->|Merge| B
+```
+
+## Apply all
+
+Without a GitHub remote, one line under the threads says how many finished and how many passed their check. Choose **Review** to read the changes, then **Apply all**.
+
+```mermaid
+flowchart TD
+  A[Apply all] --> B[Combine the threads and your edits in a private copy]
+  B --> C{Check command passes?}
+  C -->|no| N[Your files stay as they were. Read the output, or Apply anyway]
+  C -->|yes, or none is set| W[Your files get the changes, uncommitted]
+  B -->|lines clash| R[That thread resolves it in its own worktree]
+  R -->|finished| O[1 thread waits to be applied]
+  W --> U[Undo takes the whole batch back]
+```
+
+- **Check.** The folder's check command runs once, on the combined result, in a sandbox. Without a folder check, the threads' own check commands run instead. If you edit one of the same files meanwhile, nothing is written and Studio asks you to apply again.
+- **Undo.** It keeps edits you made since. When they touch the same lines, nothing is undone. It works for the last batch, until you commit.
+- **One thread only.** Open the **…** menu on its card and choose **Apply only this thread** or **Merge with git**.
+- **Apply as they finish.** Turn it on under **Threads → Thread settings**. Only threads that passed their check are applied; the others wait. It is off by default, and the Super-Agent cannot turn it on. A thread that keeps clashing waits for you after two tries.
+
+Threads start by themselves but your files change only on your click, or by that setting. [ADR-060](../adr/060-apply-finished-threads-together.md) gives the reasons.
+
+## Pull requests, clashes and merges
+
+- **Pull request, the usual way.** Studio checks open pull requests on GitHub about once a minute. When one merges there, the card says so and offers **Pull**. Pull fast-forwards your branch from `origin`. It refuses, with the reason, when your branch has its own commits or your uncommitted edits touch the same files.
+- **Applying one thread.** It writes nothing unless every file merges cleanly. When your edits change the same lines as the thread, the card names the files and nothing changes. Your staged changes stay staged. In **Review diff**, **Apply to my file** applies one file the same way.
+- **When lines clash.** The card offers two ways forward:
+  - **Resolve with the thread** runs the thread again from its own work, with your current version of each clashing file merged in and conflict markers where lines clash. The thread resolves them in its worktree and commits. Your files and index are not touched. When the thread is ready again, applying it merges cleanly.
+  - **Apply with conflict markers** writes the change into your files, with `<<<<<<< your files` and `>>>>>>> thread` markers around the clashing lines. Fix them, then commit. A file that one side added or removed still blocks this; resolve it with the thread instead.
+- **Merge.** Studio never stashes or rewrites your uncommitted changes. When they would block a merge, because they overlap the thread's files or some are staged, **Merge with git** is disabled in the card's menu, with the reason. Apply still works. When the overlapping files match the thread's copy exactly, the thread started from those uncommitted edits: commit them and the merge brings in only the thread's own work.
+
+## Folders that are not git repositories
+
+Threads also run in a plain folder. Studio keeps a private git copy of the folder under `~/.agent-forge/folder-copies/`, never inside it, and refreshes the copy each time a thread starts. Heavy or generated directories such as `node_modules/`, `.venv/` and `__pycache__/` are not copied. The line at the top of the Super-Agent names what was left out. A folder with more than 20,000 files is too big to copy: make it a git repository instead.
+
+- Bring the work in with **Apply all**, as in a git folder, with the same check and **Undo**. **Merge** and **Open PR** are hidden, because there is no branch or remote.
+- The **Merge into my branch** policy applies finished threads to the folder instead. **Open a pull request** waits for you.
+- **Make it a git repository**, at the top of the Super-Agent, runs `git init` and commits the folder's files, with the heavy directories listed in `.git/info/exclude`. Afterwards Merge and pull requests work. Apply or finish the threads started on the private copy first; they stay with the copy.
+
+## How to test it
+
+```bash
+pytest tests/unit/test_super_thread_batch.py tests/unit/test_super_threads.py -v
+(cd apps/studio && npx vitest run src/__tests__/ThreadBatchBar.test.tsx)
+```
+
+## Related
+
+- [Super-Agent in Studio](studio-super-agent.md)
+- [ADR-060: Finished threads are applied together](../adr/060-apply-finished-threads-together.md)
+- [ADR-058: One chat with a role per turn](../adr/058-one-chat-with-a-role-per-turn.md)

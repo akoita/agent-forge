@@ -986,11 +986,20 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadAction(threadId, "resolve");
   }
 
-  private async threadsPost(path: string): Promise<ThreadsResponse> {
+  applyThreads(threadIds: string[], skipCheck = false): Promise<ThreadsResponse> {
+    return this.threadsPost("apply-batch", { thread_ids: threadIds, skip_check: skipCheck });
+  }
+
+  undoApplyThreads(): Promise<ThreadsResponse> {
+    return this.threadsPost("undo-batch");
+  }
+
+  private async threadsPost(path: string, body?: Record<string, unknown>): Promise<ThreadsResponse> {
     const resp = await this.send(this.url(`/workspace/super/threads/${path}`), {
       method: "POST",
       credentials: "include",
       headers: this.postHeaders(),
+      ...(body ? { body: JSON.stringify(body) } : {}),
     });
     if (!resp.ok) {
       throw new Error(await parseErrorDetail(resp));

@@ -427,7 +427,7 @@ export interface ThreadSettings {
   configured_network?: ThreadNetwork;
 }
 
-export type OnReady = "ask" | "merge" | "pull_request";
+export type OnReady = "ask" | "apply" | "merge" | "pull_request";
 
 export type ThreadNetwork = "off" | "registries";
 
@@ -590,6 +590,28 @@ export interface ThreadFolder {
   /** `github` for a GitHub `origin`, `other` for another origin, empty for none. */
   remote: string;
   branch: string;
+  /** Without git: what the threads' private copy leaves out, at most 50 names. */
+  skipped?: string[];
+  skipped_count?: number;
+  /** Without git: too many files to copy, so threads cannot start here. */
+  too_big?: boolean;
+}
+
+/** The last time several threads were applied to your files together. */
+export interface ThreadBatch {
+  state: "working" | "done" | "failed";
+  /** One sentence: the step it is on, or how it ended. */
+  detail: string;
+  /** The end of the check's output, when the combined change failed it. */
+  output: string;
+  check_failed: boolean;
+  thread_ids: string[];
+  applied: string[];
+  /** Threads that clashed and now resolve it in their own copy. */
+  resolving: string[];
+  /** Changes with every batch and undo. */
+  stamp: number;
+  can_undo: boolean;
 }
 
 /** A ticket a Needs you item is about; `thread` when Studio shows it as a thread. */
@@ -618,6 +640,7 @@ export interface ThreadsResponse {
   inbox?: InboxEntry[];
   settings: ThreadSettings;
   folder?: ThreadFolder;
+  batch?: ThreadBatch | null;
   /** What a pull said it did. */
   summary?: string;
   /** The thread an action changed. */
@@ -835,6 +858,10 @@ export interface WorkspaceTransport {
   /** Apply a thread's change, or some of its files, to your files as uncommitted edits. */
   applyThread?(threadId: string, paths?: string[], markers?: boolean): Promise<ThreadsResponse>;
   resolveThread?(threadId: string): Promise<ThreadsResponse>;
+  /** Apply several finished threads together; `batch` in the answer says how it goes. */
+  applyThreads?(threadIds: string[], skipCheck?: boolean): Promise<ThreadsResponse>;
+  /** Take the last applied threads out of your files again. */
+  undoApplyThreads?(): Promise<ThreadsResponse>;
   /** Check open pull requests on GitHub. */
   refreshThreadPullRequests?(): Promise<ThreadsResponse>;
   /** Fast-forward your branch from origin. */

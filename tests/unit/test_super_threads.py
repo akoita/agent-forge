@@ -338,6 +338,7 @@ def test_supervisor_tools_start_list_and_read(repo: Path) -> None:
             "git_commit",
             "git_unstage",
             "apply_thread",
+            "apply_threads",
             "resolve_thread",
             "pull_branch",
             "read_file",

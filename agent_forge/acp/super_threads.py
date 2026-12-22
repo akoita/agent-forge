@@ -24,6 +24,7 @@ from agent_forge.acp.error_catalog import describe_error, strip_cli_advice
 from agent_forge.acp.preferences import remembered_model
 from agent_forge.acp.shadow_repo import (
     FolderCopyError,
+    copy_notes,
     is_private_copy,
     refresh_copy,
     user_folder,
@@ -37,7 +38,12 @@ from agent_forge.acp.super_inbox import (
     inbox_view,
     resolve_item,
 )
-from agent_forge.acp.super_thread_landing import ThreadLandingMixin
+from agent_forge.acp.super_thread_batch import (
+    BatchState,
+    ThreadBatchMixin,
+    check_combined,
+    passed_its_check,
+)
 from agent_forge.acp.super_thread_network import ThreadNetworkMixin, host_request_view
 from agent_forge.acp.super_thread_state import (
     _ACTIVE_STATUSES,
@@ -113,6 +119,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from pathlib import Path
 
+    from agent_forge.acp.super_thread_batch import CombinedCheck
     from agent_forge.acp.super_thread_state import PullRequestOpener
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
@@ -183,7 +190,7 @@ def _error_card(ticket: Ticket, rt: Any, status: str) -> dict[str, Any] | None:
     return describe_error(cause).to_meta() if cause else None
 
 
-class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin):
+class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
     """Start, follow, steer, cancel, and integrate Super-Agent threads.
 
     Args:
@@ -200,12 +207,16 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
         session_store: SessionStore | None = None,
         pr_opener: PullRequestOpener | None = None,
         pr_state_reader: Callable[[str], Awaitable[dict[str, str]]] | None = None,
+        combined_check: CombinedCheck | None = None,
     ) -> None:
         self._dispatch_fn: DispatchFn = dispatch_fn or run_admitted_tickets
         self._config_loader = config_loader or load_config
         self._session_store = session_store
         self._open_pr: PullRequestOpener = pr_opener or open_pull_request
         self._pr_state = pr_state_reader or pull_request_state
+        self._combined_check = combined_check or check_combined
+        #: The last threads applied together, by folder.
+        self._batches: dict[str, BatchState] = {}
         #: Folder facts (git, remote, branch) with the time they were read.
         self._folder_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         #: The folder last read; summaries check pulled pull requests against it.
@@ -280,7 +291,7 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
             path.write_text(json.dumps(data), encoding="utf-8")
 
     def on_ready(self, root: Path) -> OnReady:
-        """What happens to a thread's committed branch in *root*: ask, merge, or open a PR."""
+        """What happens to a thread's work in *root*: ask, apply, merge, or open a PR."""
         chosen = self._current(root).on_ready
         if chosen in _ON_READY_VALUES:
             return chosen  # type: ignore[return-value]
@@ -339,11 +350,11 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
         restart.
 
         Raises:
-            ThreadError: *on_ready* is not ask, merge, or pull_request, or
+            ThreadError: *on_ready* is not ask, apply, merge, or pull_request, or
                 *network* is not off or registries.
         """
         if on_ready is not None and on_ready not in _ON_READY_VALUES:
-            raise ThreadError("When a thread is done: choose ask, merge, or pull_request.")
+            raise ThreadError("When a thread is done: choose ask, apply, merge, or pull_request.")
         if network is not None and network not in THREAD_NETWORK_MODES:
             raise ThreadError("Thread network: choose off or registries.")
         cleaned = verify_command.strip() if isinstance(verify_command, str) else None
@@ -599,7 +610,8 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
             "counts": self.counts(threads),
             "inbox": inbox_view(self._load(root), threads),
             "settings": self.settings(root),
-            "folder": self.folder(root),
+            "folder": {**self.folder(root), **self._copy_notes(root)},
+            "batch": self.batch_view(root),
         }
 
     async def resolve_inbox(
@@ -646,6 +658,15 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
             )
         self._changed.set()
         return thread
+
+    @staticmethod
+    def _copy_notes(root: Path) -> dict[str, Any]:
+        """What the private copy of a folder without git leaves out, for Studio to show."""
+        notes = copy_notes(root) if is_private_copy(root) else None
+        if notes is None:
+            return {}
+        skipped = [f"{name}/" for name in notes.skipped_dirs] + notes.skipped_files
+        return {"skipped": skipped[:50], "skipped_count": len(skipped), "too_big": notes.too_big}
 
     def folder(self, root: Path, *, fresh: bool = False) -> dict[str, Any]:
         """Whether *root* is a git repo with a GitHub remote, read at most every 15 s."""
@@ -857,7 +878,7 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
             return metadata
         if kind in (TicketKind.RESEARCH, TicketKind.REVIEW) or (metadata or {}).get("resume_from"):
             return metadata
-        if self.on_ready(root) != "ask":
+        if self.on_ready(root) in ("merge", "pull_request"):
             # Threads that merge or open a pull request on their own build on the
             # last commit: that is what lands, without the user's uncommitted edits.
             return metadata
@@ -1015,8 +1036,8 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
         """Report the outcome, apply queued instructions, then land a ready thread.
 
         A ready thread's work is committed on its own branch. What happens next
-        follows the folder's policy: wait for the user (the default), merge the
-        branch, or open a pull request for it.
+        follows the folder's policy: wait for the user (the default), apply the
+        change, merge the branch, or open a pull request for it.
         """
         rt = self._rt(ticket_id)
         rt.task = None  # this run is over; a follow-up may start the next one
@@ -1043,31 +1064,51 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
             and not ticket.metadata.get("swarm_id")
         ):
             rt.add("state", f"Committed on branch {ticket.branch}")
-            policy: str = self.on_ready(root)
-            if is_private_copy(root):
-                # No branch or remote to land on: "merge" applies to the folder instead.
-                policy = "apply" if policy == "merge" else "ask"
-            if policy != "ask":
-                rt.merging = True
-                rt.current_step = {
-                    "merge": "Merging into your branch",
-                    "apply": "Applying to your files",
-                }.get(policy, "Opening a pull request")
-                self._changed.set()
-                try:
-                    if policy == "merge":
-                        await self.integrate_thread(root, ticket_id)
-                    elif policy == "apply":
-                        await self.apply_thread(root, ticket_id)
-                    else:
-                        await self.open_thread_pr(root, ticket_id)
-                except Exception as exc:  # noqa: BLE001 — shown on the thread, never raised
-                    _logger.warning("Landing thread %s failed: %s", ticket_id, exc)
-                    rt.add("error", _short(exc, 200))
-                finally:
-                    rt.merging = False
-                    rt.current_step = ""
+            await self._land_finished(root, ticket)
         self._changed.set()
+
+    async def _land_finished(self, root: Path, ticket: Ticket) -> None:
+        """Do what the folder's policy says with a thread that just committed its work."""
+        ticket_id, rt = ticket.ticket_id, self._rt(ticket.ticket_id)
+        policy: str = self.on_ready(root)
+        if is_private_copy(root) and policy != "apply":
+            # No branch or remote to land on: "merge" applies to the folder instead.
+            policy = "apply_one" if policy == "merge" else "ask"
+        if policy == "apply" and not passed_its_check(ticket):
+            rt.add("state", "Waits for you: only work that passed its check applies by itself")
+            policy = "ask"
+        if policy == "ask":
+            return
+        rt.merging = True
+        rt.current_step = {
+            "merge": "Merging into your branch",
+            "apply": "Applying to your files",
+            "apply_one": "Applying to your files",
+        }.get(policy, "Opening a pull request")
+        self._changed.set()
+        try:
+            if policy == "merge":
+                await self.integrate_thread(root, ticket_id)
+            elif policy == "apply":
+                await self._apply_finished(root, ticket_id)
+            elif policy == "apply_one":
+                await self.apply_thread(root, ticket_id)
+            else:
+                await self.open_thread_pr(root, ticket_id)
+        except Exception as exc:  # noqa: BLE001 — shown on the thread, never raised
+            _logger.warning("Landing thread %s failed: %s", ticket_id, exc)
+            rt.add("error", _short(exc, 200))
+        finally:
+            rt.merging = False
+            rt.current_step = ""
+
+    async def _apply_finished(self, root: Path, ticket_id: str) -> None:
+        """Apply one thread that just finished, for the folder's "apply as they finish"."""
+        batch = await self.apply_threads(root, [ticket_id], automatic=True)
+        if batch.get("state") == "failed":
+            rt = self._rt(ticket_id)
+            rt.integration = {"status": "error", "detail": batch["detail"], "files": []}
+            rt.add("blocked", batch["detail"])
 
     async def _on_event(self, ticket_id: str, event: Event) -> None:
         rt = self._rt(ticket_id)

@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowDownToLine,
   FileDown,
+  MoreHorizontal,
   CheckCircle2,
   ChevronRight,
   CircleSlash,
@@ -23,6 +24,8 @@ import {
   XCircle,
 } from "lucide-react";
 import type { AgentPanelProps } from "./AgentPanel";
+import { TurnMenu, type TurnMenuProps } from "./RewindMenu";
+import { ThreadBatchBar, hasBatchBar, threadsToApply } from "./ThreadBatchBar";
 import { CopyButton } from "./CopyButton";
 import { PromptComposer } from "./PromptComposer";
 import { contextAsText } from "../utils/mentions";
@@ -32,6 +35,7 @@ import { SafeMarkdown } from "./SafeMarkdown";
 import type {
   SuperThread,
   SuperThreadDetail,
+  ThreadBatch,
   ThreadError,
   OnReady,
   ThreadNetwork,
@@ -363,13 +367,17 @@ function isCommitted(thread: Pick<SuperThread, "status" | "live">): boolean {
  * The ways a committed thread lands. With a GitHub remote, a pull request comes
  * first: review on GitHub, merge there, then Pull. Without one, or in a folder
  * that is not a git repo, Apply brings the change in as uncommitted edits,
- * merged with yours. Merge stays available for a local git merge; it waits,
- * with the reason, while your own uncommitted changes would block it.
+ * merged with yours. Everything else is in the menu: a local git merge waits
+ * there, with the reason, while your own uncommitted changes would block it.
+ *
+ * On a card (`compact`), Apply is in the menu too: the line under the cards
+ * applies every finished thread at once.
  */
 function LandActions({
   thread,
   busy,
   folder,
+  compact = false,
   onIntegrate,
   onOpenPullRequest,
   onApply,
@@ -378,6 +386,7 @@ function LandActions({
   thread: SuperThread;
   busy: boolean;
   folder?: ThreadFolder | null;
+  compact?: boolean;
   onIntegrate?: () => void;
   onOpenPullRequest?: () => void;
   onApply?: () => void;
@@ -415,10 +424,11 @@ function LandActions({
       <GitPullRequest size={ICON} /> Open PR
     </button>
   ) : null;
-  const applyButton = onApply ? (
+  const applyFirst = !pr && !compact && Boolean(onApply);
+  const applyButton = applyFirst ? (
     <button
       type="button"
-      className={pr ? "super-btn" : "super-btn super-btn-primary"}
+      className="super-btn super-btn-primary"
       disabled={busy}
       title="Add this change to your files as uncommitted edits, merged with your own. Nothing is committed."
       onClick={onApply}
@@ -426,39 +436,51 @@ function LandActions({
       <FileDown size={ICON} /> Apply to my files
     </button>
   ) : null;
-  const merge =
-    onIntegrate && git && !thread.pr_url ? (
-      <button
-        type="button"
-        className="super-btn"
-        disabled={busy || Boolean(blocked)}
-        title={blocked || "Merge this branch into your current branch with git"}
-        onClick={onIntegrate}
-      >
-        <GitMerge size={ICON} /> Merge
-      </button>
-    ) : null;
+  const more: TurnMenuProps["choices"] = [];
+  if (onApply && !applyFirst) {
+    more.push({
+      key: "apply",
+      title: "Apply only this thread",
+      detail: "Add its change to your files as uncommitted edits.",
+      run: onApply,
+    });
+  }
+  if (onIntegrate && git && !thread.pr_url) {
+    more.push({
+      key: "merge",
+      title: "Merge with git",
+      detail: blocked ? `Waits: ${blocked}` : "Merge its branch into your current branch, as a commit.",
+      disabled: Boolean(blocked),
+      run: onIntegrate,
+    });
+  }
   return (
     <>
       {pr}
       {applyButton}
-      {merge}
+      {more.length > 0 ? (
+        <TurnMenu
+          label="More"
+          icon={MoreHorizontal}
+          iconOnly
+          menuLabel={`More ways to bring in ${thread.title}`}
+          title="More ways to bring this in"
+          disabled={busy}
+          choices={more}
+          triggerClass="super-btn super-btn-quiet"
+        />
+      ) : null}
     </>
   );
 }
 
-/** Where the work is, and why Merge waits, when it does. */
+/** Where the work is. */
 function CommittedNote({ thread }: { thread: SuperThread }) {
   if (!isCommitted(thread) || !thread.branch) return null;
   return (
     <p className="thread-committed">
       Committed on <code>{thread.branch}</code>
       {thread.pr_url ? ". A pull request is open for it." : null}
-      {!thread.pr_url && thread.merge_blocked ? (
-        <span className="thread-committed-why">
-          Merge waits: {thread.merge_blocked} Apply to my files works anyway.
-        </span>
-      ) : null}
     </p>
   );
 }
@@ -700,6 +722,7 @@ export function ThreadCard({
           thread={thread}
           busy={busy}
           folder={folder}
+          compact
           onIntegrate={onIntegrate}
           onOpenPullRequest={onOpenPullRequest}
           onApply={onApply}
@@ -756,8 +779,11 @@ function justMerged(thread: SuperThread): boolean {
   return thread.status === "merged" && thread.finished_at !== null;
 }
 
-/** "Threads finished. 2 merged into your branch. Waiting for you: 1 needs you." */
-export function updateSentence(threads: SuperThread[]): string {
+/**
+ * "Threads finished. 2 merged into your branch. Waiting for you: 1 needs you."
+ * With `batched`, the Apply line below says what is committed, so this leaves it out.
+ */
+export function updateSentence(threads: SuperThread[], batched = false): string {
   const working = threads.filter(isActive).length;
   if (working > 0) {
     // Queued threads wait for budget or a worker slot: they are not working yet.
@@ -772,8 +798,8 @@ export function updateSentence(threads: SuperThread[]): string {
   const uncheckedReady = threads.filter((t) => t.status === "ready" && t.unchecked).length;
   const checkedReady = count("ready") - uncheckedReady;
   const parts = [
-    checkedReady ? `${checkedReady} committed, to open a PR, merge or apply` : "",
-    uncheckedReady ? `${uncheckedReady} committed but unchecked, to review before you merge` : "",
+    checkedReady && !batched ? `${checkedReady} committed, to open a PR, merge or apply` : "",
+    uncheckedReady && !batched ? `${uncheckedReady} committed but unchecked, to review before you merge` : "",
     count("answered") ? `${count("answered")} answered, to read` : "",
     toPull ? `${toPull} merged on GitHub, to pull` : "",
     count("needs_you") ? `${count("needs_you")} ${count("needs_you") === 1 ? "needs" : "need"} you` : "",
@@ -822,6 +848,12 @@ interface ThreadUpdateProps {
    * Leave it out to show every thread.
    */
   chatId?: string | null;
+  folder?: ThreadFolder | null;
+  /** The last threads applied together, for its progress and Undo. */
+  batch?: ThreadBatch | null;
+  onApplyAll?: (threadIds: string[], skipCheck?: boolean) => void;
+  onReviewAll?: (threads: SuperThread[]) => void;
+  onUndoApply?: () => void;
 }
 
 /** Whether a finished thread waiting for the user belongs to the chat with *chatId*. */
@@ -834,7 +866,19 @@ function inChat(thread: SuperThread, chatId: string | null | undefined, shownInl
  * The Super-Agent's own report at the end of the chat: what is still working,
  * then what finished and waits for the user. It updates live, without a turn.
  */
-export function ThreadUpdate({ threads, shownInline, busy, integrations, actions, chatId }: ThreadUpdateProps) {
+export function ThreadUpdate({
+  threads,
+  shownInline,
+  busy,
+  integrations,
+  actions,
+  chatId,
+  folder,
+  batch,
+  onApplyAll,
+  onReviewAll,
+  onUndoApply,
+}: ThreadUpdateProps) {
   const [showEarlier, setShowEarlier] = useState(false);
   const working = threads.filter(isActive);
   const allWaiting = threads.filter(
@@ -845,7 +889,21 @@ export function ThreadUpdate({ threads, shownInline, busy, integrations, actions
     (t) => !inChat(t, chatId, shownInline) && (NEEDS_ACTION.has(t.status) || Boolean(t.needs_pull)),
   );
   const shown = working.length > 0 ? [...working, ...waiting] : waiting;
-  if (shown.length === 0 && earlier.length === 0) return null;
+  // Apply all takes the threads on screen: an earlier chat's count only once they are shown.
+  const ready = onApplyAll ? threadsToApply(showEarlier ? [...waiting, ...earlier] : waiting, folder) : [];
+  const showBar = hasBatchBar({ ready, batch, onApply: onApplyAll });
+  if (shown.length === 0 && earlier.length === 0 && !showBar) return null;
+  const bar = (
+    <ThreadBatchBar
+      ready={ready}
+      batch={batch}
+      busy={busy}
+      onApply={onApplyAll}
+      onReview={onReviewAll}
+      onUndo={onUndoApply}
+    />
+  );
+  const sentence = updateSentence(shown, ready.length > 0);
   const cards = shown.filter((t) => !shownInline?.has(t.id));
   const earlierNote =
     earlier.length === 0 ? null : (
@@ -861,6 +919,7 @@ export function ThreadUpdate({ threads, shownInline, busy, integrations, actions
   if (shown.length === 0) {
     return (
       <section className="thread-update" aria-label="Thread update">
+        {bar}
         {earlierNote}
         {showEarlier ? (
           <EarlierCards threads={earlier} busy={busy} integrations={integrations} actions={actions} />
@@ -873,7 +932,11 @@ export function ThreadUpdate({ threads, shownInline, busy, integrations, actions
       <div className="timeline-role">
         Super-Agent <span className="thread-update-live">{working.length > 0 ? "live" : "update"}</span>
       </div>
-      <p className="thread-update-text">{updateSentence(shown)}</p>
+      {/* When the Apply line says it all, "Threads finished." alone adds nothing. */}
+      {ready.length > 0 && sentence === "Threads finished." ? null : (
+        <p className="thread-update-text">{sentence}</p>
+      )}
+      {bar}
       {cards.length === 0 ? null : (
       <div className="thread-update-cards">
         {cards.map((thread) => (
@@ -1260,7 +1323,8 @@ const NETWORK_CHOICES: { value: ThreadNetwork; label: string; hint: string }[] =
 ];
 
 const ON_READY_CHOICES: { value: OnReady; label: string; hint: string }[] = [
-  { value: "ask", label: "Ask me", hint: "Finished threads wait, committed on their branch, until you choose Merge or Open PR." },
+  { value: "ask", label: "Ask me", hint: "Finished threads wait, committed on their branch, until you apply them, merge or open a PR." },
+  { value: "apply", label: "Apply as they finish", hint: "Work that passed its check is added to your files as uncommitted edits, and you can undo it. Unchecked work waits for you." },
   { value: "merge", label: "Merge into my branch", hint: "A finished thread merges with git, unless your own uncommitted changes overlap it." },
   { value: "pull_request", label: "Open a pull request", hint: "A finished thread's branch is pushed and a pull request opens. Your checkout is not touched." },
 ];

@@ -102,7 +102,7 @@ _PULLED_DETAIL = "Merged on GitHub and pulled into your branch."
 _FOLDER_TTL_SECONDS = 15.0
 _NOT_GIT_DETAIL = (
     "This folder is not a git repository, so there is no branch to merge into or open a "
-    "pull request on. Use Apply to my files, or make the folder a git repository."
+    "pull request on. Apply its change to your files, or make the folder a git repository."
 )
 _RESUME_NOTE = (
     "An earlier run of this task stopped at agent-forge's per-run limit ({reason}). "
@@ -155,6 +155,8 @@ class _ThreadRuntime:
     integration: dict[str, Any] | None = None
     #: The finished run is merging into the current branch right now.
     merging: bool = False
+    #: Clashes the thread resolved on its own since its work last reached the user's files.
+    auto_resolves: int = 0
     #: The thread waited for budget and is about to launch.
     starting: bool = False
     usage_by_run: dict[str, tuple[int, float]] = field(default_factory=dict)
@@ -208,8 +210,8 @@ def describe_tool_call(name: str, arguments: dict[str, Any]) -> str:
     return name
 
 
-OnReady = Literal["ask", "merge", "pull_request"]
-_ON_READY_VALUES: tuple[str, ...] = ("ask", "merge", "pull_request")
+OnReady = Literal["ask", "apply", "merge", "pull_request"]
+_ON_READY_VALUES: tuple[str, ...] = ("ask", "apply", "merge", "pull_request")
 _SETTINGS_FILE = "studio-thread-settings.json"
 
 

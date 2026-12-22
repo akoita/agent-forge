@@ -98,6 +98,14 @@ class ThreadRetryBody(BaseModel):
     fresh: bool = False
 
 
+class ThreadBatchBody(BaseModel):
+    """Finished threads to apply to the user's files together."""
+
+    thread_ids: list[str] = Field(min_length=1, max_length=200)
+    #: Apply although the combined change failed its check: the user saw the output.
+    skip_check: bool = False
+
+
 class ThreadSettingsBody(BaseModel):
     """Request body for the defaults new Super-Agent threads use."""
 
@@ -107,7 +115,7 @@ class ThreadSettingsBody(BaseModel):
     provider: str | None = Field(default=None, max_length=64)
     model: str | None = Field(default=None, max_length=128)
     #: What happens to a thread's committed branch; None keeps the current choice.
-    on_ready: Literal["ask", "merge", "pull_request"] | None = None
+    on_ready: Literal["ask", "apply", "merge", "pull_request"] | None = None
     #: What threads' sandboxes may reach; None keeps the current choice.
     network: Literal["off", "registries"] | None = None
 
@@ -557,6 +565,39 @@ def _register_thread_landing_routes(
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
         return {"summary": summary, **await asyncio.to_thread(threads.snapshot, _root())}
+
+
+def _register_thread_batch_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    threads: ThreadService,
+) -> None:
+    """Routes that apply several finished threads together, and undo it."""
+
+    def _root() -> Path:
+        # A folder that is not a git repository uses its private git copy for threads.
+        return thread_root(workspace.require().root)
+
+    async def _batch(call: Awaitable[None]) -> dict[str, Any]:
+        try:
+            await call
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return await asyncio.to_thread(threads.snapshot, _root())
+
+    @app.post("/workspace/super/threads/apply-batch")
+    async def super_threads_apply_batch(request: Request, body: ThreadBatchBody) -> dict[str, Any]:
+        """Apply the named finished threads together; ``batch`` in the answer says how it goes."""
+        auth.authenticate_http(request, require_csrf=True)
+        return await _batch(
+            threads.start_batch(_root(), body.thread_ids, skip_check=body.skip_check)
+        )
+
+    @app.post("/workspace/super/threads/undo-batch")
+    async def super_threads_undo_batch(request: Request) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        return await _batch(threads.undo_batch(_root()))
 
 
 def _register_folder_routes(

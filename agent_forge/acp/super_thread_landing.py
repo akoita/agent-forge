@@ -226,26 +226,7 @@ class ThreadLandingMixin(_ThreadServiceState):
                 rt.add("state", f"Applied {', '.join(touched) or 'nothing'} to your files")
                 self._changed.set()
                 return self._summary(ledger.get_ticket(ticket.ticket_id))
-            if ticket.branch:
-                kept = await asyncio.to_thread(
-                    lambda: keep_ticket_change(
-                        root,
-                        ticket.ticket_id,
-                        ticket.branch,
-                        start=str(ticket.metadata.get(START_SNAPSHOT_KEY) or ""),
-                    )
-                )
-                if kept:
-                    await self._drop_thread_branch(root, ticket.branch)
-            final = ledger.transition_ticket(
-                ticket.ticket_id,
-                TicketState.INTEGRATED,
-                metadata_update={
-                    "integration_status": "applied",
-                    "applied_files": touched,
-                    "marked_files": list(result.marked),
-                },
-            )
+            final = await self._mark_applied(root, ledger, ticket, touched, list(result.marked))
             await asyncio.to_thread(close_settled_inbox_items, ledger)
             if result.marked:
                 rt.add(
@@ -257,6 +238,36 @@ class ThreadLandingMixin(_ThreadServiceState):
                 rt.add("state", "Applied to your files, not committed")
             self._changed.set()
             return self._summary(final)
+
+    async def _mark_applied(
+        self,
+        root: Path,
+        ledger: TicketLedger,
+        ticket: Ticket,
+        files: list[str],
+        marked: list[str],
+    ) -> Ticket:
+        """Record that a thread's whole change is in the user's files, and drop its branch."""
+        if ticket.branch:
+            kept = await asyncio.to_thread(
+                lambda: keep_ticket_change(
+                    root,
+                    ticket.ticket_id,
+                    ticket.branch,
+                    start=str(ticket.metadata.get(START_SNAPSHOT_KEY) or ""),
+                )
+            )
+            if kept:
+                await self._drop_thread_branch(root, ticket.branch)
+        return ledger.transition_ticket(
+            ticket.ticket_id,
+            TicketState.INTEGRATED,
+            metadata_update={
+                "integration_status": "applied",
+                "applied_files": files,
+                "marked_files": marked,
+            },
+        )
 
     async def _off_snapshot(self, root: Path, ledger: TicketLedger, ticket: Ticket) -> Ticket:
         """Move a thread that started from the user's uncommitted files onto ``HEAD``.
@@ -325,7 +336,7 @@ class ThreadLandingMixin(_ThreadServiceState):
                 raise ThreadError(str(exc)) from exc
             if resolution is None:
                 raise ThreadError(
-                    "Nothing clashes with your files any more. Apply to my files works now.",
+                    "Nothing clashes with your files any more. You can apply it now.",
                     status_code=409,
                 )
             # Keep the user's snapshot reachable while the thread works.

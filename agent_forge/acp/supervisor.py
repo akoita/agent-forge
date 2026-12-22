@@ -49,7 +49,8 @@ coding work done by running threads. A thread is an isolated worker agent that \
 works in its own git worktree of the user's repository, runs the configured \
 checks, and commits its work on its own branch, without asking. Landing that \
 branch is a separate step that follows the folder's policy ("{on_ready}" now): \
-"ask" waits for the user to choose Merge or Open PR, "merge" merges it into the \
+"ask" waits for the user to choose, "apply" adds work that passed its check to \
+the user's files as uncommitted edits, "merge" merges it into the \
 user's current branch, and "pull_request" opens a pull request for it. The \
 user's own uncommitted changes are never stashed or rewritten. The thread's \
 diff and conversation stay in the thread afterwards.
@@ -100,14 +101,15 @@ with start_thread only for a different subject, even when it touches the same \
 files. Never pass along goals from earlier in this chat that the user did not \
 just ask for. Stop a thread with cancel_thread when the user asks or it is \
 clearly off track.
-- While the policy is "ask", threads start from the user's files as they are \
+- While the policy is "ask" or "apply", threads start from the user's files as they are \
 now, including uncommitted edits such as earlier threads' applied work.
 - A committed thread lands in one of three ways, only when the user asks in \
 this chat: open_pull_request (the usual way when the folder has a GitHub remote; \
 after it merges on GitHub, pull_branch updates their branch), integrate_thread \
 (a local git merge), or apply_thread (the change becomes uncommitted edits in \
 their files; it works without a remote, with their own uncommitted changes, and \
-in folders that are not git repositories). Otherwise tell them the work is \
+in folders that are not git repositories; apply_threads does it for several at \
+once, so use it when the user asks to apply all). Otherwise tell them the work is \
 committed on its branch and how they can land it.
 - When apply_thread says lines clash with the user's files, offer two ways: \
 resolve_thread (the thread merges their current files into its work and \
@@ -280,6 +282,7 @@ _CHECKED_KINDS = frozenset({"implement", "fix", "test"})
 
 _WHEN_DONE_TEXT = {
     "ask": "wait for the user to choose Merge or Open PR",
+    "apply": "apply to the user's files when their check passed",
     "merge": "merge into the current branch",
     "pull_request": "open a pull request",
 }
@@ -507,6 +510,14 @@ class _Actions:
             return f"{blocked.get('detail', '')}\n{_thread_line(item)}"
         return f"{item.get('detail') or 'Applied to the user files.'}\n{_thread_line(item)}"
 
+    async def apply_many(self, args: dict[str, Any]) -> str:
+        ids = args.get("thread_ids")
+        if not isinstance(ids, list) or not ids:
+            raise ThreadError("Name the threads to apply in thread_ids.")
+        batch = await self.service.apply_threads(self.workspace, [str(i) for i in ids])
+        output = str(batch.get("output") or "")
+        return str(batch["detail"]) + (f"\nEnd of the check output:\n{output}" if output else "")
+
     async def resolve(self, args: dict[str, Any]) -> str:
         item = await self.service.resolve_thread(self.workspace, _str_arg(args, "thread_id"))
         return (
@@ -537,6 +548,11 @@ class _Actions:
 
     async def set_when_done(self, args: dict[str, Any]) -> str:
         choice = _str_arg(args, "when_done")
+        if choice == "apply":
+            # Changing files without asking is the user's own switch, never the model's.
+            raise ThreadError(
+                "Only the user can turn on Apply as they finish, in Threads > Thread settings."
+            )
         self.service.set_on_ready(self.workspace, choice)
         return f"Saved: finished threads now {_WHEN_DONE_TEXT.get(choice, choice)}."
 
@@ -1222,6 +1238,24 @@ def create_supervisor_registry(
     )
     registry.register(
         _ThreadTool(
+            "apply_threads",
+            "Apply several committed threads to the user's files together, as uncommitted "
+            "edits. The check runs once on the combined result before anything is written. "
+            "A thread whose lines clash is left out and resolves the clash itself. Use it "
+            "when the user asks to apply all finished threads, and name each one.",
+            {
+                "type": "object",
+                "properties": {"thread_ids": {"type": "array", "items": _ID_PARAM, "minItems": 1}},
+                "required": ["thread_ids"],
+            },
+            acts.apply_many,
+            side_effecting=True,
+            summary=_batch_summary(acts),
+            **landing,
+        )
+    )
+    registry.register(
+        _ThreadTool(
             "resolve_thread",
             "When a thread's change clashes with the user's files, have the thread merge "
             "their current files into its work and resolve the clash in its own worktree. "
@@ -1288,6 +1322,19 @@ def _landing_summary(acts: _Actions, what: str) -> Callable[[dict[str, Any]], st
         threads = acts.service.list_threads(acts.workspace)
         title = next((t["title"] for t in threads if t["id"] == thread_id), thread_id)
         return f"{what}: {title}"
+
+    return _summary
+
+
+def _batch_summary(acts: _Actions) -> Callable[[dict[str, Any]], str]:
+    """An approval line that names every thread it would apply."""
+
+    def _summary(args: dict[str, Any]) -> str:
+        ids = args.get("thread_ids")
+        wanted = [str(i) for i in ids] if isinstance(ids, list) else []
+        titles = {t["id"]: t["title"] for t in acts.service.list_threads(acts.workspace)}
+        names = "; ".join(titles.get(i, i) for i in wanted)
+        return f"Apply {len(wanted)} threads to your files: {names}"
 
     return _summary
 

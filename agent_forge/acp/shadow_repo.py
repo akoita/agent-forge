@@ -4,7 +4,7 @@ Threads need git: each one works in its own worktree and commits on its own
 branch. For a plain folder, Studio keeps a private git copy of it in its own
 data directory, never inside the folder. The copy is refreshed from the folder
 each time a thread starts, so a thread sees the folder as it is now. Its work
-reaches the folder through "Apply to my files"; Merge and pull requests need a
+reaches the folder through "Apply all"; Merge and pull requests need a
 real repository.
 
 The folder itself is only read, never written, by this module.
@@ -16,6 +16,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from agent_forge.config import USER_CONFIG_DIR
@@ -44,6 +45,10 @@ _EXCLUDED_DIRS = frozenset(
         ".DS_Store",
     }
 )
+#: Version control and tool caches: nobody misses them in a copy, so they are not reported.
+_QUIET_DIRS = frozenset(
+    {".git", ".hg", ".svn", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+)
 _EXCLUDED_SUFFIXES = (".pyc", ".pyo")
 _MAX_FILES = 20_000
 _MAX_FILE_BYTES = 20_000_000
@@ -51,6 +56,22 @@ _IDENTITY = ("-c", "user.name=Agent Forge", "-c", "user.email=agent-forge@localh
 
 #: Private copy path -> the user's folder it mirrors.
 _FOLDER_OF: dict[Path, Path] = {}
+
+
+@dataclass
+class CopyNotes:
+    """What the last refresh left out of a private copy, so Studio can say so."""
+
+    skipped_dirs: list[str] = field(default_factory=list)
+    """Heavy or generated directories, relative to the folder."""
+    skipped_files: list[str] = field(default_factory=list)
+    """Files over the size limit, and links."""
+    too_big: bool = False
+    """The folder has too many files, so threads cannot start."""
+
+
+#: Private copy path -> what its last refresh left out.
+_NOTES: dict[Path, CopyNotes] = {}
 
 
 class FolderCopyError(Exception):
@@ -107,6 +128,11 @@ def is_private_copy(root: Path) -> bool:
     return root.resolve() in _FOLDER_OF
 
 
+def copy_notes(root: Path) -> CopyNotes | None:
+    """What the last refresh of the private copy at *root* left out; ``None`` before one."""
+    return _NOTES.get(root.resolve())
+
+
 def _git(cwd: Path, *args: str) -> str:
     proc = subprocess.run(  # noqa: S603
         safe_git_argv(cwd, *args),
@@ -128,10 +154,19 @@ def _skip(name: str, *, is_dir: bool) -> bool:
     return name in _EXCLUDED_DIRS or name.endswith(_EXCLUDED_SUFFIXES)
 
 
-def _walk(folder: Path) -> dict[str, os.stat_result]:
-    """Every regular file to copy, by relative path, with its stat."""
+def _walk(folder: Path, notes: CopyNotes) -> dict[str, os.stat_result]:
+    """Every regular file to copy, by relative path, with its stat.
+
+    What is left out is written to *notes*.
+    """
     found: dict[str, os.stat_result] = {}
     for dirpath, dirnames, filenames in os.walk(folder):
+        base = Path(dirpath).relative_to(folder)
+        notes.skipped_dirs += [
+            (base / d).as_posix()
+            for d in sorted(dirnames)
+            if d not in _QUIET_DIRS and _skip(d, is_dir=True)
+        ]
         dirnames[:] = [d for d in dirnames if not _skip(d, is_dir=True)]
         for name in filenames:
             if _skip(name, is_dir=False):
@@ -142,9 +177,11 @@ def _walk(folder: Path) -> dict[str, os.stat_result]:
             except OSError:
                 continue
             if not full.is_file() or full.is_symlink() or info.st_size > _MAX_FILE_BYTES:
+                notes.skipped_files.append((base / name).as_posix())
                 continue
             found[full.relative_to(folder).as_posix()] = info
             if len(found) > _MAX_FILES:
+                notes.too_big = True
                 msg = (
                     f"This folder has more than {_MAX_FILES:,} files, too many to copy for "
                     "threads. Make it a git repository, or open a smaller folder."
@@ -162,7 +199,8 @@ def refresh_copy(root: Path) -> bool:
     folder = user_folder(root)
     if folder == root:
         return False
-    wanted = _walk(folder)
+    notes = _NOTES[root.resolve()] = CopyNotes()
+    wanted = _walk(folder, notes)
     existing = {
         p.relative_to(root).as_posix()
         for p in root.rglob("*")
@@ -235,7 +273,9 @@ def make_git_repository(folder: Path) -> str:
 
 
 __all__ = [
+    "CopyNotes",
     "FolderCopyError",
+    "copy_notes",
     "is_git_folder",
     "is_private_copy",
     "make_git_repository",

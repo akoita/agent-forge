@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   PendingDiffItem,
   SuperThread,
@@ -369,6 +369,51 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     [client, loadDetail, reloadWorkspace, reportError, setError, setStatus],
   );
 
+  /** Apply several finished threads together. A long check goes on; polling follows it. */
+  const applyAll = useCallback(
+    async (threadIds: string[], skipCheck = false) => {
+      if (!client.applyThreads) return;
+      setBusy(true);
+      setError("");
+      try {
+        setThreads(await client.applyThreads(threadIds, skipCheck));
+      } catch (err) {
+        reportError(err, "The threads could not be applied.");
+        await load();
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, load, reportError, setError],
+  );
+
+  /** Take the last applied threads out of your files; edits made since stay. */
+  const undoApply = useCallback(async () => {
+    if (!client.undoApplyThreads) return;
+    setBusy(true);
+    setError("");
+    try {
+      const next = await client.undoApplyThreads();
+      setThreads(next);
+      setStatus(next.batch?.detail || "Undone");
+    } catch (err) {
+      reportError(err, "Could not undo.");
+    } finally {
+      setBusy(false);
+    }
+  }, [client, reportError, setError, setStatus]);
+
+  // The bridge writes your files when a batch ends or is undone: show them as they are now.
+  const batchStamp = threads?.batch?.stamp ?? 0;
+  const seenStamp = useRef<{ root: string; stamp: number } | null>(null);
+  const loaded = threads !== null;
+  useEffect(() => {
+    if (!loaded) return;
+    const seen = seenStamp.current;
+    seenStamp.current = { root: workspaceRoot, stamp: batchStamp };
+    if (seen && seen.root === workspaceRoot && seen.stamp !== batchStamp) void reloadWorkspace();
+  }, [batchStamp, loaded, reloadWorkspace, workspaceRoot]);
+
   /** Have a thread merge your current files into its work and resolve the clash. */
   const resolve = useCallback(
     async (threadId: string) => {
@@ -436,41 +481,51 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     [client, reportError, setError, setStatus],
   );
 
-  const reviewThreadDiff = useCallback(
-    async (thread: Pick<SuperThread, "id" | "title"> & { status?: SuperThread["status"] }) => {
-      if (!client.getSuperTicketDiff) return;
+  /** Show the changes of one or several threads in the review pane. */
+  const reviewThreadsDiff = useCallback(
+    async (list: (Pick<SuperThread, "id" | "title"> & { status?: SuperThread["status"] })[]) => {
+      const getDiff = client.getSuperTicketDiff?.bind(client);
+      if (!getDiff || list.length === 0) return;
+      const names = list.length === 1 ? list[0].title : `${list.length} threads`;
       setBusy(true);
       try {
-        const resp = await client.getSuperTicketDiff(thread.id);
-        const mapped: PendingDiffItem[] = resp.files.map((file) => ({
-          id: `super:${thread.id}:${file.path}`,
-          toolCallId: thread.id,
-          title: thread.title,
-          path: file.path,
-          oldText: file.oldText,
-          newText: file.newText,
-          // A merged thread's change is already in the branch; it is shown, not applied again.
-          applied: thread.status === "merged",
-        }));
+        const answers = await Promise.all(list.map((thread) => getDiff(thread.id)));
+        const mapped: PendingDiffItem[] = answers.flatMap((resp, index) =>
+          resp.files.map((file) => ({
+            id: `super:${list[index].id}:${file.path}`,
+            toolCallId: list[index].id,
+            title: list[index].title,
+            path: file.path,
+            oldText: file.oldText,
+            newText: file.newText,
+            // A merged thread's change is already in the branch; it is shown, not applied again.
+            applied: list[index].status === "merged",
+          })),
+        );
         if (mapped.length === 0) {
-          setStatus(`No changes found for ${thread.title}`);
+          setStatus(`No changes found for ${names}`);
           return;
         }
         const ids = new Set(mapped.map((m) => m.id));
         setDiffs((prev) => [...prev.filter((item) => !ids.has(item.id)), ...mapped]);
         reviewDiff(mapped[0].id);
       } catch (err) {
-        reportError(err, `Failed to load the diff for ${thread.title}`);
+        reportError(err, `Failed to load the diff for ${names}`);
       } finally {
         setBusy(false);
       }
     },
     [client, reportError, reviewDiff, setStatus],
   );
+  const reviewThreadDiff = useCallback(
+    (thread: Pick<SuperThread, "id" | "title"> & { status?: SuperThread["status"] }) => reviewThreadsDiff([thread]),
+    [reviewThreadsDiff],
+  );
 
   // Keep thread states fresh: fast while a thread or the Super-Agent works, slow otherwise.
   const active =
     promptRunning ||
+    threads?.batch?.state === "working" ||
     (threads?.threads ?? []).some(
       (t) => t.live || t.status === "running" || t.status === "checking" || t.status === "queued",
     ) ||
@@ -589,6 +644,10 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     message,
     saveSettings,
     reviewThreadDiff,
+    reviewThreadsDiff,
+    batch: threads?.batch ?? null,
+    applyAll,
+    undoApply,
     reset,
   };
 }

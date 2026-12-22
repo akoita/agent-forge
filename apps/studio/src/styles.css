@@ -5350,6 +5350,20 @@ button.verification-pill {
   background: var(--bg-hover);
 }
 
+.rewind-item:disabled {
+  background: transparent;
+  cursor: not-allowed;
+}
+
+.rewind-item:disabled strong {
+  color: var(--text-muted);
+}
+
+.thread-card-actions .rewind,
+.thread-actions .rewind {
+  margin-left: 0;
+}
+
 /* Live dot on an activity bar slot while work runs behind it */
 .activity-live {
   position: absolute;
@@ -6446,10 +6460,43 @@ button.swarm-lane-title:focus-visible {
   color: var(--text-main);
 }
 
-.thread-committed-why {
-  display: block;
-  margin-top: 2px;
-  color: var(--warning-text, var(--text-muted));
+/* Every finished thread in one line: apply, follow the check, undo. */
+.thread-batches {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.thread-batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+
+.thread-batch > svg {
+  flex: none;
+}
+
+.thread-batch-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--text-main);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.thread-batch-failed {
+  align-items: flex-start;
+  border-color: var(--warning-border);
+}
+
+.folder-skipped {
+  color: var(--text-muted);
 }
 
 /* A problem the worker reported, such as a check it could not run (#733). */
