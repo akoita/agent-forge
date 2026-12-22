@@ -72,6 +72,8 @@ def test_host_grants_add_up_within_a_run_and_never_open_the_network() -> None:
         ]
         assert tool.granted_hosts == ("upload.wikimedia.org", "commons.wikimedia.org")
         assert "until this run ends" in first.output
+        # An unknown-host error after a grant means the program ignores the proxy.
+        assert "ignores HTTPS_PROXY" in first.output
 
     asyncio.run(scenario())
 
