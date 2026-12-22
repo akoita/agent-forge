@@ -15,7 +15,7 @@ The page is the same one your browser shows, so every [Studio feature](README.md
 
 ## Install it
 
-Download the file for your system from the [latest release](https://github.com/akoita/agent-forge/releases/latest). Releases after v0.21.0 have them. The app brings its own Agent Forge and Python, so you install neither.
+Download the file for your system from the [latest release](https://github.com/akoita/agent-forge/releases/latest). The app brings its own Agent Forge and Python, so you install neither.
 
 | System | File | How to install |
 | --- | --- | --- |
