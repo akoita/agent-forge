@@ -64,7 +64,8 @@ test("folder picker lists subfolders and marks the open one", async ({ page }) =
 });
 
 test("API keys dialog shows each provider's key source", async ({ page }) => {
-  await page.getByRole("button", { name: "API keys" }).first().click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("menuitem", { name: "API keys…" }).click();
   const dialog = page.getByRole("dialog", { name: "API keys" });
   await expect(dialog.locator('[data-provider="anthropic"]')).toContainText("From environment");
   await expect(dialog.locator('[data-provider="openai"]')).toContainText("Saved");
@@ -95,7 +96,8 @@ test.describe("without a folder", () => {
     await expect(page.getByRole("dialog", { name: "Open a folder" })).toHaveCount(0);
 
     // The rest of Studio works before a folder is picked.
-    await page.getByRole("button", { name: "API keys" }).first().click();
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("menuitem", { name: "API keys…" }).click();
     const keys = page.getByRole("dialog", { name: "API keys" });
     await expect(keys).toBeVisible();
     await keys.getByRole("button", { name: "Close API keys" }).click();

@@ -5,7 +5,7 @@ Undo a turn the agent took, review its changes hunk by hunk, and see which lines
 ## What it does
 
 - Before each prompt, the bridge takes a **turn checkpoint** of the folder. After each tool call that changed a file, it takes an **edit checkpoint** named after that tool call.
-- **Rewind** on a prompt in the timeline, or on the turn's receipt, offers three scopes:
+- **Rewind** on a prompt in the timeline offers three scopes:
 
 | Scope | What changes |
 | --- | --- |
@@ -39,13 +39,13 @@ sequenceDiagram
 
 ## How to use it
 
-1. Hover a prompt in the agent timeline, or the turn's receipt.
+1. Hover a prompt in the agent timeline. The [proof trail](studio-proof-trail.md) on the left jumps to an earlier one.
 2. Select **Rewind** and pick a scope.
 3. Studio reports the result in the status bar, for example `Rewound turn 3: 2 files restored, conversation back to turn 2`, and puts the prompt back in the prompt box to edit and send again.
 
 To review changes:
 
-1. Select **Changes** in the activity bar, or **Review** on a tool call that edited a file.
+1. Select **Changes** at the top right, or **Review** on a tool call that edited a file.
 2. Walk the hunks with `j` and `k` (or the arrow keys). Press `a` to accept the selected hunk or `r` to reject it. **Accept file**, **Reject file** and **Accept all** act on several at once.
 3. Select a file name to open it in the editor at the hunk.
 

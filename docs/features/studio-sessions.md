@@ -43,7 +43,7 @@ sequenceDiagram
 
 1. Select **Sessions** in the activity bar.
 2. Select a session to open it. Switching waits until the running turn ends.
-3. To fork, hover a prompt in the timeline, or a turn receipt, and select **Fork**:
+3. To fork, hover a prompt in the timeline and select **Fork**:
    - **Fork with files** puts the folder back to the end of that turn, then opens the new session.
    - **Fork conversation only** leaves the folder as it is.
 4. The status bar reports the result, for example `Forked turn 2 into “Fork of Add tests”, 3 files put back to that turn`.

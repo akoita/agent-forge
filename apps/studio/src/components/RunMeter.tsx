@@ -42,6 +42,18 @@ export function tightestBudget(report: UsageReport, elapsedSeconds: number): Bud
   return budgets.reduce<Budget | null>((top, b) => (!top || b.share > top.share ? b : top), null);
 }
 
+/**
+ * Whether the meter says something now: a turn is using the budgets, or the
+ * last one came close to a limit. A finished turn's cost is on its receipt.
+ */
+export function meterMatters(report: UsageReport, running: boolean): boolean {
+  if (running) return true;
+  const { usage } = report;
+  const budget = tightestBudget(report, usage.elapsedSeconds);
+  const context = usage.contextWindow ? usage.contextTokens / usage.contextWindow : 0;
+  return context >= BUDGET_WARNING || (budget?.share ?? 0) >= BUDGET_WARNING;
+}
+
 function Gauge({ label, share, children }: { label: string; share: number | null; children: string }) {
   const pct = share === null ? null : Math.min(100, Math.round(share * 100));
   const level = pct === null ? "" : pct >= 100 ? " over" : pct >= BUDGET_WARNING * 100 ? " warn" : "";

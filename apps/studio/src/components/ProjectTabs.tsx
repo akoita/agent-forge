@@ -1,4 +1,4 @@
-import { Check, CircleAlert, FolderOpen, History, LayoutGrid, LoaderCircle, X } from "lucide-react";
+import { Check, CircleAlert, FolderOpen, History, LayoutGrid, LoaderCircle, Plus, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ProjectActivity, ProjectHost } from "../state/projects";
 import type { ProjectEntry } from "../types/workspace";
@@ -175,6 +175,17 @@ export function ProjectTabs({ host, onOpenFolder }: ProjectTabsProps) {
           );
         })}
       </div>
+      {onOpenFolder ? (
+        <button
+          type="button"
+          className="project-add"
+          aria-label="Open Folder"
+          title="Open another folder"
+          onClick={onOpenFolder}
+        >
+          <Plus size={15} aria-hidden="true" />
+        </button>
+      ) : null}
       <div className="project-board-anchor">
         <button
           type="button"

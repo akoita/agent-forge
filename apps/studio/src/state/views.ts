@@ -78,8 +78,17 @@ function oneChat(next: ViewState, changed: Partial<ViewState>): ViewState {
 const SIDE_PANELS = ["sessions", "memory", "extensions"] as const;
 
 /**
- * Sessions, Repo memory and Extensions share one side-panel slot beside the
- * chat, so opening one closes the others and the conversation keeps its width (#457).
+ * Whether Sessions, Memory or Extensions holds the side-panel slot. The file
+ * tree shares that slot and shows whenever none of them does. The session
+ * list belongs to the Agent chat, so it yields to the Super-Agent.
+ */
+export function sidePanelOpen(views: ViewState): boolean {
+  return (views.sessions && views.agent) || views.memory || views.extensions;
+}
+
+/**
+ * Sessions, Memory and Extensions share one side-panel slot beside the chat,
+ * so opening one closes the others and the conversation keeps its width (#457).
  */
 function oneSidePanel(next: ViewState, changed: Partial<ViewState>): ViewState {
   const opened = SIDE_PANELS.find((panel) => changed[panel] === true);

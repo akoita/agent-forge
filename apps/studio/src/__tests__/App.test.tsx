@@ -329,7 +329,12 @@ describe("StudioApp web code editor shell", () => {
 
     // Open Terminal Drawer
     await user.click(screen.getAllByRole("button", { name: "Terminal" })[0]);
-    expect(await screen.findByText("Terminal (PTY)")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Integrated Terminal" })).toBeInTheDocument();
+
+    // Memory holds the side-panel slot; Files takes it back
+    expect(screen.queryByRole("complementary", { name: "Workspace Explorer" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Files" }));
+    expect(screen.queryByRole("complementary", { name: "Repository Memory Panel" })).not.toBeInTheDocument();
 
     // Open src/main.py and edit
     const explorer = screen.getByRole("complementary", { name: "Workspace Explorer" });

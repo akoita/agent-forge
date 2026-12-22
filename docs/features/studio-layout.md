@@ -4,16 +4,24 @@ Arrange Studio's panes around the agent conversation, pick a light, dark or high
 
 ## What it does
 
-- The **activity bar** on the left lists the views: Files, Changes, Agent, Sessions, Terminal, Memory, [Extensions](studio-extensions.md) and Super-Agent, then Focus, Theme, API Keys and Shortcuts. Each button is a toggle: a second click closes its view.
-- Three views have no activity bar button because another control already opens them: the action palette (`Ctrl+Shift+P`, shown in the header), **Verification** (the **Verify** pill in the status bar) and **Processes** (the status bar button that appears once the agent starts a server or a background command, or **Show running processes** in the palette).
+The window has three zones, and each control sits beside what it opens:
+
+| Zone | What it holds | Where you open it |
+| --- | --- | --- |
+| Conversation | The Agent or the Super-Agent. It is the main surface and never gets narrower than 460 px. | Top of the activity bar |
+| Side panel | One of Sessions, Files, Memory or [Extensions](studio-extensions.md). Opening one replaces the other. | Activity bar, under the divider |
+| Right column | Open files, the changes to review, an app preview or the terminal | **Changes** and **Terminal** at the top right |
+
+- Each button is a toggle and runs the same action as the command palette, with the same shortcut. Open views show as pressed, and counts show as badges.
+- **Settings**, at the foot of the activity bar, holds the theme, API keys, keyboard shortcuts, the view labels and **Disconnect**.
+- **Actions** in the top bar (`Ctrl+Shift+P`) searches everything Studio can do. The **+** after the project tabs opens another folder.
+- The status bar shows only what needs a look: the **Verify** pill once a turn has run, problems in open files, running servers and **Processes**. A message about your last action leaves after 6 seconds.
 - Verification and Processes open as a tray docked above the status bar, so they never cover the prompt box. An empty tray says what will show there and offers a button that writes the matching prompt.
-- Each icon runs the same action as the command palette, with the same title, shortcut and enabled state. Open views show as pressed, and counts show as badges.
-- **Show labels** at the bottom of the bar widens it to show each view's name beside its icon. **Hide labels** goes back to icons only.
-- The agent conversation stays the main surface. Files and the editor sit beside it. The Super-Agent chat takes the same place, with the same resizable split.
-- The conversation never gets narrower than 460 px. **Sessions** and **Memory** share one side panel beside it, so opening one closes the other.
+- The getting-started steps show until the first conversation starts. The terminal fills the right column when nothing else is open in it.
+- When its sign-in expired, the terminal signs in again by itself. If it still cannot connect, it says so and offers **Reconnect**.
 - The **Files** tree opens with every folder closed, so a large project (build output, dependencies) loads as a short list. The folders of the open file open by themselves; a click opens or closes any folder.
 - Drag the handle between panes, or focus it and press the arrow keys, to resize the files pane or the editor.
-- **Focus mode** (`Ctrl+Shift+E`) gives the editor most of the width. Press it again to give the room back to the agent.
+- **Focus mode** (`Ctrl+Shift+E`, or the split icon at the top right) gives the editor most of the width. Press it again to give the room back to the agent.
 - **Themes:** Dark, Light and High contrast. **System** (the default) follows the OS light and contrast settings. The editor and terminal follow the theme too.
 - Studio saves the layout for each folder on the bridge host, so a reload or a later visit restores it. The theme and the activity bar labels are saved once for every folder.
 
@@ -42,8 +50,8 @@ sequenceDiagram
 | `Ctrl+Shift+E` | Focus the editor, or focus the agent again |
 | `←` `→` on a pane handle | Resize by 16 px (files) or 2% (editor) |
 | `Home` on a pane handle, or double-click it | Default size |
-| **Theme** button in the activity bar | Step through System, Dark, Light and High contrast |
-| **Show labels** / **Hide labels** in the activity bar | Show or hide view names beside the icons |
+| **Settings** > **Theme** | Pick System, Dark, Light or High contrast |
+| **Settings** > **Show activity bar labels** | Show or hide view names beside the icons |
 
 In the command palette, **Theme: Light** (and the others) picks one directly.
 
@@ -89,7 +97,7 @@ pytest tests/unit/test_studio_layout.py
 
 ## For contributors
 
-Every colour is a token in `apps/studio/src/theme/tokens.css`; `styles.css` names none. Spacing (4 px grid), type sizes, radius and elevation are tokens too. The `--status-*` colours are reserved for run evidence: verified, failed, pending and needs approval. `--accent-soft-*` marks a selected view, and `--motion-*` sets transition timing. The visual design follows a December 2026 redesign made with [Stitch](https://stitch.google.com), a Google Labs project: one blue accent, tonal surfaces with 1 px borders, and monospace for paths, commands and numbers.
+Every colour is a token in `apps/studio/src/theme/tokens.css`; `styles.css` names none. Spacing (4 px grid), type sizes, radius and elevation are tokens too. The `--status-*` colours are reserved for run evidence: verified, failed, pending and needs approval. `--accent-soft-*` marks a selected view, and `--motion-*` sets transition timing. The visual design follows a December 2026 redesign made with [Stitch](https://stitch.google.com), a Google Labs project: one blue accent, tonal surfaces with 1 px borders, and monospace for paths, commands and numbers. Every column header uses `--header-height`, so their bottom lines meet.
 
 Dialogs share one frame from `DialogHeader.tsx` and the `.dialog-*` classes: an elevated header with an icon, the title, an Esc hint and a close button, then a scrolling body and an elevated footer for the main action. Use it for any new dialog.
 

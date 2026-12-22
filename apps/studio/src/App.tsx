@@ -67,7 +67,7 @@ export function StudioApp({
     () => ({ editorRenderer, diffRenderer, terminalWsFactory }),
     [diffRenderer, editorRenderer, terminalWsFactory],
   );
-  const { conn, notices, tree, viewDispatch } = store;
+  const { conn, layout, notices, tree, views, viewDispatch } = store;
   const uiUpdated = useUiUpdateCheck();
 
   return (
@@ -85,7 +85,13 @@ export function StudioApp({
             conn.canOpenFolder ? () => viewDispatch({ type: "set", patch: { folderPicker: true } }) : undefined
           }
           onConnect={store.connectWithToken}
-          onDisconnect={store.disconnect}
+          actions={actions}
+          pressed={{
+            "agent.reviewDiffs": views.reviewingDiff || views.changes,
+            "view.terminal": views.terminal,
+            "view.focus": layout.focus === "editor",
+          }}
+          changeCount={store.changes.enabled ? store.changes.hunkCount : store.allDiffs.filter((d) => !d.applied).length}
         />
 
         {uiUpdated ? (

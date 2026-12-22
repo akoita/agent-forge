@@ -3,7 +3,7 @@ import { useStudioActions } from "../hooks/useStudioActions";
 import { DEFAULT_LAYOUT } from "../types/workspace";
 import { actionForEvent, collectHistory, type HistoryItem, type StudioAction } from "../utils/actions";
 import type { StudioStore } from "./useStudioStore";
-import type { ViewState } from "./views";
+import { sidePanelOpen, type ViewState } from "./views";
 
 /** Editor width in focus mode, and the most the agent-first layout returns to. */
 export const EDITOR_WIDTH_MAX = 70;
@@ -56,7 +56,15 @@ export function useStudioCommands(store: StudioStore) {
     toggleAgent: () => dispatch({ type: "toggle", view: "agent" }),
     toggleSessions: () =>
       dispatch({ type: "set", patch: views.sessions ? { sessions: false } : { sessions: true, agent: true } }),
-    toggleExplorer: () => updateLayout({ explorerCollapsed: !layout.explorerCollapsed }),
+    toggleExplorer: () => {
+      // The file tree shares its slot with the other side panels: from one of them, go to the files.
+      if (sidePanelOpen(views)) {
+        set({ sessions: false, memory: false, extensions: false });
+        updateLayout({ explorerCollapsed: false });
+      } else {
+        updateLayout({ explorerCollapsed: !layout.explorerCollapsed });
+      }
+    },
     toggleFocus,
     focus: layout.focus ?? DEFAULT_LAYOUT.focus,
     theme: layout.theme ?? DEFAULT_LAYOUT.theme,

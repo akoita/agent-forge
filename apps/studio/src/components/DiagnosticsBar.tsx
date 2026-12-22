@@ -8,8 +8,6 @@ interface DiagnosticsBarProps {
   diagnostics: EditorDiagnostic[];
   statusMessage: string;
   verification?: VerificationSummary;
-  terminalOpen?: boolean;
-  onToggleTerminal?: () => void;
   onSelectDiagnostic: (diag: EditorDiagnostic) => void;
   /** Servers the agent started in its sandbox. */
   previewPorts?: PreviewPort[];
@@ -29,8 +27,6 @@ export function DiagnosticsBar({
   diagnostics,
   statusMessage,
   verification,
-  terminalOpen = false,
-  onToggleTerminal,
   onSelectDiagnostic,
   previewPorts = [],
   runningProcesses = 0,
@@ -42,6 +38,8 @@ export function DiagnosticsBar({
 }: DiagnosticsBarProps) {
   const [expanded, setExpanded] = useState(false);
   const errors = diagnostics.filter((d) => d.severity === "error").length;
+  // Before the first check there is no result to show.
+  const checked = verification && (verification.status !== "idle" || verificationOpen);
   const warnings = diagnostics.filter((d) => d.severity === "warning").length;
 
   return (
@@ -67,16 +65,20 @@ export function DiagnosticsBar({
 
       <div className="statusbar">
         <div className="statusbar-left">
-          <button
-            type="button"
-            className="statusbar-btn"
-            onClick={() => setExpanded((prev) => !prev)}
-            aria-expanded={expanded}
-          >
-            <span>Errors: {errors}</span>
-            <span>Warnings: {warnings}</span>
-          </button>
-          {verification && onOpenVerification ? (
+          {diagnostics.length > 0 ? (
+            <button
+              type="button"
+              className="statusbar-btn statusbar-problems"
+              onClick={() => setExpanded((prev) => !prev)}
+              aria-expanded={expanded}
+              title="Show the problems in open files"
+            >
+              {errors > 0 ? <span>Errors: {errors}</span> : null}
+              {warnings > 0 ? <span>Warnings: {warnings}</span> : null}
+              {errors + warnings === 0 ? <span>Notes: {diagnostics.length}</span> : null}
+            </button>
+          ) : null}
+          {checked && onOpenVerification ? (
             <button
               type="button"
               className={`verification-pill verification-${verification.status}`}
@@ -86,18 +88,13 @@ export function DiagnosticsBar({
             >
               Verify: {verification.status}
             </button>
-          ) : verification ? (
+          ) : checked ? (
             <span
               className={`verification-pill verification-${verification.status}`}
               title={verification.detail}
             >
               Verify: {verification.status}
             </span>
-          ) : null}
-          {onToggleTerminal ? (
-            <button type="button" className="statusbar-btn" onClick={onToggleTerminal}>
-              {terminalOpen ? "Terminal: Open" : "Terminal"}
-            </button>
           ) : null}
           {onOpenPreview && previewPorts.length > 0 ? (
             <span className="ports-tray" role="group" aria-label="Agent servers">
@@ -136,9 +133,7 @@ export function DiagnosticsBar({
               <span>{language}</span>
               <span>{dirty ? "Modified" : "Saved"}</span>
             </>
-          ) : (
-            <span>No active editor</span>
-          )}
+          ) : null}
         </div>
       </div>
     </footer>

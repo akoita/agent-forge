@@ -67,7 +67,7 @@ export function MemoryPanel({
   return (
     <aside className="studio-sidebar studio-memory-slot" aria-label="Repository Memory Panel">
       <div className="panel-header session-sidebar-head">
-        <span>Repo memory</span>
+        <span>Memory</span>
         <span className="session-sidebar-tools">
           <button
             type="button"
@@ -137,9 +137,9 @@ export function MemoryPanel({
         </div>
       ) : null}
 
-      <p className="memory-intro">
-        Notes the agent reads at the start of every session in this folder.
-      </p>
+      {entries.length > 0 ? (
+        <p className="memory-intro">Notes the agent reads at the start of every session in this folder.</p>
+      ) : null}
 
       <form className="memory-add-form" onSubmit={(ev) => void handleSubmit(ev)}>
         <label htmlFor="memory-text-input" className="sr-only">

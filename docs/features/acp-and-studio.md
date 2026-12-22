@@ -89,7 +89,7 @@ Sign in once per browser. Studio then remembers that browser, so a restart, an u
 | Question | Answer |
 | --- | --- |
 | How long does it last? | 14 days without use, 30 days at most. Then open the link `agent-forge studio` prints. |
-| How do I sign out? | **Disconnect** forgets this browser and signs out its other tabs. |
+| How do I sign out? | **Settings** > **Disconnect** forgets this browser and signs out its other tabs. |
 | How do I sign out every browser? | Start Studio with `--no-remember-browser`, or delete `~/.agent-forge/studio-browsers.json`. Changing `AGENT_FORGE_ACP_TOKEN` and restarting also does it. |
 | When is a browser not remembered? | With `--no-remember-browser`, or when `--host` is not a loopback address, because Studio speaks plain HTTP. |
 

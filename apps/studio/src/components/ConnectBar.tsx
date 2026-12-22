@@ -1,5 +1,5 @@
-import { FolderOpen, LogOut, SquareTerminal } from "lucide-react";
-import { formatChord } from "../utils/actions";
+import { Columns2, FolderOpen, GitCompare, Search, SquareTerminal, type LucideIcon } from "lucide-react";
+import { formatChord, type StudioAction } from "../utils/actions";
 import { useState, type FormEvent } from "react";
 import type { GitStatusResponse } from "../types/workspace";
 import { GitRepoChip } from "./GitRepoChip";
@@ -18,10 +18,22 @@ interface ConnectBarProps {
   /** Show the folder picker. Omitted when the bridge cannot switch folders. */
   onOpenFolder?: () => void;
   onConnect: (token: string) => Promise<void>;
-  onDisconnect: () => Promise<void>;
   /** Open projects, shown as tabs instead of the folder name. */
   host?: ProjectHost;
+  /** The action registry, for the search button and the layout toggles. */
+  actions?: StudioAction[];
+  /** Views that are open, by action id. */
+  pressed?: Record<string, boolean>;
+  /** Hunks or diffs waiting for review. */
+  changeCount?: number;
 }
+
+/** What opens in the right column, toggled above it. */
+const TOGGLES: { id: string; icon: LucideIcon; label: string; iconOnly?: boolean }[] = [
+  { id: "agent.reviewDiffs", icon: GitCompare, label: "Changes" },
+  { id: "view.terminal", icon: SquareTerminal, label: "Terminal" },
+  { id: "view.focus", icon: Columns2, label: "Focus", iconOnly: true },
+];
 
 export function ConnectBar({
   connected,
@@ -32,9 +44,13 @@ export function ConnectBar({
   workspaceRoot = "",
   onOpenFolder,
   onConnect,
-  onDisconnect,
   host,
+  actions = [],
+  pressed = {},
+  changeCount = 0,
 }: ConnectBarProps) {
+  const byId = new Map(actions.map((action) => [action.id, action]));
+  const palette = byId.get("palette.open");
   const [tokenInput, setTokenInput] = useState("");
   const folderName = workspaceRoot.split(/[\\/]/).filter(Boolean).pop() ?? "";
   const waitingForFolder = connected && Boolean(onOpenFolder) && !workspaceRoot;
@@ -77,34 +93,48 @@ export function ConnectBar({
 
       <div className="studio-topbar-actions">
         {waitingForFolder ? (
-          <>
-            <button type="button" className="btn-primary" onClick={onOpenFolder}>
-              Open Folder
-            </button>
-            <button type="button" className="btn-danger" onClick={() => void onDisconnect()}>
-              Disconnect
-            </button>
-          </>
+          <button type="button" className="btn-primary" onClick={onOpenFolder}>
+            Open Folder
+          </button>
         ) : connected ? (
           <>
-            {onOpenFolder ? (
-              <button type="button" className="btn-secondary btn-icon-text" onClick={onOpenFolder}>
+            {onOpenFolder && !host ? (
+              <button type="button" className="btn-quiet btn-icon-text" onClick={onOpenFolder}>
                 <FolderOpen size={16} aria-hidden="true" />
                 Open Folder
               </button>
             ) : null}
-            <span className="studio-topbar-hint">
-              <kbd>{formatChord({ mod: true, shift: true, key: "p" })}</kbd> all actions
-            </span>
-            <button
-              type="button"
-              className="btn-quiet is-danger btn-icon-text"
-              onClick={() => void onDisconnect()}
-              title="Disconnect from the bridge"
-            >
-              <LogOut size={16} aria-hidden="true" />
-              Disconnect
-            </button>
+            {palette ? (
+              <button type="button" className="studio-topbar-hint" title="Search every action" onClick={palette.run}>
+                <Search size={14} aria-hidden="true" />
+                <span className="topbar-label">Actions</span>
+                <kbd>{palette.keys ? formatChord(palette.keys) : ""}</kbd>
+              </button>
+            ) : null}
+            <div className="topbar-toggles" role="group" aria-label="Right column">
+              {TOGGLES.map(({ id, icon: Icon, label, iconOnly }) => {
+                const action = byId.get(id);
+                if (!action) return null;
+                const count = id === "agent.reviewDiffs" ? changeCount : 0;
+                const keys = action.keys ? ` (${formatChord(action.keys)})` : "";
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`topbar-toggle${pressed[id] ? " is-active" : ""}`}
+                    aria-label={label}
+                    aria-pressed={Boolean(pressed[id])}
+                    title={`${action.title}${keys}`}
+                    disabled={!action.enabled}
+                    onClick={action.run}
+                  >
+                    <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                    {iconOnly ? null : <span className="topbar-label">{label}</span>}
+                    {count > 0 ? <span className="topbar-count">{count > 99 ? "99+" : count}</span> : null}
+                  </button>
+                );
+              })}
+            </div>
           </>
         ) : (
           <form className="studio-connect-form" onSubmit={(ev) => void handleSubmit(ev)}>

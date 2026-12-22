@@ -509,10 +509,14 @@ body.is-resizing .studio-editor-column {
   pointer-events: none;
 }
 
+.studio-sidebar[hidden] {
+  display: none;
+}
+
 .panel-header {
   display: flex;
   align-items: center;
-  min-height: 36px;
+  min-height: var(--header-height);
   padding: 0 var(--space-3);
   font-size: var(--font-size-xs);
   font-weight: var(--weight-label);
@@ -639,7 +643,7 @@ body.is-resizing .studio-editor-column {
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
   padding: 0 8px 0 0;
-  min-height: 36px;
+  min-height: var(--header-height);
 }
 
 .tab-strip {
@@ -1009,7 +1013,7 @@ body.is-resizing .studio-editor-column {
   background: transparent;
 }
 
-.statusbar-btn:first-child {
+.statusbar-problems {
   font-family: var(--font-mono);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -1129,7 +1133,7 @@ body.is-resizing .studio-editor-column {
   align-items: center;
   gap: var(--space-2);
   padding: 0 var(--space-4);
-  min-height: 44px;
+  min-height: var(--header-height);
   font-size: var(--font-size-sm);
   color: var(--text-muted);
   border-bottom: 1px solid var(--border);
@@ -1251,14 +1255,23 @@ body.is-resizing .studio-editor-column {
   line-height: var(--line-md);
 }
 
+/* Your prompt opens a chapter: a heading over the work it led to, not one more box. */
 .timeline-user {
   align-self: center;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-3) var(--space-4);
+  margin-top: var(--space-3);
+  padding: var(--space-4) 2px 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--font-size-lg);
+  font-weight: var(--weight-label);
+  line-height: 22px;
   /* Contains the floated prompt actions. */
   display: flow-root;
+}
+
+.agent-timeline > .timeline-user:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
 .timeline-assistant {
@@ -2004,7 +2017,7 @@ body.is-resizing .studio-editor-column {
 .composer-hints {
   display: flex;
   flex-wrap: wrap;
-  max-height: 18px;
+  height: 18px;
   line-height: 18px;
   overflow: hidden;
   white-space: nowrap;
@@ -2183,6 +2196,18 @@ body.is-resizing .studio-editor-column {
   display: flex;
   flex-direction: column;
   min-height: 120px;
+}
+
+/* Alone in the column, the terminal takes all of it. */
+.terminal-drawer.is-fill {
+  flex: 1;
+  height: auto;
+  border-top: 0;
+}
+
+.terminal-drawer.is-fill .terminal-bar {
+  box-sizing: border-box;
+  min-height: var(--header-height);
 }
 
 .terminal-status {
@@ -3287,11 +3312,9 @@ code.processes-main {
   color: var(--danger);
 }
 
-/* Run meter: usage of the current turn against its limits. */
+/* Run meter: usage of the current turn against its limits, in place of the key hints. */
 .run-meter {
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-panel);
+  padding: 0 var(--space-1);
   font-size: var(--font-size-xs);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -3299,8 +3322,8 @@ code.processes-main {
 
 .run-meter-row {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 200px));
-  gap: var(--space-1) var(--space-6);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-1) var(--space-4);
 }
 
 .meter-item {
@@ -3308,8 +3331,9 @@ code.processes-main {
   grid-template-columns: auto 1fr;
   align-items: baseline;
   column-gap: var(--space-2);
-  row-gap: 4px;
+  row-gap: 1px;
   min-width: 0;
+  line-height: 16px;
   font-family: var(--font-mono);
   color: var(--text-main);
   text-align: right;
@@ -3327,9 +3351,9 @@ code.processes-main {
   display: block;
   grid-column: 1 / -1;
   width: 100%;
-  height: 3px;
+  height: 2px;
   border-radius: 2px;
-  background: var(--bg-elevated);
+  background: var(--border);
   overflow: hidden;
 }
 
@@ -3378,13 +3402,55 @@ code.processes-main {
 .turn-receipt-header {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px var(--space-2);
+  gap: var(--space-2);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.turn-receipt-header:hover:not(:disabled) {
+  background: none;
+}
+
+.turn-receipt-header:hover .turn-receipt-title,
+.turn-receipt-header:hover .turn-receipt-chevron {
+  color: var(--text-main);
 }
 
 .turn-receipt-title {
-  font-size: var(--font-size-lg);
+  flex: none;
+  font-size: var(--font-size-md);
   font-weight: var(--weight-title);
+}
+
+.turn-receipt-chevron {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform var(--motion-state);
+}
+
+.turn-receipt-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+/* A turn with nothing to check keeps its receipt to one quiet line. */
+.turn-receipt.is-collapsed {
+  padding: var(--space-1) 2px;
+  border-color: transparent;
+  background: none;
+}
+
+.turn-receipt.is-collapsed .turn-receipt-title {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-label);
+}
+
+.turn-receipt.is-collapsed .turn-receipt-summary {
+  text-align: left;
 }
 
 .turn-receipt-protected {
@@ -3434,11 +3500,6 @@ code.processes-main {
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-}
-
-.turn-receipt-header button {
-  flex-shrink: 0;
-  white-space: nowrap;
 }
 
 /* The summary gets its own line under the title and button. */
@@ -4120,7 +4181,7 @@ button.verification-pill {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 0 16px 12px;
+  padding: 12px 16px;
 }
 
 .thread-view-body {
@@ -4587,9 +4648,11 @@ button.verification-pill {
   gap: var(--space-1);
 }
 
-.activity-bar-group + .activity-bar-group {
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border);
+.activity-bar-divider {
+  align-self: stretch;
+  height: 1px;
+  margin: var(--space-1) var(--space-2);
+  background: var(--border);
 }
 
 .activity-btn {
@@ -4658,19 +4721,374 @@ button.verification-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 3px var(--space-2);
+  border: 1px solid transparent;
+  background: none;
   color: var(--text-muted);
   font-size: var(--font-size-sm);
   font-weight: var(--weight-label);
 }
 
+.studio-topbar-hint:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
 .studio-topbar-hint kbd {
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  padding: 2px 6px;
+  padding: 1px 5px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-root);
+  color: var(--text-muted);
+}
+
+/* What opens in the right column, toggled right above it. */
+.topbar-toggles {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.topbar-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-label);
+  white-space: nowrap;
+}
+
+.topbar-toggle:hover:not(:disabled) {
+  background: var(--bg-hover);
   color: var(--text-main);
+}
+
+.topbar-toggle.is-active,
+.topbar-toggle.is-active:hover:not(:disabled) {
+  background: var(--accent-soft-bg);
+  color: var(--accent-soft-text);
+}
+
+.topbar-count {
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-strong);
+  color: var(--text-on-accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+}
+
+@media (max-width: 1000px) {
+  .topbar-label {
+    display: none;
+  }
+}
+
+/* Settings: preferences and sign-out, in one menu at the foot of the rail. */
+.settings-menu-anchor {
+  position: relative;
+}
+
+.activity-btn.is-open {
+  background: var(--bg-elevated);
+  color: var(--text-main);
+}
+
+.settings-menu {
+  position: absolute;
+  bottom: 0;
+  left: calc(100% + 8px);
+  z-index: 60;
+  width: 232px;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--elevation-2);
+}
+
+.settings-menu-title {
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-label);
+}
+
+.settings-menu-divider {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--border);
+}
+
+.settings-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 6px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-main);
+  font-size: var(--font-size-md);
+  text-align: left;
+}
+
+.settings-menu-item:hover:not(:disabled),
+.settings-menu-item:focus-visible {
+  background: var(--bg-hover);
+}
+
+.settings-menu-item.is-danger:hover:not(:disabled) {
+  color: var(--danger-text);
+}
+
+/* The proof trail: what each turn proved, down the edge of the conversation. */
+.agent-conversation {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The prompt box moves over with the text, so the two keep one left edge. */
+.agent-conversation.has-trail .agent-timeline,
+.agent-conversation.has-trail ~ .agent-composer-wrap {
+  padding-left: 52px;
+}
+
+.proof-trail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 6;
+  width: 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.proof-trail-list {
+  position: relative;
+  max-height: 100%;
+  margin: 0;
+  padding: var(--space-2) 0;
+  overflow-y: auto;
+  list-style: none;
+  pointer-events: auto;
+  scrollbar-width: none;
+}
+
+/* The thread the marks hang on, from the first mark to the last. */
+.proof-trail-list li {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.proof-trail-list li + li::before {
+  content: "";
+  position: absolute;
+  bottom: 50%;
+  left: calc(50% - 0.5px);
+  width: 1px;
+  height: 100%;
+  background: var(--border-strong);
+}
+
+.proof-step {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+}
+
+.proof-step:hover:not(:disabled) {
+  background: none;
+}
+
+.proof-step:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.proof-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--status-pending);
+  border-radius: 50%;
+  background: var(--bg-root);
+  /* Breaks the thread around the mark. */
+  box-shadow: 0 0 0 2px var(--bg-root);
+  color: var(--status-pending);
+  font-size: 10px;
+  font-weight: var(--weight-title);
+  line-height: 1;
+  transition: transform var(--motion-state);
+}
+
+.proof-step:hover .proof-mark {
+  transform: scale(1.15);
+}
+
+.proof-mark.is-verified {
+  border-color: var(--status-verified);
+  color: var(--status-verified);
+}
+
+.proof-mark.is-failed {
+  border-color: var(--status-failed);
+  color: var(--status-failed);
+}
+
+.proof-mark.is-unchecked {
+  border-style: dashed;
+}
+
+.proof-mark.is-talk {
+  width: 7px;
+  height: 7px;
+  border: 0;
+  background: var(--status-pending);
+}
+
+.proof-mark.is-waiting {
+  border-color: var(--status-approval);
+  color: var(--status-approval);
+}
+
+.proof-mark.is-running {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow:
+    inset 0 0 0 3px var(--bg-root),
+    0 0 0 2px var(--bg-root);
+  animation: activity-live-pulse 1.4s ease-in-out infinite;
+}
+
+.proof-step.is-current .proof-mark {
+  box-shadow:
+    0 0 0 2px var(--bg-root),
+    0 0 0 4px var(--accent);
+}
+
+.proof-step.is-current .proof-mark.is-running {
+  box-shadow:
+    inset 0 0 0 3px var(--bg-root),
+    0 0 0 2px var(--bg-root),
+    0 0 0 4px var(--accent);
+}
+
+.proof-peek {
+  position: absolute;
+  left: 38px;
+  width: 280px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--elevation-2);
+  font-size: var(--font-size-sm);
+  transform: translateY(-50%);
+}
+
+.proof-peek-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-label);
+}
+
+.proof-peek-state.is-verified {
+  color: var(--status-verified);
+}
+
+.proof-peek-state.is-failed {
+  color: var(--status-failed);
+}
+
+.proof-peek-state.is-waiting {
+  color: var(--status-approval);
+}
+
+.proof-peek-prompt {
+  display: -webkit-box;
+  margin-top: 2px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.proof-peek-receipt {
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .proof-mark.is-running {
+    animation: none;
+  }
+}
+
+/* The right column with no file open. */
+.no-file-open {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-6);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.no-file-open p {
+  margin: 0;
+  color: var(--text-main);
+  font-weight: var(--weight-label);
+}
+
+.no-file-open p.no-file-hint {
+  max-width: 280px;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+}
+
+.no-file-open kbd {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
 }
 
 /* Lucide chevrons in the tree and activity groups (#323) */
@@ -4706,20 +5124,26 @@ button.verification-pill {
   background: transparent;
   color: var(--text-muted);
   font-size: var(--font-size-xs);
+  font-weight: var(--weight-label);
   cursor: pointer;
-  opacity: 0.6;
+  opacity: 0;
+  transition: opacity 120ms ease;
 }
 
 .timeline-user:hover .rewind-trigger,
-.turn-receipt:hover .rewind-trigger,
+.timeline-user:focus-within .rewind-trigger,
 .rewind-trigger:focus-visible,
 .rewind-trigger[aria-expanded="true"] {
   opacity: 1;
   border-color: var(--border);
 }
 
-.rewind-trigger:disabled {
+.timeline-user .rewind-trigger:disabled {
   cursor: not-allowed;
+  opacity: 0;
+}
+
+.timeline-user:hover .rewind-trigger:disabled {
   opacity: 0.4;
 }
 
@@ -6059,6 +6483,7 @@ a.super-btn {
 }
 
 @media (hover: none) {
+  .rewind-trigger,
   .copy-button.timeline-copy {
     opacity: 1;
   }
@@ -7776,6 +8201,24 @@ a.super-btn {
 
 .project-signal-icon.is-running {
   color: var(--accent-text);
+}
+
+.project-add {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text-muted);
+}
+
+.project-add:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-main);
 }
 
 .project-board-anchor {
