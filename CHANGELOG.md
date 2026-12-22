@@ -4,6 +4,10 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-22
+
+Studio now runs from the release itself: the wheel ships the interface, the Agent and the Super-Agent share one chat, and a browser stays signed in. This release also publishes benchmark results on two vendors' models.
+
 ### Added
 - **One chat for the Agent and the Super-Agent ([guide](docs/features/studio-super-agent.md), [ADR-058](docs/adr/058-one-chat-with-a-role-per-turn.md)):** a switch in the prompt box, or `Ctrl+Shift+A`, picks who takes your next message. The conversation, your draft and open panels stay in place, and both agents see the same history. Each turn gets its own agent's tools and approvals, and landing a thread's work always asks once the Agent has taken a turn. Older Super-Agent chats open from the same session list. ACP clients choose with `_meta.agentForge.role` on each prompt.
 - **Public benchmark results on two vendors' models (#279, #280, [report](docs/eval/public-benchmarks-2026-12.md)):** gpt-6-luna passed 6 of 15 Terminal-Bench 2.0 tasks and 24 of 50 SWE-bench Pro tasks, next to 8 of 15 and 27 of 43 for Claude Haiku 5.5. More than half of gpt-6-luna's SWE-bench Pro runs stopped at the token budget.
