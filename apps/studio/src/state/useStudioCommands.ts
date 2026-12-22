@@ -71,6 +71,8 @@ export function useStudioCommands(store: StudioStore) {
     theme: layout.theme ?? DEFAULT_LAYOUT.theme,
     setTheme: (theme) => updateLayout({ theme }),
     activityExpanded: layout.activityExpanded ?? DEFAULT_LAYOUT.activityExpanded,
+    activityHidden: layout.activityHidden ?? false,
+    toggleActivityBar: () => updateLayout({ activityHidden: !layout.activityHidden }),
     toggleActivityLabels: () => updateLayout({ activityExpanded: !layout.activityExpanded }),
     toggleMemory: () => {
       if (!views.memory) void memory.load();

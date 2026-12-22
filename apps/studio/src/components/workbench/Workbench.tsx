@@ -49,6 +49,7 @@ export function Workbench() {
 
   return (
     <div className="studio-body">
+      {layout.activityHidden ? null : (
       <ActivityBar
         actions={actions}
         pressed={{
@@ -65,6 +66,7 @@ export function Workbench() {
           "view.sessions": agent.waitingSessionIds.length,
         }}
       />
+      )}
       <div className="studio-main" ref={mainRowRef}>
         {/* Hidden rather than closed, so the folders you opened stay open. */}
         <FileExplorer

@@ -968,6 +968,8 @@ body.is-resizing .studio-editor-column {
 
 .studio-footer.is-note {
   position: fixed;
+  /* Only text: a click goes to the button it may cover. */
+  pointer-events: none;
   bottom: var(--space-2);
   left: 56px;
   z-index: 50;
@@ -4826,6 +4828,13 @@ button.verification-pill {
   color: var(--accent-soft-text);
   background: var(--accent-soft-bg);
   border-color: var(--accent);
+}
+
+/* The chat is where you are, not a panel you opened: colour alone marks it. */
+.activity-btn.is-place.is-active,
+.activity-btn.is-place.is-active:hover:not(:disabled) {
+  background: none;
+  border-color: transparent;
 }
 
 .activity-btn:focus-visible {

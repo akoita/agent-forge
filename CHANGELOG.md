@@ -6,6 +6,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Changed
 - **One Threads button, and one line above an open thread ([guide](docs/features/studio-layout.md)):** the thread list, swarms and thread settings share one menu in the top bar. An open thread shows its state and actions on one line under its tab, without a second Close, and an answered thread no longer offers **Cancel**. The check result moved beside **Changes**, so the bottom bar is gone unless something needs it.
+- **Hide or collapse the side bar ([guide](docs/features/studio-layout.md)):** **Collapse** on the bar keeps only icons, and the first button of the top bar (`Ctrl+Shift+B`) hides it. Studio remembers both, and shows what needs you on that button while the bar is hidden.
 - **The desktop window's title bar is Studio's top bar ([guide](docs/features/studio-desktop.md)):** on Windows and Linux, the separate title and menu bars are gone. Tap **Alt** for the menu.
 
 ### Fixed

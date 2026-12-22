@@ -36,6 +36,8 @@ export interface StudioActionDeps {
   setTheme: (theme: ThemePreference) => void;
   /** Whether the activity bar shows labels, for the action's title. */
   activityExpanded: boolean;
+  activityHidden: boolean;
+  toggleActivityBar: () => void;
   toggleActivityLabels: () => void;
   toggleMemory: () => void;
   toggleExtensions: () => void;
@@ -126,10 +128,18 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "view.extensions", category: "View", title: "Show skills, plugins and hooks", enabled: d.connected, run: d.toggleExtensions },
       { id: "view.swarms", category: "View", title: "Show swarms", enabled: d.connected && d.hasSwarms, run: d.showSwarms },
       {
+        id: "view.activityBar",
+        category: "View",
+        title: d.activityHidden ? "Show the side bar" : "Hide the side bar",
+        keys: { mod: true, shift: true, key: "b" },
+        enabled: d.connected,
+        run: d.toggleActivityBar,
+      },
+      {
         id: "view.activityLabels",
         category: "View",
-        title: d.activityExpanded ? "Hide activity bar labels" : "Show activity bar labels",
-        enabled: true,
+        title: d.activityExpanded ? "Collapse the side bar to icons" : "Expand the side bar",
+        enabled: d.connected && !d.activityHidden,
         run: d.toggleActivityLabels,
       },
       {

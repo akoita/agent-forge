@@ -66,15 +66,14 @@ test("the Super-Agent chat and the editor share a resizable split", async ({ pag
   await expect.poll(async () => (await editor.boundingBox())!.width).toBeGreaterThan(before + 50);
 });
 
-test("the activity bar expands to show labels and remembers it", async ({ page }) => {
+test("the side bar expands, collapses, hides, and remembers it", async ({ page }) => {
   const saved: { layout: unknown } = { layout: null };
   await mockBridge(page, saved);
   await connect(page);
   const bar = page.getByRole("navigation", { name: "Views" });
   await expect(bar.getByText("Sessions", { exact: true })).toHaveCount(0);
 
-  await bar.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("menuitem", { name: "Show activity bar labels" }).click();
+  await bar.getByRole("button", { name: "Expand" }).click();
   await expect(bar.getByText("Sessions", { exact: true })).toBeVisible();
   await expect.poll(() => (saved.layout as { activityExpanded?: boolean } | null)?.activityExpanded).toBe(true);
   await page.screenshot({ path: "test-results/activity-expanded.png" });
@@ -83,9 +82,21 @@ test("the activity bar expands to show labels and remembers it", async ({ page }
   await page.getByLabel("ACP Bridge Token").fill("e2e-token");
   await page.keyboard.press("Enter");
   await expect(bar.getByText("Sessions", { exact: true })).toBeVisible();
-  await bar.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("menuitem", { name: "Hide activity bar labels" }).click();
+  await bar.getByRole("button", { name: "Collapse" }).click();
   await expect(bar.getByText("Sessions", { exact: true })).toHaveCount(0);
+
+  // Hidden, it leaves no strip behind, and the same button or shortcut brings it back.
+  await page.getByRole("button", { name: "Side bar" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect.poll(() => (saved.layout as { activityHidden?: boolean } | null)?.activityHidden).toBe(true);
+  expect((await page.locator(".studio-main").boundingBox())!.x).toBe(0);
+  await page.reload();
+  await page.getByLabel("ACP Bridge Token").fill("e2e-token");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Side bar" })).toHaveAttribute("aria-pressed", "false");
+  await expect(bar).toHaveCount(0);
+  await page.keyboard.press("Control+Shift+B");
+  await expect(bar).toBeVisible();
 });
 
 test("side panels never squeeze the agent: files, sessions and memory replace each other", async ({ page }) => {

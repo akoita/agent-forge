@@ -1,4 +1,4 @@
-import { Blocks, BookMarked, Files, History, MessageSquare, type LucideIcon } from "lucide-react";
+import { Blocks, BookMarked, ChevronsLeft, ChevronsRight, Files, History, MessageSquare, type LucideIcon } from "lucide-react";
 import { formatChord, type StudioAction } from "../utils/actions";
 import { SettingsMenu } from "./SettingsMenu";
 
@@ -33,12 +33,14 @@ interface ActivityBarProps {
 /**
  * The rail on the left picks what the left of the window shows: the chat, then
  * the one panel beside it. What opens on the right (Changes, Terminal) is
- * toggled in the top bar, and preferences sit in the Settings menu. Every slot
+ * toggled in the top bar, whose first button hides this rail, and preferences sit in the Settings menu. Every slot
  * is a registry action, so its title, shortcut and enabled state match the
  * command palette.
  */
 export function ActivityBar({ actions, pressed, badges = {}, live = {}, expanded = false }: ActivityBarProps) {
   const byId = new Map(actions.map((a) => [a.id, a]));
+  const resize = byId.get("view.activityLabels");
+  const ResizeIcon = expanded ? ChevronsLeft : ChevronsRight;
   const slot = ({ id, icon: Icon, label }: Slot) => {
     const action = byId.get(id);
     if (!action) return null;
@@ -52,7 +54,7 @@ export function ActivityBar({ actions, pressed, badges = {}, live = {}, expanded
       <button
         key={id}
         type="button"
-        className={`activity-btn${pressed[id] ? " is-active" : ""}`}
+        className={`activity-btn${pressed[id] ? " is-active" : ""}${id === CHAT.id ? " is-place" : ""}`}
         aria-label={label}
         aria-pressed={isToggle ? Boolean(pressed[id]) : undefined}
         title={`${action.title}${keys}${liveText}${waitingText}`}
@@ -74,6 +76,18 @@ export function ActivityBar({ actions, pressed, badges = {}, live = {}, expanded
         {PANELS.map(slot)}
       </div>
       <div className="activity-bar-group">
+        {resize ? (
+          <button
+            type="button"
+            className="activity-btn"
+            aria-label={expanded ? "Collapse" : "Expand"}
+            title={resize.title}
+            onClick={resize.run}
+          >
+            <ResizeIcon size={20} strokeWidth={1.75} aria-hidden="true" />
+            {expanded ? <span className="activity-label">Collapse</span> : null}
+          </button>
+        ) : null}
         <SettingsMenu actions={byId} expanded={expanded} />
       </div>
     </nav>
