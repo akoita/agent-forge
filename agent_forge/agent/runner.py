@@ -802,8 +802,9 @@ def _prepare_agent_run_for_task(
     system_prompt: str | None = None,
     task_guidance: str | None = None,
     instructions: str | None = None,
+    renew_prompt: bool = False,
 ) -> AgentRun:
-    if dev_session is not None and dev_session.messages:
+    if dev_session is not None and dev_session.messages and not renew_prompt:
         if system_prompt:
             # A caller-built prompt describes this turn (folder, access level, web);
             # refresh it so a conversation started under an older prompt sees it.
@@ -835,9 +836,12 @@ def _prepare_agent_run_for_task(
     if instructions and instructions.strip() and system_prompt is None:
         agent_config.system_prompt += APP_INSTRUCTIONS_HEADER + instructions.strip()
     if dev_session is not None:
-        return dev_session.prepare_next_run(
+        run = dev_session.prepare_next_run(
             task, config=agent_config, run_id=run_id, images=task_images
         )
+        # Only a renewed prompt has an earlier one to replace.
+        _refresh_system_message(run, agent_config.system_prompt)
+        return run
     run_kwargs: dict[str, Any] = {
         "task": task,
         "repo_path": repo_path,
@@ -905,6 +909,7 @@ async def run_agent_task(
     journal_factory: Callable[[str], Any] | None = None,
     task_guidance: str | None = None,
     instructions: str | None = None,
+    renew_prompt: bool = False,
 ) -> AgentRun:
     """Compose dependencies and execute an agent task via :func:`execute_agent_run`.
 
@@ -921,6 +926,8 @@ async def run_agent_task(
     to replace the rendered coding-agent prompt, for a session with its own role.
     Pass *task_guidance* to replace the opening coding guidance (as a profile
     does), and *instructions* to add an app's own instructions after the rules.
+    *renew_prompt* writes a new system prompt for a session that carries another
+    role's, instead of keeping the one it has.
 
     Raises:
         ImageInputUnsupportedError: *task_images* is set and the model cannot read images.
@@ -984,6 +991,7 @@ async def run_agent_task(
             system_prompt=system_prompt,
             task_guidance=task_guidance,
             instructions=instructions,
+            renew_prompt=renew_prompt,
         )
         run_holder.append(agent_run)
 

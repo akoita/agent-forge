@@ -11,6 +11,7 @@ from urllib.parse import unquote
 
 from agent_forge import __version__
 from agent_forge.acp.session_admin import kept_turn_cards
+from agent_forge.acp.turn_roles import AGENT_ROLE, turn_role
 from agent_forge.agent.models import RunState
 from agent_forge.agent.permission_levels import DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_INFO
 from agent_forge.agent.run_limits import strip_note
@@ -1060,17 +1061,18 @@ def build_replay_updates(
             turn is that turn and not one cut off by a crash.
     """
     updates: list[dict[str, Any]] = []
+    session_role = str(dev_session.metadata.get("role") or AGENT_ROLE)
     for number, turn in enumerate(dev_session.turns, start=1):
         cards = kept_turn_cards(dev_session, number)
-        updates.append(
-            _update_payload(
-                dev_session.id,
-                {
-                    "sessionUpdate": "user_message_chunk",
-                    "content": {"type": "text", "text": turn.prompt},
-                },
-            )
-        )
+        prompt: dict[str, Any] = {
+            "sessionUpdate": "user_message_chunk",
+            "content": {"type": "text", "text": turn.prompt},
+        }
+        role = turn_role(dev_session, number, session_role)
+        if role != session_role:
+            # The user handed this turn to the other agent (RFC-011).
+            prompt["_meta"] = {"agentForge": {"role": role}}
+        updates.append(_update_payload(dev_session.id, prompt))
         ended_early = turn.state != "completed"
         updates.extend(
             _replay_turn_tool_updates(
@@ -1114,16 +1116,17 @@ def build_replay_updates(
             )
     pending = dev_session.metadata.get(PENDING_TURN_KEY)
     if isinstance(pending, dict) and pending.get("prompt") and not live_turn:
-        for kind, text in (
-            ("user_message_chunk", str(pending["prompt"])),
-            ("agent_message_chunk", _CUT_OFF_TEXT),
-        ):
-            updates.append(
-                _update_payload(
-                    dev_session.id,
-                    {"sessionUpdate": kind, "content": {"type": "text", "text": text}},
-                )
-            )
+        prompt = {
+            "sessionUpdate": "user_message_chunk",
+            "content": {"type": "text", "text": str(pending["prompt"])},
+        }
+        if pending.get("role", session_role) != session_role:
+            prompt["_meta"] = {"agentForge": {"role": pending["role"]}}
+        cut_off = {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": _CUT_OFF_TEXT},
+        }
+        updates.extend(_update_payload(dev_session.id, u) for u in (prompt, cut_off))
     return updates
 
 

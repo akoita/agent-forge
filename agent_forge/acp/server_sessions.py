@@ -87,6 +87,7 @@ class SessionLifecycleMixin(_ServerState):
         session.dev_session.metadata["role"] = session.role
         session.dev_session.metadata["acp"] = {
             "allowed_categories": sorted(session.allowed_categories),
+            "supervisor_categories": sorted(session.supervisor_categories),
             "allowed_command_patterns": list(session.allowed_command_patterns),
             "execution_mode": session.execution_mode,
             "mode_id": session.mode_id,
@@ -183,6 +184,13 @@ class SessionLifecycleMixin(_ServerState):
             if dev_session.metadata.get("role") == SUPERVISOR_ROLE
             else AGENT_ROLE,
         )
+        saved = acp_meta.get("supervisor_categories") if isinstance(acp_meta, dict) else None
+        if isinstance(saved, list):
+            session.supervisor_categories = {str(cat) for cat in saved if str(cat)}
+        elif session.role == SUPERVISOR_ROLE:
+            # Saved before the two roles shared a chat: every answer was the supervisor's.
+            session.supervisor_categories = session.allowed_categories
+            session.allowed_categories = set()
         self._sessions[session_id] = session
         return session
 
