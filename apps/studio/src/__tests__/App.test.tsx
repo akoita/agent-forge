@@ -301,7 +301,7 @@ describe("StudioApp web code editor shell", () => {
     await waitFor(() => expect(composer).toBeEnabled());
     await user.type(composer, "Explain main.py{Enter}");
     expect(await screen.findByText("Reply to: Explain main.py")).toBeInTheDocument();
-    expect(screen.getByText("Verify: unchecked")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Verify: unchecked" })).toHaveTextContent("unchecked");
     // The pill opens the verification panel; Escape closes it.
     await user.click(screen.getByRole("button", { name: "Verify: unchecked" }));
     expect(screen.getByRole("region", { name: "Verification" })).toHaveFocus();

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useStudioActions } from "../hooks/useStudioActions";
 import { DEFAULT_LAYOUT } from "../types/workspace";
 import { actionForEvent, collectHistory, type HistoryItem, type StudioAction } from "../utils/actions";
+import { conversationMarkdown } from "../utils/conversation";
 import type { StudioStore } from "./useStudioStore";
 import { sidePanelOpen, type ViewState } from "./views";
 
@@ -98,6 +99,12 @@ export function useStudioCommands(store: StudioStore) {
     openApiKeys: () => store.openApiKeys(),
     newConversation: () => void agent.createNewSession(),
     stopTurn: agent.cancelTurn,
+    hasMessages: agent.timeline.some((entry) => entry.kind === "user" || entry.kind === "assistant"),
+    copyConversation: () =>
+      void navigator.clipboard
+        .writeText(conversationMarkdown(agent.timeline))
+        .then(() => store.notices.setStatus("Conversation copied"))
+        .catch(() => store.notices.setStatus("The browser did not allow copying")),
     dryRun: store.runDryRun,
     planMode: store.planMode,
     togglePlanMode: store.togglePlanMode,

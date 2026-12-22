@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Settings2, X } from "lucide-react";
+import { X } from "lucide-react";
 import type {
   InboxEntry,
   OnReady,
@@ -22,13 +22,15 @@ import {
   ThreadCard,
   ThreadList,
   ThreadSettingsPanel,
+  ThreadsMenu,
   ThreadsToggle,
   ThreadUpdate,
   ThreadView,
   threadIdOf,
   type ThreadComposerProps,
+  type ThreadsTab,
 } from "./SuperAgentPanel";
-import { SwarmCard, SwarmsPanel, SwarmsToggle, SwarmView, swarmIdOf } from "./SwarmCard";
+import { SwarmCard, SwarmsPanel, SwarmView, swarmIdOf } from "./SwarmCard";
 import type { ToolCallEntry } from "./ToolCallCard";
 
 /** Starting points for an empty conversation with the Super-Agent. */
@@ -157,9 +159,7 @@ export function ChatPanel({
   onCancelSwarm,
   loadSwarmPatch,
 }: ChatPanelProps) {
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [threadsOpen, setThreadsOpen] = useState(false);
-  const [swarmsOpen, setSwarmsOpen] = useState(false);
+  const [menuTab, setMenuTab] = useState<ThreadsTab | null>(null);
   // Threads open as tabs beside the chat, so several stay one click away.
   const [openIds, setOpenIds] = useState<string[]>([]);
   useEffect(() => {
@@ -199,49 +199,44 @@ export function ChatPanel({
     [chat.timeline, supervising],
   );
 
-  // One header bar: the thread and swarm summaries sit beside the session picker, not in bars of their own.
-  const showSwarmsToggle =
-    Boolean(onSelectSwarm) && ((supervised && Boolean(onSetSwarmsEnabled)) || swarms.length > 0);
-  const headerMiddle =
-    threads.length > 0 || showSwarmsToggle ? (
-      <>
-        {threads.length > 0 ? (
-          <ThreadsToggle
-            total={threads.length}
-            counts={counts}
-            unchecked={threads.filter((t) => t.status === "ready" && t.unchecked).length}
-            open={threadsOpen}
-            onToggle={() => setThreadsOpen((prev) => !prev)}
-          />
-        ) : null}
-        {showSwarmsToggle ? (
-          <SwarmsToggle
-            swarms={swarms}
-            enabled={swarmsEnabled}
-            open={swarmsOpen}
-            onToggle={() => setSwarmsOpen((prev) => !prev)}
-          />
-        ) : null}
-      </>
-    ) : null;
-
-  const headerExtra = (
-    <>
-      {chat.headerExtra}
-      {onSaveSettings && (supervised || threads.length > 0) ? (
-        <button
-          type="button"
-          className="super-icon-btn"
-          aria-label="Thread settings"
-          title="Thread settings: the check, the network and what happens when a thread is done"
-          aria-expanded={settingsOpen}
-          onClick={() => setSettingsOpen((prev) => !prev)}
-        >
-          <Settings2 size={15} />
-        </button>
-      ) : null}
-    </>
-  );
+  // One thread control in the top bar; the list, the swarms and the settings share the menu it opens.
+  const showSwarms = Boolean(onSelectSwarm) && ((supervised && Boolean(onSetSwarmsEnabled)) || swarms.length > 0);
+  const menuParts: Partial<Record<ThreadsTab, ReactNode>> = {
+    threads:
+      threads.length > 0 ? (
+        <ThreadList threads={threads} selectedId={selectedThreadId} onSelect={(id) => onSelectThread(id)} />
+      ) : undefined,
+    swarms:
+      showSwarms && onSelectSwarm ? (
+        <SwarmsPanel
+          swarms={swarms}
+          enabled={swarmsEnabled}
+          selectedId={selectedSwarmId}
+          onSelect={(id) => onSelectSwarm(id === selectedSwarmId ? null : id)}
+          onSetEnabled={onSetSwarmsEnabled}
+        />
+      ) : undefined,
+    settings:
+      onSaveSettings && (supervised || threads.length > 0) ? (
+        <ThreadSettingsPanel
+          settings={settings}
+          modelLabel={modelLabel}
+          onSave={onSaveSettings}
+          onClose={() => setMenuTab(null)}
+        />
+      ) : undefined,
+  };
+  const firstPart = (["threads", "swarms", "settings"] as const).find((part) => menuParts[part]);
+  const openPart = menuTab && (menuParts[menuTab] ? menuTab : (firstPart ?? null));
+  const headerMiddle = firstPart ? (
+    <ThreadsToggle
+      total={threads.length}
+      waiting={(counts.needs_you ?? 0) + inbox.length}
+      working={(counts.running ?? 0) + (counts.checking ?? 0)}
+      open={openPart !== null}
+      onToggle={() => setMenuTab(openPart ? null : firstPart)}
+    />
+  ) : null;
 
   const topSlot = (
     <>
@@ -263,21 +258,15 @@ export function ChatPanel({
           ) : null}
         </div>
       ) : null}
-      {settingsOpen && onSaveSettings ? (
-        <ThreadSettingsPanel
-          settings={settings}
-          modelLabel={modelLabel}
-          onSave={onSaveSettings}
-          onClose={() => setSettingsOpen(false)}
-        />
-      ) : null}
-      {swarmsOpen && showSwarmsToggle && onSelectSwarm ? (
-        <SwarmsPanel
-          swarms={swarms}
-          enabled={swarmsEnabled}
-          selectedId={selectedSwarmId}
-          onSelect={(id) => onSelectSwarm(id === selectedSwarmId ? null : id)}
-          onSetEnabled={onSetSwarmsEnabled}
+      {openPart ? (
+        <ThreadsMenu
+          tab={openPart}
+          onTab={setMenuTab}
+          onClose={() => setMenuTab(null)}
+          counts={counts}
+          unchecked={threads.filter((t) => t.status === "ready" && t.unchecked).length}
+          parts={menuParts}
+          swarmsEnabled={swarmsEnabled}
         />
       ) : null}
       {onAnswerInbox ? (
@@ -288,9 +277,6 @@ export function ChatPanel({
           onFix={onFixInbox}
           onOpenThread={(id) => onSelectThread(id)}
         />
-      ) : null}
-      {threadsOpen && threads.length > 0 ? (
-        <ThreadList threads={threads} selectedId={selectedThreadId} onSelect={(id) => onSelectThread(id)} />
       ) : null}
     </>
   );
@@ -412,7 +398,6 @@ export function ChatPanel({
       busy={busy}
       integration={integrations[selectedThreadId]}
       composer={threadComposer}
-      onBack={() => closeTab(selectedThreadId)}
       onMessage={(text) => onMessageThread(selectedThreadId, text)}
       onApprove={onApproveThread ? () => onApproveThread(selectedThreadId) : undefined}
       onAnswerHostRequest={
@@ -491,7 +476,6 @@ export function ChatPanel({
           }
         : {})}
       headerMiddle={headerMiddle}
-      headerExtra={headerExtra}
       topSlot={topSlot}
       bodyOverride={swarmView}
       sidePanel={threadPanel}

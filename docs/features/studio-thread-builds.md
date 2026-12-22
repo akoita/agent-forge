@@ -20,7 +20,7 @@ flowchart LR
 
 ## Turn on registries for a folder
 
-1. Open the Super-Agent and choose the gear button, **Thread settings**.
+1. Switch to the **Super-Agent**, then open **Threads → Thread settings** in the top bar.
 2. Under **Thread network**, pick **Package registries only** and choose **Save**.
 
 The choice is kept for the folder across Studio restarts and applies to threads started after it. To set a default for every folder, add this to your user `agent-forge.toml`:

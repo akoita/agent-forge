@@ -29,18 +29,43 @@ export function parseReadyLine(line: string): StudioAddress | null {
   return { origin: url.origin, connectUrl };
 }
 
+/**
+ * Wait until this computer can reach Studio. On Windows, a port opened in WSL
+ * answers about a second after Studio says it is ready.
+ */
+export async function waitUntilReachable(origin: string, timeoutMs = 20_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      const response = await fetch(`${origin}/healthz`, { signal: AbortSignal.timeout(2_000) });
+      await response.body?.cancel();
+      if (response.ok) return;
+    } catch {
+      // Not reachable yet.
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(`Studio started, but this computer cannot reach it at ${origin}.`);
+    }
+    await new Promise((done) => setTimeout(done, 100));
+  }
+}
+
 /** One running `agent-forge studio`. It stops when its stdin closes. */
 export class StudioBridge {
   private child: ChildProcess | null = null;
   private log = "";
   private exited: Promise<void> = Promise.resolve();
 
-  constructor(private readonly onExit: (log: string) => void) {}
+  constructor(
+    private readonly onExit: (log: string) => void,
+    private readonly reachable: (origin: string) => Promise<void> = waitUntilReachable,
+  ) {}
 
   start(command: LaunchCommand, cwd: string, timeoutMs = 180_000): Promise<StudioAddress> {
     return new Promise((resolve, reject) => {
       const child = spawn(command.file, command.args, { cwd, stdio: "pipe", windowsHide: true });
       this.child = child;
+      let found = false;
       let ready = false;
       let pending = "";
       const fail = (message: string): void => {
@@ -69,7 +94,7 @@ export class StudioBridge {
       child.stdin.on("error", () => undefined); // The process may be gone already.
       child.stderr.setEncoding("utf8").on("data", (text: string) => this.remember(text));
       child.stdout.setEncoding("utf8").on("data", (text: string) => {
-        if (ready) return;
+        if (found) return;
         const lines = (pending + text).split(/\r?\n/);
         pending = lines.pop() ?? "";
         for (const line of lines) {
@@ -79,9 +104,19 @@ export class StudioBridge {
               this.remember(`${line}\n`);
               continue;
             }
-            ready = true;
-            clearTimeout(timer);
-            resolve(address);
+            found = true;
+            this.reachable(address.origin).then(
+              () => {
+                if (this.child !== child) return; // It stopped meanwhile, which "close" reports.
+                ready = true;
+                clearTimeout(timer);
+                resolve(address);
+              },
+              (error: Error) => {
+                fail(error.message);
+                void this.stop();
+              },
+            );
           } catch (error) {
             fail((error as Error).message);
             void this.stop();

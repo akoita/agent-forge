@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -40,6 +41,19 @@ def _tree(folder: Path) -> dict[str, tuple[bytes, int]]:
 
 
 class TestCheckpointStore:
+    def test_two_windows_on_one_folder_take_turns(self, tmp_path: Path) -> None:
+        """Each window has its own store object over the same git index."""
+        ws = tmp_path / "ws"
+        ws.mkdir()
+        for n in range(20):
+            (ws / f"f{n}.txt").write_text("x" * 1000)
+        stores = [CheckpointStore(ws, tmp_path / "store") for _ in range(6)]
+        with ThreadPoolExecutor(len(stores)) as pool:
+            taken = list(
+                pool.map(lambda i: stores[i].snapshot(f"s{i}", turn=1, kind="turn"), range(6))
+            )
+        assert all(taken)
+
     def test_restore_is_byte_for_byte(self, tmp_path: Path) -> None:
         ws = tmp_path / "ws"
         (ws / "src").mkdir(parents=True)

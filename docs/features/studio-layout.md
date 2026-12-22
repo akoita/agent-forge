@@ -17,7 +17,9 @@ The window has three zones, and each control sits beside what it opens:
 - Each button is a toggle and runs the same action as the command palette, with the same shortcut. Open views show as pressed, and counts show as badges.
 - **Settings**, at the foot of the activity bar, holds the theme, API keys, keyboard shortcuts, the view labels and **Disconnect**.
 - **Actions**, the magnifier in the top bar (`Ctrl+Shift+P`), searches everything Studio can do. The **+** after the project tabs opens another folder.
-- The status bar shows only what needs a look: the **Verify** pill once a turn has run, problems in open files, running servers and **Processes**. With none of these and no file open, it is not there. A message about your last action leaves after 6 seconds.
+- **Threads** in the top bar holds everything about threads: the list with its counts, swarms and the thread settings. Its number is what needs you, the same as on the **Chat** button.
+- How the latest turn was checked shows beside **Changes** once a turn has run. Click it for the log.
+- The status bar shows only what needs a look: problems in open files, running servers and **Processes**. With none of these and no file open, it is not there. A message about your last action leaves after 6 seconds.
 - Verification and Processes open as a tray docked above the status bar, so they never cover the prompt box. An empty tray says what will show there and offers a button that writes the matching prompt.
 - The getting-started steps show until the first conversation starts. The terminal fills the right column when nothing else is open in it.
 - When its sign-in expired, the terminal signs in again by itself. If it still cannot connect, it says so and offers **Reconnect**.

@@ -36,15 +36,27 @@ body,
 }
 
 .studio-topbar {
+  /* In the desktop app this bar is the window's title bar: drag it, and leave room for the window buttons. */
+  -webkit-app-region: drag;
   display: flex;
   flex: none;
   align-items: center;
   justify-content: space-between;
   min-height: var(--topbar-height);
-  padding: 0 var(--space-3);
+  padding: 0 calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--space-3)) 0
+    calc(env(titlebar-area-x, 0px) + var(--space-3));
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
   gap: var(--space-4);
+}
+
+.studio-topbar :is(button, select, input, a, [role="dialog"], [role="menu"], .project-board) {
+  -webkit-app-region: no-drag;
+}
+
+/* Windows and Linux draw wide scrollbars by default. */
+* {
+  scrollbar-width: thin;
 }
 
 .studio-brand {
@@ -663,7 +675,8 @@ body.is-resizing .studio-editor-column {
 .tab-strip {
   display: flex;
   align-items: stretch;
-  overflow-x: auto;
+  overflow: auto hidden;
+  scrollbar-width: none;
 }
 
 .tab-item {
@@ -1223,7 +1236,7 @@ body.is-resizing .studio-editor-column {
 }
 
 .agent-session-bar {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   gap: 6px;
@@ -2108,16 +2121,29 @@ body.is-resizing .studio-editor-column {
 
 /* Beside an open thread in a small window: two short rows, with the access level as its icon. */
 @container composer (max-width: 400px) {
-  .role-switch ~ .composer-chip {
-    order: 2;
+  /* Two rows: who answers and with which model, then the rest beside Send. */
+  .composer-toolbar {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
   }
 
+  .composer-chips {
+    display: contents;
+  }
+
+  .role-switch ~ .composer-chip:not(.composer-chip-model),
   .role-switch ~ .composer-chip-more {
     order: 1;
   }
 
+  .composer-actions {
+    order: 2;
+    margin-left: auto;
+  }
+
   .role-switch ~ .composer-chip-model select {
-    max-width: 116px;
+    max-width: 102px;
   }
 
   .role-switch ~ .composer-chip-access select {
@@ -3686,7 +3712,9 @@ code.processes-main {
 
 /* Verification panel, opened from the Verify pill. */
 button.verification-pill {
-  font: inherit;
+  font-family: inherit;
+  padding: 3px 9px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -4030,77 +4058,101 @@ button.verification-pill {
 }
 
 .thread-list-head {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 14px;
-  border: none;
+  gap: 6px;
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-main);
   font: inherit;
   font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
-  text-align: left;
 }
 
-/* The thread summary lives in the Super-Agent header, beside New chat. */
-.agent-panel-header .thread-list-head {
-  display: inline-flex;
-  gap: 6px;
-  width: auto;
-  min-width: 0;
-  padding: 4px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-}
-
-.agent-panel-header .thread-list-head:hover,
-.agent-panel-header .thread-list-head[aria-expanded="true"] {
+.thread-list-head:hover,
+.thread-list-head[aria-expanded="true"] {
   background: var(--bg-elevated);
   border-color: var(--border);
 }
 
-.agent-panel-header .thread-list-head:focus-visible {
+.thread-list-head:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.agent-panel-header .thread-list-head .thread-counts {
-  margin-left: 2px;
-  flex-wrap: nowrap;
-  overflow: hidden;
-}
-
-.agent-panel-header .thread-count,
-.agent-panel-header .thread-list-title {
-  white-space: nowrap;
-}
-
-/* A narrow header keeps each count's icon and number; the label moves to its tooltip. */
+/* A narrow header keeps the count's icon and number; the words move to its tooltip. */
 .agent-panel-header {
   container: panel-header / inline-size;
 }
 
-@container panel-header (max-width: 960px) {
-  /* Hidden from sight only: the button keeps its "All threads" name. */
-  .thread-list-title,
+@container panel-header (max-width: 560px) {
   .thread-count-label {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-    white-space: nowrap;
   }
 }
 
-.thread-list-title {
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  font-size: 11px;
+/* What the Threads button opens: its parts as tabs on one line, then the part. */
+.threads-menu {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 45%;
+  min-height: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.threads-menu > .thread-list,
+.threads-menu > .thread-settings {
+  flex: 0 1 auto;
+  max-height: none;
+  border-bottom: 0;
+}
+
+.threads-menu-head {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px 10px;
+}
+
+.threads-menu-head > .super-icon-btn {
+  margin-left: auto;
+}
+
+.threads-menu-tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.threads-menu-tabs > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.threads-menu-tabs > button[aria-pressed="true"] {
+  background: var(--bg-elevated);
+  color: var(--text-main);
+  font-weight: 600;
 }
 
 .thread-list-total {
@@ -4228,29 +4280,34 @@ button.verification-pill {
   overflow-y: auto;
 }
 
-.thread-view-head,
-.thread-actions {
-  width: 100%;
-  max-width: calc(var(--agent-column) + 32px);
-  margin-left: auto;
-  margin-right: auto;
-}
-
+/* One line: the thread's state on the left, what you can do with it on the right. */
 .thread-view-head {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px 16px 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
 }
 
+/* In line with the text around it. */
+/* A swarm has no tab, so it names itself on that line. */
 .thread-view-title {
-  min-width: 0;
+  flex: 1;
+  min-width: 200px;
 }
 
 .thread-view-title h2 {
   margin: 0 0 4px;
   font-size: 15px;
   font-weight: 600;
+}
+
+.swarm-loading-head {
+  padding: 12px 16px;
+}
+
+.thread-view-body > .thread-committed {
+  margin: 0 auto;
 }
 
 .thread-view-meta {
@@ -4278,11 +4335,6 @@ button.verification-pill {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 4px 16px 12px;
-}
-
-.thread-view-body {
-  border-top: 1px solid var(--border);
 }
 
 .thread-view-body {
@@ -6531,7 +6583,8 @@ a.super-btn {
   flex: none;
   display: flex;
   gap: 2px;
-  overflow-x: auto;
+  overflow: auto hidden;
+  scrollbar-width: none;
   padding: 6px 8px 0;
   border-bottom: 1px solid var(--border);
   background: var(--bg-panel);
@@ -6632,17 +6685,8 @@ a.super-btn {
   }
 }
 
-.agent-copy-chat,
 .thread-copy-transcript {
   font-size: 12px;
-}
-
-.agent-copy-chat {
-  margin-left: auto;
-}
-
-.agent-copy-chat + .agent-conn-pill {
-  margin-left: 0;
 }
 
 .thread-copy-transcript {
@@ -8782,10 +8826,6 @@ a.super-btn {
 }
 
 /* Swarms: a header chip beside the thread summary opens the swarm menu (experimental). */
-.agent-panel-header .swarms-toggle svg {
-  flex: none;
-}
-
 .swarms-off {
   font-size: 11px;
   color: var(--text-muted);

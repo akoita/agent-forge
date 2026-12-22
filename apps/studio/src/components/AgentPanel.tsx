@@ -35,7 +35,6 @@ import { ToolCallCard, type ToolCallEntry } from "./ToolCallCard";
 import { CopyButton } from "./CopyButton";
 import { ResizeHandle } from "./ResizeHandle";
 import { turnMarks } from "../utils/turns";
-import { conversationMarkdown } from "../utils/conversation";
 import { imageDataUrl, type PromptImage } from "../utils/promptImages";
 
 export interface StarterPrompt {
@@ -421,13 +420,6 @@ export function AgentPanel({
         </button>
       </div>
       {headerMiddle}
-      {timeline.some((entry) => entry.kind === "user" || entry.kind === "assistant") ? (
-        <CopyButton
-          text={() => conversationMarkdown(timeline)}
-          label="Copy the whole conversation as Markdown"
-          className="btn-ghost session-icon-btn agent-copy-chat"
-        />
-      ) : null}
       {connectionState === "connected" && !promptRunning ? null : (
         <span className={`agent-conn-pill state-${connectionState}`}>
           {promptRunning ? "running" : connectionState}

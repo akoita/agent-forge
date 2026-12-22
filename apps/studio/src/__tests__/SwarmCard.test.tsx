@@ -390,12 +390,10 @@ describe("ChatPanel with swarms", () => {
     const card = screen.getByRole("region", { name: "Swarm Add clamp" });
     await user.click(within(card).getByRole("button", { name: /^Open$/ }));
     expect(onSelectSwarm).toHaveBeenCalledWith("swm-aaaaaaaaaa");
-    // The swarm summary lives in the header; the list opens from it.
+    // The swarms are a part of the menu the Threads button opens.
+    await user.click(screen.getByRole("button", { name: /^Threads/ }));
     const chip = screen.getByRole("button", { name: /Swarms/ });
-    expect(chip).toHaveTextContent("1 open");
     expect(chip).toHaveTextContent("Experimental");
-    expect(screen.queryByRole("region", { name: "Swarms" })).toBeNull();
-    await user.click(chip);
     const list = screen.getByRole("region", { name: "Swarms" });
     expect(within(list).getByRole("button", { name: /Add clamp/ })).toBeInTheDocument();
   });
@@ -419,6 +417,7 @@ describe("ChatPanel with swarms", () => {
       onSetSwarmsEnabled,
     };
     const { rerender } = render(<ChatPanel {...props} swarmsEnabled={false} />);
+    await user.click(screen.getByRole("button", { name: /^Threads/ }));
     const chip = screen.getByRole("button", { name: /Swarms/ });
     expect(chip).toHaveTextContent("off");
     expect(chip).toHaveTextContent("Experimental");

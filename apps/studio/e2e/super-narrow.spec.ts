@@ -31,22 +31,24 @@ test("the Super-Agent fits a 1024x768 window with threads, a thread open and set
   await page.getByRole("button", { name: "Super-Agent" }).click();
   const panel = page.getByRole("complementary", { name: "Chat" });
   const header = page.getByRole("group", { name: "Chat controls" });
-  const toggle = header.getByRole("button", { name: /All threads/ });
+  const toggle = header.getByRole("button", { name: /^Threads/ });
   await toggle.click();
   await panel.getByRole("button", { name: `Open thread ${THREADS[0].title}` }).click();
   await toggle.click();
 
-  // One header row: the counts keep their numbers and drop their labels to tooltips.
+  // One header row, with one thread control.
   expect((await header.boundingBox())!.height).toBeLessThanOrEqual(52);
   await page.screenshot({ path: "test-results/super-narrow.png" });
-  await expect(header.getByTitle("1 unchecked")).toBeVisible();
+  await expect(header.getByTitle("1 needs you")).toBeVisible();
   // A card title in the narrow chat column keeps its width beside its status.
   const card = panel.getByLabel(`Thread card ${THREADS[0].title}`);
   const title = card.locator(".thread-card-title");
   expect((await title.boundingBox())!.width).toBeGreaterThan(200);
 
   // Settings and an open thread together never push the page past the window.
-  await header.getByRole("button", { name: "Thread settings" }).click();
+  await toggle.click();
+  await expect(panel.getByTitle("1 unchecked")).toBeVisible();
+  await panel.getByRole("button", { name: "Thread settings" }).click();
   const size = await page.evaluate(() => ({
     width: document.documentElement.scrollWidth,
     height: document.documentElement.scrollHeight,

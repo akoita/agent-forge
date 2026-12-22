@@ -56,6 +56,8 @@ export interface StudioActionDeps {
   openApiKeys: () => void;
   newConversation: () => void;
   stopTurn: () => void;
+  hasMessages: boolean;
+  copyConversation: () => void;
   dryRun: () => void;
   /** The session is in Plan mode, for the action's title. */
   planMode: boolean;
@@ -93,6 +95,7 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
         run: d.switchAgent,
       },
       { id: "agent.stop", category: "Agent", title: "Stop the running turn", enabled: d.promptRunning, run: d.stopTurn },
+      { id: "agent.copy", category: "Agent", title: "Copy chat as Markdown", enabled: d.hasMessages, run: d.copyConversation },
       {
         id: "agent.planMode",
         category: "Agent",
