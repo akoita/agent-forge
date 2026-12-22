@@ -759,6 +759,8 @@ export interface WorkspaceTransport {
    * the bridge is still down; "rejected" means it no longer knows this browser.
    */
   reauthenticate?(): Promise<ReauthResult>;
+  /** False once the bridge stopped knowing this browser, true once it signed in again. */
+  onSignInChange?(listener: (signedIn: boolean) => void): () => void;
   logout(): Promise<void>;
   /** Push file changes from disk until the returned function is called. */
   watchWorkspace?(onChange: (change: WorkspaceChange) => void): () => void;

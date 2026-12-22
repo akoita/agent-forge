@@ -23,6 +23,7 @@ import { useMemoryStore } from "./memory";
 import { useNotices } from "./notices";
 import { useProviderKeys } from "./providerKeys";
 import { useSandboxActivity } from "./sandboxActivity";
+import { useSignInState } from "./signIn";
 import { useSuperAgent } from "./superAgent";
 import { useViews } from "./views";
 import { useWorkspaceTree } from "./workspaceTree";
@@ -115,6 +116,15 @@ export function useStudioStore({
     reloadWorkspace: tree.loadWorkspace,
     workspaceRoot: conn.connected ? conn.workspaceRoot : "",
     reviewDiff,
+  });
+  useSignInState({
+    client,
+    conn,
+    notices,
+    resumeChats: () => {
+      agent.resumeConnection();
+      superAgent.session.resumeConnection();
+    },
   });
   const sandbox = useSandboxActivity({
     client,
