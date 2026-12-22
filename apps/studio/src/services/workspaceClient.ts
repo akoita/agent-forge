@@ -275,6 +275,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       credentials: "include",
     });
     if (resp.status === 401) {
+      this.auth.csrfToken = ""; // Signed out: background polls stop asking again.
       return false;
     }
     if (!resp.ok) {
@@ -285,7 +286,10 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   }
 
   /**
-   * Fetch, and recover once from a stale CSRF token.
+   * Fetch, and recover once from an ended session or a stale CSRF token.
+   *
+   * A session lasts an hour, and a restarted bridge forgets it. The bridge
+   * still remembers this browser, so resuming gets a new session (401).
    *
    * Another Studio tab, or a reload, rotates the session cookie. This tab's
    * cookie then belongs to the new session while its CSRF token belongs to
@@ -295,11 +299,11 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   private async send(url: string, rawInit: RequestInit): Promise<Response> {
     const init = this.withProject(rawInit);
     const resp = await fetch(url, init);
-    if (resp.status !== 403 || (init.method ?? "GET").toUpperCase() === "GET") {
-      return resp;
-    }
-    const detail = await resp.clone().text().catch(() => "");
-    if (!/csrf/i.test(detail)) {
+    const isRead = (init.method ?? "GET").toUpperCase() === "GET";
+    if (resp.status === 403 && !isRead) {
+      const detail = await resp.clone().text().catch(() => "");
+      if (!/csrf/i.test(detail)) return resp;
+    } else if (resp.status !== 401 || !this.auth.csrfToken) {
       return resp;
     }
     const auth = this.auth;
@@ -311,7 +315,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       return resp;
     }
     const headers = new Headers(init.headers);
-    headers.set("X-CSRF-Token", this.auth.csrfToken);
+    if (!isRead) headers.set("X-CSRF-Token", this.auth.csrfToken);
     return fetch(url, { ...init, headers });
   }
 
@@ -393,7 +397,8 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       if (this.auth.csrfToken) {
         headers["X-CSRF-Token"] = this.auth.csrfToken;
       }
-      await fetch(this.url("/auth/logout"), {
+      // Through send(), so an ended session still signs the remembered browser out.
+      await this.send(this.url("/auth/logout"), {
         method: "POST",
         credentials: "include",
         headers,
