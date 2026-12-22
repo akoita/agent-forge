@@ -5,16 +5,20 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **The proof trail in Studio ([guide](docs/features/studio-proof-trail.md)):** a strip beside the Agent conversation marks what each turn proved (verified, failed, unchecked, no changes) and jumps to it.
+- **Studio in its own desktop window (#240, [guide](docs/features/studio-desktop.md), [ADR-057](docs/adr/057-electron-desktop-window.md)):** `apps/desktop/` starts `agent-forge studio`, signs in and stops it on quit. Run it from source for now; Windows and macOS are untested. `agent-forge studio --ready-json` serves such host programs.
 - **Threads ask to reach a named host (#730, [guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run), [ADR-055](docs/adr/055-thread-host-requests.md)):** a Super-Agent worker or investigate thread calls `request_host_access` with exact hostnames and a reason. Studio shows the request on the thread with **Allow for this run** and **Decline**. An allowed host joins only that thread's sandbox until the run ends; no answer within 10 minutes is a decline. `ApprovalGate` takes `callback_categories` and has `can_ask()`, so only that request reaches Studio.
 
 - **Studio stays signed in (#764, [guide](docs/features/acp-and-studio.md#staying-signed-in), [ADR-056](docs/adr/056-remembered-studio-browsers.md)):** sign in once per browser, and restarts, updates and reloads reconnect without the link. On a loopback address it has no time limit. **Disconnect** forgets the browser; `agent-forge studio --no-remember-browser` signs every browser out.
 
 ### Changed
+- **One place for each control in Studio ([guide](docs/features/studio-layout.md)):** the activity bar picks a chat and one side panel, **Changes** and **Terminal** toggle at the top right, and the theme, API keys, shortcuts and **Disconnect** sit in **Settings**. The status bar shows only what needs a look, and a receipt with nothing to read is one line.
 - **`agent-forge run` and `resume` exit 1 unless the run completed (#767, [guide](docs/features/headless-automation.md)):** a failed, paused, cancelled or timed-out run exited 0 without `--verify-command`, so a script could not tell. The documented contract was already non-zero.
 - **Threads delete files in their own worktree without asking (#754, [guide](docs/features/studio-super-agent.md)):** `rm`, `git clean` and discarding changes no longer fail with "No interactive approver available" in Super-Agent threads. Your files change only when you merge the reviewed diff, the rule **Auto** uses when checkpoints can undo a change. `ApprovalGate` takes `allowed_categories`.
 - **No retry into a broken environment (#755, [guide](docs/features/studio-super-agent.md)):** when a Super-Agent worker reported an `environment` problem with `report_problem`, a failed check goes straight to you instead of a second full-cost attempt that would fail the same way. The block reason says why it was not retried. Workers return their reported problems in `WorkerExecutionResult.metadata["reported_problems"]`.
 
 ### Fixed
+- **The Studio terminal signs in again by itself:** opened after its sign-in expired, it failed with "Terminal WebSocket error". It now renews the sign-in and retries once, then offers **Reconnect**.
 - **A signed-out Studio tab says so and stops polling (#764):** a tab the bridge no longer knew kept asking for threads and swarms every minute and got 401 each time. It now shows how to sign in, and reconnects when you sign in from any tab. A reload that interrupted a renewal could also lose the sign-in; it no longer does.
 - **Old threads no longer read as the new chat's problems (#741, [guide](docs/features/studio-super-agent.md)):** each thread keeps the chat that started it (`chat_id`). A new chat's update folds waiting threads from earlier chats under one line with **Show them**; they stay in **All threads**.
 - **Read-only threads end Answered (#770):** research, review and investigate threads no longer say **Committed** or offer Apply, Merge or Open PR. Their tokens and cost are now recorded.

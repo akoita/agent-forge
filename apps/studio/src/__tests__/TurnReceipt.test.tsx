@@ -99,6 +99,18 @@ describe("turn receipt", () => {
     expect(onOpen).toHaveBeenCalledWith("calc.py", null);
   });
 
+  it("keeps a turn that changed nothing to one line, until it is opened", async () => {
+    const user = userEvent.setup();
+    const quiet = { ...parseReceipt(meta)!, files: [], verification: null };
+    render(<TurnReceiptCard receipt={quiet} onOpenLocation={vi.fn()} />);
+    const line = screen.getByRole("button", { name: /Turn receipt/ });
+    expect(line).toHaveAttribute("aria-expanded", "false");
+    expect(line).toHaveTextContent("no file changes · 2 commands (1 failed)");
+    expect(screen.queryByRole("button", { name: "Copy as Markdown" })).toBeNull();
+    await user.click(line);
+    expect(screen.getByRole("list", { name: "Commands run" })).toBeInTheDocument();
+  });
+
   it("copies a pull request description", async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
@@ -116,11 +128,11 @@ describe("turn receipt", () => {
     const withChanges = { ...meta, agentForge: { ...meta.agentForge, protectedChanges: [".vscode/tasks.json", 7] } };
     const receipt = parseReceipt(withChanges)!;
     expect(receipt.protectedChanges).toEqual([".vscode/tasks.json"]);
-    render(<TurnReceiptCard receipt={receipt} onOpenLocation={vi.fn()} rewind={<button type="button">Rewind</button>} />);
+    render(<TurnReceiptCard receipt={receipt} onOpenLocation={vi.fn()} canRewind />);
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("git or your editor can run on your machine");
     expect(alert).toHaveTextContent(".vscode/tasks.json");
-    expect(alert).toHaveTextContent("Rewind this turn to undo them.");
+    expect(alert).toHaveTextContent("Rewind this turn, from its prompt, to undo them.");
   });
 
   it("says where the turn's commands ran", async () => {

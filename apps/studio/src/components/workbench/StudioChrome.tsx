@@ -59,8 +59,6 @@ export function StudioFooter() {
         verification={agent.verification}
         verificationOpen={views.verification}
         onOpenVerification={() => viewDispatch({ type: "toggleTray", tray: "verification" })}
-        terminalOpen={views.terminal}
-        onToggleTerminal={() => viewDispatch({ type: "toggle", view: "terminal" })}
         previewPorts={sandbox.ports}
         onOpenPreview={client.forwardPreviewPort ? (p) => void sandbox.openPreview(p) : undefined}
         runningProcesses={sandbox.runningCount}

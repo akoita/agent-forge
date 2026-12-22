@@ -71,22 +71,24 @@ test("the activity bar expands to show labels and remembers it", async ({ page }
   await mockBridge(page, saved);
   await connect(page);
   const bar = page.getByRole("navigation", { name: "Views" });
-  await expect(bar.getByText("Terminal", { exact: true })).toHaveCount(0);
+  await expect(bar.getByText("Sessions", { exact: true })).toHaveCount(0);
 
-  await bar.getByRole("button", { name: "Show labels" }).click();
-  await expect(bar.getByText("Terminal", { exact: true })).toBeVisible();
+  await bar.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("menuitem", { name: "Show activity bar labels" }).click();
+  await expect(bar.getByText("Sessions", { exact: true })).toBeVisible();
   await expect.poll(() => (saved.layout as { activityExpanded?: boolean } | null)?.activityExpanded).toBe(true);
   await page.screenshot({ path: "test-results/activity-expanded.png" });
 
   await page.reload();
   await page.getByLabel("ACP Bridge Token").fill("e2e-token");
   await page.keyboard.press("Enter");
-  await expect(bar.getByRole("button", { name: "Hide labels" })).toBeVisible();
-  await bar.getByRole("button", { name: "Hide labels" }).click();
-  await expect(bar.getByText("Terminal", { exact: true })).toHaveCount(0);
+  await expect(bar.getByText("Sessions", { exact: true })).toBeVisible();
+  await bar.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("menuitem", { name: "Hide activity bar labels" }).click();
+  await expect(bar.getByText("Sessions", { exact: true })).toHaveCount(0);
 });
 
-test("side panels never squeeze the agent: sessions and repo memory replace each other", async ({ page }) => {
+test("side panels never squeeze the agent: files, sessions and memory replace each other", async ({ page }) => {
   const saved: { layout: unknown } = { layout: null };
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.route("**/workspace/file**", (route) =>
@@ -101,9 +103,12 @@ test("side panels never squeeze the agent: sessions and repo memory replace each
 
   await page.getByRole("button", { name: "Sessions", exact: true }).click();
   await expect(page.getByRole("complementary", { name: "Sessions" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Workspace Explorer" })).toBeHidden();
   await page.getByRole("button", { name: "Memory" }).click();
   await expect(page.getByRole("complementary", { name: "Repository Memory Panel" })).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Sessions" })).toBeHidden();
+  await page.getByRole("button", { name: "Files", exact: true }).click();
+  await expect(page.getByRole("complementary", { name: "Repository Memory Panel" })).toBeHidden();
   await page.getByRole("complementary", { name: "Workspace Explorer" }).getByText("main.py").click();
   await expect(page.locator(".studio-editor-column")).toBeVisible();
 

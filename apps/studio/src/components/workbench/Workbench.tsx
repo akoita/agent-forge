@@ -1,4 +1,5 @@
 import { useMemo, useRef } from "react";
+import { sidePanelOpen } from "../../state/views";
 import { useStudio } from "../../state/StudioContext";
 import { EDITOR_WIDTH_MAX } from "../../state/useStudioCommands";
 import { DEFAULT_LAYOUT, type SandboxImageClient } from "../../types/workspace";
@@ -36,6 +37,8 @@ export function Workbench() {
   // Editor focus keeps the file pane open, with the welcome screen when it is empty.
   const chatOpen = views.agent || views.superAgent;
   const superSession = superAgent.session;
+  // One side panel at a time: the file tree gives way to the panel opened over it.
+  const filesShown = !layout.explorerCollapsed && !sidePanelOpen(views);
   const editorVisible =
     !chatOpen ||
     layout.focus === "editor" ||
@@ -51,50 +54,44 @@ export function Workbench() {
       <ActivityBar
         actions={actions}
         pressed={{
-          "view.explorer": !layout.explorerCollapsed,
+          "view.explorer": filesShown,
           "view.agent": views.agent,
           "view.sessions": views.sessions && views.agent,
-          "view.terminal": views.terminal,
           "view.memory": views.memory,
           "view.extensions": views.extensions,
           "view.superAgent": views.superAgent,
-          "view.focus": layout.focus === "editor",
-          "agent.reviewDiffs": views.reviewingDiff || views.changes,
         }}
         live={{ "view.superAgent": superAgent.workingCount }}
         expanded={layout.activityExpanded}
         badges={{
-          "agent.reviewDiffs": store.changes.enabled
-            ? store.changes.hunkCount
-            : store.allDiffs.filter((d) => !d.applied).length,
           "view.superAgent": superAgent.waitingCount,
           "view.sessions": agent.waitingSessionIds.length,
         }}
       />
       <div className="studio-main" ref={mainRowRef}>
-        {layout.explorerCollapsed ? null : (
-          <>
-            <FileExplorer
-              width={layout.explorerWidth}
-              entries={tree.entries}
-              activePath={editor.activePath}
-              dirtyPaths={editor.dirtyPaths}
-              gitStatusMap={tree.gitStatusMap}
-              onSelectFile={(path) => store.showFile(path)}
-            />
-            <ResizeHandle
-              label="Resize file explorer"
-              pane="before"
-              unit="px"
-              value={layout.explorerWidth}
-              min={EXPLORER_WIDTH_MIN}
-              max={EXPLORER_WIDTH_MAX}
-              defaultValue={DEFAULT_LAYOUT.explorerWidth}
-              containerRef={mainRowRef}
-              onChange={(value) => updateLayout({ explorerWidth: Math.round(value) })}
-            />
-          </>
-        )}
+        {/* Hidden rather than closed, so the folders you opened stay open. */}
+        <FileExplorer
+          hidden={!filesShown}
+          width={layout.explorerWidth}
+          entries={tree.entries}
+          activePath={editor.activePath}
+          dirtyPaths={editor.dirtyPaths}
+          gitStatusMap={tree.gitStatusMap}
+          onSelectFile={(path) => store.showFile(path)}
+        />
+        {filesShown ? (
+          <ResizeHandle
+            label="Resize file explorer"
+            pane="before"
+            unit="px"
+            value={layout.explorerWidth}
+            min={EXPLORER_WIDTH_MIN}
+            max={EXPLORER_WIDTH_MAX}
+            defaultValue={DEFAULT_LAYOUT.explorerWidth}
+            containerRef={mainRowRef}
+            onChange={(value) => updateLayout({ explorerWidth: Math.round(value) })}
+          />
+        ) : null}
 
         {views.superAgent ? (
           <SuperAgentPanel

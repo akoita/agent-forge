@@ -329,7 +329,12 @@ describe("StudioApp web code editor shell", () => {
 
     // Open Terminal Drawer
     await user.click(screen.getAllByRole("button", { name: "Terminal" })[0]);
-    expect(await screen.findByText("Terminal (PTY)")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Integrated Terminal" })).toBeInTheDocument();
+
+    // Memory holds the side-panel slot; Files takes it back
+    expect(screen.queryByRole("complementary", { name: "Workspace Explorer" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Files" }));
+    expect(screen.queryByRole("complementary", { name: "Repository Memory Panel" })).not.toBeInTheDocument();
 
     // Open src/main.py and edit
     const explorer = screen.getByRole("complementary", { name: "Workspace Explorer" });
@@ -592,14 +597,14 @@ describe("StudioApp web code editor shell", () => {
         terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
       />,
     );
-    await screen.findByRole("button", { name: "Disconnect" });
+    await screen.findByRole("button", { name: "Terminal" });
 
     act(() => notify(false));
     expect(await screen.findByLabelText("ACP Bridge Token")).toBeInTheDocument();
     expect(screen.getByText(/no longer signed in to Agent Forge Studio/)).toBeInTheDocument();
 
     act(() => void window.dispatchEvent(new Event("focus")));
-    expect(await screen.findByRole("button", { name: "Disconnect" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Terminal" })).toBeInTheDocument();
     expect(screen.queryByText(/no longer signed in/)).not.toBeInTheDocument();
   });
 

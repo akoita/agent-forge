@@ -65,7 +65,7 @@ With `--approval-mode prompt`, a gated step (for example `rm`, `git reset --hard
 
 ## Watching the turn's budget
 
-A meter under the panel header shows the running turn against its limits:
+While a turn runs, a meter under the prompt box shows it against its limits. It takes the place of the key hints, and stays after the turn when a limit or the context is at 80 percent or more:
 
 | Gauge | What it counts | Limit |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ A meter under the panel header shows the running turn against its limits:
 
 ## Reading the turn receipt
 
-Every turn that called a tool ends with a receipt. Its header shows a check or a cross for the verify result and a one-line summary. Files sit on the left and verification and commands on the right:
+Every turn that called a tool ends with a receipt. It is one line: a check or a cross for the verify result, then a summary. Click it for the details, or let it open by itself when files changed, a check failed or a problem was reported:
 
 - Files changed, with added and removed lines. Click a file to open it.
 - Commands run, with exit code and duration.
@@ -140,10 +140,10 @@ pytest tests/integration/test_tools_integration.py -k Streaming -v  # needs Dock
 ## Limits
 
 - Only `run_shell` streams its output. Commands started with `shell_start` show theirs in the **Processes** tray; see [Working with the agent in Studio](studio-agent-workflow.md#seeing-and-stopping-what-the-agent-left-running).
-- A reopened conversation shows no receipts for earlier turns.
 - The run journal (`stream.jsonl`) does not store live output. A reloaded conversation shows each command's final output.
 
 ## Related
 
+- [The proof trail in Studio](studio-proof-trail.md)
 - [Working with the agent in Studio](studio-agent-workflow.md)
 - [ACP IDE interop and Studio](acp-and-studio.md)

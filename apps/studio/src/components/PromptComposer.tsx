@@ -23,11 +23,11 @@ import {
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
+  type ReactNode,
   type Ref,
 } from "react";
 import type { AvailableCommand, ContextKind, ModelHealth, PromptContext, SessionConfigOption } from "../types/acp";
 import { healthLabel } from "./ModelHealthNotice";
-import { formatChord } from "../utils/actions";
 import type { TreeEntry } from "../types/workspace";
 import { contextKey, mentionDetail, rankMentions, type WorkspaceSymbol } from "../utils/mentions";
 import {
@@ -112,6 +112,8 @@ export interface PromptComposerProps {
   onCancel: () => void;
   /** Hint in the empty prompt box when idle. */
   placeholder?: string;
+  /** Takes the place of the key hints under the box, for example the usage meter. */
+  footer?: ReactNode;
   /** Accessible name of the prompt box, for a page with more than one composer. */
   inputLabel?: string;
   /** DOM id of the prompt box; unique per composer on the page. */
@@ -197,6 +199,7 @@ export function PromptComposer({
   onChangeConfig,
   onSend,
   onCancel,
+  footer,
   placeholder = "Ask Agent Forge to change, run or explain something",
   inputLabel = "Agent prompt",
   inputId = "agent-prompt-input",
@@ -797,31 +800,30 @@ export function PromptComposer({
         </div>
       ) : null}
 
-      <div className="composer-hints" aria-hidden="true">
-        <span>
-          <kbd>↵</kbd> send
-        </span>
-        <span>
-          <kbd>⇧↵</kbd> new line
-        </span>
-        <span>
-          <kbd>@</kbd> {mentions ? "context" : "file"}
-        </span>
-        <span>
-          <kbd>/</kbd> command
-        </span>
-        <span>
-          <kbd>↑</kbd> history
-        </span>
-        <span>
-          <kbd>{formatChord({ mod: true, shift: true, key: "p" })}</kbd> actions
-        </span>
-        {promptRunning ? (
+      {footer ?? (
+        <div className="composer-hints" aria-hidden="true">
           <span>
-            <kbd>Esc</kbd> stop
+            <kbd>↵</kbd> send
           </span>
-        ) : null}
-      </div>
+          <span>
+            <kbd>⇧↵</kbd> new line
+          </span>
+          <span>
+            <kbd>@</kbd> {mentions ? "context" : "file"}
+          </span>
+          <span>
+            <kbd>/</kbd> command
+          </span>
+          <span>
+            <kbd>↑</kbd> history
+          </span>
+          {promptRunning ? (
+            <span>
+              <kbd>Esc</kbd> stop
+            </span>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

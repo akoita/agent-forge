@@ -6,6 +6,8 @@ import { buildFileTree, formatGitBadge, type FileTreeNode } from "../utils/fuzzy
 interface FileExplorerProps {
   /** Width in px; the sidebar's CSS width applies when absent. */
   width?: number;
+  /** Kept mounted while another side panel is open, so opened folders stay open. */
+  hidden?: boolean;
   entries: TreeEntry[];
   activePath: string | null;
   dirtyPaths: ReadonlySet<string>;
@@ -128,6 +130,7 @@ export function FileExplorer({
   gitStatusMap,
   onSelectFile,
   width,
+  hidden = false,
 }: FileExplorerProps) {
   // Folders start closed, so a large project (build output, dependencies)
   // loads as a short list. The open file's folders open by themselves until
@@ -147,13 +150,14 @@ export function FileExplorer({
   return (
     <aside
       className="studio-sidebar"
+      hidden={hidden}
       aria-label="Workspace Explorer"
       style={width ? { width: `${width}px` } : undefined}
     >
-      <div className="panel-header">Explorer</div>
+      <div className="panel-header">Files</div>
       <div className="tree-container" role="tree">
         {tree.length === 0 ? (
-          <div className="empty-hint">No workspace files loaded.</div>
+          <div className="empty-hint">This folder has no files yet. Files you or the agent add show up here.</div>
         ) : (
           tree.map((node) => (
             <TreeBranch

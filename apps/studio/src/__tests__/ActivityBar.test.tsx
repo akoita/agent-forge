@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ActivityBar } from "../components/ActivityBar";
 import type { StudioAction } from "../utils/actions";
@@ -34,6 +35,31 @@ describe("ActivityBar", () => {
         pressed={{}}
       />,
     );
-    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Files"]);
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Files", "Settings"]);
+  });
+
+  it("keeps preferences and sign-out in one Settings menu", async () => {
+    const user = userEvent.setup();
+    const light = action("theme.light", "Light");
+    const dark = { ...action("theme.dark", "Dark"), enabled: false };
+    const disconnect = action("session.disconnect", "Disconnect");
+    render(<ActivityBar actions={[light, dark, disconnect]} pressed={{}} />);
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByRole("menuitemradio", { name: "Dark" })).toBeChecked();
+    await user.click(screen.getByRole("menuitemradio", { name: "Light" }));
+    expect(light.run).toHaveBeenCalled();
+    await user.click(screen.getByRole("menuitem", { name: "Disconnect" }));
+    expect(disconnect.run).toHaveBeenCalled();
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("closes the Settings menu with Escape and returns focus to its button", async () => {
+    const user = userEvent.setup();
+    render(<ActivityBar actions={[action("help.shortcuts", "Keyboard shortcuts")]} pressed={{}} />);
+    const button = screen.getByRole("button", { name: "Settings" });
+    await user.click(button);
+    await user.keyboard("{ArrowDown}{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(button).toHaveFocus();
   });
 });

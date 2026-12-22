@@ -39,6 +39,8 @@
 
   /* Shell sizes */
   --topbar-height: 44px;
+  /* The header row of every column, so their bottom lines meet. */
+  --header-height: 40px;
   --statusbar-height: 28px;
 
   /* Dark palette */
