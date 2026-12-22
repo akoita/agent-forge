@@ -203,7 +203,7 @@ Runners: `make test-unit`, `make test-integration`, `make test` (all + coverage)
   a pitch, a minimal quick start, and links. Put how-to steps in
   `docs/getting-started.md` or `docs/features/`, not the README.
 - Run `make format` (`ruff format`) to auto-format.
-- Runtime pins: Python `3.13` (`.python-version`) and Node `22` (`.nvmrc` for `apps/studio/`).
+- Runtime pins: Python `3.13` (`.python-version`) and Node `22` (`.nvmrc` for `apps/studio/` and `apps/desktop/`).
 - All public functions and methods have **type hints**.
 - Use **Google-style docstrings** for public APIs.
 - Follow [Conventional Commits](https://www.conventionalcommits.org/) for
