@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AgentPanelProps } from "../components/AgentPanel";
 import {
   SuperAgentPanel,
+  cardSubtitle,
   cardsAfterReply,
   formatElapsed,
   threadIdOf,
@@ -270,6 +271,16 @@ describe("SuperAgentPanel", () => {
     expect(handlers.onAnswerHostRequest).toHaveBeenCalledWith(asking.id, true, "req123");
     await user.click(within(card).getByRole("button", { name: /Decline/ }));
     expect(handlers.onAnswerHostRequest).toHaveBeenCalledWith(asking.id, false, "req123");
+  });
+
+  it("says on the card what a running thread waits for, not Starting", () => {
+    const detail = "Asks to reach repo.example.org: Download the test plugin.";
+    const asking = thread({ status: "needs_you", live: true, current_step: "", detail });
+    expect(cardSubtitle(asking)).toBe(detail);
+    const starting = thread({ status: "running", live: true, current_step: "", detail: "" });
+    expect(cardSubtitle(starting)).toBe("Starting");
+    const working = thread({ status: "running", live: true, current_step: "Reading files" });
+    expect(cardSubtitle(working)).toBe("Reading files");
   });
 
   it("marks a research thread as read-only and says it cannot run commands", () => {

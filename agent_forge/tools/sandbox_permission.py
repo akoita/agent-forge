@@ -311,7 +311,11 @@ class RequestHostAccessTool(Tool):
         return ToolResult(
             output=(
                 f"Allowed until this run ends: {', '.join(hosts)}. The sandbox now reaches "
-                f"{reach}. New commands go through the proxy; retry the command that failed."
+                f"{reach}. New commands reach them only through the proxy in HTTPS_PROXY; "
+                "retry the command that failed. The sandbox has no direct route and usually "
+                "no DNS, so an unknown-host or connection error now means the program, or a "
+                "child process it started, ignores HTTPS_PROXY: give it the proxy in its own "
+                "settings, taking the host, port, user and password from HTTPS_PROXY."
             ),
             exit_code=0,
         )

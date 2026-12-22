@@ -572,6 +572,17 @@ export function ThreadErrorCard({
   );
 }
 
+/** The card's second line: the live step, why it waits, or how it ended. */
+export function cardSubtitle(
+  thread: Pick<SuperThread, "status" | "live" | "current_step" | "detail" | "error">,
+): string {
+  // A running worker that waits for the user, such as a host request, says what it asks.
+  if (thread.status === "needs_you" && thread.detail) return thread.detail;
+  if (!isActive(thread)) return thread.error?.title || thread.detail;
+  if (thread.current_step) return thread.current_step;
+  return thread.status === "queued" ? thread.detail || "Queued" : "Starting";
+}
+
 /** One thread as a card in the chat: title, live status, and what to do next. */
 export function ThreadCard({
   thread,
@@ -589,9 +600,7 @@ export function ThreadCard({
 }: ThreadActionsProps) {
   const look = statusLook(thread.status, thread.unchecked, thread.no_change, thread.landed, thread.needs_pull);
   const now = useNow(isActive(thread));
-  const sub = isActive(thread)
-    ? thread.current_step || (thread.status === "queued" ? thread.detail || "Queued" : "Starting")
-    : thread.error?.title || thread.detail;
+  const sub = cardSubtitle(thread);
   const hasDiff = thread.has_diff ?? Boolean(thread.branch);
   return (
     <div className={`thread-card tone-${look.tone}`} aria-label={`Thread card ${thread.title}`}>

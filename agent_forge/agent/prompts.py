@@ -97,8 +97,12 @@ def _format_network_rule(network_enabled: bool, network_egress: str = "") -> tup
             f"are reachable ({network_egress}). Other hosts get HTTP 403, and tools must "
             "honour HTTP_PROXY/HTTPS_PROXY (pip, npm, cargo, go and curl do). A tool that "
             "ignores those variables, such as Maven or Gradle, needs the proxy in its own "
-            "settings: take the host, port, user and password from HTTPS_PROXY. Use the "
-            "network only when the task needs it, such as installing dependencies.",
+            "settings: take the host, port, user and password from HTTPS_PROXY. The sandbox "
+            "has no direct route and usually no DNS, so a program that ignores the proxy fails "
+            "with an unknown-host, name-resolution or connection error even for an allowed host. "
+            "That includes child processes a build tool starts, which may not inherit its "
+            "proxy settings. Use the network only when the task needs it, such as installing "
+            "dependencies.",
             f"proxied ({network_egress})",
         )
     if network_enabled:

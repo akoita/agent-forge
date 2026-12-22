@@ -34,7 +34,7 @@ A project's own `agent-forge.toml` cannot set it, unless you listed the folder i
 
 ## Allow one more host for a run
 
-When a thread's command needs a public host its sandbox blocks, the thread asks you. It shows **Needs you**, and the open thread shows a card:
+When a thread's command needs a public host its sandbox blocks, the thread asks you. Its card in the chat shows **Needs you** with the hosts and the reason, and the open thread shows the answer card:
 
 > **Wants to reach upload.wikimedia.org.** Fetch the test image.
 
@@ -76,6 +76,7 @@ Options you set yourself in `MAVEN_OPTS` are kept after these.
 | Maven cannot resolve an artifact or plugin | The thread network is off and your `~/.m2/repository` lacks it, for example a test plugin when you never ran the tests | Build and test once on your machine, or pick **Package registries only**. The thread's report says so instead of retrying offline |
 | `quarkus-bom ... (absent)` although you built the project | Your repository has more than 100,000 files, so it is only a tail, which Quarkus ignores | Pick **Package registries only**, or clean old versions out of `~/.m2/repository` |
 | `status code: 403` from the proxy | The host is not a package registry of this project | Answer the thread's network request with **Allow for this run**, or tell the thread which host it needs |
+| `UnknownHostException` or a name-resolution error for a host you allowed | The program, or a child process it started, ignores `HTTPS_PROXY`; the sandbox has no direct route | Nothing to do: the thread is told to give that program the proxy in its own settings. If it still fails, tell the thread which program makes the call |
 | The thread says it cannot ask for network access | It is a read-only thread, which has no shell | Ask the Super-Agent to rerun the goal as an investigate thread |
 | `Could not create local repository` | Maven older than 3.9 ignores some options, or the sandbox is not the native Linux one | Use Maven 3.9+, or run the build in the Agent panel |
 | A JVM build fails with "insufficient memory" or "Not enough space" | The build needs more than `[sandbox] memory_limit` (default 2 GB). Without a user systemd manager, as on some WSL setups, the cap applies to each process | Raise `[sandbox] memory_limit`, for example to `"4g"` |
