@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from agent_forge.acp.error_catalog import strip_cli_advice
 from agent_forge.host_git import safe_git_argv
 from agent_forge.orchestration.super_agent import (
+    TicketKind,
     TicketState,
 )
 from agent_forge.orchestration.worktree import WorktreeManager
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
     from agent_forge.acp.super_dispatch import DispatchFn
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
-    from agent_forge.orchestration.super_agent import Ticket, TicketKind, TicketLedger
+    from agent_forge.orchestration.super_agent import Ticket, TicketLedger
 
     #: Opens a pull request for a branch and returns its URL. Tests pass a fake.
     PullRequestOpener = Callable[..., Awaitable[str]]
@@ -39,6 +40,7 @@ ThreadStatus = Literal[
     "checking",
     "needs_you",
     "ready",
+    "answered",
     "conflict",
     "merged",
     "failed",
@@ -63,6 +65,10 @@ _QUEUED_STATES = frozenset({TicketState.INTAKE, TicketState.TRIAGED, TicketState
 #: States that a thread passes through while its run is on, or about to start.
 _LIVE_STATES = _QUEUED_STATES | {TicketState.DISPATCHED, TicketState.VERIFYING}
 _NOT_STARTED_DETAIL = "Not running. Choose Let it run to start it."
+#: Ticket metadata: the Super-Agent chat that started the thread (#741).
+CHAT_ID_KEY = "chat_id"
+#: Thread kinds whose result is an answer, never a change to land.
+ANSWER_KINDS = frozenset({TicketKind.RESEARCH, TicketKind.REVIEW, TicketKind.INVESTIGATE})
 #: Ticket metadata: the branch a re-run replaces, deleted once the re-run commits its own.
 REPLACED_BRANCH_KEY = "replaced_branch"
 #: Ticket metadata: the thread waits for running threads to free the token budget.
@@ -266,13 +272,19 @@ def _merge_blocker(root: Path, branch: str) -> str:
     return found[0] if found else ""
 
 
+def _ready_text(ticket: Ticket) -> str:
+    """What a finished thread holds: an answer, or a committed change and its check."""
+    if ticket.kind in ANSWER_KINDS:
+        return "Answered: read its answer. Nothing was changed."
+    if str(ticket.metadata.get("verification_reason") or "") == "unverified":
+        return "Done, unchecked: no check command is set."
+    return "Done, checks passed."
+
+
 def _outcome_text(ticket: Ticket) -> str:
     status = _STATUS_BY_STATE.get(ticket.state, "queued")
     if status == "ready":
-        reason = str(ticket.metadata.get("verification_reason") or "")
-        if reason == "unverified":
-            return "Done, unchecked: no check command is set."
-        return "Done, checks passed."
+        return _ready_text(ticket)
     if status == "needs_you":
         return f"Needs you: {ticket.blocked_reason or 'approval required'}"
     if status == "failed":

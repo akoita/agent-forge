@@ -5854,6 +5854,39 @@ button.swarm-lane-title:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.thread-update-earlier {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.thread-update-cards-earlier {
+  opacity: 0.85;
+}
+
+.thread-problem-more > summary {
+  cursor: pointer;
+}
+
+.thread-problem-more > summary::after {
+  content: " Show details";
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.thread-problem-more[open] > summary::after {
+  content: " Hide details";
+}
+
+.thread-problem-more[open] > summary + .thread-problem-detail {
+  margin-top: 6px;
+  white-space: pre-wrap;
+}
+
 .thread-settings-choice {
   display: flex;
   flex-direction: column;

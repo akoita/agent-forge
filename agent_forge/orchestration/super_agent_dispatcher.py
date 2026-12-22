@@ -362,6 +362,8 @@ class SuperAgentDispatcher:
         self, ticket: Ticket, worker_res: WorkerExecutionResult, summary: str
     ) -> TicketDispatchOutcome:
         """End a ticket whose result is an answer: ready with the answer, or failed."""
+        # Its tokens and cost count like any worker's (petstore run 3).
+        self._record_worker_usage(ticket.ticket_id, worker_res)
         if not worker_res.success:
             failed = self.ledger.transition_ticket(
                 ticket.ticket_id,

@@ -7,6 +7,7 @@ import {
   cardSubtitle,
   cardsAfterReply,
   formatElapsed,
+  problemSummary,
   threadIdOf,
   ThreadsToggle,
   updateSentence,
@@ -25,6 +26,7 @@ function thread(overrides: Partial<SuperThread> = {}): SuperThread {
     unchecked: false,
     detail: "",
     current_step: "shell pytest -q",
+    chat_id: "sess_sup",
     steps: 4,
     attempts: 1,
     branch: "",
@@ -731,5 +733,58 @@ describe("thread tabs", () => {
     expect(onSelectThread).toHaveBeenLastCalledWith(first.id);
     expect(within(tabs).getAllByRole("tab")).toHaveLength(1);
     cleanup();
+  });
+
+  it("folds waiting threads from earlier chats under one line (#741)", async () => {
+    const user = userEvent.setup();
+    const old = thread({
+      id: "tkt-oldoldold1",
+      title: "Old blocked work",
+      status: "needs_you",
+      live: false,
+      current_step: "",
+      chat_id: "sess_before_restart",
+    });
+    const legacy = thread({ id: "tkt-legacy0001", title: "Legacy thread", status: "failed", live: false, chat_id: "" });
+    const mine = thread({ id: "tkt-mine000001", title: "This chat's work", status: "failed", live: false });
+    renderPanel({ threads: [old, legacy, mine] });
+    const update = screen.getByLabelText("Thread update");
+    expect(update).toHaveTextContent("2 threads from earlier chats still wait for you.");
+    expect(within(update).getByLabelText("Thread card This chat's work")).toBeInTheDocument();
+    expect(within(update).queryByLabelText("Thread card Old blocked work")).toBeNull();
+    await user.click(within(update).getByRole("button", { name: "Show them" }));
+    const earlier = within(update).getByLabelText("From earlier chats");
+    expect(within(earlier).getByLabelText("Thread card Old blocked work")).toBeInTheDocument();
+    expect(within(earlier).getByLabelText("Thread card Legacy thread")).toBeInTheDocument();
+    cleanup();
+  });
+
+  it("shows a read-only thread as answered, with nothing to apply or merge", () => {
+    const answered = thread({
+      title: "Test sandbox internet access",
+      kind: "investigate",
+      status: "answered",
+      live: false,
+      current_step: "",
+    });
+    renderPanel({ threads: [answered], folder: { git: true, remote: "github", branch: "main" } });
+    const card = screen.getByLabelText("Thread card Test sandbox internet access");
+    expect(card).toHaveTextContent("Answered");
+    expect(card).not.toHaveTextContent("Committed");
+    expect(within(card).queryByRole("button", { name: /Apply|Merge|Open PR/ })).toBeNull();
+    expect(updateSentence([answered])).toBe("Threads finished. Waiting for you: 1 answered, to read.");
+    cleanup();
+  });
+
+  it("cuts a long problem report to its first sentence, with the rest on demand", () => {
+    const long =
+      "Maven could not download surefire because the sandbox has no network. " +
+      "The full log follows with every repository it tried and each error it printed.";
+    expect(problemSummary(long)).toBe("Maven could not download surefire because the sandbox has no network.");
+    expect(problemSummary("Short.")).toBe("Short.");
+    const unbroken = "word ".repeat(60).trim();
+    const cut = problemSummary(unbroken);
+    expect(cut.length).toBeLessThanOrEqual(161);
+    expect(cut.endsWith("…")).toBe(true);
   });
 });

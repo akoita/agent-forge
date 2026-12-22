@@ -444,6 +444,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
                     provider=provider,
                     model=model,
                     swarms=swarms if swarms_on else None,
+                    chat_id=session.session_id,
                 ),
                 cfg,
                 web,
