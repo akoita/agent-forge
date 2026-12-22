@@ -5,7 +5,7 @@ export interface LaunchCommand {
   args: string[];
 }
 
-const STUDIO_ARGS = "studio --ready-json --port 0";
+export const STUDIO_ARGS = "studio --ready-json --port 0";
 
 /**
  * Apps started from a desktop icon get a bare PATH, so Studio runs through a
@@ -20,14 +20,21 @@ export function defaultCommand(platform: NodeJS.Platform, env: NodeJS.ProcessEnv
   return { file: env.SHELL || "/bin/sh", args: ["-lc", script] };
 }
 
-/** Read `{"command": ["program", "arg", ...]}` from the settings file; null when it sets none. */
+/** Read `{"command": ["program", "arg", ...]}` from the settings file; null to use the app's own. */
 export function commandFromSettings(text: string): LaunchCommand | null {
   const settings: unknown = JSON.parse(text);
   if (typeof settings !== "object" || settings === null || !("command" in settings)) return null;
   const { command } = settings;
+  if (command === null) return null;
   if (!Array.isArray(command) || command.length === 0 || !command.every((part) => typeof part === "string")) {
     throw new Error('"command" must be a list of strings, such as ["/path/to/agent-forge", "studio"].');
   }
   const [file, ...args] = command as [string, ...string[]];
   return { file, args };
 }
+
+/** What a new settings file holds: no command, and an example to copy. */
+export const SETTINGS_TEMPLATE = {
+  command: null,
+  example: ["/path/to/agent-forge", ...STUDIO_ARGS.split(" ")],
+};

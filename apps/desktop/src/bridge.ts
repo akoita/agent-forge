@@ -63,7 +63,12 @@ export class StudioBridge {
 
   start(command: LaunchCommand, cwd: string, timeoutMs = 180_000): Promise<StudioAddress> {
     return new Promise((resolve, reject) => {
-      const child = spawn(command.file, command.args, { cwd, stdio: "pipe", windowsHide: true });
+      const child = spawn(command.file, command.args, {
+        cwd,
+        stdio: "pipe",
+        windowsHide: true,
+        env: { ...process.env, WSL_UTF8: "1" }, // Otherwise wsl.exe reports its errors in UTF-16.
+      });
       this.child = child;
       let found = false;
       let ready = false;
