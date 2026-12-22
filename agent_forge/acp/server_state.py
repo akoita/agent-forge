@@ -161,6 +161,34 @@ class ACPSession:
     """1-based number of the turn in flight, for its checkpoints."""
     role: str = AGENT_ROLE
     """``agent`` for a coding chat, ``supervisor`` for the Super-Agent chat that runs threads."""
+    turn_role: str = ""
+    """Who takes the turn in flight (RFC-011); empty between turns."""
+    supervisor_categories: set[str] = field(default_factory=set)
+    """Categories the user always allows for the Super-Agent, apart from the Agent's."""
+
+    @property
+    def acting_role(self) -> str:
+        """The role whose tools and limits apply now: the turn's, else the session's."""
+        return self.turn_role or self.role
+
+    @property
+    def acting_approval_mode(self) -> str:
+        """The approval mode of the acting role; "" leaves it to the server's default."""
+        if self.approval_mode == "deny" or self.mode_id in _READ_ONLY_MODES:
+            return "deny"
+        if self.acting_role == SUPERVISOR_ROLE:
+            return "prompt"  # landing a thread always asks, whatever the access level
+        if self.role == SUPERVISOR_ROLE:
+            # The session keeps the supervisor's "prompt"; an Agent turn follows its level.
+            return LEVEL_APPROVAL_MODE[self.permission_level]
+        return self.approval_mode
+
+    @property
+    def acting_categories(self) -> set[str]:
+        """The "always allow" answers of the acting role; one role's never cover the other."""
+        if self.acting_role == SUPERVISOR_ROLE:
+            return self.supervisor_categories
+        return self.allowed_categories
 
     def __post_init__(self) -> None:
         if self.dev_session is None:

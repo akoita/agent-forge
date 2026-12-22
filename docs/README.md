@@ -33,8 +33,8 @@ Find the one page that answers your question. Feature pages say what a capabilit
 | `docs/architecture.md` | Current components, data flow and package layout. |
 | `docs/engineering/` | Contributor recipes for recurring changes. |
 | `docs/security/` | Threat model and trust boundaries. |
-| [`docs/adr/`](adr/) | Architecture decision records (`001`–`056`). |
-| `docs/rfcs/` | Design proposals that compare options before a decision (`001`–`010`). |
+| [`docs/adr/`](adr/) | Architecture decision records (`001`–`058`). |
+| `docs/rfcs/` | Design proposals that compare options before a decision (`001`–`011`). |
 | `docs/eval/` | Reproducible benchmark and evaluation reports. |
 | `docs/archive/` | Superseded documents kept for history, such as the original technical specification. Not maintained. |
 | `docs/documentation-format.md` | How to choose and format a page. |

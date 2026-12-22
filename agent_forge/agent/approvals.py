@@ -79,6 +79,9 @@ _SHELL_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
 #: Category for writes to folders that git or an editor executes from later.
 PROTECTED_WRITE_CATEGORY = "protected_path_write"
 
+#: Landing a worker's change in the user's own files, branch or remote.
+LANDING_CATEGORY = "thread_landing"
+
 #: Workspace folders whose contents git or an editor can run on the host
 #: (hooks, ``core.hooksPath``, folder-open tasks). The sandbox mounts the
 #: existing ones read-only; this catches writes that would create them.
