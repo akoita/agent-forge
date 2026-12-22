@@ -4,6 +4,10 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-22
+
+Studio is now an app you install: one file for Windows, macOS, Debian or Ubuntu, with Agent Forge inside. Windows also needs WSL 2. Studio itself has fewer bars, and the side bar can be hidden.
+
 ### Added
 - **Installers for the desktop app ([guide](docs/features/studio-desktop.md), [ADR-059](docs/adr/059-desktop-installers-ship-agent-forge.md)):** each release has a file for Windows, for Debian and Ubuntu, and for macOS on Apple silicon. The app brings its own Agent Forge and Python, and on Windows it sets them up in WSL at the first start. The installers are not signed, so your system warns once.
 

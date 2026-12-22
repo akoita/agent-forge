@@ -62,7 +62,7 @@ agent-forge studio --workspace /tmp/buggy-app   # the web editor; builds its UI 
 
 **[Agentic coding Studio](docs/features/acp-and-studio.md)**
 
-- **Studio**, a local web editor with an agent panel, file tree, Monaco editor and terminal. [Guide](docs/features/acp-and-studio.md)
+- **Studio**, a local web editor with an agent panel, file tree, Monaco editor and terminal. [Guide](docs/features/acp-and-studio.md) &middot; [Desktop app](docs/features/studio-desktop.md)
 - Live turn timeline with inline approvals, a cost meter and a receipt per turn. [Guide](docs/features/studio-turn-timeline.md)
 - Editable plans, `@` context chips, inline edits and a command palette. [Plans](docs/features/studio-plans.md) &middot; [Context](docs/features/studio-context.md) &middot; [Palette](docs/features/studio-command-palette.md)
 - Checkpoints, rewind, and hunk-by-hunk review of the agent's changes. [Guide](docs/features/studio-rewind.md)
