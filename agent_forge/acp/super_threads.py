@@ -95,7 +95,10 @@ from agent_forge.orchestration.super_agent_store import (
     resolve_ledger_dir,
     validate_ticket_id,
 )
-from agent_forge.orchestration.super_agent_work import THREAD_NETWORK_MODES
+from agent_forge.orchestration.super_agent_work import (
+    REPORTED_PROBLEMS_KEY,
+    THREAD_NETWORK_MODES,
+)
 from agent_forge.token_budget import (
     DEFAULT_SUPER_AGENT_TOKENS,
     DEFAULT_THREAD_STEPS,
@@ -140,10 +143,6 @@ def _not_started_detail(ticket: Ticket) -> str:
             "your current branch."
         )
     return _NOT_STARTED_DETAIL
-
-
-#: Ticket metadata: problems the worker reported on its last run (#733).
-REPORTED_PROBLEMS_KEY = "reported_problems"
 
 
 def _runtime_fields(rt: Any, status: str) -> dict[str, Any]:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -13,7 +14,7 @@ if TYPE_CHECKING:
 import pytest
 
 from agent_forge.agent.approvals import ApprovalGate, ApprovalRequest
-from agent_forge.agent.models import AgentConfig, AgentRun, RunState
+from agent_forge.agent.models import AgentConfig, AgentRun, RunState, ToolInvocation
 from agent_forge.config import ForgeConfig
 from agent_forge.llm.base import Message, Role, TokenUsage
 from agent_forge.orchestration import (
@@ -405,6 +406,45 @@ class TestSuperAgentDispatcher:
         assert meta["usage_prompt_tokens"] == 2000
         assert meta["usage_completion_tokens"] == 200
         assert meta["usage_cost_usd"] == pytest.approx(0.003)
+
+    @pytest.mark.asyncio
+    async def test_reported_environment_problem_skips_the_retry(self, tmp_path: Path) -> None:
+        """A retry would hit the same broken environment at full cost (#755)."""
+        repo = _init_repo(tmp_path / "repo")
+        ledger = TicketLedger(tmp_path / "ledger")
+
+        async def _planner(*_args: Any) -> list[TicketDraft]:
+            return [TicketDraft(title="Fix", goal="Fix fix.py", scope_globs=["fix.py"])]
+
+        router = SuperAgentRouter(repo_path=repo, ledger=ledger, planner_fn=_planner)
+        (ticket,) = (await router.route_input("Fix it")).tickets
+        attempts: list[int] = []
+
+        async def _worker(ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            attempts.append(ctx.attempt)
+            (ctx.worktree_path / "fix.py").write_text("X = 1\n", encoding="utf-8")
+            problem = {"kind": "environment", "detail": "The test runner cannot start."}
+            return WorkerExecutionResult(
+                success=True, summary="tried", metadata={"reported_problems": [problem]}
+            )
+
+        async def _verifier(*_args: Any) -> TicketVerificationResult:
+            return TicketVerificationResult(passed=False, summary="bad", reason="check_failed")
+
+        dispatcher = SuperAgentDispatcher(
+            repo_path=repo,
+            ledger=ledger,
+            worker_fn=_worker,
+            verifier_fn=_verifier,
+            worktree_root=tmp_path / "wts",
+            max_verification_retries=1,
+        )
+        await dispatcher.run_until_idle()
+
+        assert attempts == [1]
+        blocked = ledger.get_ticket(ticket.ticket_id)
+        assert blocked.state == TicketState.BLOCKED_ON_HUMAN
+        assert "Not retried" in blocked.blocked_reason
 
     @pytest.mark.asyncio
     async def test_missing_verifier_hands_over_unchecked_without_integrating(
@@ -853,6 +893,17 @@ class TestSuperAgentDispatcher:
             run.iterations = 2
             run.total_tokens = TokenUsage(prompt_tokens=10, completion_tokens=5, total_tokens=15)
             run.messages.append(Message(role=Role.ASSISTANT, content="Implemented safely."))
+            problem = {"kind": "environment", "detail": "No compiler."}
+            run.tool_invocations.append(
+                ToolInvocation(
+                    tool_name="report_problem",
+                    arguments=dict(problem),
+                    result=ToolResult(output="Reported.", metadata={"problem": problem}),
+                    iteration=1,
+                    timestamp=datetime.now(UTC),
+                    duration_ms=0,
+                )
+            )
             run.state = RunState.COMPLETED
             return run
 
@@ -909,6 +960,10 @@ class TestSuperAgentDispatcher:
         assert result.success is True
         assert result.session_id
         assert result.tokens_used == 15
+        # The dispatcher skips a retry the worker said the environment would fail (#755).
+        assert result.metadata["reported_problems"] == [
+            {"kind": "environment", "detail": "No compiler."}
+        ]
         assert seen_gate == [gate]
         assert {"read_file", "apply_patch", "run_shell"}.issubset(seen_tool_names[0])
         assert {"git_push", "create_pr", "spawn_subagent"}.isdisjoint(seen_tool_names[0])
