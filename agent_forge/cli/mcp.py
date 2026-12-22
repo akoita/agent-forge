@@ -13,6 +13,7 @@ import click
 from rich.table import Table
 
 from agent_forge.cli._console import console, err_console
+from agent_forge.cli._extras import missing_extra_message
 from agent_forge.config import load_config
 
 # ---------------------------------------------------------------------------
@@ -194,7 +195,8 @@ def mcp_serve(
     try:
         server = build_server(registry)
     except ImportError as exc:
-        err_console.print(f"[red]{exc}[/red]")
+        cause = exc.__cause__ if isinstance(exc.__cause__, ImportError) else exc
+        err_console.print(missing_extra_message("agent-forge mcp serve", "mcp", cause))
         sys.exit(1)
 
     if transport.lower() == "stdio":

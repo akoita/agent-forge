@@ -10,6 +10,7 @@ from typing import Any
 import click
 
 from agent_forge.cli._console import err_console
+from agent_forge.cli._extras import missing_extra_message
 from agent_forge.cli.run_support import _apply_model_profile, _build_cli_overrides
 from agent_forge.config import load_config
 
@@ -62,10 +63,7 @@ def _serve_acp_ws(
 
         from agent_forge.acp.ws_transport import create_acp_ws_app
     except ImportError as exc:
-        err_console.print(
-            "[red]Missing optional dependencies for ACP WebSocket transport.[/red]\n"
-            f"Install them with: pip install 'agent-forge[service]' ({exc})"
-        )
+        err_console.print(missing_extra_message("The WebSocket transport", "service", exc))
         sys.exit(1)
 
     origins = allowed_origins or None

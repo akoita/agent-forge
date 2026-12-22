@@ -209,3 +209,33 @@ def test_run_stream_json_ends_with_an_error_line_when_the_run_aborts(tmp_path: P
 
     assert result.exit_code == 1
     assert json.loads(result.stdout.splitlines()[-1])["kind"] == "error"
+
+
+@pytest.mark.parametrize("output_format", ["text", "json", "stream-json"])
+def test_run_without_a_sandbox_prints_the_reason_and_no_traceback(
+    tmp_path: Path, output_format: str
+) -> None:
+    from agent_forge.llm.errors import SandboxStartupError
+
+    reason = "No sandbox can run on this machine. Install it: sudo apt install bubblewrap"
+
+    async def _no_sandbox(*_args: Any, **_kwargs: Any) -> None:
+        raise SandboxStartupError(reason)
+
+    with (
+        patch("agent_forge.cli.runs._run_agent", side_effect=_no_sandbox),
+        patch.dict("os.environ", {"GEMINI_API_KEY": "test-key"}),
+    ):
+        result = _runner().invoke(
+            main,
+            ["run", "--task", "x", "--repo", str(tmp_path), "--output-format", output_format],
+        )
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "Install it: sudo apt install bubblewrap" in " ".join(result.stderr.split())
+    assert "agent-forge doctor" in result.stderr
+    if output_format == "text":
+        assert result.stdout == ""
+    else:
+        assert json.loads(result.stdout) == {"kind": "error", "message": reason}

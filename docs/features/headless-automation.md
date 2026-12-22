@@ -63,6 +63,8 @@ With `--output-format stream-json`, each line is one JSON object with a `kind` a
 | `result` | Last | The same object as `--output-format json` |
 | `error` | Last, when the run stops before a result (for example, the sandbox cannot start) | `message`; the detail is on stderr and the exit code is non-zero |
 
+With `--output-format json`, a sandbox that cannot start also prints one `{"kind": "error", "message": "..."}` object to stdout, and the command exits 1.
+
 Treat unknown `kind` values and unknown fields as additions and skip them. To gate a job, read the last line:
 
 ```bash
