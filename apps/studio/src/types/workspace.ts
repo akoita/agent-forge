@@ -753,7 +753,7 @@ export interface WorkspaceTransport {
   /**
    * Sign in again after the bridge dropped: the session cookie first, then the
    * token this page connected with (kept in memory only). "unreachable" means
-   * the bridge is still down; "rejected" means it restarted with another token.
+   * the bridge is still down; "rejected" means it no longer knows this browser.
    */
   reauthenticate?(): Promise<ReauthResult>;
   logout(): Promise<void>;

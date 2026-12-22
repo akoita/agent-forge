@@ -2,7 +2,8 @@
 
 Each forwarded sandbox port gets its own loopback listener on the host, so the
 app runs at the root of its own origin. It never shares the bridge origin, so
-its scripts cannot read Studio's session or reach the bridge API.
+its scripts cannot read Studio's session or reach the bridge API. Cookies ignore
+ports, so the relay also drops Studio's cookies from the requests it forwards.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.acp.preview_http import MAX_HEAD_BYTES, UnrelayableRequestError, pump_requests
 from agent_forge.observability import get_logger
 from agent_forge.sandbox.ports import PortStream, pump
 
@@ -271,7 +273,7 @@ class PortForwarder:
                 if holder and task is not None:
                     holder[0].connections.discard(task)
 
-        server = await asyncio.start_server(_handle, self._host, 0)
+        server = await asyncio.start_server(_handle, self._host, 0, limit=MAX_HEAD_BYTES)
         host_port = int(server.sockets[0].getsockname()[1])
         forward = _Forward(session_id, port, sandbox, server, host_port)
         holder.append(forward)
@@ -300,17 +302,22 @@ async def _relay(
     writer: asyncio.StreamWriter,
 ) -> None:
     stream: PortStream | None = None
+    tasks: list[asyncio.Task[None]] = []
     try:
         stream = await sandbox.open_port(port)
-        upstream = asyncio.create_task(pump(reader, stream))
+        upstream = asyncio.create_task(pump_requests(reader, stream))
         downstream = asyncio.create_task(pump(stream, writer))
+        tasks = [upstream, downstream]
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        if upstream.done() and isinstance(upstream.exception(), UnrelayableRequestError):
+            raise UnrelayableRequestError(str(upstream.exception()))
         await downstream
-        upstream.cancel()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
-            await upstream
     except (OSError, ConnectionError, NotImplementedError, RuntimeError) as exc:
         logger.info("preview_connection_failed", port=port, error=str(exc))
     finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         if stream is not None:
             await stream.close()
         writer.close()

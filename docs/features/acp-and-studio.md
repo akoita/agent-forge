@@ -81,17 +81,29 @@ pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py te
 
 - `agent-forge acp --transport ws` and `agent-forge studio` require `agent-forge[service]` and bind to `127.0.0.1` by default.
 - Anyone holding the bridge token can open any folder the server user can read, the same reach the Studio terminal already has. Keep the bridge on loopback.
-- `agent-forge studio` generates a token per start unless `AGENT_FORGE_ACP_TOKEN` is set. It opens the browser on `http://127.0.0.1:8765/#token=...` with a separate launch token that signs in once and expires after five minutes, so the real token never reaches process arguments. A snap, Flatpak or WSL browser opens this link too, which a private file under `/tmp` did not allow. The fragment never reaches server logs, and Studio removes it after connecting. When no browser opens, the terminal says to use the printed connect link. `POST /auth/session/resume` rotates a valid session cookie so a reload reconnects without the token.
+- `agent-forge studio` generates a token per start unless `AGENT_FORGE_ACP_TOKEN` is set. It opens the browser on `http://127.0.0.1:8765/#token=...` with a separate launch token that signs in once and expires after five minutes, so the real token never reaches process arguments. A snap, Flatpak or WSL browser opens this link too, which a private file under `/tmp` did not allow. The fragment never reaches server logs, and Studio removes it after connecting. When no browser opens, the terminal says to use the printed connect link. 
+### Staying signed in
+
+Sign in once per browser. Studio then remembers that browser, so a restart, an update or a reload reconnects without the link or the token.
+
+| Question | Answer |
+| --- | --- |
+| How long does it last? | 14 days without use, 30 days at most. Then open the link `agent-forge studio` prints. |
+| How do I sign out? | **Disconnect** forgets this browser and signs out its other tabs. |
+| How do I sign out every browser? | Start Studio with `--no-remember-browser`, or delete `~/.agent-forge/studio-browsers.json`. Changing `AGENT_FORGE_ACP_TOKEN` and restarting also does it. |
+| When is a browser not remembered? | With `--no-remember-browser`, or when `--host` is not a loopback address, because Studio speaks plain HTTP. |
+
+`127.0.0.1` and `localhost` are different hosts to a browser, and each port has its own sign-in. How the credentials work and why the limits are what they are: [ADR-056](../adr/056-remembered-studio-browsers.md).
 
 ### When the bridge restarts
 
 | What happened | What Studio does |
 | --- | --- |
 | Connection drops (bridge restarted, laptop slept) | Ends the running turn on screen, says it is reconnecting, and retries with backoff. |
-| Bridge back with the same token (`AGENT_FORGE_ACP_TOKEN` set) | Signs in again with the token it connected with, then reopens the conversation. No reload needed. |
-| Bridge back with a new token (no `AGENT_FORGE_ACP_TOKEN`) | Stops retrying and shows the token bar: open the new link the bridge printed. |
+| Bridge back, and it remembers this browser | Signs in again and reopens the conversation. No reload needed. |
+| Bridge back, and it no longer remembers this browser | Tries the token this page connected with, if any. If that fails, it shows the token bar: open the new link the bridge printed. |
 
-Studio keeps the token in page memory only, never in browser storage, and forgets it on **Disconnect**.
+The page keeps the token in memory only, never in browser storage, and forgets it on **Disconnect**.
 
 A sandbox container outlives a bridge that was killed. Each container carries an `agent-forge.owner` label (`<host>:<pid>`); the next sandbox any agent-forge process starts stops the containers whose owner process is gone on this host.
 - Saved API keys are protected by file permissions, not encryption. Commands that run on the host in a trusted folder run as your user and could read the key file; sandboxed commands cannot, because `~/.agent-forge` is never mounted. OS keychain storage is not supported yet.

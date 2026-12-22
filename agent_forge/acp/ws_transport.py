@@ -64,6 +64,7 @@ from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmS
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
 
+    from agent_forge.acp.browser_signin import BrowserSignIn, BrowserSignInStore
     from agent_forge.acp.server import ACPServer
     from agent_forge.config import ForgeConfig
 
@@ -150,6 +151,7 @@ class OpenWorkspaceBody(BaseModel):
 class _SessionRecord:
     expires_at: float
     csrf_token: str
+    browser_id: str = ""
 
 
 class SlidingWindowRateLimiter:
@@ -184,7 +186,15 @@ class ACPTransportAuth:
         session_ttl_seconds: int = 3600,
         tls_enabled: bool = False,
         allowed_origins: tuple[str, ...] = DEFAULT_ALLOWED_ORIGINS,
+        browsers: BrowserSignInStore | None = None,
+        cookie_suffix: str = "",
     ) -> None:
+        """Set up the authenticator.
+
+        ``browsers`` remembers signed-in browsers across restarts; without it a
+        sign-in ends with the process. ``cookie_suffix`` keeps the cookies of two
+        bridges on one host apart, because cookies ignore ports.
+        """
         env_token = os.environ.get(token_env_var, "").strip() if token_env_var else ""
         if bearer_token is not None and bearer_token.strip():
             self._bearer_token = bearer_token.strip()
@@ -200,7 +210,11 @@ class ACPTransportAuth:
         self._session_ttl = max(60, session_ttl_seconds)
         self._tls_enabled = tls_enabled
         # TODO(security): enable tls_enabled=True behind HTTPS outside local loopback dev
-        self._cookie_name = "__Host-af_acp_session" if tls_enabled else "af_acp_session"
+        prefix = "__Host-" if tls_enabled else ""
+        self._cookie_name = f"{prefix}af_acp_session{cookie_suffix}"
+        # Not "__Host-": that prefix requires Path=/, and this cookie is scoped.
+        self._browser_cookie_name = f"af_acp_browser{cookie_suffix}"
+        self.browsers = browsers
         self._allowed_origins = frozenset(
             origin.rstrip("/") for origin in allowed_origins if origin.strip() and origin != "*"
         )
@@ -216,6 +230,11 @@ class ACPTransportAuth:
     def cookie_name(self) -> str:
         """Configured session cookie name."""
         return self._cookie_name
+
+    @property
+    def browser_cookie_name(self) -> str:
+        """Name of the cookie that remembers a signed-in browser."""
+        return self._browser_cookie_name
 
     @property
     def session_ttl_seconds(self) -> int:
@@ -274,14 +293,15 @@ class ACPTransportAuth:
                 return True
         return False
 
-    def create_session(self) -> tuple[str, str]:
-        """Issue a CSPRNG session token and bound CSRF token."""
+    def create_session(self, browser_id: str = "") -> tuple[str, str]:
+        """Issue a CSPRNG session token and bound CSRF token for a remembered browser, if any."""
         self._prune_expired()
         sid = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(24)
         self._sessions[sid] = _SessionRecord(
             expires_at=time.monotonic() + self._session_ttl,
             csrf_token=csrf,
+            browser_id=browser_id,
         )
         return sid, csrf
 
@@ -301,6 +321,53 @@ class ACPTransportAuth:
         """Invalidate an active browser session immediately."""
         if sid:
             self._sessions.pop(sid, None)
+
+    def remember_browser(self, known_token: str | None) -> BrowserSignIn | None:
+        """Remember a browser that just signed in, replacing the sign-in it had."""
+        if self.browsers is None:
+            return None
+        known = self.browsers.renew(known_token)
+        if known is not None:
+            self.forget_browser(known.id)
+        return self.browsers.remember()
+
+    def resume(
+        self, sid: str | None, browser_token: str | None
+    ) -> tuple[BrowserSignIn | None, str] | None:
+        """End session *sid* and say whether the browser may get a new one.
+
+        Returns the remembered browser, if its token was presented, and the browser
+        id the new session belongs to; ``None`` when neither cookie is valid.
+        """
+        session = self.get_session(sid)
+        self.revoke_session(sid)
+        browser = self.browsers.renew(browser_token) if self.browsers is not None else None
+        if browser is not None:
+            return browser, browser.id
+        if session is None:
+            return None
+        # Renewing a session must not outlive the sign-in it belongs to.
+        ended = (
+            self.browsers is not None
+            and session.browser_id != ""
+            and not self.browsers.is_active(session.browser_id)
+        )
+        return None if ended else (None, session.browser_id)
+
+    def sign_out(self, sid: str | None) -> None:
+        """End a session, its remembered browser and that browser's other sessions."""
+        rec = self._sessions.get(sid) if sid else None
+        self.revoke_session(sid)
+        if rec is not None and rec.browser_id:
+            self.forget_browser(rec.browser_id)
+
+    def forget_browser(self, browser_id: str) -> None:
+        """Forget a remembered browser and end every session it holds."""
+        if self.browsers is not None:
+            self.browsers.forget(browser_id)
+        for sid, rec in list(self._sessions.items()):
+            if rec.browser_id == browser_id:
+                self._sessions.pop(sid, None)
 
     def _prune_expired(self) -> None:
         now = time.monotonic()
@@ -480,9 +547,19 @@ def _projects_payload(workspace: WorkspaceHolder, layouts: LayoutStore) -> dict[
     }
 
 
-def _session_response(auth: ACPTransportAuth, workspace: WorkspaceHolder) -> JSONResponse:
+# The remembered-browser cookie goes only to the sign-in routes under this path.
+_BROWSER_COOKIE_PATH = "/auth/session"
+
+
+def _session_response(
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    *,
+    browser: BrowserSignIn | None = None,
+    browser_id: str = "",
+) -> JSONResponse:
     """Issue a new browser session: an HttpOnly cookie plus the CSRF token in the body."""
-    sid, csrf = auth.create_session()
+    sid, csrf = auth.create_session(browser.id if browser is not None else browser_id)
     resp = JSONResponse(
         {
             "csrfToken": csrf,
@@ -501,6 +578,16 @@ def _session_response(auth: ACPTransportAuth, workspace: WorkspaceHolder) -> JSO
         samesite="strict",
         path="/",
     )
+    if browser is not None and browser.token:
+        resp.set_cookie(
+            key=auth.browser_cookie_name,
+            value=browser.token,
+            max_age=browser.max_age,
+            httponly=True,
+            secure=auth.tls_enabled,
+            samesite="strict",
+            path=_BROWSER_COOKIE_PATH,
+        )
     return resp
 
 
@@ -520,29 +607,33 @@ def _register_auth_and_health_routes(
         header = request.headers.get("authorization")
         if not (auth.verify_bearer(header) or auth.consume_launch_token(header)):
             raise HTTPException(status_code=401, detail="Bearer token required")
-        return _session_response(auth, workspace)
+        browser = auth.remember_browser(request.cookies.get(auth.browser_cookie_name))
+        return _session_response(auth, workspace, browser=browser)
 
     @app.post("/auth/session/resume")
     async def resume_auth_session(request: Request) -> JSONResponse:
-        """Rotate a still-valid session cookie so a reloaded tab reconnects without the token.
+        """Renew the session of a signed-in or remembered browser, without the token.
 
-        The cookie is ``HttpOnly`` and ``SameSite=Strict``, and the origin middleware
+        Both cookies are ``HttpOnly`` and ``SameSite=Strict``, and the origin middleware
         rejects foreign origins, so only Studio's own page can call this.
         """
         if auth.has_forbidden_query_token(request.query_params.keys()):
             raise HTTPException(status_code=401, detail="Credentials in URL query are forbidden")
-        old_sid = request.cookies.get(auth.cookie_name)
-        if auth.get_session(old_sid) is None:
+        resumed = auth.resume(
+            request.cookies.get(auth.cookie_name), request.cookies.get(auth.browser_cookie_name)
+        )
+        if resumed is None:
             raise HTTPException(status_code=401, detail="No active session")
-        auth.revoke_session(old_sid)
-        return _session_response(auth, workspace)
+        browser, browser_id = resumed
+        return _session_response(auth, workspace, browser=browser, browser_id=browser_id)
 
     @app.post("/auth/logout")
     async def logout_auth_session(request: Request) -> JSONResponse:
         auth.authenticate_http(request, require_csrf=True)
-        auth.revoke_session(request.cookies.get(auth.cookie_name))
+        auth.sign_out(request.cookies.get(auth.cookie_name))
         resp = JSONResponse({"status": "logged_out"}, status_code=200)
         resp.delete_cookie(key=auth.cookie_name, path="/")
+        resp.delete_cookie(key=auth.browser_cookie_name, path=_BROWSER_COOKIE_PATH)
         return resp
 
 
@@ -1046,6 +1137,8 @@ def create_acp_ws_app(
     credential_store: CredentialStore | None = None,
     image_builder: SandboxImageBuilder | None = None,
     launch_token: str | None = None,
+    browsers: BrowserSignInStore | None = None,
+    cookie_suffix: str = "",
 ) -> FastAPI:
     """Create the authenticated FastAPI app hosting ACP WebSocket and workspace routes.
 
@@ -1056,6 +1149,8 @@ def create_acp_ws_app(
     ``credential_store`` is where Studio saves keys (default: the user key file).
     ``image_builder`` builds the bundled sandbox images Studio offers to build.
     ``launch_token`` signs in one browser once, as the link Studio opens does.
+    ``browsers`` remembers signed-in browsers across restarts, and ``cookie_suffix``
+    keeps the cookies of two bridges on one host apart.
     """
     origins = tuple(allowed_origins) if allowed_origins is not None else DEFAULT_ALLOWED_ORIGINS
     auth = ACPTransportAuth(
@@ -1064,6 +1159,8 @@ def create_acp_ws_app(
         session_ttl_seconds=session_ttl_seconds,
         tls_enabled=tls_enabled,
         allowed_origins=origins,
+        browsers=browsers,
+        cookie_suffix=cookie_suffix,
     )
     if launch_token:
         auth.add_launch_token(launch_token)
