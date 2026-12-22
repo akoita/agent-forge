@@ -48,6 +48,7 @@ from agent_forge.sandbox.jvm_env import (
 from agent_forge.sandbox.limits import launch_env, limit_plan, limit_prefix, parse_memory
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.output_stream import OutputSink, current_sink
+from agent_forge.sandbox.passwd_view import write_passwd_view
 from agent_forge.sandbox.ports import PortStream, TcpPortStream, host_listening_ports, pump
 from agent_forge.sandbox.seccomp import build_filter
 from agent_forge.sandbox.sessions import LocalPtySessionManager, SessionLimits, SessionSnapshot
@@ -131,6 +132,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         self._setup_cache_dir: str | None = None
         self._cache_views: frozenset[str] | None = None
         self._home_dir: str | None = None
+        self._passwd_path: str | None = None
         self._egress_proxy: EgressProxyServer | None = None
         self._egress_policy: EgressPolicy | None = None
         self._holder: NamespaceHolder | None = None
@@ -309,6 +311,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         self._setup_cache_dir = None
         self._cache_views = None
         self._home_dir = None
+        self._passwd_path = None
         self._limit_prefix = limit_prefix(cpu_limit=cfg.cpu_limit, memory_limit=cfg.memory_limit)
         self._launch_env = launch_env() if self._limit_prefix else {}
         self._holder = NamespaceHolder(self._bwrap_path)
@@ -471,6 +474,9 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         if self._home_dir is not None:
             shutil.rmtree(self._home_dir, ignore_errors=True)
             self._home_dir = None
+        if self._passwd_path is not None:
+            Path(self._passwd_path).unlink(missing_ok=True)
+            self._passwd_path = None
         self._cache_views = None
 
     async def stop(self) -> None:
@@ -655,6 +661,10 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
                 self._home_dir = tempfile.mkdtemp(prefix="agent-forge-home-")
             binds.extend(["--bind", self._home_dir, _OFFLINE_HOME])
             home = Path(self._home_dir)
+        if self._passwd_path is None:
+            # Programs that read the user database, not $HOME, see the same home.
+            sandbox_home = "/cache/home" if self._setup_cache_dir is not None else _OFFLINE_HOME
+            self._passwd_path = write_passwd_view(sandbox_home)
         if self._cache_views is None:
             # Host package caches at their usual place in the sandbox home, so
             # every tool finds what the user already downloaded.
@@ -703,6 +713,8 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         for host_path in _READ_ONLY_DIRS:
             if Path(host_path).exists():
                 argv.extend(["--ro-bind", host_path, host_path])
+        if self._passwd_path is not None and Path("/etc/passwd").exists():
+            argv.extend(["--ro-bind", self._passwd_path, "/etc/passwd"])
 
         for toolchain_path in self._collect_toolchain_ro_binds():
             argv.extend(["--ro-bind", toolchain_path, toolchain_path])

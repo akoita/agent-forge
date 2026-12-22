@@ -1,8 +1,9 @@
 """Make JVM build tools work inside the sandbox (#636).
 
 Maven does not read ``HOME`` or ``HTTPS_PROXY``. It takes its home from the
-JVM's ``user.home``, which is the host user's home and read-only in the
-sandbox, and it takes its proxy from ``settings.xml``. Without help, every
+JVM's ``user.home``, which comes from the user database, and its proxy from
+``settings.xml``. The bwrap sandbox makes the user database name the sandbox
+home (:mod:`agent_forge.sandbox.passwd_view`); other backends do not. Without help, every
 ``mvn`` command fails with "Could not create local repository".
 
 This module builds the ``MAVEN_OPTS`` that fix that:
