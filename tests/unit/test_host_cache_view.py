@@ -21,11 +21,11 @@ def _host_cache(root: Path) -> Path:
     return cache
 
 
-def test_view_links_every_file_and_keeps_folders_writable(tmp_path: Path) -> None:
+def test_view_links_large_files_and_keeps_folders_writable(tmp_path: Path) -> None:
     cache = _host_cache(tmp_path)
     view = tmp_path / "home" / ".m2" / "repository"
 
-    assert build_cache_view(cache, view) is True
+    assert build_cache_view(cache, view, copy_max_bytes=2) is True
 
     jar = view / "org" / "lib" / "1.0" / "lib-1.0.jar"
     assert jar.is_symlink()
@@ -35,6 +35,36 @@ def test_view_links_every_file_and_keeps_folders_writable(tmp_path: Path) -> Non
     assert folder.is_dir() and not folder.is_symlink()
     (folder / "new.pom").write_text("downloaded", encoding="utf-8")
     assert not (cache / "org" / "lib" / "1.0" / "new.pom").exists()
+
+
+def test_small_files_are_private_copies_a_tool_can_rewrite(tmp_path: Path) -> None:
+    # Petstore run 2: Maven rewrites .meta/resolver-status.properties in place,
+    # and a symlink into the read-only host cache failed with EROFS.
+    cache = _host_cache(tmp_path)
+    (cache / ".meta").mkdir()
+    status = cache / ".meta" / "resolver-status.properties"
+    status.write_text("old", encoding="utf-8")
+    status.chmod(0o444)
+    view = tmp_path / "view"
+
+    assert build_cache_view(cache, view) is True
+
+    copy = view / ".meta" / "resolver-status.properties"
+    assert not copy.is_symlink()
+    copy.chmod(0o644)
+    copy.write_text("new", encoding="utf-8")
+    assert status.read_text(encoding="utf-8") == "old"
+
+
+def test_copies_stop_at_the_budget_and_link_the_rest(tmp_path: Path) -> None:
+    cache = _host_cache(tmp_path)
+    view = tmp_path / "view"
+
+    assert build_cache_view(cache, view, copy_budget=3) is True
+
+    copied = [p for p in (view / "org" / "lib" / "1.0" / "lib-1.0.jar", view / "top.txt")]
+    assert sum(not p.is_symlink() for p in copied) == 1
+    assert all(p.read_bytes() for p in copied)
 
 
 def test_view_is_skipped_when_too_large_missing_or_already_there(tmp_path: Path) -> None:
@@ -50,7 +80,7 @@ def test_link_host_caches_names_the_views_built(tmp_path: Path) -> None:
     host_home = tmp_path / "host"
     repo = host_home / ".m2" / "repository"
     repo.mkdir(parents=True)
-    (repo / "a.jar").write_bytes(b"a")
+    (repo / "a.jar").write_bytes(b"a" * 20_000)
     (host_home / ".m2" / "settings.xml").write_text("<settings/>", encoding="utf-8")
     sandbox_home = tmp_path / "sandbox"
 
@@ -68,7 +98,7 @@ async def test_offline_bwrap_home_holds_the_view_and_drops_the_maven_tail(
 
     fake_home = tmp_path / "home"
     (fake_home / ".m2" / "repository").mkdir(parents=True)
-    (fake_home / ".m2" / "repository" / "a.jar").write_bytes(b"a")
+    (fake_home / ".m2" / "repository" / "a.jar").write_bytes(b"a" * 20_000)
     repo = tmp_path / "repo"
     repo.mkdir()
     monkeypatch.setattr("pathlib.Path.home", classmethod(lambda _cls: fake_home))

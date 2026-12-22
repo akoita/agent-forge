@@ -54,7 +54,7 @@ Studio has no per-tool integrations. The agent's prompt states the sandbox's fac
 
 - It may write only in the workspace, `$HOME` and the temp directory. Both stay for the sandbox's lifetime and are private to it.
 - Toolchains and package caches from your home, such as `~/.gradle/caches`, are mounted read-only.
-- Your `~/.m2/repository` also shows in the sandbox's `$HOME`, at the same place. Every file there is a link to your copy, so any tool that reads it finds what you downloaded, and new downloads stay in the sandbox.
+- Your `~/.m2/repository` also shows in the sandbox's `$HOME`, at the same place. Large files there are links to your copy, and small files (16 KB or less) are private copies, because tools rewrite small status and metadata files in place. Any tool that reads it finds what you downloaded; its writes and new downloads stay in the sandbox.
 - In registries mode, the proxy's host, port and credentials are in `HTTPS_PROXY`.
 
 For example, with the network off a thread runs a Gradle wrapper build by copying your Gradle cache into `$HOME` and pointing `GRADLE_USER_HOME` at it. When a tool is missing, the agent asks you to install it.

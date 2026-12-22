@@ -306,7 +306,8 @@ async def test_bwrap_home_shows_the_host_maven_cache_read_only(
 ) -> None:
     fake_home = tmp_path / "home"
     (fake_home / ".m2" / "repository").mkdir(parents=True)
-    (fake_home / ".m2" / "repository" / "a.jar").write_text("host", encoding="utf-8")
+    (fake_home / ".m2" / "repository" / "a.jar").write_text("host" * 5000, encoding="utf-8")
+    (fake_home / ".m2" / "repository" / "status.properties").write_text("old", encoding="utf-8")
     repo = tmp_path / "repo"
     repo.mkdir()
     monkeypatch.setattr("pathlib.Path.home", classmethod(lambda _cls: fake_home))
@@ -318,10 +319,17 @@ async def test_bwrap_home_shows_the_host_maven_cache_read_only(
             "echo new > $HOME/.m2/repository/b.jar && cat $HOME/.m2/repository/b.jar"
         )
         change = await sandbox.exec("echo changed > $HOME/.m2/repository/a.jar")
+        # Small files are private copies: a tool can rewrite them in place.
+        rewrite = await sandbox.exec(
+            "echo new > $HOME/.m2/repository/status.properties"
+            " && cat $HOME/.m2/repository/status.properties"
+        )
     finally:
         await sandbox.stop()
-    assert read.stdout.strip() == "host", read.stderr
+    assert read.stdout.strip() == "host" * 5000, read.stderr
+    assert rewrite.stdout.strip() == "new", rewrite.stderr
+    assert (fake_home / ".m2" / "repository" / "status.properties").read_text() == "old"
     assert add.stdout.strip() == "new"
     assert change.exit_code != 0
-    assert (fake_home / ".m2" / "repository" / "a.jar").read_text(encoding="utf-8") == "host"
+    assert (fake_home / ".m2" / "repository" / "a.jar").read_text(encoding="utf-8") == "host" * 5000
     assert not (fake_home / ".m2" / "repository" / "b.jar").exists()

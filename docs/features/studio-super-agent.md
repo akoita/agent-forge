@@ -101,7 +101,7 @@ When you name a test or build command in the chat, for example "run mvn test in 
 
 When a worker reports a problem, such as a check it could not run with the network off, the card and the thread show it in an amber note, and the update at the end of the chat says how many workers reported one.
 
-The gear button holds the settings: the check command and what happens when a thread is done. A check command you save applies to threads already running, when they reach their check. When a check fails, the thread shows the end of its output under **Check output**. It also names the model threads use. The settings are kept for the folder. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`; with neither, changes arrive marked **Committed, unchecked**.
+The gear button holds the settings: the check command and what happens when a thread is done. A check command you save applies to threads already running, when they reach their check. When a check fails, the thread shows the end of its output under **Check output**. It also names the model threads use. The settings are kept for the folder. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`. A check command set for the folder wins over one the Super-Agent passes for a thread, and the Super-Agent is told so. With none at all, changes arrive marked **Committed, unchecked**.
 
 The Super-Agent cannot let a thread that waits for your approval run; only you can, with **Let it run**.
 
