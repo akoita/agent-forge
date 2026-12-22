@@ -1214,6 +1214,35 @@ def test_thread_over_the_token_budget_waits_then_starts_on_its_own(repo: Path) -
     asyncio.run(scenario())
 
 
+def test_a_run_that_ends_while_the_list_is_read_is_not_shown_as_stopped(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The saved state and the live state are read a moment apart (#768)."""
+
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="T", instructions="Do it.")
+        rt = service._rt(item["id"])
+        load = service._load
+
+        def _run_ends_after_the_read(root: Path) -> Any:
+            ledger = load(root)
+            monkeypatch.setattr(service, "_load", load)
+            rt.task, ended = None, rt.task
+            endings.append(ended)
+            return ledger
+
+        endings: list[Any] = []
+        monkeypatch.setattr(service, "_load", _run_ends_after_the_read)
+        assert service.list_threads(repo)[0]["status"] in ("queued", "running")
+        rt.task = endings[0]
+        workers.gate.set()
+        assert (await _settle(service, repo, item["id"]))["status"] == "ready"
+
+    asyncio.run(scenario())
+
+
 def test_check_command_saved_while_a_thread_runs_applies_to_it(repo: Path) -> None:
     """The worker run reads the check command when it checks, not when it started."""
 

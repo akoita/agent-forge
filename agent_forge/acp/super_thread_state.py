@@ -60,6 +60,8 @@ _STATUS_BY_STATE: dict[TicketState, ThreadStatus] = {
 }
 
 _QUEUED_STATES = frozenset({TicketState.INTAKE, TicketState.TRIAGED, TicketState.ADMITTED})
+#: States that a thread passes through while its run is on, or about to start.
+_LIVE_STATES = _QUEUED_STATES | {TicketState.DISPATCHED, TicketState.VERIFYING}
 _NOT_STARTED_DETAIL = "Not running. Choose Let it run to start it."
 #: Ticket metadata: the branch a re-run replaces, deleted once the re-run commits its own.
 REPLACED_BRANCH_KEY = "replaced_branch"
@@ -147,11 +149,19 @@ class _ThreadRuntime:
     integration: dict[str, Any] | None = None
     #: The finished run is merging into the current branch right now.
     merging: bool = False
+    #: The thread waited for budget and is about to launch.
+    starting: bool = False
     usage_by_run: dict[str, tuple[int, float]] = field(default_factory=dict)
     #: The worker's open request to reach named hosts, shown for the user to answer (ADR-055).
     host_request: dict[str, Any] | None = None
     #: Resolved with the user's answer to :attr:`host_request`.
     host_answer: asyncio.Future[bool] | None = None
+
+    @property
+    def live(self) -> bool:
+        """Whether this thread runs, merges or is about to run in this server."""
+        running = self.task is not None and not self.task.done()
+        return running or self.merging or self.starting
 
     @property
     def tokens(self) -> int:

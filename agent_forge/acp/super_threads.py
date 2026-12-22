@@ -44,6 +44,7 @@ from agent_forge.acp.super_thread_state import (
     _BUDGET_WAIT_DETAIL,
     _BUDGET_WAIT_KEY,
     _FOLDER_TTL_SECONDS,
+    _LIVE_STATES,
     _NOT_STARTED_DETAIL,
     _ON_READY_VALUES,
     _RETRIED_DETAIL,
@@ -374,9 +375,12 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
     def _rt(self, ticket_id: str) -> _ThreadRuntime:
         return self._runtime.setdefault(ticket_id, _ThreadRuntime())
 
-    def _summary(self, ticket: Ticket) -> dict[str, Any]:
+    def _summary(self, ticket: Ticket, *, was_live: frozenset[str] = frozenset()) -> dict[str, Any]:
         rt = self._runtime.get(ticket.ticket_id)
-        live = bool(rt is not None and (rt.merging or (rt.task is not None and not rt.task.done())))
+        live = rt is not None and rt.live
+        if ticket.ticket_id in was_live and ticket.state in _LIVE_STATES:
+            # Its run ended after *ticket* was read: this state is old, not abandoned.
+            live = True
         landed = str(ticket.metadata.get("integration_status") or "")
         pulled = landed == "pr_merged" and self._in_checkout(
             str(ticket.metadata.get("merged_revision") or "")
@@ -488,6 +492,8 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
 
         ``include_tickets`` also lists tickets planned outside the supervisor.
         """
+        # Runs on a worker thread, so a run can end between the two reads.
+        was_live = frozenset(tid for tid, rt in list(self._runtime.items()) if rt.live)
         ledger = self._load(root)
         tickets = [t for t in ledger.list_tickets() if include_tickets or self._is_thread(t)]
         tickets = [self._recover_finished_work(root, ledger, t) for t in tickets]
@@ -495,7 +501,7 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
             str(t.metadata["retry_of"]) for t in tickets if t.metadata.get("retry_of")
         )
         tickets.sort(key=lambda t: t.created_at, reverse=True)
-        return [self._with_merge_check(root, self._summary(t)) for t in tickets]
+        return [self._with_merge_check(root, self._summary(t, was_live=was_live)) for t in tickets]
 
     @staticmethod
     def _with_merge_check(root: Path, item: dict[str, Any]) -> dict[str, Any]:
@@ -957,6 +963,7 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
                 if reserved and reserved + ticket.budget.max_tokens > limit:
                     break
                 reserved += ticket.budget.max_tokens
+                self._rt(ticket.ticket_id).starting = True
                 started.append(
                     ledger.transition_ticket(
                         ticket.ticket_id,
@@ -968,7 +975,10 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
         for ticket in started:
             rt = self._rt(ticket.ticket_id)
             rt.add("state", "Token budget is free, so this one starts now")
-            self._launch(root, ticket.ticket_id, ticket.parent_input_id, rt.provider, rt.model)
+            try:
+                self._launch(root, ticket.ticket_id, ticket.parent_input_id, rt.provider, rt.model)
+            finally:
+                rt.starting = False
         if started:
             self._changed.set()
 
