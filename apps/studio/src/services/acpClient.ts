@@ -156,6 +156,7 @@ function parseUsageReport(params: Record<string, unknown>): UsageReport | null {
     runId: typeof params.runId === "string" ? params.runId : "",
     usage: {
       totalTokens: num("total_tokens"),
+      budgetTokens: num(typeof raw.budget_tokens === "number" ? "budget_tokens" : "total_tokens"),
       promptTokens: num("prompt_tokens"),
       completionTokens: num("completion_tokens"),
       costUsd: num("cost_usd"),

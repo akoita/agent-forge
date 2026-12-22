@@ -127,11 +127,13 @@ def _run_meter(
     """Run totals and limits so far, for a live usage meter.
 
     ``context_tokens`` is the prompt size of the latest call: how full the
-    model's context window is now. Totals match the run journal's
+    model's context window is now. ``budget_tokens`` is what counts against
+    ``max_tokens``: cached prompt tokens weigh a tenth. Totals match the run journal's
     ``llm_response`` usage and the cost tracker.
     """
     return {
         "total_tokens": run.total_tokens.total_tokens,
+        "budget_tokens": run.total_tokens.budget_tokens,
         "prompt_tokens": run.total_tokens.prompt_tokens,
         "completion_tokens": run.total_tokens.completion_tokens,
         "cost_usd": round(tracker.total_cost(), 6),
@@ -411,7 +413,7 @@ def _select_turn_route(
                 is_remediation=remediation_attempts > 0,
                 spent_cost_usd=tracker.total_cost(),
                 max_cost_usd=run.config.max_cost_usd,
-                spent_tokens=run.total_tokens.total_tokens,
+                spent_tokens=run.total_tokens.budget_tokens,
                 max_tokens_per_run=run.config.max_tokens_per_run,
             )
             decision = selector(routing_ctx)
@@ -978,7 +980,7 @@ def _append_status_line(run: AgentRun, tracker: CostTracker, elapsed_seconds: fl
     run.messages[-1].note = status_line(
         run.config,
         step=run.iterations,
-        tokens=run.total_tokens.total_tokens,
+        tokens=run.total_tokens.budget_tokens,
         cost_usd=tracker.total_cost(),
         elapsed_seconds=elapsed_seconds,
     )
@@ -1309,7 +1311,7 @@ async def _check_budget(
         on_exceed=run.config.budget_action,
     )
     decision = policy.evaluate(
-        total_tokens=run.total_tokens.total_tokens,
+        total_tokens=run.total_tokens.budget_tokens,
         total_cost_usd=tracker.total_cost(),
         elapsed_seconds=elapsed_seconds,
     )

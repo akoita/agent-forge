@@ -235,6 +235,7 @@ describe("WebSocketACPClient JSON-RPC 2.0 contract", () => {
         runId: "r",
         usage: {
           total_tokens: 2820,
+          budget_tokens: 480,
           prompt_tokens: 2700,
           completion_tokens: 120,
           cost_usd: 0.0012,
@@ -256,6 +257,7 @@ describe("WebSocketACPClient JSON-RPC 2.0 contract", () => {
         runId: "r",
         usage: {
           totalTokens: 2820,
+          budgetTokens: 480,
           promptTokens: 2700,
           completionTokens: 120,
           costUsd: 0.0012,

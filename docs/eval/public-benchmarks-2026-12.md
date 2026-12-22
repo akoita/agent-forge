@@ -96,7 +96,7 @@ On the 43 tasks graded for both models, 19 passed on both, 8 only on Haiku, 2 on
 
 - **Haiku** mostly finishes with a patch that fails the hidden tests (12 of 16 failures). Its median run used 14 of 75 turns.
 - **gpt-6-luna** mostly runs out of tokens (19 of 26 failures). Its median run used 26 turns, and its mean trial read 759,000 input tokens against 430,000 for Haiku. When it finished on its own, it passed 16 of 23.
-- **The budget counts cached input at full weight.** 94% of gpt-6-luna's input came from the cache and a trial cost about $0.016, so the token budget stopped runs long before the $0.20 cost cap. Whether a larger budget would raise its score has not been measured.
+- **The budget counts cached input at full weight.** 94% of gpt-6-luna's input came from the cache and a trial cost about $0.016, so the token budget stopped runs long before the $0.20 cost cap. Whether a larger budget would raise its score has not been measured. Since [#788](https://github.com/akoita/agent-forge/issues/788), cached input counts at a tenth, so a rerun would not be comparable with these scores.
 - **Go repositories did worst for both:** `teleport`, `vuls`, `navidrome` and `flipt` passed 5 of 14 on Haiku and 4 of 18 on gpt-6-luna.
 
 **Integrity checks.**

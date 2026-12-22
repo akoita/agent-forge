@@ -479,6 +479,7 @@ class SubagentTicketWorker:
                 # A token, cost, time or step limit stopped a healthy run: its work is kept.
                 metadata={
                     "stopped_on_limit": run.state in (RunState.TIMEOUT, RunState.PAUSED),
+                    "budget_tokens": run.total_tokens.budget_tokens,
                     "prompt_tokens": run.total_tokens.prompt_tokens,
                     "completion_tokens": run.total_tokens.completion_tokens,
                     "cost_usd": _run_cost_usd(child_cfg.model, run.total_tokens),
