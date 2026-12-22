@@ -44,8 +44,9 @@ class ApprovalDecision:
 
 ApprovalCallback = Callable[[ApprovalRequest], Awaitable[bool]]
 
+# Irreversible categories come first: a rule may allow a reversible one without
+# asking, so "rm x && git push --force" must classify as the force push (#754).
 _SHELL_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
-    ("file_deletion", re.compile(r"\brm\s+"), "Shell command deletes files via 'rm'."),
     (
         "git_force_push",
         re.compile(r"\bgit\s+push\b.*(?:--force(?:-with-lease)?|\s-f(?:\s|$))"),
@@ -57,20 +58,21 @@ _SHELL_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
         "Shell command runs 'git reset --hard'.",
     ),
     (
-        "git_clean",
-        re.compile(r"\bgit\s+clean\b.*-[a-zA-Z]*f"),
-        "Shell command removes untracked files via 'git clean'.",
-    ),
-    (
         "git_branch_delete",
         re.compile(r"\bgit\s+branch\s+-D\b"),
         "Shell command force-deletes a git branch via 'git branch -D'.",
+    ),
+    (
+        "git_clean",
+        re.compile(r"\bgit\s+clean\b.*-[a-zA-Z]*f"),
+        "Shell command removes untracked files via 'git clean'.",
     ),
     (
         "git_discard_changes",
         re.compile(r"\bgit\s+(?:checkout\s+--\s|restore\b)"),
         "Shell command discards working-tree changes.",
     ),
+    ("file_deletion", re.compile(r"\brm\s+"), "Shell command deletes files via 'rm'."),
 )
 
 
@@ -305,6 +307,7 @@ class ApprovalGate:
         *,
         review_every_step: bool = False,
         callback_categories: frozenset[str] | None = None,
+        allowed_categories: frozenset[str] = frozenset(),
     ) -> None:
         """Create a gate.
 
@@ -314,6 +317,8 @@ class ApprovalGate:
             review_every_step: Ask before every tool call, not only destructive ones.
             callback_categories: When set, only requests in these categories
                 reach *callback*; the rest are refused as if no one could answer.
+            allowed_categories: Requests in these categories are allowed by
+                rule under ``prompt`` without asking. ``deny`` still refuses them.
         """
         normalized = mode.strip().lower()
         if normalized not in VALID_APPROVAL_MODES:
@@ -324,6 +329,7 @@ class ApprovalGate:
         self._callback = callback
         self._review_every_step = review_every_step
         self._callback_categories = callback_categories
+        self._allowed_categories = allowed_categories
 
     def can_ask(self, category: str) -> bool:
         """Whether a prompted request in *category* reaches a person."""
@@ -359,6 +365,9 @@ class ApprovalGate:
                 decided_by="policy:deny",
                 reason="Operation denied by policy.",
             )
+
+        if request.category in self._allowed_categories:
+            return request, ApprovalDecision(approved=True, decided_by="policy:allowed_category")
 
         callback = self._callback
         if callback is None or not self.can_ask(request.category):

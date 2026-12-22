@@ -8,9 +8,11 @@ All notable changes to Agent Forge are documented in this file.
 - **Threads ask to reach a named host (#730, [guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run), [ADR-055](docs/adr/055-thread-host-requests.md)):** a Super-Agent worker or investigate thread calls `request_host_access` with exact hostnames and a reason. Studio shows the request on the thread with **Allow for this run** and **Decline**. An allowed host joins only that thread's sandbox until the run ends; no answer within 10 minutes is a decline. `ApprovalGate` takes `callback_categories` and has `can_ask()`, so only that request reaches Studio.
 
 ### Changed
+- **Threads delete files in their own worktree without asking (#754, [guide](docs/features/studio-super-agent.md)):** `rm`, `git clean` and discarding changes no longer fail with "No interactive approver available" in Super-Agent threads. Your files change only when you merge the reviewed diff, the rule **Auto** uses when checkpoints can undo a change. `ApprovalGate` takes `allowed_categories`.
 - **No retry into a broken environment (#755, [guide](docs/features/studio-super-agent.md)):** when a Super-Agent worker reported an `environment` problem with `report_problem`, a failed check goes straight to you instead of a second full-cost attempt that would fail the same way. The block reason says why it was not retried. Workers return their reported problems in `WorkerExecutionResult.metadata["reported_problems"]`.
 
 ### Security
+- **Chained commands classify as their riskiest part (#754):** `rm x && git push --force` now asks as a force push, not as a file deletion that the **Auto** access level allows by rule. Irreversible shell patterns are checked first.
 - **Sandbox proxy password masked in output (#753, [guide](docs/configuration-recipes.md)):** command and tool output masks the per-run egress proxy password (plain, in proxy URLs and base64 in `Proxy-Authorization`) before the model, the saved transcript or Studio sees it. A worker that printed a generated Maven `settings.xml` had stored it in its run. `Sandbox.secret_values()` lists a sandbox's own credentials; every backend's `exec` result is masked.
 
 ## [0.20.0] - 2026-12-21

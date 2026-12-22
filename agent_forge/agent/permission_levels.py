@@ -48,7 +48,7 @@ REVIEW_STEP_CATEGORY = "review_step"
 _NETWORK_PREFIX = "sandbox_network_"
 
 #: Commands that only change files inside the workspace; checkpoints undo them.
-_WORKSPACE_REVERSIBLE: frozenset[str] = frozenset(
+WORKSPACE_REVERSIBLE_CATEGORIES: frozenset[str] = frozenset(
     {"file_deletion", "git_discard_changes", "git_clean"}
 )
 
@@ -145,7 +145,7 @@ def decide_by_level(
     discard files inside the workspace. Pushes, history rewrites and other
     access always ask.
     """
-    if level in ("auto", "full") and reversible and category in _WORKSPACE_REVERSIBLE:
+    if level in ("auto", "full") and reversible and category in WORKSPACE_REVERSIBLE_CATEGORIES:
         return AutoGrant(
             category,
             "Auto allows changes inside the workspace",
