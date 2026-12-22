@@ -29,6 +29,7 @@ from agent_forge.orchestration.super_agent_work import (
     NO_CHANGE_SUMMARY,
     NO_VERIFIER_SUMMARY,
     PART_UNCHECKED_SUMMARY,
+    REPORTED_PROBLEMS_KEY,
     UNVERIFIED_REASON,
     USAGE_COMPLETION_TOKENS_KEY,
     USAGE_COST_KEY,
@@ -52,6 +53,7 @@ from agent_forge.orchestration.super_agent_work import (
     worker_session_id,
 )
 from agent_forge.orchestration.worktree import IntegrationResult, WorktreeManager
+from agent_forge.tools.report_problem import has_environment_problem
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -81,6 +83,20 @@ __all__ = [
     "verify_patch_independently",
     "worker_session_id",
 ]
+
+
+def _retry_skip_note(worker_result: WorkerExecutionResult) -> str:
+    """Why a failed check is not retried, or ``""`` when a retry may help.
+
+    A retry runs in the same environment, so when the worker reported that the
+    environment is broken it would fail the same way at full cost (#755).
+    """
+    if has_environment_problem(worker_result.metadata.get(REPORTED_PROBLEMS_KEY) or []):
+        return (
+            " Not retried: the worker reported a problem with its environment,"
+            " which a retry would hit again."
+        )
+    return ""
 
 
 class SuperAgentDispatcher:
@@ -593,7 +609,9 @@ class SuperAgentDispatcher:
 
             await self.worktree_manager.remove(run_id, delete_branch=True)
             ticket = verifying
-            if attempt_idx < self._max_verification_retries:
+            retries_left = attempt_idx < self._max_verification_retries
+            skip_note = _retry_skip_note(worker_result)
+            if retries_left and not skip_note:
                 prior_feedback = "\n".join(
                     part
                     for part in (verification.summary, verification.stderr, verification.stdout)
@@ -602,6 +620,7 @@ class SuperAgentDispatcher:
                 continue
 
             reason_msg = f"Verification failed after {attempt} attempt(s): {verification.summary}"
+            reason_msg += skip_note if retries_left else ""
             blocked = await self._escalate_to_human(
                 verifying,
                 kind="approval",

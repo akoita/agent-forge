@@ -34,6 +34,7 @@ from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
 from agent_forge.sandbox.factory import create_sandbox, workspace_dir_for
 from agent_forge.sandbox.network_policy import describe_egress
 from agent_forge.tools.base import ToolRegistry
+from agent_forge.tools.report_problem import problems_from_run
 from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY, RequestHostAccessTool
 
 if TYPE_CHECKING:
@@ -159,6 +160,8 @@ NO_VERIFIER_SUMMARY = "Not checked: no verify command is set. Review the diff be
 UNVERIFIED_REASON = "unverified"
 #: Ticket metadata: the end of a failed check's output.
 CHECK_OUTPUT_KEY = "check_output"
+#: Ticket metadata: problems the worker reported on its last run (#733).
+REPORTED_PROBLEMS_KEY = "reported_problems"
 """``verification_reason`` metadata for a ticket that is ready but was never checked."""
 
 CHECK_COMMAND_KEY = "check_command"
@@ -479,6 +482,8 @@ class SubagentTicketWorker:
                     "prompt_tokens": run.total_tokens.prompt_tokens,
                     "completion_tokens": run.total_tokens.completion_tokens,
                     "cost_usd": _run_cost_usd(child_cfg.model, run.total_tokens),
+                    # A broken environment fails a retry the same way (#755).
+                    REPORTED_PROBLEMS_KEY: problems_from_run(run),
                 },
             )
         finally:

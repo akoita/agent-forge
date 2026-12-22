@@ -627,18 +627,9 @@ def _saved_run_cost(run_id: str) -> float | None:
 
 def _reported_problems(run: Any) -> list[dict[str, str]]:
     """Problems the agent reported with ``report_problem`` during *run* (#506)."""
-    from agent_forge.tools.report_problem import REPORT_PROBLEM_TOOL
+    from agent_forge.tools.report_problem import problems_from_run
 
-    problems: list[dict[str, str]] = []
-    for invocation in getattr(run, "tool_invocations", None) or []:
-        meta = invocation.result.metadata
-        if invocation.tool_name == REPORT_PROBLEM_TOOL and isinstance(meta, dict):
-            problem = meta.get("problem")
-            if isinstance(problem, dict):
-                problems.append(
-                    {"kind": str(problem.get("kind")), "detail": str(problem.get("detail"))}
-                )
-    return problems
+    return problems_from_run(run)
 
 
 def _print_reported_problems(run: Any) -> None:
