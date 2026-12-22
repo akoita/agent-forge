@@ -97,7 +97,8 @@ export function EditorColumn({ visible }: { visible: boolean }) {
       hidden={!visible}
       style={chatOpen ? { flexBasis: `${layout.editorWidth}%` } : undefined}
     >
-      {editor.tabs.length > 0 ? (
+      {/* A view opened over the files brings its own header, so the tabs step aside. */}
+      {editor.tabs.length > 0 && !compareWith && !showsChanges && !showsDiffs && !showsPreview ? (
         <TabBar
           tabs={editor.tabs}
           activePath={editor.activePath}

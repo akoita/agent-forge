@@ -42,8 +42,17 @@ export function DiagnosticsBar({
   const checked = verification && (verification.status !== "idle" || verificationOpen);
   const warnings = diagnostics.filter((d) => d.severity === "warning").length;
 
+  const lasting =
+    diagnostics.length > 0 ||
+    Boolean(checked) ||
+    (Boolean(onOpenPreview) && previewPorts.length > 0) ||
+    Boolean(onToggleProcesses) ||
+    Boolean(activePath);
+  if (!lasting && !statusMessage) return null;
+
   return (
-    <footer className="studio-footer">
+    // A passing note floats, so the page does not move when it comes and goes.
+    <footer className={`studio-footer${lasting ? "" : " is-note"}`}>
       {expanded && diagnostics.length > 0 ? (
         <div className="diagnostics-drawer" role="region" aria-label="Problems">
           {diagnostics.map((diag, idx) => (

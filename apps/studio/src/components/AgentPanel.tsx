@@ -1,5 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { useFollowBottom } from "../hooks/useFollowBottom";
+import { useHeaderSlot } from "../state/headerSlot";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import type {
   ACPConnectionState,
@@ -370,80 +372,85 @@ export function AgentPanel({
     [timeline, promptRunning, renderToolCall],
   );
   const openFile = useCallback((path: string) => onOpenLocation(path, null), [onOpenLocation]);
+  const headerSlot = useHeaderSlot();
 
   function seedPrompt(text: string): void {
     const handle = typeof composer === "object" && composer !== null ? composer.current : null;
     handle?.setDraft(text);
   }
 
+  const header = (
+    <div className="agent-panel-header" role="group" aria-label={`${title} controls`}>
+      <span className="agent-panel-title">{title}</span>
+      {minimalChrome ? (
+        <button
+          type="button"
+          className="btn-secondary agent-new-chat"
+          disabled={!connected || promptRunning}
+          title={
+            promptRunning
+              ? "Wait for the current reply to finish"
+              : "Start a fresh conversation. Your threads keep running and stay under All threads."
+          }
+          onClick={onNewSession}
+        >
+          New chat
+        </button>
+      ) : (
+      <div className="agent-session-bar">
+        <label htmlFor="acp-session-select" className="sr-only">
+          ACP Session
+        </label>
+        <select
+          id="acp-session-select"
+          className="agent-select"
+          value={activeSessionId ?? ""}
+          disabled={!connected || promptRunning}
+          onChange={(ev) => onSelectSession(ev.target.value)}
+        >
+          {!activeSessionId ? <option value="">No active session</option> : null}
+          {activeSessionId && !sessions.some((s) => s.sessionId === activeSessionId) ? (
+            <option value={activeSessionId}>{activeSessionId}</option>
+          ) : null}
+          {sessions.map((sess) => (
+            <option key={sess.sessionId} value={sess.sessionId}>
+              {sess.title || sess.sessionId}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={!connected || promptRunning}
+          onClick={onNewSession}
+        >
+          New
+        </button>
+      </div>
+      )}
+      {headerMiddle}
+      {timeline.some((entry) => entry.kind === "user" || entry.kind === "assistant") ? (
+        <CopyButton
+          text={() => conversationMarkdown(timeline, assistantLabel)}
+          label="Copy the whole conversation as Markdown"
+          className="btn-ghost session-icon-btn agent-copy-chat"
+        />
+      ) : null}
+      {connectionState === "connected" && !promptRunning ? null : (
+        <span className={`agent-conn-pill state-${connectionState}`}>
+          {promptRunning ? "running" : connectionState}
+        </span>
+      )}
+      {headerExtra}
+    </div>
+  );
+
   return (
     <aside
       className={className ? `studio-agent-slot ${className}` : "studio-agent-slot"}
       aria-label={ariaLabel}
     >
-      <div className="agent-panel-header">
-        <span className="agent-panel-title">{title}</span>
-        {minimalChrome ? (
-          <button
-            type="button"
-            className="btn-secondary agent-new-chat"
-            disabled={!connected || promptRunning}
-            title={
-              promptRunning
-                ? "Wait for the current reply to finish"
-                : "Start a fresh conversation. Your threads keep running and stay under All threads."
-            }
-            onClick={onNewSession}
-          >
-            New chat
-          </button>
-        ) : (
-        <div className="agent-session-bar">
-          <label htmlFor="acp-session-select" className="sr-only">
-            ACP Session
-          </label>
-          <select
-            id="acp-session-select"
-            className="agent-select"
-            value={activeSessionId ?? ""}
-            disabled={!connected || promptRunning}
-            onChange={(ev) => onSelectSession(ev.target.value)}
-          >
-            {!activeSessionId ? <option value="">No active session</option> : null}
-            {activeSessionId && !sessions.some((s) => s.sessionId === activeSessionId) ? (
-              <option value={activeSessionId}>{activeSessionId}</option>
-            ) : null}
-            {sessions.map((sess) => (
-              <option key={sess.sessionId} value={sess.sessionId}>
-                {sess.title || sess.sessionId}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={!connected || promptRunning}
-            onClick={onNewSession}
-          >
-            New
-          </button>
-        </div>
-        )}
-        {headerMiddle}
-        {timeline.some((entry) => entry.kind === "user" || entry.kind === "assistant") ? (
-          <CopyButton
-            text={() => conversationMarkdown(timeline, assistantLabel)}
-            label="Copy the whole conversation as Markdown"
-            className="btn-ghost session-icon-btn agent-copy-chat"
-          />
-        ) : null}
-        {connectionState === "connected" && !promptRunning ? null : (
-          <span className={`agent-conn-pill state-${connectionState}`}>
-            {promptRunning ? "running" : connectionState}
-          </span>
-        )}
-        {headerExtra}
-      </div>
+      {headerSlot ? createPortal(header, headerSlot) : header}
 
       {topSlot}
 

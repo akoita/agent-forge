@@ -26,6 +26,8 @@ interface ConnectBarProps {
   pressed?: Record<string, boolean>;
   /** Hunks or diffs waiting for review. */
   changeCount?: number;
+  /** Receives the element the open chat puts its header in. */
+  headerSlotRef?: (element: HTMLElement | null) => void;
 }
 
 /** What opens in the right column, toggled above it. */
@@ -48,6 +50,7 @@ export function ConnectBar({
   actions = [],
   pressed = {},
   changeCount = 0,
+  headerSlotRef,
 }: ConnectBarProps) {
   const byId = new Map(actions.map((action) => [action.id, action]));
   const palette = byId.get("palette.open");
@@ -65,17 +68,12 @@ export function ConnectBar({
   return (
     <header className="studio-topbar">
       <div className="studio-brand">
-        <span className="studio-brand-mark">
+        <span className="studio-brand-mark" title="Agent Forge Studio">
           <SquareTerminal className="studio-brand-icon" size={18} aria-hidden="true" />
-          <span className="studio-brand-title">Agent Forge Studio</span>
+          <span className={connected ? "sr-only" : "studio-brand-title"}>Agent Forge Studio</span>
         </span>
         {host && connected ? (
-          <>
-            <span className="studio-brand-sep" aria-hidden="true">
-              /
-            </span>
-            <ProjectTabs host={host} onOpenFolder={onOpenFolder} />
-          </>
+          <ProjectTabs host={host} onOpenFolder={onOpenFolder} />
         ) : folderName ? (
           <>
             <span className="studio-brand-sep" aria-hidden="true">
@@ -91,6 +89,8 @@ export function ConnectBar({
         ) : null}
       </div>
 
+      {connected ? <div className="topbar-chat" ref={headerSlotRef} /> : null}
+
       <div className="studio-topbar-actions">
         {waitingForFolder ? (
           <button type="button" className="btn-primary" onClick={onOpenFolder}>
@@ -105,10 +105,9 @@ export function ConnectBar({
               </button>
             ) : null}
             {palette ? (
-              <button type="button" className="studio-topbar-hint" title="Search every action" onClick={palette.run}>
+              <button type="button" className="studio-topbar-hint" title={`Search every action${palette.keys ? ` (${formatChord(palette.keys)})` : ""}`} aria-label="Actions" onClick={palette.run}>
                 <Search size={14} aria-hidden="true" />
                 <span className="topbar-label">Actions</span>
-                <kbd>{palette.keys ? formatChord(palette.keys) : ""}</kbd>
               </button>
             ) : null}
             <div className="topbar-toggles" role="group" aria-label="Right column">

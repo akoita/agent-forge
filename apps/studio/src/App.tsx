@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ConnectBar } from "./components/ConnectBar";
 import { StudioDialogs, StudioFooter } from "./components/workbench/StudioChrome";
 import { Workbench } from "./components/workbench/Workbench";
@@ -8,6 +8,7 @@ import { WebSocketACPClient, type WebSocketConstructor } from "./services/acpCli
 import { HttpWorkspaceClient } from "./services/workspaceClient";
 import { useUiUpdateCheck } from "./hooks/useUiUpdateCheck";
 import { StudioProvider } from "./state/StudioContext";
+import { HeaderSlotContext } from "./state/headerSlot";
 import { useStudioCommands } from "./state/useStudioCommands";
 import { useStudioStore } from "./state/useStudioStore";
 import { useProjectShell, type ProjectHost } from "./state/projects";
@@ -69,6 +70,7 @@ export function StudioApp({
   );
   const { conn, layout, notices, tree, views, viewDispatch } = store;
   const uiUpdated = useUiUpdateCheck();
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
 
   return (
     <StudioProvider value={{ store, actions, renderers }}>
@@ -85,6 +87,7 @@ export function StudioApp({
             conn.canOpenFolder ? () => viewDispatch({ type: "set", patch: { folderPicker: true } }) : undefined
           }
           onConnect={store.connectWithToken}
+          headerSlotRef={setHeaderSlot}
           actions={actions}
           pressed={{
             "agent.reviewDiffs": views.reviewingDiff || views.changes,
@@ -112,7 +115,9 @@ export function StudioApp({
           </div>
         ) : null}
 
-        <Workbench />
+        <HeaderSlotContext.Provider value={headerSlot}>
+          <Workbench />
+        </HeaderSlotContext.Provider>
         <StudioFooter />
         <StudioDialogs history={history} onPickHistory={pickHistory} />
       </div>
