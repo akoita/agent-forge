@@ -142,6 +142,28 @@ def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) 
     return tuple(origins)
 
 
+def _check_host_mode(ready_json: bool, host: str, port: int) -> None:
+    if ready_json and host not in _LOOPBACK_HOSTS:
+        raise click.UsageError("--ready-json needs a loopback --host, such as 127.0.0.1.")
+    if port == 0 and not ready_json:
+        raise click.UsageError("--port 0 needs --ready-json, which reports the chosen port.")
+
+
+def _resolve_workspace(workspace: Path | None) -> Path | None:
+    """Return the folder to open at start, or exit when it does not exist."""
+    if workspace is None:
+        return None
+    resolved = workspace.expanduser().resolve()
+    if not resolved.is_dir():
+        err_console.print(
+            f"[red]Workspace folder not found: {resolved}[/red]\n"
+            "Create it first, or run `agent-forge studio` without --workspace "
+            "and open or create a folder from Studio."
+        )
+        sys.exit(2)
+    return resolved
+
+
 @click.command("studio")
 @click.option(
     "--workspace",
@@ -209,6 +231,15 @@ def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) 
         "--no-remember-browser also signs out every remembered browser."
     ),
 )
+@click.option(
+    "--ready-json",
+    is_flag=True,
+    help=(
+        "For a host program such as the desktop app: print one JSON line with the connect "
+        "URL when Studio listens, and stop when stdin closes. Loopback only. Opens and "
+        "remembers no browser, and --port 0 picks a free port."
+    ),
+)
 def studio_launch(
     workspace: Path | None,
     host: str,
@@ -223,6 +254,7 @@ def studio_launch(
     open_browser: bool,
     allowed_origins: tuple[str, ...],
     remember_browser: bool,
+    ready_json: bool,
 ) -> None:
     """Launch Agent Forge Studio and its authenticated ACP/workspace bridge locally.
 
@@ -233,22 +265,14 @@ def studio_launch(
     import secrets
     import webbrowser
 
-    resolved_workspace: Path | None = None
-    if workspace is not None:
-        resolved_workspace = workspace.expanduser().resolve()
-        if not resolved_workspace.is_dir():
-            err_console.print(
-                f"[red]Workspace folder not found: {resolved_workspace}[/red]\n"
-                "Create it first, or run `agent-forge studio` without --workspace "
-                "and open or create a folder from Studio."
-            )
-            sys.exit(2)
-
+    _check_host_mode(ready_json, host, port)
+    resolved_workspace = _resolve_workspace(workspace)
     try:
         import uvicorn
 
         from agent_forge.acp.browser_signin import BrowserSignInStore
         from agent_forge.acp.ws_transport import create_acp_ws_app
+        from agent_forge.cli.studio_host import bind_studio_socket, serve_for_host
     except ImportError as exc:
         err_console.print(missing_extra_message("Agent Forge Studio", "service", exc))
         sys.exit(1)
@@ -279,13 +303,17 @@ def studio_launch(
     browsers: BrowserSignInStore | None = BrowserSignInStore(bridge_token=env_token)
     if not remember_browser and browsers is not None:
         browsers.clear()
-    if not remember_browser or host not in _LOOPBACK_HOSTS:
+    if not remember_browser or ready_json or host not in _LOOPBACK_HOSTS:
+        # A host program gets a connect URL at each start and needs no lasting cookie.
         # Studio speaks plain HTTP: a lasting cookie must not cross a network.
         browsers = None
     if studio_dist is None and rebuild_ui:
         _ensure_studio_ui_built(_REPO_STUDIO_APP, console)
     resolved_dist = _resolve_studio_dist_dir(studio_dist)
     _require_studio_ui(resolved_dist)
+    host_socket = bind_studio_socket(host, port) if ready_json else None
+    if host_socket is not None:
+        port = host_socket.getsockname()[1]
     origins = _build_studio_allowed_origins(host, port, allowed_origins)
     app = create_acp_ws_app(
         workspace_root=resolved_workspace,
@@ -301,7 +329,10 @@ def studio_launch(
         browsers=browsers,
         cookie_suffix=f"_{port}",
     )
-    url = f"http://{host}:{port}"
+    url = f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
+    if host_socket is not None:
+        serve_for_host(app, host_socket, url=url, bearer_token=bearer_token)
+        return
     # The token rides in the URL fragment, which browsers never send to a server.
     # Studio reads it once, connects, and removes it from the address bar.
     connect_url = f"{url}/#token={bearer_token}"
