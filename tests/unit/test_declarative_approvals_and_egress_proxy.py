@@ -460,7 +460,7 @@ class TestProxyConfigCliDockerBwrapAndVerification:
         fake_cfg.providers = {"gemini": MagicMock(api_key_env="GEMINI_API_KEY")}
         with (
             patch("agent_forge.cli.runs.load_config", return_value=fake_cfg) as mock_load,
-            patch("agent_forge.cli.runs._run_agent"),
+            patch("agent_forge.cli.runs._run_agent", **{"return_value.state.value": "completed"}),
             patch("agent_forge.cli.runs._emit_run_output"),
         ):
             res = CliRunner().invoke(

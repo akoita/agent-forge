@@ -998,11 +998,11 @@ def load_config(
     merged = _deep_merge(merged, env_data)
 
     # Layer 1: CLI flags
-    if cli_overrides:
-        cli_data = _flatten_cli_overrides(cli_overrides)
-        merged = _deep_merge(merged, cli_data)
+    cli_data = _flatten_cli_overrides(cli_overrides) if cli_overrides else {}
+    merged = _deep_merge(merged, cli_data)
 
     config = ForgeConfig(**merged)
+    _match_model_to_provider(config, [user_data, project_data, env_data, cli_data])
     agent_data = merged.get("agent")
     model_chosen = isinstance(agent_data, dict) and any(
         agent_data.get(field) for field in ("default_provider", "default_model")
@@ -1020,6 +1020,31 @@ KEY_FALLBACK_MODELS: dict[str, str] = {
     "openai": "gpt-6-luna",
     "openrouter": "",
 }
+
+
+def _match_model_to_provider(config: ForgeConfig, layers: list[dict[str, Any]]) -> None:
+    """Give a provider its own model when the layer that chose it named no model.
+
+    ``--provider openai`` alone would otherwise keep the model of the provider it
+    replaces, and the first call would fail with "model not found". *layers* go
+    from the lowest precedence to the highest.
+    """
+    provider = AgentSettings().default_provider
+    inherited = False
+    for layer in layers:
+        agent = layer.get("agent")
+        if not isinstance(agent, dict):
+            continue
+        chosen = agent.get("default_provider") or provider
+        if agent.get("default_model"):
+            inherited = False
+        elif chosen != provider:
+            inherited = True
+        provider = chosen
+    settings = config.providers.get(provider)
+    if inherited and settings is not None:
+        model = KEY_FALLBACK_MODELS.get(provider) or settings.default_model
+        config.agent.default_model = model or config.agent.default_model
 
 
 def _pick_provider_with_key(config: ForgeConfig) -> None:
