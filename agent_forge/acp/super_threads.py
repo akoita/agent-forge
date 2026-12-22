@@ -169,6 +169,10 @@ def _runtime_fields(rt: Any, status: str) -> dict[str, Any]:
     }
 
 
+#: States whose threads hold their token budget: running, or about to run.
+_RESERVING_STATES = frozenset({TicketState.ADMITTED, TicketState.DISPATCHED, TicketState.VERIFYING})
+
+
 def _error_card(ticket: Ticket, rt: Any, status: str) -> dict[str, Any] | None:
     """Why a failed thread failed, with the actions that fix it."""
     if status != "failed":
@@ -811,6 +815,8 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
                 metadata_update={_BUDGET_WAIT_KEY: True},
             )
             rt.add("state", _BUDGET_WAIT_DETAIL)
+            # Threads that wait for a person hold no budget: it may fit already.
+            await self._start_waiting(root)
         else:
             rt.add("state", "Waiting for your approval before it runs")
         self._changed.set()
@@ -926,30 +932,32 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
     async def _start_waiting(self, root: Path) -> None:
         """Start threads that wait for token budget, oldest first, while it lasts.
 
-        A thread reserves its whole token budget while it may still run. When
-        the folder's total is reserved, a new thread waits instead of asking the
-        user, and starts here once a running thread ends.
+        A thread reserves its whole token budget while it runs or is about to.
+        When the folder's total is reserved, a new thread waits instead of
+        asking the user, and starts here once a running thread ends. Threads
+        that wait for a person hold no budget here: they are re-admitted when
+        the person lets them run (petstore dogfood, run 2).
         """
         cfg = self._config()
         limit = cfg.super_agent.max_total_tokens if cfg is not None else DEFAULT_SUPER_AGENT_TOKENS
         async with self._lock:
             ledger = await asyncio.to_thread(self._load, root)
+            tickets = ledger.list_tickets()
+            reserved = sum(t.budget.max_tokens for t in tickets if t.state in _RESERVING_STATES)
             waiting = sorted(
                 (
                     t
-                    for t in ledger.list_tickets(state=TicketState.BLOCKED_ON_HUMAN)
-                    if t.metadata.get(_BUDGET_WAIT_KEY)
+                    for t in tickets
+                    if t.state == TicketState.BLOCKED_ON_HUMAN and t.metadata.get(_BUDGET_WAIT_KEY)
                 ),
                 key=lambda t: t.created_at,
             )
             started: list[Ticket] = []
-            started_ids: set[str] = set()
             for ticket in waiting:
-                # Waiting tickets count as reserved; the ones after this one must not.
-                later = sum(t.budget.max_tokens for t in waiting if t.ticket_id not in started_ids)
-                reserved = ledger.allocated_active_tokens() - later + ticket.budget.max_tokens
-                if reserved > limit:
+                # Nothing running: the oldest waiting thread always starts.
+                if reserved and reserved + ticket.budget.max_tokens > limit:
                     break
+                reserved += ticket.budget.max_tokens
                 started.append(
                     ledger.transition_ticket(
                         ticket.ticket_id,
@@ -958,10 +966,9 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
                         metadata_update={_BUDGET_WAIT_KEY: False},
                     )
                 )
-                started_ids.add(ticket.ticket_id)
         for ticket in started:
             rt = self._rt(ticket.ticket_id)
-            rt.add("state", "A running thread finished, so this one starts now")
+            rt.add("state", "Token budget is free, so this one starts now")
             self._launch(root, ticket.ticket_id, ticket.parent_input_id, rt.provider, rt.model)
         if started:
             self._changed.set()

@@ -630,6 +630,15 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByTitle("2 unchecked")).toHaveTextContent("2 unchecked");
   });
 
+  it("says queued threads are queued, not working", () => {
+    const threads = [
+      thread(),
+      thread({ status: "queued", current_step: "", detail: "Waits for a running thread to finish" }),
+    ];
+    expect(updateSentence(threads)).toBe("1 thread is working, 1 queued.");
+    expect(updateSentence([threads[1]])).toBe("1 thread is queued.");
+  });
+
   it("formats elapsed time", () => {
     expect(formatElapsed(null, null, 100)).toBe("");
     expect(formatElapsed(100, 145, 0)).toBe("45s");
