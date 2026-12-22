@@ -37,7 +37,9 @@ const WATCH_RECONNECT_MS = 1000;
 /** The browser session one Studio tab holds, shared by all its project clients. */
 interface SharedAuth {
   csrfToken: string;
-  resuming: Promise<boolean> | null;
+  /** The bridge refused to renew the session: nothing works until a new sign-in. */
+  signedOut: boolean;
+  signInListeners: Set<(signedIn: boolean) => void>;
   /**
    * The token this page connected with, in memory only (never storage), so a
    * restarted bridge with the same token takes the page back without a reload.
@@ -92,7 +94,13 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   constructor(baseUrl = "", webSocketFactory?: WebSocketConstructor, scope?: ProjectScope) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
-    this.auth = scope?.auth ?? { csrfToken: "", resuming: null, bearerToken: "", reauthing: null };
+    this.auth = scope?.auth ?? {
+      csrfToken: "",
+      signedOut: false,
+      signInListeners: new Set(),
+      bearerToken: "",
+      reauthing: null,
+    };
     this.project = scope?.project ?? "";
     this.workspaceRoot = this.project;
     this.createSocket =
@@ -215,11 +223,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   /** {@inheritDoc WorkspaceTransport.reauthenticate} */
   async reauthenticate(): Promise<ReauthResult> {
-    // Every project shares one sign-in, so one attempt serves them all.
-    this.auth.reauthing ??= this.signInAgain().finally(() => {
-      this.auth.reauthing = null;
-    });
-    const result = await this.auth.reauthing;
+    const result = await this.renewSignIn();
     if (result === "ok" && this.project) {
       // A restarted bridge has no open projects: open this one again.
       await this.send(this.url("/workspace/open"), {
@@ -230,6 +234,32 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       }).catch(() => undefined);
     }
     return result;
+  }
+
+  /** {@inheritDoc WorkspaceTransport.onSignInChange} */
+  onSignInChange(listener: (signedIn: boolean) => void): () => void {
+    this.auth.signInListeners.add(listener);
+    return () => this.auth.signInListeners.delete(listener);
+  }
+
+  /** Every project shares one sign-in, so one attempt serves them all. */
+  private renewSignIn(): Promise<ReauthResult> {
+    this.auth.reauthing ??= this.signInAgain()
+      .then((result) => {
+        if (result === "rejected") this.setSignedOut(true);
+        return result;
+      })
+      .finally(() => {
+        this.auth.reauthing = null;
+      });
+    return this.auth.reauthing;
+  }
+
+  private setSignedOut(signedOut: boolean): void {
+    if (signedOut) this.auth.csrfToken = ""; // Requests stop asking for a renewal.
+    if (this.auth.signedOut === signedOut) return;
+    this.auth.signedOut = signedOut;
+    for (const listener of [...this.auth.signInListeners]) listener(!signedOut);
   }
 
   private async signInAgain(): Promise<ReauthResult> {
@@ -245,6 +275,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     const resumed = await attempt("/auth/session/resume", {});
     if (resumed === 0) return "unreachable";
     if (resumed >= 200 && resumed < 300) return "ok";
+    if (resumed !== 401 && resumed !== 403) return "unreachable"; // Busy or failing, not a refusal.
     if (!this.auth.bearerToken) return "rejected";
     const signed = await attempt("/auth/session", { Authorization: `Bearer ${this.auth.bearerToken}` });
     if (signed === 0) return "unreachable";
@@ -275,7 +306,6 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       credentials: "include",
     });
     if (resp.status === 401) {
-      this.auth.csrfToken = ""; // Signed out: background polls stop asking again.
       return false;
     }
     if (!resp.ok) {
@@ -306,12 +336,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     } else if (resp.status !== 401 || !this.auth.csrfToken) {
       return resp;
     }
-    const auth = this.auth;
-    auth.resuming ??= this.rotateSession().finally(() => {
-      auth.resuming = null;
-    });
-    const resumed = await auth.resuming.catch(() => false);
-    if (!resumed) {
+    if ((await this.renewSignIn()) !== "ok") {
       return resp;
     }
     const headers = new Headers(init.headers);
@@ -332,10 +357,12 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       throw new Error("Server response did not include a CSRF token.");
     }
     this.auth.csrfToken = data.csrfToken;
-    if (this.project) return;
-    this.workspaceRoot = typeof data.workspaceRoot === "string" ? data.workspaceRoot : "";
-    this.suggestedWorkspace =
-      typeof data.suggestedWorkspace === "string" ? data.suggestedWorkspace : "";
+    if (!this.project) {
+      this.workspaceRoot = typeof data.workspaceRoot === "string" ? data.workspaceRoot : "";
+      this.suggestedWorkspace =
+        typeof data.suggestedWorkspace === "string" ? data.suggestedWorkspace : "";
+    }
+    this.setSignedOut(false);
   }
 
   async browseFolders(path = ""): Promise<FolderListing> {

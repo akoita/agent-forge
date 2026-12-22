@@ -575,6 +575,39 @@ describe("StudioApp web code editor shell", () => {
     expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
   });
 
+  it("says so when the bridge signs the tab out, and comes back after a sign-in elsewhere", async () => {
+    window.history.replaceState(null, "", "/");
+    const transport = createFakeTransport();
+    transport.resumeSession = vi.fn(async () => true);
+    let notify: (signedIn: boolean) => void = () => {};
+    transport.onSignInChange = (listener) => {
+      notify = listener;
+      return () => {};
+    };
+    transport.reauthenticate = vi.fn(async () => {
+      notify(true);
+      return "ok" as const;
+    });
+    render(
+      <StudioApp
+        transport={transport}
+        acpTransport={createFakeAcpTransport()}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+    await screen.findByRole("button", { name: "Terminal" });
+
+    act(() => notify(false));
+    expect(await screen.findByLabelText("ACP Bridge Token")).toBeInTheDocument();
+    expect(screen.getByText(/no longer signed in to Agent Forge Studio/)).toBeInTheDocument();
+
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(await screen.findByRole("button", { name: "Terminal" })).toBeInTheDocument();
+    expect(screen.queryByText(/no longer signed in/)).not.toBeInTheDocument();
+  });
+
   it("follows disk changes live and offers to resolve conflicts with unsaved edits", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

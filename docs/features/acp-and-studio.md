@@ -88,12 +88,14 @@ Sign in once per browser. Studio then remembers that browser, so a restart, an u
 
 | Question | Answer |
 | --- | --- |
-| How long does it last? | 14 days without use, 30 days at most. Then open the link `agent-forge studio` prints. |
+| How long does it last? | Until you sign out. There is no time limit on your own computer. A browser drops a cookie it has not used for 400 days; then open the link `agent-forge studio` prints. |
 | How do I sign out? | **Settings** > **Disconnect** forgets this browser and signs out its other tabs. |
 | How do I sign out every browser? | Start Studio with `--no-remember-browser`, or delete `~/.agent-forge/studio-browsers.json`. Changing `AGENT_FORGE_ACP_TOKEN` and restarting also does it. |
 | When is a browser not remembered? | With `--no-remember-browser`, or when `--host` is not a loopback address, because Studio speaks plain HTTP. |
 
-`127.0.0.1` and `localhost` are different hosts to a browser, and each port has its own sign-in. How the credentials work and why the limits are what they are: [ADR-056](../adr/056-remembered-studio-browsers.md).
+If the bridge no longer knows the browser, the tab says so and stops asking. Sign in from any tab, and the others reconnect when you return to them.
+
+`127.0.0.1` and `localhost` are different hosts to a browser, and each port has its own sign-in. How the credentials work and why there is no time limit: [ADR-056](../adr/056-remembered-studio-browsers.md).
 
 ### When the bridge restarts
 
