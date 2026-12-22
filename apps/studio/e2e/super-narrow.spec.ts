@@ -4,7 +4,7 @@ import { connect, mockBridge } from "./bridge";
 const base = {
   state: "ready", kind: "implement", checked: false, unchecked: false, detail: "", current_step: "",
   steps: 8, attempts: 1, branch: "", created_at: "2026-12-12T00:00:00Z", updated_at: "2026-12-12T00:00:00Z",
-  started_at: 1, finished_at: null, queued_notes: 0, live: false,
+  started_at: 1, finished_at: null, queued_notes: 0, live: false, chat_id: "s1",
 };
 const THREADS = [
   { ...base, id: "tkt-aaaaaaaaaa", title: "Return 404 with a JSON error body for unknown pet ids", status: "ready", unchecked: true, branch: "agent-forge/super/tkt-aaaaaaaaaa", detail: "Not checked: no verify command is set. Review the diff before you merge it.", has_diff: true },
