@@ -232,9 +232,18 @@ def apply_change(
 
 
 def _commit_tree(
-    cwd: Path, env: dict[str, str] | None, parent: str, files: dict[str, bytes | None], msg: str
+    cwd: Path,
+    env: dict[str, str] | None,
+    parent: str,
+    files: dict[str, bytes | None],
+    msg: str,
+    *,
+    modes: dict[str, bool] | None = None,
 ) -> str:
-    """A commit on *parent* with *files* replaced (``None`` removes one); no checkout."""
+    """A commit on *parent* with *files* replaced (``None`` removes one); no checkout.
+
+    *modes* says which files are executable; others keep their mode in *parent*.
+    """
     with tempfile.TemporaryDirectory(prefix="af-resolve-") as tmp:
         index_env = {**(env or {}), "GIT_INDEX_FILE": str(Path(tmp) / "index")}
 
@@ -254,12 +263,14 @@ def _commit_tree(
             return proc.stdout.decode().strip()
 
         run("read-tree", parent)
-        for rel, data in files.items():
+        # Removals first, so a file can become a directory.
+        for rel, data in sorted(files.items(), key=lambda item: item[1] is not None):
             if data is None:
                 run("update-index", "--force-remove", "--", rel)
                 continue
             sha = run("hash-object", "-w", "--stdin", data=data)
-            mode = "100755" if _is_executable(cwd, env, parent, rel) else "100644"
+            executable = (modes or {}).get(rel, _is_executable(cwd, env, parent, rel))
+            mode = "100755" if executable else "100644"
             run("update-index", "--add", "--cacheinfo", f"{mode},{sha},{rel}")
         tree = run("write-tree")
         return run(

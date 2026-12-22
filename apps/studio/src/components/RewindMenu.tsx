@@ -92,22 +92,36 @@ export function ForkMenu({ turn, disabled = false, onFork }: ForkMenuProps) {
   );
 }
 
-interface TurnMenuProps {
+export interface TurnMenuProps {
   label: string;
   icon: LucideIcon;
   menuLabel: string;
   title: string;
   disabled: boolean;
-  choices: { key: string; title: string; detail: string; run: () => void }[];
+  choices: { key: string; title: string; detail: string; disabled?: boolean; run: () => void }[];
+  /** Class of the button that opens the menu. */
+  triggerClass?: string;
+  /** Show only the icon; the menu's name labels the button. */
+  iconOnly?: boolean;
 }
 
-/** A small button on a turn that opens a menu of choices, portalled to <body>. */
-function TurnMenu({ label, icon: Icon, menuLabel, title, disabled, choices }: TurnMenuProps) {
+/** A small button on a turn or a card that opens a menu of choices, portalled to <body>. */
+export function TurnMenu({
+  label,
+  icon: Icon,
+  menuLabel,
+  title,
+  disabled,
+  choices,
+  triggerClass = "rewind-trigger",
+  iconOnly = false,
+}: TurnMenuProps) {
   // Where the open menu sits. Timeline items contain their paint, so the menu
   // is portalled to <body> and fixed to the window; it opens upwards when
   // there is no room below.
   const [position, setPosition] = useState<CSSProperties | null>(null);
   const open = position !== null;
+  const firstEnabled = choices.findIndex((choice) => !choice.disabled);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -153,7 +167,8 @@ function TurnMenu({ label, icon: Icon, menuLabel, title, disabled, choices }: Tu
       <button
         type="button"
         ref={triggerRef}
-        className="rewind-trigger"
+        className={triggerClass}
+        aria-label={iconOnly ? menuLabel : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
@@ -161,7 +176,7 @@ function TurnMenu({ label, icon: Icon, menuLabel, title, disabled, choices }: Tu
         onClick={toggle}
       >
         <Icon size={14} aria-hidden="true" />
-        <span>{label}</span>
+        {iconOnly ? null : <span>{label}</span>}
       </button>
       {position
         ? createPortal(
@@ -184,7 +199,8 @@ function TurnMenu({ label, icon: Icon, menuLabel, title, disabled, choices }: Tu
                   type="button"
                   role="menuitem"
                   className="rewind-item"
-                  autoFocus={idx === 0}
+                  autoFocus={idx === firstEnabled}
+                  disabled={choice.disabled}
                   onClick={() => {
                     setPosition(null);
                     choice.run();

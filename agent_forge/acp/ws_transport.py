@@ -44,6 +44,7 @@ from agent_forge.acp.ws_super_routes import (
     _register_swarm_action_routes,
     _register_swarm_routes,
     _register_thread_action_routes,
+    _register_thread_batch_routes,
     _register_thread_inbox_routes,
     _register_thread_landing_routes,
     _register_thread_routes,
@@ -1237,6 +1238,7 @@ def create_acp_ws_app(
     _register_thread_routes(app, auth, workspace, thread_service)
     _register_thread_action_routes(app, auth, workspace, thread_service)
     _register_thread_inbox_routes(app, auth, workspace, thread_service)
+    _register_thread_batch_routes(app, auth, workspace, thread_service)
     _register_thread_landing_routes(app, auth, workspace, thread_service)
     _register_folder_routes(app, auth, workspace, thread_service)
     _register_swarm_routes(app, auth, workspace, swarm_service)

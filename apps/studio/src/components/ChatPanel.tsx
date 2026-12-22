@@ -8,6 +8,7 @@ import type {
   SuperThreadDetail,
   SwarmCandidate,
   SwarmDetailResponse,
+  ThreadBatch,
   ThreadFolder,
   ThreadIntegration,
   ThreadNetwork,
@@ -80,6 +81,12 @@ export interface ChatPanelProps {
   onOpenThreadPullRequest?: (id: string) => void;
   /** Apply a thread's change to your files as uncommitted edits. */
   onApplyThread?: (id: string) => void;
+  /** The last threads applied together, for its progress and Undo. */
+  batch?: ThreadBatch | null;
+  /** Apply several finished threads to your files together. */
+  onApplyThreads?: (ids: string[], skipCheck?: boolean) => void;
+  onReviewThreads?: (threads: SuperThread[]) => void;
+  onUndoApplyThreads?: () => void;
   /** After a clash: the thread merges your files in and resolves it. */
   onResolveThread?: (id: string) => void;
   /** After a clash: apply with conflict markers for you to fix. */
@@ -141,6 +148,10 @@ export function ChatPanel({
   onIntegrateThread,
   onOpenThreadPullRequest,
   onApplyThread,
+  batch,
+  onApplyThreads,
+  onReviewThreads,
+  onUndoApplyThreads,
   onResolveThread,
   onApplyThreadWithMarkers,
   onPull,
@@ -242,14 +253,27 @@ export function ChatPanel({
     <>
       {supervising && folder && !folder.git ? (
         <div className="folder-not-git" role="note">
-          <p>
-            <strong>This folder is not a git repository.</strong> Threads work on a private copy kept
-            outside it. Bring their work in with <em>Apply to my files</em>.
-          </p>
+          {folder.too_big ? (
+            <p>
+              <strong>This folder has too many files to copy for threads.</strong> Make it a git repository so
+              threads can work here, or open a smaller folder.
+            </p>
+          ) : (
+            <p>
+              <strong>This folder is not a git repository.</strong> Threads work on a private copy kept
+              outside it. Bring their work in with <em>Apply</em>.
+              {folder.skipped_count ? (
+                <span className="folder-skipped" title={(folder.skipped ?? []).join("\n")}>
+                  {` Not in the copy: ${(folder.skipped ?? []).slice(0, 3).join(", ")}`}
+                  {folder.skipped_count > 3 ? ` and ${folder.skipped_count - 3} more` : ""}.
+                </span>
+              ) : null}
+            </p>
+          )}
           {onMakeGitRepository ? (
             <button
               type="button"
-              className="super-btn"
+              className={folder.too_big ? "super-btn super-btn-primary" : "super-btn"}
               title="Run git init and commit the folder's files, so Merge and pull requests work too."
               onClick={onMakeGitRepository}
             >
@@ -367,6 +391,11 @@ export function ChatPanel({
       busy={busy}
       integrations={integrations}
       actions={actions}
+      folder={folder}
+      batch={batch}
+      onApplyAll={onApplyThreads}
+      onReviewAll={onReviewThreads}
+      onUndoApply={onUndoApplyThreads}
     />
   );
 

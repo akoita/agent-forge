@@ -207,7 +207,8 @@ describe("SuperAgentPanel", () => {
 
     await user.click(within(view).getByRole("button", { name: /Review diff/ }));
     expect(handlers.onReviewThreadDiff).toHaveBeenCalledWith(summary);
-    await user.click(within(view).getByRole("button", { name: /^Merge$/ }));
+    await user.click(within(view).getByRole("button", { name: /More ways to bring in/ }));
+    await user.click(screen.getByRole("menuitem", { name: /Merge with git/ }));
     expect(handlers.onIntegrateThread).toHaveBeenCalledWith(summary.id);
     await user.click(within(view).getByRole("button", { name: /Open PR/ }));
     expect(handlers.onOpenThreadPullRequest).toHaveBeenCalledWith(summary.id);
@@ -455,7 +456,8 @@ describe("SuperAgentPanel", () => {
     // The card is not repeated in the update; its own buttons act.
     expect(screen.getAllByLabelText(/Thread card/)).toHaveLength(1);
     expect(screen.getByText("agent-forge/super/tkt-aaaaaaaaaa")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^Merge$/ }));
+    await user.click(screen.getByRole("button", { name: "More ways to bring in Add health route" }));
+    await user.click(screen.getByRole("menuitem", { name: /Merge with git/ }));
     expect(handlers.onIntegrateThread).toHaveBeenCalledWith(ready.id);
     await user.click(screen.getByRole("button", { name: /^Open$/ }));
     expect(handlers.onSelectThread).toHaveBeenCalledWith(ready.id);
@@ -496,9 +498,11 @@ describe("SuperAgentPanel", () => {
       merge_blocked: "You have staged changes to README.md and app.py. Commit or unstage them first.",
     });
     const handlers = renderPanel({ threads: [ready] });
-    const merge = screen.getByRole("button", { name: /^Merge$/ });
+    expect(screen.queryByText(/You have staged changes/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /More ways to bring in/ }));
+    const merge = screen.getByRole("menuitem", { name: /Merge with git/ });
     expect(merge).toBeDisabled();
-    expect(screen.getByText(/Merge waits: You have staged changes/)).toBeInTheDocument();
+    expect(merge).toHaveTextContent("Waits: You have staged changes to README.md and app.py.");
     expect(screen.queryByRole("button", { name: /Stash/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Open PR/ }));
     expect(handlers.onOpenThreadPullRequest).toHaveBeenCalledWith(ready.id);
@@ -533,33 +537,33 @@ describe("SuperAgentPanel", () => {
     });
     renderPanel({ threads: [ready] });
     expect(screen.getByRole("link", { name: /View pull request/ })).toHaveAttribute("href", "https://github.com/o/r/pull/7");
-    expect(screen.queryByRole("button", { name: /^Merge$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Merge/ })).not.toBeInTheDocument();
   });
 
-  it("puts Open PR first with a GitHub remote, and Apply first without one", async () => {
+  it("puts Open PR first with a GitHub remote, and one Apply line without one", async () => {
     const user = userEvent.setup();
     const ready = thread({ status: "ready", live: false, branch: "agent-forge/super/tkt-aaaaaaaaaa" });
     const handlers = renderPanel({ threads: [ready], folder: { git: true, remote: "github", branch: "main" } });
-    let buttons = within(screen.getByLabelText(`Thread card ${ready.title}`))
-      .getAllByRole("button")
-      .map((b) => b.textContent?.trim());
-    expect(buttons.indexOf("Open PR")).toBeLessThan(buttons.indexOf("Apply to my files"));
-    await user.click(screen.getByRole("button", { name: /Apply to my files/ }));
+    const card = () => within(screen.getByLabelText(`Thread card ${ready.title}`));
+    expect(card().getByRole("button", { name: "Open PR" })).toHaveClass("super-btn-primary");
+    expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
+    await user.click(card().getByRole("button", { name: /More ways/ }));
+    await user.click(screen.getByRole("menuitem", { name: /Apply only this thread/ }));
     expect(handlers.onApplyThread).toHaveBeenCalledWith(ready.id);
 
     cleanup();
-    renderPanel({ threads: [ready], folder: { git: true, remote: "", branch: "main" } });
-    buttons = within(screen.getByLabelText(`Thread card ${ready.title}`))
-      .getAllByRole("button")
-      .map((b) => b.textContent?.trim());
-    expect(buttons).not.toContain("Open PR");
-    expect(screen.getByRole("button", { name: /Apply to my files/ })).toHaveClass("super-btn-primary");
-    expect(screen.getByRole("button", { name: /^Merge$/ })).toBeEnabled();
+    renderPanel({ threads: [ready], folder: { git: true, remote: "", branch: "main" }, onApplyThreads: vi.fn() });
+    expect(card().queryByRole("button", { name: "Open PR" })).not.toBeInTheDocument();
+    expect(card().queryByRole("button", { name: /Apply/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apply" })).toHaveClass("super-btn-primary");
+    await user.click(card().getByRole("button", { name: /More ways/ }));
+    expect(screen.getByRole("menuitem", { name: /Merge with git/ })).toBeEnabled();
 
     cleanup();
-    renderPanel({ threads: [ready], folder: { git: false, remote: "", branch: "" } });
-    expect(screen.queryByRole("button", { name: /^Merge$/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Apply to my files/ })).toBeInTheDocument();
+    renderPanel({ threads: [ready], folder: { git: false, remote: "", branch: "" }, onApplyThreads: vi.fn() });
+    await user.click(card().getByRole("button", { name: /More ways/ }));
+    expect(screen.queryByRole("menuitem", { name: /Merge with git/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Apply only this thread/ })).toBeInTheDocument();
   });
 
   it("explains a folder that is not a git repository and offers to make it one", async () => {

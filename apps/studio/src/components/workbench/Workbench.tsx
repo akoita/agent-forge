@@ -247,6 +247,14 @@ export function Workbench() {
               client.openThreadPullRequest ? (id) => void superAgent.openPullRequest(id) : undefined
             }
             onApplyThread={client.applyThread ? (id) => void superAgent.apply(id) : undefined}
+            batch={superAgent.batch}
+            onApplyThreads={
+              client.applyThreads ? (ids, skipCheck) => void superAgent.applyAll(ids, skipCheck) : undefined
+            }
+            onReviewThreads={
+              client.getSuperTicketDiff ? (list) => void superAgent.reviewThreadsDiff(list) : undefined
+            }
+            onUndoApplyThreads={client.undoApplyThreads ? () => void superAgent.undoApply() : undefined}
             onResolveThread={client.resolveThread ? (id) => void superAgent.resolve(id) : undefined}
             onApplyThreadWithMarkers={
               client.applyThread ? (id) => void superAgent.apply(id, undefined, true) : undefined

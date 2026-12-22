@@ -4,7 +4,11 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Apply every finished thread in one step (#791, [guide](docs/features/studio-land-threads.md#apply-all), [ADR-060](docs/adr/060-apply-finished-threads-together.md)):** without a GitHub remote, one line under the threads offers **Review** and **Apply all**. The threads are combined and checked once before your files change, and one **Undo** takes the batch back. A thread that clashes resolves it itself and comes back. **Apply as they finish** is an optional folder setting.
+
 ### Changed
+- **Quieter thread cards:** applying or merging a single thread moved into the card's menu, and the **Merge waits** note is gone. A folder without git now lists what its private copy leaves out.
 - **Cached input counts as a tenth of a token in token budgets (#788, [measurements](docs/eval/token-budget-2026-12.md#follow-up-cached-input-counts-at-a-tenth)):** the budget stopped cheap runs early, because every step reads the conversation back from the provider's cache. Runs can now last longer before `max_tokens_per_run` ends them; set `max_cost_usd` to cap spend. Reported token totals and costs are unchanged. `TokenUsage.budget_tokens` in the SDK gives the weighted count.
 
 ## [0.22.0] - 2026-12-22
