@@ -20,6 +20,7 @@ from agent_forge.cli._extras import missing_extra_message
 from agent_forge.cli.acp import _build_acp_server_factory
 from agent_forge.cli.run_support import _build_cli_overrides
 
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _REPO_STUDIO_APP = Path(__file__).resolve().parents[2] / "apps" / "studio"
 
 #: The built UI inside an installed wheel (``hatch_build.py`` puts it there).
@@ -199,6 +200,15 @@ def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) 
     multiple=True,
     help="Additional allowed browser Origin header(s).",
 )
+@click.option(
+    "--remember-browser/--no-remember-browser",
+    default=True,
+    show_default=True,
+    help=(
+        "Keep a browser signed in across Studio restarts, on a loopback --host only. "
+        "--no-remember-browser also signs out every remembered browser."
+    ),
+)
 def studio_launch(
     workspace: Path | None,
     host: str,
@@ -212,6 +222,7 @@ def studio_launch(
     rebuild_ui: bool,
     open_browser: bool,
     allowed_origins: tuple[str, ...],
+    remember_browser: bool,
 ) -> None:
     """Launch Agent Forge Studio and its authenticated ACP/workspace bridge locally.
 
@@ -236,6 +247,7 @@ def studio_launch(
     try:
         import uvicorn
 
+        from agent_forge.acp.browser_signin import BrowserSignInStore
         from agent_forge.acp.ws_transport import create_acp_ws_app
     except ImportError as exc:
         err_console.print(missing_extra_message("Agent Forge Studio", "service", exc))
@@ -264,6 +276,12 @@ def studio_launch(
     # command line is readable by other local users, and a sandboxed browser
     # (snap, Flatpak, WSL) cannot open a private file under /tmp.
     launch_token = secrets.token_urlsafe(32)
+    browsers: BrowserSignInStore | None = BrowserSignInStore(bridge_token=env_token)
+    if not remember_browser and browsers is not None:
+        browsers.clear()
+    if not remember_browser or host not in _LOOPBACK_HOSTS:
+        # Studio speaks plain HTTP: a lasting cookie must not cross a network.
+        browsers = None
     if studio_dist is None and rebuild_ui:
         _ensure_studio_ui_built(_REPO_STUDIO_APP, console)
     resolved_dist = _resolve_studio_dist_dir(studio_dist)
@@ -280,6 +298,8 @@ def studio_launch(
         sandbox_idle_timeout_seconds=cfg.sandbox.session_idle_timeout_seconds,
         config_loader=lambda: cfg,
         launch_token=launch_token,
+        browsers=browsers,
+        cookie_suffix=f"_{port}",
     )
     url = f"http://{host}:{port}"
     # The token rides in the URL fragment, which browsers never send to a server.
@@ -294,6 +314,8 @@ def studio_launch(
     if not env_token:
         # A token generated for this launch only; showing it is how the user connects.
         console.print(f"Connect link (valid until Studio stops): {connect_url}")
+        if browsers is not None:
+            console.print("A browser that already signed in reconnects without the link.")
     if open_browser and not webbrowser.open(f"{url}/#token={launch_token}"):
         hint = "the connect link above" if not env_token else f"{url} and enter ${auth_token_env}"
         console.print(f"No browser opened. Open {hint} in your browser.")

@@ -98,7 +98,7 @@ export function WelcomeScreen({
           ) : (
             <>
               Open the link that <code>agent-forge studio</code> printed, or paste its token in the
-              bar above and press Connect.
+              bar above and press Connect. This browser then stays signed in when Studio restarts.
             </>
           )}
         </Step>
