@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Cached input counts as a tenth of a token in token budgets (#788, [measurements](docs/eval/token-budget-2026-12.md#follow-up-cached-input-counts-at-a-tenth)):** the budget stopped cheap runs early, because every step reads the conversation back from the provider's cache. Runs can now last longer before `max_tokens_per_run` ends them; set `max_cost_usd` to cap spend. Reported token totals and costs are unchanged. `TokenUsage.budget_tokens` in the SDK gives the weighted count.
+
 ## [0.22.0] - 2026-12-22
 
 Studio is now an app you install: one file for Windows, macOS, Debian or Ubuntu, with Agent Forge inside. Windows also needs WSL 2. Studio itself has fewer bars, and the side bar can be hidden.
@@ -12,7 +15,6 @@ Studio is now an app you install: one file for Windows, macOS, Debian or Ubuntu,
 - **Installers for the desktop app ([guide](docs/features/studio-desktop.md), [ADR-059](docs/adr/059-desktop-installers-ship-agent-forge.md)):** each release has a file for Windows, for Debian and Ubuntu, and for macOS on Apple silicon. The app brings its own Agent Forge and Python, and on Windows it sets them up in WSL at the first start. The installers are not signed, so your system warns once.
 
 ### Changed
-- **Cached input counts as a tenth of a token in token budgets (#788, [measurements](docs/eval/token-budget-2026-12.md#follow-up-cached-input-counts-at-a-tenth)):** the budget stopped cheap runs early, because every step reads the conversation back from the provider's cache. Runs can now last longer before `max_tokens_per_run` ends them; set `max_cost_usd` to cap spend. Reported token totals and costs are unchanged. `TokenUsage.budget_tokens` in the SDK gives the weighted count.
 - **One Threads button, and one line above an open thread ([guide](docs/features/studio-layout.md)):** the thread list, swarms and thread settings share one menu in the top bar. An open thread shows its state and actions on one line under its tab, without a second Close, and an answered thread no longer offers **Cancel**. The check result moved beside **Changes**, so the bottom bar is gone unless something needs it.
 - **Hide or collapse the side bar ([guide](docs/features/studio-layout.md)):** **Collapse** on the bar keeps only icons, and the first button of the top bar (`Ctrl+Shift+B`) hides it. Studio remembers both, and shows what needs you on that button while the bar is hidden.
 - **The desktop window's title bar is Studio's top bar ([guide](docs/features/studio-desktop.md)):** on Windows and Linux, the separate title and menu bars are gone. Tap **Alt** for the menu.
