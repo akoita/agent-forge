@@ -26,8 +26,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "apps" / "desktop" / "build"
 PYTHON = "3.13"
-# A package published in the last days has had little time to be found malicious.
-COOLDOWN = "7 days"
 
 
 def _run(*args: str | Path) -> None:
@@ -49,10 +47,17 @@ def build(target: Path) -> None:
         shutil.copytree(source, target, symlinks=True)
         python = target / "bin" / "python3"
         wheel = next(wheels.glob("*.whl"))
+        # The packages come from uv.lock, checked against its hashes. "--frozen", because
+        # a release bumps the version without it; the check below finds a missing package.
+        locked = Path(tmp, "locked.txt")
         _run(
-            *("uv", "pip", "install", "--python", python, "--break-system-packages"),
-            *("--exclude-newer", COOLDOWN, f"{wheel}[service]"),
+            *("uv", "export", "--quiet", "--frozen", "--project", ROOT, "--no-emit-project"),
+            *("--no-dev", "--extra", "service", "--output-file", locked),
         )
+        install = ("uv", "pip", "install", "--python", python, "--break-system-packages")
+        _run(*install, "--require-hashes", "--requirement", locked)
+        _run(*install, "--no-deps", wheel)
+        _run("uv", "pip", "check", "--python", python)
         # The installed files are read-only, so Python cannot cache these itself.
         _run(python, "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash", target)
     # Away from the checkout, so this is the packaged Agent Forge.

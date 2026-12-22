@@ -95,7 +95,8 @@ jobs:
   installers:
     name: Desktop installers
     needs: [validate]
-    uses: $/.github/workflows/desktop-installers.yml
+    # The toolkit baseline check does not know the `$/` form yet.
+    uses: ./.github/workflows/desktop-installers.yml # zizmor: ignore[self-repository]
 
   release:
     name: Build and Publish Release

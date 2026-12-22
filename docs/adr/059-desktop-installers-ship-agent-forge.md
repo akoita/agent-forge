@@ -37,7 +37,7 @@ flowchart LR
 
 ## Security
 
-- Packages younger than seven days are not shipped, so a hijacked release has time to be found.
+- The Python packages are the ones in `uv.lock`, checked against its hashes.
 - Python runs with `-I`: it loads the shipped packages only, never code from the current folder or `PYTHONPATH`.
 - Electron's fuses stop the program from acting as a plain Node.js, reading `NODE_OPTIONS`, or loading code from outside its archive.
 - Release builds restore no package cache.
