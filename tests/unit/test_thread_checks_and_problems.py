@@ -25,12 +25,17 @@ if TYPE_CHECKING:
 _PROBLEM = {"kind": "environment", "detail": "mvn test could not resolve quarkus-bom offline."}
 
 
-def _started(service: MagicMock, args: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
+def _started(
+    service: MagicMock, args: dict[str, Any], tmp_path: Path, *, folder_check: str = ""
+) -> dict[str, Any]:
     service.start_thread = AsyncMock(return_value={"id": "t1", "status": "running", "title": "x"})
+    service.settings.return_value = {"effective_verify_command": folder_check}
     tools = create_supervisor_registry(service, tmp_path)
     result = asyncio.run(tools.get("start_thread").execute(args, NullSandbox()))
     assert result.error is None
-    return dict(service.start_thread.await_args.kwargs)
+    kwargs = dict(service.start_thread.await_args.kwargs)
+    kwargs["_output"] = result.output
+    return kwargs
 
 
 def test_start_thread_turns_the_users_test_command_into_the_threads_check(
@@ -48,6 +53,19 @@ def test_start_thread_turns_the_users_test_command_into_the_threads_check(
     assert "checked with `mvn test`" in kwargs["instructions"]
 
 
+def test_the_folders_check_command_wins_over_the_models(tmp_path: Path) -> None:
+    # Petstore run 2: the model's "mvn -B test" replaced the folder's "mvn -q test".
+    kwargs = _started(
+        MagicMock(),
+        {"title": "A", "instructions": "Do it.", "check_command": "mvn -B test"},
+        tmp_path,
+        folder_check="mvn -q test",
+    )
+    assert kwargs["metadata"] is None
+    assert "checked with `mvn -q test`" in kwargs["instructions"]
+    assert "the folder setting wins" in kwargs["_output"]
+
+
 def test_no_check_command_or_a_read_only_kind_leaves_the_folder_setting(tmp_path: Path) -> None:
     plain = _started(MagicMock(), {"title": "A", "instructions": "Do it."}, tmp_path)
     assert plain["metadata"] is None
@@ -62,6 +80,7 @@ def test_no_check_command_or_a_read_only_kind_leaves_the_folder_setting(tmp_path
 def test_prompt_passes_named_commands_as_checks(tmp_path: Path) -> None:
     prompt = build_supervisor_prompt(tmp_path)
     assert "pass it as the thread's check_command" in prompt
+    assert "A check command set for the folder always wins over check_command" in prompt
     assert "never tell the user a thread will run a command you did not pass" in prompt
 
 

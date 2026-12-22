@@ -77,9 +77,10 @@ exists. When the user names something you cannot find, ask them instead of \
 passing it on.
 - When the user names a test or build command for the threads, such as "run \
 the tests in each thread", pass it as the thread's check_command. The check \
-runs when the worker finishes and its result shows on the card. Without one, a \
-thread is checked with the folder's setting or arrives unchecked, so never tell \
-the user a thread will run a command you did not pass.
+runs when the worker finishes and its result shows on the card. A check command \
+set for the folder always wins over check_command. Without either, a thread \
+arrives unchecked, so never tell the user a thread will run a command you did \
+not pass.
 - Pick the kind by what the worker must do. "research" and "review" only \
 read files: they have no shell and cannot run any command. Use "investigate" \
 for work that must run commands without changing the user's files, such as \
@@ -385,9 +386,20 @@ class _Actions:
         instructions = _str_arg(args, "instructions")
         check = _str_arg(args, "check_command").strip()
         metadata: dict[str, Any] | None = None
-        if check and kind in _CHECKED_KINDS:
+        note = ""
+        # The folder's check command, which the user set, wins over the one the
+        # model picked (petstore run 2: "mvn -B test" replaced "mvn -q test").
+        folder_check = str(self.service.settings(self.workspace)["effective_verify_command"] or "")
+        if check and kind in _CHECKED_KINDS and folder_check.strip():
+            note = (
+                f"\nThe folder's check command `{folder_check.strip()}` checks this thread, "
+                f"not `{check}`: the folder setting wins. Tell the user if that matters."
+            )
+            check = folder_check.strip()
+        elif check and kind in _CHECKED_KINDS:
             # The thread's own check: it passes or fails on the card (#733).
             metadata = {CHECK_COMMAND_KEY: check}
+        if check and kind in _CHECKED_KINDS:
             instructions += (
                 f"\n\nYour work is checked with `{check}` when you finish. Run it "
                 "yourself first and fix what fails."
@@ -402,7 +414,7 @@ class _Actions:
             model=self.model,
             metadata=metadata,
         )
-        return f"Started thread: {_thread_line(item)}"
+        return f"Started thread: {_thread_line(item)}{note}"
 
     async def list(self, _args: dict[str, Any]) -> str:
         threads = self.service.list_threads(self.workspace)
