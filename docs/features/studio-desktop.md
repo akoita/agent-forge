@@ -32,6 +32,12 @@ A window opens with **Starting Agent Forge Studio…**, then Studio. On Windows 
 
 To update, install the newer file. Your chats, keys and settings are in `~/.agent-forge` and stay.
 
+To remove it, uninstall the app like any other. On Windows, also remove the Agent Forge it unpacked in WSL:
+
+```bash
+rm -rf ~/.local/share/agent-forge-desktop
+```
+
 ## Run it from a checkout
 
 **You need** Node.js 22 or newer, and `agent-forge` on your login shell's `PATH` ([getting started](../getting-started.md)).

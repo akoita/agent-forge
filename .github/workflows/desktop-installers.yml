@@ -140,6 +140,9 @@ jobs:
           $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "Agent Forge Studio.exe"
           $env:DESKTOP_APP = $app.FullName
           npx playwright test installed
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $left = Get-ChildItem $env:LOCALAPPDATA -Filter "*-updater"
+          if ($left) { throw "The installer left a copy of itself in $left" }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
