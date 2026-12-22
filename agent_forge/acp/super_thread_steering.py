@@ -300,4 +300,6 @@ class ThreadSteeringMixin(_ThreadServiceState):
         await asyncio.to_thread(close_settled_inbox_items, ledger)
         rt.add("state", "Cancelled")
         self._changed.set()
+        # A stopped thread frees its budget, so a queued one can start (run 3).
+        await self._start_waiting(root)
         return self._summary(ledger.get_ticket(ticket.ticket_id))

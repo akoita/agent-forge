@@ -12,6 +12,8 @@ All notable changes to Agent Forge are documented in this file.
 - **No retry into a broken environment (#755, [guide](docs/features/studio-super-agent.md)):** when a Super-Agent worker reported an `environment` problem with `report_problem`, a failed check goes straight to you instead of a second full-cost attempt that would fail the same way. The block reason says why it was not retried. Workers return their reported problems in `WorkerExecutionResult.metadata["reported_problems"]`.
 
 ### Fixed
+- **A JVM a build tool starts finds the sandbox home (#769, [guide](docs/features/studio-thread-builds.md)):** the bwrap sandbox mounts a copy of `/etc/passwd` whose current user lives in the sandbox `$HOME`. Quarkus tests, which run in a JVM that surefire starts without Maven's options, read the host home and missed the proxy settings and the cache view.
+- **The thread queue no longer stalls (#769):** stopping or cancelling a thread starts queued ones, and threads that this Studio does not run, such as leftovers from before a restart or another Studio's, no longer hold its token budget.
 - **Host requests show on the thread card, and an allowed host's name-resolution error is explained (#762, [guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run)):** a thread asking to reach a host showed "Starting" on its card; it now shows the hosts and the reason. The grant result and the proxied-network prompt tell the model the sandbox has no direct route, so an unknown-host error means a program, or a child process, ignores `HTTPS_PROXY`.
 
 ### Security

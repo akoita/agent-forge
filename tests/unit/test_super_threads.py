@@ -1257,3 +1257,55 @@ def test_threads_waiting_for_a_person_hold_no_budget(repo: Path) -> None:
         assert done["status"] == "ready", "nothing runs, so the new thread must start"
 
     asyncio.run(scenario())
+
+
+def _small_budget() -> Any:
+    from agent_forge.config import ForgeConfig
+
+    cfg = ForgeConfig()
+    cfg.super_agent.thread_max_tokens = 10_000
+    cfg.super_agent.max_total_tokens = 20_000
+    return cfg
+
+
+def test_cancelling_a_running_thread_starts_a_queued_one(repo: Path) -> None:
+    """Stopping a thread frees its budget at once (petstore run 3)."""
+    cfg = _small_budget()
+
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        service = ThreadService(dispatch_fn=workers, config_loader=lambda: cfg)
+        first = await service.start_thread(repo, title="One", instructions="Do one.")
+        second = await service.start_thread(repo, title="Two", instructions="Do two.")
+        third = await service.start_thread(repo, title="Three", instructions="Do three.")
+        assert third["status"] == "queued"
+        await service.cancel_thread(repo, first["id"])
+        started = next(t for t in service.list_threads(repo) if t["id"] == third["id"])
+        assert started["live"], "the queued thread starts once the cancelled one frees budget"
+        workers.gate.set()
+        for item in (second, third):
+            assert (await _settle(service, repo, item["id"]))["status"] == "ready"
+
+    asyncio.run(scenario())
+
+
+def test_threads_another_studio_runs_hold_no_budget_here(repo: Path) -> None:
+    """A thread left over from before a restart must not queue new ones (petstore run 3)."""
+    cfg = _small_budget()
+
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        before = ThreadService(dispatch_fn=workers, config_loader=lambda: cfg)
+        old = [
+            await before.start_thread(repo, title=name, instructions=f"Do {name}.")
+            for name in ("One", "Two")
+        ]
+        restarted = ThreadService(dispatch_fn=workers, config_loader=lambda: cfg)
+        new = await restarted.start_thread(repo, title="Three", instructions="Do three.")
+        assert new["live"], "threads this Studio does not run must not hold its budget"
+        workers.gate.set()
+        assert (await _settle(restarted, repo, new["id"]))["status"] == "ready"
+        for item in old:
+            await _settle(before, repo, item["id"])
+
+    asyncio.run(scenario())

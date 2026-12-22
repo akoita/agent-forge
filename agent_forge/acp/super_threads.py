@@ -942,7 +942,13 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
         async with self._lock:
             ledger = await asyncio.to_thread(self._load, root)
             tickets = ledger.list_tickets()
-            reserved = sum(t.budget.max_tokens for t in tickets if t.state in _RESERVING_STATES)
+            # Only threads that run here reserve: one left over from before a
+            # restart, or run by another Studio, must not hold the queue (run 3).
+            reserved = sum(
+                t.budget.max_tokens
+                for t in tickets
+                if t.state in _RESERVING_STATES and self._runs_here(t.ticket_id)
+            )
             waiting = sorted(
                 (
                     t
@@ -971,6 +977,11 @@ class ThreadService(ThreadSteeringMixin, ThreadLandingMixin, ThreadNetworkMixin)
             self._launch(root, ticket.ticket_id, ticket.parent_input_id, rt.provider, rt.model)
         if started:
             self._changed.set()
+
+    def _runs_here(self, ticket_id: str) -> bool:
+        """Whether this Studio runs the thread's worker now."""
+        rt = self._runtime.get(ticket_id)
+        return rt is not None and rt.task is not None and not rt.task.done()
 
     def _fail_if_stuck(self, root: Path, ticket_id: str, error: str) -> None:
         ledger = self._load(root)
