@@ -127,6 +127,12 @@ class _FakeWorkers:
         except asyncio.CancelledError:
             ledger.transition_ticket(tid, TicketState.CANCELLED, blocked_reason="Cancelled.")
             raise
+        if self.outcome == "blocked":
+            ledger.transition_ticket(tid, TicketState.VERIFYING)
+            ledger.transition_ticket(
+                tid, TicketState.BLOCKED_ON_HUMAN, blocked_reason="Verification failed"
+            )
+            return {"ready_for_review": [], "integrated": [], "blocked": [tid], "failed": []}
         if self.outcome == "failed":
             ledger.transition_ticket(
                 tid, TicketState.FAILED, blocked_reason="worker crashed", **self.fail_with
@@ -1226,5 +1232,28 @@ def test_check_command_saved_while_a_thread_runs_applies_to_it(repo: Path) -> No
         assert command() == "mvn -q test"
         workers.gate.set()
         await _settle(service, repo, item["id"])
+
+    asyncio.run(scenario())
+
+
+def test_threads_waiting_for_a_person_hold_no_budget(repo: Path) -> None:
+    """Failed checks waiting on the user must not keep queued threads from starting."""
+    from agent_forge.config import ForgeConfig
+
+    cfg = ForgeConfig()
+    cfg.super_agent.thread_max_tokens = 10_000
+    cfg.super_agent.max_total_tokens = 20_000
+
+    async def scenario() -> None:
+        workers = _FakeWorkers(outcome="blocked")
+        service = ThreadService(dispatch_fn=workers, config_loader=lambda: cfg)
+        for name in ("One", "Two", "Three"):
+            item = await service.start_thread(repo, title=name, instructions=f"Do {name}.")
+            done = await _settle(service, repo, item["id"])
+            assert done["status"] == "needs_you"
+        workers.outcome = "ready"
+        late = await service.start_thread(repo, title="Four", instructions="Do four.")
+        done = await _settle(service, repo, late["id"])
+        assert done["status"] == "ready", "nothing runs, so the new thread must start"
 
     asyncio.run(scenario())

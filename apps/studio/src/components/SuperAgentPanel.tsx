@@ -589,7 +589,9 @@ export function ThreadCard({
 }: ThreadActionsProps) {
   const look = statusLook(thread.status, thread.unchecked, thread.no_change, thread.landed, thread.needs_pull);
   const now = useNow(isActive(thread));
-  const sub = isActive(thread) ? thread.current_step || "Starting" : thread.error?.title || thread.detail;
+  const sub = isActive(thread)
+    ? thread.current_step || (thread.status === "queued" ? thread.detail || "Queued" : "Starting")
+    : thread.error?.title || thread.detail;
   const hasDiff = thread.has_diff ?? Boolean(thread.branch);
   return (
     <div className={`thread-card tone-${look.tone}`} aria-label={`Thread card ${thread.title}`}>
@@ -678,7 +680,14 @@ function justMerged(thread: SuperThread): boolean {
 /** "Threads finished. 2 merged into your branch. Waiting for you: 1 needs you." */
 export function updateSentence(threads: SuperThread[]): string {
   const working = threads.filter(isActive).length;
-  if (working > 0) return `${working} ${working === 1 ? "thread is" : "threads are"} working.`;
+  if (working > 0) {
+    // Queued threads wait for budget or a worker slot: they are not working yet.
+    const queued = threads.filter((t) => t.status === "queued" && !t.current_step).length;
+    const busy = working - queued;
+    if (busy === 0) return `${queued} ${queued === 1 ? "thread is" : "threads are"} queued.`;
+    const waitingToo = queued ? `, ${queued} queued` : "";
+    return `${busy} ${busy === 1 ? "thread is" : "threads are"} working${waitingToo}.`;
+  }
   const count = (status: ThreadStatus) => threads.filter((t) => t.status === status).length;
   const toPull = threads.filter((t) => t.needs_pull).length;
   const uncheckedReady = threads.filter((t) => t.status === "ready" && t.unchecked).length;

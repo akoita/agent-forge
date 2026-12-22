@@ -3923,7 +3923,7 @@ button.verification-pill {
   container: panel-header / inline-size;
 }
 
-@container panel-header (max-width: 760px) {
+@container panel-header (max-width: 960px) {
   /* Hidden from sight only: the button keeps its "All threads" name. */
   .thread-list-title,
   .thread-count-label {
