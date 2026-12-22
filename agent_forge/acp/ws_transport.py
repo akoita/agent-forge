@@ -28,6 +28,7 @@ except ImportError as exc:
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_forge import __version__
+from agent_forge.acp.browser_signin import COOKIE_MAX_AGE
 from agent_forge.acp.preview import PREVIEW_HOST, PortForwarder, PreviewError
 from agent_forge.acp.provider_keys import ProviderKeyService, register_provider_key_routes
 from agent_forge.acp.sandbox_images import register_sandbox_image_routes
@@ -582,7 +583,7 @@ def _session_response(
         resp.set_cookie(
             key=auth.browser_cookie_name,
             value=browser.token,
-            max_age=browser.max_age,
+            max_age=COOKIE_MAX_AGE,
             httponly=True,
             secure=auth.tls_enabled,
             samesite="strict",

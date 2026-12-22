@@ -18,9 +18,8 @@ from fastapi.testclient import TestClient
 
 from agent_forge.acp import browser_signin
 from agent_forge.acp.browser_signin import (
-    ABSOLUTE_SECONDS,
+    COOKIE_MAX_AGE,
     GRACE_SECONDS,
-    IDLE_SECONDS,
     MAX_BROWSERS,
     BrowserSignInStore,
 )
@@ -69,7 +68,7 @@ class TestStore:
         assert second.token not in text
         assert stat.S_IMODE(store.path.stat().st_mode) == 0o600
 
-    def test_token_is_replaced_and_the_old_one_dies_after_the_grace(
+    def test_token_is_replaced_and_the_old_one_dies_once_the_new_one_is_used(
         self, store: BrowserSignInStore, clock: _Clock
     ) -> None:
         first = store.remember()
@@ -83,31 +82,39 @@ class TestStore:
         assert late is not None
         assert (late.id, late.token) == (first.id, "")
 
+        assert store.renew(second.token) is not None
         clock.now += GRACE_SECONDS
         assert store.renew(first.token) is None
-        assert store.renew(second.token) is not None
 
-    def test_ends_after_the_idle_limit(self, store: BrowserSignInStore, clock: _Clock) -> None:
+    def test_a_lost_answer_does_not_sign_the_browser_out(
+        self, store: BrowserSignInStore, clock: _Clock
+    ) -> None:
+        first = store.remember()
+        assert first is not None
+        lost = store.renew(first.token)  # a reload dropped this answer
+        assert lost is not None
+        clock.now += GRACE_SECONDS
+        again = store.renew(first.token)
+        assert again is not None
+        assert again.token not in ("", first.token)
+        assert store.renew(lost.token) is None
+        assert store.renew(again.token) is not None
+
+    def test_a_sign_in_has_no_time_limit(self, store: BrowserSignInStore, clock: _Clock) -> None:
         signin = store.remember()
+        for _ in range(3):
+            clock.now += 390 * _DAY
+            assert signin is not None
+            signin = store.renew(signin.token)
         assert signin is not None
-        assert signin.max_age == IDLE_SECONDS
-        clock.now += IDLE_SECONDS
-        assert store.renew(signin.token) is None
 
-    def test_use_never_extends_it_past_the_absolute_limit(
+    def test_a_clock_that_moved_back_does_not_sign_out(
         self, store: BrowserSignInStore, clock: _Clock
     ) -> None:
         signin = store.remember()
-        start = clock.now
-        while clock.now + _DAY < start + ABSOLUTE_SECONDS:
-            clock.now += _DAY
-            assert signin is not None
-            signin = store.renew(signin.token)
-            assert signin is not None
-            assert signin.max_age <= start + ABSOLUTE_SECONDS - clock.now
-        clock.now = start + ABSOLUTE_SECONDS
         assert signin is not None
-        assert store.renew(signin.token) is None
+        clock.now -= _DAY
+        assert store.renew(signin.token) is not None
 
     def test_a_changed_bridge_token_signs_browsers_out(self, tmp_path: Path) -> None:
         path = tmp_path / "browsers.json"
@@ -137,7 +144,7 @@ class TestStore:
             "[]",
             '{"browsers": 3}',
             '{"browsers": [1, {"id": "x"}]}',
-            '{"browsers": [{"id": "x", "token_hash": "", "created_at": NaN, "last_used_at": NaN}]}',
+            '{"browsers": [{"id": "x", "token_hash": "", "last_used_at": NaN}]}',
         ],
     )
     def test_a_damaged_file_signs_nobody_in(self, store: BrowserSignInStore, content: str) -> None:
@@ -203,7 +210,7 @@ class TestBridge:
         assert "httponly" in cookie
         assert "samesite=strict" in cookie
         assert "path=/auth/session" in cookie
-        assert f"max-age={IDLE_SECONDS}" in cookie
+        assert f"max-age={COOKIE_MAX_AGE}" in cookie
 
     def test_disconnect_forgets_the_browser_and_its_other_tabs(
         self, tmp_path: Path, store: BrowserSignInStore

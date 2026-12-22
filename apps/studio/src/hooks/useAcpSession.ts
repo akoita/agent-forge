@@ -896,6 +896,14 @@ export function useAcpSession({
     };
   }, [acp, connectionState, onSignedOut, reauthenticate, retryTick, selectSession]);
 
+  /** Reconnect a chat that gave up when the bridge refused to renew the sign-in. */
+  const resumeConnection = useCallback(() => {
+    if (!workspaceRootRef.current) return;
+    wantConnectedRef.current = true;
+    reconnectAttemptRef.current = 0;
+    setRetryTick((n) => n + 1);
+  }, []);
+
   const reset = useCallback(() => {
     wantConnectedRef.current = false;
     acp.disconnect();
@@ -978,6 +986,7 @@ export function useAcpSession({
     cancelTurn,
     changeConfigOption,
     respondPermission,
+    resumeConnection,
     reset,
   };
 }
