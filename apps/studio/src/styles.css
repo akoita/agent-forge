@@ -1168,16 +1168,6 @@ body.is-resizing .studio-editor-column {
   background: var(--bg-panel);
 }
 
-.agent-panel-title {
-  flex: none;
-  white-space: nowrap;
-  margin-right: var(--space-1);
-  font-size: var(--font-size-lg);
-  font-weight: var(--weight-title);
-  letter-spacing: -0.1px;
-  color: var(--text-main);
-}
-
 .agent-conn-pill {
   display: inline-flex;
   align-items: center;
@@ -1958,6 +1948,53 @@ body.is-resizing .studio-editor-column {
   min-width: 0;
 }
 
+/* Who takes the message: the one control every other setting depends on, so it comes first. */
+.role-switch {
+  display: inline-flex;
+  flex: none;
+  gap: 1px;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel);
+}
+
+.role-switch-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-label);
+  line-height: var(--line-tight);
+}
+
+.role-switch-option:hover:not(:disabled) {
+  color: var(--text-main);
+}
+
+.role-switch-option[aria-pressed="true"] {
+  background: var(--bg-selected);
+  color: var(--text-main);
+}
+
+.turn-role {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.turn-role.is-supervisor {
+  color: var(--accent-text);
+}
+
 .composer-chip {
   display: inline-flex;
   flex-shrink: 0;
@@ -2069,7 +2106,36 @@ body.is-resizing .studio-editor-column {
   container: composer / inline-size;
 }
 
+/* Beside an open thread in a small window: two short rows, with the access level as its icon. */
+@container composer (max-width: 400px) {
+  .role-switch ~ .composer-chip {
+    order: 2;
+  }
+
+  .role-switch ~ .composer-chip-more {
+    order: 1;
+  }
+
+  .role-switch ~ .composer-chip-model select {
+    max-width: 116px;
+  }
+
+  .role-switch ~ .composer-chip-access select {
+    width: 30px;
+    padding-inline: 0;
+    color: transparent;
+  }
+
+  .role-switch ~ .composer-chip-access {
+    min-width: 30px;
+  }
+}
+
 @container composer (max-width: 560px) {
+  .role-switch-option[aria-pressed="false"] .role-switch-label {
+    display: none;
+  }
+
   .composer-hints {
     display: none;
   }
@@ -2438,16 +2504,6 @@ body.is-resizing .studio-editor-column {
   background: var(--warning-soft-bg);
 }
 
-.studio-super-slot {
-  width: 400px;
-  flex-shrink: 0;
-  background: var(--bg-panel);
-  border-left: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
 /* Super-Agent panel. Tones map to the shared palette tokens. */
 .super-panel {
   --super-gap: 12px;
@@ -2585,11 +2641,11 @@ body.is-resizing .studio-editor-column {
 }
 
 .super-mono,
-.super-panel code {
+.super-panel :where([class*="thread-"], [class*="swarm-"]) code {
   font-family: var(--font-mono);
 }
 
-.super-panel code {
+.super-panel :where([class*="thread-"], [class*="swarm-"]) code {
   font-size: 11px;
   background: var(--bg-root);
   border: 1px solid var(--border);
@@ -3963,19 +4019,6 @@ button.verification-pill {
   font-size: inherit;
 }
 
-.super-header-tools {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: auto;
-}
-
-/* Copy chat or the connection pill already push the tools to the right. */
-.agent-copy-chat ~ .super-header-tools,
-.agent-conn-pill ~ .super-header-tools {
-  margin-left: 4px;
-}
-
 .thread-list {
   flex: none;
   border-bottom: 1px solid var(--border);
@@ -4437,11 +4480,6 @@ button.verification-pill {
   cursor: pointer;
 }
 
-
-/* Super-Agent: thread cards in the chat, the live update, and merge notes */
-.agent-new-chat {
-  font-size: 12px;
-}
 
 
 .thread-card {
@@ -5031,6 +5069,17 @@ button.verification-pill {
   height: 7px;
   border: 0;
   background: var(--status-pending);
+}
+
+.proof-mark.is-threads {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+
+.proof-step:hover .proof-mark.is-threads {
+  transform: rotate(45deg) scale(1.15);
 }
 
 .proof-mark.is-waiting {

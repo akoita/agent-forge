@@ -153,6 +153,7 @@ describe("PromptComposer", () => {
         { kind: "symbol", label: "Pet.adopt", path: "src/models/pet.py", line: 7, detail: "def adopt(self)" },
         { kind: "folder", label: "src/", path: "src" },
       ],
+      "agent",
     );
     expect(screen.queryByRole("list", { name: "Attached context" })).not.toBeInTheDocument();
   });

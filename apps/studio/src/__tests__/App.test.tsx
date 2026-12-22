@@ -372,11 +372,10 @@ describe("StudioApp web code editor shell", () => {
     await user.click(diagBtn);
     expect(screen.getByText("Expected two blank lines")).toBeInTheDocument();
 
-    // Open the Super-Agent chat, open its thread, and review the thread's diff
+    // Hand the chat to the Super-Agent, open its thread, and review the thread's diff
+    const sessionsBefore = vi.mocked(acpTransport.newSession).mock.calls.length;
     await user.click(screen.getByRole("button", { name: "Super-Agent" }));
-    await waitFor(() =>
-      expect(acpTransport.newSession).toHaveBeenCalledWith("/tmp/repo", { role: "supervisor" }),
-    );
+    expect(acpTransport.newSession).toHaveBeenCalledTimes(sessionsBefore);
     // The Super-Agent reports the finished thread on its own, as a card with Open.
     const update = await screen.findByLabelText("Thread update");
     await user.click(within(update).getByRole("button", { name: /Open/ }));

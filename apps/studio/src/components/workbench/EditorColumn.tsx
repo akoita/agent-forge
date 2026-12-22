@@ -33,8 +33,7 @@ export function EditorColumn({ visible }: { visible: boolean }) {
   const { store, renderers } = useStudio();
   const { editor, views, viewDispatch, layout, agent, conn, sandbox, client } = store;
   const { activeTab, viewMode } = editor;
-  // The Super-Agent chat takes the Agent chat's place, so it shares the same split.
-  const chatOpen = views.agent || views.superAgent;
+  const chatOpen = views.agent;
   const compareWith = views.compareWith && agent.activeSessionId && views.compareWith !== agent.activeSessionId
     ? views.compareWith
     : null;
@@ -43,7 +42,7 @@ export function EditorColumn({ visible }: { visible: boolean }) {
   const showsDiffs = !showsChanges && views.reviewingDiff && store.allDiffs.length > 0;
   const showsPreview = !showsChanges && !showsDiffs && views.previewOpen && sandbox.preview;
   // Once a conversation has started, the getting-started steps are over.
-  const started = chatOpen && (agent.timeline.length > 0 || store.superAgent.session.timeline.length > 0);
+  const started = chatOpen && agent.timeline.length > 0;
   const terminalFills =
     views.terminal &&
     chatOpen &&

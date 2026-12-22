@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentPanelProps } from "../components/AgentPanel";
-import { SuperAgentPanel } from "../components/SuperAgentPanel";
+import { ChatPanel } from "../components/ChatPanel";
 import { SwarmCard, SwarmView, formatTokens, formatUsd, swarmIdOf } from "../components/SwarmCard";
 import type { ToolCallEntry } from "../components/ToolCallCard";
 import type { SuperSwarm, SwarmCandidate, SwarmMemberRow } from "../types/workspace";
@@ -352,10 +352,11 @@ function chat(timeline: AgentPanelProps["timeline"]): AgentPanelProps {
     onCancelTurn: vi.fn(),
     onRespondPermission: vi.fn(),
     onOpenLocation: vi.fn(),
+    turnRole: "supervisor",
   };
 }
 
-describe("SuperAgentPanel with swarms", () => {
+describe("ChatPanel with swarms", () => {
   it("shows a started swarm as a card in the chat and lists swarms above it", async () => {
     const user = userEvent.setup();
     const onSelectSwarm = vi.fn();
@@ -371,7 +372,7 @@ describe("SuperAgentPanel with swarms", () => {
       locations: [],
     } as ToolCallEntry;
     render(
-      <SuperAgentPanel
+      <ChatPanel
         chat={chat([started])}
         threads={[]}
         counts={{}}
@@ -382,7 +383,6 @@ describe("SuperAgentPanel with swarms", () => {
         modelLabel=""
         onSelectThread={vi.fn()}
         onMessageThread={vi.fn()}
-        onClose={vi.fn()}
         swarms={[swarm()]}
         onSelectSwarm={onSelectSwarm}
       />,
@@ -414,12 +414,11 @@ describe("SuperAgentPanel with swarms", () => {
       modelLabel: "",
       onSelectThread: vi.fn(),
       onMessageThread: vi.fn(),
-      onClose: vi.fn(),
       swarms: [],
       onSelectSwarm: vi.fn(),
       onSetSwarmsEnabled,
     };
-    const { rerender } = render(<SuperAgentPanel {...props} swarmsEnabled={false} />);
+    const { rerender } = render(<ChatPanel {...props} swarmsEnabled={false} />);
     const chip = screen.getByRole("button", { name: /Swarms/ });
     expect(chip).toHaveTextContent("off");
     expect(chip).toHaveTextContent("Experimental");
@@ -429,7 +428,7 @@ describe("SuperAgentPanel with swarms", () => {
     await user.click(within(menu).getByRole("button", { name: "Turn on swarms" }));
     expect(onSetSwarmsEnabled).toHaveBeenCalledWith(true);
 
-    rerender(<SuperAgentPanel {...props} swarmsEnabled />);
+    rerender(<ChatPanel {...props} swarmsEnabled />);
     const on = screen.getByRole("region", { name: "Swarms" });
     expect(on).toHaveTextContent("On for this folder");
     expect(within(on).getByRole("list", { name: "Try asking" })).toHaveTextContent("Try this three ways");
@@ -440,7 +439,7 @@ describe("SuperAgentPanel with swarms", () => {
 
   it("hides the Swarms chip when the bridge has no swarms", () => {
     render(
-      <SuperAgentPanel
+      <ChatPanel
         chat={chat([])}
         threads={[]}
         counts={{}}
@@ -451,7 +450,6 @@ describe("SuperAgentPanel with swarms", () => {
         modelLabel=""
         onSelectThread={vi.fn()}
         onMessageThread={vi.fn()}
-        onClose={vi.fn()}
       />,
     );
     expect(screen.queryByRole("button", { name: /Swarms/ })).toBeNull();

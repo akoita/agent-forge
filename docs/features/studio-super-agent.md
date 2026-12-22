@@ -1,10 +1,20 @@
 # Super-Agent in Studio
 
-The Super-Agent is Studio's supervisor chat: it splits your goal into worker threads, runs each in its own git worktree and reports back. This page covers using it in Studio; the [Super-Agent and systems](super-agent-and-systems.md) page covers the CLI, `system.yaml` and limits.
+The Super-Agent takes a message in Studio's chat, splits your goal into worker threads, runs each in its own git worktree and reports back. This page covers using it in Studio; the [Super-Agent and systems](super-agent-and-systems.md) page covers the CLI, `system.yaml` and limits.
 
 ## What it does
 
-Open the Super-Agent from the activity bar on the left. It is a chat, like the Agent panel, and takes the Agent's place until you close it. Tell it what you want; it starts worker threads, follows them and reports back.
+Studio has one chat and two agents. The switch at the left of the prompt box picks who takes your next message; `Ctrl+Shift+A` (`Cmd+Shift+A` on a Mac) flips it.
+
+| | Agent | Super-Agent |
+| --- | --- | --- |
+| Works | With you, in your folder | For you, in parallel |
+| Changes go to | Your files, as you watch | Separate copies, until you land them |
+| Best for | One task you want to follow | Several tasks, or work you do not want to watch |
+
+Switching sends nothing. Your draft, attachments, open panels and place in the conversation stay as they are, and each conversation remembers its last choice. New conversations start on the Agent. Both agents see the whole conversation, so "do the same for the other module" works after a switch. Each prompt says who took it once both have.
+
+Approvals do not carry over from one agent to the other. Once the Agent has taken a turn, the Super-Agent asks you each time before it merges, applies, commits, pulls or opens a pull request ([ADR-058](../adr/058-one-chat-with-a-role-per-turn.md)).
 
 Ask it about the code and it answers from the files itself, with three read-only tools: `read_file`, `list_directory` and `search_code`. They stay inside the folder and skip git-ignored files. They refuse `.git` and files that usually hold secrets, such as `.env`, `*.pem` and SSH keys. The Super-Agent cannot edit files or run commands, so changes and test runs still go to threads. It also reads pasted images and, at Full access, the web: see [Super-Agent web access and images](studio-super-agent-web.md).
 
@@ -25,8 +35,8 @@ flowchart LR
 
 1. Ask for a change, for example `Add subtract() to calc.py with a test, and a multiply() too`. The Super-Agent starts one thread per independent change.
    Each thread reserves its token budget (`super_agent.thread_max_tokens`) while it may run, out of the folder's total (`super_agent.max_total_tokens`). A thread that does not fit shows **Queued** and starts on its own when a running thread ends; **Let it run** starts it at once.
-2. Follow each thread on its card in the chat. The card shows the title, a live status, the step the worker is on and the elapsed time. When threads finish, an update at the end of the chat says what is committed, merged, or waits for you. Threads that an earlier chat started stay out of it: one line counts them, and **Show them** opens their cards. They stay in **All threads**. The Super-Agent slot on the activity bar pulses while threads work and shows how many need you.
-3. Open any thread at any time from its card, or from **All threads** in the Super-Agent header, which also shows live status counts. It opens as a tab beside the chat, so you can talk to the Super-Agent and to several threads in parallel. Drag the divider between the chat and the thread to resize them; double-click it to reset. Studio remembers the width for each folder. You see its live steps, the worker's report, the full conversation and its instructions. Close a tab with its **×**; **New chat** starts a fresh Super-Agent conversation, and threads keep running.
+2. Follow each thread on its card in the chat. The card shows the title, a live status, the step the worker is on and the elapsed time. When threads finish, an update at the end of the chat says what is committed, merged, or waits for you. Threads that an earlier chat started stay out of it: one line counts them, and **Show them** opens their cards. They stay in **All threads**. The **Chat** button on the activity bar pulses while threads work and shows how many need you.
+3. Open any thread at any time from its card, or from **All threads** in the top bar, which also shows live status counts. It opens as a tab beside the chat, so you can talk to the Super-Agent and to several threads in parallel. Drag the divider between the chat and the thread to resize them; double-click it to reset. Studio remembers the width for each folder. You see its live steps, the worker's report, the full conversation and its instructions. Close a tab with its **×**; **New** starts a fresh conversation, and threads keep running.
 4. In a thread, use its own message box, marked **To this thread only**, to steer it. It is the same box as the Agent's, with `@` context and the model chip. A message to a running thread is applied when its current attempt ends. A message to a finished thread, even one already applied or merged, runs that same thread again from your current files with your note, so follow-ups on one subject stay in one thread. A failed or cancelled thread continues in a new thread.
 5. Use **Review diff** to see what a thread changed, before or after it merged. The diff survives the merge: Studio keeps the change under `refs/agent-forge/tickets/<id>/` before it deletes the thread's branch.
 

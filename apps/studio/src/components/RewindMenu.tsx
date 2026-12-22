@@ -41,6 +41,8 @@ interface RewindMenuProps {
   /** 1-based turn this menu rewinds to before. */
   turn: number;
   disabled?: boolean;
+  /** The Super-Agent took this turn or a later one: say that its threads are not rewound. */
+  keepsThreads?: boolean;
   onRewind: (turn: number, scope: RewindScope) => void;
 }
 
@@ -48,7 +50,7 @@ interface RewindMenuProps {
  * "Rewind" on a turn: undo its file changes, its messages, or both. Every
  * rewind is saved first, so it can itself be undone.
  */
-export function RewindMenu({ turn, disabled = false, onRewind }: RewindMenuProps) {
+export function RewindMenu({ turn, disabled = false, keepsThreads = false, onRewind }: RewindMenuProps) {
   return (
     <TurnMenu
       label="Rewind"
@@ -56,7 +58,11 @@ export function RewindMenu({ turn, disabled = false, onRewind }: RewindMenuProps
       menuLabel={`Rewind turn ${turn}`}
       title={disabled ? "Wait for the turn to finish" : "Rewind to before this turn"}
       disabled={disabled}
-      choices={CHOICES.map((choice) => ({ ...choice, key: choice.scope, run: () => onRewind(turn, choice.scope) }))}
+      choices={CHOICES.map((choice) => ({
+        ...choice,
+        detail: keepsThreads && choice.scope !== "code" ? `${choice.detail} Threads keep running.` : choice.detail,
+        key: choice.scope, run: () => onRewind(turn, choice.scope),
+      }))}
     />
   );
 }

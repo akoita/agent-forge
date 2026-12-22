@@ -134,7 +134,6 @@ class SessionLifecycleMixin(_ServerState):
             role=role,
         )
         if role == SUPERVISOR_ROLE:
-            dev_session.title = "Super-Agent"
             # Merging a thread always asks the user, whatever the chat's mode.
             session.approval_mode = "prompt"
         self._sessions[session_id] = session

@@ -15,6 +15,7 @@ import type {
   RewindScope,
   SessionConfigOption,
   SessionInfo,
+  SessionRole,
   UsageReport,
 } from "../types/acp";
 import type { SandboxImageClient, TreeEntry } from "../types/workspace";
@@ -29,6 +30,7 @@ import { ModelHealthNotice } from "./ModelHealthNotice";
 import { ContextIcon, PromptComposer, type ComposerHandle, type MentionProvider } from "./PromptComposer";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { ActivityGroup, ThoughtLine, type ActivityStep } from "./ActivityGroup";
+import { AGENT_ROLES, TurnRoleChip } from "./TurnRole";
 import { ToolCallCard, type ToolCallEntry } from "./ToolCallCard";
 import { CopyButton } from "./CopyButton";
 import { ResizeHandle } from "./ResizeHandle";
@@ -139,7 +141,7 @@ export interface AgentPanelProps {
   onSelectSession: (sessionId: string) => void;
   onNewSession: () => void;
   onChangeConfig: (configId: string, value: string) => void;
-  onSendPrompt: (text: string, images: PromptImage[], context?: PromptContext[]) => void;
+  onSendPrompt: (text: string, images: PromptImage[], context?: PromptContext[], role?: SessionRole) => void;
   onCancelTurn: () => void;
   onRespondPermission: (requestId: number, optionId: string, pattern?: string) => void;
   onOpenLocation: (path: string, line: number | null) => void;
@@ -165,11 +167,9 @@ export interface AgentPanelProps {
   onRewindTurn?: (turn: number, scope: RewindScope) => void;
   /** Start a new session from a turn; absent when the bridge cannot fork. */
   onForkTurn?: (turn: number, code: boolean) => void;
-  /** Header title; the Super-Agent reuses this panel with its own. */
-  title?: string;
-  ariaLabel?: string;
-  /** Who answers in the timeline. */
-  assistantLabel?: string;
+  /** Who takes the next message; with `onTurnRoleChange`, the prompt box offers the switch. */
+  turnRole?: SessionRole;
+  onTurnRoleChange?: (role: SessionRole) => void;
   starterPrompts?: StarterPrompt[];
   /** First line of the empty conversation. */
   emptyIntro?: string;
@@ -188,8 +188,6 @@ export interface AgentPanelProps {
   onSideWidthChange?: (width: number) => void;
   className?: string;
   composerPlaceholder?: string;
-  /** Hide the session picker, the usage meter and turn receipts. */
-  minimalChrome?: boolean;
   /** Render a tool call as its own row, for example as a card; return null for the default. */
   renderToolCall?: (entry: ToolCallEntry) => ReactNode | null;
   /** Shown after the conversation, above the prompt box. */
@@ -279,9 +277,8 @@ export function AgentPanel({
   onDryRun,
   onRewindTurn,
   onForkTurn,
-  title = "Agent",
-  ariaLabel = "ACP Agent Panel",
-  assistantLabel = "Agent",
+  turnRole = "agent",
+  onTurnRoleChange,
   starterPrompts = STARTER_PROMPTS,
   emptyIntro = "What should the agent do? Type below, or start from one of these:",
   headerMiddle,
@@ -293,7 +290,6 @@ export function AgentPanel({
   onSideWidthChange,
   className,
   composerPlaceholder,
-  minimalChrome = false,
   renderToolCall,
   timelineFooter,
   planSlot,
@@ -310,8 +306,8 @@ export function AgentPanel({
   const onTimelineScroll = useFollowBottom(timelineRef, timeline, `${activeSessionId ?? ""}:${lastPromptId ?? ""}`);
   const waiting = pendingPermission !== null;
   const marks = useMemo(
-    () => (minimalChrome ? [] : turnMarks(timeline, { running: promptRunning, waiting })),
-    [minimalChrome, timeline, promptRunning, waiting],
+    () => turnMarks(timeline, { running: promptRunning, waiting }),
+    [timeline, promptRunning, waiting],
   );
   // One turn needs no map of the conversation.
   const trailShown = marks.length > 1;
@@ -347,15 +343,27 @@ export function AgentPanel({
   const currentProvider = configOptions.find((opt) => opt.id === "provider")?.currentValue ?? "";
   // The "Add key" notice above the prompt box shows whenever the model has no key.
   const keyNoticeShown = Boolean(missingKey && onAddKey);
-  // Turn number of each user message and receipt, for rewinding.
-  const turnOf = useMemo(() => {
-    const map = new Map<string, number>();
+  // Turn number of each user message and receipt, for rewinding, and who took each entry's turn.
+  const { turnOf, roleOf, firstHandover, lastHandover } = useMemo(() => {
+    const turns = new Map<string, number>();
+    const roles = new Map<string, SessionRole>();
     let turn = 0;
+    let role: SessionRole = "agent";
+    let first = 0;
+    let last = 0;
     for (const entry of timeline) {
-      if (entry.kind === "user") turn += 1;
-      if (entry.kind === "user" || entry.kind === "receipt") map.set(entry.id, turn);
+      if (entry.kind === "user") {
+        turn += 1;
+        role = entry.role ?? "agent";
+        if (role === "supervisor") {
+          first ||= turn;
+          last = turn;
+        }
+      }
+      if (entry.kind === "user" || entry.kind === "receipt") turns.set(entry.id, turn);
+      roles.set(entry.id, role);
     }
-    return map;
+    return { turnOf: turns, roleOf: roles, firstHandover: first, lastHandover: last };
   }, [timeline]);
   const history = useMemo(
     () =>
@@ -380,23 +388,7 @@ export function AgentPanel({
   }
 
   const header = (
-    <div className="agent-panel-header" role="group" aria-label={`${title} controls`}>
-      <span className="agent-panel-title">{title}</span>
-      {minimalChrome ? (
-        <button
-          type="button"
-          className="btn-secondary agent-new-chat"
-          disabled={!connected || promptRunning}
-          title={
-            promptRunning
-              ? "Wait for the current reply to finish"
-              : "Start a fresh conversation. Your threads keep running and stay under All threads."
-          }
-          onClick={onNewSession}
-        >
-          New chat
-        </button>
-      ) : (
+    <div className="agent-panel-header" role="group" aria-label="Chat controls">
       <div className="agent-session-bar">
         <label htmlFor="acp-session-select" className="sr-only">
           ACP Session
@@ -422,16 +414,16 @@ export function AgentPanel({
           type="button"
           className="btn-secondary"
           disabled={!connected || promptRunning}
+          title={promptRunning ? "Wait for the current reply to finish" : "New conversation. Threads keep running."}
           onClick={onNewSession}
         >
           New
         </button>
       </div>
-      )}
       {headerMiddle}
       {timeline.some((entry) => entry.kind === "user" || entry.kind === "assistant") ? (
         <CopyButton
-          text={() => conversationMarkdown(timeline, assistantLabel)}
+          text={() => conversationMarkdown(timeline)}
           label="Copy the whole conversation as Markdown"
           className="btn-ghost session-icon-btn agent-copy-chat"
         />
@@ -448,7 +440,7 @@ export function AgentPanel({
   return (
     <aside
       className={className ? `studio-agent-slot ${className}` : "studio-agent-slot"}
-      aria-label={ariaLabel}
+      aria-label="Chat"
     >
       {headerSlot ? createPortal(header, headerSlot) : header}
 
@@ -563,11 +555,17 @@ export function AgentPanel({
                   <div key={entry.id} className="timeline-item timeline-msg timeline-user" data-turn={turnOf.get(entry.id)}>
                     <div className="timeline-role">
                       <span className="timeline-role-name">You</span>
+                      {firstHandover > 0 ? <TurnRoleChip role={entry.role ?? "agent"} /> : null}
                       {entry.text ? (
                         <CopyButton text={entry.text} label="Copy message" className="timeline-copy" />
                       ) : null}
                       {onRewindTurn && turnOf.get(entry.id) ? (
-                        <RewindMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onRewind={onRewindTurn} />
+                        <RewindMenu
+                          turn={turnOf.get(entry.id)!}
+                          disabled={promptRunning}
+                          keepsThreads={turnOf.get(entry.id)! <= lastHandover}
+                          onRewind={onRewindTurn}
+                        />
                       ) : null}
                       {onForkTurn && turnOf.get(entry.id) ? (
                         <ForkMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onFork={onForkTurn} />
@@ -604,7 +602,7 @@ export function AgentPanel({
                   <AssistantMessage
                     key={entry.id}
                     text={entry.text}
-                    label={assistantLabel}
+                    label={AGENT_ROLES[roleOf.get(entry.id) ?? "agent"].label}
                     onOpenFile={openFile}
                   />
                 );
@@ -624,7 +622,7 @@ export function AgentPanel({
                       configOptions={configOptions}
                       onRetry={
                         entry.prompt && !promptRunning && composerEnabled
-                          ? () => onSendPrompt(entry.prompt, [])
+                          ? () => onSendPrompt(entry.prompt, [], undefined, roleOf.get(entry.id))
                           : undefined
                       }
                       onNewSession={onNewSession}
@@ -636,7 +634,8 @@ export function AgentPanel({
                 );
               }
               if (entry.kind === "receipt") {
-                if (minimalChrome) return null;
+                // Threads carry their own proof on their cards.
+                if (roleOf.get(entry.id) === "supervisor") return null;
                 return (
                   <div key={entry.id} className="timeline-item" data-receipt-turn={turnOf.get(entry.id)}>
                     <TurnReceiptCard
@@ -704,8 +703,10 @@ export function AgentPanel({
         onSend={onSendPrompt}
         onCancel={onCancelTurn}
         placeholder={composerPlaceholder}
+        turnRole={turnRole}
+        onTurnRoleChange={onTurnRoleChange}
         footer={
-          !minimalChrome && usage && meterMatters(usage, promptRunning) ? (
+          usage && meterMatters(usage, promptRunning) ? (
             <RunMeter
               report={usage}
               running={promptRunning}

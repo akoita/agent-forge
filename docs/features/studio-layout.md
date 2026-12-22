@@ -8,7 +8,7 @@ The window has three zones, and each control sits beside what it opens:
 
 | Zone | What it holds | Where you open it |
 | --- | --- | --- |
-| Conversation | The Agent or the Super-Agent. It is the main surface and never gets narrower than 460 px. | Top of the activity bar |
+| Conversation | One chat for the Agent and the [Super-Agent](studio-super-agent.md); the switch in the prompt box picks who takes the next message. It is the main surface and never gets narrower than 460 px. | Top of the activity bar |
 | Side panel | One of Sessions, Files, Memory or [Extensions](studio-extensions.md). Opening one replaces the other. | Activity bar, under the divider |
 | Right column | Open files, the changes to review, an app preview or the terminal | **Changes** and **Terminal** at the top right |
 
@@ -64,7 +64,7 @@ Saved values and their ranges:
 | `editorWidth` | 20–70 % | 40 |
 | `explorerWidth` | 160–480 px | 240 |
 | `explorerCollapsed` | true or false | false |
-| `threadPaneWidth` | 25–75 % (open thread beside the Super-Agent chat) | 50 |
+| `threadPaneWidth` | 25–75 % (open thread beside the chat) | 50 |
 | `focus` | `agent` or `editor` | `agent` |
 | `theme` | `system`, `dark`, `light` or `contrast` | `system` |
 | `activityExpanded` | true or false | false |
@@ -106,7 +106,7 @@ Dialogs share one frame from `DialogHeader.tsx` and the `.dialog-*` classes: an 
 ## Limits
 
 - The layout follows the folder, not the browser. Two tabs on the same folder share one layout, and the last change wins.
-- The terminal, memory and Super-Agent panels open and close per visit. Only pane sizes, focus mode, the theme and the activity bar labels are saved. Before you connect, Studio follows the OS theme.
+- The terminal and memory panels open and close per visit. Only pane sizes, focus mode, the theme and the activity bar labels are saved. Before you connect, Studio follows the OS theme.
 
 ## Related
 

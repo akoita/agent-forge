@@ -2,8 +2,8 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentPanelProps } from "../components/AgentPanel";
+import { ChatPanel } from "../components/ChatPanel";
 import {
-  SuperAgentPanel,
   cardSubtitle,
   cardsAfterReply,
   formatElapsed,
@@ -61,11 +61,13 @@ function chat(overrides: Partial<AgentPanelProps> = {}): AgentPanelProps {
     onCancelTurn: vi.fn(),
     onRespondPermission: vi.fn(),
     onOpenLocation: vi.fn(),
+    turnRole: "supervisor",
+    onTurnRoleChange: vi.fn(),
     ...overrides,
   };
 }
 
-function renderPanel(props: Partial<Parameters<typeof SuperAgentPanel>[0]> = {}) {
+function renderPanel(props: Partial<Parameters<typeof ChatPanel>[0]> = {}) {
   const handlers = {
     onSelectThread: vi.fn(),
     onMessageThread: vi.fn(),
@@ -80,10 +82,9 @@ function renderPanel(props: Partial<Parameters<typeof SuperAgentPanel>[0]> = {})
     onPull: vi.fn(),
     onReviewThreadDiff: vi.fn(),
     onSaveSettings: vi.fn(),
-    onClose: vi.fn(),
   };
   render(
-    <SuperAgentPanel
+    <ChatPanel
       chat={chat()}
       threads={[]}
       counts={{}}
@@ -121,17 +122,11 @@ describe("SuperAgentPanel", () => {
     const user = userEvent.setup();
     const sendPrompt = vi.fn();
     renderPanel({ chat: chat({ onSendPrompt: sendPrompt }) });
-    expect(screen.getByRole("complementary", { name: "Super-Agent" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Chat" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Threads" })).not.toBeInTheDocument();
-    // No session picker, usage meter or receipts: just the conversation.
-    expect(screen.queryByLabelText("ACP Session")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New chat" })).toHaveAttribute(
-      "title",
-      expect.stringMatching(/threads keep running/i),
-    );
     expect(screen.queryByText(/Plan tickets/)).not.toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: /prompt/i }), "Add a health route{Enter}");
-    expect(sendPrompt).toHaveBeenCalledWith("Add a health route", [], []);
+    expect(sendPrompt).toHaveBeenCalledWith("Add a health route", [], [], "supervisor");
   });
 
   it("lists threads with live status, current step and counts", async () => {
@@ -154,7 +149,7 @@ describe("SuperAgentPanel", () => {
     });
     // The summary sits in the header; the list stays closed until opened.
     const toggle = screen.getByRole("button", { name: /All threads/ });
-    expect(screen.getByRole("complementary", { name: "Super-Agent" }).querySelector(".agent-panel-header")).toContainElement(toggle);
+    expect(screen.getByRole("complementary", { name: "Chat" }).querySelector(".agent-panel-header")).toContainElement(toggle);
     expect(screen.queryByRole("region", { name: "Threads" })).not.toBeInTheDocument();
     expect(toggle).toHaveTextContent("1 working");
     await user.click(toggle);
@@ -712,10 +707,9 @@ describe("thread tabs", () => {
       modelLabel: "anthropic / claude-haiku-5-5",
       onSelectThread,
       onMessageThread: vi.fn(),
-      onClose: vi.fn(),
-    };
-    const { rerender } = render(<SuperAgentPanel {...base} selectedThreadId={first.id} />);
-    rerender(<SuperAgentPanel {...base} selectedThreadId={second.id} />);
+      };
+    const { rerender } = render(<ChatPanel {...base} selectedThreadId={first.id} />);
+    rerender(<ChatPanel {...base} selectedThreadId={second.id} />);
 
     const tabs = screen.getByRole("tablist", { name: "Open threads" });
     expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
