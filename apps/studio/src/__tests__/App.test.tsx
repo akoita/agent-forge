@@ -349,7 +349,7 @@ describe("StudioApp web code editor shell", () => {
     // Revert restores saved content
     await user.click(screen.getByRole("button", { name: "Revert" }));
     expect(editor).toHaveValue("print('hello')\n");
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 
     // Edit again and Save via button
     await user.type(editor, "# comment");
@@ -431,7 +431,7 @@ describe("StudioApp web code editor shell", () => {
     await user.type(composer, "Rewrite main.py{Enter}");
 
     await waitFor(() => expect(editor).toHaveValue("print('rewritten by agent')\n"));
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 
     // Unsaved edits are kept and are what the agent reads.
     await user.type(editor, "# mine");
@@ -657,7 +657,7 @@ describe("StudioApp web code editor shell", () => {
     await user.click(screen.getByRole("button", { name: "Load disk version" }));
     expect(editor).toHaveValue("print('agent again')\n");
     expect(screen.queryByText(/changed on disk/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 
     view.unmount();
     expect(stop).toHaveBeenCalled();

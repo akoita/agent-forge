@@ -137,3 +137,32 @@ for (const width of [1280, 1920]) {
     expect(hintTop - Math.max(...boxes.map((b) => b.y + b.height))).toBeGreaterThanOrEqual(8);
   });
 }
+
+for (const [width, height] of [[1024, 768], [1440, 900]]) {
+  test(`bars do not pile up with files, chat, changes and terminal open at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.route("**/workspace/file**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ path: "main.py", content: "print('hi')\n", size: 12, mtime_ns: 1 }),
+      }),
+    );
+    await mockBridge(page, { layout: null });
+    await connect(page);
+    await page.getByRole("complementary", { name: "Workspace Explorer" }).getByText("main.py").click();
+    await page.getByRole("button", { name: "Terminal", exact: true }).click();
+
+    // The chat's own controls sit in the top bar, so the conversation starts right under it.
+    const bar = (await page.locator(".studio-topbar").boundingBox())!;
+    expect(bar.height).toBeLessThanOrEqual(41);
+    await expect(page.locator(".studio-topbar").getByRole("group", { name: "Agent controls" })).toBeVisible();
+    const conversation = (await page.locator(".agent-conversation").boundingBox())!;
+    expect(conversation.y).toBeLessThanOrEqual(bar.y + bar.height + 1);
+
+    // The right column has one header above its content.
+    const code = (await page.locator(".editor-split").boundingBox())!;
+    expect(code.y - bar.height).toBeLessThanOrEqual(40);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}

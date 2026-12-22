@@ -406,9 +406,10 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 6px 12px;
   background: var(--danger-soft-bg);
-  border-bottom: 1px solid var(--danger);
+  border: 1px solid var(--danger);
   font-size: 13px;
 }
 
@@ -419,8 +420,21 @@ button:disabled {
   gap: 12px;
   padding: 6px 12px;
   background: color-mix(in srgb, var(--accent) 10%, var(--bg-elevated));
-  border-bottom: 1px solid var(--accent);
+  border: 1px solid var(--accent);
   font-size: 13px;
+}
+
+/* Messages float over the page: they never add another bar or move the content. */
+.error-banner,
+.update-banner {
+  position: fixed;
+  top: calc(var(--topbar-height) + var(--space-2));
+  left: 50%;
+  z-index: 70;
+  max-width: min(640px, calc(100vw - 24px));
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elevation-2);
+  transform: translateX(-50%);
 }
 
 .studio-main {
@@ -444,6 +458,7 @@ button:disabled {
  * and the file pane sits beside it at a width the user drags.
  */
 .studio-agent-slot {
+  position: relative;
   flex: 1 1 0;
   /* Side panels never squeeze the conversation below this (#457). */
   min-width: 460px;
@@ -523,7 +538,6 @@ body.is-resizing .studio-editor-column {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-muted);
-  border-bottom: 1px solid var(--border);
 }
 
 .tree-container {
@@ -937,7 +951,21 @@ body.is-resizing .studio-editor-column {
 
 .studio-footer {
   background: var(--bg-panel);
-  border-top: 1px solid var(--border);
+}
+
+.studio-footer.is-note {
+  position: fixed;
+  bottom: var(--space-2);
+  left: 56px;
+  z-index: 50;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--elevation-2);
+  overflow: hidden;
+}
+
+.studio-footer.is-note .statusbar {
+  border-top: 0;
 }
 
 .diagnostics-drawer {
@@ -1189,10 +1217,19 @@ body.is-resizing .studio-editor-column {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  position: absolute;
+  top: var(--space-2);
+  left: 50%;
+  z-index: 20;
+  width: max-content;
+  max-width: min(640px, calc(100% - 24px));
   padding: 6px 10px;
   background: var(--danger-soft-bg);
-  border-bottom: 1px solid var(--danger);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elevation-2);
   font-size: 12px;
+  transform: translateX(-50%);
 }
 
 .agent-session-bar {
@@ -2027,6 +2064,23 @@ body.is-resizing .studio-editor-column {
   color: var(--text-muted);
 }
 
+/* In a narrow or short window the hints give their line back to the work. */
+.agent-composer-wrap {
+  container: composer / inline-size;
+}
+
+@container composer (max-width: 560px) {
+  .composer-hints {
+    display: none;
+  }
+}
+
+@media (max-height: 800px) {
+  .composer-hints {
+    display: none;
+  }
+}
+
 .composer-hints kbd {
   font-family: var(--font-mono);
   font-size: 10px;
@@ -2207,6 +2261,7 @@ body.is-resizing .studio-editor-column {
 
 .terminal-drawer.is-fill .terminal-bar {
   box-sizing: border-box;
+  border-bottom: 0;
   min-height: var(--header-height);
 }
 
@@ -4142,8 +4197,7 @@ button.verification-pill {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 14px 16px 10px;
-  border-bottom: 1px solid var(--border);
+  padding: 12px 16px 8px;
 }
 
 .thread-view-title {
@@ -4181,7 +4235,7 @@ button.verification-pill {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 12px 16px;
+  padding: 4px 16px 12px;
 }
 
 .thread-view-body {
@@ -4734,14 +4788,16 @@ button.verification-pill {
   color: var(--text-main);
 }
 
-.studio-topbar-hint kbd {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  padding: 1px 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-root);
-  color: var(--text-muted);
+/* The open chat's header, moved into the top bar: one bar instead of two. */
+.topbar-chat {
+  flex: 1;
+  min-width: 0;
+}
+
+.topbar-chat .agent-panel-header {
+  min-height: 0;
+  padding: 0;
+  border-bottom: 0;
 }
 
 /* What opens in the right column, toggled right above it. */
@@ -4789,7 +4845,7 @@ button.verification-pill {
   text-align: center;
 }
 
-@media (max-width: 1000px) {
+@media (max-width: 1500px) {
   .topbar-label {
     display: none;
   }
@@ -5257,9 +5313,12 @@ button.verification-pill {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  box-sizing: border-box;
+  min-height: var(--header-height);
+  padding: 2px var(--space-3);
   border-bottom: 1px solid var(--border);
   background: var(--bg-panel);
+  white-space: nowrap;
 }
 
 .changes-title {
@@ -5271,7 +5330,44 @@ button.verification-pill {
 
 .changes-title h2 {
   margin: 0;
-  font-size: var(--font-size-lg);
+  font-size: var(--font-size-md);
+}
+
+.changes-title .changes-count {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A narrow column keeps the controls; the lit Changes button already names the view. */
+.changes-pane {
+  container: changes / inline-size;
+}
+
+@container changes (max-width: 420px) {
+  .changes-title .changes-count {
+    display: none;
+  }
+}
+
+@container changes (max-width: 320px) {
+  .changes-title:not(:last-child) {
+    display: none;
+  }
+
+  .changes-header .changes-mode-switch {
+    margin-left: 0;
+  }
+}
+
+.changes-header .changes-mode-switch {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+}
+
+.changes-header .changes-mode-switch button {
+  padding: 2px 8px;
+  font-size: var(--font-size-sm);
 }
 
 .changes-count,
@@ -5281,9 +5377,7 @@ button.verification-pill {
 }
 
 .changes-keys {
-  margin: 0;
-  padding: var(--space-1) var(--space-3);
-  border-bottom: 1px solid var(--border);
+  margin: 0 0 var(--space-2);
 }
 
 .changes-keys kbd {

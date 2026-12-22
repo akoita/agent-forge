@@ -218,7 +218,7 @@ test("the header's Swarms chip explains swarms and turns them on for the folder"
   await page.getByRole("button", { name: "Super-Agent" }).click();
 
   const panel = page.getByRole("complementary", { name: "Super-Agent" });
-  const chip = panel.getByRole("button", { name: /Swarms/ });
+  const chip = page.getByRole("group", { name: "Super-Agent controls" }).getByRole("button", { name: /Swarms/ });
   await expect(chip).toContainText("Experimental");
   await expect(chip).toContainText("off");
   // The chip sits in the header: no bar is added until it is opened.

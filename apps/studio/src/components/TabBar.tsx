@@ -90,22 +90,26 @@ export function TabBar({
               ))}
             </div>
           ) : null}
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={!activeTab.dirty || saving}
-            onClick={onRevertActive}
-          >
-            Revert
-          </button>
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={!activeTab.dirty || saving}
-            onClick={onSaveActive}
-          >
-            {saving ? "Saving..." : "Save"}
-          </button>
+          {activeTab.dirty || saving ? (
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={!activeTab.dirty || saving}
+                onClick={onRevertActive}
+              >
+                Revert
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={!activeTab.dirty || saving}
+                onClick={onSaveActive}
+              >
+                {saving ? "Saving..." : "Save"}
+              </button>
+            </>
+          ) : null}
         </div>
       ) : null}
     </div>

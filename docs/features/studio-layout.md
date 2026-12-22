@@ -12,10 +12,12 @@ The window has three zones, and each control sits beside what it opens:
 | Side panel | One of Sessions, Files, Memory or [Extensions](studio-extensions.md). Opening one replaces the other. | Activity bar, under the divider |
 | Right column | Open files, the changes to review, an app preview or the terminal | **Changes** and **Terminal** at the top right |
 
+- One thin bar runs across the top: projects, branch, the open chat's controls, then the view buttons. The conversation starts right under it. On windows up to 1500 px wide, the view buttons show icons only; hover one for its name and shortcut.
+- Each column has at most one header above its content. **Save** and **Revert** show only when the file has unsaved edits. **Changes** hides the file tabs until you close it. Errors and notices float over the page instead of adding a bar.
 - Each button is a toggle and runs the same action as the command palette, with the same shortcut. Open views show as pressed, and counts show as badges.
 - **Settings**, at the foot of the activity bar, holds the theme, API keys, keyboard shortcuts, the view labels and **Disconnect**.
-- **Actions** in the top bar (`Ctrl+Shift+P`) searches everything Studio can do. The **+** after the project tabs opens another folder.
-- The status bar shows only what needs a look: the **Verify** pill once a turn has run, problems in open files, running servers and **Processes**. A message about your last action leaves after 6 seconds.
+- **Actions**, the magnifier in the top bar (`Ctrl+Shift+P`), searches everything Studio can do. The **+** after the project tabs opens another folder.
+- The status bar shows only what needs a look: the **Verify** pill once a turn has run, problems in open files, running servers and **Processes**. With none of these and no file open, it is not there. A message about your last action leaves after 6 seconds.
 - Verification and Processes open as a tray docked above the status bar, so they never cover the prompt box. An empty tray says what will show there and offers a button that writes the matching prompt.
 - The getting-started steps show until the first conversation starts. The terminal fills the right column when nothing else is open in it.
 - When its sign-in expired, the terminal signs in again by itself. If it still cannot connect, it says so and offers **Reconnect**.
@@ -73,7 +75,7 @@ The bridge refuses values outside these ranges with `422`. A damaged file falls 
 
 ## Previewing Markdown
 
-A `.md` tab opens rendered. Switch views with the **Edit**, **Split** and **Preview** buttons beside **Save**, or press `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) to flip between source and preview. The view applies to every Markdown tab.
+A `.md` tab opens rendered. Switch views with the **Edit**, **Split** and **Preview** buttons beside the tabs, or press `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) to flip between source and preview. The view applies to every Markdown tab.
 
 - **Split** shows the source beside a live preview that follows your typing and the editor's scroll position.
 - The preview renders GitHub Flavored Markdown: tables, fenced code with a **Copy** button, task lists, strikethrough, footnotes and autolinks.
@@ -97,7 +99,7 @@ pytest tests/unit/test_studio_layout.py
 
 ## For contributors
 
-Every colour is a token in `apps/studio/src/theme/tokens.css`; `styles.css` names none. Spacing (4 px grid), type sizes, radius and elevation are tokens too. The `--status-*` colours are reserved for run evidence: verified, failed, pending and needs approval. `--accent-soft-*` marks a selected view, and `--motion-*` sets transition timing. The visual design follows a December 2026 redesign made with [Stitch](https://stitch.google.com), a Google Labs project: one blue accent, tonal surfaces with 1 px borders, and monospace for paths, commands and numbers. Every column header uses `--header-height`, so their bottom lines meet.
+Every colour is a token in `apps/studio/src/theme/tokens.css`; `styles.css` names none. Spacing (4 px grid), type sizes, radius and elevation are tokens too. The `--status-*` colours are reserved for run evidence: verified, failed, pending and needs approval. `--accent-soft-*` marks a selected view, and `--motion-*` sets transition timing. The visual design follows a December 2026 redesign made with [Stitch](https://stitch.google.com), a Google Labs project: one blue accent, tonal surfaces with 1 px borders, and monospace for paths, commands and numbers. Every column header uses `--header-height`, so they line up. `HeaderSlotContext` (`src/state/headerSlot.ts`) is where the open chat puts its header in the top bar; do not add a second row above a pane's content.
 
 Dialogs share one frame from `DialogHeader.tsx` and the `.dialog-*` classes: an elevated header with an icon, the title, an Esc hint and a close button, then a scrolling body and an elevated footer for the main action. Use it for any new dialog.
 
