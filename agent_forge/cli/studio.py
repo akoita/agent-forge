@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from rich.console import Console
 
 from agent_forge.cli._console import console, err_console
+from agent_forge.cli._extras import missing_extra_message
 from agent_forge.cli.acp import _build_acp_server_factory
 from agent_forge.cli.run_support import _build_cli_overrides
 
@@ -237,10 +238,7 @@ def studio_launch(
 
         from agent_forge.acp.ws_transport import create_acp_ws_app
     except ImportError as exc:
-        err_console.print(
-            "[red]Agent Forge Studio bridge requires optional dependencies.[/red]\n"
-            f"Install them with: pip install 'agent-forge[service]' ({exc})"
-        )
+        err_console.print(missing_extra_message("Agent Forge Studio", "service", exc))
         sys.exit(1)
 
     cfg = load_config(
