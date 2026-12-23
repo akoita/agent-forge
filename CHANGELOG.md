@@ -4,6 +4,12 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-23
+
+Sessions now name themselves from what you ask, and Studio gains Help, About and Quit. Agents can use GitHub and other services you connect from the terminal, and ask before every change. Terminal chat now runs your hooks and shares its model choice, skills and error explanations with Studio.
+
+**On the desktop app 0.23.0?** Click the update button in the top bar. From 0.22.0 or older, download and run the installer by hand.
+
 ### Added
 - **Connect GitHub and other services (#807, [guide](docs/features/connections.md), [ADR-064](docs/adr/064-connections-are-core-and-changes-always-ask.md)):** `agent-forge connections add github`, or any MCP server, gives it to `run`, `chat` and both Studio agents. Reads you accept run. Every change shows its full content and asks, even at **Full access**. With nobody there, changes are refused unless you name one with `run --allow-change`.
 - **Claude replies that stop early now continue where they stopped ([guide](docs/configuration-recipes.md#claude-replies-that-stop-early)):** a long reply or file write that reaches the output cap goes on in a second request instead of starting again. Each continuation is billed and stays within the run's token, cost and time limits. Set `resume_cut_off_replies = false` to turn it off.
