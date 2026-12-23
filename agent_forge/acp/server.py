@@ -8,6 +8,7 @@ import json
 import sys
 import uuid
 from contextlib import redirect_stdout
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -544,39 +545,29 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             cfg.mcp.servers.update(session.mcp_servers)
         if self._sandbox_backend_override:
             cfg.sandbox.backend = self._sandbox_backend_override
+        from agent_forge.agent.runner import build_agent_config
+
         provider = session.provider or self._default_session_provider()
         model = session.model or self._default_session_model()
         approval_mode = session.acting_approval_mode or self._approval_mode
         execution_mode = session.execution_mode or cfg.agent.execution_mode
         if session.acting_role == SUPERVISOR_ROLE:
             execution_mode = "tool_calling"  # it has no sandbox to run code in
-        max_iter = self._max_iterations_override or cfg.agent.max_iterations
-        agent_cfg = AgentConfig(
-            max_iterations=max_iter,
-            max_tokens_per_run=cfg.agent.max_tokens_per_run,
+        built: AgentConfig = build_agent_config(
+            cfg,
+            provider,
+            repo_path=session.cwd or None,
+            interactive=True,
+            with_hooks=session.acting_role != SUPERVISOR_ROLE,
+        )
+        agent_cfg = replace(
+            built,
             model=model,
-            provider=provider,
-            temperature=cfg.agent.temperature,
-            max_output_tokens=cfg.agent.max_output_tokens,
-            resume_cut_off_replies=cfg.agent.resume_cut_off_replies,
-            refusal_fallback=cfg.agent.refusal_fallback,
-            usage_notes=False,  # a person is watching; no per-step countdown
+            max_iterations=self._max_iterations_override or built.max_iterations,
             approval_mode=approval_mode,
             execution_mode=execution_mode,
-            post_edit_diagnostics=cfg.agent.post_edit_diagnostics,
-            max_cost_usd=cfg.agent.max_cost_usd,
-            max_duration_seconds=cfg.agent.max_duration_seconds,
-            budget_action=cfg.agent.budget_action,
-            context_enabled=cfg.context.enabled,
-            reasoning_effort=session.reasoning_effort or cfg.agent.reasoning_effort,
-            thinking_mode=cfg.agent.thinking_mode,
-            thinking_budget_tokens=cfg.agent.thinking_budget_tokens,
-            thinking_level=cfg.agent.thinking_level,
+            reasoning_effort=session.reasoning_effort or built.reasoning_effort,
         )
-        if session.acting_role != SUPERVISOR_ROLE:
-            from agent_forge.agent.runner import _hook_specs
-
-            agent_cfg.hooks = _hook_specs(cfg, None, session.cwd or None)
         return cfg, agent_cfg
 
     def _session_modes_and_config(self, session: ACPSession) -> dict[str, Any]:

@@ -9,7 +9,13 @@ All notable changes to Agent Forge are documented in this file.
 - **Help, About and Quit in Studio ([guide](docs/features/studio-layout.md)):** a **Help** menu above **Settings** opens the guide, the keyboard shortcuts, the release notes and a problem report. **About Agent Forge Studio** shows the version that runs. In the desktop app, **Settings → Quit** closes it, and asks first when an agent is running or work is unsaved.
 - **Sessions are named from their content, in Studio and in `agent-forge chat` ([guide](docs/features/studio-sessions.md#session-names)):** a new session takes its prompt's first line as soon as you send it, then a short name such as "Fix login redirect loop". One small request to your provider's cheapest configured model writes it. A name you typed is never replaced. Set `name_sessions = false` to turn the request off.
 
+### Changed
+- **Skills by name in terminal chat:** `/<skill> <request>` now works in `agent-forge chat`, as it does in Studio.
+
 ### Fixed
+- **Your hooks now run in `agent-forge chat`.** Before, terminal chat ignored every lifecycle hook, including one set to block a command. `run` and Studio were not affected.
+- **The same settings everywhere:** OpenTelemetry export now works in terminal chat and Studio, and Studio's cost limit uses your custom model prices.
+- **Terminal chat stays open** when a turn cannot start, for example when the sandbox is down.
 - **One "Running" in Studio's top bar ([guide](docs/features/studio-turn-timeline.md#checking-a-failed-command)):** a working chat showed the same status twice. One pill now says **Running**, then becomes the check result. It also shows when you switch to a chat that is still working.
 - **Claude streams that fail midway:** an error sent in the middle of a reply is now reported. Before, the partial reply counted as finished.
 
