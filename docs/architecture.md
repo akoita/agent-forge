@@ -43,6 +43,7 @@ graph TD
         Gemini["Gemini API"]
         OpenAI["OpenAI API"]
         Anthropic["Anthropic API"]
+        Reasoning["DeepSeek, Kimi and<br/>Mistral APIs"]
         OpenRouter["OpenRouter and<br/>OpenAI-compatible APIs"]
     end
 
@@ -156,6 +157,7 @@ Unified interface `LLMProvider` with adapters for:
 - **OpenAI** — Responses API (`/v1/responses`) & Chat Completions API
 - **OpenRouter** — Multi-provider gateway (`/v1/chat/completions`) with routing/privacy preferences, `reasoning_details` continuity, and reported cost tracking
 - **Anthropic** — messages API with tool_use blocks
+- **DeepSeek, Moonshot (Kimi), Mistral** — Chat Completions with visible reasoning, sent back on every turn (`reasoning_chat.py`)
 
 All adapters implement:
 

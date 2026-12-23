@@ -497,7 +497,11 @@ class AnthropicProvider(LLMProvider):
                     # assistant message cannot be `thinking`.
                     continue
                 content: list[dict[str, Any]] = [
-                    dict(block) for block in (msg.reasoning_blocks or ()) if isinstance(block, dict)
+                    dict(block)
+                    for block in (msg.reasoning_blocks or ())
+                    # Another vendor's reasoning, from before a model switch, is refused.
+                    if isinstance(block, dict)
+                    and block.get("type") in ("thinking", "redacted_thinking")
                 ]
                 if msg.content:
                     content.append({"type": "text", "text": msg.content})

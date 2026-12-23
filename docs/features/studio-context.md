@@ -87,7 +87,7 @@ flowchart LR
 ```
 
 - Formats: PNG, JPEG, GIF, and WebP. At most 8 images per message and 5 MB per image.
-- Claude 5.5+, GPT 6.x on the OpenAI API, Gemini Helium and 4, and OpenRouter models are treated as vision-capable.
+- Claude 5.5+, GPT 6.x on the OpenAI API, Gemini Helium and 4, DeepSeek Flash, Kimi K3.1 Pro, Mistral 5 Nano, and OpenRouter models are treated as vision-capable.
 - `openai-compatible` endpoints are not, by default. If your local model reads images, add `vision = true` to its `capabilities`; see [Configuration](../configuration.md).
 - Images stay in the session history, so follow-up turns still see them. Reloading a session shows its text only.
 

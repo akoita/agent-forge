@@ -36,7 +36,7 @@ Agent Forge gives an AI model a task, lets it work in an isolated sandbox, and c
 | --- | --- | --- |
 | Python 3.11+ with `venv`, and Git | Everything | Debian and Ubuntu: `sudo apt install python3-venv git`. macOS: `brew install python git` |
 | A sandbox: the OS sandbox (Bubblewrap on Linux and WSL 2, Seatbelt on macOS), or Docker | Real runs | [Set up a sandbox](docs/getting-started.md#set-up-a-sandbox) |
-| One model key | Real runs | A free [Gemini key](https://aistudio.google.com/apikey), or an Anthropic, OpenAI or OpenRouter key |
+| One model key | Real runs | A free [Gemini key](https://aistudio.google.com/apikey), or a key from Anthropic, OpenAI, Mistral, DeepSeek, Moonshot (Kimi) or OpenRouter |
 | Node.js 22+ | Studio only | [nodejs.org](https://nodejs.org); on Windows, install it inside WSL 2 |
 
 ```bash
@@ -49,7 +49,7 @@ python -m agent_forge.eval --suite smoke   # no key or sandbox: oracle rows pass
 For real runs, [set up a sandbox](docs/getting-started.md#set-up-a-sandbox) and export one key; Agent Forge uses that provider's model. `agent-forge doctor` names anything still missing and how to fix it. [Getting started](docs/getting-started.md) walks through every use case.
 
 ```bash
-export GEMINI_API_KEY="your-key"   # or ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY
+export GEMINI_API_KEY="your-key"   # or ANTHROPIC_API_KEY, OPENAI_API_KEY, MISTRAL_API_KEY…
 agent-forge doctor
 bash examples/new-buggy-app.sh     # demo repo with one failing test, in /tmp/buggy-app
 agent-forge run --repo /tmp/buggy-app \
@@ -72,7 +72,7 @@ agent-forge studio --workspace /tmp/buggy-app   # the web editor; builds its UI 
 **[Agentic app framework](docs/features/agentic-apps.md)**
 
 - **Verified runs** from Python, a script or CI: a run passes only when your check command passes. [Guide](docs/features/verified-coding-runs.md) &middot; [Python SDK](docs/features/python-sdk.md)
-- Any model: Gemini, Claude, GPT, OpenRouter or a local model. [Configuration](docs/configuration.md)
+- Any model: Gemini, Claude, GPT, DeepSeek, Kimi, Mistral, OpenRouter or a local model. [Configuration](docs/configuration.md)
 - Sandboxed tools (OS sandbox, Docker, gVisor or an E2B microVM), cost and time budgets, and approval rules. [Threat model](docs/security/threat-model.md) &middot; [Remote sandbox](docs/features/remote-sandbox.md)
 - Your own tools, profiles, Agent Skills, lifecycle hooks, MCP servers and domain plugins. [Extensions](docs/features/extensions-and-mcp.md) &middot; [Skills](docs/features/agent-skills.md) &middot; [Hooks](docs/features/lifecycle-hooks.md)
 

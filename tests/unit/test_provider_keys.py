@@ -116,6 +116,9 @@ def test_chat_resolver_uses_saved_key(monkeypatch: pytest.MonkeyPatch) -> None:
             SECRET,
         ),
         ("openrouter", "https://openrouter.ai/api/v1/key", "authorization", f"Bearer {SECRET}"),
+        ("deepseek", "https://api.deepseek.com/models", "authorization", f"Bearer {SECRET}"),
+        ("mistral", "https://api.mistral.ai/v1/models", "authorization", f"Bearer {SECRET}"),
+        ("moonshot", "https://api.moonshot.ai/v1/models", "authorization", f"Bearer {SECRET}"),
     ],
 )
 @respx.mock

@@ -99,6 +99,10 @@ def test_picker_lists_every_supported_model_without_profiles() -> None:
         "claude-sonnet-5-6",
         "claude-opus-5-6",
         "claude-fable-5-2",
+        "deepseek-flash",
+        "deepseek-v4-pro",
+        "kimi-k3.1-pro",
+        "mistral-5-nano",
     ):
         assert model in values
     assert model_providers(config)["claude-haiku-5-5"] == ["anthropic"]

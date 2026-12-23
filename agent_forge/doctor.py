@@ -172,7 +172,8 @@ def _check_model_key(cfg: ForgeConfig) -> DoctorCheck:
         "missing",
         f"no key for {provider}/{model}",
         "Export one key: GEMINI_API_KEY (free tier works), ANTHROPIC_API_KEY, "
-        "OPENAI_API_KEY or OPENROUTER_API_KEY. Agent Forge picks the model from it.",
+        "OPENAI_API_KEY, MISTRAL_API_KEY, DEEPSEEK_API_KEY, MOONSHOT_API_KEY or "
+        "OPENROUTER_API_KEY. Agent Forge picks the model from it.",
     )
 
 

@@ -118,14 +118,17 @@ Set the variable for the provider you want. Agent Forge reads keys from the envi
 | Google Gemini | `GEMINI_API_KEY` | none, it is the default (`gemini-helium`) | A **free-tier** key from [Google AI Studio](https://aistudio.google.com/apikey) is enough to try these examples on `gemini-helium`, within its daily quota. `gemini-4-carbon` and `gemini-4-neon` need a paid tier. |
 | Anthropic Claude | `ANTHROPIC_API_KEY` | `--provider anthropic --model claude-haiku-5-5` | Haiku 5.5 is the cheapest. Sonnet 5.6, Opus 5.6 and Fable 5.2 also work. |
 | OpenAI | `OPENAI_API_KEY` | `--provider openai --model gpt-6-luna` | GPT-6 Luna is the cheapest. GPT-6.2 Sol and Astra also work. |
+| Mistral AI | `MISTRAL_API_KEY` | `--provider mistral --model mistral-5-nano` | Mistral 5 Nano, in public preview. One of the cheapest models here. |
+| DeepSeek | `DEEPSEEK_API_KEY` | `--provider deepseek --model deepseek-flash` | DeepSeek V4.1 Flash. `deepseek-v4-pro` also works. |
+| Moonshot AI (Kimi) | `MOONSHOT_API_KEY` | `--provider moonshot --model kimi-k3.1-pro` | Kimi K3.1 Pro. |
 | OpenRouter | `OPENROUTER_API_KEY` | `--provider openrouter --model anthropic/claude-sonnet-5.6` | One key for many vendors. |
 | Local model (Ollama, vLLM, llama.cpp) | none | `--provider openai-compatible --base-url http://localhost:11434/v1 --model <name>` | No key and no cloud. Quality depends on the model. |
 
 ```bash
-export GEMINI_API_KEY="your-key"   # or ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY
+export GEMINI_API_KEY="your-key"   # or another variable from the table
 ```
 
-Your first runs need no model flags. When no model is configured, Agent Forge uses Gemini if `GEMINI_API_KEY` is set. Otherwise it uses the cheapest model of the first provider with a key: `claude-haiku-5-5` for Anthropic, `gpt-6-luna` for OpenAI, or OpenRouter's default. `agent-forge doctor` shows the one it picked.
+Your first runs need no model flags. When no model is configured, Agent Forge uses Gemini if `GEMINI_API_KEY` is set. Otherwise it uses the cheapest model of the first provider with a key: `claude-haiku-5-5` for Anthropic, `gpt-6-luna` for OpenAI, `mistral-5-nano` for Mistral, `deepseek-flash` for DeepSeek, `kimi-k3.1-pro` for Moonshot, or OpenRouter's default. `agent-forge doctor` shows the one it picked.
 
 To change the default model for good, set `default_provider` and `default_model` in `agent-forge.toml`. The [configuration guide](configuration.md) lists every setting and named profiles such as `--model-profile anthropic-haiku55`.
 
