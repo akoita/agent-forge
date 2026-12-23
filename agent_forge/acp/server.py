@@ -1358,10 +1358,13 @@ class _ToolCallIds:
 
     Events carry the agent's own call id when they can, which keeps parallel
     calls to the same tool apart. Without it, calls of one tool complete in
-    the order they started.
+    the order they started. Every id carries a token of its own turn: event
+    numbers restart with each turn, and a client updates the card it already
+    has when an id comes back.
     """
 
     def __init__(self) -> None:
+        self._turn = uuid.uuid4().hex[:8]
         self._open_by_tool: dict[str, list[str]] = {}
         self._by_agent_id: dict[str, str] = {}
 
@@ -1372,7 +1375,7 @@ class _ToolCallIds:
         agent_id = str(event.data.get("tool_call_id", "") or "")
         open_calls = self._open_by_tool.setdefault(tool_name, [])
         if event.type == EventType.TOOL_CALLED:
-            cid = f"call-{seq}"
+            cid = f"call-{self._turn}-{seq}"
             open_calls.append(cid)
             if agent_id:
                 self._by_agent_id[agent_id] = cid
@@ -1380,7 +1383,7 @@ class _ToolCallIds:
         if event.type not in (EventType.TOOL_OUTPUT, EventType.TOOL_COMPLETED):
             return None
         known = self._by_agent_id.get(agent_id) if agent_id else None
-        cid = known or (open_calls[0] if open_calls else f"call-{seq}")
+        cid = known or (open_calls[0] if open_calls else f"call-{self._turn}-{seq}")
         if event.type == EventType.TOOL_COMPLETED:
             if cid in open_calls:
                 open_calls.remove(cid)
