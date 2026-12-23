@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import type { GitStatusResponse, VerificationSummary } from "../types/workspace";
 import { GitRepoChip } from "./GitRepoChip";
 import { ProjectTabs } from "./ProjectTabs";
+import { UpdateButton } from "./UpdateButton";
 import type { ProjectHost } from "../state/projects";
 
 interface ConnectBarProps {
@@ -123,6 +124,7 @@ export function ConnectBar({
       {connected ? <div className="topbar-chat" ref={headerSlotRef} /> : null}
 
       <div className="studio-topbar-actions">
+        <UpdateButton />
         {waitingForFolder ? (
           <button type="button" className="btn-primary" onClick={onOpenFolder}>
             Open Folder

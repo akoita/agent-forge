@@ -1305,6 +1305,12 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             return
         await handler(req_id, params)
 
+    @property
+    def running_turns(self) -> int:
+        """Sessions with a turn in progress, also one that waits for an approval."""
+        tasks = [session.active_run_task for session in self._sessions.values()]
+        return sum(task is not None and not task.done() for task in tasks)
+
     async def _shutdown_sessions(self) -> None:
         active_tasks: list[asyncio.Task[None]] = []
         for session in self._sessions.values():
