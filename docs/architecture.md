@@ -163,6 +163,7 @@ graph TD
 | `state.py`       | State machine with valid transitions (PENDING → RUNNING → COMPLETED/FAILED/TIMEOUT) |
 | `persistence.py` | Save/load runs to `~/.agent-forge/runs/<id>/` as JSON + JSONL                       |
 | `prompts.py`     | System prompt builder with tool descriptions                                        |
+| `guidelines.py`  | Behaviour rules every agent's system prompt shares ([text](features/agent-guidelines.md)) |
 
 ### Profile System (`agent_forge/profiles/`)
 

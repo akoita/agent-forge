@@ -12,6 +12,7 @@ All notable changes to Agent Forge are documented in this file.
 - **Private details stay out of what agents send ([guide](docs/features/connections.md#private-details-stay-out)):** before an agent sends text to a service, a command-line tool or a pull request, Agent Forge checks it for home folders, account and computer names, and secrets. The agent must rewrite it first. Anything that remains is marked in the request you approve, and your saved keys never leave.
 
 ### Changed
+- **Every agent now follows the same published guidelines ([guide](docs/features/agent-guidelines.md)):** the system prompt says how to work with you, report honestly, leave your name, paths and keys out of what it posts, and take care before it deletes or publishes. They apply in new conversations, in the CLI, Studio, the SDK and hosted runs.
 - **`/undo` survives a restart:** it now works after you leave and resume a chat, and on turns made in Studio. It needs `git` installed, but the folder does not have to be a repository.
 
 ## [0.23.1] - 2026-12-23

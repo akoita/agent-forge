@@ -31,6 +31,7 @@ from agent_forge.acp.swarm_plans import (
 )
 from agent_forge.acp.turn_roles import AGENT_ROLE, SUPERVISOR_ROLE
 from agent_forge.agent.approvals import LANDING_CATEGORY
+from agent_forge.agent.guidelines import format_guidelines
 from agent_forge.orchestration.super_agent_work import CHECK_COMMAND_KEY
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
 from agent_forge.skills import bundled_skill_body
@@ -131,6 +132,8 @@ without being asked.
 - Keep replies short and plain. Name threads by their title only. Never show \
 thread ids to the user; they are for your tool calls.
 
+{guidelines}
+
 {web}{swarms}## Workspace
 Repository: {root}
 Folder on disk: {path}. This is the full path on the user's machine: give it \
@@ -223,6 +226,7 @@ def build_supervisor_prompt(
     return _SUPERVISOR_PROMPT.format(
         root=path.name or str(path),
         path=str(path.resolve()) if path.is_absolute() else str(path),
+        guidelines=format_guidelines(),
         web=web_section,
         entries=shown,
         swarms=_swarm_prompt() if swarms else "",

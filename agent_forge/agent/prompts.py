@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from agent_forge.agent.guidelines import format_guidelines
 from agent_forge.sandbox.base import parse_published_port
 from agent_forge.workspace_root import DEFAULT_WORKSPACE_ROOT, normalize_root, workspace_root
 
@@ -24,6 +25,8 @@ You are Agent Forge. {task_guidance}
 
 ## Rules
 {rules}
+
+{guidelines}
 
 ## Sandbox
 - Backend: {sandbox_backend}
@@ -268,6 +271,7 @@ def render_system_prompt(
         "tool_descriptions": _format_tool_descriptions(tool_definitions),
         "sandbox_backend": sandbox_backend,
         "sandbox_image": sandbox_image,
+        "guidelines": format_guidelines(),
         "network_rule": network_rule,
         "network_status": network_status,
         "command_timeout_seconds": command_timeout_seconds,
@@ -390,6 +394,8 @@ The active profile or the extension instructions below may require more fields.
 3. Follow all scope and modification constraints specified in the task or profile.
 4. {network_rule}
 5. Stay within the {workspace_root} directory.
+
+{guidelines}
 
 ## Sandbox
 - Backend: {sandbox_backend}
