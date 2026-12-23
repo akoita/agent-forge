@@ -11,6 +11,7 @@ flowchart LR
     A[agent-forge studio] --> B[Browser opens connected]
     B -->|--workspace given| D[Load files, start agent session]
     B -->|no folder open| W[Welcome screen suggests a folder]
+    W -->|Start without a project| N[Conversation in a private folder]
     W -->|Open folder or Open Folder in top bar| C[Folder picker]
     C -->|Cancel or Esc| W
     C -->|Open existing folder| D
@@ -18,7 +19,7 @@ flowchart LR
     D -->|Open Folder in top bar| C
 ```
 
-- The agent starts its session once a folder is open, because it works only inside that folder.
+- The agent starts its session once a folder is open, because it works only inside that folder. **Start without a project** gives it a private one ([guide](studio-projects.md#conversations-without-a-project)).
 
 - The picker starts in the directory where you ran `agent-forge studio` and lists its visible subfolders.
 - **Open** accepts any absolute path, including `~/...`. **Create and open** makes the folder first.

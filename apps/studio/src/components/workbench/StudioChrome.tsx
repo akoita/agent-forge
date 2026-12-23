@@ -92,11 +92,13 @@ export function StudioDialogs({ history, onPickHistory }: { history: HistoryItem
     <>
       <WorkspacePicker
         open={conn.connected && views.folderPicker}
-        initialPath={client.getSuggestedWorkspace?.() || conn.workspaceRoot}
-        currentRoot={conn.workspaceRoot}
+        // "" lets the bridge choose: a scratch folder is no place to look for projects.
+        initialPath={store.scratch ? "" : client.getSuggestedWorkspace?.() || conn.workspaceRoot}
+        currentRoot={store.scratch ? "" : conn.workspaceRoot}
         busy={conn.openingWorkspace}
         browse={browse}
         onOpenFolder={store.openWorkspace}
+        onStartScratch={store.startScratch}
         onCancel={() => close("folderPicker")}
       />
       <ApiKeysDialog

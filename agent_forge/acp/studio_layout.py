@@ -105,11 +105,15 @@ class LayoutStore:
         layouts, _ = self._read()
         return list(reversed(layouts))
 
-    def touch(self, workspace: str) -> None:
-        """Mark *workspace* as just used, keeping its saved layout."""
+    def touch(self, workspace: str, first: StudioLayout | None = None) -> None:
+        """Mark *workspace* as just used, keeping its saved layout.
+
+        ``first`` is the layout a folder starts with when it has none saved.
+        """
         layouts, shared = self._read()
         entry = layouts.get(workspace)
-        merged = dict(entry) if isinstance(entry, dict) else {}
+        start = first.to_json() if first is not None else {}
+        merged = dict(entry) if isinstance(entry, dict) else start
         merged.update(shared)
         try:
             layout = StudioLayout.model_validate(merged)

@@ -1,4 +1,4 @@
-import { ArrowUp, Folder, FolderOpen, FolderPlus } from "lucide-react";
+import { ArrowUp, Folder, FolderOpen, FolderPlus, MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { DialogHeader } from "./DialogHeader";
 import type { FolderListing } from "../types/workspace";
@@ -12,6 +12,8 @@ interface WorkspacePickerProps {
   busy: boolean;
   browse: (path: string) => Promise<FolderListing>;
   onOpenFolder: (path: string, create: boolean) => Promise<void>;
+  /** Start a conversation that needs no folder. */
+  onStartScratch?: () => Promise<void>;
   /** Close without changing folder, even while no folder is open. */
   onCancel: () => void;
 }
@@ -26,6 +28,7 @@ export function WorkspacePicker({
   busy,
   browse,
   onOpenFolder,
+  onStartScratch,
   onCancel,
 }: WorkspacePickerProps) {
   const [pathInput, setPathInput] = useState(initialPath);
@@ -78,6 +81,15 @@ export function WorkspacePicker({
       await onOpenFolder(path, create);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to open folder.");
+    }
+  }
+
+  async function startScratch(): Promise<void> {
+    setError("");
+    try {
+      await onStartScratch?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start a conversation.");
     }
   }
 
@@ -235,9 +247,22 @@ export function WorkspacePicker({
         </div>
 
         <footer className="dialog-footer">
-          <span className="dialog-footer-meta" title={browsing}>
-            {browsing}
-          </span>
+          {onStartScratch ? (
+            <button
+              type="button"
+              className="btn-secondary btn-with-icon"
+              disabled={busy}
+              title="Start a conversation that belongs to no project"
+              onClick={() => void startScratch()}
+            >
+              <MessageSquare size={14} aria-hidden="true" />
+              Start without a project
+            </button>
+          ) : (
+            <span className="dialog-footer-meta" title={browsing}>
+              {browsing}
+            </span>
+          )}
           <div className="dialog-footer-actions">
             <button type="button" className="btn-secondary" onClick={onCancel}>
               Cancel

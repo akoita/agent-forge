@@ -43,12 +43,25 @@ flowchart LR
 
 A reload keeps every open project. If the bridge restarts while the page stays open, each project opens again when the page signs back in. A new page after a restart opens only the `--workspace` folder; the others are under **Recent** in the Projects board.
 
+## Conversations without a project
+
+Ask a question or try an idea without opening a folder:
+
+1. Click **Start without a project** on the welcome page. With a project open, click **+** in the top bar and find it at the bottom of **Open a folder**. In the command palette it is **New conversation without a project**.
+2. Studio adds a **No project** tab with a new conversation. Your open projects keep their tabs and their agents.
+3. Do it again for another conversation. **Sessions** lists the earlier ones.
+
+The agent works in a private folder that only your user can read, by default `~/.local/share/agent-forge/no-project`. It runs in the same sandbox, with the same approvals, as in a project, and it cannot see your projects. Files it makes stay in that folder: open **Files** to see them, or copy them out from the path in the tab's tooltip.
+
+All these conversations share the one folder and its memory, as conversations in a project do. To keep work apart, or to continue it as a project, create a folder with **Create and open**.
+
 ## Bridge contract
 
 | Route | Purpose |
 | --- | --- |
 | `GET /workspace/projects` | Open projects (`projects`), the default project (`defaultProject`) and recent folders (`recent`, newest first) |
 | `POST /workspace/open` | Open a folder as a project and make it the default. Other projects stay open. At most 12 projects are open at once. |
+| `POST /workspace/scratch` | Open the folder for conversations without a project. `projects` marks it with `scratch: true`, and `recent` leaves it out. Needs the CSRF header. |
 | `POST /workspace/projects/close` | Close a project (`{"path": ...}`). Its idle sandboxes stop; a busy one finishes its turn first. Needs the CSRF header. |
 
 Every other `/workspace/*`, `/settings/layout` and WebSocket route works in the project the request names:
@@ -76,5 +89,6 @@ pytest tests/unit/test_acp_ws_transport.py -k "projects" tests/unit/test_studio_
 ## Related
 
 - [RFC-009](../rfcs/009-multi-project-workspaces.md) and [ADR-038](../adr/038-multi-project-studio.md)
+- [ADR-061: Conversations without a project](../adr/061-conversations-without-a-project.md)
 - [Sessions in Studio](studio-sessions.md)
 - [ACP IDE interop and Studio](acp-and-studio.md)

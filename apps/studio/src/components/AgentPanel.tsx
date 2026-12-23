@@ -50,6 +50,17 @@ const STARTER_PROMPTS: StarterPrompt[] = [
   { label: "Find a bug", text: "Look for a likely bug in this codebase, show me where, and propose a fix." },
 ];
 
+/** The same, for a conversation without a project. */
+export const SCRATCH_STARTERS: StarterPrompt[] = [
+  { label: "Explain an idea", text: "Explain how public-key encryption works to someone new to it." },
+  { label: "Write a small script", text: "Write a small script that renames photos by the date they were taken." },
+  { label: "Plan something new", text: "Help me plan a new project. Ask me what you need to know first." },
+  { label: "Compare two options", text: "Compare two ways to store an app's data, and tell me when to pick each." },
+];
+export const SCRATCH_INTRO =
+  "No project is open here. Ask anything. Files the agent makes stay in a private folder, away from your projects.";
+export const SCRATCH_AGENT_HINT = "With you, in a private folder. You see each step and can undo the turn.";
+
 type TimelineRow =
   | { kind: "entry"; entry: TimelineEntry }
   | { kind: "group"; id: string; steps: ActivityStep[]; live: boolean };
@@ -174,6 +185,10 @@ export interface AgentPanelProps {
   starterPrompts?: StarterPrompt[];
   /** First line of the empty conversation. */
   emptyIntro?: string;
+  /** Offer the dry run under the starters; off where there is no file for it to read. */
+  dryRunIntro?: boolean;
+  /** What the Agent role does here, when it does not work in a project's folder. */
+  agentHint?: string;
   /** Shown in the header after the session controls, such as a thread summary. */
   headerMiddle?: ReactNode;
   /** Controls at the end of the header, such as a settings button. */
@@ -291,6 +306,8 @@ export function AgentPanel({
   sideWidth,
   onSideWidthChange,
   className,
+  dryRunIntro = true,
+  agentHint,
   composerPlaceholder,
   renderToolCall,
   timelineFooter,
@@ -513,7 +530,7 @@ export function AgentPanel({
                     ))}
                   </div>
                   {/* Without a key the dry run is the way to try Studio, so it stays offered (#711). */}
-                  {onDryRun && (modelHealth.status !== "error" || keyNoticeShown) ? (
+                  {onDryRun && dryRunIntro && (modelHealth.status !== "error" || keyNoticeShown) ? (
                     <p className="model-health-dry">
                       New here?{" "}
                       <button type="button" className="link-button" onClick={onDryRun}>
@@ -699,6 +716,7 @@ export function AgentPanel({
         onSend={onSendPrompt}
         onCancel={onCancelTurn}
         placeholder={composerPlaceholder}
+        agentHint={agentHint}
         turnRole={turnRole}
         onTurnRoleChange={onTurnRoleChange}
         footer={

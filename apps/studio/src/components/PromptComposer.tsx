@@ -118,6 +118,8 @@ export interface PromptComposerProps {
   turnRole?: SessionRole;
   /** Offers the Agent / Super-Agent switch in the toolbar. */
   onTurnRoleChange?: (role: SessionRole) => void;
+  /** Replaces the Agent's hint, when it does not work in a project's folder. */
+  agentHint?: string;
   onCancel: () => void;
   /** Hint in the empty prompt box when idle. */
   placeholder?: string;
@@ -207,6 +209,7 @@ export function PromptComposer({
   footer,
   turnRole = "agent",
   onTurnRoleChange,
+  agentHint,
   placeholder = "Ask Agent Forge to change, run or explain something",
   inputLabel = "Agent prompt",
   inputId = "agent-prompt-input",
@@ -818,7 +821,7 @@ export function PromptComposer({
 
       {footer ?? (
         <div className="composer-hints" aria-hidden="true">
-          {onTurnRoleChange ? <span className="composer-role-hint">{AGENT_ROLES[turnRole].hint}</span> : null}
+          {onTurnRoleChange ? <span className="composer-role-hint">{(turnRole === "agent" && agentHint) || AGENT_ROLES[turnRole].hint}</span> : null}
           <span>
             <kbd>↵</kbd> send
           </span>

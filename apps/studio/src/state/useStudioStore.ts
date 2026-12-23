@@ -59,6 +59,8 @@ export function useStudioStore({
 }: StudioStoreOptions) {
   /** This store's project, or "" for the launcher that signs in and opens the first one. */
   const project = client.getProject?.() ?? "";
+  /** This view holds the conversations that belong to no project. */
+  const scratch = Boolean(project) && Boolean(host?.projects.find((p) => p.root === project)?.scratch);
   const notices = useNotices();
   const [views, viewDispatch] = useViews();
   const composerRef = useRef<ComposerHandle>(null);
@@ -214,6 +216,12 @@ export function useStudioStore({
     void submitPrompt(DRY_RUN_PROMPT, [], { dryRun: true });
   }, [submitPrompt, viewDispatch]);
 
+  // How many "start without a project" requests this view has answered; null until it has a conversation.
+  const scratchStarts = host?.scratchStarts ?? 0;
+  const scratchStartsRef = useRef(scratchStarts);
+  scratchStartsRef.current = scratchStarts;
+  const [scratchHandled, setScratchHandled] = useState<number | null>(null);
+
   /** Once the folder's files are loaded: open the agent and start a conversation there. */
   const enterFolder = useCallback(
     async (root: string) => {
@@ -221,13 +229,32 @@ export function useStudioStore({
       void memory.load();
       void superAgent.load();
       try {
-        await agent.startSessionFlow(root);
+        const starts = scratchStartsRef.current;
+        await agent.startSessionFlow(root, { fresh: scratch && starts > 0 });
+        setScratchHandled(starts);
       } catch (err) {
         agent.setAgentError(err instanceof Error ? err.message : "Failed to connect ACP session.");
       }
     },
-    [agent, memory, superAgent, viewDispatch],
+    [agent, memory, scratch, superAgent, viewDispatch],
   );
+
+  /** Start a conversation without a project. Errors reach the caller. */
+  const startScratch = useCallback(async () => {
+    if (!host?.startScratch) return;
+    await host.startScratch();
+    viewDispatch({ type: "set", patch: { folderPicker: false } });
+  }, [host, viewDispatch]);
+
+  // Asked again while the scratch view is open: start another conversation,
+  // unless the one on screen is still empty.
+  const { createNewSession, timeline } = agent;
+  useEffect(() => {
+    if (!scratch || scratchHandled === null || scratchHandled === scratchStarts) return;
+    setScratchHandled(scratchStarts);
+    viewDispatch({ type: "set", patch: { agent: true } });
+    if (timeline.length > 0) void createNewSession();
+  }, [createNewSession, scratch, scratchHandled, scratchStarts, timeline.length, viewDispatch]);
 
   const finishConnect = useCallback(
     async (authenticate: () => Promise<boolean>) => {
@@ -614,6 +641,8 @@ export function useStudioStore({
     runPlan,
     connectWithToken,
     openWorkspace,
+    scratch,
+    startScratch: host?.startScratch ? startScratch : undefined,
     disconnect,
     refresh,
     showFile,

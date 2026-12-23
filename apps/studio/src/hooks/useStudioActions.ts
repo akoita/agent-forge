@@ -19,6 +19,8 @@ export interface StudioActionDeps {
   openShortcuts: () => void;
   openQuickOpen: () => void;
   openFolder: () => void;
+  canStartScratch: boolean;
+  startScratch: () => void;
   saveActive: () => void;
   closeActiveTab: () => void;
   toggleMarkdownView: () => void;
@@ -90,6 +92,7 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "file.refresh", category: "File", title: "Refresh files", enabled: d.connected && d.hasFolder, run: d.refresh },
       { id: "agent.focus", category: "Agent", title: "Focus prompt box", keys: { mod: true, key: "l" }, enabled: inFolder, run: d.focusPrompt },
       { id: "agent.new", category: "Agent", title: "New conversation", enabled: d.connected && d.hasFolder && !d.promptRunning, run: d.newConversation },
+      { id: "agent.newScratch", category: "Agent", title: "New conversation without a project", enabled: d.connected && d.canStartScratch, run: d.startScratch },
       {
         id: "agent.switch",
         category: "Agent",

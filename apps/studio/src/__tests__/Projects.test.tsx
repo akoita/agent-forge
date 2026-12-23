@@ -135,6 +135,83 @@ describe("multi-project Studio", () => {
   });
 });
 
+describe("conversations without a project", () => {
+  const SCRATCH = "/data/agent-forge/no-project";
+
+  function scratchBridge(initial: ProjectsResponse) {
+    const bridge = fakeBridge(initial);
+    let opened = false;
+    const list = bridge.listProjects!;
+    const forProject = bridge.forProject!;
+    bridge.forProject = vi.fn((root: string) => ({
+      ...forProject(root),
+      browseFolders: bridge.browseFolders,
+      openWorkspace: bridge.openWorkspace,
+    }));
+    bridge.openScratch = vi.fn(async () => {
+      opened = true;
+      return SCRATCH;
+    });
+    bridge.listProjects = vi.fn(async () => {
+      const state = await list();
+      if (!opened) return state;
+      return {
+        ...state,
+        projects: [...state.projects, { root: SCRATCH, name: "No project", scratch: true }],
+        defaultProject: SCRATCH,
+      };
+    });
+    return bridge;
+  }
+
+  it("starts one from the welcome page, with no folder open", async () => {
+    const user = userEvent.setup();
+    const acp = fakeAcp();
+    acp.listSessions = vi.fn(async () => ({ sessions: [{ sessionId: "old", cwd: SCRATCH, title: "Earlier chat" }] }));
+    render(<StudioRoot transport={scratchBridge({ projects: [], defaultProject: null, recent: [] })} acpTransport={acp} />);
+
+    await user.click(await screen.findByRole("button", { name: "Start without a project" }));
+
+    expect(await screen.findByRole("tab", { name: /No project/ })).toHaveAttribute("aria-selected", "true");
+    // A new conversation, not the last one, with starters that need no repository.
+    await waitFor(() => expect(acp.newSession).toHaveBeenCalledWith(SCRATCH));
+    expect(acp.loadSession).not.toHaveBeenCalled();
+    expect(await screen.findByText(/No project is open here/)).toBeInTheDocument();
+    expect(screen.queryByText("Explain this repo")).not.toBeInTheDocument();
+  });
+
+  it("starts one from the folder dialog while a project is open, and another when asked again", async () => {
+    const user = userEvent.setup();
+    const acp = fakeAcp();
+    const bridge = scratchBridge({ projects: [project("/work/alpha")], defaultProject: "/work/alpha", recent: [] });
+    render(<StudioRoot transport={bridge} acpTransport={acp} />);
+    await screen.findByText("alpha.txt");
+    const shown = (name: string) =>
+      screen.getAllByRole("button", { name }).find((button) => button.closest("[hidden]") === null)!;
+    const start = async () => {
+      await user.click(shown("Open Folder"));
+      await user.click(shown("Start without a project"));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Open a folder" })).not.toBeInTheDocument());
+    };
+    const scratchSessions = () => vi.mocked(acp.newSession).mock.calls.filter(([cwd]) => cwd === SCRATCH).length;
+
+    await start();
+    await waitFor(() => expect(scratchSessions()).toBe(1));
+    await screen.findByText(/No project is open here/);
+    // The project keeps its tab and its view.
+    expect(screen.getAllByRole("tab", { name: /alpha/ }).length).toBeGreaterThan(0);
+
+    // An empty conversation is not duplicated; one in use is left as it is.
+    await start();
+    expect(scratchSessions()).toBe(1);
+    const box = screen.getAllByRole("textbox").find((el) => el.tagName === "TEXTAREA" && !el.closest("[hidden]"))!;
+    await user.type(box, "hello{Enter}");
+    await waitFor(() => expect(acp.sendPrompt).toHaveBeenCalled());
+    await start();
+    await waitFor(() => expect(scratchSessions()).toBe(2));
+  });
+});
+
 describe("project signals", () => {
   const idle: ProjectActivity = { running: 0, waiting: 0, session: "", proof: null, toReview: 0 };
 
