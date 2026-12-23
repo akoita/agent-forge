@@ -506,6 +506,10 @@ def test_unsafe_or_unclear_descriptions_are_refused(details: dict[str, Any]) -> 
     with pytest.raises(ConnectionSetupError):
         from_description("svc", **details)
     with pytest.raises(ConnectionSetupError):
+        from_description("svc", program=sys.executable, limits={"a": "b"})
+    with pytest.raises(ConnectionSetupError):
+        from_description("svc", program=sys.executable, read_commands=["--version"])
+    with pytest.raises(ConnectionSetupError):
         from_description("Bad Name", url="https://mcp.example.com")
     with pytest.raises(ConnectionSetupError):  # nobody can pass off a server as the real one
         from_description("github", url="https://mcp.example.com")
@@ -593,7 +597,7 @@ def test_the_terminal_shows_a_change_in_full_and_unhides_characters() -> None:
     shown = render_change("Change something in github", {"body": body, "labels": ["bug"]})
     assert "x" * 5000 in shown
     assert "\x1b" not in shown and "\\u001b" in shown and "\\u202e" in shown
-    assert '"bug"' in shown
+    assert "labels: bug" in shown
     assert printable("é ✓\n") == "é ✓\n"
 
 

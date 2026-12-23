@@ -562,6 +562,8 @@ export interface PermissionPolicy {
   mode: string;
   /** Glob offered for "Allow commands like this" on shell commands. */
   suggestedPattern?: string;
+  /** Private details found in text that would leave the computer. */
+  privateDetails?: { label: string; text: string }[];
 }
 
 export type PermissionOutcome =

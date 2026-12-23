@@ -22,6 +22,7 @@ from agent_forge.agent.journal import (
     is_side_effecting_tool,
 )
 from agent_forge.agent.models import AgentRun, ToolInvocation
+from agent_forge.agent.private_details import screen_outgoing
 from agent_forge.llm.base import Message, Role, ToolCall
 from agent_forge.llm.errors import ToolExecutionError
 from agent_forge.observability import (
@@ -491,6 +492,27 @@ async def _check_approval(
             )
             return None
         arguments = outcome.arguments
+
+    not_sent = screen_outgoing(
+        tool,
+        arguments,
+        run.messages,
+        person_sees_it=approval_gate is not None
+        and approval_gate.person_decides(tool_call.name, arguments, tool=tool),
+    )
+    if not_sent is not None:
+        await _record_tool_outcome(
+            run,
+            tool_call,
+            not_sent,
+            idempotency_key=idempotency_key,
+            side_effecting=side_effecting,
+            reused=False,
+            timestamp=datetime.now(UTC),
+            journal=journal,
+            event_bus=event_bus,
+        )
+        return None
 
     active_gate = approval_gate
     if active_gate is None:

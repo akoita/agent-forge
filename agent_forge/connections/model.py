@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 import tomllib
 from functools import lru_cache
 from pathlib import Path
@@ -48,6 +49,10 @@ class ServiceDefinition(BaseModel):
     command: str = ""
     """Program that starts a local MCP server over stdio."""
     args: list[str] = Field(default_factory=list)
+    program: str = ""
+    """Full path of a command-line tool the agent may run."""
+    read_commands: list[str] = Field(default_factory=list)
+    """Leading words of the tool's commands that run without asking: ``issue list``."""
     headers: dict[str, str] = Field(default_factory=dict)
     """Extra HTTP headers. They are saved in plain text, so they hold no secret."""
     auth: Literal["none", "token", "oauth"] = "none"
@@ -67,9 +72,11 @@ class ServiceDefinition(BaseModel):
 
     @model_validator(mode="after")
     def _check_transport(self) -> ServiceDefinition:
-        if bool(self.url) == bool(self.command):
-            msg = "Give either a URL or a command."
+        if sum(map(bool, (self.url, self.command, self.program))) != 1:
+            msg = "Give one of a URL, a server's command or a command-line tool."
             raise ValueError(msg)
+        if self.program:
+            self._check_program()
         if self.url:
             from urllib.parse import urlsplit
 
@@ -85,9 +92,25 @@ class ServiceDefinition(BaseModel):
             msg = "Browser sign-in works only for a server with a URL."
             raise ValueError(msg)
         elif self.auth == "token" and not self.token_env:
-            msg = "Name the variable that gives the local server its token."
+            msg = "Name the variable that the program reads its token from."
             raise ValueError(msg)
         return self
+
+    def _check_program(self) -> None:
+        if not Path(self.program).is_absolute():
+            msg = "Give the full path of the command-line tool."
+            raise ValueError(msg)
+        if self.limits:
+            msg = "A command-line tool's arguments cannot be fixed. Its changes always ask."
+            raise ValueError(msg)
+        if any(not item.split() or item.split()[0].startswith("-") for item in self.read_commands):
+            msg = "A command that runs without asking must start with a word, like 'issue list'."
+            raise ValueError(msg)
+
+    @property
+    def where(self) -> str:
+        """Its address, or what starts it, for people."""
+        return self.url or self.program or shlex.join([self.command, *self.args])
 
     @field_validator("headers")
     @classmethod

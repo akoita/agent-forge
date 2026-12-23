@@ -4,6 +4,11 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Connect services from Studio (#807, [guide](docs/features/connections.md)):** **Extensions → Connections** connects, checks, reviews and removes GitHub or any MCP server. It shows the same connections as `agent-forge connections`. A change shows as readable text with **Send** and **Don't send**.
+- **Connect a command-line tool such as `gh` ([guide](docs/features/connections.md#connect-a-command-line-tool)):** agents run it on your computer with the sign-in it already has. The commands you list run at once. Every other command shows in full and asks.
+- **Private details stay out of what agents send ([guide](docs/features/connections.md#private-details-stay-out)):** before an agent sends text to a service, a command-line tool or a pull request, Agent Forge checks it for home folders, account and computer names, and secrets. The agent must rewrite it first. Anything that remains is marked in the request you approve, and your saved keys never leave.
+
 ## [0.23.1] - 2026-12-23
 
 Sessions now name themselves from what you ask, and Studio gains Help, About and Quit. Agents can use GitHub and other services you connect from the terminal, and ask before every change. Terminal chat now runs your hooks and shares its model choice, skills and error explanations with Studio.

@@ -4,7 +4,9 @@ Connect a service once, and your agents can use it from `agent-forge run`, `agen
 
 ## Connect GitHub
 
-Run this in your project's folder:
+**In Studio:** open **Extensions**, then **Connections**, and press **Connect** on GitHub. Paste a token when it asks for one. The card then shows what the agent may do.
+
+**In a terminal:** run this in your project's folder:
 
 ```bash
 agent-forge connections add github
@@ -25,7 +27,7 @@ In a public repository, the agent sees only text from people who can push to it.
 
 ## Connect any other MCP server
 
-A server with an address, signing in through your browser:
+In Studio, use **Connect something else** in the same list. It follows the steps below. In a terminal, a server with an address, signing in through your browser:
 
 ```bash
 agent-forge connections add tracker --url https://mcp.example.com/mcp --oauth
@@ -43,13 +45,32 @@ agent-forge connections add notes --token-env NOTES_TOKEN -- npx -y notes-mcp@1.
 
 To hold every call to one place, fix an argument: `--limit team=OPS`, or a fact about the project such as `--limit 'repo={repo.name}'`. The facts are `repo.host`, `repo.path`, `repo.owner` and `repo.name`. A tool that does not take the argument stays off.
 
+## Connect a command-line tool
+
+A tool such as `gh` can work for your agents with the sign-in it already has. Say which commands only read:
+
+```bash
+agent-forge connections add gh --program gh --read "issue list" --read "issue view" --read "pr view"
+```
+
+In Studio, choose **Connect something else**, then **Command**.
+
+- Commands that start with those words run at once. Every other command shows in full and asks you.
+- The program runs on your computer, outside the sandbox, with your account. It starts in an empty folder, without a shell, and gets no API key from your environment.
+- If it reads its token from a variable, add `--token-env GH_TOKEN`. Agent Forge then keeps the token and passes it on.
+- Accept only commands that cannot change anything, whatever follows those words. `api` is not one: `gh api` can also write.
+
+When a service has an MCP server, prefer it. Its calls can be held to one repository, and a command-line tool's cannot.
+
 ## Manage connections
+
+Studio and the CLI work on the same connections, so a change in one shows in the other. In Studio, each card has **Check**, **Sign in again** and **Remove**.
 
 | Command | What it does |
 | --- | --- |
 | `agent-forge connections` | List your connections and the services ready to connect |
 | `agent-forge connections show NAME` | Test one, and show what an agent may do with it in this project |
-| `agent-forge connections review NAME` | Look at a server's tools again. New or changed tools stay off until you do |
+| `agent-forge connections review NAME` | Look at a server's tools again, or change a program's free commands. New or changed server tools stay off until you do |
 | `agent-forge connections sign-in NAME` | Sign in again, or replace the token |
 | `agent-forge connections remove NAME` | Disconnect, and delete the sign-in from this computer |
 
@@ -71,6 +92,19 @@ flowchart TD
 - No access level skips the question, not even **Full access**, and there is no "always allow".
 - The **Deny** approval mode refuses every change.
 - After the Super-Agent reads a service's text, merging, applying or pushing work asks each time in that chat.
+
+In Studio, the request shows every value that would be sent, as plain text, with **Send** and **Don't send** (**Run** and **Don't run** for a command). Invisible characters are written out, so they cannot hide anything.
+
+## Private details stay out
+
+Before you are asked, Agent Forge checks the text for private details of your computer: home folders, the project's location, your account and computer names, and what looks like a secret.
+
+- **First time:** nothing is sent, and the agent is told to rewrite the text.
+- **If it sends them again:** the request names each one and marks it in the text, and you decide.
+- **With nobody there:** the call stays refused.
+- **Your saved keys and tokens** are never sent, even if you approve.
+
+The check knows shapes and names, not meaning. Read the text before you say yes. Pull requests the agents open follow the same check.
 
 ## Runs with nobody there
 
@@ -95,13 +129,15 @@ Connections are in `~/.agent-forge/connections.json`. Tokens are in `credentials
 | `Not signed in` | Run `agent-forge connections sign-in NAME` |
 | `HTTP 401` or `403` | The token expired or lacks a permission. Sign in again with a new one |
 | `This project has no origin remote on github.com` | The connection works only in a project whose `origin` is on GitHub |
+| `There is no program called ...` | Install the tool, or give its full path |
 | `New: review it` or `Changed since you reviewed it` | Run `agent-forge connections review NAME` |
 
 ## Limits
 
 - `agent-forge resume`, Super-Agent threads, subagents, the Python SDK and the hosted service get no connections.
-- Studio uses your connections, but you add and remove them with the CLI for now.
-- Command-line tools cannot be connected yet ([RFC 012](../rfcs/012-connections-to-services-and-tools.md)).
+- Browser sign-in returns to the computer Agent Forge runs on. When Studio runs on another machine, use a token.
+- With nobody there, a command-line tool runs only its reads. `--allow-change` does not cover it.
+- One command may take up to 120 seconds.
 - Servers under `[mcp.servers]` keep [their own rules](extensions-and-mcp.md). There, **Full access** does skip the question unless you set `approval_mode = "prompt"`.
 
 ## Related

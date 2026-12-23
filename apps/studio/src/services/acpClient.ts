@@ -143,6 +143,9 @@ function parsePolicy(meta: unknown): PermissionPolicy | undefined {
     rule: text("rule"),
     mode: text("mode"),
     suggestedPattern: text("suggestedPattern") || undefined,
+    ...(Array.isArray(raw.privateDetails) && raw.privateDetails.length > 0
+      ? { privateDetails: raw.privateDetails as PermissionPolicy["privateDetails"] }
+      : {}),
   };
 }
 
