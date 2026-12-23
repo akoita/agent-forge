@@ -15,6 +15,8 @@ export interface ViewState {
   shortcuts: boolean;
   quickOpen: boolean;
   folderPicker: boolean;
+  /** The conversation the folder dialog moves into a project; null when it opens one. */
+  movingSession: string | null;
   /** The editor column shows the diff review instead of files. */
   reviewingDiff: boolean;
   activeDiffId: string | null;
@@ -54,6 +56,7 @@ export const INITIAL_VIEWS: ViewState = {
   shortcuts: false,
   quickOpen: false,
   folderPicker: false,
+  movingSession: null,
   reviewingDiff: false,
   activeDiffId: null,
   changes: false,

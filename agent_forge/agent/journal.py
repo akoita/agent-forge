@@ -344,6 +344,8 @@ class RunJournal:
             kind=kind,
             data=dict(data) if data is not None else {},
         )
+        if self._base_dir is None and self._explicit_path is None:
+            persistence.make_private(persistence._default_runs_dir())
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(entry.model_dump_json() + "\n")

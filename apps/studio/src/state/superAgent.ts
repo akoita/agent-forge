@@ -45,16 +45,23 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
   const [swarmDetail, setSwarmDetail] = useState<SwarmDetailResponse | null>(null);
   const { setStatus, setError, reportError } = notices;
 
+  // An answer about another folder than the one on screen is dropped.
+  const latest = useRef(client);
+  latest.current = client;
+
   const load = useCallback(async () => {
     if (!client.listThreads) return;
     try {
-      setThreads(await client.listThreads());
+      const next = await client.listThreads();
+      if (latest.current !== client) return;
+      setThreads(next);
     } catch {
       // The list refreshes on its own; a missed poll is not worth a banner.
     }
     if (!client.listSwarms) return;
     try {
-      setSwarms(await client.listSwarms());
+      const next = await client.listSwarms();
+      if (latest.current === client) setSwarms(next);
     } catch {
       // Same as the threads: the next poll tries again.
     }

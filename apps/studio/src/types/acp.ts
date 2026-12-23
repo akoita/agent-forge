@@ -35,6 +35,8 @@ export interface SessionInfo {
     forkedFrom?: string | null;
     /** The branch of the session's own worktree, while it has one. */
     worktreeBranch?: string | null;
+    /** Put away: listed apart, and never reopened by itself. */
+    archived?: boolean;
   };
 }
 
@@ -107,13 +109,21 @@ export interface SessionNewResult {
   sessionId: string;
   modes?: SessionModeState | null;
   configOptions: SessionConfigOption[];
-  _meta?: { agentForge?: { worktree?: SessionWorktreeInfo | null } };
+  _meta?: { cwd?: string; agentForge?: { worktree?: SessionWorktreeInfo | null } };
 }
 
 export interface SessionLoadResult {
   modes?: SessionModeState | null;
   configOptions: SessionConfigOption[];
-  _meta?: { agentForge?: { worktree?: SessionWorktreeInfo | null } };
+  _meta?: { cwd?: string; agentForge?: { worktree?: SessionWorktreeInfo | null } };
+}
+
+/** Where a conversation carries on after it moved into a project. */
+export interface SessionMoveResult {
+  sessionId: string;
+  cwd: string;
+  /** Files copied into the project. */
+  files: string[];
 }
 
 /** What merging a worktree session into the checked-out branch did. */
@@ -282,6 +292,9 @@ export interface RewindResult {
 }
 
 export const RENAME_SESSION_METHOD = "_agentforge/session/rename";
+export const ARCHIVE_SESSION_METHOD = "_agentforge/session/archive";
+export const DELETE_SESSION_METHOD = "_agentforge/session/delete";
+export const MOVE_SESSION_METHOD = "_agentforge/session/move";
 export const FORK_SESSION_METHOD = "_agentforge/session/fork";
 export const MERGE_SESSION_METHOD = "_agentforge/session/merge";
 export const SESSION_RECEIPTS_METHOD = "_agentforge/session/receipts";
@@ -615,6 +628,12 @@ export interface ACPTransport {
   checkModel?(sessionId: string): Promise<ModelCheckResult>;
   /** Optional: rename a session (Agent Forge extension). */
   renameSession?(sessionId: string, title: string): Promise<{ sessionId: string; title: string }>;
+  /** Optional: put a session away, or bring it back. */
+  archiveSession?(sessionId: string, archived: boolean): Promise<{ sessionId: string; archived: boolean }>;
+  /** Optional: delete a session for good, with its own folder when it has one. */
+  deleteSession?(sessionId: string): Promise<{ sessionId: string }>;
+  /** Optional: move a conversation without a project, and its files, into the folder `path`. */
+  moveSession?(sessionId: string, path: string): Promise<SessionMoveResult>;
   /** Optional: copy a session up to `turn`, with that turn's files unless `code` is false. */
   forkSession?(sessionId: string, turn: number, code?: boolean): Promise<ForkResult>;
   /** Optional: merge a worktree session into the checked-out branch. */

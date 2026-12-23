@@ -24,6 +24,9 @@ const CHOICES: { scope: RewindScope; title: string; detail: string }[] = [
 /** Roughly the open menu's height, to choose whether it opens up or down. */
 const MENU_HEIGHT = 200;
 
+/** The open menu's width, as in the stylesheet. */
+const MENU_WIDTH = 300;
+
 const FORK_CHOICES: { code: boolean; title: string; detail: string }[] = [
   {
     code: true,
@@ -132,7 +135,8 @@ export function TurnMenu({
       setPosition(null);
       return;
     }
-    const right = Math.max(window.innerWidth - rect.right, 8);
+    // Under the button's right edge, but never past either side of the window.
+    const right = Math.max(Math.min(window.innerWidth - rect.right, window.innerWidth - MENU_WIDTH - 8), 8);
     const below = window.innerHeight - rect.bottom;
     setPosition(
       below >= MENU_HEIGHT || below >= rect.top

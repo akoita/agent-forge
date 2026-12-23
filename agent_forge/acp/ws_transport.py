@@ -33,7 +33,12 @@ from agent_forge.acp.browser_signin import COOKIE_MAX_AGE
 from agent_forge.acp.preview import PREVIEW_HOST, PortForwarder, PreviewError
 from agent_forge.acp.provider_keys import ProviderKeyService, register_provider_key_routes
 from agent_forge.acp.sandbox_images import register_sandbox_image_routes
-from agent_forge.acp.scratch import SCRATCH_NAME, ensure_scratch_root, scratch_root
+from agent_forge.acp.scratch import (
+    SCRATCH_NAME,
+    ensure_scratch_root,
+    is_conversation_folder,
+    scratch_root,
+)
 from agent_forge.acp.studio_layout import LayoutStore, StudioLayout, register_layout_routes
 from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
 from agent_forge.acp.super_swarms import SwarmService
@@ -544,7 +549,10 @@ def _projects_payload(workspace: WorkspaceHolder, layouts: LayoutStore) -> dict[
     recent = [
         path
         for path in layouts.recent_workspaces()
-        if path not in open_set and path != str(scratch) and Path(path).is_dir()
+        if path not in open_set
+        and path != str(scratch)
+        and not is_conversation_folder(path)
+        and Path(path).is_dir()
     ]
     default = workspace.default_root
     return {
@@ -774,7 +782,7 @@ def _register_workspace_select_routes(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         _logger.info("Studio project closed: %s", root)
         # Busy sandboxes finish their turn; idle ones of this project stop now.
-        await sandbox_pool.close_workspace(str(root))
+        await sandbox_pool.close_workspace(str(root), nested=root == scratch_root())
         return await asyncio.to_thread(_projects_payload, workspace, layouts)
 
 
@@ -786,7 +794,7 @@ def _register_workspace_scratch_route(
 ) -> None:
     @app.post("/workspace/scratch")
     async def workspace_scratch(request: Request) -> dict[str, Any]:
-        """Open the folder for conversations without a project."""
+        """Open the view for conversations without a project."""
         auth.authenticate_http(request, require_csrf=True)
         try:
             root = await asyncio.to_thread(ensure_scratch_root)
@@ -1289,7 +1297,7 @@ def create_acp_ws_app(
         signature_policy=_image_signature_policy(config_loader or load_config),
     )
     register_sandbox_image_routes(app, auth, app.state.sandbox_images)
-    register_layout_routes(app, auth, layouts, lambda: workspace.root)
+    register_layout_routes(app, auth, layouts, lambda: workspace.project_root)
     register_extension_routes(app, auth, lambda: workspace.root, config_loader or load_config)
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)

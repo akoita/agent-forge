@@ -136,7 +136,7 @@ describe("multi-project Studio", () => {
 });
 
 describe("conversations without a project", () => {
-  const SCRATCH = "/data/agent-forge/no-project";
+  const SCRATCH = "/data/agent-forge/conversations";
 
   function scratchBridge(initial: ProjectsResponse) {
     const bridge = fakeBridge(initial);
@@ -157,7 +157,7 @@ describe("conversations without a project", () => {
       if (!opened) return state;
       return {
         ...state,
-        projects: [...state.projects, { root: SCRATCH, name: "No project", scratch: true }],
+        projects: [...state.projects, { root: SCRATCH, name: "Conversations", scratch: true }],
         defaultProject: SCRATCH,
       };
     });
@@ -170,7 +170,7 @@ describe("conversations without a project", () => {
     acp.listSessions = vi.fn(async () => ({ sessions: [{ sessionId: "old", cwd: SCRATCH, title: "Earlier chat" }] }));
     render(<StudioRoot transport={scratchBridge({ projects: [], defaultProject: null, recent: [] })} acpTransport={acp} />);
 
-    expect(await screen.findByRole("tab", { name: /No project/ })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("tab", { name: /Conversations/ })).toHaveAttribute("aria-selected", "true");
     // A new conversation, not the last one, with starters that need no repository.
     await waitFor(() => expect(acp.newSession).toHaveBeenCalledWith(SCRATCH));
     expect(acp.loadSession).not.toHaveBeenCalled();
@@ -210,6 +210,107 @@ describe("conversations without a project", () => {
     await user.click(gamma);
     await waitFor(() => expect(screen.getAllByRole("tab", { name: /gamma/ }).length).toBeGreaterThan(0));
     expect(bridge.closeProject).not.toHaveBeenCalled();
+  });
+
+  /** Two saved conversations with a folder each, and a client per folder. */
+  function ownFolders(bridge: WorkspaceTransport) {
+    let saved = [
+      { sessionId: "a", cwd: `${SCRATCH}/a`, title: "First", _meta: { turnCount: 1 } },
+      { sessionId: "b", cwd: `${SCRATCH}/b`, title: "Second", _meta: { turnCount: 1 } },
+    ];
+    const writes: string[] = [];
+    const forProject = bridge.forProject!;
+    bridge.forProject = vi.fn((root: string) => {
+      const client = forProject(root);
+      if (root !== SCRATCH) return client;
+      client.listTree = vi.fn(async () => {
+        throw new Error("The folder of every conversation is never listed");
+      });
+      client.forFolder = vi.fn((folder: string) => {
+        const name = `${folder.split("/").pop()}.txt`;
+        return {
+          ...client,
+          getWorkspaceRoot: () => folder,
+          listTree: async () => [{ path: name, name, kind: "file" as const, size: 1, mtime_ns: 1 }],
+          writeFile: async (path: string) => {
+            writes.push(`${folder}/${path}`);
+            return { path, size: 0, mtime_ns: 1 };
+          },
+        };
+      });
+      return client;
+    });
+    const acp = fakeAcp();
+    acp.listSessions = vi.fn(async (cwd?: string) => ({ sessions: cwd === SCRATCH ? saved : [] }));
+    acp.loadSession = vi.fn(async (id: string) => ({ configOptions: [], _meta: { cwd: `${SCRATCH}/${id}` } }));
+    const drop = (id: string) => {
+      saved = saved.filter((info) => info.sessionId !== id);
+    };
+    acp.renameSession = vi.fn(async (sessionId: string, title: string) => ({ sessionId, title }));
+    acp.deleteSession = vi.fn(async (sessionId: string) => {
+      drop(sessionId);
+      return { sessionId };
+    });
+    acp.moveSession = vi.fn(async (sessionId: string, path: string) => {
+      drop(sessionId);
+      return { sessionId, cwd: path, files: [] };
+    });
+    return { acp, writes };
+  }
+  const opened = { projects: [{ root: SCRATCH, name: "Conversations", scratch: true }], defaultProject: SCRATCH, recent: [] };
+
+  it("shows each conversation's own files, and the next one's after a delete", async () => {
+    const user = userEvent.setup();
+    const bridge = scratchBridge(opened);
+    const { acp } = ownFolders(bridge);
+    render(<StudioRoot transport={bridge} acpTransport={acp} />);
+    expect(await screen.findByText("a.txt")).toBeInTheDocument();
+    expect(screen.queryByText(/never listed/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Sessions" }));
+    await user.click(await screen.findByRole("button", { name: "More for First" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Delete/ }));
+    await user.click(within(screen.getByRole("group", { name: "Delete First?" })).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(acp.deleteSession).toHaveBeenCalledWith("a"));
+    expect(await screen.findByText("b.txt")).toBeInTheDocument();
+    expect(screen.queryByText("a.txt")).not.toBeInTheDocument();
+  });
+
+  it("moves a conversation to a project and shows it there", async () => {
+    const user = userEvent.setup();
+    const bridge = scratchBridge(opened);
+    const { acp } = ownFolders(bridge);
+    render(<StudioRoot transport={bridge} acpTransport={acp} />);
+    await screen.findByText("a.txt");
+    await user.click(screen.getByRole("button", { name: "Sessions" }));
+    await user.click(await screen.findByRole("button", { name: "More for First" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Move to a project/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Move to a project" });
+    expect(dialog).toHaveTextContent("“First” carries on");
+    await waitFor(() => expect(within(dialog).getByLabelText("Folder path")).toHaveValue("/work"));
+    await user.click(within(dialog).getByRole("button", { name: "Move here" }));
+    await waitFor(() => expect(acp.moveSession).toHaveBeenCalledWith("a", "/work"));
+    await waitFor(() => expect(acp.loadSession).toHaveBeenCalledWith("a", "/work"));
+    expect(screen.getAllByRole("tab", { name: /work/, selected: true }).length).toBeGreaterThan(0);
+  });
+
+  it("says why a move was refused, and changes nothing", async () => {
+    const user = userEvent.setup();
+    const bridge = scratchBridge(opened);
+    const { acp } = ownFolders(bridge);
+    acp.moveSession = vi.fn(async () => {
+      throw new Error("/work already has notes.md");
+    });
+    render(<StudioRoot transport={bridge} acpTransport={acp} />);
+    await screen.findByText("a.txt");
+    await user.click(screen.getByRole("button", { name: "Sessions" }));
+    await user.click(await screen.findByRole("button", { name: "More for First" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Move to a project/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Move to a project" });
+    await waitFor(() => expect(within(dialog).getByLabelText("Folder path")).toHaveValue("/work"));
+    await user.click(within(dialog).getByRole("button", { name: "Move here" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("already has notes.md");
+    expect(bridge.openWorkspace).not.toHaveBeenCalled();
   });
 
   it("falls back to the welcome page when the conversation cannot start", async () => {

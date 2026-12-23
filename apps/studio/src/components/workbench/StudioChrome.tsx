@@ -74,9 +74,9 @@ export function StudioFooter() {
 /** Dialogs and pickers drawn over the workbench. */
 export function StudioDialogs({ history, onPickHistory }: { history: HistoryItem[]; onPickHistory: (item: HistoryItem) => void }) {
   const { store, actions } = useStudio();
-  const { views, viewDispatch, conn, keys, tree, client } = store;
+  const { views, viewDispatch, agent, conn, keys, tree, client } = store;
   const close = useCallback(
-    (view: "palette" | "shortcuts" | "quickOpen" | "folderPicker") =>
+    (view: "palette" | "shortcuts" | "quickOpen") =>
       viewDispatch({ type: "set", patch: { [view]: false } }),
     [viewDispatch],
   );
@@ -97,9 +97,14 @@ export function StudioDialogs({ history, onPickHistory }: { history: HistoryItem
         currentRoot={store.scratch ? "" : conn.workspaceRoot}
         busy={conn.openingWorkspace}
         browse={browse}
-        onOpenFolder={store.openWorkspace}
-        onStartScratch={store.startScratch}
-        onCancel={() => close("folderPicker")}
+        moving={
+          views.movingSession
+            ? agent.sessions.find((info) => info.sessionId === views.movingSession)?.title || "Untitled session"
+            : undefined
+        }
+        onOpenFolder={views.movingSession ? store.moveSession : store.openWorkspace}
+        onStartScratch={views.movingSession ? undefined : store.startScratch}
+        onCancel={() => viewDispatch({ type: "set", patch: { folderPicker: false, movingSession: null } })}
       />
       <ApiKeysDialog
         open={conn.connected && views.apiKeys.open}

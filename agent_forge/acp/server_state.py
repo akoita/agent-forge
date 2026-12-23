@@ -443,6 +443,7 @@ def _map_session_summary(summary: SessionSummary) -> dict[str, Any]:
             "outcome": summary.last_outcome,
             "forkedFrom": summary.forked_from or None,
             "worktreeBranch": summary.worktree_branch or None,
+            "archived": summary.archived,
         },
     }
 
@@ -522,3 +523,8 @@ class _ServerState:
         def _session_modes_and_config(self, session: ACPSession) -> dict[str, Any]: ...
 
         def _session_folders(self, cwd: str) -> set[str]: ...
+
+        def _stored_session(self, raw_id: Any) -> Any: ...
+
+        @property
+        def thread_service(self) -> ThreadService: ...

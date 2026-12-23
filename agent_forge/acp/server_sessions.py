@@ -23,6 +23,12 @@ from agent_forge.acp.protocol import (
     model_providers,
     translate_acp_mcp_servers,
 )
+from agent_forge.acp.scratch import (
+    create_folder,
+    is_conversation_folder,
+    is_scratch_root,
+    owns_folder,
+)
 from agent_forge.acp.server_state import (
     _LIST_PAGE_SIZE,
     _VALID_APPROVAL_MODES,
@@ -148,7 +154,11 @@ class SessionLifecycleMixin(_ServerState):
         incoming_mcp: dict[str, MCPServerSettings],
     ) -> ACPSession | None:
         dev_session = self._session_store.load(session_id)
-        target_cwd = str(Path(raw_cwd).resolve()) if raw_cwd else dev_session.repo_path
+        # A conversation without a project keeps its own folder.
+        named = bool(raw_cwd) and not is_scratch_root(raw_cwd)
+        target_cwd = str(Path(raw_cwd).resolve()) if named else dev_session.repo_path
+        if owns_folder(target_cwd):
+            create_folder(Path(target_cwd).name)
         if not target_cwd or not Path(target_cwd).is_dir():
             return None
         acp_meta = dev_session.metadata.get("acp")
@@ -264,6 +274,8 @@ class SessionLifecycleMixin(_ServerState):
             except SessionWorktreeError as exc:
                 await self._send_json(make_error(req_id, JSONRPC_INVALID_REQUEST, str(exc)))
                 return
+        if is_scratch_root(resolved_cwd):
+            resolved_cwd = str(create_folder(session_id))
         session = self._create_acp_session(
             session_id=session_id,
             cwd=resolved_cwd,
@@ -279,7 +291,10 @@ class SessionLifecycleMixin(_ServerState):
         await self._send_json(
             make_response(
                 req_id,
-                {"sessionId": session_id, **self._session_modes_and_config(session)},
+                {
+                    "sessionId": session_id,
+                    **self._session_modes_and_config(session),
+                },
             )
         )
         await self._send_available_commands(session_id)
@@ -293,7 +308,7 @@ class SessionLifecycleMixin(_ServerState):
     ) -> ACPSession | None:
         session = self._sessions.get(session_id)
         if session is not None:
-            if raw_cwd:
+            if raw_cwd and not is_scratch_root(raw_cwd):
                 session.cwd = str(Path(raw_cwd).resolve())
             if incoming_mcp:
                 session.mcp_servers.update(incoming_mcp)
@@ -322,9 +337,10 @@ class SessionLifecycleMixin(_ServerState):
                 )
             )
             return None
+        scratch = is_scratch_root(raw_cwd)
         return self._create_acp_session(
             session_id=session_id,
-            cwd=str(Path(raw_cwd).resolve()),
+            cwd=str(create_folder(session_id) if scratch else Path(raw_cwd).resolve()),
             mcp_servers=incoming_mcp,
         )
 
@@ -392,7 +408,14 @@ class SessionLifecycleMixin(_ServerState):
 
         raw_cwd = str(params.get("cwd", "") or "").strip()
         cwd_filter = Path(raw_cwd).resolve() if raw_cwd else None
-        summaries = self._session_store.list_sessions(repo_path=cwd_filter)
+        if cwd_filter is not None and is_scratch_root(cwd_filter):
+            summaries = [
+                item
+                for item in self._session_store.list_sessions()
+                if is_conversation_folder(item.repo_path)
+            ]
+        else:
+            summaries = self._session_store.list_sessions(repo_path=cwd_filter)
         page = summaries[offset : offset + _LIST_PAGE_SIZE]
         result: dict[str, Any] = {"sessions": [_map_session_summary(item) for item in page]}
         if offset + _LIST_PAGE_SIZE < len(summaries):

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
-from agent_forge.acp.scratch import scratch_root
+from agent_forge.acp.scratch import is_conversation_folder, scratch_root
 from agent_forge.acp.workspace import WorkspaceBridge
 
 if TYPE_CHECKING:
@@ -48,6 +48,8 @@ class WorkspaceHolder:
 
     def __init__(self, root: str | Path | None, *, browse_start: str | Path | None = None) -> None:
         self._bridges: dict[Path, WorkspaceBridge] = {}
+        # Folders of conversations without a project, served while their parent is open.
+        self._conversations: dict[Path, WorkspaceBridge] = {}
         self._default: Path | None = None
         if root is not None:
             bridge = WorkspaceBridge(root)
@@ -71,7 +73,9 @@ class WorkspaceHolder:
         """The bridge of this request's project, or ``None`` when no folder is open."""
         scoped = _request_project.get()
         key = scoped if scoped is not None else self._default
-        return self._bridges.get(key) if key is not None else None
+        if key is None:
+            return None
+        return self._bridges.get(key) or self._conversations.get(key)
 
     @property
     def root(self) -> Path | None:
@@ -80,9 +84,15 @@ class WorkspaceHolder:
         return bridge.root if bridge is not None else None
 
     @property
+    def project_root(self) -> Path | None:
+        """Like :attr:`root`, with one answer for every conversation without a project."""
+        root = self.root
+        return scratch_root() if root is not None and is_conversation_folder(root) else root
+
+    @property
     def suggested_path(self) -> Path:
         """Folder the Studio picker starts from: the open workspace, else the launch folder."""
-        root = self.root
+        root = self.project_root
         return root if root is not None and root != scratch_root() else self._browse_start
 
     def require(self) -> WorkspaceBridge:
@@ -98,7 +108,16 @@ class WorkspaceHolder:
             target = _absolute_host_path(raw_path)
         except ValueError:
             return None
-        return target if target in self._bridges else None
+        if target in self._bridges:
+            return target
+        if scratch_root() not in self._bridges or not is_conversation_folder(target):
+            return None
+        if not target.is_dir():
+            self._conversations.pop(target, None)
+            return None
+        if target not in self._conversations:
+            self._conversations[target] = WorkspaceBridge(target)
+        return target
 
     @contextlib.contextmanager
     def scope(self, raw_path: str | None) -> Iterator[None]:
@@ -162,9 +181,11 @@ class WorkspaceHolder:
             LookupError: If no open project matches ``raw_path``.
         """
         root = self.find(raw_path)
-        if root is None:
+        if root is None or root not in self._bridges:
             raise LookupError(_PROJECT_NOT_OPEN_DETAIL)
         del self._bridges[root]
+        if root == scratch_root():
+            self._conversations.clear()
         if self._default == root:
             self._default = next(reversed(self._bridges), None)
         return root

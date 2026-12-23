@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import time
 from collections.abc import Awaitable, Callable
@@ -147,6 +148,16 @@ class SessionCheckpoints:
             store = CheckpointStore(cwd)
             self._stores[cwd] = store
         return store
+
+    def copy_history(self, source: str, target: str) -> None:
+        """Start *target*'s undo history as a copy of *source*'s."""
+        origin, copy = self.store_for(source), self.store_for(target)
+        if origin is not None and copy is not None and origin.git_dir.is_dir():
+            shutil.copytree(origin.git_dir, copy.git_dir, dirs_exist_ok=True)
+
+    def forget(self, cwd: str) -> None:
+        """Drop the open store of a folder that is gone."""
+        self._stores.pop(cwd, None)
 
     async def _take(
         self,
