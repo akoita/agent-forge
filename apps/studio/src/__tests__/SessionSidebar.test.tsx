@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { SessionSidebar, relativeTime, sessionStatus } from "../components/SessionSidebar";
+import { relativeTime, sessionStatus } from "../components/SessionRow";
+import { SessionSidebar } from "../components/SessionSidebar";
 import { alertText, badgedTitle } from "../hooks/useSessionAlerts";
 import type { SessionInfo } from "../types/acp";
 
@@ -43,6 +44,49 @@ function renderSidebar(overrides: Partial<Parameters<typeof SessionSidebar>[0]> 
 }
 
 describe("SessionSidebar", () => {
+  it("archives, moves and deletes from a row's menu, and asks before deleting", async () => {
+    const user = userEvent.setup();
+    const props = renderSidebar({ onArchive: vi.fn(), onDelete: vi.fn(), onMove: vi.fn(), ownFolders: true });
+    const pick = async (name: RegExp) => {
+      await user.click(screen.getByRole("button", { name: "More for Fix login" }));
+      await user.click(screen.getByRole("menuitem", { name }));
+    };
+    await pick(/^Archive/);
+    expect(props.onArchive).toHaveBeenCalledWith("s3", true);
+    await pick(/^Move to a project/);
+    expect(props.onMove).toHaveBeenCalledWith("s3");
+
+    await pick(/^Delete/);
+    expect(props.onDelete).not.toHaveBeenCalled();
+    let question = screen.getByRole("group", { name: "Delete Fix login?" });
+    expect(question).toHaveTextContent("Its messages and its files are removed for good.");
+    await user.click(within(question).getByRole("button", { name: "Keep" }));
+    expect(props.onDelete).not.toHaveBeenCalled();
+    await pick(/^Delete/);
+    question = screen.getByRole("group", { name: "Delete Fix login?" });
+    await user.click(within(question).getByRole("button", { name: "Delete" }));
+    expect(props.onDelete).toHaveBeenCalledWith("s3");
+  });
+
+  it("keeps archived sessions apart, finds them in a search and restores them", async () => {
+    const user = userEvent.setup();
+    const put = { ...sessions[2], _meta: { turnCount: 2, archived: true } };
+    const props = renderSidebar({ sessions: [sessions[0], put], onArchive: vi.fn() });
+    expect(screen.queryByText("Fix login")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Archived/ }));
+    expect(screen.getByText("Fix login")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Archived/ }));
+    await user.type(screen.getByRole("searchbox"), "login");
+    await user.click(screen.getByRole("button", { name: "More for Fix login" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Restore/ }));
+    expect(props.onArchive).toHaveBeenCalledWith("s3", false);
+  });
+
+  it("does not act on a session whose turn runs", () => {
+    renderSidebar({ workingSessionIds: ["s1"], onDelete: vi.fn() });
+    expect(screen.getByRole("button", { name: "More for Add a health endpoint" })).toBeDisabled();
+  });
+
   it("lists sessions with status, turns and the fork origin", () => {
     renderSidebar();
     const list = screen.getByRole("list", { name: "Sessions in this folder" });

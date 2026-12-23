@@ -804,6 +804,8 @@ export interface WorkspaceTransport {
   closeProject?(root: string): Promise<ProjectsResponse>;
   /** A client for the open project `root` that shares this one's sign-in. */
   forProject?(root: string): WorkspaceTransport;
+  /** A client like this one whose files, terminal and threads are those of `folder`, one conversation's own folder. */
+  forFolder?(folder: string): WorkspaceTransport;
   /** The project this client works in, or "" when it is not tied to one. */
   getProject?(): string;
   /** WebSocket URL of this client's terminal. */

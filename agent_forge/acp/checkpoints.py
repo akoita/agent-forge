@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_forge.acp.hunks import file_hunks, is_binary, merge, whole_file_hunk
+from agent_forge.agent.persistence import make_private
 from agent_forge.host_git import git_argv
 
 #: Environment variable that moves the checkpoint store.
@@ -193,6 +194,8 @@ class CheckpointStore:
         if not self.workspace.is_dir():
             raise CheckpointError(f"Workspace folder not found: {self.workspace}")
         if not (self.git_dir / "HEAD").is_file():
+            if self.git_dir.parent == default_checkpoint_root():
+                make_private(self.git_dir.parent)
             self.git_dir.mkdir(parents=True, exist_ok=True)
             self._git("init", "--quiet")
         for key, value in (

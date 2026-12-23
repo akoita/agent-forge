@@ -88,7 +88,7 @@ test.describe("without a folder", () => {
   });
 
   test("Studio opens on a prompt box that needs no folder", async ({ page }) => {
-    const scratch = { root: "/data/no-project", name: "No project", scratch: true };
+    const scratch = { root: "/data/conversations", name: "Conversations", scratch: true };
     let opened = false;
     await page.route("**/workspace/scratch", (route) => {
       opened = true;

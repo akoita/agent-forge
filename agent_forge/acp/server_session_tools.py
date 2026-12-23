@@ -11,6 +11,7 @@ from agent_forge.acp.protocol import (
     make_error,
     make_response,
 )
+from agent_forge.acp.scratch import ConversationFolderError, is_conversation_folder
 from agent_forge.acp.server_state import (
     ACPSession,
     _ServerState,
@@ -155,6 +156,7 @@ class SessionToolsMixin(_ServerState):
             turn = int(params.get("turn", 0))
         except (TypeError, ValueError):
             turn = 0
+        own_folder = session.cwd if is_conversation_folder(session.cwd) else None
         try:
             result = await fork_session(
                 session.dev_session,
@@ -164,8 +166,9 @@ class SessionToolsMixin(_ServerState):
                 staged=session.staged,
                 checkpoints=self._checkpoints,
                 in_worktree=session.worktree is not None,
+                own_folder=own_folder,
             )
-        except SessionAdminError as exc:
+        except (SessionAdminError, ConversationFolderError) as exc:
             await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, str(exc)))
             return
         self._session_store.save(result.session)
@@ -173,7 +176,12 @@ class SessionToolsMixin(_ServerState):
 
     def _session_folders(self, cwd: str) -> set[str]:
         """Folders that loaded sessions of *cwd* work in, so their sandboxes stay warm."""
-        return {s.work_dir for s in self._sessions.values() if s.cwd == cwd}
+        scratch = is_conversation_folder(cwd)
+        return {
+            s.work_dir
+            for s in self._sessions.values()
+            if s.cwd == cwd or (scratch and is_conversation_folder(s.cwd))
+        }
 
     async def _handle_session_merge(
         self,

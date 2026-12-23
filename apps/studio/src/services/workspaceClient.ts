@@ -51,6 +51,8 @@ interface SharedAuth {
 interface ProjectScope {
   auth: SharedAuth;
   project: string;
+  /** Folder inside the project that requests work in; the project itself when absent. */
+  folder?: string;
 }
 
 /** Query parameter that names the project a request works in. */
@@ -87,6 +89,8 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
   private readonly auth: SharedAuth;
   /** The project this client works in, or "" for the base client. */
   private readonly project: string;
+  /** The folder requests name instead of the project: one conversation's own folder. */
+  private readonly folder: string;
   private workspaceRoot = "";
   private suggestedWorkspace = "";
 
@@ -102,7 +106,8 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       reauthing: null,
     };
     this.project = scope?.project ?? "";
-    this.workspaceRoot = this.project;
+    this.folder = scope?.folder ?? this.project;
+    this.workspaceRoot = this.folder;
     this.createSocket =
       webSocketFactory ?? (globalThis.WebSocket as unknown as WebSocketConstructor | undefined);
   }
@@ -175,14 +180,19 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   /** Add this client's project to `path`, for URLs that cannot carry a header. */
   private scoped(path: string): string {
-    if (!this.project) return path;
+    if (!this.folder) return path;
     const sep = path.includes("?") ? "&" : "?";
-    return `${path}${sep}${PROJECT_QUERY_KEY}=${encodeURIComponent(this.project)}`;
+    return `${path}${sep}${PROJECT_QUERY_KEY}=${encodeURIComponent(this.folder)}`;
   }
 
   /** A client that works in the open project `root` and shares this client's sign-in. */
   forProject(root: string): HttpWorkspaceClient {
     return new HttpWorkspaceClient(this.baseUrl, this.createSocket, { auth: this.auth, project: root });
+  }
+
+  /** {@inheritDoc WorkspaceTransport.forFolder} */
+  forFolder(folder: string): HttpWorkspaceClient {
+    return new HttpWorkspaceClient(this.baseUrl, this.createSocket, { auth: this.auth, project: this.project, folder });
   }
 
   /** The project this client works in, or "" for a client that is not tied to one. */
@@ -346,9 +356,9 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   /** Name this client's project on a request, so the bridge serves that project. */
   private withProject(init: RequestInit): RequestInit {
-    if (!this.project) return init;
+    if (!this.folder) return init;
     const headers = new Headers(init.headers);
-    headers.set(PROJECT_HEADER, encodeURIComponent(this.project));
+    headers.set(PROJECT_HEADER, encodeURIComponent(this.folder));
     return { ...init, headers };
   }
 
@@ -392,7 +402,8 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       throw new Error(await parseErrorDetail(resp));
     }
     const data = (await resp.json()) as { workspaceRoot: string };
-    this.workspaceRoot = data.workspaceRoot;
+    // A project's client keeps working in its own project.
+    if (!this.project) this.workspaceRoot = data.workspaceRoot;
     this.suggestedWorkspace = data.workspaceRoot;
     return data.workspaceRoot;
   }
@@ -445,7 +456,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     } finally {
       this.auth.csrfToken = "";
       this.auth.bearerToken = "";
-      this.workspaceRoot = this.project;
+      this.workspaceRoot = this.folder;
       this.suggestedWorkspace = "";
     }
   }

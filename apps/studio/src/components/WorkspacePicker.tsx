@@ -10,6 +10,8 @@ interface WorkspacePickerProps {
   /** Path of the workspace open now, or "" when none is open. */
   currentRoot: string;
   busy: boolean;
+  /** Title of the conversation to move into the folder; absent when the dialog opens a folder. */
+  moving?: string;
   browse: (path: string) => Promise<FolderListing>;
   onOpenFolder: (path: string, create: boolean) => Promise<void>;
   /** Start a conversation that needs no folder. */
@@ -26,6 +28,7 @@ export function WorkspacePicker({
   initialPath,
   currentRoot,
   busy,
+  moving,
   browse,
   onOpenFolder,
   onStartScratch,
@@ -128,7 +131,7 @@ export function WorkspacePicker({
       >
         <DialogHeader
           titleId="workspace-picker-title"
-          title="Open a folder"
+          title={moving ? "Move to a project" : "Open a folder"}
           icon={FolderOpen}
           onClose={onCancel}
           closeLabel="Close folder picker"
@@ -169,7 +172,12 @@ export function WorkspacePicker({
 
         <div className="dialog-body">
           <p className="dialog-hint">
-            {currentRoot ? (
+            {moving ? (
+              <>
+                Pick the project where “{moving}” carries on. Its files are copied there and never replace one of
+                yours.
+              </>
+            ) : currentRoot ? (
               <>
                 Open now: <code>{currentRoot}</code>
               </>
@@ -240,7 +248,7 @@ export function WorkspacePicker({
                 disabled={busy || !newFolderName.trim()}
               >
                 <FolderPlus size={14} aria-hidden="true" />
-                Create and open
+                {moving ? "Create and move" : "Create and open"}
               </button>
             </div>
           </form>
@@ -273,7 +281,7 @@ export function WorkspacePicker({
               className="btn-primary"
               disabled={busy || !pathInput.trim()}
             >
-              {busy ? "Opening..." : "Open"}
+              {moving ? (busy ? "Moving..." : "Move here") : busy ? "Opening..." : "Open"}
             </button>
           </div>
         </footer>

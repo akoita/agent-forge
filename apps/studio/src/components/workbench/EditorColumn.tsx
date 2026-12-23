@@ -253,6 +253,8 @@ export function EditorColumn({ visible }: { visible: boolean }) {
         </>
       )}
       <TerminalPanel
+        // One terminal per folder: a conversation without a project has its own.
+        key={conn.workspaceRoot}
         open={views.terminal}
         fill={terminalFills}
         onReauthenticate={client.reauthenticate?.bind(client)}

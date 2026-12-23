@@ -32,6 +32,7 @@ import type {
   AttributionResult,
   ForkResult,
   SessionMergeResult,
+  SessionMoveResult,
   SessionTurnReceipt,
 } from "../types/acp";
 import {
@@ -40,6 +41,9 @@ import {
   FORK_SESSION_METHOD,
   MERGE_SESSION_METHOD,
   RENAME_SESSION_METHOD,
+  ARCHIVE_SESSION_METHOD,
+  DELETE_SESSION_METHOD,
+  MOVE_SESSION_METHOD,
   SESSION_RECEIPTS_METHOD,
   PLAN_COMMENT_METHOD,
   PLAN_EDIT_METHOD,
@@ -433,6 +437,18 @@ export class WebSocketACPClient implements ACPTransport {
 
   async renameSession(sessionId: string, title: string): Promise<{ sessionId: string; title: string }> {
     return this.call(RENAME_SESSION_METHOD, { sessionId, title });
+  }
+
+  async archiveSession(sessionId: string, archived: boolean): Promise<{ sessionId: string; archived: boolean }> {
+    return this.call(ARCHIVE_SESSION_METHOD, { sessionId, archived });
+  }
+
+  async deleteSession(sessionId: string): Promise<{ sessionId: string }> {
+    return this.call(DELETE_SESSION_METHOD, { sessionId });
+  }
+
+  async moveSession(sessionId: string, path: string): Promise<SessionMoveResult> {
+    return this.call<SessionMoveResult>(MOVE_SESSION_METHOD, { sessionId, path });
   }
 
   async forkSession(sessionId: string, turn: number, code = true): Promise<ForkResult> {

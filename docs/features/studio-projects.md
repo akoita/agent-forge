@@ -48,12 +48,22 @@ A reload keeps every open project. If the bridge restarts while the page stays o
 Ask a question or try an idea without opening a folder:
 
 1. Start Studio with no folder open: it opens on an empty conversation, so type in the prompt box. The page also offers **Open folder** and your recent projects. With a project open, click **+** in the top bar and choose **Start without a project** at the bottom of **Open a folder**. In the command palette it is **New conversation without a project**.
-2. Studio adds a **No project** tab with a new conversation. Your open projects keep their tabs and their agents.
+2. Studio shows it under a **Conversations** tab. Your open projects keep their tabs and their agents.
 3. Do it again for another conversation. **Sessions** lists the earlier ones.
 
-The agent works in a private folder that only your user can read, by default `~/.local/share/agent-forge/no-project`. It runs in the same sandbox, with the same approvals, as in a project, and it cannot see your projects. Files it makes stay in that folder: open **Files** to see them, or copy them out from the path in the tab's tooltip.
+Each conversation has a private folder of its own, which only your user can read: `~/.local/share/agent-forge/conversations/<session id>`. The agent runs in the same sandbox, with the same approvals, as in a project. It cannot see your projects or your other conversations.
 
-All these conversations share the one folder and its memory, as conversations in a project do. To keep work apart, or to continue it as a project, create a folder with **Create and open**.
+**Files**, **Memory**, the terminal and Super-Agent threads show the folder of the conversation on screen. When you switch, Studio saves your unsaved edits first and closes the terminal.
+
+To keep, put away or remove one, open **Sessions** and select **More** (`…`) on its row:
+
+| Action | What happens |
+| --- | --- |
+| **Move to a project** | Pick or create a folder. The files are copied there and the conversation carries on in that project. |
+| **Archive** | It leaves the list and stays under **Archived**, where **Restore** brings it back. |
+| **Delete** | After you confirm, its messages, files, undo history and run logs are removed for good. |
+
+Studio never deletes a conversation by itself. A move never replaces a file: if the project already has something with the same name, Studio says which and changes nothing. Undo history for earlier turns does not move.
 
 ## Bridge contract
 
@@ -61,7 +71,7 @@ All these conversations share the one folder and its memory, as conversations in
 | --- | --- |
 | `GET /workspace/projects` | Open projects (`projects`), the default project (`defaultProject`) and recent folders (`recent`, newest first) |
 | `POST /workspace/open` | Open a folder as a project and make it the default. Other projects stay open. At most 12 projects are open at once. |
-| `POST /workspace/scratch` | Open the folder for conversations without a project. `projects` marks it with `scratch: true`, and `recent` leaves it out. Needs the CSRF header. |
+| `POST /workspace/scratch` | Open the view for conversations without a project. `projects` marks its root with `scratch: true`, and `recent` leaves it out. A request can then name one conversation's folder, `<root>/<session id>`. Needs the CSRF header. |
 | `POST /workspace/projects/close` | Close a project (`{"path": ...}`). Its idle sandboxes stop; a busy one finishes its turn first. Needs the CSRF header. |
 
 Every other `/workspace/*`, `/settings/layout` and WebSocket route works in the project the request names:

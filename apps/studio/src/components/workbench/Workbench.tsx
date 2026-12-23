@@ -50,7 +50,7 @@ export function Workbench() {
     views.terminal;
 
   // Every panel works on a folder, so until one is open only the welcome page shows.
-  if (conn.connected && conn.canOpenFolder && !conn.workspaceRoot) {
+  if (conn.connected && conn.canOpenFolder && !conn.workspaceRoot && !store.scratch) {
     return (
       <div className="studio-body">
         {layout.activityHidden ? null : (
@@ -118,7 +118,7 @@ export function Workbench() {
             onSelect={(sessionId) => void agent.selectSession(sessionId)}
             onNew={() => void agent.createNewSession()}
             onNewWorktree={
-              tree.branch && agent.canMerge ? () => void agent.createNewSession({ worktree: true }) : undefined
+              tree.branch && agent.canMerge && !store.scratch ? () => void agent.createNewSession({ worktree: true }) : undefined
             }
             onCompare={
               agent.activeSessionId && agent.canCompare
@@ -126,6 +126,14 @@ export function Workbench() {
                 : undefined
             }
             onRename={agent.canRename ? agent.renameSession : undefined}
+            onArchive={agent.canArchive ? (id, archived) => void agent.archiveSession(id, archived) : undefined}
+            onDelete={agent.canDelete ? (id) => void store.deleteSession(id) : undefined}
+            onMove={
+              store.canMove
+                ? (id) => viewDispatch({ type: "set", patch: { folderPicker: true, movingSession: id } })
+                : undefined
+            }
+            ownFolders={store.scratch}
             notifications={store.alerts}
             onClose={() => viewDispatch({ type: "set", patch: { sessions: false } })}
           />
@@ -161,7 +169,9 @@ export function Workbench() {
             chat={{
               connected: conn.connected,
               connectionState: agent.connectionState,
-              sessions: agent.sessions,
+              sessions: agent.sessions.filter(
+                (info) => !info._meta?.archived || info.sessionId === agent.activeSessionId,
+              ),
               activeSessionId: agent.activeSessionId,
               configOptions: agent.configOptions,
               availableCommands: agent.availableCommands,

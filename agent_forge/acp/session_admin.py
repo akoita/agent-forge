@@ -8,11 +8,13 @@ default, puts the folder back as it was at the end of that turn.
 from __future__ import annotations
 
 import asyncio
+import shutil
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.acp.checkpoints import CheckpointError
+from agent_forge.acp.scratch import copy_folder
 from agent_forge.acp.staging import STAGED_DIR_KEY
 
 if TYPE_CHECKING:
@@ -174,6 +176,7 @@ async def fork_session(
     staged: bool,
     checkpoints: SessionCheckpoints,
     in_worktree: bool = False,
+    own_folder: str | None = None,
 ) -> ForkResult:
     """Copy *source* up to turn *turn* (1-based) into a new session.
 
@@ -184,6 +187,8 @@ async def fork_session(
         work_dir: The folder the source session edits.
         staged: Whether the source works in a staged copy.
         in_worktree: Whether the source works in its own git worktree.
+        own_folder: The source's private folder, when it belongs to no project.
+            The fork then gets its own copy, and the source's files stay as they are.
         checkpoints: The checkpoint service, to find and restore the turn's files.
 
     Returns:
@@ -200,6 +205,35 @@ async def fork_session(
     child.metadata.pop(STAGED_DIR_KEY, None)
     # A worktree belongs to one session; the fork works in the folder the source started from.
     child.metadata.pop("worktree", None)
+    if own_folder is not None and (not with_code or not staged):
+        copy = await asyncio.to_thread(copy_folder, own_folder, child.id)
+        child.repo_path = str(copy)
+        try:
+            if with_code and turn < len(source.turns):
+                # The copy starts with the source's undo history, to go back in.
+                await asyncio.to_thread(checkpoints.copy_history, work_dir, str(copy))
+            return await _fork_files(
+                child, source, turn, with_code, str(copy), staged, checkpoints, in_worktree
+            )
+        except BaseException:
+            shutil.rmtree(copy, ignore_errors=True)
+            raise
+    return await _fork_files(
+        child, source, turn, with_code, work_dir, staged, checkpoints, in_worktree
+    )
+
+
+async def _fork_files(
+    child: DevSession,
+    source: DevSession,
+    turn: int,
+    with_code: bool,
+    work_dir: str,
+    staged: bool,
+    checkpoints: SessionCheckpoints,
+    in_worktree: bool,
+) -> ForkResult:
+    """Put the fork's folder *work_dir* at the end of *turn*, when *with_code* asks for it."""
     if not with_code:
         return ForkResult(child, "kept", [], [], None)
     if in_worktree:

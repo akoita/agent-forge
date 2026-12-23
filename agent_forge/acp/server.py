@@ -42,6 +42,12 @@ from agent_forge.acp.protocol import (
     map_run_state_to_stop_reason,
     map_stream_event_to_acp_updates,
 )
+from agent_forge.acp.server_conversations import (
+    ARCHIVE_METHOD,
+    DELETE_METHOD,
+    MOVE_METHOD,
+    ConversationsMixin,
+)
 from agent_forge.acp.server_session_tools import SessionToolsMixin
 from agent_forge.acp.server_sessions import SessionLifecycleMixin
 from agent_forge.acp.server_state import (
@@ -168,7 +174,7 @@ __all__ = [
 ]
 
 
-class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
+class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin):
     """JSON-RPC 2.0 ACP agent server bridged to Agent Forge runs and approvals."""
 
     def __init__(
@@ -1289,6 +1295,9 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             FORK_METHOD: self._handle_session_fork,
             MERGE_METHOD: self._handle_session_merge,
             RECEIPTS_METHOD: self._handle_session_receipts,
+            ARCHIVE_METHOD: self._handle_session_archive,
+            DELETE_METHOD: self._handle_session_delete,
+            MOVE_METHOD: self._handle_session_move,
             PLAN_GET_METHOD: self._handle_plan_get,
             PLAN_EDIT_METHOD: self._handle_plan_edit,
             PLAN_COMMENT_METHOD: self._handle_plan_comment,
