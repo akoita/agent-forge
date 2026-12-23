@@ -48,6 +48,7 @@ from agent_forge.acp.server_conversations import (
     MOVE_METHOD,
     ConversationsMixin,
 )
+from agent_forge.acp.server_naming import SessionNamingMixin
 from agent_forge.acp.server_session_tools import SessionToolsMixin
 from agent_forge.acp.server_sessions import SessionLifecycleMixin
 from agent_forge.acp.server_state import (
@@ -136,6 +137,11 @@ from agent_forge.agent.permission_levels import (
     decide_by_level,
 )
 from agent_forge.agent.session import SessionStore
+from agent_forge.agent.session_title import (
+    SessionTitler,
+    TitleWriter,
+    write_title,
+)
 from agent_forge.config import ForgeConfig, load_config
 from agent_forge.observability import get_logger
 from agent_forge.orchestration.event_stream import (
@@ -174,7 +180,7 @@ __all__ = [
 ]
 
 
-class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin):
+class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, SessionNamingMixin):
     """JSON-RPC 2.0 ACP agent server bridged to Agent Forge runs and approvals."""
 
     def __init__(
@@ -196,6 +202,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin):
         enable_client_fs_read: bool = True,
         sandbox_pool: WarmSandboxPool | None = None,
         checkpoints_enabled: bool | None = None,
+        title_writer: TitleWriter | None = None,
     ) -> None:
         self._config = config or load_config()
         self._approval_mode = approval_mode
@@ -215,6 +222,11 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin):
         self._model_checks = ModelCheckCache()
         self._checkpoints = SessionCheckpoints(
             lambda payload: self._send_json(payload), enabled=checkpoints_enabled
+        )
+        # A scripted model or executor writes no titles unless the caller adds a writer.
+        scripted = run_executor is not None or provider_factory is not None
+        self._titler = SessionTitler(
+            self._session_named, writer=title_writer or (None if scripted else write_title)
         )
         self._background_tasks: set[asyncio.Task[None]] = set()
         #: Sessions whose plan check results changed and must be re-sent.
@@ -1084,13 +1096,13 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin):
             "started_at": datetime.now(UTC).isoformat(),
             "role": session.acting_role,
         }
-        with contextlib.suppress(Exception):
-            self._persist_acp_session(session)
+        await self._save_starting_turn(session, prompt_text)
         try:
             await self._checkpoints.before_turn(session, session.turn_number, prompt_text)
             if await self._maybe_handle_super_command(req_id, session, prompt_text, event_bus):
                 return
             task = await self._plan_turn_task(session, prompt_text)
+            self._name_session(session, cfg, agent_cfg, prompt_text)
             run = await self._run_executor(
                 session,
                 task,
@@ -1120,6 +1132,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin):
             keep_receipt(session.dev_session, receipt)
             keep_turn_error(session.dev_session, end_meta.get("agentForge", {}).get("error"))
             self._persist_acp_session(session)
+            self._name_session(session, cfg, agent_cfg)
             final_text = session.dev_session.turns[-1].response
             if not stream_state["saw_assistant_delta"] and final_text and final_text.strip():
                 await self._send_json(
@@ -1337,6 +1350,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin):
                 active_tasks.append(session.active_run_task)
         if active_tasks:
             await asyncio.gather(*active_tasks, return_exceptions=True)
+        await self._titler.close()
         if self._owns_sandbox_pool:
             await self._sandbox_pool.close_all()
 

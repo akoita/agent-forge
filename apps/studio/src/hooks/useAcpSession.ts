@@ -380,6 +380,12 @@ export function useAcpSession({
           setConfigOptions(update.configOptions);
           break;
         }
+        case "session_info_update": {
+          const { title } = update;
+          if (!title) break;
+          setSessions((prev) => prev.map((info) => (info.sessionId === sessionId ? { ...info, title } : info)));
+          break;
+        }
         case "current_mode_update": {
           if (!isActive) break;
           setConfigOptions((prev) =>

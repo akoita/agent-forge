@@ -18,6 +18,7 @@ from agent_forge.agent.permission_levels import DEFAULT_PERMISSION_LEVEL, PERMIS
 from agent_forge.agent.run_limits import strip_note
 from agent_forge.config import ForgeConfig, MCPServerSettings, provider_models
 from agent_forge.llm.base import ImageContent, Role
+from agent_forge.llm.model_choice import cheaper_models
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -1146,51 +1147,16 @@ def build_replay_updates(
 USAGE_NOTIFICATION = "_agentforge/usage"
 
 
-def _blended_price(model: str, config: ForgeConfig) -> float | None:
-    """Return input plus output USD per token for *model*, or ``None`` if unknown."""
-    from agent_forge.observability.cost import build_pricing_overrides, lookup_model_pricing
-
-    rates = lookup_model_pricing(model, pricing_overrides=build_pricing_overrides(config))
-    if not rates:
-        return None
-    return float(rates.get("input_cost_per_token", 0.0)) + float(
-        rates.get("output_cost_per_token", 0.0)
-    )
-
-
-def _model_providers(config: ForgeConfig) -> dict[str, set[str]]:
-    """Map each configured model id to the providers it is configured for."""
-    providers: dict[str, set[str]] = {}
-    for name, settings in config.providers.items():
-        if settings.default_model:
-            providers.setdefault(settings.default_model, set()).add(name)
-    for profile in config.model_profiles.values():
-        providers.setdefault(profile.model, set()).add(profile.provider)
-    return providers
-
-
 def cheaper_model_options(
     current_model: str, provider: str, config: ForgeConfig
 ) -> list[dict[str, str]]:
     """Return the session's model choices priced below *current_model*, cheapest first.
 
-    Only models configured for the session's *provider* qualify, since a model
-    switch keeps the provider. Models without a known price are left out, so
-    the list never suggests a switch it cannot justify.
+    See :func:`~agent_forge.llm.model_choice.cheaper_models` for which models qualify.
     """
-    current = _blended_price(current_model, config)
-    if current is None:
-        return []
-    providers = _model_providers(config)
-    priced: list[tuple[float, dict[str, str]]] = []
-    for option in _model_select_options(config, current_model):
-        value = option["value"]
-        if value == current_model or provider not in providers.get(value, set()):
-            continue
-        price = _blended_price(value, config)
-        if price is not None and price < current:
-            priced.append((price, {"value": value, "name": option["name"]}))
-    return [option for _, option in sorted(priced, key=lambda item: item[0])]
+    names = {o["value"]: o["name"] for o in _model_select_options(config, current_model)}
+    cheaper = cheaper_models(current_model, provider, config)
+    return [{"value": model, "name": names[model]} for model in cheaper if model in names]
 
 
 def build_usage_notification(

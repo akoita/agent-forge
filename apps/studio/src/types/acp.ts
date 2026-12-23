@@ -524,6 +524,10 @@ export type SessionUpdate =
   | {
       sessionUpdate: "config_option_update";
       configOptions: SessionConfigOption[];
+    }
+  | {
+      sessionUpdate: "session_info_update";
+      title?: string | null;
     };
 
 export interface PermissionOption {

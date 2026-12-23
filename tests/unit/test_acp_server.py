@@ -315,6 +315,8 @@ class TestACPServerBidirectionalSession:
                 "params": {"sessionId": session_id, "prompt": [{"type": "text", "text": "Go"}]},
             }
         )
+        named = await asyncio.wait_for(writer.messages.get(), timeout=3.0)
+        assert named["params"]["update"] == {"sessionUpdate": "session_info_update", "title": "Go"}
         perm_msg = await asyncio.wait_for(writer.messages.get(), timeout=3.0)
         assert perm_msg["method"] == "session/request_permission"
 

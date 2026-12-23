@@ -52,6 +52,9 @@ class AgentSettings(BaseModel):
     #: Continue a reply cut off at the output cap from where it stopped, on
     #: models whose API can (Claude). Off: the step is redone with a higher cap.
     resume_cut_off_replies: bool = True
+    #: Studio and the terminal chat: name a session with one short request to the provider's
+    #: cheapest configured model. Off: the first prompt's opening line names it.
+    name_sessions: bool = True
     #: Model of the same provider to retry once on when the model declines a
     #: request (Claude's ``refusal`` stop). Empty: the run fails with the reason.
     refusal_fallback: str = ""

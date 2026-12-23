@@ -25,6 +25,26 @@ Find, rename and fork your agent sessions, run several at once on their own git 
 | Stopped | You stopped the latest turn. |
 | New | No turn yet. |
 
+## Session names
+
+A session is named from what you ask, so you can find it later. Rename it any time; Studio never replaces a name you typed.
+
+| When | Name |
+| --- | --- |
+| You send the first prompt | The prompt's first line |
+| A few seconds later | 3 to 6 words on the task, in your language, such as `Fix login redirect loop` |
+| The prompt says too little, such as `hi` | The first line stays until the reply or a later prompt says more |
+
+- **What is sent:** the start of the first prompt, of the latest turn and of its reply, to the provider the session already uses.
+- **Model and cost:** the provider's cheapest configured model, about 300 input tokens and one short answer. The provider bills it, and the session's cost does not include it.
+- **If the request fails:** the session keeps the prompt's first line, and Studio tries again when the turn ends or at the next one.
+- **Older sessions:** one still named after its first prompt gets a short name the next time you prompt it.
+- **Turn it off:** set `name_sessions = false` under `[agent]`. Sessions then keep the prompt's first line.
+
+`agent-forge chat` names its sessions the same way, with the same code: `agent_forge/agent/session_title.py`. Studio and the terminal only save and show the result. Sessions made with the Python SDK keep the prompt's first line.
+
+Other ACP clients get the name through the standard [`session_info_update`](https://agentclientprotocol.com/rfds/session-info-update) notification.
+
 ## Where it runs
 
 Agent Forge Studio, on every execution target. The bridge records each turn's outcome in the session file and lists it in `session/list` under `_meta.outcome`. Rename, fork, archive, delete and move are Agent Forge ACP extensions, so other ACP clients see no extra traffic.
