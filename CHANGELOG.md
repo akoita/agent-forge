@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Steps shown in the wrong turn in Studio:** from the second message of a chat on, a step or a Super-Agent thread's card could replace one in an earlier turn. Each now shows where it happened.
+
 ## [0.24.0] - 2026-12-23
 
 You can now connect GitHub, any MCP server or a command-line tool from Studio's new **Connections** screen, and private details are checked before an agent sends anything. Terminal chat gains access levels, plans, rewind, receipts and the Super-Agent, shared with Studio. The hosted service adds receipts and conversations with approvals, which are off by default.
