@@ -4,6 +4,12 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-23
+
+You can now connect GitHub, any MCP server or a command-line tool from Studio's new **Connections** screen, and private details are checked before an agent sends anything. Terminal chat gains access levels, plans, rewind, receipts and the Super-Agent, shared with Studio. The hosted service adds receipts and conversations with approvals, which are off by default.
+
+**On the desktop app 0.23.0 or 0.23.1?** Click the update button in the top bar. The old version runs this update, so you may still see a lost-connection message and have to open your projects again. Later updates keep them open. From 0.22.0 or older, download and run the installer by hand.
+
 ### Added
 - **Conversations with approvals on the hosted service ([guide](docs/hosted-service.md#8-hold-a-conversation-with-approvals)):** `/v1/conversations` keeps one folder and history over several messages, and waits for a person before a destructive action. An answer covers one exact action and never opens the network. Off until you set `allow_conversations` for a client.
 - **Receipts everywhere ([guide](docs/hosted-service.md#5-exercise-the-api)):** see what a run changed, ran, verified and cost, taken from its journal. Use `/receipt` in terminal chat, `agent-forge status <run-id> --receipt`, or `GET /v1/runs/{run_id}/receipt` on the hosted service. Studio already shows it after each turn.
@@ -25,6 +31,7 @@ All notable changes to Agent Forge are documented in this file.
 - **An update no longer looks like a lost connection:** while the desktop app installs one, a calm message says that Studio opens again by itself. A failed or slow install still shows its real error.
 - **Status messages no longer cover Settings** at the bottom left.
 - **Threads shown as stopped while they run ([guide](docs/features/studio-super-agent.md#studio-recovers-on-its-own)):** a second Studio on the same folder said a running thread had stopped, and a message to it started it twice. It now shows as running, and only the program that runs it can change it. `agent-forge super` follows the same rule.
+- **A finished swarm no longer shows as failed:** if Studio read a swarm at the moment it ended, the swarm was marked as stopped and its candidates were lost.
 - **Status marks in terminal chat show again:** `[ok]`, `[err]`, `[approved]` and `[allowed]` were dropped from the lines under a turn.
 - **A terminal chat opened in Studio no longer starts at Full access:** it gets Studio's own default, unless you picked a level in the terminal.
 

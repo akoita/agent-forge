@@ -772,6 +772,37 @@ def test_cancel_swarm_tool_stops_a_running_swarm(repo: Path) -> None:
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("read", ["detail", "list_swarms"])
+def test_reading_a_swarm_as_it_ends_does_not_fail_it(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    """A read that loaded the running swarm just before it ended must not mark it stopped."""
+
+    async def scenario() -> None:
+        workers = _Members(repo, hold={"A", "B"})
+        _, swarms = _services(workers)
+        sid = swarms.create(
+            repo, title="T", goal="G", pattern="best_of_n", members=_members("A", "B")
+        )["id"]
+        await swarms.approve(repo, sid)
+        before_the_end = swarms._load(repo)
+        assert before_the_end.get_swarm(sid).state.value == "running"
+        workers.gate.set()
+        async with asyncio.timeout(30):
+            while swarms._load(repo).get_swarm(sid).state.value == "running":
+                await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)
+
+        fresh = swarms._load
+        loads = [before_the_end]
+        monkeypatch.setattr(swarms, "_load", lambda root: loads.pop() if loads else fresh(root))
+        seen = swarms.detail(repo, sid) if read == "detail" else swarms.list_swarms(repo)[0]
+        assert seen["state"] == "selecting"
+        assert fresh(repo).get_swarm(sid).state.value == "selecting"
+
+    asyncio.run(scenario())
+
+
 # -- HTTP routes ------------------------------------------------------------
 
 
