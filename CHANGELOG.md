@@ -6,7 +6,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [0.23.1] - 2026-12-23
 
-Sessions now name themselves from what you ask, and Studio gains Help, About and Quit. Terminal chat now runs your hooks and shares its model choice, skills and error explanations with Studio.
+Sessions now name themselves from what you ask, and Studio gains Help, About and Quit. Agents can use GitHub and other services you connect from the terminal, and ask before every change. Terminal chat now runs your hooks and shares its model choice, skills and error explanations with Studio.
 
 **On the desktop app 0.23.0?** Click the update button in the top bar. From 0.22.0 or older, download and run the installer by hand.
 
