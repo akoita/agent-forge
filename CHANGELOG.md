@@ -8,10 +8,13 @@ All notable changes to Agent Forge are documented in this file.
 - **Studio before a folder is open ([guide](docs/features/studio-layout.md)):** only the welcome page shows, and the chat and panels wait for a folder. Before, **Files** said the folder was empty, and the chat stayed on "Starting a session…".
 
 ### Added
+- **Claude Sonnet 5.6 and Opus 5.6 ([guide](docs/configuration-recipes.md#claude-sonnet-56-and-opus-56)):** both are in the model pickers, with prices and the `anthropic-sonnet56` and `anthropic-opus56` profiles. Runs keep going when compaction or an agent switch changes the history these models check, and so do runs on Fable 5.2. Output that misses its schema is an error, never a partial answer.
+- **Gemini Helium (`gemini-helium`):** it is the new default Gemini model and works on a free-tier key.
 - **Apply every finished thread in one step (#791, [guide](docs/features/studio-land-threads.md#apply-all), [ADR-060](docs/adr/060-apply-finished-threads-together.md)):** without a GitHub remote, one line under the threads offers **Review** and **Apply all**. The threads are combined and checked once before your files change, and one **Undo** takes the batch back. A thread that clashes resolves it itself and comes back. **Apply as they finish** is an optional folder setting.
 
 ### Changed
 - **Pick a model by company ([guide](docs/features/studio-agent-workflow.md#writing-a-prompt)):** the model chip opens a list grouped by the company that made each model, cheapest first, with prices and a filter. It names the route when a gateway such as OpenRouter serves a model, and marks the models that still need an API key.
+- **Older models leave the pickers, defaults and profiles:** Sonnet 5.6 and Opus 5.6 replace Sonnet 5.5 and Opus 5.5, and Gemini Helium replaces Gemini 4 Hydrogen. The profiles `anthropic-sonnet55`, `anthropic-opus55` and `gemini-4-hydrogen` are gone; use `anthropic-sonnet56`, `anthropic-opus56` and `gemini-helium`. A model you last picked in Studio moves to its replacement. A model named in your own settings still runs.
 - **Quieter thread cards:** applying or merging a single thread moved into the card's menu, and the **Merge waits** note is gone. A folder without git now lists what its private copy leaves out.
 - **Cached input counts as a tenth of a token in token budgets (#788, [measurements](docs/eval/token-budget-2026-12.md#follow-up-cached-input-counts-at-a-tenth)):** the budget stopped cheap runs early, because every step reads the conversation back from the provider's cache. Runs can now last longer before `max_tokens_per_run` ends them; set `max_cost_usd` to cap spend. Reported token totals and costs are unchanged. `TokenUsage.budget_tokens` in the SDK gives the weighted count.
 

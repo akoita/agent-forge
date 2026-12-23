@@ -57,7 +57,7 @@ def test_variants_change_one_thing_each() -> None:
 
 def test_effort_variant_overrides_only_the_effort() -> None:
     profile = ModelProfileSettings(
-        provider="anthropic", model="claude-sonnet-5-5", reasoning_effort="high"
+        provider="anthropic", model="claude-sonnet-5-6", reasoning_effort="high"
     )
     assert reasoning_settings(profile, DEFAULT_VARIANT)["reasoning_effort"] == "high"
     settings = reasoning_settings(profile, VARIANTS["effort_medium"])

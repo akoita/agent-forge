@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_forge.config import USER_CONFIG_DIR
+from agent_forge.config import REPLACED_MODELS, USER_CONFIG_DIR
 
 if TYPE_CHECKING:
     from collections.abc import Container
@@ -27,7 +27,10 @@ def preferences_path() -> Path:
 
 
 def remembered_model(providers: Container[str]) -> tuple[str, str] | None:
-    """Return the last picked provider and model, if the provider is still configured."""
+    """Return the last picked provider and model, if the provider is still configured.
+
+    A pick that Agent Forge no longer offers moves to the model that replaced it.
+    """
     try:
         data = json.loads(preferences_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -38,4 +41,4 @@ def remembered_model(providers: Container[str]) -> tuple[str, str] | None:
     model = str(data.get("model") or "").strip()
     if not provider or not model or provider not in providers:
         return None
-    return provider, model
+    return provider, REPLACED_MODELS.get(model, model)

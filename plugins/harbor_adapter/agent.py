@@ -4,7 +4,7 @@ Use it with Harbor's import-path agent option::
 
     harbor run -p <task-or-dataset> \
         --agent plugins.harbor_adapter.agent:AgentForgeHarborAgent \
-        --model gemini-4-hydrogen
+        --model gemini-helium
 
 The model is an Agent Forge model profile from ``agent-forge.toml``. Pass
 ``--model agent-forge/oracle --ak oracle_task_dir=<task dir>`` to run the

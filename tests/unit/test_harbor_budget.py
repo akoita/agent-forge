@@ -93,7 +93,7 @@ async def test_live_trial_reserves_caps_and_settles(
         "anything",
         SimpleNamespace(),
         HarborRunSettings(
-            model_name="gemini-4-hydrogen",
+            model_name="gemini-helium",
             max_cost_usd=0.20,
             spend_ledger=str(ledger_path),
             spend_cap_usd=0.30,
@@ -124,7 +124,7 @@ async def test_exhausted_ledger_stops_before_any_model_call(
             "anything",
             SimpleNamespace(),
             HarborRunSettings(
-                model_name="gemini-4-hydrogen",
+                model_name="gemini-helium",
                 max_cost_usd=0.05,
                 spend_ledger=str(ledger_path),
                 spend_cap_usd=0.10,
@@ -143,7 +143,7 @@ async def test_ledger_without_trial_cap_is_rejected(
             "anything",
             SimpleNamespace(),
             HarborRunSettings(
-                model_name="gemini-4-hydrogen",
+                model_name="gemini-helium",
                 spend_ledger=str(tmp_path / "ledger.json"),
                 spend_cap_usd=1.0,
             ),

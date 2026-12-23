@@ -40,7 +40,7 @@ HAIKU = '[agent]\ndefault_provider = "anthropic"\ndefault_model = "claude-haiku-
             HAIKU,
             "gpt-6.2-sol",
         ),
-        ({"agent.default_provider": "gemini"}, "", "gemini-4-hydrogen"),
+        ({"agent.default_provider": "gemini"}, "", "gemini-helium"),
         ({}, HAIKU, "claude-haiku-5-5"),
     ],
 )

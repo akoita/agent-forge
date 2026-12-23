@@ -12,7 +12,7 @@ Usage::
 
 An effort sweep names its levels::
 
-    python -m agent_forge.eval.harness_ablation --model claude-sonnet-5-5 \\
+    python -m agent_forge.eval.harness_ablation --model claude-sonnet-5-6 \\
         --variant effort_low --variant effort_medium --variant effort_high
 """
 
@@ -46,7 +46,7 @@ VARIANTS: dict[str, HarnessVariant] = {
 """The variants of issues #507 (tools) and #508 (verify rule), and an effort sweep.
 
 ``effort_*`` sends that effort level on every model call. ``default`` sends
-none, so the model runs at its own default (``high`` on Claude 5.5 models).
+none, so the model runs at its own default (``high`` on Fable, ``medium`` on Sonnet and Opus 5.6).
 """
 
 DEFAULT_VARIANTS = ("default", "trimmed_tools", "no_verify_rule")

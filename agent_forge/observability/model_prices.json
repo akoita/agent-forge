@@ -809,6 +809,12 @@
     "cache_read_input_token_cost": 2e-07,
     "max_input_tokens": 1000000
   },
+  "anthropic.claude-opus-5-6": {
+    "input_cost_per_token": 4e-06,
+    "output_cost_per_token": 2e-05,
+    "cache_read_input_token_cost": 2e-07,
+    "max_input_tokens": 1000000
+  },
   "anthropic.claude-sonnet-4-20250514-v1:0": {
     "input_cost_per_token": 3e-06,
     "output_cost_per_token": 1.5e-05,
@@ -839,6 +845,12 @@
     "cache_read_input_token_cost": 1e-07,
     "max_input_tokens": 1000000
   },
+  "anthropic.claude-sonnet-5-6": {
+    "input_cost_per_token": 2e-06,
+    "output_cost_per_token": 1e-05,
+    "cache_read_input_token_cost": 1e-07,
+    "max_input_tokens": 1000000
+  },
   "anthropic.claude-v1": {
     "input_cost_per_token": 8e-06,
     "output_cost_per_token": 2.4e-05,
@@ -848,6 +860,18 @@
     "input_cost_per_token": 8e-06,
     "output_cost_per_token": 2.4e-05,
     "max_input_tokens": 100000
+  },
+  "anthropic_google_cloud/claude-opus-5-6": {
+    "input_cost_per_token": 4e-06,
+    "output_cost_per_token": 2e-05,
+    "cache_read_input_token_cost": 2e-07,
+    "max_input_tokens": 1000000
+  },
+  "anthropic_google_cloud/claude-sonnet-5-6": {
+    "input_cost_per_token": 2e-06,
+    "output_cost_per_token": 1e-05,
+    "cache_read_input_token_cost": 1e-07,
+    "max_input_tokens": 1000000
   },
   "anyscale/HuggingFaceH4/zephyr-7b-beta": {
     "input_cost_per_token": 1.5e-07,
@@ -3047,6 +3071,12 @@
     "cache_read_input_token_cost": 4e-07,
     "max_input_tokens": 1000000
   },
+  "azure_ai/claude-opus-5-6": {
+    "input_cost_per_token": 4e-06,
+    "output_cost_per_token": 2e-05,
+    "cache_read_input_token_cost": 2e-07,
+    "max_input_tokens": 1000000
+  },
   "azure_ai/claude-sonnet-4-5": {
     "input_cost_per_token": 3e-06,
     "output_cost_per_token": 1.5e-05,
@@ -3066,6 +3096,12 @@
     "max_input_tokens": 1000000
   },
   "azure_ai/claude-sonnet-5-5": {
+    "input_cost_per_token": 2e-06,
+    "output_cost_per_token": 1e-05,
+    "cache_read_input_token_cost": 1e-07,
+    "max_input_tokens": 1000000
+  },
+  "azure_ai/claude-sonnet-5-6": {
     "input_cost_per_token": 2e-06,
     "output_cost_per_token": 1e-05,
     "cache_read_input_token_cost": 1e-07,
@@ -4594,6 +4630,12 @@
     "cache_read_input_token_cost": 2e-07,
     "max_input_tokens": 1000000
   },
+  "bedrock/claude_platform/claude-opus-5-6": {
+    "input_cost_per_token": 4e-06,
+    "output_cost_per_token": 2e-05,
+    "cache_read_input_token_cost": 2e-07,
+    "max_input_tokens": 1000000
+  },
   "bedrock/claude_platform/claude-sonnet-4-5": {
     "input_cost_per_token": 3e-06,
     "output_cost_per_token": 1.5e-05,
@@ -4613,6 +4655,12 @@
     "max_input_tokens": 1000000
   },
   "bedrock/claude_platform/claude-sonnet-5-5": {
+    "input_cost_per_token": 2e-06,
+    "output_cost_per_token": 1e-05,
+    "cache_read_input_token_cost": 1e-07,
+    "max_input_tokens": 1000000
+  },
+  "bedrock/claude_platform/claude-sonnet-5-6": {
     "input_cost_per_token": 2e-06,
     "output_cost_per_token": 1e-05,
     "cache_read_input_token_cost": 1e-07,
@@ -6243,6 +6291,12 @@
     "cache_read_input_token_cost": 2.4e-07,
     "max_input_tokens": 1000000
   },
+  "bedrock/us-gov-east-1/anthropic.claude-opus-5-6": {
+    "input_cost_per_token": 4.8e-06,
+    "output_cost_per_token": 2.4e-05,
+    "cache_read_input_token_cost": 2.4e-07,
+    "max_input_tokens": 1000000
+  },
   "bedrock/us-gov-east-1/anthropic.claude-sonnet-4-5-20250929-v1:0": {
     "input_cost_per_token": 3.6e-06,
     "output_cost_per_token": 1.8e-05,
@@ -6256,6 +6310,12 @@
     "max_input_tokens": 1000000
   },
   "bedrock/us-gov-east-1/anthropic.claude-sonnet-5-5": {
+    "input_cost_per_token": 2.4e-06,
+    "output_cost_per_token": 1.2e-05,
+    "cache_read_input_token_cost": 1.2e-07,
+    "max_input_tokens": 1000000
+  },
+  "bedrock/us-gov-east-1/anthropic.claude-sonnet-5-6": {
     "input_cost_per_token": 2.4e-06,
     "output_cost_per_token": 1.2e-05,
     "cache_read_input_token_cost": 1.2e-07,
@@ -6419,6 +6479,12 @@
     "cache_read_input_token_cost": 2.4e-07,
     "max_input_tokens": 1000000
   },
+  "bedrock/us-gov-west-1/anthropic.claude-opus-5-6": {
+    "input_cost_per_token": 4.8e-06,
+    "output_cost_per_token": 2.4e-05,
+    "cache_read_input_token_cost": 2.4e-07,
+    "max_input_tokens": 1000000
+  },
   "bedrock/us-gov-west-1/anthropic.claude-sonnet-4-5-20250929-v1:0": {
     "input_cost_per_token": 3.6e-06,
     "output_cost_per_token": 1.8e-05,
@@ -6432,6 +6498,12 @@
     "max_input_tokens": 1000000
   },
   "bedrock/us-gov-west-1/anthropic.claude-sonnet-5-5": {
+    "input_cost_per_token": 2.4e-06,
+    "output_cost_per_token": 1.2e-05,
+    "cache_read_input_token_cost": 1.2e-07,
+    "max_input_tokens": 1000000
+  },
+  "bedrock/us-gov-west-1/anthropic.claude-sonnet-5-6": {
     "input_cost_per_token": 2.4e-06,
     "output_cost_per_token": 1.2e-05,
     "cache_read_input_token_cost": 1.2e-07,
@@ -9107,6 +9179,12 @@
     "cache_read_input_token_cost": 2e-07,
     "max_input_tokens": 1000000
   },
+  "claude-opus-5-6": {
+    "input_cost_per_token": 4e-06,
+    "output_cost_per_token": 2e-05,
+    "cache_read_input_token_cost": 2e-07,
+    "max_input_tokens": 1000000
+  },
   "claude-sonnet-4-5": {
     "input_cost_per_token": 3e-06,
     "output_cost_per_token": 1.5e-05,
@@ -9138,6 +9216,12 @@
     "max_input_tokens": 1000000
   },
   "claude-sonnet-5-5": {
+    "input_cost_per_token": 2e-06,
+    "output_cost_per_token": 1e-05,
+    "cache_read_input_token_cost": 1e-07,
+    "max_input_tokens": 1000000
+  },
+  "claude-sonnet-5-6": {
     "input_cost_per_token": 2e-06,
     "output_cost_per_token": 1e-05,
     "cache_read_input_token_cost": 1e-07,
@@ -10265,6 +10349,18 @@
     "input_cost_per_token": 8.00002e-06,
     "output_cost_per_token": 4.000003e-05,
     "cache_read_input_token_cost": 1.9999e-07,
+    "max_input_tokens": 1000000
+  },
+  "databricks/system.ai.claude-opus-5-6": {
+    "input_cost_per_token": 4.00001e-06,
+    "output_cost_per_token": 1.999998e-05,
+    "cache_read_input_token_cost": 1.9999e-07,
+    "max_input_tokens": 1000000
+  },
+  "databricks/system.ai.claude-sonnet-5-6": {
+    "input_cost_per_token": 1.99997e-06,
+    "output_cost_per_token": 9.99999e-06,
+    "cache_read_input_token_cost": 1.0003e-07,
     "max_input_tokens": 1000000
   },
   "databricks/system.ai.gemini-4-carbon": {
@@ -14479,6 +14575,12 @@
     "output_cost_per_token": 1.05e-06,
     "max_input_tokens": 8192
   },
+  "gemini/gemini-helium": {
+    "input_cost_per_token": 1.5e-06,
+    "output_cost_per_token": 7.5e-06,
+    "cache_read_input_token_cost": 7.5e-08,
+    "max_input_tokens": 1048576
+  },
   "gemini/gemini-live-2.5-flash-preview-native-audio-09-2025": {
     "input_cost_per_token": 5e-07,
     "output_cost_per_token": 2e-06,
@@ -14670,6 +14772,12 @@
     "cache_read_input_token_cost": 2e-07,
     "max_input_tokens": 200000
   },
+  "github_copilot/claude-opus-5.6": {
+    "input_cost_per_token": 4e-06,
+    "output_cost_per_token": 2e-05,
+    "cache_read_input_token_cost": 2e-07,
+    "max_input_tokens": 1000000
+  },
   "github_copilot/claude-sonnet-4.6": {
     "input_cost_per_token": 3e-06,
     "output_cost_per_token": 1.5e-05,
@@ -14687,6 +14795,12 @@
     "output_cost_per_token": 1e-05,
     "cache_read_input_token_cost": 1e-07,
     "max_input_tokens": 200000
+  },
+  "github_copilot/claude-sonnet-5.6": {
+    "input_cost_per_token": 2e-06,
+    "output_cost_per_token": 1e-05,
+    "cache_read_input_token_cost": 1e-07,
+    "max_input_tokens": 936000
   },
   "github_copilot/gemini-3.7-flash": {
     "input_cost_per_token": 7.5e-07,
@@ -14951,6 +15065,12 @@
     "cache_read_input_token_cost": 2e-07,
     "max_input_tokens": 1000000
   },
+  "global.anthropic.claude-opus-5-6": {
+    "input_cost_per_token": 4e-06,
+    "output_cost_per_token": 2e-05,
+    "cache_read_input_token_cost": 2e-07,
+    "max_input_tokens": 1000000
+  },
   "global.anthropic.claude-sonnet-4-20250514-v1:0": {
     "input_cost_per_token": 3e-06,
     "output_cost_per_token": 1.5e-05,
@@ -14976,6 +15096,12 @@
     "max_input_tokens": 1000000
   },
   "global.anthropic.claude-sonnet-5-5": {
+    "input_cost_per_token": 2e-06,
+    "output_cost_per_token": 1e-05,
+    "cache_read_input_token_cost": 1e-07,
+    "max_input_tokens": 1000000
+  },
+  "global.anthropic.claude-sonnet-5-6": {
     "input_cost_per_token": 2e-06,
     "output_cost_per_token": 1e-05,
     "cache_read_input_token_cost": 1e-07,
@@ -16637,6 +16763,12 @@
     "input_cost_per_token": 2.2e-06,
     "output_cost_per_token": 1.1e-05,
     "cache_read_input_token_cost": 2.2e-07,
+    "max_input_tokens": 1000000
+  },
+  "in.anthropic.claude-sonnet-5-6": {
+    "input_cost_per_token": 2.2e-06,
+    "output_cost_per_token": 1.1e-05,
+    "cache_read_input_token_cost": 1.1e-07,
     "max_input_tokens": 1000000
   },
   "in.moonshotai.kimi-k3": {
@@ -23679,6 +23811,12 @@
     "cache_read_input_token_cost": 2.4e-07,
     "max_input_tokens": 1000000
   },
+  "us-gov.anthropic.claude-opus-5-6": {
+    "input_cost_per_token": 4.8e-06,
+    "output_cost_per_token": 2.4e-05,
+    "cache_read_input_token_cost": 2.4e-07,
+    "max_input_tokens": 1000000
+  },
   "us-gov.anthropic.claude-sonnet-4-5-20250929-v1:0": {
     "input_cost_per_token": 3.6e-06,
     "output_cost_per_token": 1.8e-05,
@@ -23692,6 +23830,12 @@
     "max_input_tokens": 1000000
   },
   "us-gov.anthropic.claude-sonnet-5-5": {
+    "input_cost_per_token": 2.4e-06,
+    "output_cost_per_token": 1.2e-05,
+    "cache_read_input_token_cost": 1.2e-07,
+    "max_input_tokens": 1000000
+  },
+  "us-gov.anthropic.claude-sonnet-5-6": {
     "input_cost_per_token": 2.4e-06,
     "output_cost_per_token": 1.2e-05,
     "cache_read_input_token_cost": 1.2e-07,
@@ -23919,6 +24063,12 @@
     "cache_read_input_token_cost": 2.2e-07,
     "max_input_tokens": 1000000
   },
+  "us.anthropic.claude-opus-5-6": {
+    "input_cost_per_token": 4.4e-06,
+    "output_cost_per_token": 2.2e-05,
+    "cache_read_input_token_cost": 2.2e-07,
+    "max_input_tokens": 1000000
+  },
   "us.anthropic.claude-sonnet-4-20250514-v1:0": {
     "input_cost_per_token": 3e-06,
     "output_cost_per_token": 1.5e-05,
@@ -23944,6 +24094,12 @@
     "max_input_tokens": 1000000
   },
   "us.anthropic.claude-sonnet-5-5": {
+    "input_cost_per_token": 2.2e-06,
+    "output_cost_per_token": 1.1e-05,
+    "cache_read_input_token_cost": 1.1e-07,
+    "max_input_tokens": 1000000
+  },
+  "us.anthropic.claude-sonnet-5-6": {
     "input_cost_per_token": 2.2e-06,
     "output_cost_per_token": 1.1e-05,
     "cache_read_input_token_cost": 1.1e-07,
@@ -24871,6 +25027,18 @@
     "cache_read_input_token_cost": 2e-07,
     "max_input_tokens": 1000000
   },
+  "vertex_ai/claude-opus-5-6": {
+    "input_cost_per_token": 4e-06,
+    "output_cost_per_token": 2e-05,
+    "cache_read_input_token_cost": 2e-07,
+    "max_input_tokens": 1000000
+  },
+  "vertex_ai/claude-opus-5-6@default": {
+    "input_cost_per_token": 4e-06,
+    "output_cost_per_token": 2e-05,
+    "cache_read_input_token_cost": 2e-07,
+    "max_input_tokens": 1000000
+  },
   "vertex_ai/claude-opus-5@default": {
     "input_cost_per_token": 5e-06,
     "output_cost_per_token": 2.5e-05,
@@ -24914,6 +25082,18 @@
     "max_input_tokens": 1000000
   },
   "vertex_ai/claude-sonnet-5-5@default": {
+    "input_cost_per_token": 2e-06,
+    "output_cost_per_token": 1e-05,
+    "cache_read_input_token_cost": 1e-07,
+    "max_input_tokens": 1000000
+  },
+  "vertex_ai/claude-sonnet-5-6": {
+    "input_cost_per_token": 2e-06,
+    "output_cost_per_token": 1e-05,
+    "cache_read_input_token_cost": 1e-07,
+    "max_input_tokens": 1000000
+  },
+  "vertex_ai/claude-sonnet-5-6@default": {
     "input_cost_per_token": 2e-06,
     "output_cost_per_token": 1e-05,
     "cache_read_input_token_cost": 1e-07,
@@ -25201,6 +25381,12 @@
     "input_cost_per_token": 2e-07,
     "output_cost_per_token": 0,
     "max_input_tokens": 8192
+  },
+  "vertex_ai/gemini-helium": {
+    "input_cost_per_token": 1.5e-06,
+    "output_cost_per_token": 7.5e-06,
+    "cache_read_input_token_cost": 7.5e-08,
+    "max_input_tokens": 1048576
   },
   "vertex_ai/gemini-nano-banana-2.1": {
     "input_cost_per_token": 1.5e-06,

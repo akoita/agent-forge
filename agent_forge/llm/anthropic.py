@@ -52,7 +52,7 @@ from agent_forge.observability import get_logger
 logger = get_logger("anthropic")
 
 _ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1"
-_DEFAULT_MODEL = "claude-sonnet-5-5"
+_DEFAULT_MODEL = "claude-sonnet-5-6"
 #: Above this output cap, ``complete`` streams the request so a long reply
 #: does not hit the request timeout.
 _NON_STREAMING_MAX_TOKENS = 16_000
@@ -74,18 +74,24 @@ _NO_SAMPLING_PARAMS_RE = re.compile(
 
 
 # Models that return a 400 for ``thinking: {"type": "disabled"}``: thinking is
-# always on (Fable, Mythos, Opus 5.5), or turns off only with ``between_tools``
-# (Sonnet 5.5).
-_THINKING_ALWAYS_ON_RE = re.compile(r"^claude-(?:fable|mythos|opus-5-5)(?:[.\-_]|$)")
+# always on (Fable, Mythos, Opus 5.5 and 5.6, Sonnet 5.6), or turns off only with
+# ``between_tools`` (Sonnet 5.5).
+_THINKING_ALWAYS_ON_RE = re.compile(r"^claude-(?:fable|mythos|opus-5-[56]|sonnet-5-6)(?:[.\-_]|$)")
 _BETWEEN_TOOLS_RE = re.compile(r"^claude-sonnet-5-5(?:[.\-_]|$)")
 #: Models that write progress notes between tool calls as thinking blocks,
 #: empty unless the request asks for ``thinking.display: "updates"``.
-_PROGRESS_UPDATES_RE = re.compile(r"^claude-(?:fable|mythos|opus-5-5|sonnet-5-5)(?:[.\-_]|$)")
+_PROGRESS_UPDATES_RE = re.compile(r"^claude-(?:fable|mythos|opus-5-[56]|sonnet-5-[56])(?:[.\-_]|$)")
 _PROGRESS_UPDATES_BETA = "thinking-display-updates-2026-08-18"
+#: Models that refuse, on every account, a thinking block sent back after the
+#: system prompt, the tools or an earlier message changed. A run changes them
+#: when it compacts its history or when a chat switches agents, so the request
+#: asks the API to drop such blocks instead of failing.
+_BOUND_THINKING_RE = re.compile(r"^claude-(?:fable-5-2|mythos-5-2|opus-5-6|sonnet-5-6)(?:[.\-_]|$)")
+_BLOCK_BINDING_BETA = "thinking-binding-controls-2026-08-01"
 #: Text of a progress block that stands in for work cut off by a stop.
 _INTERRUPTED_PROGRESS = "This part of the response was interrupted before it finished."
 # Models that accept ``disabled`` only at effort ``high`` or below.
-_DISABLED_UP_TO_HIGH_RE = re.compile(r"^claude-(?:opus-5(?![.\-_]5)|haiku-5-5)(?:[.\-_]|$)")
+_DISABLED_UP_TO_HIGH_RE = re.compile(r"^claude-(?:opus-5(?![.\-_][56])|haiku-5-5)(?:[.\-_]|$)")
 
 
 def _refusal_message(stop_details: dict[str, Any] | None) -> str:
@@ -134,7 +140,7 @@ class AnthropicProvider(LLMProvider):
         self._capability_overrides = dict(capability_overrides or {})
         # Beta features are only sent to Anthropic's own API; a gateway or
         # compatible endpoint may reject an unknown beta value.
-        self._progress_updates = self._base_url.rstrip("/") == _ANTHROPIC_BASE_URL.rstrip("/")
+        self._first_party = self._base_url.rstrip("/") == _ANTHROPIC_BASE_URL.rstrip("/")
         self._client = httpx.AsyncClient(
             base_url=self._base_url,
             timeout=httpx.Timeout(120.0),
@@ -369,8 +375,9 @@ class AnthropicProvider(LLMProvider):
             "max_tokens": config.max_tokens,
         }
         self._apply_thinking_config(body, config)
-        if self._progress_updates:
+        if self._first_party:
             _ask_for_progress_updates(body, config.model)
+            _drop_unbound_thinking(body, config.model)
         if _accepts_sampling_params(config.model):
             body["temperature"] = config.temperature
             body["top_p"] = config.top_p
@@ -575,10 +582,14 @@ class AnthropicProvider(LLMProvider):
 
         Raises:
             LLMResponseError: The conversation filled the model's context window,
-                so the reply is not a finished answer.
+                or the output never matched the requested schema, so the reply
+                is not a finished answer.
         """
         if anthropic_reason == "model_context_window_exceeded":
             msg = f"Claude ran out of context window (stop_reason: {anthropic_reason})."
+            raise LLMResponseError(msg)
+        if anthropic_reason == "schema_enforcement_failed":
+            msg = f"Claude's output did not match the schema (stop_reason: {anthropic_reason})."
             raise LLMResponseError(msg)
         if tool_calls:
             return "tool_calls"
@@ -721,6 +732,14 @@ def _ask_for_progress_updates(body: dict[str, Any], model: str) -> None:
         body["thinking"] = {"type": "adaptive", "display": "updates"}
 
 
+def _drop_unbound_thinking(body: dict[str, Any], model: str) -> None:
+    """Ask the API to drop thinking blocks that no longer fit the history."""
+    if not _BOUND_THINKING_RE.match(model.strip().lower()):
+        return
+    thinking = body.setdefault("thinking", {"type": "adaptive"})
+    thinking["block_binding"] = {"prefix_mismatch_behavior": "drop_block"}
+
+
 def _asks_for_progress_updates(body: dict[str, Any]) -> bool:
     thinking = body.get("thinking")
     return isinstance(thinking, dict) and thinking.get("display") == "updates"
@@ -728,7 +747,10 @@ def _asks_for_progress_updates(body: dict[str, Any]) -> bool:
 
 def _beta_headers(body: dict[str, Any]) -> dict[str, str]:
     """Return the ``anthropic-beta`` header the request body needs, if any."""
-    return {"anthropic-beta": _PROGRESS_UPDATES_BETA} if _asks_for_progress_updates(body) else {}
+    betas = [_PROGRESS_UPDATES_BETA] if _asks_for_progress_updates(body) else []
+    if "block_binding" in (body.get("thinking") or {}):
+        betas.append(_BLOCK_BINDING_BETA)
+    return {"anthropic-beta": ",".join(betas)} if betas else {}
 
 
 class _StreamAssembler:

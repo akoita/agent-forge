@@ -131,10 +131,10 @@ class TestVisionCapability:
     @pytest.mark.parametrize(
         ("provider", "model", "base_url", "expected"),
         [
-            ("anthropic", "claude-sonnet-5-5", None, True),
-            ("gemini", "gemini-4-hydrogen", None, True),
+            ("anthropic", "claude-sonnet-5-6", None, True),
+            ("gemini", "gemini-helium", None, True),
             ("openai", "gpt-6", None, True),
-            ("openrouter", "anthropic/claude-sonnet-5-5", None, True),
+            ("openrouter", "anthropic/claude-sonnet-5.6", None, True),
             ("openai-compatible", "llama", "http://localhost:11434/v1", False),
         ],
     )
