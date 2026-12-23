@@ -164,20 +164,62 @@ describe("conversations without a project", () => {
     return bridge;
   }
 
-  it("starts one from the welcome page, with no folder open", async () => {
+  it("opens on a new conversation with a prompt box when no folder is open", async () => {
     const user = userEvent.setup();
     const acp = fakeAcp();
     acp.listSessions = vi.fn(async () => ({ sessions: [{ sessionId: "old", cwd: SCRATCH, title: "Earlier chat" }] }));
     render(<StudioRoot transport={scratchBridge({ projects: [], defaultProject: null, recent: [] })} acpTransport={acp} />);
 
-    await user.click(await screen.findByRole("button", { name: "Start without a project" }));
-
     expect(await screen.findByRole("tab", { name: /No project/ })).toHaveAttribute("aria-selected", "true");
     // A new conversation, not the last one, with starters that need no repository.
     await waitFor(() => expect(acp.newSession).toHaveBeenCalledWith(SCRATCH));
     expect(acp.loadSession).not.toHaveBeenCalled();
-    expect(await screen.findByText(/No project is open here/)).toBeInTheDocument();
+    expect(await screen.findByText(/You don't need a project/)).toBeInTheDocument();
     expect(screen.queryByText("Explain this repo")).not.toBeInTheDocument();
+
+    const box = screen.getAllByRole("textbox").find((el) => el.tagName === "TEXTAREA")!;
+    await user.type(box, "What is a monad?{Enter}");
+    await waitFor(() => expect(acp.sendPrompt).toHaveBeenCalled());
+  });
+
+  it("reuses the newest conversation while it is empty, so starts do not pile up", async () => {
+    const acp = fakeAcp();
+    acp.listSessions = vi.fn(async () => ({
+      sessions: [{ sessionId: "empty", cwd: SCRATCH, title: "", _meta: { turnCount: 0 } }],
+    }));
+    render(<StudioRoot transport={scratchBridge({ projects: [], defaultProject: null, recent: [] })} acpTransport={acp} />);
+    await waitFor(() => expect(acp.loadSession).toHaveBeenCalledWith("empty", SCRATCH));
+    expect(acp.newSession).not.toHaveBeenCalled();
+  });
+
+  it("gives way to a project opened before anything was written", async () => {
+    const user = userEvent.setup();
+    const bridge = scratchBridge({ projects: [], defaultProject: null, recent: [project("/work/gamma")] });
+    render(<StudioRoot transport={bridge} acpTransport={fakeAcp()} />);
+    await user.click(await screen.findByRole("button", { name: "gamma" }));
+    expect(bridge.openWorkspace).toHaveBeenCalledWith("/work/gamma", false);
+    await waitFor(() => expect(bridge.closeProject).toHaveBeenCalledWith(SCRATCH));
+  });
+
+  it("keeps a message being written when a project opens", async () => {
+    const user = userEvent.setup();
+    const bridge = scratchBridge({ projects: [], defaultProject: null, recent: [project("/work/gamma")] });
+    render(<StudioRoot transport={bridge} acpTransport={fakeAcp()} />);
+    const gamma = await screen.findByRole("button", { name: "gamma" });
+    await user.type(screen.getAllByRole("textbox").find((el) => el.tagName === "TEXTAREA")!, "half a thought");
+    await user.click(gamma);
+    await waitFor(() => expect(screen.getAllByRole("tab", { name: /gamma/ }).length).toBeGreaterThan(0));
+    expect(bridge.closeProject).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the welcome page when the conversation cannot start", async () => {
+    const bridge = scratchBridge({ projects: [], defaultProject: null, recent: [] });
+    bridge.openScratch = vi.fn(async () => {
+      throw new Error("Disk is full");
+    });
+    render(<StudioRoot transport={bridge} acpTransport={fakeAcp()} />);
+    expect(await screen.findByText(/Disk is full/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Open folder" })).toBeInTheDocument();
   });
 
   it("starts one from the folder dialog while a project is open, and another when asked again", async () => {
@@ -197,7 +239,7 @@ describe("conversations without a project", () => {
 
     await start();
     await waitFor(() => expect(scratchSessions()).toBe(1));
-    await screen.findByText(/No project is open here/);
+    await screen.findByText(/You don't need a project/);
     // The project keeps its tab and its view.
     expect(screen.getAllByRole("tab", { name: /alpha/ }).length).toBeGreaterThan(0);
 

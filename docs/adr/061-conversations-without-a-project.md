@@ -16,7 +16,7 @@ Sessions, sandboxes, checkpoints, approvals and the Super-Agent are all built on
 1. **Studio owns one folder for these conversations.** It opens like any project, and Studio labels it **No project**. Everything built on a folder works there unchanged.
 2. **The isolation is the same.** The sandbox mounts only that folder, with the same approvals and network rules. The folder is readable by the user only.
 3. **It stays out of `~/.agent-forge`.** That folder holds keys, and no sandbox mounts it. The default is `~/.local/share/agent-forge/no-project`.
-4. **Starting is explicit.** The user clicks **Start without a project**, and each click gives a new conversation. The folder never shows as a recent project.
+4. **It is where Studio starts.** With no project open, Studio opens on an empty conversation here, so a new user has a prompt box at once. It closes by itself if a project opens before anything was written. With a project open, **Start without a project** gives a new conversation. The folder never shows as a recent project.
 
 ## Alternatives
 

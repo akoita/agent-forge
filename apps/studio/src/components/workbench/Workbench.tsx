@@ -10,6 +10,7 @@ import { ChatPanel } from "../ChatPanel";
 import { FileExplorer } from "../FileExplorer";
 import { ExtensionsPanel } from "../ExtensionsPanel";
 import { MemoryPanel } from "../MemoryPanel";
+import { OpenProject } from "../OpenProject";
 import { ResizeHandle } from "../ResizeHandle";
 import { SessionSidebar } from "../SessionSidebar";
 import { EditorColumn } from "./EditorColumn";
@@ -228,7 +229,23 @@ export function Workbench() {
                 </button>
               ) : undefined,
               ...(store.scratch
-                ? { starterPrompts: SCRATCH_STARTERS, emptyIntro: SCRATCH_INTRO, agentHint: SCRATCH_AGENT_HINT, dryRunIntro: false }
+                ? {
+                    starterPrompts: SCRATCH_STARTERS,
+                    emptyIntro: SCRATCH_INTRO,
+                    agentHint: SCRATCH_AGENT_HINT,
+                    dryRunIntro: false,
+                    emptyFooter: (
+                      <OpenProject
+                        recent={store.host?.recent ?? []}
+                        onOpenFolder={() => viewDispatch({ type: "set", patch: { folderPicker: true } })}
+                        onOpenRecent={(root) =>
+                          void store
+                            .openWorkspace(root, false)
+                            .catch((err) => store.notices.reportError(err, "Failed to open the folder."))
+                        }
+                      />
+                    ),
+                  }
                 : {}),
               turnRole: agent.turnRole,
               onTurnRoleChange: agent.setTurnRole,

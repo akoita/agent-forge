@@ -233,6 +233,7 @@ export function useStudioStore({
         const starts = scratchStartsRef.current;
         await agent.startSessionFlow(root, { fresh: scratch && starts > 0 });
         setScratchHandled(starts);
+        if (scratch) requestAnimationFrame(() => composerRef.current?.focus());
       } catch (err) {
         agent.setAgentError(err instanceof Error ? err.message : "Failed to connect ACP session.");
       }
@@ -267,11 +268,21 @@ export function useStudioStore({
           return;
         }
         if (host && !project) {
-          // The launcher only signs in. Open projects get a view each; with none
-          // open, the welcome screen suggests a folder without blocking the UI.
-          conn.setConnected(true);
+          // The launcher only signs in. Open projects get a view each. With none
+          // open, Studio starts a conversation that needs no project, so there is
+          // a prompt box to type in at once.
           const listed = await host.refresh();
           if (listed.projects.length > 0) return;
+          if (host.startScratch) {
+            try {
+              await host.startScratch();
+              return;
+            } catch (err) {
+              notices.reportError(err, "Failed to start a conversation.");
+            }
+          }
+          // Otherwise the welcome screen suggests a folder without blocking the UI.
+          conn.setConnected(true);
           void keys.load();
           notices.setStatus("Connected. Open a folder to start.");
           return;
@@ -328,7 +339,10 @@ export function useStudioStore({
       if (host) {
         // Other projects stay open; the shell adds this one and shows it.
         try {
-          await host.open(path, create);
+          const root = await host.open(path, create);
+          // The conversation Studio opened by itself steps aside if nothing was written in it.
+          const unused = agent.timeline.length === 0 && ![...draftStore.values()].some((text) => text.trim());
+          if (scratch && unused && root !== project) await host.close(project);
           viewDispatch({ type: "set", patch: { folderPicker: false } });
         } finally {
           conn.setOpeningWorkspace(false);
@@ -349,7 +363,7 @@ export function useStudioStore({
         conn.setOpeningWorkspace(false);
       }
     },
-    [clearFolderState, client, conn, enterFolder, host, notices, tree, viewDispatch],
+    [agent, clearFolderState, client, conn, draftStore, enterFolder, host, notices, project, scratch, tree, viewDispatch],
   );
 
   const disconnect = useCallback(async () => {
