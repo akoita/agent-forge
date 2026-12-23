@@ -893,7 +893,8 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                 await self._send_json(make_notification("session/update", payload))
             if event.type == EventType.TOOL_COMPLETED and call_id:
                 await self._checkpoints.after_tool(
-                    session,
+                    session.session_id,
+                    session.work_dir,
                     session.turn_number,
                     str(event.data.get("tool_name", "") or ""),
                     call_id,
@@ -1092,7 +1093,9 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         }
         await self._save_starting_turn(session, prompt_text)
         try:
-            await self._checkpoints.before_turn(session, session.turn_number, prompt_text)
+            await self._checkpoints.before_turn(
+                session.session_id, session.work_dir, session.turn_number, prompt_text
+            )
             if await self._maybe_handle_super_command(req_id, session, prompt_text, event_bus):
                 return
             task = await self._plan_turn_task(session, prompt_text)

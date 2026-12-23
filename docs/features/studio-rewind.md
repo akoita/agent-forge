@@ -20,7 +20,7 @@ Undo a turn the agent took, review its changes hunk by hunk, and see which lines
 
 ## Where it runs
 
-Agent Forge Studio and any ACP client, on every execution target. Snapshots live on the bridge host in a private git store outside the folder, so the sandbox cannot reach them. The design is in [ADR-034](../adr/034-checkpoints-rewind-and-staged-mode.md).
+Agent Forge Studio and any ACP client, on every execution target. Terminal chat shares the history through [`/undo` and `/rewind`](interactive-chat-and-sessions.md#go-back), but has no hunk review or staged mode. Snapshots live on the bridge host in a private git store outside the folder, so the sandbox cannot reach them. The design is in [ADR-034](../adr/034-checkpoints-rewind-and-staged-mode.md).
 
 ```mermaid
 sequenceDiagram

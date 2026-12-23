@@ -4,6 +4,12 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Rewind in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#go-back)):** `/rewind` lists the turns, and `/rewind 3` goes back to before turn 3: files, conversation or both. `/rewind undo` brings the files back. Terminal and Studio share one history, so you can rewind in either.
+
+### Changed
+- **`/undo` survives a restart:** it now works after you leave and resume a chat, and on turns made in Studio. It needs `git` installed, but the folder does not have to be a repository.
+
 ## [0.23.1] - 2026-12-23
 
 Sessions now name themselves from what you ask, and Studio gains Help, About and Quit. Agents can use GitHub and other services you connect from the terminal, and ask before every change. Terminal chat now runs your hooks and shares its model choice, skills and error explanations with Studio.

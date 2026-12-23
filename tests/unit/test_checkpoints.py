@@ -12,12 +12,12 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent_forge.acp import ACPServer, ACPSession
-from agent_forge.acp import checkpoints as cp_module
-from agent_forge.acp.checkpoints import CheckpointStore, git_available
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.session import SessionStore
 from agent_forge.llm.base import Message, Role
 from agent_forge.orchestration.events import Event, EventType
+from agent_forge.workspace_history import store as cp_module
+from agent_forge.workspace_history.store import CheckpointStore, git_available
 
 if TYPE_CHECKING:
     from pathlib import Path
