@@ -85,6 +85,9 @@ _SHELL_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
 #: Category for writes to folders that git or an editor executes from later.
 PROTECTED_WRITE_CATEGORY = "protected_path_write"
 
+#: Any call that could change something while the session is in a read-only mode.
+READ_ONLY_CATEGORY = "read_only_mode"
+
 #: A change in a service the user connected, such as posting an issue (RFC 012).
 CONNECTION_CHANGE_CATEGORY = "connection_change"
 
@@ -323,6 +326,24 @@ def _review_step_request(
     )
 
 
+def _read_only_request(
+    tool_name: str, arguments: dict[str, Any], tool: Any
+) -> ApprovalRequest | None:
+    """The request to refuse in a read-only mode, unless the tool says it only reads.
+
+    A shell command counts as a change: its text cannot prove that it only reads.
+    """
+    if tool is not None and getattr(tool, "side_effecting", True) is False:
+        return None
+    return ApprovalRequest(
+        tool_name=tool_name,
+        arguments=arguments,
+        category=READ_ONLY_CATEGORY,
+        reason=f"Read-only mode: '{tool_name}' can change files or run commands.",
+        rule="read-only modes refuse every tool that is not marked read-only",
+    )
+
+
 def _resolve_effective_mode(global_mode: str, tool: Any) -> str:
     if tool is None:
         return global_mode
@@ -348,6 +369,7 @@ class ApprovalGate:
         review_every_step: bool = False,
         callback_categories: frozenset[str] | None = None,
         allowed_categories: frozenset[str] = frozenset(),
+        read_only: bool = False,
     ) -> None:
         """Create a gate.
 
@@ -359,6 +381,9 @@ class ApprovalGate:
                 reach *callback*; the rest are refused as if no one could answer.
             allowed_categories: Requests in these categories are allowed by
                 rule under ``prompt`` without asking. ``deny`` still refuses them.
+            read_only: Refuse every tool not marked read-only, whatever *mode* is.
+                ``deny`` alone refuses only the calls that need approval, so
+                ordinary file edits pass it.
         """
         normalized = mode.strip().lower()
         if normalized not in VALID_APPROVAL_MODES:
@@ -370,6 +395,7 @@ class ApprovalGate:
         self._review_every_step = review_every_step
         self._callback_categories = callback_categories
         self._allowed_categories = allowed_categories
+        self._read_only = read_only
 
     def can_ask(self, category: str) -> bool:
         """Whether a prompted request in *category* reaches a person."""
@@ -401,6 +427,18 @@ class ApprovalGate:
         tool: Any = None,
     ) -> tuple[ApprovalRequest | None, ApprovalDecision | None]:
         """Evaluate whether *tool_name* with *arguments* may execute."""
+        if self._read_only:
+            refused = _read_only_request(tool_name, arguments, tool)
+            if refused is not None:
+                return refused, ApprovalDecision(
+                    approved=False,
+                    decided_by="policy:read_only",
+                    reason=(
+                        "This session is in a read-only mode: no edits and no shell "
+                        "commands. Use the read, list and search tools, or ask the user "
+                        "to leave the mode."
+                    ),
+                )
         request = classify_destructive_tool_call(tool_name, arguments, tool=tool)
         if request is None and self._review_every_step:
             request = _review_step_request(tool_name, arguments, tool)

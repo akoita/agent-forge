@@ -842,6 +842,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             mode=mode,
             callback=_confirm,
             review_every_step=session.permission_level == "review",
+            read_only=session.read_only,
         )
 
     async def _attach_acp_event_forwarder(

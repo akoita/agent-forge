@@ -4,6 +4,12 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-23
+
+Sessions now name themselves from what you ask, and Studio gains Help, About and Quit. Agents can use GitHub and other services you connect from the terminal, and ask before every change. Terminal chat now runs your hooks and shares its model choice, skills and error explanations with Studio.
+
+**On the desktop app 0.23.0?** Click the update button in the top bar. From 0.22.0 or older, download and run the installer by hand.
+
 ### Added
 - **Connect GitHub and other services (#807, [guide](docs/features/connections.md), [ADR-064](docs/adr/064-connections-are-core-and-changes-always-ask.md)):** `agent-forge connections add github`, or **Extensions → Connections** in Studio, gives GitHub or any MCP server to `run`, `chat` and both Studio agents. Reads you accept run. Every change shows its full content and asks, even at **Full access**. With nobody there, changes are refused unless you name one with `run --allow-change`.
 - **Connect a command-line tool such as `gh` ([guide](docs/features/connections.md#connect-a-command-line-tool)):** agents run it on your computer with the sign-in it already has. The commands you list run at once. Every other command shows in full and asks.
@@ -13,11 +19,13 @@ All notable changes to Agent Forge are documented in this file.
 - **Sessions are named from their content, in Studio and in `agent-forge chat` ([guide](docs/features/studio-sessions.md#session-names)):** a new session takes its prompt's first line as soon as you send it, then a short name such as "Fix login redirect loop". One small request to your provider's cheapest configured model writes it. A name you typed is never replaced. Set `name_sessions = false` to turn the request off.
 
 ### Changed
+- **`ApprovalGate(read_only=True)` in the Python API:** a new optional setting that refuses every tool not marked read-only.
 - **Skills by name in terminal chat:** `/<skill> <request>` now works in `agent-forge chat`, as it does in Studio.
 - **The last model you picked is shared:** a new `agent-forge chat` starts with the model last picked in Studio or with `/model`, and the reverse. Flags still override it, and `chat --message` keeps the config's model.
 - **Clear errors in terminal chat:** a failed turn says what happened and what to do, as Studio's error card does.
 
 ### Fixed
+- **Plan and Ask modes in Studio are now really read-only ([guide](docs/features/studio-plans.md#limits)):** the agent could still edit files and run most shell commands in these modes, although they promised not to. Both are now refused until you leave the mode.
 - **OpenAI models filling in optional tool arguments:** they now leave out what they do not need. Before, a tool with many options received made-up values.
 - **`agent-forge chat --approval-mode prompt`:** a call that needed approval failed with an error. It now asks.
 - **Cost and time limits in the hosted service:** runs started through `/v1/runs` now stop at the server's `[agent] max_cost_usd` and `max_duration_seconds`. Before, both were ignored.

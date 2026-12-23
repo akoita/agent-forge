@@ -172,9 +172,14 @@ class ACPSession:
         return self.turn_role or self.role
 
     @property
+    def read_only(self) -> bool:
+        """Whether the mode promises that nothing changes (Ask and Plan)."""
+        return self.mode_id in _READ_ONLY_MODES
+
+    @property
     def acting_approval_mode(self) -> str:
         """The approval mode of the acting role; "" leaves it to the server's default."""
-        if self.approval_mode == "deny" or self.mode_id in _READ_ONLY_MODES:
+        if self.approval_mode == "deny" or self.read_only:
             return "deny"
         if self.acting_role == SUPERVISOR_ROLE:
             return "prompt"  # landing a thread always asks, whatever the access level
