@@ -148,9 +148,18 @@ agent-forge models validate candidate --live \
 
 `--fix-repo` uses the configured sandbox backend, `auto` by default, or the one `--sandbox-backend` names. Run `agent-forge doctor` to see which sandbox works on this machine.
 
-For cheap smoke tests, use `gemini-4-hydrogen`, `openai-gpt6-luna` or `anthropic-haiku55`.
+For cheap smoke tests, use `gemini-helium`, `openai-gpt6-luna` or `anthropic-haiku55`.
 
-Agent Forge targets each vendor's current model family: Gemini 4 (hydrogen, carbon, neon), GPT 6.x and Claude 5.5 or later (Fable 5.2). Older models may still run, but the shipped profiles and defaults do not cover them.
+Agent Forge targets each vendor's current model family: Gemini (Helium, 4 Carbon, 4 Neon), GPT 6.x and Claude (Sonnet and Opus 5.6, Haiku 5.5, Fable 5.2). Older models may still run, but the shipped profiles and defaults do not cover them.
+
+### Claude Sonnet 5.6 and Opus 5.6
+
+Pick `claude-sonnet-5-6` or `claude-opus-5-6` in Studio, pass `--model`, or use the `anthropic-sonnet56` and `anthropic-opus56` profiles. They replace Sonnet 5.5 and Opus 5.5 at the same prices, and Sonnet 5.6 is the Anthropic default. What changes:
+
+- **Effort:** both default to `medium`. Sonnet 5.5 defaults to `high`, so set `reasoning_effort = "high"` to keep that level.
+- **Thinking stays on:** `thinking_mode = "disabled"` has no effect. Lower the effort instead.
+- **Data retention:** Opus 5.6 needs 30-day retention at Anthropic. An organization with zero data retention gets HTTP 400 unless Anthropic approved it. Sonnet 5.6 has no such rule.
+- **Compacted history:** these models refuse earlier reasoning once the history before it changes. On Anthropic's own API, Agent Forge asks for that reasoning to be dropped, so the run continues without it. Through a gateway set with `base_url`, the request can fail with "bound to a different conversation": start a new session.
 
 Benchmark configured profiles in Bubblewrap sandboxes:
 

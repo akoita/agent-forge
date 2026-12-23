@@ -21,7 +21,7 @@ const modelOption: SessionConfigOption = {
   currentValue: "claude-haiku-5-5",
   options: [
     { value: "claude-haiku-5-5", name: "claude-haiku-5-5" },
-    { value: "claude-sonnet-5-5", name: "claude-sonnet-5-5" },
+    { value: "claude-sonnet-5-6", name: "claude-sonnet-5-6" },
   ],
 };
 
@@ -276,8 +276,8 @@ describe("PromptComposer", () => {
         onCancel={() => {}}
       />,
     );
-    await user.selectOptions(screen.getByLabelText("Model"), "claude-sonnet-5-5");
-    expect(onChangeConfig).toHaveBeenCalledWith("model", "claude-sonnet-5-5");
+    await user.selectOptions(screen.getByLabelText("Model"), "claude-sonnet-5-6");
+    expect(onChangeConfig).toHaveBeenCalledWith("model", "claude-sonnet-5-6");
     act(() => ref.current?.setDraft("Run the tests"));
     expect(screen.getByLabelText("Agent prompt")).toHaveValue("Run the tests");
     expect(screen.getByLabelText("Agent prompt")).toHaveFocus();

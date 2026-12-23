@@ -78,7 +78,13 @@ def test_super_run_and_models_validate_accept_sandbox_backend() -> None:
 
 
 @pytest.mark.parametrize(
-    "model", ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"]
+    "model",
+    [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
+        "claude-fable-5-2",
+    ],
 )
 def test_fallback_prices_match_the_vendored_table(model: str) -> None:
     vendored = json.loads(_PRICES_FILE.read_text())[model]

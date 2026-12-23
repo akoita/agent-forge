@@ -45,7 +45,7 @@ export AGENT_FORGE_SECURITY_TRUSTED_PROJECTS="$HOME/code/my-service"
 
 Both project and user configs use TOML.
 
-When no layer sets `default_provider` or `default_model`, Agent Forge picks the model from the keys you have: Gemini (`gemini-4-hydrogen`) when `GEMINI_API_KEY` is set, otherwise `claude-haiku-5-5`, `gpt-6-luna` or OpenRouter's default, in that order, for the first key it finds. A key saved in Studio counts too. Set either field, or pass `--provider` or `--model`, to choose yourself. A provider chosen without a model gets its own: the same economy model, or its `default_model`. `agent-forge doctor` prints the result.
+When no layer sets `default_provider` or `default_model`, Agent Forge picks the model from the keys you have: Gemini (`gemini-helium`) when `GEMINI_API_KEY` is set, otherwise `claude-haiku-5-5`, `gpt-6-luna` or OpenRouter's default, in that order, for the first key it finds. A key saved in Studio counts too. Set either field, or pass `--provider` or `--model`, to choose yourself. A provider chosen without a model gets its own: the same economy model, or its `default_model`. `agent-forge doctor` prints the result.
 
 ### Agent, sandbox and queue
 
@@ -55,7 +55,7 @@ max_iterations = 25
 max_tokens_per_run = 1000000   # every model call counts, cached input at a tenth; 40,000 per step
 max_output_tokens = 32000       # output cap per model call, thinking included; a cut-off reply is redone once at 64,000
 default_provider = "gemini"
-default_model = "gemini-4-hydrogen"
+default_model = "gemini-helium"
 temperature = 0.0               # not sent to models that reject it: Claude 5+, GPT-5+ and o-series
 system_prompt_path = ""
 approval_mode = "auto"          # "auto", "prompt", or "deny"
@@ -65,8 +65,8 @@ budget_action = "timeout"       # "timeout" or "pause"
 # max_cost_usd = 1.00           # optional estimated USD limit per run
 # max_duration_seconds = 300.0  # optional wall-clock limit per run
 # reasoning_effort = "high"     # optional default effort; Studio's Effort chip and profiles override it
-# refusal_fallback = "claude-opus-5-5"  # optional: retry once on this model of the same provider when the model declines a request
-# thinking_mode = "disabled"    # Claude 5.5 sends the off form it accepts: between_tools on Sonnet 5.5, none on Opus 5.5 and Fable
+# refusal_fallback = "claude-opus-5-6"  # optional: retry once on this model of the same provider when the model declines a request
+# thinking_mode = "disabled"    # Claude sends the off form it accepts: between_tools on Sonnet 5.5, none on Sonnet 5.6, Opus 5.5+ and Fable
 context_reset_tokens = 0        # >0: restart from a handoff file past this many context tokens (long runs)
 done_condition_file = ""        # repo file fixed before work starts; its "check:" line must pass
 judge_enabled = false           # independent read-only judge must accept the work before completion
@@ -219,7 +219,7 @@ max_source_size_bytes = 50_000_000
 ```toml
 [providers.gemini]
 api_key_env = "GEMINI_API_KEY"
-default_model = "gemini-4-hydrogen"
+default_model = "gemini-helium"
 
 [providers.openai]
 api_key_env = "OPENAI_API_KEY"
@@ -227,10 +227,10 @@ default_model = "gpt-6.2-sol"
 
 [providers.anthropic]
 api_key_env = "ANTHROPIC_API_KEY"
-default_model = "claude-sonnet-5-5"
+default_model = "claude-sonnet-5-6"
 # Models offered in pickers such as Studio's. Empty uses the built-in list:
-# gemini-4-{hydrogen,carbon,neon}, gpt-6.2-sol, gpt-6.2-astra, gpt-6-luna,
-# claude-{sonnet,haiku,opus}-5-5, claude-fable-5-2.
+# gemini-helium, gemini-4-{carbon,neon}, gpt-6.2-sol, gpt-6.2-astra, gpt-6-luna,
+# claude-{sonnet,opus}-5-6, claude-haiku-5-5, claude-fable-5-2.
 models = []
 
 [providers.openai-compatible]
@@ -243,7 +243,7 @@ api_key_required = false
 [providers.openrouter]
 base_url = "https://openrouter.ai/api/v1"
 api_key_env = "OPENROUTER_API_KEY"
-default_model = "anthropic/claude-sonnet-5-5"
+default_model = "anthropic/claude-sonnet-5.6"
 api_mode = "chat_completions"
 fallback_models = []
 # Optional: allow_fallbacks, require_parameters, data_collection ("allow"|"deny"), zdr,
@@ -312,7 +312,7 @@ agent-forge run \
   --task "Fix the bug in auth.py" \
   --repo ./my-project \
   --provider gemini \
-  --model gemini-4-hydrogen \
+  --model gemini-helium \
   --max-iterations 25 \
   --max-cost 1.00 \
   --max-duration 300 \

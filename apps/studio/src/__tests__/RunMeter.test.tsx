@@ -21,7 +21,7 @@ function report(overrides: Partial<UsageReport["usage"]> = {}, cheaper = true): 
       maxTokens: 100_000,
       maxCostUsd: 1,
       maxDurationSeconds: null,
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       ...overrides,
     },
     cheaperModels: cheaper ? [{ value: "claude-haiku-5-5", name: "claude-haiku-5-5 (fast)" }] : [],
@@ -45,7 +45,7 @@ describe("run meter", () => {
     const onSwitchModel = vi.fn();
     render(<RunMeter report={report({ costUsd: 0.82 })} running={false} onSwitchModel={onSwitchModel} />);
     expect(screen.getByRole("status")).toHaveTextContent(
-      "This turn used 82% of its cost budget on claude-sonnet-5-5.",
+      "This turn used 82% of its cost budget on claude-sonnet-5-6.",
     );
     await user.click(screen.getByRole("button", { name: "Use claude-haiku-5-5 (fast) next" }));
     expect(onSwitchModel).toHaveBeenCalledWith("claude-haiku-5-5");
