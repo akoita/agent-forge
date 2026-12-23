@@ -38,12 +38,14 @@ VARIANTS: dict[str, HarnessVariant] = {
         drop_tools=frozenset({"apply_patch", "list_directory", "search_codebase"}),
     ),
     "no_verify_rule": HarnessVariant(name="no_verify_rule", verify_rule=False),
+    "no_guidelines": HarnessVariant(name="no_guidelines", guidelines=False),
     **{
         f"effort_{level}": HarnessVariant(name=f"effort_{level}", reasoning_effort=level)
         for level in ("low", "medium", "high", "xhigh")
     },
 }
-"""The variants of issues #507 (tools) and #508 (verify rule), and an effort sweep.
+"""The variants of issues #507 (tools) and #508 (verify rule), the shared
+guidelines, and an effort sweep.
 
 ``effort_*`` sends that effort level on every model call. ``default`` sends
 none, so the model runs at its own default (``high`` on Fable, ``medium`` on Sonnet and Opus 5.6).

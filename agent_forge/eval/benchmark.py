@@ -80,6 +80,7 @@ class HarnessVariant:
         name: Label added to the profile name in the report.
         drop_tools: Built-in tools removed from the agent's tool set.
         verify_rule: Keep the system prompt's "verify your changes" instruction.
+        guidelines: Keep the shared behaviour guidelines in the system prompt.
         reasoning_effort: Effort sent to the model instead of the profile's own,
             such as ``low`` or ``medium``. ``None`` keeps the profile's value.
     """
@@ -87,6 +88,7 @@ class HarnessVariant:
     name: str = "default"
     drop_tools: frozenset[str] = frozenset()
     verify_rule: bool = True
+    guidelines: bool = True
     reasoning_effort: str | None = None
 
 
@@ -631,6 +633,7 @@ async def _run_single_attempt(
                 repo_map=repo_map_text,
                 scoped_instructions=scoped_instructions,
                 verify_rule=variant.verify_rule,
+                guidelines=variant.guidelines,
                 workspace_dir=workspace_dir,
             )
 
