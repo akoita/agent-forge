@@ -92,10 +92,11 @@ Every turn that called a tool ends with a receipt. It is one line: a check or a 
 
 ## Checking a failed command
 
-The pill beside **Changes** in the top bar shows how the latest turn was checked:
+The pill beside **Changes** in the top bar shows whether the open chat is working, then how its latest turn was checked:
 
 | Pill | Meaning |
 | --- | --- |
+| Running | The agent is working on your prompt. The result replaces this when the turn ends. |
 | Passed | The turn's verify command passed. |
 | Failed | The verify command failed, the run hit an error, or the turn did not end normally. |
 | Unchecked | The turn finished, but no verify command ran. Read the receipt before you trust the change. |

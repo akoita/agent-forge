@@ -19,7 +19,7 @@ The window has three zones, and each control sits beside what it opens:
 - **Collapse** and **Expand**, above **Settings**, switch the activity bar between icons and names. The first button of the top bar (`Ctrl+Shift+B`) hides the whole bar and brings it back. While it is hidden, that button shows how many things need you.
 - **Actions**, the magnifier in the top bar (`Ctrl+Shift+P`), searches everything Studio can do. The **+** after the project tabs opens another folder.
 - **Threads** in the top bar holds everything about threads: the list with its counts, swarms and the thread settings. Its number is what needs you, the same as on the **Chat** button.
-- How the latest turn was checked shows beside **Changes** once a turn has run. Click it for the log.
+- One pill beside **Changes** says **Running** while the open chat works, then how the turn was checked. Click it for the log.
 - The status bar shows only what needs a look: problems in open files, running servers and **Processes**. With none of these and no file open, it is not there. A message about your last action leaves after 6 seconds.
 - Verification and Processes open as a tray docked above the status bar, so they never cover the prompt box. An empty tray says what will show there and offers a button that writes the matching prompt.
 - Until a folder is open, only the getting-started steps show, and the chat and panel buttons are off. The steps stay until the first conversation starts. The terminal fills the right column when nothing else is open in it.

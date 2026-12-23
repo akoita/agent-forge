@@ -1075,6 +1075,10 @@ export function useAcpSession({
     if (sessionId) setPickedRoles((all) => ({ ...all, [sessionId]: next }));
   }, []);
   const promptRunning = Boolean(activeSessionId && running[activeSessionId]);
+  // Read from the open chat, so switching to one that is still working shows it.
+  const shownVerification: VerificationSummary = promptRunning
+    ? { status: "running", detail: "The agent is working" }
+    : verification;
   const activeQueue = permissionQueue.filter((item) => item.sessionId === activeSessionId);
 
   return {
@@ -1094,7 +1098,7 @@ export function useAcpSession({
     turnRole,
     setTurnRole,
     diffs,
-    verification,
+    verification: shownVerification,
     pendingPermission: activeQueue[0] ?? null,
     pendingPermissionCount: activeQueue.length,
     /** Approvals waiting in every session, shown or not. */

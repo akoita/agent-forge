@@ -8,6 +8,7 @@ All notable changes to Agent Forge are documented in this file.
 - **Claude replies that stop early now continue where they stopped ([guide](docs/configuration-recipes.md#claude-replies-that-stop-early)):** a long reply or file write that reaches the output cap goes on in a second request instead of starting again. Each continuation is billed and stays within the run's token, cost and time limits. Set `resume_cut_off_replies = false` to turn it off.
 
 ### Fixed
+- **One "Running" in Studio's top bar ([guide](docs/features/studio-turn-timeline.md#checking-a-failed-command)):** a working chat showed the same status twice. One pill now says **Running**, then becomes the check result. It also shows when you switch to a chat that is still working.
 - **Claude streams that fail midway:** an error sent in the middle of a reply is now reported. Before, the partial reply counted as finished.
 
 ## [0.23.0] - 2026-12-23
