@@ -28,6 +28,7 @@ except ImportError as exc:
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_forge import __version__
+from agent_forge.acp.activity import register_activity_route
 from agent_forge.acp.browser_signin import COOKIE_MAX_AGE
 from agent_forge.acp.preview import PREVIEW_HOST, PortForwarder, PreviewError
 from agent_forge.acp.provider_keys import ProviderKeyService, register_provider_key_routes
@@ -1108,6 +1109,7 @@ def _register_websocket_routes(
     sandbox_pool: WarmSandboxPool,
     thread_service: ThreadService,
     swarm_service: SwarmService,
+    acp_servers: set[ACPServer],
 ) -> None:
     @app.websocket("/ws/acp")
     async def acp_websocket(ws: WebSocket) -> None:
@@ -1120,9 +1122,11 @@ def _register_websocket_routes(
         acp_server.share_sandbox_pool(sandbox_pool)
         acp_server.share_thread_service(thread_service)
         acp_server.share_swarm_service(swarm_service)
+        acp_servers.add(acp_server)
         try:
             await acp_server.serve(reader, writer)
         finally:
+            acp_servers.discard(acp_server)
             writer.close()
 
     @app.websocket("/ws/workspace/watch")
@@ -1289,6 +1293,16 @@ def create_acp_ws_app(
     register_extension_routes(app, auth, lambda: workspace.root, config_loader or load_config)
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)
+    acp_servers: set[ACPServer] = set()
+    register_activity_route(
+        app,
+        auth,
+        [
+            lambda: sum(server.running_turns for server in acp_servers),
+            lambda: thread_service.live_count,
+            lambda: int(runner.running),
+        ],
+    )
     _register_websocket_routes(
         app,
         auth,
@@ -1299,6 +1313,7 @@ def create_acp_ws_app(
         sandbox_pool,
         thread_service,
         swarm_service,
+        acp_servers,
     )
     return app
 

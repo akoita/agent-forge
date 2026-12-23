@@ -1170,6 +1170,11 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         rt = self._runtime.get(ticket_id)
         return bool(rt is not None and rt.task is not None and not rt.task.done())
 
+    @property
+    def live_count(self) -> int:
+        """Threads that run, merge or are about to run in this server."""
+        return sum(rt.live for rt in self._runtime.values())
+
     def notify_changed(self) -> None:
         """Wake anyone waiting on thread changes, for example after a swarm update."""
         self._changed.set()

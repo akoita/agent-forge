@@ -72,6 +72,18 @@ jobs:
           sudo apt-get install -y ./release/*.deb
           DESKTOP_APP="/opt/Agent Forge Studio/agent-forge-studio" xvfb-run -a npx playwright test installed
 
+      # The same package under a higher version, so apt has something to update to.
+      - name: Update the installed app (Linux)
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        run: |
+          newer="$(mktemp -d)"
+          sudo dpkg-deb -R release/*.deb "$newer/package"
+          sudo sed -i 's/^Version: .*/Version: 99.0.0/' "$newer/package/DEBIAN/control"
+          sudo dpkg-deb -Zgzip -z1 -b "$newer/package" "$newer/newer.deb"
+          DESKTOP_APP="/opt/Agent Forge Studio/agent-forge-studio" UPDATE_FILE="$newer/newer.deb" \
+            xvfb-run -a npx playwright test update
+
       - name: Install it and start the app (macOS)
         if: runner.os == 'macOS'
         working-directory: apps/desktop
@@ -132,7 +144,7 @@ jobs:
           npm run package -- "-c.extraMetadata.version=${version}"
 
       # The runner has no WSL distribution, so this stops at the starting page.
-      - name: Install it and open the app
+      - name: Install it, open the app and update it
         working-directory: apps/desktop
         shell: pwsh
         run: |
@@ -140,6 +152,9 @@ jobs:
           $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "Agent Forge Studio.exe"
           $env:DESKTOP_APP = $app.FullName
           npx playwright test installed
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:UPDATE_FILE = (Get-ChildItem release\*.exe).FullName
+          npx playwright test update
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $left = Get-ChildItem $env:LOCALAPPDATA -Filter "*-updater"
           if ($left) { throw "The installer left a copy of itself in $left" }
