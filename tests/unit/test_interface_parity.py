@@ -18,7 +18,6 @@ from agent_forge.config import ForgeConfig
 from agent_forge.error_catalog import describe_error
 from agent_forge.llm.base import LLMResponse, Message, Role, TokenUsage, ToolCall
 from agent_forge.model_preference import remember_model
-from agent_forge.super_agent.supervisor import SUPERVISOR_ROLE
 from agent_forge.tools import create_default_registry
 from tests.unit.test_cli_chat_and_session import _ScriptedLLM, _WarmDummySandbox
 
@@ -76,9 +75,6 @@ def test_every_interface_builds_the_same_run_settings(repo: Path, tmp_path: Path
     assert shared(studio) == shared(run)
     assert run.hooks and run.otel_enabled and run.pricing_overrides
     assert run.judge_enabled and not chat.judge_enabled and not studio.judge_enabled
-
-    acp.role = SUPERVISOR_ROLE
-    assert server._build_session_config(acp)[1].hooks == []
 
 
 def _runtime(repo: Path, tmp_path: Path, sandbox: Any, seen: list[list[Message]]) -> Any:

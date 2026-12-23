@@ -312,7 +312,7 @@ def test_stale_running_thread_reads_as_stopped(repo: Path) -> None:
         summary = ThreadService(dispatch_fn=_FakeWorkers()).list_threads(repo)[0]
         assert summary["id"] == item["id"]
         assert summary["status"] == "failed"
-        assert "Studio closed" in summary["detail"]
+        assert "Agent Forge closed" in summary["detail"]
         workers.gate.set()
         await _settle(service, repo, item["id"])
 

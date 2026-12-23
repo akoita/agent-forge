@@ -510,14 +510,11 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         model = session.model or self._default_session_model()
         approval_mode = session.acting_approval_mode or self._approval_mode
         execution_mode = session.execution_mode or cfg.agent.execution_mode
-        if session.acting_role == SUPERVISOR_ROLE:
-            execution_mode = "tool_calling"  # it has no sandbox to run code in
         built: AgentConfig = build_agent_config(
             cfg,
             provider,
             repo_path=session.cwd or None,
             interactive=True,
-            with_hooks=session.acting_role != SUPERVISOR_ROLE,
         )
         agent_cfg = replace(
             built,

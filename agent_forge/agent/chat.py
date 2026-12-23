@@ -22,9 +22,15 @@ from agent_forge.agent.approvals import (
 from agent_forge.agent.chat_access import access_command, chat_gate
 from agent_forge.agent.chat_apply import format_apply_result, parse_apply_args
 from agent_forge.agent.chat_cost import cost_report, format_usd
+from agent_forge.agent.chat_help import HELP_TEXT
 from agent_forge.agent.chat_input import read_entry, read_stdin
 from agent_forge.agent.chat_plan import plan_command, render_for_user
 from agent_forge.agent.chat_rewind import rewind_command, undo_command
+from agent_forge.agent.chat_status import (
+    format_tool_call_status,
+    format_tool_result_status,
+    truncate_value,
+)
 from agent_forge.agent.context import ContextAssembly, ContextEngine, estimate_messages_tokens
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.prompt_history import PromptHistory
@@ -58,6 +64,12 @@ from agent_forge.host_git import safe_git_argv
 from agent_forge.model_preference import remember_model
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.worktree import WorktreeManager, is_git_repo
+from agent_forge.super_agent.turn_roles import (
+    AGENT_ROLE,
+    AGENT_SHARED_CHAT_NOTE,
+    has_supervisor_prompt,
+    keep_turn_role,
+)
 from agent_forge.tools.update_plan import UpdatePlanTool
 from agent_forge.workspace_history import WorkspaceHistory
 
@@ -65,6 +77,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from typing import Literal
 
+    from agent_forge.agent.chat_super import ChatThreads
     from agent_forge.agent.journal import JournalEntry
     from agent_forge.agent.session import DevSession, SessionStore, SessionSummary
     from agent_forge.config import ForgeConfig
@@ -72,36 +85,8 @@ if TYPE_CHECKING:
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.worktree import IntegrationResult
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
+    from agent_forge.super_agent.super_dispatch import DispatchFn
     from agent_forge.tools.base import ToolRegistry
-
-
-_HELP_TEXT = """Available slash commands:
-  /compact [keep_recent]  Compact older conversation turns while keeping working set
-  /cost                   Show what this session spent, per turn and in total
-  /context                Show token usage, mode flags, active files, and warm sandbox status
-  /diff [--stat]          Show uncommitted workspace changes in the active repository
-  /undo [--force]         Revert the last turn's workspace edits (checks for external edits)
-  /rewind [<turn> [--code | --conversation] | undo]
-                          List the turns, go back to before one (files, conversation or
-                          both), or take the last rewind or undo of the files back
-  /plan [<request> | go | comment <step> <text> | clear]
-                          Show the plan, have the agent write one without changing
-                          anything, carry it out, or comment on a step
-  /access [<level>]       Show or pick what the agent may do without asking
-  /subagents              List committed subagent worker branches ready for integration
-  /apply <branch> [--strategy merge|rebase]
-                          Integrate a committed subagent worker branch into HEAD
-  /sessions [--all] [N]   List saved sessions for this repo (or all repos)
-  /resume <id|latest>     Switch to another saved session in-place
-  /memory [add|remove|clear]
-                          Inspect or update persistent repo memory (.agent-forge/memory.md)
-  /model [spec]           Show or switch active model (model, provider/model, or profile)
-  /skills                 List the Agent Skills found for this repository
-  /<skill> [request]      Load a skill's instructions and run [request] with them
-  /skill <name> [request] Same, for a skill named like a command above
-  /clear [--sandbox]      Reset conversation history and optionally restart the warm sandbox
-  /help                   Show this help message
-  /exit, /quit            Save session state, stop the warm sandbox, and exit"""
 
 
 #: How long leaving the chat waits for a session name still being written.
@@ -194,6 +179,8 @@ class ChatSessionRuntime:
         title_writer: TitleWriter | None = None,
         ask_access: Callable[[ApprovalRequest], Awaitable[AccessAnswer]] | None = None,
         use_saved_access: bool = True,
+        ask_to_wait: Callable[[int], Awaitable[bool]] | None = None,
+        thread_dispatch: DispatchFn | None = None,
     ) -> None:
         self.cfg = cfg.model_copy(deep=True)
         self.max_session_cost_usd = max_session_cost_usd
@@ -231,6 +218,10 @@ class ChatSessionRuntime:
         self.ask_access = ask_access
         self.notify: Callable[[str], None] | None = None
         self._use_saved_access = use_saved_access
+        # Asks whether to wait for that many running threads when the chat ends.
+        self.ask_to_wait = ask_to_wait
+        self._thread_dispatch = thread_dispatch
+        self._threads: dict[str, ChatThreads] = {}
         self.access = load_access(session) if use_saved_access else None
 
         self.context_engine: ContextEngine = self.session.build_context_engine()
@@ -337,6 +328,8 @@ class ChatSessionRuntime:
     async def close(self) -> None:
         """Persist session state and tear down warm sandbox and MCP connections."""
         try:
+            for threads in self._threads.values():
+                await threads.aclose()
             await self._titler.close(wait_seconds=_NAMING_GRACE_SECONDS)
             await self.close_sandbox()
         finally:
@@ -403,6 +396,7 @@ class ChatSessionRuntime:
             react_loop_fn=self._react_loop_fn,
         )
 
+        switched = has_supervisor_prompt(self.session)
         task, _ = begin_plan_turn(self.session, prompt, plan_mode=plan_mode)
         agent_run = _prepare_agent_run_for_task(
             task,
@@ -416,6 +410,8 @@ class ChatSessionRuntime:
             report_schema=None,
             discover_extensions=True,
             dev_session=self.session,
+            renew_prompt=switched,
+            instructions=AGENT_SHARED_CHAT_NOTE if switched else None,
             connections_note=self._connections.note if self._connections else "",
         )
         run_holder.append(agent_run)
@@ -450,6 +446,7 @@ class ChatSessionRuntime:
             run=result_run,
             context_engine=self.context_engine,
         )
+        keep_turn_role(self.session, AGENT_ROLE)
         finish_plan_turn(self.session, _journal_entries(result_run.id), turn_number)
         self.session_store.save(self.session)
         self._titler.start(self.session, self.cfg, agent_cfg.provider, agent_cfg.model)
@@ -775,6 +772,64 @@ class ChatSessionRuntime:
         self.session_store.save(self.session)
         return SlashCommandResult(handled=True, output=output, payload=payload)
 
+    async def _handle_super_command(self, text: str) -> SlashCommandResult:
+        if not text.strip():
+            return SlashCommandResult(handled=True, output="Usage: /super <request>")
+        return SlashCommandResult(
+            handled=True, payload={"prompt": text.strip(), "super_agent": True}
+        )
+
+    async def _handle_threads_command(self, text: str) -> SlashCommandResult:
+        return SlashCommandResult(handled=True, output=await self._chat_threads().command(text))
+
+    def _chat_threads(self) -> ChatThreads:
+        """The threads of the session's folder. Loaded on first use: most chats start none."""
+        from agent_forge.agent.chat_super import ChatThreads
+
+        folder = self.session.repo_path
+        if folder not in self._threads:
+            self._threads[folder] = ChatThreads(
+                folder,
+                self.cfg,
+                say=lambda line: self.notify(line) if self.notify else None,
+                dispatch_fn=self._thread_dispatch,
+            )
+        return self._threads[folder]
+
+    async def leave_threads(self) -> None:
+        """Before the chat ends, wait for threads still running or let them stop."""
+        for threads in self._threads.values():
+            await threads.leave(self.ask_to_wait, self.ask_access)
+
+    async def run_super_turn(
+        self, prompt: str, *, event_bus: EventBus | None = None, cancellation_token: Any = None
+    ) -> AgentRun:
+        """Have the Super-Agent take one turn of this conversation (RFC-013)."""
+        from agent_forge.agent.chat_super import super_turn
+
+        session, factory = self.session, self._provider_factory
+        provider = session.provider or self.cfg.agent.default_provider
+        title_from_prompt(session, prompt)
+        self._titler.start(session, self.cfg, provider, session.model, prompt)
+        run = await super_turn(
+            prompt,
+            session,
+            self.cfg,
+            self._chat_threads(),
+            api_key=self._api_key_resolver(self.cfg, provider),
+            provider_factory=(lambda name, key: factory(self.cfg, name, key)) if factory else None,
+            access=self.access,
+            approval_mode=self.approval_mode,
+            ask=self.ask_access,
+            save=lambda: self.session_store.save(session),
+            budget_left=self.session_budget_left(),
+            event_bus=event_bus or EventBus(),
+            cancellation_token=cancellation_token,
+        )
+        self.session_store.save(session)
+        self._titler.start(session, self.cfg, provider, session.model)
+        return run
+
     def _reset_context_engine(self) -> None:
         """Rebuild the context engine after the conversation was cut or replaced."""
         self.context_engine = self.session.build_context_engine()
@@ -1098,7 +1153,7 @@ class ChatSessionRuntime:
                 output=f"Cleared conversation history{suffix}.",
             )
         if cmd == "/help":
-            return SlashCommandResult(handled=True, output=_HELP_TEXT)
+            return SlashCommandResult(handled=True, output=HELP_TEXT)
 
         handlers: dict[str, Callable[[], Awaitable[SlashCommandResult]]] = {
             "/compact": lambda: self._handle_compact_command(args),
@@ -1109,6 +1164,8 @@ class ChatSessionRuntime:
             "/rewind": lambda: self._handle_rewind_command(args),
             "/access": lambda: self._handle_access_command(args),
             "/plan": lambda: self._handle_plan_command(stripped[len("/plan") :]),
+            "/super": lambda: self._handle_super_command(stripped[len("/super") :]),
+            "/threads": lambda: self._handle_threads_command(stripped[len("/threads") :]),
             "/subagents": self._handle_subagents_command,
             "/apply": lambda: self._handle_apply_command(args),
             "/sessions": lambda: self._handle_sessions_command(args),
@@ -1152,6 +1209,8 @@ class _ReplOutputCoordinator:
         self.status_fn = status_fn
         self.in_stream_line = False
         self.streamed_any = False
+        #: The prompt on screen while the person may be typing.
+        self.prompt = ""
 
     def reset_turn(self) -> None:
         self.in_stream_line = False
@@ -1171,8 +1230,12 @@ class _ReplOutputCoordinator:
 
     def emit_status(self, line: str) -> None:
         self.finish_stream_line()
-        if self.status_fn is not None and line:
-            self.status_fn(line)
+        if self.status_fn is None or not line:
+            return
+        # A thread can report while the prompt waits: keep off its line, then show it again.
+        self.status_fn(f"\n{line}" if self.prompt else line)
+        if self.prompt and self.stream_fn is not None:
+            self.stream_fn(self.prompt)
 
     def emit_output(self, line: str) -> None:
         self.finish_stream_line()
@@ -1203,32 +1266,6 @@ class _CoordinatorApprovalGate:
         return result
 
 
-def _truncate_value(value: Any, *, max_len: int = 56) -> str:
-    text = str(value).replace("\n", "\\n")
-    return text[: max_len - 3] + "..." if len(text) > max_len else text
-
-
-def _format_tool_call_status(data: dict[str, Any]) -> str:
-    tool_name = str(data.get("tool_name", "tool"))
-    prefix = "[code-mode] " if data.get("code_mode") else ""
-    args = data.get("arguments")
-    if isinstance(args, dict) and args:
-        first_k, first_v = next(iter(args.items()))
-        return f"  -> {prefix}{tool_name}({first_k}={_truncate_value(first_v)})"
-    return f"  -> {prefix}{tool_name}()"
-
-
-def _format_tool_result_status(data: dict[str, Any]) -> str:
-    tool_name = str(data.get("tool_name", "tool"))
-    prefix = "[code-mode] " if data.get("code_mode") else ""
-    exit_code = int(data.get("exit_code", 0) or 0)
-    duration_ms = int(data.get("duration_ms", 0) or 0)
-    has_err = bool(data.get("has_error")) or exit_code != 0
-    if not has_err:
-        return f"  [ok] {prefix}{tool_name} ({duration_ms}ms)"
-    return f"  [err] {prefix}{tool_name} (exit {exit_code}, {duration_ms}ms)"
-
-
 async def _attach_repl_event_handlers(
     event_bus: EventBus,
     coordinator: _ReplOutputCoordinator,
@@ -1237,10 +1274,10 @@ async def _attach_repl_event_handlers(
         coordinator.emit_delta(str(event.data.get("delta", "")))
 
     async def _on_tool_called(event: Event) -> None:
-        coordinator.emit_status(_format_tool_call_status(event.data))
+        coordinator.emit_status(format_tool_call_status(event.data))
 
     async def _on_tool_completed(event: Event) -> None:
-        coordinator.emit_status(_format_tool_result_status(event.data))
+        coordinator.emit_status(format_tool_result_status(event.data))
 
     async def _on_approval_requested(event: Event) -> None:
         tool_name = str(event.data.get("tool_name", "tool"))
@@ -1262,7 +1299,7 @@ async def _attach_repl_event_handlers(
     async def _on_subagent_started(event: Event) -> None:
         sid = str(event.data.get("subagent_id", "sub"))
         mode = str(event.data.get("mode", "research"))
-        task = _truncate_value(event.data.get("task", ""), max_len=48)
+        task = truncate_value(event.data.get("task", ""), max_len=48)
         coordinator.emit_status(f"  [subagent {sid} started ({mode})] {task}")
 
     async def _on_subagent_completed(event: Event) -> None:
@@ -1334,6 +1371,7 @@ async def _run_repl_turn(
     *,
     stream_tokens: bool,
     plan_mode: bool = False,
+    super_agent: bool = False,
 ) -> None:
     coordinator.reset_turn()
     left = runtime.session_budget_left()
@@ -1348,12 +1386,15 @@ async def _run_repl_turn(
     plan_before = load_plan(runtime.session)
     await _attach_repl_event_handlers(turn_bus, coordinator)
     try:
-        result_run = await runtime.run_turn(
-            prompt,
-            event_bus=turn_bus,
-            stream_tokens=stream_tokens and coordinator.stream_fn is not None,
-            plan_mode=plan_mode,
-        )
+        if super_agent:
+            result_run = await runtime.run_super_turn(prompt, event_bus=turn_bus)
+        else:
+            result_run = await runtime.run_turn(
+                prompt,
+                event_bus=turn_bus,
+                stream_tokens=stream_tokens and coordinator.stream_fn is not None,
+                plan_mode=plan_mode,
+            )
     except Exception as exc:  # noqa: BLE001 - a failed turn must not end the conversation
         coordinator.finish_stream_line()
         coordinator.emit_output(_explain_failure("failed", str(exc), type(exc).__name__))
@@ -1414,7 +1455,9 @@ async def run_chat_repl(
     )
     try:
         while True:
+            coordinator.prompt = prompt_text
             entry = await read_entry(prompt_text, reader)
+            coordinator.prompt = ""
             if entry is None:
                 break
             stripped = entry.strip()
@@ -1435,9 +1478,11 @@ async def run_chat_repl(
                         coordinator,
                         stream_tokens=stream_tokens,
                         plan_mode=bool(cmd_res.payload.get("plan_mode")),
+                        super_agent=bool(cmd_res.payload.get("super_agent")),
                     )
                 continue
             await _run_repl_turn(runtime, stripped, coordinator, stream_tokens=stream_tokens)
+        await runtime.leave_threads()
     finally:
         history.save()
         if gate_swapped:

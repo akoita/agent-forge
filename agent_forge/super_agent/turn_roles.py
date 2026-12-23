@@ -21,11 +21,14 @@ SUPERVISOR_ROLE = "supervisor"
 AGENT_ROLE = "agent"
 """Role of the Agent, which works in the user's folder."""
 
-SUPERVISOR_PROMPT_OPENING = "You are the Super-Agent in Agent Forge Studio."
+SUPERVISOR_PROMPT_OPENING = "You are the Super-Agent in Agent Forge"
 """How every supervisor system prompt starts; tells it apart from the Agent's."""
 
 _ROLES_KEY = "turn_roles"
 _OUTSIDE_TEXT_KEY = "read_outside_text"
+#: Session metadata Studio keeps the access answers in; the terminal shares it.
+_ACCESS_KEY = "acp"
+_CATEGORIES_KEY = "supervisor_categories"
 
 AGENT_SHARED_CHAT_NOTE = """\
 The user can hand any message in this chat to the Super-Agent, which works \
@@ -100,6 +103,22 @@ def turn_role(dev: DevSession, turn: int, default: str) -> str:
 def turn_roles(dev: DevSession, default: str) -> list[str]:
     """Who took each recorded turn, in order."""
     return [turn_role(dev, n, default) for n in range(1, len(dev.turns) + 1)]
+
+
+def supervisor_categories(dev: DevSession) -> set[str]:
+    """Kinds of action the user always allows the Super-Agent, apart from the Agent's."""
+    raw = dev.metadata.get(_ACCESS_KEY)
+    saved = raw.get(_CATEGORIES_KEY) if isinstance(raw, dict) else None
+    return {str(item) for item in saved if str(item)} if isinstance(saved, list) else set()
+
+
+def keep_supervisor_categories(dev: DevSession, categories: set[str]) -> None:
+    """Keep the Super-Agent's "always allow" answers on *dev* (the caller saves it)."""
+    raw = dev.metadata.get(_ACCESS_KEY)
+    dev.metadata[_ACCESS_KEY] = {
+        **(raw if isinstance(raw, dict) else {}),
+        _CATEGORIES_KEY: sorted(categories),
+    }
 
 
 def mark_outside_text(dev: DevSession) -> None:

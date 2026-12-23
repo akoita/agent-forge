@@ -1,6 +1,6 @@
 # Super-Agent in Studio
 
-The Super-Agent takes a message in Studio's chat, splits your goal into worker threads, runs each in its own git worktree and reports back. This page covers using it in Studio; the [Super-Agent and systems](super-agent-and-systems.md) page covers the CLI, `system.yaml` and limits.
+The Super-Agent takes a message in Studio's chat, splits your goal into worker threads, runs each in its own git worktree and reports back. This page covers using it in Studio; [Terminal chat](interactive-chat-and-sessions.md#hand-work-to-the-super-agent) has it too, and the [Super-Agent and systems](super-agent-and-systems.md) page covers the CLI, `system.yaml` and limits.
 
 ## What it does
 

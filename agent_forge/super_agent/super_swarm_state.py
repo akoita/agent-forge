@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 _logger = logging.getLogger(__name__)
 
 
-_STALE_DETAIL = "Stopped when Studio closed."
+_STALE_DETAIL = "Stopped when Agent Forge closed."
 _FINAL_TICKET_STATES = frozenset(
     {TicketState.INTEGRATED, TicketState.FAILED, TicketState.CANCELLED}
 )

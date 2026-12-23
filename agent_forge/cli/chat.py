@@ -13,7 +13,7 @@ import click
 
 from agent_forge.agent.access import AccessState, load_access, save_access
 from agent_forge.cli._console import console, err_console
-from agent_forge.cli.access_prompt import terminal_asker
+from agent_forge.cli.access_prompt import terminal_asker, terminal_wait_asker
 from agent_forge.cli.headless import (
     MACHINE_FORMATS,
     STREAM_JSON,
@@ -113,6 +113,7 @@ def _create_chat_runtime(
         max_session_cost_usd=max_cost,
         ask_access=terminal_asker(),
         use_saved_access=use_saved_access,
+        ask_to_wait=terminal_wait_asker(),
     )
 
 
@@ -138,6 +139,11 @@ def _run_one_turn(runtime: Any, prompt: str, output_format: str) -> None:
         )
     if summary["state"] != "completed":
         sys.exit(1)
+
+
+def _print_status(line: str) -> None:
+    # Not markup: Rich would read a mark such as "[ok]" as a style and drop it.
+    console.print(line, style="dim", markup=False, highlight=False, soft_wrap=True)
 
 
 @click.command("chat")
@@ -348,15 +354,12 @@ def chat(
         sys.stdout.write(chunk)
         sys.stdout.flush()
 
-    def _emit_status_line(line: str) -> None:
-        console.print(f"[dim]{line}[/dim]")
-
     asyncio.run(
         run_chat_repl(
             runtime,
             output_fn=click.echo,
             stream_fn=_write_stream_chunk if stream else None,
-            status_fn=_emit_status_line,
+            status_fn=_print_status,
             history_path=history_file,
             stream_tokens=stream,
         )

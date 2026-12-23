@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from agent_forge.agent.approvals import ApprovalCallback
+    from agent_forge.config import ForgeConfig
     from agent_forge.orchestration.events import Event
 
 _logger = logging.getLogger(__name__)
@@ -81,14 +82,18 @@ DispatchFn = Callable[[DispatchRequest], Awaitable[DispatchResult]]
 """Runs the ready tickets described by a :class:`DispatchRequest`."""
 
 
-async def run_admitted_tickets(request: DispatchRequest) -> DispatchResult:
+async def run_admitted_tickets(
+    request: DispatchRequest, *, config: ForgeConfig | None = None
+) -> DispatchResult:
     """Run every ready ticket in the workspace ledger with real subagent workers.
 
-    Studio reviews before it merges, so verified tickets stop at
+    The user reviews before anything merges, so verified tickets stop at
     ``ready_for_review`` instead of integrating automatically.
 
     Args:
         request: Workspace root plus optional provider, model, and verify command.
+        config: Settings to use instead of the saved ones, such as a chat's
+            command-line options. The request's own values still win.
 
     Returns:
         Ticket ids grouped by outcome.
@@ -103,14 +108,13 @@ async def run_admitted_tickets(request: DispatchRequest) -> DispatchResult:
     from agent_forge.orchestration.super_agent_runtime import build_super_dispatcher
     from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY
 
-    overrides: dict[str, Any] = {}
+    cfg = config.model_copy(deep=True) if config is not None else load_config()
     if request.provider:
-        overrides["agent.default_provider"] = request.provider
+        cfg.agent.default_provider = request.provider
     if request.model:
-        overrides["agent.default_model"] = request.model
+        cfg.agent.default_model = request.model
     if request.network:
-        overrides["super_agent.thread_network"] = request.network
-    cfg = load_config(cli_overrides=overrides or None)
+        cfg.super_agent = cfg.super_agent.model_copy(update={"thread_network": request.network})
     ledger, _dir = await asyncio.to_thread(load_super_ledger, request.root, config=cfg)
     source = request.verify_command
     fallback = cfg.super_agent.verify_command

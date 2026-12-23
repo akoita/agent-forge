@@ -51,6 +51,26 @@ agent-forge memory list --repo .
 
 The plan is saved with the session, so Studio shows it too. See [how checks count](studio-plans.md#how-it-works).
 
+### Hand work to the Super-Agent
+
+The [Super-Agent](studio-super-agent.md) splits a request into threads. Each runs in its own copy of the folder while you keep chatting, and your files change only when you land one.
+
+| Command | What it does |
+| --- | --- |
+| `/super <request>` | The Super-Agent takes this message, in the same conversation. |
+| `/threads` | Lists the threads. A line is also printed when one finishes or needs you. |
+| `/threads <id>` | Shows its result, check, files and last messages. The first characters of an id are enough. |
+| `/threads <id> diff` | Shows its change. |
+| `/threads <id> apply` | Puts the change in your files, not committed. `merge` merges its branch; `pr` opens a pull request. |
+| `/threads <id> say <text>` | Sends a follow-up, and the thread runs again. |
+| `/threads <id> run` or `stop` | Lets a waiting thread run, or stops one and discards its work. |
+| `/threads <id> allow` or `decline` | Answers its request to reach a host, for that run only. |
+
+- **Landing asks:** once the Agent has taken a turn, the Super-Agent needs your yes each time it lands work, at every access level. Your own `/threads` commands do not ask again.
+- **Leaving:** with threads still running, `/exit` asks whether to wait or stop them. With nobody at the terminal it waits, and declines host requests.
+- **Shared with Studio:** both list the same threads. While one program runs them, the other can only read them.
+- **Cost:** threads have [their own token budget](studio-super-agent.md#what-it-does), outside `--max-cost`.
+
 ### Choose what runs without asking
 
 | Command | What it does |
@@ -88,7 +108,7 @@ With `--message`, `chat` runs one turn and exits; see [Headless automation](head
 ## How to test it
 
 ```bash
-pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_controls.py tests/unit/test_workspace_history.py tests/unit/test_chat_plan.py tests/unit/test_chat_access.py tests/unit/test_chat_cost.py tests/unit/test_chat_session_title.py tests/unit/test_repo_memory.py -v
+pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_controls.py tests/unit/test_workspace_history.py tests/unit/test_chat_plan.py tests/unit/test_chat_access.py tests/unit/test_chat_super.py tests/unit/test_chat_cost.py tests/unit/test_chat_session_title.py tests/unit/test_repo_memory.py -v
 ```
 
 ## Surfaces
@@ -103,6 +123,7 @@ pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_co
 
 - `/undo` and `/rewind` need `git` on the machine, though the folder need not be a repository. Ignored files and files over 10 MB are not captured, and checkpoints last 14 days.
 - `--max-cost` checks the cap before each turn and caps the turn at what is left, so one turn can end slightly over it.
+- [Swarms](super-agent-swarms.md) need Studio, where you approve them. A Super-Agent turn has no checkpoint, so `/rewind` cannot go back to just before it.
 - Switching repositories during `/resume` starts a new sandbox for the target repository.
 
 ## Related
