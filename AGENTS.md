@@ -141,6 +141,21 @@ positive, add `# boundary-ok` on that line.
 
 ## 5. Architecture conventions
 
+**Features in the core, interfaces thin** ([ADR-063](docs/adr/063-features-in-the-core-interfaces-stay-thin.md))
+
+The interfaces are the terminal (`agent_forge.cli`), Studio and editors
+(`agent_forge.acp`, `apps/`), the Python SDK and the hosted REST API.
+
+1. **Write a feature once, in the core,** then call it from each interface.
+2. **Put in an interface only what is specific to it:** input, display,
+   protocol, sign-in, layout. Never a rule, a default or a decision.
+3. **Never copy logic from one interface to another.** Move it to the core
+   first. `scripts/check_boundaries.py` fails when the core or another
+   interface imports `agent_forge.cli` or `agent_forge.acp`.
+4. **Build run settings with `build_agent_config`,** never `AgentConfig(...)`
+   by hand in an interface.
+5. **State in the PR which interfaces get the feature,** and why any does not.
+
 **Python**
 
 - **Python 3.11+** — modern syntax: `X | Y` unions, `match`, `tomllib`.

@@ -8,6 +8,9 @@ Persistent multi-turn development sessions with a warm sandbox, live token strea
 - Streams assistant deltas (`--stream/--no-stream`), handles multiline `\` and `"""..."""` input, and stores readline history (`~/.agent-forge/chat_history`).
 - Provides slash commands for diff inspection (`/diff`), snapshot rollback (`/undo`), subagent status (`/subagents`), branch integration (`/apply`), session switching (`/resume`), and manual context compaction (`/compact`, `/context`).
 - Tracks spend: each turn ends with a dim `turn $… · session $…` line, `/cost` lists the cost per turn, and `--max-cost <usd>` stops new turns once the session has spent that much. Costs are estimates from token counts and the model price table, saved with the session.
+- Runs a skill you call by name (`/<skill> <request>`), and applies the same hooks, limits and tracing settings as `run` and Studio.
+- Starts with the model you last picked, here with `/model` or in Studio. `--model`, `--provider` or `--model-profile` override it for one conversation, and `--message` runs use the config's model.
+- Explains a failed turn: what happened, what to do, and the original message. The conversation stays open.
 - Names each session from its content, as [Studio does](studio-sessions.md#session-names), so `/sessions` and `agent-forge session list` show the task. The naming request is not counted in `--max-cost`.
 - Stores durable repo learnings in `.agent-forge/memory.md` and injects them into prompts via `ContextEngine`.
 

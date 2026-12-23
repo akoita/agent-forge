@@ -10,7 +10,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from agent_forge.acp.error_catalog import strip_cli_advice
+from agent_forge.error_catalog import strip_cli_advice
 from agent_forge.host_git import safe_git_argv
 from agent_forge.orchestration.super_agent import (
     TicketKind,

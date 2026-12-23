@@ -1,7 +1,7 @@
-"""The provider and model the user last picked in Studio, shared by every session.
+"""The provider and model the user last picked, shared by every interface.
 
-Picking a model in any Studio chat saves it here. New sessions start with it,
-and Super-Agent threads that Studio starts or reruns use it too.
+Picking a model in Studio, an editor or terminal chat saves it here. New
+conversations start with it in all of them, and so do Super-Agent threads.
 """
 
 from __future__ import annotations
@@ -12,9 +12,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_forge.config import REPLACED_MODELS, USER_CONFIG_DIR
+from agent_forge.observability import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Container
+
+logger = get_logger("model_preference")
 
 PREFERENCES_FILE = "acp-preferences.json"
 PREFERENCES_FILE_ENV = "AGENT_FORGE_ACP_PREFERENCES_FILE"
@@ -42,3 +45,15 @@ def remembered_model(providers: Container[str]) -> tuple[str, str] | None:
     if not provider or not model or provider not in providers:
         return None
     return provider, REPLACED_MODELS.get(model, model)
+
+
+def remember_model(provider: str, model: str) -> None:
+    """Save the user's pick; a file that cannot be written only loses the memory."""
+    path = preferences_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"provider": provider, "model": model}), encoding="utf-8")
+        tmp.replace(path)
+    except OSError as exc:
+        logger.warning("model_preference_write_failed", error=str(exc))

@@ -1,9 +1,9 @@
-"""Turn run-ending errors into messages an editor user can act on (#328).
+"""Turn run-ending errors into messages a user can act on (#328).
 
-Provider, bridge and sandbox errors carry text written for the command line.
-The catalog maps each known failure to a title, a cause and recovery actions
-that an ACP client such as Studio can offer as buttons, and drops CLI-only
-advice such as ``--model`` from the text it shows.
+The catalog maps each known failure to a title, a cause and recovery actions.
+Its text names no interface: Studio offers the actions as buttons, and terminal
+chat prints the original message below, with its command-line advice.
+:func:`strip_cli_advice` drops advice such as ``--model`` where it cannot be used.
 """
 
 from __future__ import annotations
@@ -57,6 +57,16 @@ class ErrorInfo:
             **({"journal": self.journal} if self.journal else {}),
             **({"image": self.image} if self.image else {}),
         }
+
+    def as_terminal_text(self, message: str) -> str:
+        """Lines for a terminal: the title and cause, then the original *message*."""
+        message = message.strip()
+        if self.code == "unknown":
+            return message or self.title
+        lines = [self.title, self.cause]
+        if message and message not in self.cause:
+            lines.append(f"Details: {message}")
+        return "\n".join(lines)
 
     def as_text(self) -> str:
         """One plain-text line for clients that show only text."""
@@ -179,7 +189,7 @@ def _classify_sandbox(
             "sandbox_image",
             "The sandbox image is out of date",
             f"{name} was built from an older Dockerfile than this version of Agent Forge "
-            "ships, so its toolchains may be behind. Studio can replace it for you.",
+            "ships, so its toolchains may be behind. Build it again to replace it.",
             ["retry"],
         )
     if _has(lower, *_MISSING_IMAGE) or (
@@ -188,7 +198,7 @@ def _classify_sandbox(
         image = _missing_image(message)
         name = f"`{image}`" if image else "the agent's sandbox image"
         if image and bundled_dockerfile(image) is not None:
-            fix = "Studio can build it for you, which takes a few minutes the first time."
+            fix = "Build it, which takes a few minutes the first time."
         else:
             fix = "Build or pull it, or set the sandbox image in agent-forge.toml to one you have."
         return (
@@ -200,10 +210,10 @@ def _classify_sandbox(
     if _has(lower, "permission denied") and _has(lower, "docker.sock", "docker daemon socket"):
         return (
             "docker_permission",
-            "Studio is not allowed to use Docker",
-            "Docker is running, but the user that started Studio cannot open its socket. "
+            "Agent Forge is not allowed to use Docker",
+            "Docker is running, but your user cannot open its socket. "
             "Add the user to the docker group (`sudo usermod -aG docker $USER`), open a new "
-            "terminal, restart Studio, then try again.",
+            "terminal, restart Agent Forge, then try again.",
             ["retry"],
         )
     if _has(
@@ -216,7 +226,7 @@ def _classify_sandbox(
         return (
             "docker_down",
             "Docker is not running",
-            "The agent runs commands in a Docker sandbox, and Studio cannot reach Docker. "
+            "The agent runs commands in a Docker sandbox, and Agent Forge cannot reach Docker. "
             "Start Docker Desktop or the Docker service, then try again.",
             ["retry"],
         )
@@ -333,7 +343,7 @@ def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str,
         return (
             "missing_key",
             "No API key is set for this provider",
-            f"Add a key in Studio, or set {env} where Studio starts and restart it. "
+            f"Add a key, or set {env} and restart Agent Forge. "
             "Or choose a provider whose key is set.",
             ["add_key", "switch_provider"],
         )
@@ -344,7 +354,7 @@ def _classify(lower: str, error_type: str, message: str) -> tuple[str, str, str,
         return (
             "invalid_key",
             "The provider rejected the API key",
-            f"Check {env}: it is missing, mistyped or revoked. Replace the key in Studio, "
+            f"Check {env}: it is missing, mistyped or revoked. Replace the key, "
             "or choose another provider.",
             ["add_key", "switch_provider", "retry"],
         )

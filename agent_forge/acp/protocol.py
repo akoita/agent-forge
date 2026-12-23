@@ -941,7 +941,7 @@ def _map_thought_or_terminal_event(
             f"({data.get('mode', 'research')}, {tokens:,} tokens{branch_note})",
         )
     if etype == "run.failed":
-        from agent_forge.acp.error_catalog import describe_error
+        from agent_forge.error_catalog import describe_error
 
         info = describe_error(
             str(data.get("error") or etype), error_type=str(data.get("error_type") or "")
