@@ -4,6 +4,12 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-23
+
+Sessions now name themselves from what you ask, and Studio gains Help, About and Quit.
+
+**On the desktop app 0.23.0?** Click the update button in the top bar. From 0.22.0 or older, download and run the installer by hand.
+
 ### Added
 - **Claude replies that stop early now continue where they stopped ([guide](docs/configuration-recipes.md#claude-replies-that-stop-early)):** a long reply or file write that reaches the output cap goes on in a second request instead of starting again. Each continuation is billed and stays within the run's token, cost and time limits. Set `resume_cut_off_replies = false` to turn it off.
 - **Help, About and Quit in Studio ([guide](docs/features/studio-layout.md)):** a **Help** menu above **Settings** opens the guide, the keyboard shortcuts, the release notes and a problem report. **About Agent Forge Studio** shows the version that runs. In the desktop app, **Settings → Quit** closes it, and asks first when an agent is running or work is unsaved.
