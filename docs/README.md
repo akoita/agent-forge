@@ -6,7 +6,8 @@ Find the one page that answers your question. Feature pages say what a capabilit
 
 | I want to… | Read |
 | --- | --- |
-| Install Agent Forge and run a first verified fix | [Getting started](getting-started.md) |
+| Use Agent Forge, in Studio or a terminal, step by step | [User guide](guide/README.md) |
+| Install from source and run a first verified fix | [Getting started](getting-started.md) |
 | See what is measured live, tested deterministically, or planned | [Status and evidence](status.md) |
 | Browse what Agent Forge can do | [Feature catalog](features/README.md) |
 | Set a config key, environment variable or CLI flag | [Configuration](configuration.md) |
@@ -28,6 +29,7 @@ Find the one page that answers your question. Feature pages say what a capabilit
 
 | Location | Holds |
 | --- | --- |
+| `docs/guide/` | The user guide: tasks in plain words, for someone new to the project. Studio's **Help** menu opens it. |
 | `docs/features/` | One page per capability: what it does, where it runs, how to use and test it, limits. |
 | `docs/*.md` guides | Tasks that span features: getting started, configuration, hosting, extending, testing. |
 | `docs/architecture.md` | Current components, data flow and package layout. |
@@ -41,7 +43,7 @@ Find the one page that answers your question. Feature pages say what a capabilit
 
 ## Maintenance
 
-Update documentation in the same branch as behavior changes, and describe what is true now. Before opening a PR, run the link and catalog check or the full quality gate:
+Update documentation in the same branch as behavior changes, and describe what is true now. A change users can see also updates the [user guide](guide/README.md); [how to do it](engineering/update-user-guide.md). Before opening a PR, run the link and catalog check or the full quality gate:
 
 ```bash
 python3 scripts/docs_check.py

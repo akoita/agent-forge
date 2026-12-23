@@ -3,7 +3,7 @@ const PROJECT = "https://github.com/akoita/agent-forge";
 
 export const LINKS = {
   project: PROJECT,
-  guide: `${PROJECT}/blob/main/docs/features/studio-agent-workflow.md`,
+  guide: `${PROJECT}/blob/main/docs/guide/README.md`,
   releases: `${PROJECT}/releases`,
   report: `${PROJECT}/issues/new?template=bug_report.md`,
   license: `${PROJECT}/blob/main/LICENSE`,

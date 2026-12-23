@@ -17,6 +17,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          # The user guide check compares the branch with main.
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -43,6 +45,12 @@ jobs:
 
       - name: Check README length
         run: python scripts/check_readme.py
+
+      - name: Check that the user guide follows visible changes
+        if: github.event_name == 'pull_request'
+        run: python scripts/check_user_guide.py --base "origin/$BASE_REF"
+        env:
+          BASE_REF: ${{ github.base_ref }}
 
   test:
     name: Test (Python 3.13)
