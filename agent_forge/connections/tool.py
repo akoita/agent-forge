@@ -29,14 +29,49 @@ def mark_untrusted(source: str, text: str) -> str:
     return f'<untrusted-content source="{name}">\n{body}\n</untrusted-content>\n{_NOTE}'
 
 
-class ConnectionTool(Tool):
-    """A connected service's tool, held to the connection's limits.
+class ServiceTool(Tool):
+    """A tool that reaches a service the user connected.
 
     A change always needs an answer from a person, at every access level, unless
     the user allowed this very tool for the run.
     """
 
     is_connection_tool = True
+
+    def __init__(
+        self, source: str, *, kind: Kind, on_outside_text: Callable[[], None] | None = None
+    ) -> None:
+        self._source = source
+        self._kind = kind
+        self._on_outside_text = on_outside_text
+
+    @property
+    def side_effecting(self) -> bool:
+        """Whether a call can change something in the service."""
+        return self._kind != "read"
+
+    @property
+    def requires_approval(self) -> bool:
+        """Whether a person must approve each call."""
+        return self._kind != "read"
+
+    @property
+    def approval_mode(self) -> str:
+        """``prompt`` for a change, so automatic approval never covers it."""
+        return "inherit" if self._kind == "read" else "prompt"
+
+    @property
+    def approval_category(self) -> str:
+        """The one category for changes in connected services."""
+        return CONNECTION_CHANGE_CATEGORY
+
+    def _saw_outside_text(self) -> None:
+        if self._on_outside_text is not None:
+            self._on_outside_text()
+
+
+class ConnectionTool(ServiceTool):
+    """A tool of a connected MCP server, held to the connection's limits."""
 
     def __init__(
         self,
@@ -48,12 +83,11 @@ class ConnectionTool(Tool):
         allowed: bool = False,
         on_outside_text: Callable[[], None] | None = None,
     ) -> None:
+        super().__init__(client.name, kind=kind, on_outside_text=on_outside_text)
         self._descriptor = descriptor
         self._client = client
-        self._kind = kind
         self._limits = limits
         self._allowed = allowed
-        self._on_outside_text = on_outside_text
 
     @property
     def name(self) -> str:
@@ -63,7 +97,7 @@ class ConnectionTool(Tool):
     @property
     def reference(self) -> str:
         """How the user names this tool: ``<connection>:<tool>``."""
-        return f"{self._client.name}:{self._descriptor.remote_name}"
+        return f"{self._source}:{self._descriptor.remote_name}"
 
     @property
     def description(self) -> str:
@@ -89,26 +123,6 @@ class ConnectionTool(Tool):
         return schema
 
     @property
-    def side_effecting(self) -> bool:
-        """Whether a call can change something in the service."""
-        return self._kind != "read"
-
-    @property
-    def requires_approval(self) -> bool:
-        """Whether a person must approve each call."""
-        return self._kind != "read"
-
-    @property
-    def approval_mode(self) -> str:
-        """``prompt`` for a change, so automatic approval never covers it."""
-        return "inherit" if self._kind == "read" else "prompt"
-
-    @property
-    def approval_category(self) -> str:
-        """The one category for changes in connected services."""
-        return CONNECTION_CHANGE_CATEGORY
-
-    @property
     def approved_for_run(self) -> bool:
         """Whether the user allowed this tool for this run when they started it."""
         return self._allowed
@@ -125,23 +139,22 @@ class ConnectionTool(Tool):
         """Say what changes, and where."""
         del arguments
         where = f" ({self._limits.target})" if self._limits.fixed else ""
-        return f"Change something in {self._client.name}{where}: {self._descriptor.remote_name}"
+        return f"Change something in {self._source}{where}: {self._descriptor.remote_name}"
 
     async def execute(self, arguments: dict[str, Any], sandbox: Sandbox) -> ToolResult:
         """Call the service from the host, inside the connection's limits."""
         del sandbox
         for argument in arguments:
             if argument in self._limits.blocked:
-                return _refused(f"'{argument}' is not available on this connection.")
+                return refused(f"'{argument}' is not available on this connection.")
             fixed = self._limits.fixed.get(argument)
             if fixed is not None and arguments[argument] != fixed:
-                return _refused(f"This connection is limited to {argument} = {fixed}.")
+                return refused(f"This connection is limited to {argument} = {fixed}.")
         result = await self._client.call_tool(
             self._descriptor.remote_name, {**arguments, **self._limits.fixed}
         )
-        if self._on_outside_text is not None:
-            self._on_outside_text()
-        source = self._client.name
+        self._saw_outside_text()
+        source = self._source
         return ToolResult(
             output=mark_untrusted(source, result.output) if result.output else "",
             error=mark_untrusted(source, result.error) if result.error else result.error,
@@ -150,5 +163,6 @@ class ConnectionTool(Tool):
         )
 
 
-def _refused(reason: str) -> ToolResult:
+def refused(reason: str) -> ToolResult:
+    """An answer for a call that did not run, with the reason for the agent."""
     return ToolResult(output="", error=reason, exit_code=1)

@@ -507,7 +507,8 @@ async def login(
         }
         if scopes:
             query["scope"] = " ".join(scopes)
-        url = f"{found.metadata['authorization_endpoint']}?{urlencode(query)}"
+        page = _web_page(found.metadata["authorization_endpoint"])
+        url = f"{page}?{urlencode(query)}"
         if show_url is not None:
             show_url(url)
         opener = open_browser or _open_in_browser
@@ -545,6 +546,20 @@ async def login(
         await callback.close()
         if own_http:
             await client_http.aclose()
+
+
+def _web_page(address: str) -> str:
+    """Return *address* when a browser may open it.
+
+    The server chooses the sign-in page, so it must not name a file, a script or
+    another program's link.
+    """
+    parts = urlsplit(address)
+    local = parts.scheme == "http" and parts.hostname in {"localhost", "127.0.0.1", "::1"}
+    if not (parts.hostname and (parts.scheme == "https" or local)):
+        msg = "the server's sign-in page is not an https:// address"
+        raise OAuthError(msg)
+    return address
 
 
 def _open_in_browser(url: str) -> None:

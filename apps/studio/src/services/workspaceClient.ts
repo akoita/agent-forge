@@ -11,6 +11,9 @@ import type {
   SandboxActivity,
   GitDiffResponse,
   GitStatusResponse,
+  ConnectionResult,
+  ConnectionsApi,
+  ConnectionsResponse,
   ExtensionsResponse,
   MemoryResponse,
   SuperAdmissionMode,
@@ -735,6 +738,37 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       throw new Error(await parseErrorDetail(resp));
     }
     return (await resp.json()) as ExtensionsResponse;
+  }
+
+  /** Tokens go to the bridge in a POST body only; Studio never stores them. */
+  readonly connections: ConnectionsApi = {
+    list: async () => {
+      const resp = await this.send(this.url("/settings/connections"), { method: "GET", credentials: "include" });
+      if (!resp.ok) {
+        throw new Error(await parseErrorDetail(resp));
+      }
+      return (await resp.json()) as ConnectionsResponse;
+    },
+    add: (connection) => this.postConnection("add", connection),
+    signIn: (name, token = "") => this.postConnection("sign-in", { name, token }),
+    finishSignIn: (name) => this.postConnection("sign-in/finish", { name }),
+    cancelSignIn: (name) => this.postConnection("sign-in/cancel", { name }),
+    test: (name) => this.postConnection("test", { name }),
+    review: (name, seen, reads) => this.postConnection("review", { name, seen, reads }),
+    remove: (name) => this.postConnection("remove", { name }),
+  };
+
+  private async postConnection(action: string, body: object): Promise<ConnectionResult> {
+    const resp = await this.send(this.url(`/settings/connections/${action}`), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as ConnectionResult;
   }
 
   async listMemory(): Promise<MemoryResponse> {

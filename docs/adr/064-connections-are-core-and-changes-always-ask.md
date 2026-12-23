@@ -19,6 +19,7 @@ An agent in Studio could not open a GitHub issue: the Super-Agent dropped every 
 6. **Limits are arguments the model never sees.** They are removed from the tool's schema, filled in at the call and refused when given another value.
 7. **Services are data.** `catalog.toml` holds address, sign-in, offered tools, reads and limits. GitHub needed no code of its own.
 8. **Reading a service taints a Super-Agent chat.** From then on, landing work asks each time ([ADR-058](058-one-chat-with-a-role-per-turn.md)).
+9. **A command-line tool runs on the host, under stricter rules.** Only the connected program runs, by full path, without a shell, in an empty folder and with a small environment. Commands that start with words the user accepted are reads. Every other command is a change, and `--allow-change` never covers it.
 
 A tool of a server the user described is off when its name or definition differs from the one they reviewed. Catalog tools skip this check, because the catalog fixes which tools are reads and a vendor edits its descriptions often.
 

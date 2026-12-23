@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.config import MCPServerSettings
 from agent_forge.connections.model import Connection, ConnectionSetupError
 from agent_forge.connections.policy import (
+    Kind,
     Limits,
     Rule,
     project_facts,
@@ -16,8 +18,9 @@ from agent_forge.connections.policy import (
     rule_for,
     tool_digest,
 )
+from agent_forge.connections.program import ProgramTool
 from agent_forge.connections.store import ConnectionStore
-from agent_forge.connections.tool import ConnectionTool
+from agent_forge.connections.tool import ConnectionTool, ServiceTool
 from agent_forge.observability import get_logger
 from agent_forge.tools.mcp import (
     HttpMCPTransport,
@@ -28,7 +31,7 @@ from agent_forge.tools.mcp import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from agent_forge.tools.base import ToolRegistry
@@ -39,11 +42,12 @@ _NOTE = """
 
 ## Outside services
 
-Tools named `mcp__<service>__<tool>` reach services the user connected. Use them when the \
-request involves that service. The user is asked before each change and sees its full content, \
-so make the call instead of asking in chat first.
+Tools named `mcp__<service>__<tool>` or `cli__<service>__<tool>` reach services the user \
+connected. Use them when the request involves that service. The user is asked before each \
+change and sees its full content, so make the call instead of asking in chat first.
 When a request needs a service you have no tool for, say so and tell the user they can connect \
-it with `agent-forge connections add`. Never ask for a password or token in the chat."""
+it with `agent-forge connections add`, or in Studio under Extensions, Connections. \
+Never ask for a password or token in the chat."""
 _UNAVAILABLE_NOTE = """
 Connected, but not usable when this conversation started: {names}. \
 `agent-forge connections show <name>` tells the user why."""
@@ -81,6 +85,7 @@ class OpenConnection:
     limits: Limits = field(default_factory=Limits)
     client: MCPServerClient | None = None
     error: str = ""
+    facts: dict[str, str] = field(default_factory=dict)
 
     @property
     def tools(self) -> list[tuple[MCPToolDescriptor, Rule]]:
@@ -91,6 +96,15 @@ class OpenConnection:
 
     def checked_tools(self) -> list[CheckedTool]:
         """The tools, described for a person who decides about them."""
+        service = self.connection.service
+        if service.program and not self.error:
+            return [
+                *(
+                    CheckedTool(f"{words} ...", "", Rule("read"), False, "")
+                    for words in service.read_commands
+                ),
+                CheckedTool("every other command", "", Rule("change"), False, ""),
+            ]
         prefix = f"[MCP:{self.connection.name}] "
         return [
             CheckedTool(
@@ -123,7 +137,7 @@ class ConnectionSession:
         It holds no text from a service, and names no tool, so it stays true when
         the user adds a connection later in the conversation.
         """
-        missing = ", ".join(item.connection.name for item in self.opened if item.client is None)
+        missing = ", ".join(item.connection.name for item in self.opened if item.error)
         return _NOTE + (_UNAVAILABLE_NOTE.format(names=missing) if missing else "")
 
     async def close(self) -> None:
@@ -152,21 +166,28 @@ def server_settings(connection: Connection, store: ConnectionStore) -> MCPServer
     )
 
 
+def _token(connection: Connection, store: ConnectionStore) -> str:
+    if connection.service.auth != "token":
+        return ""
+    token, _source = store.token(connection)
+    if not token:
+        msg = f"Not signed in. Run: agent-forge connections sign-in {connection.name}"
+        raise ConnectionSetupError(msg)
+    return token
+
+
 def _client(connection: Connection, store: ConnectionStore) -> MCPServerClient:
     service = connection.service
     settings = server_settings(connection, store)
     transport: MCPTransport | None = None
-    if service.auth == "token":
-        token, _source = store.token(connection)
-        if not token:
-            msg = f"Not signed in. Run: agent-forge connections sign-in {connection.name}"
-            raise ConnectionSetupError(msg)
+    token = _token(connection, store)
+    if token:
         if service.url:
 
-            async def _token() -> str:
+            async def _provide() -> str:
                 return token
 
-            transport = HttpMCPTransport(settings, token_provider=_token)
+            transport = HttpMCPTransport(settings, token_provider=_provide)
         else:
             settings.env = {service.token_env: token}
     return MCPServerClient(connection.name, settings, transport=transport)
@@ -187,11 +208,16 @@ async def open_connection(
         facts: The project's facts, from :func:`project_facts`.
         needs_project: Do not contact a service that this project cannot use.
     """
-    opened = OpenConnection(connection)
+    opened = OpenConnection(connection, facts=facts)
     try:
         opened.limits = resolve_limits(connection.service, facts)
         if opened.limits.problem and needs_project:
             opened.error = opened.limits.problem
+            return opened
+        if program := connection.service.program:
+            _token(connection, store)
+            if not os.access(program, os.X_OK):
+                opened.error = f"{program} is not a program on this computer."
             return opened
         client = _client(connection, store)
     except (ConnectionSetupError, OSError) as exc:
@@ -205,6 +231,37 @@ async def open_connection(
         return opened
     opened.client = client
     return opened
+
+
+def _agent_tools(
+    opened: OpenConnection, options: ConnectionOptions, store: ConnectionStore
+) -> Iterator[ServiceTool]:
+    connection = opened.connection
+    service = connection.service
+    if service.program:
+        kinds: list[Kind] = ["read", "change"] if service.read_commands else ["change"]
+        for kind in kinds:
+            yield ProgramTool(
+                connection,
+                kind=kind,
+                folder=store.server_dir(connection.name),
+                token=_token(connection, store),
+                facts=opened.facts,
+                on_outside_text=options.on_outside_text,
+            )
+        return
+    if opened.client is None:
+        return
+    for descriptor, rule in opened.tools:
+        if rule.kind != "off":
+            yield ConnectionTool(
+                descriptor,
+                opened.client,
+                kind=rule.kind,
+                limits=opened.limits,
+                allowed=f"{connection.name}:{descriptor.remote_name}" in options.allow_changes,
+                on_outside_text=options.on_outside_text,
+            )
 
 
 async def attach_connections(
@@ -243,23 +300,12 @@ async def attach_connections(
         await asyncio.gather(*(open_connection(item, store, facts) for item in saved))
     )
     for opened in session.opened:
-        if opened.client is None:
+        if opened.error:
             # A project that a connection does not cover is normal, not a fault.
             log = logger.info if opened.limits.problem else logger.warning
             log("connection_unavailable", connection=opened.connection.name, reason=opened.error)
             continue
-        for descriptor, rule in opened.tools:
-            if rule.kind == "off":
-                continue
-            tool = ConnectionTool(
-                descriptor,
-                opened.client,
-                kind=rule.kind,
-                limits=opened.limits,
-                allowed=f"{opened.connection.name}:{descriptor.remote_name}"
-                in options.allow_changes,
-                on_outside_text=options.on_outside_text,
-            )
+        for tool in _agent_tools(opened, options, store):
             try:
                 tools.register(tool)
             except ValueError:

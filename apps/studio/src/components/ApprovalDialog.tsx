@@ -1,6 +1,7 @@
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ALLOW_PATTERN_OPTION, type PermissionOption, type PermissionRequest } from "../types/acp";
+import { visibleText } from "../utils/visibleText";
 
 interface ApprovalDialogProps {
   request: PermissionRequest;
@@ -86,6 +87,47 @@ function NetworkRequestBody({ request }: { request: PermissionRequest }) {
   );
 }
 
+/** `connection_change` in `agent/approvals.py`: something is sent to a service the user connected. */
+const CONNECTION_CATEGORY = "connection_change";
+
+/** One argument as a shell would need it, so that two arguments never look like one. */
+function quoted(word: string): string {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'"'"'`)}'`;
+}
+
+function asText(value: unknown): string {
+  if (typeof value === "string") return visibleText(value);
+  const words = Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === "string");
+  return visibleText(words ? value.map(quoted).join(" ") : JSON.stringify(value, null, 2));
+}
+
+/** Everything that would be sent to a connected service, as text to read. */
+function ConnectionChangeBody({ request }: { request: PermissionRequest }) {
+  const { rawInput } = request.toolCall;
+  const [title, tool = ""] = (request.policy?.reason ?? "").split(": ");
+  const fields = rawInput && typeof rawInput === "object" ? Object.entries(rawInput) : [];
+  return (
+    <div className="approval-network">
+      <div className="approval-network-title">{visibleText(title)}?</div>
+      <code className="approval-connection-tool">{visibleText(tool)}</code>
+      <dl className="approval-fields">
+        {fields.map(([name, value]) => {
+          const text = asText(value);
+          return (
+            <div key={name} className={text.includes("\n") || text.length > 60 ? "is-long" : undefined}>
+              <dt>{visibleText(name.replaceAll("_", " "))}</dt>
+              <dd>{text}</dd>
+            </div>
+          );
+        })}
+      </dl>
+    </div>
+  );
+}
+
+const CONNECTION_LABELS: Record<string, string> = { allow_once: "Send", reject_once: "Don't send" };
+const PROGRAM_LABELS: Record<string, string> = { allow_once: "Run", reject_once: "Don't run" };
+
 const NETWORK_LABELS: Record<string, string> = {
   allow_once: "Allow once",
   allow_always: "Allow for this session",
@@ -116,17 +158,23 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
   const patternRef = useRef<HTMLInputElement>(null);
   const policy = request.policy;
   const isNetwork = request.toolCall.title === NETWORK_TOOL;
-  const labelFor = (option: PermissionOption): string =>
-    (isNetwork ? NETWORK_LABELS[option.optionId] ?? NETWORK_LABELS[option.kind] : undefined) ?? option.name;
+  const isConnection = policy?.category === CONNECTION_CATEGORY;
+  const isProgram = isConnection && request.toolCall.title.startsWith("cli__");
+  const connectionLabels = isProgram ? PROGRAM_LABELS : CONNECTION_LABELS;
+  const labels = isNetwork ? NETWORK_LABELS : isConnection ? connectionLabels : {};
+  const labelFor = (option: PermissionOption): string => labels[option.optionId] ?? labels[option.kind] ?? option.name;
   const [editing, setEditing] = useState(false);
   const [pattern, setPattern] = useState(policy?.suggestedPattern ?? "");
 
   useEffect(() => {
     setEditing(false);
     setPattern(request.policy?.suggestedPattern ?? "");
-    cardRef.current?.focus();
+    // A key meant for the prompt box must never send something to a service.
+    const typing = document.activeElement;
+    const midSentence = typing instanceof HTMLTextAreaElement && typing.value.trim() !== "";
+    if (!(isConnection && midSentence)) cardRef.current?.focus();
     cardRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [request.requestId, request.policy?.suggestedPattern]);
+  }, [request.requestId, request.policy?.suggestedPattern, isConnection]);
 
   useEffect(() => {
     if (editing) {
@@ -189,7 +237,7 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
       ref={cardRef}
       className="approval-dialog"
       role="dialog"
-      aria-label={isNetwork ? "Network permission request" : "Tool permission request"}
+      aria-label={isNetwork ? "Network permission request" : isConnection ? "Service change request" : "Tool permission request"}
       aria-describedby={`approval-why-${request.requestId}`}
       tabIndex={-1}
       onKeyDown={onKeyDown}
@@ -197,9 +245,9 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
       <div className="approval-header">
         <span className="approval-badge">
           <TriangleAlert className="approval-badge-icon" size={16} aria-hidden="true" />
-          {isNetwork ? "Network access" : "Approval needed"}
+          {isNetwork ? "Network access" : isProgram ? "Connected tool" : isConnection ? "Connected service" : "Approval needed"}
         </span>
-        {isNetwork ? null : <span className="approval-tool">{request.toolCall.title}</span>}
+        {isNetwork || isConnection ? null : <span className="approval-tool">{request.toolCall.title}</span>}
         {queueLength > 1 ? (
           <span className="approval-queue" aria-label={`1 of ${queueLength} approvals`}>
             1 of {queueLength}
@@ -207,13 +255,21 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
         ) : null}
       </div>
 
-      {isNetwork ? <NetworkRequestBody request={request} /> : <ActionPreview request={request} />}
+      {isNetwork ? (
+        <NetworkRequestBody request={request} />
+      ) : isConnection ? (
+        <ConnectionChangeBody request={request} />
+      ) : (
+        <ActionPreview request={request} />
+      )}
 
       <div
-        className={isNetwork ? "approval-why approval-why-quiet" : "approval-why"}
+        className={isNetwork || isConnection ? "approval-why approval-why-quiet" : "approval-why"}
         id={`approval-why-${request.requestId}`}
       >
-        {isNetwork ? (
+        {isConnection ? (
+          <div>Nothing {isProgram ? "runs unless you press Run" : "is sent unless you press Send"}. This asks every time, at every access level.</div>
+        ) : isNetwork ? (
           <details className="approval-details">
             <summary>Details</summary>
             <pre className="approval-input">{formatInputPreview(request.toolCall.rawInput)}</pre>

@@ -35,7 +35,12 @@ def render_change(reason: str, arguments: dict[str, Any]) -> str:
     """Show a change in a connected service in full, before the user decides on it."""
     lines = ["", reason]
     for key, value in arguments.items():
-        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2)
+        if isinstance(value, str):
+            text = value
+        elif value and isinstance(value, list) and all(isinstance(item, str) for item in value):
+            text = shlex.join(value)
+        else:
+            text = json.dumps(value, ensure_ascii=False, indent=2)
         shown = printable(text)
         if "\n" in shown:
             lines.append(f"  {key}:")
@@ -54,11 +59,6 @@ def _store() -> ConnectionStore:
     from agent_forge.connections import ConnectionStore
 
     return ConnectionStore()
-
-
-def _where(connection: Connection) -> str:
-    service = connection.service
-    return service.url or shlex.join([service.command, *service.args])
 
 
 async def _check(connection: Connection, store: ConnectionStore, repo: Path) -> OpenConnection:
@@ -99,7 +99,12 @@ def connections_list(output_format: str = "text") -> None:
     try:
         saved = _store().load()
         rows = [
-            {"name": item.name, "title": item.title, "where": _where(item), "enabled": item.enabled}
+            {
+                "name": item.name,
+                "title": item.title,
+                "where": item.service.where,
+                "enabled": item.enabled,
+            }
             for item in saved.values()
         ]
     except ConnectionSetupError as exc:
@@ -128,6 +133,7 @@ def connections_list(output_format: str = "text") -> None:
 @click.argument("name")
 @click.argument("command", nargs=-1)
 @click.option("--url", default="", help="Address of an MCP server (https://...).")
+@click.option("--program", default="", help="A command-line tool your agents may run, e.g. gh.")
 @click.option("--oauth", is_flag=True, help="Sign in through the browser (with --url).")
 @click.option("--token", "wants_token", is_flag=True, help="Sign in with a token (with --url).")
 @click.option(
@@ -146,7 +152,7 @@ def connections_list(output_format: str = "text") -> None:
     "reads",
     multiple=True,
     metavar="TOOL",
-    help="Let this tool run without asking (repeatable). Skips the question about reads.",
+    help="Let this tool, or a command starting with these words, run without asking (repeatable).",
 )
 @click.option("--yes", is_flag=True, help="Start a local command without asking to confirm it.")
 @_REPO_OPTION
@@ -154,6 +160,7 @@ def connections_add(
     name: str,
     command: tuple[str, ...],
     url: str,
+    program: str,
     oauth: bool,
     wants_token: bool,
     token_env: str,
@@ -169,21 +176,28 @@ def connections_add(
     agent-forge connections add github
     agent-forge connections add tracker --url https://mcp.example.com/mcp --oauth
     agent-forge connections add notes --token-env NOTES_TOKEN -- npx -y notes-mcp@1.2.0
+    agent-forge connections add gh --program gh --read "issue list" --read "pr view"
     """
     from agent_forge.connections import ConnectionSetupError
-    from agent_forge.connections.service import from_catalog, from_description
+    from agent_forge.connections.service import (
+        connect,
+        from_catalog,
+        from_description,
+    )
 
     store = _store()
     try:
         if name in store.load():
             _fail(f"'{name}' is already connected. Remove it first, or choose another name.")
-        if url or command:
+        if url or command or program:
             connection = from_description(
                 name,
                 url=url,
                 command=command[0] if command else "",
                 args=list(command[1:]),
-                auth="oauth" if oauth else "token" if wants_token or token_env else "none",
+                program=program,
+                read_commands=list(reads) if program else [],
+                auth=_auth(oauth, wants_token or bool(token_env)),
                 token_env=token_env,
                 limits=_parse_limits(limits),
             )
@@ -194,18 +208,14 @@ def connections_add(
     except ConnectionSetupError as exc:
         _fail(exc)
 
-    if command and not yes:
-        console.print("This starts a program on your computer, outside the sandbox:")
-        click.echo(f"\n  {printable(_where(connection))}\n")
-        if not click.confirm("Start it, now and each time an agent runs?", default=False):
-            _fail("Nothing was connected.")
+    if (command or program) and not yes:
+        _confirm_program(connection)
     try:
         _sign_in(connection, store, token_stdin=token_stdin, reuse=True)
-        opened = asyncio.run(_check(connection, store, repo))
-        if opened.error:
-            store.forget_sign_in(connection)
-            _fail(f"Could not connect: {opened.error}")
-        if connection.custom is not None:
+        opened = asyncio.run(connect(connection, store, repo))
+        if program:
+            connection = connection if reads else _ask_reads(connection)
+        elif connection.custom is not None:
             connection = _review(connection, opened.checked_tools(), reads)
         store.save(connection)
     except (ConnectionSetupError, click.Abort) as exc:
@@ -214,6 +224,24 @@ def connections_add(
     console.print(f"[green]{escape(connection.title)} is connected.[/green]")
     opened.connection = connection
     _print_tools(opened)
+
+
+def _auth(oauth: bool, token: bool) -> str:
+    return "oauth" if oauth else "token" if token else "none"
+
+
+def _confirm_program(connection: Connection) -> None:
+    """Show what would run on the user's computer, and stop unless they agree."""
+    if connection.service.program:
+        intro = "Agents will run this program on your computer, with your account:"
+        question = "Connect it? Each command asks you first, except the ones you accept as reads."
+    else:
+        intro = "This starts a program on your computer, outside the sandbox:"
+        question = "Start it, now and each time an agent runs?"
+    console.print(intro)
+    click.echo(f"\n  {printable(connection.service.where)}\n")
+    if not click.confirm(question, default=False):
+        _fail("Nothing was connected.")
 
 
 def _parse_limits(values: tuple[str, ...]) -> dict[str, str]:
@@ -272,6 +300,19 @@ def _nonempty(token: str) -> str:
     return token.strip()
 
 
+def _ask_reads(connection: Connection) -> Connection:
+    """Ask which of a command-line tool's commands run without asking."""
+    from agent_forge.connections.service import accept_commands
+
+    answer = click.prompt(
+        "Commands that run without asking, by their first words and separated by commas, "
+        "or 'none'. Example: issue list, pr view",
+        default=", ".join(connection.service.read_commands) or "none",
+    )
+    chosen = [] if answer.strip() == "none" else [part for part in answer.split(",") if part]
+    return accept_commands(connection, chosen)
+
+
 def _review(connection: Connection, tools: list[CheckedTool], reads: tuple[str, ...]) -> Connection:
     """Show a server's tools and record which the user lets run without asking."""
     from agent_forge.connections.service import needs_review, review, suggested_reads
@@ -328,7 +369,7 @@ def connections_show(name: str, output_format: str, repo: Path) -> None:
     try:
         connection = store.get(name)
         opened = asyncio.run(_check(connection, store, repo))
-        where = _where(connection)
+        where = connection.service.where
     except ConnectionSetupError as exc:
         _fail(exc)
     if output_format == "json":
@@ -359,12 +400,17 @@ def connections_show(name: str, output_format: str, repo: Path) -> None:
 def connections_review(name: str, reads: tuple[str, ...], repo: Path) -> None:
     """Look at a server's tools again, and choose which run without asking."""
     from agent_forge.connections import ConnectionSetupError
+    from agent_forge.connections.service import accept_commands
 
     store = _store()
     try:
         connection = store.get(name)
         if connection.catalog:
             _fail("The catalog already says which of this service's tools only read.")
+        if connection.service.program:
+            store.save(accept_commands(connection, reads) if reads else _ask_reads(connection))
+            console.print("[green]Saved.[/green]")
+            return
         opened = asyncio.run(_check(connection, store, repo))
         if opened.error:
             _fail(f"Could not connect: {opened.error}")
