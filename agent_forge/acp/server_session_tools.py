@@ -36,6 +36,7 @@ from agent_forge.acp.session_worktrees import (
     merge_session_worktree,
 )
 from agent_forge.agent.session import validate_session_id
+from agent_forge.agent.session_title import rename
 from agent_forge.observability import get_logger
 
 if TYPE_CHECKING:
@@ -126,7 +127,7 @@ class SessionToolsMixin(_ServerState):
             await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown sessionId"))
             return
         try:
-            dev.title = clean_title(params.get("title"))
+            rename(dev, clean_title(params.get("title")))
         except SessionAdminError as exc:
             await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, str(exc)))
             return

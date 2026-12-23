@@ -36,6 +36,12 @@ from agent_forge.agent.runner import (
     build_sandbox_config,
     execute_agent_run,
 )
+from agent_forge.agent.session_title import (
+    SessionTitler,
+    TitleWriter,
+    title_from_prompt,
+    write_title,
+)
 from agent_forge.agent.workspace_undo import (
     TurnWorkspaceSnapshot,
     build_turn_snapshot,
@@ -81,6 +87,10 @@ _HELP_TEXT = """Available slash commands:
   /clear [--sandbox]      Reset conversation history and optionally restart the warm sandbox
   /help                   Show this help message
   /exit, /quit            Save session state, stop the warm sandbox, and exit"""
+
+
+#: How long leaving the chat waits for a session name still being written.
+_NAMING_GRACE_SECONDS = 5.0
 
 
 @dataclass
@@ -179,6 +189,7 @@ class ChatSessionRuntime:
         react_loop_fn: Any = None,
         api_key_resolver: Callable[[ForgeConfig, str], str] | None = None,
         max_session_cost_usd: float | None = None,
+        title_writer: TitleWriter | None = None,
     ) -> None:
         self.cfg = cfg.model_copy(deep=True)
         self.max_session_cost_usd = max_session_cost_usd
@@ -195,6 +206,12 @@ class ChatSessionRuntime:
         self._tools_factory = tools_factory
         self._react_loop_fn = react_loop_fn
         self._api_key_resolver = api_key_resolver or _resolve_default_api_key
+
+        # A caller's own provider writes no titles unless the caller adds a writer.
+        self._titler = SessionTitler(
+            self._session_named,
+            writer=title_writer or (write_title if provider_factory is None else None),
+        )
 
         self.cfg.agent.default_provider = self.session.provider
         self.cfg.agent.default_model = self.session.model
@@ -221,6 +238,9 @@ class ChatSessionRuntime:
         if self.max_session_cost_usd is None:
             return None
         return max(0.0, self.max_session_cost_usd - self.session.total_cost_usd)
+
+    async def _session_named(self, session: DevSession) -> None:
+        self.session_store.save(session)
 
     @property
     def sandbox(self) -> Sandbox | None:
@@ -308,6 +328,7 @@ class ChatSessionRuntime:
     async def close(self) -> None:
         """Persist session state and tear down warm sandbox and MCP connections."""
         try:
+            await self._titler.close(wait_seconds=_NAMING_GRACE_SECONDS)
             await self.close_sandbox()
         finally:
             try:
@@ -380,6 +401,8 @@ class ChatSessionRuntime:
             connections_note=self._connections.note if self._connections else "",
         )
         run_holder.append(agent_run)
+        title_from_prompt(self.session, prompt)
+        self._titler.start(self.session, self.cfg, agent_cfg.provider, agent_cfg.model, prompt)
         repo_dir = Path(self.session.repo_path)
         before_state = capture_workspace_state(repo_dir)
         llm = self._build_llm(agent_cfg.provider)
@@ -411,6 +434,7 @@ class ChatSessionRuntime:
             context_engine=self.context_engine,
         )
         self.session_store.save(self.session)
+        self._titler.start(self.session, self.cfg, agent_cfg.provider, agent_cfg.model)
         self._last_activity_at = self._clock()
         return result_run
 
@@ -422,9 +446,8 @@ class ChatSessionRuntime:
             approval_mode=self.approval_mode,
             profile=self.profile,
         )
-        task_label = self.session.title or (
-            self.session.turns[0].prompt if self.session.turns else ""
-        )
+        turns = self.session.turns
+        task_label = turns[0].prompt if turns else self.session.title
         run_view = AgentRun(
             task=task_label,
             repo_path=self.session.repo_path,
@@ -673,6 +696,7 @@ class ChatSessionRuntime:
             msg = "Session identifier or 'latest' is required"
             raise ValueError(msg)
 
+        await self._titler.close()
         self.session.capture_context_engine(self.context_engine)
         self.session_store.save(self.session)
 

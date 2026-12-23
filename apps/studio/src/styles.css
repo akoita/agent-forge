@@ -7980,10 +7980,13 @@ a.super-btn {
   font-weight: var(--weight-label);
 }
 
+/* A whole session name fits on two lines, so sessions stay easy to tell apart. */
 .session-item-name {
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 
 .session-fork-icon {

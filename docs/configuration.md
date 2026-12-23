@@ -55,6 +55,7 @@ max_iterations = 25
 max_tokens_per_run = 1000000   # every model call counts, cached input at a tenth; 40,000 per step
 max_output_tokens = 32000       # output cap per model call, thinking included; a cut-off reply is redone once at 64,000
 resume_cut_off_replies = true   # Claude: continue a cut-off reply where it stopped instead; false redoes it
+name_sessions = true            # Studio and chat: name each session with one short request to the provider's cheapest configured model
 default_provider = "gemini"
 default_model = "gemini-helium"
 temperature = 0.0               # not sent to models that reject it: Claude 5+, GPT-5+ and o-series

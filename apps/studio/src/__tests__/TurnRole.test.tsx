@@ -171,6 +171,15 @@ describe("who takes the next message", () => {
     expect(result.current.turnRole).toBe("agent");
   });
 
+  it("shows a session's new name as soon as the agent sends it", async () => {
+    const { acp, update } = transport([info("s1", "agent", 0), info("s2", "agent", 1)]);
+    const { result } = renderHook(() => useAcpSession({ acp }));
+    await act(() => result.current.startSessionFlow("/repo"));
+    const other = result.current.sessions[1].title;
+    act(() => update("s1", { sessionUpdate: "session_info_update", title: "Fix login redirect loop" }));
+    expect(result.current.sessions.map((s) => s.title)).toEqual(["Fix login redirect loop", other]);
+  });
+
   it("reopens a mixed chat on the agent that took the last turn", async () => {
     const { acp, update } = transport([info("s1", "agent", 2)]);
     const { result } = renderHook(() => useAcpSession({ acp }));

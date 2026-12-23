@@ -1,4 +1,4 @@
-"""Prompt history of the interactive chat."""
+"""Prompt history of the terminal chat, kept across sessions."""
 
 from __future__ import annotations
 
@@ -25,7 +25,6 @@ class PromptHistory:
         self._entries: list[str] = []
 
     def load(self) -> None:
-        """Read the saved prompts, and offer them to readline."""
         if self._path is not None and self._path.is_file():
             with suppress(OSError):
                 raw_lines = self._path.read_text(encoding="utf-8").splitlines()
@@ -41,7 +40,6 @@ class PromptHistory:
                 self._use_readline = False
 
     def record(self, entry: str) -> None:
-        """Remember one prompt."""
         cleaned = entry.strip()
         if not cleaned:
             return
@@ -57,7 +55,6 @@ class PromptHistory:
                 readline.add_history(single_line)
 
     def save(self) -> None:
-        """Write the prompts back to the history file."""
         if self._path is None:
             return
         with suppress(OSError):
