@@ -4,6 +4,12 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-23
+
+Studio can now update itself, and you can start a conversation without a project. The model picker is grouped by company and adds Claude 5.6, Gemini Helium, DeepSeek, Kimi and Mistral models.
+
+**Coming from 0.22.0?** That version has no update button, so download and run this installer by hand. Later versions come from the button in the top bar.
+
 ### Fixed
 - **Switching to another company's model in a conversation:** Claude and OpenAI models no longer receive reasoning that another vendor's model wrote, which their APIs refuse.
 - **Studio before a folder is open ([guide](docs/features/studio-layout.md)):** if Studio cannot start a conversation, only the welcome page shows, and the chat and panels wait for a folder. Before, **Files** said the folder was empty, and the chat stayed on "Starting a session…".
