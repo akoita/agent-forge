@@ -22,6 +22,7 @@ from agent_forge.orchestration.super_agent_store import (
     close_settled_inbox_items,
 )
 from agent_forge.super_agent.checkout_snapshot import keep_snapshot
+from agent_forge.super_agent.ownership import acts_on_threads
 from agent_forge.super_agent.super_thread_state import (
     _BUDGET_WAIT_KEY,
     _QUEUED_STATES,
@@ -50,6 +51,7 @@ class ThreadSteeringMixin(_ThreadServiceState):
 
     # -- steering --------------------------------------------------------
 
+    @acts_on_threads
     async def message_thread(
         self, root: Path, ticket_id: str, text: str, *, by_user: bool = True
     ) -> dict[str, Any]:
@@ -128,6 +130,7 @@ class ThreadSteeringMixin(_ThreadServiceState):
         self._changed.set()
         return {**self._summary(ledger.get_ticket(ticket.ticket_id)), "outcome": "rerun"}
 
+    @acts_on_threads
     async def retry_thread(
         self, root: Path, ticket_id: str, *, model: str | None = None, fresh: bool = False
     ) -> dict[str, Any]:
@@ -242,6 +245,7 @@ class ThreadSteeringMixin(_ThreadServiceState):
                 with contextlib.suppress(KeyError):
                     budget.resolve_item(ledger, item.item_id, "approve", resolution_note=note)
 
+    @acts_on_threads
     async def approve_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
         """Let a thread that waits for approval run."""
         ledger = await asyncio.to_thread(self._load, root)
@@ -267,6 +271,7 @@ class ThreadSteeringMixin(_ThreadServiceState):
 
     # -- stopping and integrating ---------------------------------------
 
+    @acts_on_threads
     async def cancel_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
         """Stop a thread. A running worker is cancelled; its worktree is removed.
 
