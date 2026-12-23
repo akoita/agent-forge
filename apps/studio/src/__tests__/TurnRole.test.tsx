@@ -183,3 +183,28 @@ describe("who takes the next message", () => {
     expect(result.current.turnRole).toBe("supervisor");
   });
 });
+
+describe("the open chat's status", () => {
+  it("is running whenever that chat works, also after you leave it and come back", async () => {
+    const { acp, sendPrompt } = transport([info("s1", "agent", 1), info("s2", "agent", 1)]);
+    let finish: (value: { stopReason: string }) => void = () => undefined;
+    sendPrompt.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const { result } = renderHook(() => useAcpSession({ acp }));
+    await act(() => result.current.startSessionFlow("/repo"));
+    await act(() => result.current.selectSession("s1"));
+
+    let turn: Promise<unknown> = Promise.resolve();
+    act(() => void (turn = result.current.submitPrompt("one")));
+    expect(result.current.verification.status).toBe("running");
+    await act(() => result.current.selectSession("s2"));
+    expect(result.current.verification.status).toBe("idle");
+    await act(() => result.current.selectSession("s1"));
+    expect(result.current.verification.status).toBe("running");
+
+    await act(async () => {
+      finish({ stopReason: "end_turn" });
+      await turn;
+    });
+    expect(result.current.verification.status).toBe("unchecked");
+  });
+});

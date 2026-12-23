@@ -27,7 +27,7 @@ interface ConnectBarProps {
   pressed?: Record<string, boolean>;
   /** Hunks or diffs waiting for review. */
   changeCount?: number;
-  /** How the latest turn was checked; opens the verification log. */
+  /** Whether the open chat is working, then how its latest turn was checked; opens the verification log. */
   verification?: VerificationSummary;
   verificationOpen?: boolean;
   onOpenVerification?: () => void;
@@ -143,12 +143,12 @@ export function ConnectBar({
                 <span className="topbar-label">Actions</span>
               </button>
             ) : null}
-            {/* Before the first check there is no result to show. */}
+            {/* One status for the open chat: running, then how the turn was checked. */}
             {verification && onOpenVerification && (verification.status !== "idle" || verificationOpen) ? (
               <button
                 type="button"
                 className={`verification-pill verification-${verification.status}`}
-                aria-label={`Verify: ${verification.status}`}
+                aria-label={verification.status === "running" ? "Agent: running" : `Verify: ${verification.status}`}
                 title={`${verification.detail}. Open the verification log`}
                 aria-expanded={verificationOpen}
                 onClick={onOpenVerification}
