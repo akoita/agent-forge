@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import inspect
 import shlex
 import shutil
@@ -13,14 +12,17 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.agent.access import AccessAnswer, load_access
 from agent_forge.agent.approvals import (
     CONNECTION_CHANGE_CATEGORY,
     ApprovalDecision,
     ApprovalGate,
     ApprovalRequest,
 )
+from agent_forge.agent.chat_access import access_command, chat_gate
 from agent_forge.agent.chat_apply import format_apply_result, parse_apply_args
 from agent_forge.agent.chat_cost import cost_report, format_usd
+from agent_forge.agent.chat_input import read_entry, read_stdin
 from agent_forge.agent.chat_plan import plan_command, render_for_user
 from agent_forge.agent.chat_rewind import rewind_command, undo_command
 from agent_forge.agent.context import ContextAssembly, ContextEngine, estimate_messages_tokens
@@ -85,6 +87,7 @@ _HELP_TEXT = """Available slash commands:
   /plan [<request> | go | comment <step> <text> | clear]
                           Show the plan, have the agent write one without changing
                           anything, carry it out, or comment on a step
+  /access [<level>]       Show or pick what the agent may do without asking
   /subagents              List committed subagent worker branches ready for integration
   /apply <branch> [--strategy merge|rebase]
                           Integrate a committed subagent worker branch into HEAD
@@ -189,6 +192,8 @@ class ChatSessionRuntime:
         api_key_resolver: Callable[[ForgeConfig, str], str] | None = None,
         max_session_cost_usd: float | None = None,
         title_writer: TitleWriter | None = None,
+        ask_access: Callable[[ApprovalRequest], Awaitable[AccessAnswer]] | None = None,
+        use_saved_access: bool = True,
     ) -> None:
         self.cfg = cfg.model_copy(deep=True)
         self.max_session_cost_usd = max_session_cost_usd
@@ -222,6 +227,11 @@ class ChatSessionRuntime:
         self._mcp_manager: Any = None
         self._connections: ConnectionSession | None = None
         self._history = WorkspaceHistory()
+        # How the interface asks at an access level, and where it prints what one allowed.
+        self.ask_access = ask_access
+        self.notify: Callable[[str], None] | None = None
+        self._use_saved_access = use_saved_access
+        self.access = load_access(session) if use_saved_access else None
 
         self.context_engine: ContextEngine = self.session.build_context_engine()
         agent_cfg = _agent_config_from_runtime(
@@ -360,13 +370,13 @@ class ChatSessionRuntime:
         tools.register(
             UpdatePlanTool(SessionPlanBoard(self.session, self._plan_changed)), replace=True
         )
-        gate = ApprovalGate(mode="deny", read_only=True) if plan_mode else self.approval_gate
+        gate = self._turn_gate(plan_mode)
         sandbox, sandbox_cfg = await self._ensure_sandbox()
 
         agent_cfg = _agent_config_from_runtime(
             self.cfg,
             self.session,
-            approval_mode=self.approval_mode,
+            approval_mode=self.access.approval_mode if self.access else self.approval_mode,
             profile=self.profile,
         )
         _sync_context_engine_window(self.context_engine, self.cfg, agent_cfg)
@@ -445,6 +455,20 @@ class ChatSessionRuntime:
         self._titler.start(self.session, self.cfg, agent_cfg.provider, agent_cfg.model)
         self._last_activity_at = self._clock()
         return result_run
+
+    def _turn_gate(self, plan_mode: bool) -> Any:
+        if plan_mode:
+            return ApprovalGate(mode="deny", read_only=True)
+        if self.access is None:
+            return self.approval_gate
+        return chat_gate(
+            self.session,
+            self.access,
+            self.ask_access,
+            reversible=self._history.store_for(self.session.repo_path) is not None,
+            notify=self.notify,
+            save=lambda: self.session_store.save(self.session),
+        )
 
     async def _plan_changed(self, _plan: dict[str, Any]) -> None:
         self.session_store.save(self.session)
@@ -688,6 +712,7 @@ class ChatSessionRuntime:
             await self.close_sandbox()
 
         self.session = loaded
+        self.access = load_access(loaded) if self._use_saved_access else None
         self.cfg.agent.default_provider = loaded.provider
         self.cfg.agent.default_model = loaded.model
         self._reset_context_engine()
@@ -739,6 +764,11 @@ class ChatSessionRuntime:
                 "turns_kept": result.turns_kept,
             },
         )
+
+    async def _handle_access_command(self, args: list[str]) -> SlashCommandResult:
+        output, self.access = access_command(self.session, self.access, args)
+        self.session_store.save(self.session)
+        return SlashCommandResult(handled=True, output=output)
 
     async def _handle_plan_command(self, text: str) -> SlashCommandResult:
         output, payload = plan_command(self.session, text)
@@ -1077,6 +1107,7 @@ class ChatSessionRuntime:
             "/diff": lambda: self._handle_diff_command(args),
             "/undo": lambda: self._handle_undo_command(args),
             "/rewind": lambda: self._handle_rewind_command(args),
+            "/access": lambda: self._handle_access_command(args),
             "/plan": lambda: self._handle_plan_command(stripped[len("/plan") :]),
             "/subagents": self._handle_subagents_command,
             "/apply": lambda: self._handle_apply_command(args),
@@ -1249,72 +1280,6 @@ async def _attach_repl_event_handlers(
     await event_bus.subscribe(EventType.SUBAGENT_COMPLETED, _on_subagent_completed)
 
 
-async def _read_repl_line(
-    prompt_text: str,
-    input_fn: Callable[[str], str | Awaitable[str]],
-) -> str | None:
-    try:
-        raw = input_fn(prompt_text)
-        if inspect.isawaitable(raw):
-            return str(await raw)
-        return str(raw)
-    except (EOFError, KeyboardInterrupt):
-        return None
-
-
-async def _read_triple_quoted_block(
-    first_body: str,
-    continuation_prompt: str,
-    input_fn: Callable[[str], str | Awaitable[str]],
-) -> str:
-    if '"""' in first_body:
-        return first_body.split('"""', 1)[0]
-    block_lines = [first_body] if first_body else []
-    while True:
-        nxt = await _read_repl_line(continuation_prompt, input_fn)
-        if nxt is None:
-            break
-        if '"""' in nxt:
-            before = nxt.split('"""', 1)[0]
-            if before:
-                block_lines.append(before)
-            break
-        block_lines.append(nxt)
-    return "\n".join(block_lines)
-
-
-async def _read_repl_entry(
-    prompt_text: str,
-    input_fn: Callable[[str], str | Awaitable[str]],
-    *,
-    continuation_prompt: str = "... ",
-) -> str | None:
-    first = await _read_repl_line(prompt_text, input_fn)
-    if first is None:
-        return None
-
-    stripped_leading = first.lstrip()
-    if stripped_leading.startswith('"""'):
-        return await _read_triple_quoted_block(stripped_leading[3:], continuation_prompt, input_fn)
-
-    if not first.endswith("\\"):
-        return first
-
-    parts = [first[:-1]]
-    while True:
-        nxt = await _read_repl_line(continuation_prompt, input_fn)
-        if nxt is None:
-            break
-        parts.append(nxt[:-1] if nxt.endswith("\\") else nxt)
-        if not nxt.endswith("\\"):
-            break
-    return "\n".join(parts)
-
-
-async def _default_stdin_reader(prompt_text: str) -> str:
-    return await asyncio.to_thread(input, prompt_text)
-
-
 def _default_stream_writer(chunk: str) -> None:
     sys.stdout.write(chunk)
     sys.stdout.flush()
@@ -1326,6 +1291,17 @@ def _resolve_turn_approval_gate(
     confirm_fn: Callable[[ApprovalRequest], bool | Awaitable[bool]] | None,
 ) -> tuple[bool, Any]:
     existing = runtime.approval_gate
+    ask = runtime.ask_access
+    if ask is not None or confirm_fn is not None:
+
+        async def _ask(request: ApprovalRequest) -> AccessAnswer:
+            coordinator.finish_stream_line()
+            if ask is not None:
+                return await ask(request)
+            answer = confirm_fn(request) if confirm_fn is not None else False
+            return AccessAnswer(bool(await answer if inspect.isawaitable(answer) else answer))
+
+        runtime.ask_access = _ask
     if confirm_fn is not None:
 
         async def _confirm_callback(request: ApprovalRequest) -> bool:
@@ -1415,7 +1391,7 @@ async def run_chat_repl(
     prompt_text: str = "you> ",
 ) -> DevSession:
     """Run an interactive terminal loop over *runtime* until ``/exit`` or EOF."""
-    reader = input_fn if input_fn is not None else _default_stdin_reader
+    reader = input_fn if input_fn is not None else read_stdin
     writer = output_fn or print
     effective_stream_fn = (
         _default_stream_writer if (stream_fn is None and output_fn is None) else stream_fn
@@ -1430,6 +1406,7 @@ async def run_chat_repl(
     history = PromptHistory(resolved_history, use_readline=(input_fn is None))
     history.load()
 
+    runtime.notify = coordinator.emit_status
     gate_swapped, original_gate = _resolve_turn_approval_gate(runtime, coordinator, confirm_fn)
     writer(
         f"Session {runtime.session.id} ({runtime.session.provider}/{runtime.session.model}) "
@@ -1437,7 +1414,7 @@ async def run_chat_repl(
     )
     try:
         while True:
-            entry = await _read_repl_entry(prompt_text, reader)
+            entry = await read_entry(prompt_text, reader)
             if entry is None:
                 break
             stripped = entry.strip()

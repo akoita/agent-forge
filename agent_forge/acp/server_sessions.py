@@ -162,9 +162,13 @@ class SessionLifecycleMixin(_ServerState):
         if not target_cwd or not Path(target_cwd).is_dir():
             return None
         acp_meta = dev_session.metadata.get("acp")
+        # A terminal chat with no access level picked nothing for Studio: its default
+        # approval mode must not turn into Full access here. A refusal still holds.
+        picked = isinstance(acp_meta, dict) or dev_session.approval_mode == "deny"
+        approval_mode = (dev_session.approval_mode if picked else "") or self._approval_mode
         allowed_categories, mcp_servers, execution_mode, mode_id = self._unpack_acp_meta(
             acp_meta,
-            dev_session.approval_mode,
+            approval_mode,
         )
         if incoming_mcp:
             mcp_servers.update(incoming_mcp)
@@ -181,12 +185,10 @@ class SessionLifecycleMixin(_ServerState):
             ],
             provider=self._provider_override or dev_session.provider,
             model=self._model_override or dev_session.model,
-            approval_mode=dev_session.approval_mode or self._approval_mode,
+            approval_mode=approval_mode,
             execution_mode=execution_mode,
             mode_id=mode_id,
-            permission_level=_saved_level(
-                acp_meta, dev_session.approval_mode or self._approval_mode
-            ),
+            permission_level=_saved_level(acp_meta, approval_mode),
             reasoning_effort=_saved_effort(acp_meta),
             dev_session=dev_session,
             role=SUPERVISOR_ROLE

@@ -26,6 +26,7 @@ from agent_forge.acp.supervisor import (
     AGENT_ROLE,
     SUPERVISOR_ROLE,
 )
+from agent_forge.agent.access import shell_command
 from agent_forge.agent.approvals import (
     ApprovalGate,
     ApprovalRequest,
@@ -316,7 +317,7 @@ def _permission_options(request: ApprovalRequest) -> list[dict[str, str]]:
         options.append(
             {"optionId": "allow_always", "name": "Always allow category", "kind": "allow_always"}
         )
-    if _shell_command(request):
+    if shell_command(request):
         options.append(
             {
                 "optionId": ALLOW_PATTERN_OPTION,
@@ -326,13 +327,6 @@ def _permission_options(request: ApprovalRequest) -> list[dict[str, str]]:
         )
     options.append({"optionId": "reject_once", "name": "Reject", "kind": "reject_once"})
     return options
-
-
-def _shell_command(request: ApprovalRequest) -> str:
-    if request.tool_name not in ("run_shell", "shell_start"):
-        return ""
-    command = request.arguments.get("command")
-    return command if isinstance(command, str) else ""
 
 
 def _clamp_protocol_version(raw_version: Any) -> int:

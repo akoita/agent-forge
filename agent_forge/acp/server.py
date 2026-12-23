@@ -65,7 +65,6 @@ from agent_forge.acp.server_state import (
     _normalize_client_path,
     _parse_permission_option,
     _permission_options,
-    _shell_command,
     _StdioReaderAdapter,
     _StdioWriterAdapter,
     _worktree_meta,
@@ -119,18 +118,14 @@ from agent_forge.acp.turn_roles import (
     prompt_role,
     supervisor_shared_chat_note,
 )
+from agent_forge.agent.access import AccessAnswer, access_gate, shell_command
 from agent_forge.agent.approvals import (
     ApprovalGate,
     ApprovalRequest,
-    command_matches_pattern,
     suggest_command_pattern,
 )
 from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
-from agent_forge.agent.permission_levels import (
-    REVIEW_STEP_CATEGORY,
-    decide_by_level,
-)
 from agent_forge.agent.private_details import to_client
 from agent_forge.agent.session import SessionStore
 from agent_forge.agent.session_plan import (
@@ -159,13 +154,13 @@ from agent_forge.sandbox.base import changed_protected_paths, snapshot_protected
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
 from agent_forge.tools.sandbox_permission import (
     RequestSandboxPermissionTool,
-    is_session_grantable,
 )
 from agent_forge.tools.update_plan import UpdatePlanTool
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from agent_forge.agent.permission_levels import AutoGrant
     from agent_forge.tools.base import ToolRegistry
 
 #: Report a session's sandbox network, or turn it off (RFC-008).
@@ -780,21 +775,8 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             [] if session.acting_role == SUPERVISOR_ROLE else session.allowed_command_patterns
         )
 
-        async def _confirm(request: ApprovalRequest) -> bool:
-            grant = decide_by_level(
-                session.permission_level,
-                request.category,
-                session.work_dir,
-                reversible=self._checkpoints.store_for(session.work_dir) is not None,
-            )
-            if grant is not None:
-                session.auto_grants.append({"tool": request.tool_name, **grant.as_dict()})
-                return True
-            if request.category in allowed:
-                return True
-            command = _shell_command(request)
-            if command and any(command_matches_pattern(command, p) for p in patterns):
-                return True
+        async def _ask(request: ApprovalRequest) -> AccessAnswer:
+            command = shell_command(request)
             call_id = f"perm_{uuid.uuid4().hex[:12]}"
             policy: dict[str, Any] = {
                 "category": request.category,
@@ -826,27 +808,24 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                     timeout=self._permission_timeout_seconds,
                 )
             except (TimeoutError, asyncio.CancelledError):
-                return False
+                return AccessAnswer(approved=False)
             approved, remember = _parse_permission_option(resp)
-            remember = (
-                remember
-                and is_session_grantable(request.category)
-                and request.category != REVIEW_STEP_CATEGORY
-            )
-            if approved and remember:
-                allowed.add(request.category)
-            pattern = _approved_pattern(resp) if approved else ""
-            if pattern and pattern not in patterns:
-                patterns.append(pattern)
-            if remember or pattern:
-                self._persist_acp_session(session)
-            return approved
+            return AccessAnswer(approved, remember, _approved_pattern(resp) if approved else "")
 
-        return ApprovalGate(
+        def _granted(request: ApprovalRequest, grant: AutoGrant) -> None:
+            session.auto_grants.append({"tool": request.tool_name, **grant.as_dict()})
+
+        return access_gate(
+            _ask,
+            level=lambda: session.permission_level,
+            work_dir=session.work_dir,
+            reversible=self._checkpoints.store_for(session.work_dir) is not None,
+            categories=allowed,
+            patterns=patterns,
             mode=mode,
-            callback=_confirm,
-            review_every_step=session.permission_level == "review",
             read_only=session.read_only,
+            on_grant=_granted,
+            on_remember=lambda: self._persist_acp_session(session),
         )
 
     async def _attach_acp_event_forwarder(

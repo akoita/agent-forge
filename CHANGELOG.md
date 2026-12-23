@@ -5,6 +5,7 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Access levels in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#choose-what-runs-without-asking)):** `/access` and `chat --access` pick the same four levels as Studio, saved with the session. When asked, you can also always allow that kind of action or commands like it.
 - **Plans in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#plan-first)):** `/plan <request>` has the agent write a plan without changing anything. Comment on a step with `/plan comment`, then `/plan go` carries it out and shows which checks passed. It is the plan Studio shows for the same session.
 - **Rewind in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#go-back)):** `/rewind` lists the turns, and `/rewind 3` goes back to before turn 3: files, conversation or both. `/rewind undo` brings the files back. Terminal and Studio share one history, so you can rewind in either.
 - **Connect services from Studio (#807, [guide](docs/features/connections.md)):** **Extensions → Connections** connects, checks, reviews and removes GitHub or any MCP server. It shows the same connections as `agent-forge connections`. A change shows as readable text with **Send** and **Don't send**.
@@ -14,6 +15,9 @@ All notable changes to Agent Forge are documented in this file.
 ### Changed
 - **Every agent now follows the same published guidelines ([guide](docs/features/agent-guidelines.md)):** the system prompt says how to work with you, report honestly, leave your name, paths and keys out of what it posts, and take care before it deletes or publishes. They apply in new conversations, in the CLI, Studio, the SDK and hosted runs.
 - **`/undo` survives a restart:** it now works after you leave and resume a chat, and on turns made in Studio. It needs `git` installed, but the folder does not have to be a repository.
+
+### Fixed
+- **A terminal chat opened in Studio no longer starts at Full access:** it gets Studio's own default, unless you picked a level in the terminal.
 
 ## [0.23.1] - 2026-12-23
 
