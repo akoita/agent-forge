@@ -48,6 +48,7 @@ Agent Forge delivers an open, self-hostable agent runtime with verified results 
 | [43. Software Factory v2: metrics and the release loop](https://github.com/akoita/agent-forge/milestone/43) | *Planned:* factory cost and reviewer load come from data, and releases are compared with their Release record. Epic [#860](https://github.com/akoita/agent-forge/issues/860). |
 | [44. Commerce range: test range for buying agents](https://github.com/akoita/agent-forge/milestone/44) | *Planned:* a deterministic range of fake merchants scores buying agents against planted hazards, with replays. Epic [#864](https://github.com/akoita/agent-forge/issues/864). |
 | [45. Multiplayer sessions](https://github.com/akoita/agent-forge/milestone/45) | *Planned:* a team steers one session together, with presence, take-over, roles and a shared queue. Epic [#872](https://github.com/akoita/agent-forge/issues/872). |
+| [46. Sandbox in Rust, ported through the factory](https://github.com/akoita/agent-forge/milestone/46) | *Planned:* the Linux sandbox runs as one Rust binary, ported through the factory with the Python sandbox as the reference. Epic [#877](https://github.com/akoita/agent-forge/issues/877). |
 
 The [delivery plan](delivery-plan.md) records prerequisites, issue order, and exit criteria. GitHub tracks current assignments. Use the documented criteria and observed evidence to close a milestone.
 
@@ -75,7 +76,7 @@ flowchart LR
 
 Milestones 11–17 and 19–29 have landed, and Milestone 18 has delivered the system spec and control plane. Open work, in order:
 
-1. **Software Factory v2** ([RFC-014](rfcs/014-verified-software-factory.md), Milestones 37 to 45) puts check integrity and strength first, then frozen specs, intake and lanes, signed evidence, metrics, a commerce test range for buying agents, and multiplayer. Each milestone has a stop rule.
+1. **Software Factory v2** ([RFC-014](rfcs/014-verified-software-factory.md), Milestones 37 to 45) puts check integrity and strength first, then frozen specs, intake and lanes, signed evidence, metrics, a commerce test range for buying agents, multiplayer, and a Rust sandbox ported through the factory. Each milestone has a stop rule.
 2. The Admin Console ([#254](https://github.com/akoita/agent-forge/issues/254)) was paused until Milestone 19 closed ([ADR-032](adr/032-evidence-gated-orchestration-and-core-package-boundary.md)). It can now be scheduled.
 3. **Software Factory decision records** ([ADR-054](adr/054-software-factory-decision-records-as-portable-skills.md), Epic [#704](https://github.com/akoita/agent-forge/issues/704)) add one record type at a time, each after a trial by hand. The work needs no model budget.
 4. **Other agents in Studio** ([#241](https://github.com/akoita/agent-forge/issues/241)) start through the bridge, so the browser and the desktop app both get them. It needs a security design first, because each agent brings its own permissions.
