@@ -139,7 +139,7 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "view.terminal", category: "View", title: "Show or hide the terminal", keys: { mod: true, key: "`" }, enabled: inFolder, run: d.toggleTerminal },
       { id: "view.processes", category: "View", title: "Show running processes", enabled: d.connected && d.canListProcesses, run: d.toggleProcesses },
       { id: "view.memory", category: "View", title: "Show or hide memory", enabled: inFolder, run: d.toggleMemory },
-      { id: "view.extensions", category: "View", title: "Show skills, plugins and hooks", enabled: inFolder, run: d.toggleExtensions },
+      { id: "view.extensions", category: "View", title: "Show skills, plugins, hooks and connections", enabled: inFolder, run: d.toggleExtensions },
       { id: "view.swarms", category: "View", title: "Show swarms", enabled: d.connected && d.hasSwarms, run: d.showSwarms },
       {
         id: "view.activityBar",

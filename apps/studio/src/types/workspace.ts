@@ -168,6 +168,86 @@ export interface ExtensionsResponse {
   warnings: string[];
 }
 
+/** A service the user connected (`GET /settings/connections`). It never holds a token. */
+export interface ConnectionSummary {
+  name: string;
+  title: string;
+  /** The server's address, the command that starts it, or the program's path. */
+  where: string;
+  /** A server with an address, a server on this computer, or a command-line tool. */
+  kind: "web" | "server" | "program";
+  /** Leading words of the program's commands that run without asking. */
+  readCommands: string[];
+  auth: "none" | "token" | "oauth";
+  /** The catalog sets its rules, so there is nothing to review. */
+  catalog: boolean;
+  tokenHelp: string;
+}
+
+/** A service that comes ready to connect. */
+export interface AvailableConnection extends ConnectionSummary {
+  summary: string;
+  website: string;
+  /** Where a usable token was found already, or "". */
+  tokenFrom: string;
+}
+
+export interface ConnectionToolInfo {
+  name: string;
+  description: string;
+  rule: "read" | "change" | "off";
+  reason: string;
+  digest: string;
+  needsReview: boolean;
+  suggestedRead: boolean;
+}
+
+/** What an agent may do with a connection in the open project. */
+export interface ConnectionDetails extends ConnectionSummary {
+  error: string;
+  /** Why its limits do not fit this project, or "". */
+  problem: string;
+  limits: Record<string, string>;
+  tools: ConnectionToolInfo[];
+}
+
+export interface ConnectionsResponse {
+  connections: ConnectionSummary[];
+  available: AvailableConnection[];
+}
+
+export interface NewConnection {
+  catalog?: string;
+  name?: string;
+  url?: string;
+  command?: string;
+  program?: string;
+  readCommands?: string[];
+  auth?: "none" | "token" | "oauth";
+  tokenEnv?: string;
+  limits?: Record<string, string>;
+  token?: string;
+}
+
+/** Either the connection, or the page where the user signs in to finish it. */
+export interface ConnectionResult {
+  connection?: ConnectionDetails;
+  signInUrl?: string;
+}
+
+export interface ConnectionsApi {
+  list(): Promise<ConnectionsResponse>;
+  add(connection: NewConnection): Promise<ConnectionResult>;
+  signIn(name: string, token?: string): Promise<ConnectionResult>;
+  /** Resolves once the user signed in on the page. */
+  finishSignIn(name: string): Promise<ConnectionResult>;
+  cancelSignIn(name: string): Promise<ConnectionResult>;
+  test(name: string): Promise<ConnectionResult>;
+  /** Accept the tools the user saw; `reads` run without asking. */
+  review(name: string, seen: Record<string, string>, reads: string[]): Promise<ConnectionResult>;
+  remove(name: string): Promise<ConnectionResult>;
+}
+
 export interface MemoryResponse {
   path: string;
   entries: MemoryEntry[];
@@ -820,6 +900,8 @@ export interface WorkspaceTransport {
   getGitStatus(): Promise<GitStatusResponse>;
   getGitDiff(path?: string, staged?: boolean): Promise<GitDiffResponse>;
   listExtensions?(): Promise<ExtensionsResponse>;
+  /** The user's connections to services; absent when the bridge has none. */
+  connections?: ConnectionsApi;
   listMemory?(): Promise<MemoryResponse>;
   addMemory?(text: string, category?: string): Promise<MemoryResponse>;
   removeMemory?(entryId: string): Promise<MemoryResponse>;

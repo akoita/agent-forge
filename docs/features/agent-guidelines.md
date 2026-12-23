@@ -47,7 +47,7 @@ The date the conversation started comes right after them.
 
 ## What the prompt does not enforce
 
-The guidelines steer the model, and a model can miss one. The harness enforces the rest: the sandbox, the network mode and the approval you give before a change to a connected service. Read what an agent is about to post before you approve it. See [Connections](connections.md) and the [threat model](../security/threat-model.md).
+The guidelines steer the model, and a model can miss one. The harness enforces the rest: the sandbox, the network mode, the approval you give before a change to a connected service, and the [check for private details](connections.md#private-details-stay-out) in what agents send. Read what an agent is about to post before you approve it. See the [threat model](../security/threat-model.md).
 
 ## The rest of the system prompt
 

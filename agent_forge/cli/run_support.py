@@ -556,7 +556,8 @@ def _build_approval_gate(mode: object, *, spinner: Any | None = None) -> Any:
             if request.category == CONNECTION_CHANGE_CATEGORY:
                 from agent_forge.cli.connections import render_change
 
-                click.echo(render_change(request.reason, request.arguments), err=True)
+                shown = render_change(request.reason, request.arguments, request.private_details)
+                click.echo(shown, err=True)
                 prompt = "Do it?"
             return bool(click.confirm(prompt, default=False, err=True))
         finally:
