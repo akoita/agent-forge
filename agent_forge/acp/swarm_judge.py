@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.acp.preferences import remembered_model
+from agent_forge.model_preference import remembered_model
 from agent_forge.orchestration.decisions import (
     ChoiceQuestion,
     Decision,

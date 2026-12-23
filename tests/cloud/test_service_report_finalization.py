@@ -9,7 +9,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.config import ForgeConfig, ServiceSettings
+from agent_forge.orchestration.queue import Task
 from agent_forge_cloud.service.app import _REPORT_REQUIRED_FIELDS, HostedRunRecord, HostedRunService
 from agent_forge_cloud.service.models import (
     ClientRef,
@@ -409,3 +411,43 @@ class TestReportRecoveryIntegration:
         assert llm.complete.await_count == 2
         assert record.error is None
         assert record.completed_at is not None
+
+
+def test_client_runs_get_the_operators_cost_and_time_limits_but_not_the_hooks(
+    tmp_path: Path,
+) -> None:
+    service = _make_service(tmp_path)
+    service._config = ForgeConfig.model_validate(
+        {
+            "agent": {
+                "max_cost_usd": 0.5,
+                "max_duration_seconds": 60,
+                "budget_action": "pause",
+                "input_cost_per_million": 7,
+                "output_cost_per_million": 9,
+            },
+            "hooks": {"pre_tool": [{"command": "exit 2"}]},
+        }
+    )
+    task = Task(id="run_1", task_description="t", repo_path=str(tmp_path), config=AgentConfig())
+    config = service._run_agent_config(task, None, "gemini")
+    assert (config.max_cost_usd, config.max_duration_seconds) == (0.5, 60)
+    assert config.pricing_overrides["*"]["output_cost_per_token"] == 9e-06
+    assert config.budget_action == "timeout"  # a paused client run would never report back
+    assert config.hooks == []
+
+
+@pytest.mark.parametrize(
+    ("error", "retryable"),
+    [("Cost budget exceeded ($0.6 > $0.5)", False), ("Time budget exceeded (61s > 60s)", True)],
+)
+def test_a_run_over_its_cost_limit_is_not_retryable(
+    tmp_path: Path, error: str, retryable: bool
+) -> None:
+    record = _make_record(tmp_path)
+    run = AgentRun(task="t", repo_path=str(tmp_path), config=AgentConfig())
+    run.state, run.error = RunState.TIMEOUT, error
+    with pytest.raises(RuntimeError, match="budget exceeded"):
+        _make_service(tmp_path)._raise_if_agent_failed(record, run)
+    assert record.error is not None
+    assert record.error.retryable is retryable

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 
-from agent_forge.acp.preferences import preferences_path, remembered_model
 from agent_forge.acp.protocol import build_session_config_options, model_providers
 from agent_forge.acp.server import ACPServer, ACPSession
 from agent_forge.config import ForgeConfig
+from agent_forge.model_preference import preferences_path, remembered_model
 
 
 def _model_option(config: ForgeConfig, provider: str, model: str) -> dict:

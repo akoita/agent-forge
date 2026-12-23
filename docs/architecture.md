@@ -132,9 +132,11 @@ graph TD
 | A turn: tools, hooks, approvals, budgets | `execute_agent_run` in `agent/runner.py` |
 | Saved conversations | `SessionStore` in `agent/session.py` |
 | Skills called as `/<skill>` | `skills/commands.py` |
+| Error explanations | `error_catalog.py` |
+| The last picked model | `model_preference.py` |
 | Access levels | `agent/permission_levels.py` (only Studio offers them today) |
 
-`agent_forge/acp/` also still holds checkpoints, plans, error explanations and the Super-Agent's threads. These are not specific to Studio, and move to the core when a second interface needs them.
+`agent_forge/acp/` also still holds checkpoints, plans and the Super-Agent's threads. These are not specific to Studio, and move to the core when a second interface needs them.
 
 `scripts/check_boundaries.py` fails when the core imports an interface or one interface imports another. Only `cli/acp.py` and `cli/studio.py`, which start the server, and `eval/`, which measures it, are exempt.
 

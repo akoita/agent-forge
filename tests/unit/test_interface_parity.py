@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import importlib
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from click.testing import CliRunner
 
 from agent_forge.acp.server import ACPServer
 from agent_forge.acp.supervisor import SUPERVISOR_ROLE
 from agent_forge.agent.chat import ChatSessionRuntime, _agent_config_from_runtime, run_chat_repl
 from agent_forge.agent.runner import build_agent_config
 from agent_forge.agent.session import DevSession, SessionStore
+from agent_forge.cli import main
 from agent_forge.config import ForgeConfig
+from agent_forge.error_catalog import describe_error
 from agent_forge.llm.base import LLMResponse, Message, Role, TokenUsage, ToolCall
+from agent_forge.model_preference import remember_model
 from agent_forge.tools import create_default_registry
 from tests.unit.test_cli_chat_and_session import _ScriptedLLM, _WarmDummySandbox
 
@@ -147,5 +152,58 @@ async def test_a_turn_that_cannot_start_does_not_end_the_conversation(
     typed = iter(["do it", "/cost", "/exit"])
     shown: list[str] = []
     await run_chat_repl(runtime, input_fn=lambda _p: next(typed), output_fn=shown.append)
-    assert "[failed] the sandbox did not start" in shown
+    assert any(
+        line.startswith("[failed] The agent's sandbox could not start\nthe sandbox did not start")
+        for line in shown
+    )
     assert "Ending chat session." in shown
+
+
+def test_a_known_failure_keeps_the_command_line_advice_in_a_terminal() -> None:
+    message = "OpenAI quota exhausted: check your plan, or choose another model with --model."
+    info = describe_error(message, error_type="LLMRateLimitError")
+    text = info.as_terminal_text(message)
+    assert text.startswith("The model's quota is used up\n")
+    assert text.endswith(f"Details: {message}")
+    assert "--model" not in info.as_text()
+    assert describe_error("odd").as_terminal_text("odd") == "odd"
+    assert "Studio" not in info.as_text()
+
+
+@pytest.mark.asyncio
+async def test_a_model_picked_in_terminal_chat_is_the_next_one_in_studio(
+    repo: Path, tmp_path: Path
+) -> None:
+    runtime = _runtime(repo, tmp_path, _WarmDummySandbox(), [])
+    await runtime.handle_slash_command("/model anthropic/claude-haiku-5-5")
+    server = ACPServer(config=ForgeConfig())
+    assert server._default_session_provider() == "anthropic"
+    assert server._default_session_model() == "claude-haiku-5-5"
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ([], "claude-haiku-5-5"),
+        (["--provider", "gemini", "--model", "gemini-helium"], "gemini-helium"),
+        (["--message", "hi"], "gemini-helium"),
+    ],
+)
+def test_terminal_chat_starts_with_the_model_picked_in_studio(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str], expected: str
+) -> None:
+    remember_model("anthropic", "claude-haiku-5-5")
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    started: list[str] = []
+
+    def _create(_cfg: Any, session: DevSession, *_a: Any, **_k: Any) -> Any:
+        started.append(session.model)
+        raise SystemExit(0)
+
+    # By module: the package attribute ``chat`` may be the command.
+    module = importlib.import_module("agent_forge.cli.chat")
+    monkeypatch.setattr(module, "_create_chat_runtime", _create)
+    base = ["chat", "--repo", str(repo), "--sessions-dir", str(tmp_path / "sessions")]
+    CliRunner().invoke(main, [*base, *args])
+    assert started == [expected]
