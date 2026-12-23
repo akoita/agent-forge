@@ -1,6 +1,6 @@
 # ADR-059: The desktop installers ship their own Agent Forge
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR-062](062-desktop-app-updates-on-one-click.md) (updates)
 - **Date:** 2026-12-22
 - **Issue:** [#242](https://github.com/akoita/agent-forge/issues/242)
 - **Deciders:** `@akoita`
@@ -15,7 +15,7 @@ The desktop app ([ADR-057](057-electron-desktop-window.md)) is a window over `ag
 2. **On Windows the installer carries the Linux build.** At the first start of a version, the app sends it to WSL over stdin and unpacks it into `~/.local/share/agent-forge-desktop`. It removes older versions there.
 3. **A command in the settings file wins** over the shipped Agent Forge.
 4. **Three formats:** NSIS `.exe` for one user, `.deb`, and `.dmg`. There is no AppImage.
-5. **The installers are not signed with a certificate**, and the app does not update itself. `SHA256SUMS.txt` covers each file.
+5. **The installers are not signed with a certificate**, and the app does not update itself without a click ([ADR-062](062-desktop-app-updates-on-one-click.md)). `SHA256SUMS.txt` covers each file.
 6. **The release builds them**, installs each one and starts it before anything is published.
 
 ```mermaid

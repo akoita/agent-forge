@@ -50,6 +50,18 @@ export async function waitUntilReachable(origin: string, timeoutMs = 20_000): Pr
   }
 }
 
+/** How many agent turns and threads Studio runs now, over every project and window. */
+export async function runningAgents({ origin, connectUrl }: StudioAddress): Promise<number> {
+  const token = new URLSearchParams(new URL(connectUrl).hash.slice(1)).get("token") ?? "";
+  const response = await fetch(`${origin}/activity`, {
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  const { running } = (response?.ok ? await response.json() : {}) as { running?: unknown };
+  if (typeof running !== "number") throw new Error("Studio did not say whether an agent is running.");
+  return running;
+}
+
 /** One running `agent-forge studio`. It stops when its stdin closes. */
 export class StudioBridge {
   private child: ChildProcess | null = null;

@@ -33,8 +33,25 @@ export function commandFromSettings(text: string): LaunchCommand | null {
   return { file, args };
 }
 
+/** Whether the app looks for updates by itself. On unless the settings file says no. */
+export function checksForUpdates(text: string): boolean {
+  try {
+    return (JSON.parse(text) as { checkForUpdates?: unknown } | null)?.checkForUpdates !== false;
+  } catch {
+    return true;
+  }
+}
+
+/** The settings file with the choice in it. Throws rather than lose a file it cannot read. */
+export function withChecksForUpdates(text: string, on: boolean): string {
+  const settings: unknown = JSON.parse(text);
+  if (typeof settings !== "object" || settings === null) throw new Error("The settings file is not a JSON object.");
+  return `${JSON.stringify({ ...settings, checkForUpdates: on }, null, 2)}\n`;
+}
+
 /** What a new settings file holds: no command, and an example to copy. */
 export const SETTINGS_TEMPLATE = {
+  checkForUpdates: true,
   command: null,
   example: ["/path/to/agent-forge", ...STUDIO_ARGS.split(" ")],
 };

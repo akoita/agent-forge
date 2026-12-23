@@ -5143,6 +5143,11 @@ button.verification-pill {
   font-weight: var(--weight-label);
 }
 
+.settings-menu-note {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
 .settings-menu-divider {
   height: 1px;
   margin: var(--space-1) 0;
@@ -9304,4 +9309,54 @@ a.super-btn {
   font-size: var(--font-size-xs);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* The desktop app's update, in the top bar while there is one. */
+.update-control {
+  display: inline-flex;
+  flex: none;
+  align-items: stretch;
+  height: 26px;
+  overflow: hidden;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.update-main,
+.update-side {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--text-main);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+button.update-main {
+  font-weight: var(--weight-label);
+}
+
+.update-side {
+  padding: 0 7px;
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+:is(button, a):is(.update-main, .update-side) {
+  cursor: pointer;
+}
+
+:is(button, a):is(.update-main, .update-side):hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
+:is(.update-main, .update-side):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }

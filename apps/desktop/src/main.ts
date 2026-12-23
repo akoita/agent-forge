@@ -1,23 +1,51 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { app, BrowserWindow, dialog, Menu, session, shell, type MenuItemConstructorOptions, type Session } from "electron";
-import { StudioBridge, type StudioAddress } from "./bridge.js";
-import { commandFromSettings, defaultCommand, SETTINGS_TEMPLATE, type LaunchCommand } from "./command.js";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  net,
+  session,
+  shell,
+  type IpcMainInvokeEvent,
+  type MenuItemConstructorOptions,
+  type Session,
+} from "electron";
+import { runningAgents, StudioBridge, type StudioAddress } from "./bridge.js";
+import {
+  checksForUpdates,
+  commandFromSettings,
+  defaultCommand,
+  SETTINGS_TEMPLATE,
+  withChecksForUpdates,
+  type LaunchCommand,
+} from "./command.js";
+import { installDeb, startWindowsInstaller } from "./installer.js";
 import { isWebLink, linkLimiter, mayUsePermission, originOf } from "./policy.js";
 import { shippedRuntime } from "./runtime.js";
 import { altTap, overlayColors } from "./titlebar.js";
+import { installerSuffix, matches, Updater, type Installer } from "./updates.js";
 
 /** Studio's top bar without its bottom line. */
 const BAR_HEIGHT = 39;
 const mergedBar = process.platform !== "darwin";
 
 const settingsPath = (): string => path.join(app.getPath("userData"), "desktop.json");
+const preload = path.join(import.meta.dirname, "preload.cjs");
 const startingPage = path.join(import.meta.dirname, "..", "static", "starting.html");
 
 let address: StudioAddress | null = null;
 let quitting = false;
 const mayOpenLink = linkLimiter();
 const bridge = new StudioBridge((log) => void recover("Studio stopped.", log));
+
+/** Windows, by the id of their page, with edits or a prompt that a restart would lose. */
+const unsavedPages = new Set<number>();
+let updater: Updater | null = null;
+/** Quitting now would leave the system's package half installed. */
+let packageInstalling = false;
 
 const runtime = app.isPackaged ? shippedRuntime(process.resourcesPath, process.platform, process.env) : null;
 
@@ -47,9 +75,12 @@ function openWindow(): BrowserWindow {
     title: "Agent Forge Studio",
     // Studio's top bar is the title bar. macOS keeps its own.
     ...(mergedBar ? { titleBarStyle: "hidden" as const, titleBarOverlay: { height: BAR_HEIGHT } } : {}),
-    webPreferences: { session: studioSession(), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: { session: studioSession(), contextIsolation: true, nodeIntegration: false, sandbox: true, preload },
   });
   const { webContents } = window;
+  const { id } = webContents;
+  webContents.on("did-navigate", () => unsavedPages.delete(id)); // A new page reports again.
+  webContents.on("destroyed", () => unsavedPages.delete(id));
   webContents.setWindowOpenHandler(({ url }) => {
     if (isWebLink(url) && mayOpenLink()) void shell.openExternal(url);
     return { action: "deny" };
@@ -132,10 +163,99 @@ async function recover(title: string, detail: string): Promise<void> {
   return startStudio();
 }
 
-function openSettings(): void {
+function ensureSettings(): void {
   if (!existsSync(settingsPath())) {
     writeFileSync(settingsPath(), `${JSON.stringify(SETTINGS_TEMPLATE, null, 2)}\n`);
   }
+}
+
+/** Only an installed app can replace itself. */
+function createUpdater(): Updater {
+  const { homepage } = JSON.parse(readFileSync(path.join(app.getAppPath(), "package.json"), "utf8")) as { homepage: string };
+  return new Updater({
+    version: app.getVersion(),
+    project: homepage,
+    suffix: installerSuffix(process.platform, process.arch),
+    folder: path.join(app.getPath("userData"), "update"),
+    automatic: !existsSync(settingsPath()) || checksForUpdates(readFileSync(settingsPath(), "utf8")),
+    fetch: (url, init) => net.fetch(url, init), // Through the system's proxy settings.
+    running: async () => (address ? runningAgents(address) : 0),
+    unsaved: () => unsavedPages.size > 0,
+    install,
+    onState: (state) => {
+      for (const window of BrowserWindow.getAllWindows()) window.webContents.send("updates:state", state);
+    },
+    onFailure: (version, reason) => void updateFailed(version, reason),
+  });
+}
+
+async function install(installer: Installer): Promise<void> {
+  if (process.platform === "linux") {
+    packageInstalling = true;
+    try {
+      await installDeb(installer);
+    } finally {
+      packageInstalling = false;
+    }
+    app.relaunch();
+    return app.quit();
+  }
+  // Studio stops first, and the file is checked last: nothing comes between that and its start.
+  quitting = true;
+  await bridge.stop();
+  try {
+    if (!(await matches(installer))) throw new Error("The installer changed after it was checked, so it was not started.");
+    if (process.platform === "win32") await startWindowsInstaller(installer);
+    else {
+      const problem = await shell.openPath(installer.file);
+      if (problem) throw new Error(problem);
+    }
+  } catch (error) {
+    quitting = false;
+    address = null;
+    void startStudio();
+    throw error;
+  }
+  app.quit();
+}
+
+async function updateFailed(version: string, reason: string): Promise<void> {
+  const { response } = await dialog.showMessageBox({
+    type: "error",
+    title: "Agent Forge Studio",
+    message: `Agent Forge Studio was not updated to ${version}.`,
+    detail: reason,
+    buttons: ["Try Again", "Open Download Page", "Close"],
+    defaultId: 0,
+    cancelId: 2,
+  });
+  if (response === 0) void updater?.update();
+  const notes = updater?.current.notesUrl;
+  if (response === 1 && notes) void shell.openExternal(notes);
+}
+
+/** Answer Studio's own page only, never a previewed app inside it or the starting page. */
+function handleUpdates(): void {
+  const handle = (name: string, answer: (event: IpcMainInvokeEvent, value: unknown) => unknown): void =>
+    ipcMain.handle(`updates:${name}`, (event, value: unknown) => {
+      const frame = event.senderFrame;
+      if (!address || !frame || frame !== event.sender.mainFrame || originOf(frame.url) !== address.origin) return null;
+      return answer(event, value);
+    });
+  handle("state", () => updater?.current ?? null);
+  handle("check", () => updater?.check());
+  handle("update", () => void updater?.update());
+  handle("cancel", () => updater?.cancel());
+  handle("unsaved", (event, unsaved) => void (unsaved === true ? unsavedPages.add(event.sender.id) : unsavedPages.delete(event.sender.id)));
+  handle("automatic", (_event, on) => {
+    ensureSettings();
+    writeFileSync(settingsPath(), withChecksForUpdates(readFileSync(settingsPath(), "utf8"), on === true));
+    updater?.setAutomatic(on === true);
+  });
+}
+
+function openSettings(): void {
+  ensureSettings();
   void shell.openPath(settingsPath());
 }
 
@@ -189,13 +309,18 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on("before-quit", (event) => {
     if (quitting) return;
+    if (packageInstalling) return event.preventDefault();
     quitting = true;
+    updater?.stop();
     event.preventDefault();
     void bridge.stop().finally(() => app.quit());
   });
   void app.whenReady().then(() => {
     Menu.setApplicationMenu(buildMenu());
+    handleUpdates();
+    if (app.isPackaged) updater = createUpdater();
     openWindow();
+    void updater?.start();
     void startStudio();
   });
 }

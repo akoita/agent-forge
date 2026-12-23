@@ -19,6 +19,7 @@ import { useInlineEdit } from "./inlineEdit";
 import { actionPrompt, targetContext, type AgentActionId, type EditorTarget } from "../utils/inlineEdit";
 import { useAutoConnect, useConnection } from "./connection";
 import { useEditorTabs } from "./editorTabs";
+import { useUnsavedCheck } from "./desktopUpdates";
 import { useMemoryStore } from "./memory";
 import { useNotices } from "./notices";
 import { useProviderKeys } from "./providerKeys";
@@ -594,6 +595,13 @@ export function useStudioStore({
           ? null
           : "failed";
   const proofCommand = verificationRun?.command ?? "";
+  const { dirtyPaths } = editor;
+  useUnsavedCheck(
+    useCallback(
+      () => dirtyPaths.size > 0 || [...draftStore.values()].some((draft) => draft.trim() !== ""),
+      [dirtyPaths, draftStore],
+    ),
+  );
   const toReview = changes.enabled ? changes.files.length : 0;
   const sessionTitle = agent.activeSessionId ? activeSessionTitle : "";
   useEffect(() => {
