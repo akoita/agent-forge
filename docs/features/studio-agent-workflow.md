@@ -19,7 +19,7 @@ Agent Forge Studio (`agent-forge studio`) on `127.0.0.1`, with the Docker or bwr
 
 ### Getting started
 
-Until a file is open, the editor area shows a welcome screen with four steps: connect, open a folder, check the model, ask the agent. Each step says what to do next.
+With no folder open, Studio starts on a prompt box for a [conversation without a project](studio-projects.md#conversations-without-a-project). In a project, the editor area shows a welcome screen with the next step until a file is open.
 
 ```mermaid
 flowchart LR

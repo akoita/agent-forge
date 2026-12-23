@@ -58,7 +58,7 @@ export const SCRATCH_STARTERS: StarterPrompt[] = [
   { label: "Compare two options", text: "Compare two ways to store an app's data, and tell me when to pick each." },
 ];
 export const SCRATCH_INTRO =
-  "No project is open here. Ask anything. Files the agent makes stay in a private folder, away from your projects.";
+  "Ask anything below. You don't need a project: files the agent makes stay in a private folder.";
 export const SCRATCH_AGENT_HINT = "With you, in a private folder. You see each step and can undo the turn.";
 
 type TimelineRow =
@@ -185,6 +185,8 @@ export interface AgentPanelProps {
   starterPrompts?: StarterPrompt[];
   /** First line of the empty conversation. */
   emptyIntro?: string;
+  /** Shown under the starters, such as a way to open a project. */
+  emptyFooter?: ReactNode;
   /** Offer the dry run under the starters; off where there is no file for it to read. */
   dryRunIntro?: boolean;
   /** What the Agent role does here, when it does not work in a project's folder. */
@@ -307,6 +309,7 @@ export function AgentPanel({
   onSideWidthChange,
   className,
   dryRunIntro = true,
+  emptyFooter,
   agentHint,
   composerPlaceholder,
   renderToolCall,
@@ -529,6 +532,7 @@ export function AgentPanel({
                       </button>
                     ))}
                   </div>
+                  {emptyFooter}
                   {/* Without a key the dry run is the way to try Studio, so it stays offered (#711). */}
                   {onDryRun && dryRunIntro && (modelHealth.status !== "error" || keyNoticeShown) ? (
                     <p className="model-health-dry">

@@ -492,8 +492,9 @@ export function useAcpSession({
 
       // Reopen the newest session for this folder, so a reload keeps the
       // conversation instead of starting another empty one (#452). `fresh`
-      // starts a new one, when that is what the user asked for.
-      const resume = options.fresh ? undefined : listed(listResp.sessions)[0];
+      // starts a new one, unless the newest is still empty.
+      const newest = listed(listResp.sessions)[0];
+      const resume = options.fresh && newest?._meta?.turnCount !== 0 ? undefined : newest;
       if (workspaceRoot && resume) {
         activeSessionRef.current = resume.sessionId;
         setActiveSessionId(resume.sessionId);

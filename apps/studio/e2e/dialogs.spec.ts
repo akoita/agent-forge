@@ -87,7 +87,33 @@ test.describe("without a folder", () => {
     );
   });
 
-  test("Studio suggests a folder without blocking the UI", async ({ page }) => {
+  test("Studio opens on a prompt box that needs no folder", async ({ page }) => {
+    const scratch = { root: "/data/no-project", name: "No project", scratch: true };
+    let opened = false;
+    await page.route("**/workspace/scratch", (route) => {
+      opened = true;
+      return route.fulfill({ json: { workspaceRoot: scratch.root } });
+    });
+    await page.route("**/workspace/projects", (route) =>
+      route.fulfill({
+        json: {
+          projects: opened ? [scratch] : [],
+          defaultProject: opened ? scratch.root : null,
+          recent: [{ root: "/home/dev/petstore", name: "petstore" }],
+        },
+      }),
+    );
+    await page.goto("/");
+    await page.getByLabel("ACP Bridge Token").fill("e2e-token");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("textarea").first()).toBeFocused();
+    const project = page.getByRole("group", { name: "Work in a project" });
+    await expect(project.getByRole("button", { name: "petstore" })).toBeVisible();
+    await project.getByRole("button", { name: "Open folder" }).click();
+    await expect(page.getByRole("dialog", { name: "Open a folder" })).toBeVisible();
+  });
+
+  test("Studio suggests a folder when it cannot start a conversation", async ({ page }) => {
     await page.goto("/");
     await page.getByLabel("ACP Bridge Token").fill("e2e-token");
     await page.keyboard.press("Enter");

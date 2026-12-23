@@ -6,10 +6,10 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Fixed
 - **Switching to another company's model in a conversation:** Claude and OpenAI models no longer receive reasoning that another vendor's model wrote, which their APIs refuse.
-- **Studio before a folder is open ([guide](docs/features/studio-layout.md)):** only the welcome page shows, and the chat and panels wait for a folder. Before, **Files** said the folder was empty, and the chat stayed on "Starting a session…".
+- **Studio before a folder is open ([guide](docs/features/studio-layout.md)):** if Studio cannot start a conversation, only the welcome page shows, and the chat and panels wait for a folder. Before, **Files** said the folder was empty, and the chat stayed on "Starting a session…".
 
 ### Added
-- **Conversations without a project ([guide](docs/features/studio-projects.md#conversations-without-a-project), [ADR-061](docs/adr/061-conversations-without-a-project.md)):** **Start without a project**, on the welcome page and in the **Open a folder** dialog, starts a conversation in a private folder that Studio keeps apart from your projects. Your open projects stay open.
+- **Conversations without a project ([guide](docs/features/studio-projects.md#conversations-without-a-project), [ADR-061](docs/adr/061-conversations-without-a-project.md)):** with no folder open, Studio starts on a prompt box, ready to type in. With a project open, choose **Start without a project** in the **Open a folder** dialog. The conversation works in a private folder that Studio keeps apart from your projects. Your open projects stay open.
 - **DeepSeek, Kimi and Mistral models ([guide](docs/configuration-recipes.md#deepseek-kimi-and-mistral)):** the new providers `deepseek`, `moonshot` and `mistral` serve DeepSeek V4.1 Flash and V4 Pro, Kimi K3.1 Pro, and Mistral 5 Nano. They are in the model pickers with prices, and Studio's **API Keys** saves and tests their keys. Reasoning carries over between tool calls.
 - **Claude Sonnet 5.6 and Opus 5.6 ([guide](docs/configuration-recipes.md#claude-sonnet-56-and-opus-56)):** both are in the model pickers, with prices and the `anthropic-sonnet56` and `anthropic-opus56` profiles. Runs keep going when compaction or an agent switch changes the history these models check, and so do runs on Fable 5.2. Output that misses its schema is an error, never a partial answer.
 - **Gemini Helium (`gemini-helium`):** it is the new default Gemini model and works on a free-tier key.

@@ -47,7 +47,7 @@ A reload keeps every open project. If the bridge restarts while the page stays o
 
 Ask a question or try an idea without opening a folder:
 
-1. Click **Start without a project** on the welcome page. With a project open, click **+** in the top bar and find it at the bottom of **Open a folder**. In the command palette it is **New conversation without a project**.
+1. Start Studio with no folder open: it opens on an empty conversation, so type in the prompt box. The page also offers **Open folder** and your recent projects. With a project open, click **+** in the top bar and choose **Start without a project** at the bottom of **Open a folder**. In the command palette it is **New conversation without a project**.
 2. Studio adds a **No project** tab with a new conversation. Your open projects keep their tabs and their agents.
 3. Do it again for another conversation. **Sessions** lists the earlier ones.
 
