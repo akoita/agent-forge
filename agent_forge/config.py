@@ -49,6 +49,9 @@ class AgentSettings(BaseModel):
     max_tokens_per_run: int = DEFAULT_RUN_TOKENS
     #: Output cap for one model call, thinking included.
     max_output_tokens: int = Field(default=DEFAULT_STEP_OUTPUT_TOKENS, ge=1_024)
+    #: Continue a reply cut off at the output cap from where it stopped, on
+    #: models whose API can (Claude). Off: the step is redone with a higher cap.
+    resume_cut_off_replies: bool = True
     #: Model of the same provider to retry once on when the model declines a
     #: request (Claude's ``refusal`` stop). Empty: the run fails with the reason.
     refusal_fallback: str = ""

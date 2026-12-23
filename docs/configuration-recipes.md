@@ -183,6 +183,19 @@ Pick `claude-sonnet-5-6` or `claude-opus-5-6` in Studio, pass `--model`, or use 
 - **Data retention:** Opus 5.6 needs 30-day retention at Anthropic. An organization with zero data retention gets HTTP 400 unless Anthropic approved it. Sonnet 5.6 has no such rule.
 - **Compacted history:** these models refuse earlier reasoning once the history before it changes. On Anthropic's own API, Agent Forge asks for that reasoning to be dropped, so the run continues without it. Through a gateway set with `base_url`, the request can fail with "bound to a different conversation": start a new session.
 
+### Claude replies that stop early
+
+When a Claude reply reaches `max_output_tokens`, Agent Forge continues it from where it stopped, even inside a sentence or a tool call. It uses Anthropic's [Resumable Messages](https://platform.claude.com/docs/en/build-with-claude/resumption) (beta), and you see one reply.
+
+- **Cost:** each continuation is a billed request that reads the reply so far as input. Redoing the step, as other providers do, pays for the same output twice.
+- **Limits:** a step continues at most three times and stops once its output reaches 64,000 tokens. It never continues once the run is over `max_tokens_per_run`, `max_cost_usd` or `max_duration_seconds`.
+- **Where it works:** Claude 5 models on Anthropic's own API. Through a gateway set with `base_url`, or with an output schema, the step is redone once with a higher cap.
+- **Turn it off:** set `resume_cut_off_replies = false` under `[agent]`.
+
+The run journal records each continuation as `reply_resumed`.
+
+### Benchmark the profiles
+
 Benchmark configured profiles in Bubblewrap sandboxes:
 
 ```sh

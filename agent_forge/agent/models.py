@@ -43,6 +43,8 @@ class AgentConfig:
     max_output_tokens: int = DEFAULT_STEP_OUTPUT_TOKENS
     """Output cap for one model call, thinking included (``LLMConfig.max_tokens``)."""
     usage_notes: bool = True
+    resume_cut_off_replies: bool = True
+    """Continue a reply cut off at the output cap where it stopped (Claude), not from the start."""
     refusal_fallback: str = ""
     """Same-provider model to retry once on after a refusal; empty fails the run."""
     """Follow each step's tool results with the run's usage (#503); off in interactive sessions."""

@@ -91,6 +91,7 @@ def build_agent_config(
         max_iterations=cfg.agent.max_iterations,
         max_tokens_per_run=cfg.agent.max_tokens_per_run,
         max_output_tokens=_max_output_tokens(cfg.agent),
+        resume_cut_off_replies=_resume_cut_off_replies(cfg.agent),
         refusal_fallback=_refusal_fallback(cfg.agent),
         temperature=cfg.agent.temperature,
         profile_id=profile.id if profile else None,
@@ -124,6 +125,11 @@ def _max_output_tokens(agent: Any) -> int:
     if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
         return raw
     return DEFAULT_STEP_OUTPUT_TOKENS
+
+
+def _resume_cut_off_replies(agent: Any) -> bool:
+    """``[agent] resume_cut_off_replies``, guarding mocked configs."""
+    return getattr(agent, "resume_cut_off_replies", True) is not False
 
 
 def _refusal_fallback(agent: Any) -> str:
