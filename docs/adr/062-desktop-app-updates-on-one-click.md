@@ -15,7 +15,7 @@
 2. **The published checksum decides what runs.** The file must match its line in the release's `SHA256SUMS.txt`. It is checked after the download and again right before it runs.
 3. **A restart costs no work.** The app waits until the bridge counts no running turn or thread (`GET /activity`) and no window holds unsaved edits or an unsent prompt. If it cannot tell, it does not restart.
 4. **Each system installs its own way.** Windows runs the installer, which starts the app again. Debian and Ubuntu ask for the password in the system's dialog and use `apt`. macOS opens the disk image, and the user drags the app.
-5. **The page gets one small bridge.** A preload script gives Studio's page the update state and six requests. This amends [ADR-057](057-electron-desktop-window.md), which had no preload script.
+5. **The page gets one small bridge.** A preload script gives Studio's page the update state and six requests. Later, **Quit** became a seventh. This amends [ADR-057](057-electron-desktop-window.md), which had no preload script.
 
 ```mermaid
 stateDiagram-v2

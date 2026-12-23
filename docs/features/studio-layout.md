@@ -15,11 +15,12 @@ The window has three zones, and each control sits beside what it opens:
 - One thin bar runs across the top: projects, branch, the open chat's controls, then the view buttons. The conversation starts right under it. On windows up to 1500 px wide, the view buttons show icons only; hover one for its name and shortcut.
 - Each column has at most one header above its content. **Save** and **Revert** show only when the file has unsaved edits. **Changes** hides the file tabs until you close it. Errors and notices float over the page instead of adding a bar.
 - Each button is a toggle and runs the same action as the command palette, with the same shortcut. Open views show as pressed, and counts show as badges.
-- **Settings**, at the foot of the activity bar, holds the theme, API keys, keyboard shortcuts and **Disconnect**. In the [desktop app](studio-desktop.md#update-it) it also holds the version and updates.
-- **Collapse** and **Expand**, above **Settings**, switch the activity bar between icons and names. The first button of the top bar (`Ctrl+Shift+B`) hides the whole bar and brings it back. While it is hidden, that button shows how many things need you.
+- **Settings**, at the foot of the activity bar, holds the theme, API keys and **Disconnect**. In the [desktop app](studio-desktop.md) it also holds updates and **Quit**.
+- **Help**, above **Settings**, opens the Studio guide, the keyboard shortcuts, the release notes and a problem report. **About Agent Forge Studio** shows the version that runs, and **Copy details** copies it for a bug report.
+- **Collapse** and **Expand**, above **Help**, switch the activity bar between icons and names. The first button of the top bar (`Ctrl+Shift+B`) hides the whole bar and brings it back. While it is hidden, that button shows how many things need you.
 - **Actions**, the magnifier in the top bar (`Ctrl+Shift+P`), searches everything Studio can do. The **+** after the project tabs opens another folder.
 - **Threads** in the top bar holds everything about threads: the list with its counts, swarms and the thread settings. Its number is what needs you, the same as on the **Chat** button.
-- How the latest turn was checked shows beside **Changes** once a turn has run. Click it for the log.
+- One pill beside **Changes** says **Running** while the open chat works, then how the turn was checked. Click it for the log.
 - The status bar shows only what needs a look: problems in open files, running servers and **Processes**. With none of these and no file open, it is not there. A message about your last action leaves after 6 seconds.
 - Verification and Processes open as a tray docked above the status bar, so they never cover the prompt box. An empty tray says what will show there and offers a button that writes the matching prompt.
 - Until a folder is open, only the getting-started steps show, and the chat and panel buttons are off. The steps stay until the first conversation starts. The terminal fills the right column when nothing else is open in it.
