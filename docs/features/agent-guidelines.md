@@ -49,6 +49,8 @@ The date the conversation started comes right after them.
 
 The guidelines steer the model, and a model can miss one. The harness enforces the rest: the sandbox, the network mode, the approval you give before a change to a connected service, and the [check for private details](connections.md#private-details-stay-out) in what agents send. Read what an agent is about to post before you approve it. See the [threat model](../security/threat-model.md).
 
+On the coding benchmark, the guidelines did not measurably change results and cost 3% more ([measurements](../eval/agent-guidelines-2026-12.md)). Their effect on privacy and honest reporting is not measured.
+
 ## The rest of the system prompt
 
 The full prompt also holds the task, the editing and checking rules, facts about the sandbox, and your project's instruction files. [`prompts.py`](../../agent_forge/agent/prompts.py) builds it for the coding agent and hosted runs, and [`supervisor.py`](../../agent_forge/super_agent/supervisor.py) for the Super-Agent chat.
