@@ -549,7 +549,10 @@ def _create_benchmark_provider(
     api_key: str,
     base_url: str | None,
 ) -> Any:
-    from agent_forge.llm.factory import provider_kwargs_from_settings
+    from agent_forge.llm.factory import (
+        CAPABILITY_OVERRIDE_PROVIDERS,
+        provider_kwargs_from_settings,
+    )
 
     api_mode = profile.api_mode
     provider_cfg = config.providers.get(profile.provider)
@@ -561,7 +564,7 @@ def _create_benchmark_provider(
     if profile.provider in ("openai", "openai-compatible", "openrouter") and api_mode != "auto":
         provider_kwargs["api_mode"] = api_mode
     merged_caps = resolve_profile_capabilities(config, profile)
-    if merged_caps and profile.provider in ("openai", "openai-compatible", "openrouter"):
+    if merged_caps and profile.provider in CAPABILITY_OVERRIDE_PROVIDERS:
         provider_kwargs["capability_overrides"] = merged_caps
     return create_provider(profile.provider, api_key, **provider_kwargs)
 

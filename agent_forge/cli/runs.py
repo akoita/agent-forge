@@ -106,7 +106,8 @@ from agent_forge.config import USER_CONFIG_DIR, load_config
 @click.option(
     "--provider",
     default=None,
-    help="LLM provider (gemini, openai, openai-compatible, openrouter, anthropic)",
+    help="LLM provider (gemini, openai, openai-compatible, openrouter, anthropic, "
+    "deepseek, mistral, moonshot)",
 )
 @click.option(
     "--base-url",

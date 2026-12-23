@@ -26,7 +26,7 @@ flowchart LR
 
 ## Setting API keys
 
-Click **API Keys** in the top bar to add, test, replace or remove a key for Anthropic, OpenAI, Gemini or OpenRouter. When the provider of the open conversation has no key, the prompt box shows **Add key**, which opens the same dialog on that provider.
+Click **API Keys** in the top bar to add, test, replace or remove a key for Anthropic, OpenAI, Gemini, DeepSeek, Mistral, Moonshot (Kimi) or OpenRouter. When the provider of the open conversation has no key, the prompt box shows **Add key**, which opens the same dialog on that provider.
 
 ```mermaid
 flowchart LR

@@ -25,6 +25,28 @@ export OPENAI_API_KEY="sk-..."
 agent-forge run --task "Add input validation" --repo ./my-app
 ```
 
+## DeepSeek, Kimi and Mistral
+
+Each vendor has its own provider, so its models keep their reasoning between tool calls. Export the key, then name the provider:
+
+| Provider | Key | Models | Get a key |
+| --- | --- | --- | --- |
+| `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-flash` (V4.1 Flash, default), `deepseek-v4-pro` | [platform.deepseek.com](https://platform.deepseek.com) |
+| `moonshot` | `MOONSHOT_API_KEY` | `kimi-k3.1-pro` | [platform.kimi.ai](https://platform.kimi.ai) |
+| `mistral` | `MISTRAL_API_KEY` | `mistral-5-nano` (public preview) | [console.mistral.ai](https://console.mistral.ai) |
+
+```bash
+export DEEPSEEK_API_KEY="your-key"
+agent-forge run --task "Add input validation" --repo ./my-app --provider deepseek
+```
+
+- **Reasoning effort:** these models take `low`, `high` and `max`. Agent Forge sends `medium` as `high`, and leaves the vendor's default when you set none. Kimi's default is `max`, so set `low` to spend less.
+- **DeepSeek cost:** shown costs use the peak-hour price. DeepSeek charges half outside peak hours, so your bill can be lower.
+- **Images:** all of them read images except `deepseek-v4-pro`.
+- **A newer model:** add its id to `models` under the provider, for example `kimi-k3.2-flash` once Moonshot opens it on its API. `models` replaces the built-in list.
+- **A key from Moonshot's China platform:** set `base_url = "https://api.moonshot.cn/v1"` under `[providers.moonshot]` in `~/.agent-forge/config.toml`.
+- **Through OpenRouter instead:** use `--provider openrouter --model moonshotai/kimi-k3.1-pro` or `mistralai/mistral-5-nano`.
+
 ## OpenAI-Compatible Endpoints (Ollama, vLLM, llama.cpp, Gateways)
 
 Use `--provider openai-compatible` with `--base-url` directly from the CLI, or configure a `[model_profiles.<name>]` entry in `~/.agent-forge/config.toml` (a project file cannot set `base_url`; see [what a project file cannot set](configuration.md#what-a-project-file-cannot-set)). Localhost endpoints require no API key unless `api_key_required = true` is set:

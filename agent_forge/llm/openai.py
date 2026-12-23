@@ -14,7 +14,7 @@ import json
 import random
 import re
 import uuid
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -184,6 +184,12 @@ def _accepts_sampling_params(model: str) -> bool:
 class OpenAIProvider(LLMProvider):
     """OpenAI adapter supporting Responses API (default) and Chat Completions."""
 
+    #: Vendor name and key variable that error messages show.
+    label: ClassVar[str] = "OpenAI"
+    key_env: ClassVar[str] = "OPENAI_API_KEY"
+    #: Whether a Chat Completions stream must be asked to report its token usage.
+    stream_usage_option: ClassVar[bool] = True
+
     def __init__(
         self,
         api_key: str = "",
@@ -289,7 +295,7 @@ class OpenAIProvider(LLMProvider):
             else self._build_request_body(messages, tools, cfg)
         )
         body["stream"] = True
-        if self._api_mode != "responses":
+        if self._api_mode != "responses" and self.stream_usage_option:
             # Without this, Chat Completions streams report no token usage, so
             # streamed turns would bypass token and cost budgets.
             body["stream_options"] = {"include_usage": True}
@@ -306,7 +312,7 @@ class OpenAIProvider(LLMProvider):
                     if response.status_code >= 400:
                         await retry_stream_error(
                             response,
-                            provider="OpenAI",
+                            provider=self.label,
                             attempt=attempt,
                             max_retries=max_retries,
                             retryable=_RETRYABLE_STATUS_CODES,
@@ -325,7 +331,10 @@ class OpenAIProvider(LLMProvider):
                     return
         except httpx.TransportError as exc:
             raise_stream_transport_error(
-                exc, provider="OpenAI", base_url=self._base_url, timeout_seconds=cfg.timeout_seconds
+                exc,
+                provider=self.label,
+                base_url=self._base_url,
+                timeout_seconds=cfg.timeout_seconds,
             )
 
     # ------------------------------------------------------------------
@@ -348,7 +357,10 @@ class OpenAIProvider(LLMProvider):
     @staticmethod
     def _assistant_to_responses_items(msg: Message) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = [
-            dict(block) for block in (msg.reasoning_blocks or ()) if isinstance(block, dict)
+            dict(block)
+            for block in (msg.reasoning_blocks or ())
+            # Another vendor's reasoning, from before a model switch, is refused.
+            if isinstance(block, dict) and block.get("type") == "reasoning"
         ]
         if msg.content:
             items.append({"type": "message", "role": "assistant", "content": msg.content})
@@ -965,7 +977,7 @@ class OpenAIProvider(LLMProvider):
                 resp = await post_reaching_provider(
                     self._client,
                     url,
-                    provider="OpenAI",
+                    provider=self.label,
                     base_url=self._base_url,
                     logger=logger,
                     json=body,
@@ -983,7 +995,7 @@ class OpenAIProvider(LLMProvider):
                         )
                         await asyncio.sleep(delay)
                         continue
-                    message = retries_exhausted_message("OpenAI", resp, max_retries)
+                    message = retries_exhausted_message(self.label, resp, max_retries)
                     if resp.status_code == 429:
                         raise LLMRateLimitError(message)
                     raise LLMResponseError(message)
@@ -1001,7 +1013,9 @@ class OpenAIProvider(LLMProvider):
                         )
                         await asyncio.sleep(_BACKOFF_BASE)
                         continue
-                    raise LLMResponseError("Malformed JSON response from OpenAI API") from exc
+                    raise LLMResponseError(
+                        f"Malformed JSON response from {self.label} API"
+                    ) from exc
 
             except httpx.TimeoutException as exc:
                 last_exc = exc
@@ -1014,21 +1028,22 @@ class OpenAIProvider(LLMProvider):
                     await asyncio.sleep(_BACKOFF_BASE)
                     continue
                 raise LLMTimeoutError(
-                    f"OpenAI request timed out after {config.timeout_seconds}s "
+                    f"{self.label} request timed out after {config.timeout_seconds}s "
                     f"({max_retries} retries exhausted)"
                 ) from last_exc
 
         msg = "Unexpected retry loop exit"
         raise LLMResponseError(msg)  # pragma: no cover
 
-    @staticmethod
-    def _check_status(resp: httpx.Response) -> None:
+    def _check_status(self, resp: httpx.Response) -> None:
         """Raise specific errors for non-retryable status codes."""
         status_code = resp.status_code
         if status_code == 401:
-            raise LLMAuthError("OpenAI authentication failed (HTTP 401). Check your API key.")
+            raise LLMAuthError(
+                f"{self.label} authentication failed (HTTP 401). Check your API key."
+            )
         if status_code == 403:
-            raise LLMAuthError(forbidden_message("OpenAI", resp, "OPENAI_API_KEY"))
+            raise LLMAuthError(forbidden_message(self.label, resp, self.key_env))
         if status_code >= 400:
             try:
                 body = resp.json()
@@ -1036,4 +1051,4 @@ class OpenAIProvider(LLMProvider):
             except Exception:  # noqa: BLE001
                 detail = resp.text[:500]
             logger.error("openai_api_error", status_code=status_code, detail=detail)
-            raise LLMResponseError(f"OpenAI API error (HTTP {status_code}): {detail}")
+            raise LLMResponseError(f"{self.label} API error (HTTP {status_code}): {detail}")

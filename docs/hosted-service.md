@@ -107,7 +107,7 @@ The override starts `agent-reentrancy` (`8001`), `agent-access-control` (`8002`)
 
 ### 4. Forward Provider Credentials
 
-Export only the provider API keys your personas require before running compose (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`).
+Export only the provider API keys your personas require before running compose (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `MOONSHOT_API_KEY`).
 
 ## Dev Deployment
 

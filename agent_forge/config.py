@@ -400,6 +400,9 @@ DEFAULT_PROVIDER_MODELS: dict[str, tuple[str, ...]] = {
         "claude-haiku-5-5",
         "claude-fable-5-2",
     ),
+    "deepseek": ("deepseek-flash", "deepseek-v4-pro"),
+    "mistral": ("mistral-5-nano",),
+    "moonshot": ("kimi-k3.1-pro",),
 }
 
 
@@ -442,6 +445,18 @@ def _default_providers() -> dict[str, ProviderSettings]:
         "anthropic": ProviderSettings(
             api_key_env="ANTHROPIC_API_KEY",
             default_model="claude-sonnet-5-6",
+        ),
+        "deepseek": ProviderSettings(
+            api_key_env="DEEPSEEK_API_KEY",
+            default_model="deepseek-flash",
+        ),
+        "mistral": ProviderSettings(
+            api_key_env="MISTRAL_API_KEY",
+            default_model="mistral-5-nano",
+        ),
+        "moonshot": ProviderSettings(
+            api_key_env="MOONSHOT_API_KEY",
+            default_model="kimi-k3.1-pro",
         ),
         "openai-compatible": ProviderSettings(
             api_key_env="",
@@ -681,6 +696,9 @@ _PROVIDER_ENV_ALIASES: tuple[tuple[str, str], ...] = (
     ("GEMINI_", "gemini"),
     ("OPENAI_", "openai"),
     ("ANTHROPIC_", "anthropic"),
+    ("DEEPSEEK_", "deepseek"),
+    ("MISTRAL_", "mistral"),
+    ("MOONSHOT_", "moonshot"),
 )
 
 
@@ -1033,6 +1051,9 @@ def load_config(
 KEY_FALLBACK_MODELS: dict[str, str] = {
     "anthropic": "claude-haiku-5-5",
     "openai": "gpt-6-luna",
+    "mistral": "mistral-5-nano",
+    "deepseek": "deepseek-flash",
+    "moonshot": "kimi-k3.1-pro",
     "openrouter": "",
 }
 

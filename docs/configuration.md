@@ -230,8 +230,21 @@ api_key_env = "ANTHROPIC_API_KEY"
 default_model = "claude-sonnet-5-6"
 # Models offered in pickers such as Studio's. Empty uses the built-in list:
 # gemini-helium, gemini-4-{carbon,neon}, gpt-6.2-sol, gpt-6.2-astra, gpt-6-luna,
-# claude-{sonnet,opus}-5-6, claude-haiku-5-5, claude-fable-5-2.
+# claude-{sonnet,opus}-5-6, claude-haiku-5-5, claude-fable-5-2, deepseek-flash,
+# deepseek-v4-pro, kimi-k3.1-pro, mistral-5-nano.
 models = []
+
+[providers.deepseek]
+api_key_env = "DEEPSEEK_API_KEY"
+default_model = "deepseek-flash"
+
+[providers.mistral]
+api_key_env = "MISTRAL_API_KEY"
+default_model = "mistral-5-nano"
+
+[providers.moonshot]               # Kimi
+api_key_env = "MOONSHOT_API_KEY"
+default_model = "kimi-k3.1-pro"
 
 [providers.openai-compatible]
 base_url = ""
@@ -259,6 +272,9 @@ fallback_models = []
 | `GEMINI_API_KEY`    | Google Gemini |
 | `OPENAI_API_KEY`    | OpenAI        |
 | `ANTHROPIC_API_KEY` | Anthropic     |
+| `DEEPSEEK_API_KEY` | DeepSeek |
+| `MISTRAL_API_KEY` | Mistral AI |
+| `MOONSHOT_API_KEY` | Moonshot AI (Kimi) |
 | `OPENROUTER_API_KEY` | OpenRouter gateway |
 | `BRAVE_SEARCH_API_KEY` | Brave Search for `web_search` (name set by `[web] search_api_key_env`) |
 | `E2B_API_KEY` | E2B, for `sandbox.backend = "remote"` with `remote_provider = "e2b"`; stays on the host ([remote sandbox](features/remote-sandbox.md)) |
