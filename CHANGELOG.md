@@ -11,6 +11,7 @@ All notable changes to Agent Forge are documented in this file.
 - **Sessions are named from their content, in Studio and in `agent-forge chat` ([guide](docs/features/studio-sessions.md#session-names)):** a new session takes its prompt's first line as soon as you send it, then a short name such as "Fix login redirect loop". One small request to your provider's cheapest configured model writes it. A name you typed is never replaced. Set `name_sessions = false` to turn the request off.
 
 ### Changed
+- **Every agent now follows the same published guidelines ([guide](docs/features/agent-guidelines.md)):** the system prompt says how to work with you, report honestly, leave your name, paths and keys out of what it posts, and take care before it deletes or publishes. They apply in new conversations, in the CLI, Studio, the SDK and hosted runs.
 - **`ApprovalGate(read_only=True)` in the Python API:** a new optional setting that refuses every tool not marked read-only.
 - **Skills by name in terminal chat:** `/<skill> <request>` now works in `agent-forge chat`, as it does in Studio.
 - **The last model you picked is shared:** a new `agent-forge chat` starts with the model last picked in Studio or with `/model`, and the reverse. Flags still override it, and `chat --message` keeps the config's model.
