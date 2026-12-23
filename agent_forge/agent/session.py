@@ -40,7 +40,8 @@ def validate_session_id(session_id: str) -> str:
     return cleaned
 
 
-def _summarize_title(text: str, *, max_len: int = 80) -> str:
+def summarize_title(text: str, *, max_len: int = 80) -> str:
+    """The first non-empty line of *text*, cut to *max_len*, as a session title."""
     first_line = next((line.strip() for line in text.splitlines() if line.strip()), "")
     if not first_line:
         return "Untitled session"
@@ -120,7 +121,7 @@ def _listed_title(title: str, turns: list[Any]) -> str:
     """The saved title, or the first prompt where the title says nothing."""
     first = turns[0] if turns and isinstance(turns[0], dict) else {}
     prompt = str(first.get("prompt") or "")
-    return _summarize_title(prompt) if title == _OLD_SUPERVISOR_TITLE and prompt else title
+    return summarize_title(prompt) if title == _OLD_SUPERVISOR_TITLE and prompt else title
 
 
 @dataclass(frozen=True)
@@ -246,7 +247,7 @@ class DevSession:
         if self.messages and self.messages[0].role == Role.SYSTEM:
             self.system_prompt = self.messages[0].content
         if not self.title:
-            self.title = _summarize_title(prompt)
+            self.title = summarize_title(prompt)
 
         self.provider = run.config.provider
         self.model = run.config.model
@@ -340,6 +341,7 @@ class DevSession:
         metadata["forked_from"] = {"session_id": self.id, "turn": keep}
         metadata.pop("last_outcome", None)
         metadata.pop("archived", None)
+        metadata.pop("title_source", None)  # the fork's name says where it came from
         child = DevSession(
             repo_path=self.repo_path,
             id=validate_session_id(new_id),

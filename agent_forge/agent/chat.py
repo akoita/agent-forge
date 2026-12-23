@@ -9,7 +9,6 @@ import shutil
 import subprocess
 import sys
 import time
-from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -18,6 +17,7 @@ from agent_forge.agent.approvals import ApprovalDecision, ApprovalGate, Approval
 from agent_forge.agent.chat_cost import cost_report, format_usd
 from agent_forge.agent.context import ContextAssembly, ContextEngine, estimate_messages_tokens
 from agent_forge.agent.models import AgentConfig, AgentRun
+from agent_forge.agent.prompt_history import PromptHistory
 from agent_forge.agent.runner import (
     _attach_mcp_tools,
     _create_provider_from_config,
@@ -30,6 +30,12 @@ from agent_forge.agent.runner import (
     attach_subagent_tool,
     build_sandbox_config,
     execute_agent_run,
+)
+from agent_forge.agent.session_title import (
+    SessionTitler,
+    TitleWriter,
+    title_from_prompt,
+    write_title,
 )
 from agent_forge.agent.workspace_undo import (
     TurnWorkspaceSnapshot,
@@ -75,6 +81,10 @@ _HELP_TEXT = """Available slash commands:
   /clear [--sandbox]      Reset conversation history and optionally restart the warm sandbox
   /help                   Show this help message
   /exit, /quit            Save session state, stop the warm sandbox, and exit"""
+
+
+#: How long leaving the chat waits for a session name still being written.
+_NAMING_GRACE_SECONDS = 5.0
 
 
 @dataclass
@@ -173,6 +183,7 @@ class ChatSessionRuntime:
         react_loop_fn: Any = None,
         api_key_resolver: Callable[[ForgeConfig, str], str] | None = None,
         max_session_cost_usd: float | None = None,
+        title_writer: TitleWriter | None = None,
     ) -> None:
         self.cfg = cfg.model_copy(deep=True)
         self.max_session_cost_usd = max_session_cost_usd
@@ -189,6 +200,12 @@ class ChatSessionRuntime:
         self._tools_factory = tools_factory
         self._react_loop_fn = react_loop_fn
         self._api_key_resolver = api_key_resolver or _resolve_default_api_key
+
+        # A caller's own provider writes no titles unless the caller adds a writer.
+        self._titler = SessionTitler(
+            self._session_named,
+            writer=title_writer or (write_title if provider_factory is None else None),
+        )
 
         self.cfg.agent.default_provider = self.session.provider
         self.cfg.agent.default_model = self.session.model
@@ -214,6 +231,9 @@ class ChatSessionRuntime:
         if self.max_session_cost_usd is None:
             return None
         return max(0.0, self.max_session_cost_usd - self.session.total_cost_usd)
+
+    async def _session_named(self, session: DevSession) -> None:
+        self.session_store.save(session)
 
     @property
     def sandbox(self) -> Sandbox | None:
@@ -296,6 +316,7 @@ class ChatSessionRuntime:
     async def close(self) -> None:
         """Persist session state and tear down warm sandbox and MCP connections."""
         try:
+            await self._titler.close(wait_seconds=_NAMING_GRACE_SECONDS)
             await self.close_sandbox()
         finally:
             try:
@@ -364,6 +385,8 @@ class ChatSessionRuntime:
             dev_session=self.session,
         )
         run_holder.append(agent_run)
+        title_from_prompt(self.session, prompt)
+        self._titler.start(self.session, self.cfg, agent_cfg.provider, agent_cfg.model, prompt)
         repo_dir = Path(self.session.repo_path)
         before_state = capture_workspace_state(repo_dir)
         llm = self._build_llm(agent_cfg.provider)
@@ -395,6 +418,7 @@ class ChatSessionRuntime:
             context_engine=self.context_engine,
         )
         self.session_store.save(self.session)
+        self._titler.start(self.session, self.cfg, agent_cfg.provider, agent_cfg.model)
         self._last_activity_at = self._clock()
         return result_run
 
@@ -406,9 +430,8 @@ class ChatSessionRuntime:
             approval_mode=self.approval_mode,
             profile=self.profile,
         )
-        task_label = self.session.title or (
-            self.session.turns[0].prompt if self.session.turns else ""
-        )
+        turns = self.session.turns
+        task_label = turns[0].prompt if turns else self.session.title
         run_view = AgentRun(
             task=task_label,
             repo_path=self.session.repo_path,
@@ -657,6 +680,7 @@ class ChatSessionRuntime:
             msg = "Session identifier or 'latest' is required"
             raise ValueError(msg)
 
+        await self._titler.close()
         self.session.capture_context_engine(self.context_engine)
         self.session_store.save(self.session)
 
@@ -1115,60 +1139,6 @@ class _CoordinatorApprovalGate:
         return result
 
 
-class _PromptHistory:
-    """Manage persistent line-based REPL prompt history with optional readline integration."""
-
-    def __init__(
-        self,
-        history_path: Path | None,
-        *,
-        use_readline: bool,
-        max_entries: int = 1000,
-    ) -> None:
-        self._path = history_path
-        self._use_readline = use_readline
-        self._max_entries = max_entries
-        self._entries: list[str] = []
-
-    def load(self) -> None:
-        if self._path is not None and self._path.is_file():
-            with suppress(OSError):
-                raw_lines = self._path.read_text(encoding="utf-8").splitlines()
-                self._entries = [line for line in raw_lines if line.strip()][-self._max_entries :]
-        if self._use_readline:
-            try:
-                import readline
-
-                readline.set_history_length(self._max_entries)
-                for item in self._entries:
-                    readline.add_history(item)
-            except Exception:  # noqa: BLE001
-                self._use_readline = False
-
-    def record(self, entry: str) -> None:
-        cleaned = entry.strip()
-        if not cleaned:
-            return
-        single_line = " ".join(cleaned.splitlines())
-        if not self._entries or self._entries[-1] != single_line:
-            self._entries.append(single_line)
-            if len(self._entries) > self._max_entries:
-                self._entries = self._entries[-self._max_entries :]
-        if self._use_readline:
-            with suppress(Exception):
-                import readline
-
-                readline.add_history(single_line)
-
-    def save(self) -> None:
-        if self._path is None:
-            return
-        with suppress(OSError):
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            content = "\n".join(self._entries) + ("\n" if self._entries else "")
-            self._path.write_text(content, encoding="utf-8")
-
-
 def _truncate_value(value: Any, *, max_len: int = 56) -> str:
     text = str(value).replace("\n", "\\n")
     return text[: max_len - 3] + "..." if len(text) > max_len else text
@@ -1451,7 +1421,7 @@ async def run_chat_repl(
         if history_path is not None
         else (USER_CONFIG_DIR / "chat_history" if input_fn is None else None)
     )
-    history = _PromptHistory(resolved_history, use_readline=(input_fn is None))
+    history = PromptHistory(resolved_history, use_readline=(input_fn is None))
     history.load()
 
     gate_swapped, original_gate = _resolve_turn_approval_gate(runtime, coordinator, confirm_fn)
