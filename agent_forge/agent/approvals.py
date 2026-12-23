@@ -8,9 +8,12 @@ import re
 import shlex
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agent_forge.workspace_root import relative_to_root
+
+if TYPE_CHECKING:
+    from agent_forge.agent.journal import RunJournal
 
 VALID_APPROVAL_MODES = frozenset({"auto", "prompt", "deny"})
 _APPROVAL_STRICTNESS: dict[str, int] = {"auto": 0, "prompt": 1, "deny": 2}
@@ -82,6 +85,12 @@ PROTECTED_WRITE_CATEGORY = "protected_path_write"
 #: Any call that could change something while the session is in a read-only mode.
 READ_ONLY_CATEGORY = "read_only_mode"
 
+#: A change in a service the user connected, such as posting an issue (RFC 012).
+CONNECTION_CHANGE_CATEGORY = "connection_change"
+
+#: ``decided_by`` of a change the user allowed when starting the run (RFC 012).
+ALLOW_CHANGE_DECIDER = "policy:allow_change"
+
 #: Landing a worker's change in the user's own files, branch or remote.
 LANDING_CATEGORY = "thread_landing"
 
@@ -93,6 +102,21 @@ _PROTECTED_DIRS: tuple[str, ...] = (".git", ".vscode", ".idea")
 #: Shell commands that name an editor folder. ``.git/hooks`` and ``.git/config``
 #: always exist in a repository, so their read-only mounts already stop writes.
 _PROTECTED_SHELL_RE = re.compile(r"(?:^|[\s'\"=/])(?:\.vscode|\.idea)(?:/|\s|$|['\"])")
+
+
+def journal_allowed_change(
+    journal: RunJournal, request: ApprovalRequest, decision: ApprovalDecision, iteration: int
+) -> None:
+    """Record a change that went ahead because the user allowed its tool for the run.
+
+    Nobody saw this one before it happened, so the journal says why it did.
+    """
+    if decision.decided_by == ALLOW_CHANGE_DECIDER:
+        journal.append(
+            "change_allowed_for_run",
+            {"tool_name": request.tool_name, "arguments": request.arguments},
+            iteration=iteration,
+        )
 
 
 def protected_workspace_dir(path: str) -> str:
@@ -407,6 +431,9 @@ class ApprovalGate:
                 reason="Operation denied by policy.",
             )
 
+        if getattr(tool, "approved_for_run", False) is True:
+            return request, ApprovalDecision(approved=True, decided_by=ALLOW_CHANGE_DECIDER)
+
         if request.category in self._allowed_categories:
             return request, ApprovalDecision(approved=True, decided_by="policy:allowed_category")
 
@@ -415,7 +442,9 @@ class ApprovalGate:
             return request, ApprovalDecision(
                 approved=False,
                 decided_by="policy:no_approver",
-                reason="No interactive approver available.",
+                reason=str(
+                    getattr(tool, "no_approver_reason", "") or "No interactive approver available."
+                ),
             )
 
         approved = bool(await callback(request))

@@ -44,6 +44,19 @@ from agent_forge.config import USER_CONFIG_DIR, load_config
 # ---------------------------------------------------------------------------
 
 
+def _allowed_changes(values: tuple[str, ...]) -> frozenset[str]:
+    """Check ``--allow-change`` before the run starts, so a typo is not a silent refusal."""
+    if not values:
+        return frozenset()
+    from agent_forge.connections import ConnectionSetupError
+    from agent_forge.connections.service import check_allowed_changes
+
+    try:
+        return check_allowed_changes(values)
+    except ConnectionSetupError as exc:
+        raise click.UsageError(str(exc)) from exc
+
+
 @click.command()
 @click.option("--task", default=None, help="Task description ('-' reads standard input).")
 @click.option(
@@ -277,6 +290,16 @@ from agent_forge.config import USER_CONFIG_DIR, load_config
     type=int,
     help="Restart from a handoff file once the conversation passes this many tokens.",
 )
+@click.option(
+    "--allow-change",
+    multiple=True,
+    metavar="CONNECTION:TOOL",
+    help=(
+        "Let this run use one tool that changes a connected service without asking "
+        "(repeatable, e.g. github:issue_write). Every other change is refused when "
+        "nobody can answer."
+    ),
+)
 def run(
     task: str | None,
     task_file: Path | None,
@@ -322,8 +345,10 @@ def run(
     done_condition: str | None,
     judge: bool | None,
     context_reset_tokens: int | None,
+    allow_change: tuple[str, ...],
 ) -> None:
     """Run an agent task on a repository."""
+    allowed_changes = _allowed_changes(allow_change)
     task, instructions = read_task_and_instructions(
         task, task_file, instructions, instructions_file
     )
@@ -410,6 +435,7 @@ def run(
                 queue_backend=queue_backend,
                 redis_url=redis_url,
                 max_concurrent_runs=max_concurrent_runs,
+                allow_changes=allowed_changes,
             )
         )
     else:
@@ -428,6 +454,7 @@ def run(
                 outputs=list(outputs) or None,
                 instructions=instructions,
                 event_writer=event_writer,
+                allow_changes=allowed_changes,
             ),
             diagnostics=diag_stream,
             event_writer=event_writer,

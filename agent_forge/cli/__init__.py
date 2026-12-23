@@ -22,6 +22,7 @@ _COMMANDS: dict[str, str] = {
     "cancel": "agent_forge.cli.runs:cancel",
     "chat": "agent_forge.cli.chat:chat",
     "config": "agent_forge.cli.workspace:config",
+    "connections": "agent_forge.cli.connections:connections",
     "doctor": "agent_forge.cli.workspace:doctor",
     "events": "agent_forge.cli.runs:events",
     "extensions": "agent_forge.cli.workspace:extensions",

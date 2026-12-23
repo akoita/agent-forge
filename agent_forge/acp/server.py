@@ -10,6 +10,7 @@ import uuid
 from contextlib import redirect_stdout
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -115,13 +116,13 @@ from agent_forge.acp.supervisor import (
     with_supervisor_web_tools,
 )
 from agent_forge.acp.turn_roles import (
-    AGENT_ROLE,
     AGENT_SHARED_CHAT_NOTE,
     has_supervisor_prompt,
     keep_turn_role,
+    landing_needs_answer,
+    mark_outside_text,
     prompt_role,
     supervisor_shared_chat_note,
-    turn_roles,
 )
 from agent_forge.agent.approvals import (
     ApprovalGate,
@@ -142,6 +143,7 @@ from agent_forge.agent.session_title import (
     write_title,
 )
 from agent_forge.config import ForgeConfig, load_config
+from agent_forge.connections import ConnectionOptions
 from agent_forge.error_catalog import describe_error
 from agent_forge.model_preference import remember_model, remembered_model
 from agent_forge.observability import get_logger
@@ -399,6 +401,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             warm_sandbox=self._sandbox_pool.lease(session.session_id),
             renew_prompt=switched,
             instructions=AGENT_SHARED_CHAT_NOTE if switched else None,
+            connections=self._connection_options(session),
         )
 
     def _with_plan_tool(
@@ -456,8 +459,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             swarms_on = False
         provider, model = agent_cfg.provider, agent_cfg.model
         # Full access lets the Super-Agent read the web; every other level keeps it off (#635).
-        # Text the Agent read could steer this turn, so landing work asks each time.
-        shared = AGENT_ROLE in turn_roles(session.dev_session, session.role)
+        dev = session.dev_session
         web = supervisor_web_access(cfg, full_access=session.permission_level == "full")
         return await run_agent_task(
             prompt_text,
@@ -480,7 +482,8 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                     model=model,
                     swarms=swarms if swarms_on else None,
                     chat_id=session.session_id,
-                    confirm_landing=shared,
+                    # Text from outside could steer this turn, so landing work asks each time.
+                    confirm_landing=lambda: landing_needs_answer(dev, session.role),
                 ),
                 cfg,
                 web,
@@ -497,6 +500,16 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             + supervisor_shared_chat_note(
                 session.dev_session, separate_copy=session.work_dir != session.cwd
             ),
+            connections=self._connection_options(session),
+        )
+
+    @staticmethod
+    def _connection_options(session: ACPSession) -> ConnectionOptions | None:
+        """The user's connected services for one turn, limited to the session's project."""
+        if session.turn_dry_run or session.dev_session is None:
+            return None
+        return ConnectionOptions(
+            project_dir=session.cwd, on_outside_text=partial(mark_outside_text, session.dev_session)
         )
 
     def _default_session_provider(self) -> str:

@@ -25,6 +25,7 @@ SUPERVISOR_PROMPT_OPENING = "You are the Super-Agent in Agent Forge Studio."
 """How every supervisor system prompt starts; tells it apart from the Agent's."""
 
 _ROLES_KEY = "turn_roles"
+_OUTSIDE_TEXT_KEY = "read_outside_text"
 
 AGENT_SHARED_CHAT_NOTE = """\
 The user can hand any message in this chat to the Super-Agent, which works \
@@ -99,3 +100,17 @@ def turn_role(dev: DevSession, turn: int, default: str) -> str:
 def turn_roles(dev: DevSession, default: str) -> list[str]:
     """Who took each recorded turn, in order."""
     return [turn_role(dev, n, default) for n in range(1, len(dev.turns) + 1)]
+
+
+def mark_outside_text(dev: DevSession) -> None:
+    """Remember that this chat holds text from a connected service (RFC 012)."""
+    dev.metadata[_OUTSIDE_TEXT_KEY] = True
+
+
+def landing_needs_answer(dev: DevSession, default_role: str) -> bool:
+    """Whether landing work must ask each time, at every access level.
+
+    True once the chat holds text the Super-Agent did not write and the user did
+    not either: an Agent turn's pages and output, or a connected service's answer.
+    """
+    return bool(dev.metadata.get(_OUTSIDE_TEXT_KEY)) or AGENT_ROLE in turn_roles(dev, default_role)

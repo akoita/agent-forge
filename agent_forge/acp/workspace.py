@@ -11,12 +11,12 @@ from typing import Any
 
 from agent_forge.acp.git_repo import (
     BranchHeader,
-    describe_remote,
     parse_branch_header,
     parse_remote_urls,
     pick_remote,
     remote_links,
 )
+from agent_forge.git_remote import describe_remote
 from agent_forge.host_git import UnsafeGitDirError, safe_git_argv
 
 _IGNORED_DIRS = frozenset(

@@ -393,7 +393,7 @@ async def test_the_super_agent_names_every_thread_and_cannot_turn_on_auto_apply(
     changes = ({"a.txt": _text(l1="one")}, {"a.txt": _text(l12="two")})
     service = ThreadService(dispatch_fn=_Workers(*changes), combined_check=_Check())
     ids = await _start(service, repo, "First job", "Second job")
-    tools = create_supervisor_registry(service, repo, confirm_landing=True)
+    tools = create_supervisor_registry(service, repo, confirm_landing=lambda: True)
 
     summary = tools.get("apply_threads").approval_summary({"thread_ids": ids})
     assert summary == "Apply 2 threads to your files: First job; Second job"

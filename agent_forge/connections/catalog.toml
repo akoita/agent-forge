@@ -1,0 +1,52 @@
+# Services Agent Forge knows how to connect. This is data: adding a service here
+# needs no code. Each entry lists the tools it offers, which of them only read,
+# and the arguments fixed to the open project.
+
+[github]
+title = "GitHub"
+summary = "Issues, pull requests, labels and workflow runs of the open project's repository."
+website = "https://github.com"
+url = "https://api.githubcopilot.com/mcp/"
+auth = "token"
+# Also accepts the token from `agent-forge auth login github`, GITHUB_TOKEN or GH_TOKEN.
+credential = "github"
+token_help = """\
+Create a fine-grained token at https://github.com/settings/personal-access-tokens/new
+for the repositories you want, with read access to Actions and read and write
+access to Issues and Pull requests."""
+drop_args = ["parent_owner", "parent_repo"]
+# Search is left out: its query can reach other repositories. Merging is left out:
+# Agent Forge lands work through its own checks.
+read_tools = [
+  "actions_get",
+  "actions_list",
+  "get_job_logs",
+  "get_label",
+  "issue_read",
+  "list_issues",
+  "list_label",
+  "list_pull_requests",
+  "pull_request_read",
+]
+change_tools = [
+  "add_issue_comment",
+  "add_reply_to_pull_request_comment",
+  "create_pull_request",
+  "issue_write",
+  "label_write",
+  "sub_issue_write",
+  "update_issue_comment",
+  "update_pull_request",
+]
+
+[github.headers]
+"X-MCP-Toolsets" = "issues,pull_requests,actions,labels"
+# In a public repository, show only text from people who can push to it.
+"X-MCP-Lockdown" = "true"
+
+[github.limits]
+owner = "{repo.owner}"
+repo = "{repo.name}"
+
+[github.requires]
+"repo.host" = "github.com"

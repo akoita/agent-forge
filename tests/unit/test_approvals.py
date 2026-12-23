@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
@@ -343,3 +344,13 @@ async def test_read_only_gate_allows_only_tools_marked_read_only(mode: str) -> N
     _, unknown = await gate.evaluate("mystery", {}, tool=None)
     assert unknown is not None
     assert not unknown.approved
+
+
+async def test_read_only_gate_refuses_a_change_allowed_for_the_run() -> None:
+    """``--allow-change`` does not open a read-only mode."""
+    tool = SimpleNamespace(side_effecting=True, approved_for_run=True)
+
+    _, decision = await ApprovalGate(read_only=True).evaluate("issue_write", {}, tool=tool)
+
+    assert decision is not None
+    assert not decision.approved
