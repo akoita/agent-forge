@@ -6,8 +6,9 @@ Open Studio in its own window instead of a browser tab. The app starts Studio fo
 
 - Starts `agent-forge studio`, signs in, and shows Studio. You need no terminal, link or token.
 - Stops Studio and its sandboxes when you quit, also after a crash.
+- **Settings → Quit** closes the app and every window. It asks first when an agent is running, or when this window has unsaved files or an unsent prompt. **File → Quit** (`Ctrl+Q`) asks only about running agents. The window's close button does not ask.
 - **File → New Window** opens a second window on the same Studio. Starting the app twice does the same.
-- On Windows and Linux, Studio's top bar is also the title bar, in Studio's own theme. Tap **Alt** for the menu. macOS keeps its usual bars.
+- On Windows and Linux, Studio's top bar is also the title bar, in Studio's own theme. Tap **Alt** for the menu, which has **Help** too. macOS keeps its usual bars.
 - Opens links, pull requests and previews in your normal browser.
 - Offers each new version in the top bar and [installs it on one click](#update-it).
 - When Studio cannot start, shows the reason, with **Try Again** and **Open Settings File**.

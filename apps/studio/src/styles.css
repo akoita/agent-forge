@@ -7629,6 +7629,53 @@ a.super-btn {
   color: var(--danger-text);
 }
 
+/* About: versions, links and credit */
+.about-card {
+  width: min(440px, 92vw);
+}
+
+.about-versions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.about-versions > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.about-versions dt {
+  color: var(--text-muted);
+}
+
+.about-versions dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  user-select: text;
+}
+
+.about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.about-links a,
+.about-credit a {
+  color: var(--accent-text);
+}
+
+.about-credit,
+.about-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
 /* Shortcuts reference: two columns of sections */
 .shortcuts-card {
   width: min(880px, 94vw);

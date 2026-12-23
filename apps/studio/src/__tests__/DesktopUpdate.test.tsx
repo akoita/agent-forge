@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SettingsMenu } from "../components/SettingsMenu";
 import { UpdateButton } from "../components/UpdateButton";
-import { useUnsavedCheck, type UpdateState } from "../state/desktopUpdates";
+import { desktopQuit, useUnsavedCheck, type UpdateState } from "../state/desktopUpdates";
 
 const NONE: UpdateState = {
   current: "0.22.0",
@@ -123,5 +123,27 @@ describe("updates in Settings", () => {
     render(<SettingsMenu actions={new Map()} expanded />);
     await userEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.queryByText(/Version/)).toBeNull();
+  });
+});
+
+describe("quitting", () => {
+  it("tells the app whether work would be lost, and is not offered in a browser", () => {
+    expect(desktopQuit()).toBeUndefined();
+    const { updates } = desktop(NONE);
+    expect(desktopQuit()).toBeUndefined(); // An app from before Quit.
+    const quit = vi.fn(async (_unsaved: boolean) => null);
+    window.agentForgeDesktop = { updates, quit };
+    let unsaved = true;
+    const check = () => unsaved;
+    function Project() {
+      useUnsavedCheck(check);
+      return null;
+    }
+    render(<Project />);
+    desktopQuit()!();
+    expect(quit).toHaveBeenLastCalledWith(true);
+    unsaved = false;
+    desktopQuit()!();
+    expect(quit).toHaveBeenLastCalledWith(false);
   });
 });

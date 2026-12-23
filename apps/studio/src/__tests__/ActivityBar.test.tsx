@@ -35,7 +35,7 @@ describe("ActivityBar", () => {
         pressed={{}}
       />,
     );
-    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Files", "Settings"]);
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Files", "Help", "Settings"]);
   });
 
   it("keeps preferences and sign-out in one Settings menu", async () => {
@@ -55,7 +55,7 @@ describe("ActivityBar", () => {
 
   it("closes the Settings menu with Escape and returns focus to its button", async () => {
     const user = userEvent.setup();
-    render(<ActivityBar actions={[action("help.shortcuts", "Keyboard shortcuts")]} pressed={{}} />);
+    render(<ActivityBar actions={[action("session.disconnect", "Disconnect")]} pressed={{}} />);
     const button = screen.getByRole("button", { name: "Settings" });
     await user.click(button);
     await user.keyboard("{ArrowDown}{Escape}");
