@@ -21,6 +21,7 @@ from agent_forge.agent.contracts import (
     resolve_completion_contract,
 )
 from agent_forge.agent.core import react_loop
+from agent_forge.agent.journal import RunJournal
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.runner import run_agent_task
 from agent_forge.agent.verification import VerificationWorkspace
@@ -286,6 +287,7 @@ class RunExecutionMixin(_HostedRunState):
                 provider_factory=create_provider,
                 react_loop_fn=react_loop,
                 verification=verification,
+                journal_factory=lambda run_id: RunJournal(run_id, base_dir=self._runs_dir),
             )
 
     def _complete_leased_run(
