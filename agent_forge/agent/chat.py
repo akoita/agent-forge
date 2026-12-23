@@ -43,7 +43,9 @@ from agent_forge.agent.workspace_undo import (
     restore_turn_snapshot,
 )
 from agent_forge.config import USER_CONFIG_DIR
+from agent_forge.error_catalog import describe_error
 from agent_forge.host_git import safe_git_argv
+from agent_forge.model_preference import remember_model
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.worktree import WorktreeManager, is_git_repo
 
@@ -696,6 +698,7 @@ class ChatSessionRuntime:
             provider, model = self.switch_model(args[0])
         except ValueError as exc:
             return SlashCommandResult(handled=True, output=f"Model switch failed: {exc}")
+        remember_model(provider, model)
         return SlashCommandResult(
             handled=True,
             output=f"Switched model to {provider}/{model}",
@@ -1339,6 +1342,12 @@ def _resolve_turn_approval_gate(
     return False, existing
 
 
+def _explain_failure(state: str, message: str, error_type: str = "") -> str:
+    """What went wrong and what to do, from the catalog Studio's error card uses."""
+    info = describe_error(message, error_type=error_type)
+    return f"[{state}] {info.as_terminal_text(message)}"
+
+
 async def _run_repl_turn(
     runtime: ChatSessionRuntime,
     prompt: str,
@@ -1365,7 +1374,7 @@ async def _run_repl_turn(
         )
     except Exception as exc:  # noqa: BLE001 - a failed turn must not end the conversation
         coordinator.finish_stream_line()
-        coordinator.emit_output(f"[failed] {exc}")
+        coordinator.emit_output(_explain_failure("failed", str(exc), type(exc).__name__))
         return
     coordinator.finish_stream_line()
     reply = _extract_reply(result_run)
@@ -1373,7 +1382,7 @@ async def _run_repl_turn(
         if not coordinator.streamed_any:
             coordinator.emit_output(reply)
     elif result_run.error:
-        coordinator.emit_output(f"[{result_run.state.value}] {result_run.error}")
+        coordinator.emit_output(_explain_failure(result_run.state.value, result_run.error))
     else:
         coordinator.emit_output(f"[{result_run.state.value}]")
     turns = runtime.session.turns

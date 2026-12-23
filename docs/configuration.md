@@ -286,7 +286,7 @@ An environment variable always wins. When it is unset or empty, Agent Forge fall
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `AGENT_FORGE_CREDENTIALS_FILE` | `~/.agent-forge/credentials.json` | Key file Studio writes (mode `0600`) and every command reads as a fallback, keyed by the variable name above. |
-| `AGENT_FORGE_ACP_PREFERENCES_FILE` | `~/.agent-forge/acp-preferences.json` | Where Studio and other ACP clients remember the last picked provider and model, so new sessions start with it. |
+| `AGENT_FORGE_ACP_PREFERENCES_FILE` | `~/.agent-forge/acp-preferences.json` | Where Studio, editors and terminal chat remember the last picked provider and model, so new conversations start with it in all of them. |
 | `AGENT_FORGE_STUDIO_LAYOUT_FILE` | `~/.agent-forge/studio-layout.json` | Where Studio saves pane sizes and focus mode for each folder, and the theme and the state of the activity bar. |
 | `AGENT_FORGE_STUDIO_CONVERSATIONS_DIR` | `~/.local/share/agent-forge/conversations` | Holds one private folder for each of the [conversations without a project](features/studio-projects.md#conversations-without-a-project). The default follows `XDG_DATA_HOME`. |
 | `AGENT_FORGE_STUDIO_BROWSERS_FILE` | `~/.agent-forge/studio-browsers.json` | Where Studio remembers signed-in browsers, as hashes ([Staying signed in](features/acp-and-studio.md#staying-signed-in)). |

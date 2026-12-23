@@ -11,8 +11,11 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Changed
 - **Skills by name in terminal chat:** `/<skill> <request>` now works in `agent-forge chat`, as it does in Studio.
+- **The last model you picked is shared:** a new `agent-forge chat` starts with the model last picked in Studio or with `/model`, and the reverse. Flags still override it, and `chat --message` keeps the config's model.
+- **Clear errors in terminal chat:** a failed turn says what happened and what to do, as Studio's error card does.
 
 ### Fixed
+- **Cost and time limits in the hosted service:** runs started through `/v1/runs` now stop at the server's `[agent] max_cost_usd` and `max_duration_seconds`. Before, both were ignored.
 - **Your hooks now run in `agent-forge chat`.** Before, terminal chat ignored every lifecycle hook, including one set to block a command. `run` and Studio were not affected.
 - **The same settings everywhere:** OpenTelemetry export now works in terminal chat and Studio, and Studio's cost limit uses your custom model prices.
 - **Terminal chat stays open** when a turn cannot start, for example when the sandbox is down.

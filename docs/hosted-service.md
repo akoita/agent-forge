@@ -334,7 +334,7 @@ curl -X POST "http://127.0.0.1:8000/v1/runs/$RUN_ID/cancel" \
 - `policy_denied`: client requested a disallowed profile, report schema, or source kind
 - `quota_exceeded`: active-run or daily-run limit reached
 - `source_fetch_failed`: submitted source URI could not be resolved, downloaded, or extracted
-- `sandbox_execution_failed`: run reached the sandbox but failed during execution
+- `sandbox_execution_failed`: run reached the sandbox but failed during execution, or passed the cost or time limit (`max_cost_usd`, `max_duration_seconds`) in the server's `[agent]` config. A run stopped by the cost limit is not `retryable`
 - `report_generation_failed`: run ended `VERIFICATION_FAILED` after contract evaluation and bounded remediation without writing `.agent-forge/report.json`
 - `report_invalid_json`: `report.json` exists but contains malformed JSON
 - `report_schema_invalid`: `report.json` fails required fields or extension schema validation

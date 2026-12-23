@@ -13,9 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.acp.error_catalog import describe_error
 from agent_forge.acp.model_check import CHECK_MODEL_METHOD, ModelCheckCache, check_model
-from agent_forge.acp.preferences import preferences_path, remembered_model
 from agent_forge.acp.protocol import (
     AGENT_INFO,
     IMAGE_ONLY_PROMPT_TEXT,
@@ -144,6 +142,8 @@ from agent_forge.agent.session_title import (
     write_title,
 )
 from agent_forge.config import ForgeConfig, load_config
+from agent_forge.error_catalog import describe_error
+from agent_forge.model_preference import remember_model, remembered_model
 from agent_forge.observability import get_logger
 from agent_forge.orchestration.event_stream import (
     JournalEventSink,
@@ -515,10 +515,6 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             return remembered[1]
         return self._config.agent.default_model
 
-    @property
-    def _preferences_path(self) -> Path:
-        return preferences_path()
-
     def _remembered_model(self) -> tuple[str, str] | None:
         """Return the provider and model the user last picked, if still valid."""
         return remembered_model(self._config.providers)
@@ -527,14 +523,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         """Save the session's provider and model as the default for new sessions."""
         provider = session.provider or self._default_session_provider()
         model = session.model or self._default_session_model()
-        path = self._preferences_path
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"provider": provider, "model": model}), encoding="utf-8")
-            tmp.replace(path)
-        except OSError as exc:
-            logger.warning("acp_preferences_write_failed", error=str(exc))
+        remember_model(provider, model)
 
     def _build_session_config(
         self,

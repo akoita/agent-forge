@@ -26,6 +26,7 @@ from agent_forge.cli.run_support import (
     _require_provider_key,
 )
 from agent_forge.config import load_config
+from agent_forge.model_preference import remembered_model
 
 # ---------------------------------------------------------------------------
 # chat & session (ADE interactive terminal sessions)
@@ -288,6 +289,11 @@ def chat(
         )
     )
     _apply_model_profile(cfg, model_profile)
+    if not one_turn and not (resume or provider or model or model_profile):
+        # Start where the user left off, in Studio or here. A script keeps the config's model.
+        picked = remembered_model(cfg.providers)
+        if picked is not None:
+            cfg.agent.default_provider, cfg.agent.default_model = picked
 
     store = SessionStore(base_dir=sessions_dir)
     dev_session = _load_or_create_chat_session(
