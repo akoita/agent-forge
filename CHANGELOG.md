@@ -7,7 +7,13 @@ All notable changes to Agent Forge are documented in this file.
 ### Added
 - **Claude replies that stop early now continue where they stopped ([guide](docs/configuration-recipes.md#claude-replies-that-stop-early)):** a long reply or file write that reaches the output cap goes on in a second request instead of starting again. Each continuation is billed and stays within the run's token, cost and time limits. Set `resume_cut_off_replies = false` to turn it off.
 
+### Changed
+- **Skills by name in terminal chat:** `/<skill> <request>` now works in `agent-forge chat`, as it does in Studio.
+
 ### Fixed
+- **Your hooks now run in `agent-forge chat`.** Before, terminal chat ignored every lifecycle hook, including one set to block a command. `run` and Studio were not affected.
+- **The same settings everywhere:** OpenTelemetry export now works in terminal chat and Studio, and Studio's cost limit uses your custom model prices.
+- **Terminal chat stays open** when a turn cannot start, for example when the sandbox is down.
 - **Claude streams that fail midway:** an error sent in the middle of a reply is now reported. Before, the partial reply counted as finished.
 
 ## [0.23.0] - 2026-12-23
