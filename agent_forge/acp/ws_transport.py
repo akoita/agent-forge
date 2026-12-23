@@ -40,11 +40,7 @@ from agent_forge.acp.scratch import (
     scratch_root,
 )
 from agent_forge.acp.studio_layout import LayoutStore, StudioLayout, register_layout_routes
-from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
-from agent_forge.acp.super_swarms import SwarmService
-from agent_forge.acp.super_threads import ThreadService
 from agent_forge.acp.terminal import WorkspaceTerminalSession
-from agent_forge.acp.workspace import PayloadTooLargeError, WorkspaceBridge
 from agent_forge.acp.ws_connections import register_connection_routes
 from agent_forge.acp.ws_extensions import register_extension_routes
 from agent_forge.acp.ws_super_routes import (
@@ -70,12 +66,17 @@ from agent_forge.config import load_config
 from agent_forge.llm.credentials import CredentialStore
 from agent_forge.sandbox.image_build import SandboxImageBuilder
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
+from agent_forge.super_agent.super_dispatch import DispatchFn, SuperDispatchRunner
+from agent_forge.super_agent.super_swarms import SwarmService
+from agent_forge.super_agent.super_threads import ThreadService
+from agent_forge.workspace_files import PayloadTooLargeError
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
 
     from agent_forge.acp.browser_signin import BrowserSignIn, BrowserSignInStore
     from agent_forge.acp.server import ACPServer
+    from agent_forge.acp.workspace import WorkspaceBridge
     from agent_forge.config import ForgeConfig
 
 _logger = logging.getLogger(__name__)

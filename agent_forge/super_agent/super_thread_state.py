@@ -23,10 +23,10 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from pathlib import Path
 
-    from agent_forge.acp.super_dispatch import DispatchFn
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
     from agent_forge.orchestration.super_agent import Ticket, TicketLedger
+    from agent_forge.super_agent.super_dispatch import DispatchFn
 
     #: Opens a pull request for a branch and returns its URL. Tests pass a fake.
     PullRequestOpener = Callable[..., Awaitable[str]]

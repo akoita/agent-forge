@@ -11,7 +11,6 @@ from contextlib import redirect_stdout
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.acp.model_check import CHECK_MODEL_METHOD, ModelCheckCache, check_model
@@ -98,26 +97,6 @@ from agent_forge.acp.session_plan import (
 from agent_forge.acp.session_worktrees import (
     MERGE_METHOD,
 )
-from agent_forge.acp.shadow_repo import thread_root
-from agent_forge.acp.super_swarms import SwarmService
-from agent_forge.acp.super_threads import ThreadService
-from agent_forge.acp.supervisor import (
-    SUPERVISOR_ROLE,
-    build_supervisor_prompt,
-    create_supervisor_registry,
-    null_sandbox_factory,
-    supervisor_web_access,
-    with_supervisor_web_tools,
-)
-from agent_forge.acp.turn_roles import (
-    AGENT_SHARED_CHAT_NOTE,
-    has_supervisor_prompt,
-    keep_turn_role,
-    landing_needs_answer,
-    mark_outside_text,
-    prompt_role,
-    supervisor_shared_chat_note,
-)
 from agent_forge.agent.access import AccessAnswer, access_gate, shell_command
 from agent_forge.agent.approvals import (
     ApprovalGate,
@@ -152,6 +131,19 @@ from agent_forge.orchestration.event_stream import (
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.sandbox.base import changed_protected_paths, snapshot_protected_paths
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
+from agent_forge.super_agent.super_swarms import SwarmService
+from agent_forge.super_agent.super_threads import ThreadService
+from agent_forge.super_agent.supervisor import (
+    SUPERVISOR_ROLE,
+)
+from agent_forge.super_agent.turn import run_super_agent_turn
+from agent_forge.super_agent.turn_roles import (
+    AGENT_SHARED_CHAT_NOTE,
+    has_supervisor_prompt,
+    keep_turn_role,
+    mark_outside_text,
+    prompt_role,
+)
 from agent_forge.tools.sandbox_permission import (
     RequestSandboxPermissionTool,
 )
@@ -444,65 +436,27 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         cancellation_token: CancellationToken,
     ) -> AgentRun:
         """Run one Super-Agent turn: thread tools only, no sandbox, no repo context."""
-        from agent_forge.agent.runner import run_agent_task
-
         assert session.dev_session is not None  # noqa: S101
-
-        sup_cfg = cfg.model_copy(deep=True)
-        sup_cfg.context.enabled = False
-        sup_cfg.subagents.enabled = False
-        sup_cfg.mcp.servers = {}
-        sup_cfg.plugins.enabled = False
-        agent_cfg.context_enabled = False
-        service = self.thread_service
-        swarms = self.swarm_service
-        try:
-            swarms_on = swarms.enabled(thread_root(Path(session.cwd)))
-        except Exception:  # noqa: BLE001 — a bad config must not break the supervisor
-            swarms_on = False
-        provider, model = agent_cfg.provider, agent_cfg.model
-        # Full access lets the Super-Agent read the web; every other level keeps it off (#635).
-        dev = session.dev_session
-        web = supervisor_web_access(cfg, full_access=session.permission_level == "full")
-        return await run_agent_task(
+        return await run_super_agent_turn(
             prompt_text,
-            session.cwd,
-            sup_cfg,
+            session.dev_session,
+            cfg,
             agent_cfg,
             provider_name,
             api_key,
-            event_bus=event_bus,
-            cancellation_token=cancellation_token,
-            approval_gate=approval_gate,
-            dev_session=session.dev_session,
-            sandbox_factory=null_sandbox_factory,
+            folder=session.cwd,
+            chat_id=session.session_id,
+            default_role=session.role,
+            threads=self.thread_service,
+            swarms=self.swarm_service,
+            # Full access lets the Super-Agent read the web; every other level keeps it off (#635).
+            full_access=session.permission_level == "full",
+            separate_copy=session.work_dir != session.cwd,
             provider_factory=provider_factory,
-            tools_factory=lambda: with_supervisor_web_tools(
-                create_supervisor_registry(
-                    service,
-                    thread_root(Path(session.cwd)),
-                    provider=provider,
-                    model=model,
-                    swarms=swarms if swarms_on else None,
-                    chat_id=session.session_id,
-                    # Text from outside could steer this turn, so landing work asks each time.
-                    confirm_landing=lambda: landing_needs_answer(dev, session.role),
-                ),
-                cfg,
-                web,
-            ),
-            discover_extensions=False,
-            stream_tokens=True,
-            task_images=list(session.turn_images) or None,
-            system_prompt=build_supervisor_prompt(
-                session.cwd,
-                swarms=swarms_on,
-                on_ready=service.on_ready(thread_root(Path(session.cwd))),
-                web=web,
-            )
-            + supervisor_shared_chat_note(
-                session.dev_session, separate_copy=session.work_dir != session.cwd
-            ),
+            event_bus=event_bus,
+            approval_gate=approval_gate,
+            cancellation_token=cancellation_token,
+            images=list(session.turn_images),
             connections=self._connection_options(session),
         )
 

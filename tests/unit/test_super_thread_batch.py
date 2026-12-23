@@ -9,21 +9,27 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastapi.testclient import TestClient
 
-from agent_forge.acp import ACPServer, shadow_repo
-from agent_forge.acp.super_threads import ThreadError, ThreadService
-from agent_forge.acp.supervisor import create_supervisor_registry
-from agent_forge.acp.thread_batch import FilesChangedError, ThreadChange, plan_batch, write_plan
+from agent_forge.acp import ACPServer
 from agent_forge.acp.ws_transport import create_acp_ws_app
 from agent_forge.orchestration.super_agent import TicketState
 from agent_forge.orchestration.super_agent_store import load_super_ledger
 from agent_forge.orchestration.super_agent_work import TicketVerificationResult
+from agent_forge.super_agent import shadow_repo
+from agent_forge.super_agent.super_threads import ThreadError, ThreadService
+from agent_forge.super_agent.supervisor import create_supervisor_registry
+from agent_forge.super_agent.thread_batch import (
+    FilesChangedError,
+    ThreadChange,
+    plan_batch,
+    write_plan,
+)
 from tests.unit.test_super_threads import _git, _init_repo
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult
+    from agent_forge.super_agent.super_dispatch import DispatchRequest, DispatchResult
 
 _LINES = [f"line{i}\n" for i in range(20)]
 

@@ -10,29 +10,6 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from agent_forge.acp.shadow_repo import (
-    FolderCopyError,
-    is_private_copy,
-    refresh_copy,
-    user_folder,
-)
-from agent_forge.acp.super_thread_landing import ThreadLandingMixin
-from agent_forge.acp.super_thread_state import (
-    ANSWER_KINDS,
-    ThreadError,
-    _files_phrase,
-    _git_out,
-)
-from agent_forge.acp.thread_apply import ApplyError, apply_change
-from agent_forge.acp.thread_batch import (
-    BatchPlan,
-    ThreadChange,
-    patch_from_head,
-    plan_batch,
-    record_plan,
-    tree_of,
-    write_plan,
-)
 from agent_forge.orchestration.super_agent import TicketState
 from agent_forge.orchestration.super_agent_store import (
     close_settled_inbox_items,
@@ -44,6 +21,29 @@ from agent_forge.orchestration.super_agent_work import (
     TicketVerificationResult,
     check_output_tail,
     verify_patch_independently,
+)
+from agent_forge.super_agent.shadow_repo import (
+    FolderCopyError,
+    is_private_copy,
+    refresh_copy,
+    user_folder,
+)
+from agent_forge.super_agent.super_thread_landing import ThreadLandingMixin
+from agent_forge.super_agent.super_thread_state import (
+    ANSWER_KINDS,
+    ThreadError,
+    _files_phrase,
+    _git_out,
+)
+from agent_forge.super_agent.thread_apply import ApplyError, apply_change
+from agent_forge.super_agent.thread_batch import (
+    BatchPlan,
+    ThreadChange,
+    patch_from_head,
+    plan_batch,
+    record_plan,
+    tree_of,
+    write_plan,
 )
 
 if TYPE_CHECKING:

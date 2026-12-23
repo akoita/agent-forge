@@ -14,7 +14,7 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.acp.super_thread_state import ThreadError, _short, _ThreadServiceState
+from agent_forge.super_agent.super_thread_state import ThreadError, _short, _ThreadServiceState
 from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY
 
 if TYPE_CHECKING:

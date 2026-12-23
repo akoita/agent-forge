@@ -10,13 +10,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_forge.acp.super_swarms import SwarmError, SwarmService
-from agent_forge.acp.super_threads import ThreadService
-from agent_forge.acp.supervisor import (
-    NullSandbox,
-    build_supervisor_prompt,
-    create_supervisor_registry,
-)
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.config import ForgeConfig, SuperAgentSettings
 from agent_forge.orchestration.events import Event, EventBus, EventType
@@ -29,11 +22,18 @@ from agent_forge.orchestration.super_swarm import (
     SwarmState,
 )
 from agent_forge.orchestration.worktree import WorktreeManager
+from agent_forge.super_agent.super_swarms import SwarmError, SwarmService
+from agent_forge.super_agent.super_threads import ThreadService
+from agent_forge.super_agent.supervisor import (
+    NullSandbox,
+    build_supervisor_prompt,
+    create_supervisor_registry,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult
+    from agent_forge.super_agent.super_dispatch import DispatchRequest, DispatchResult
 
 _PREFIX = "agent-forge/super"
 
@@ -784,7 +784,9 @@ def test_swarm_routes_list_compare_choose_and_merge(
     from agent_forge.acp.ws_transport import create_acp_ws_app
 
     monkeypatch.setenv("AGENT_FORGE_ACP_TOKEN", "test-token")
-    monkeypatch.setattr("agent_forge.acp.super_swarms.build_judge_policy", lambda _cfg: None)
+    monkeypatch.setattr(
+        "agent_forge.super_agent.super_swarms.build_judge_policy", lambda _cfg: None
+    )
     workers = _Members(repo, edits={"A": "VALUE = 2\n", "B": "VALUE = 3\n"})
     config = _config()
     app = create_acp_ws_app(

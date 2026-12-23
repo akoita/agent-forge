@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.orchestration.super_agent import TicketKind, TicketState
 from agent_forge.orchestration.super_swarm import (
     SWARM_SELECT_MODES,
@@ -17,6 +16,7 @@ from agent_forge.orchestration.super_swarm import (
     SwarmMember,
     split_order,
 )
+from agent_forge.super_agent.super_threads import ThreadError, ThreadService
 
 if TYPE_CHECKING:
     import asyncio

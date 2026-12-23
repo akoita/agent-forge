@@ -7,20 +7,20 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_forge.acp.checkout_snapshot import (
+from agent_forge.orchestration.super_agent import START_SNAPSHOT_KEY, TicketState
+from agent_forge.orchestration.super_agent_store import load_super_ledger, load_ticket_diff_files
+from agent_forge.super_agent.checkout_snapshot import (
     SnapshotError,
     rebase_onto_head,
     snapshot_checkout,
 )
-from agent_forge.acp.super_threads import ThreadService
-from agent_forge.orchestration.super_agent import START_SNAPSHOT_KEY, TicketState
-from agent_forge.orchestration.super_agent_store import load_super_ledger, load_ticket_diff_files
+from agent_forge.super_agent.super_threads import ThreadService
 from tests.unit.test_super_threads import _git, _init_repo, _settle
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult
+    from agent_forge.super_agent.super_dispatch import DispatchRequest, DispatchResult
 
 
 class _SnapshotWorkers:

@@ -6,12 +6,12 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
-from agent_forge.acp.supervisor import (
+from agent_forge.orchestration.super_agent_work import _worker_scope
+from agent_forge.super_agent.supervisor import (
     NullSandbox,
     build_supervisor_prompt,
     create_supervisor_registry,
 )
-from agent_forge.orchestration.super_agent_work import _worker_scope
 
 if TYPE_CHECKING:
     from pathlib import Path

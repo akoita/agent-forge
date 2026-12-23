@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from agent_forge.config import provider_models
+
 if TYPE_CHECKING:
     from agent_forge.config import ForgeConfig
 
@@ -29,6 +31,38 @@ def _model_providers(config: ForgeConfig) -> dict[str, set[str]]:
     for profile in config.model_profiles.values():
         providers.setdefault(profile.model, set()).add(profile.provider)
     return providers
+
+
+def model_providers(cfg: ForgeConfig) -> dict[str, list[str]]:
+    """Map each configured model id to the providers that serve it.
+
+    A picker lists every provider's default model and every model profile.
+    Picking one must also switch the provider, or the request goes to the wrong
+    API (for example an OpenRouter model id sent to Gemini).
+
+    Args:
+        cfg: Loaded configuration.
+
+    Returns:
+        Model id to provider names, in configuration order.
+    """
+    mapping: dict[str, list[str]] = {}
+
+    def _add(model: str, provider: str) -> None:
+        cleaned = model.strip()
+        if not cleaned or not provider:
+            return
+        providers = mapping.setdefault(cleaned, [])
+        if provider not in providers:
+            providers.append(provider)
+
+    _add(cfg.agent.default_model, cfg.agent.default_provider)
+    for prov_name, prov in cfg.providers.items():
+        for model in provider_models(prov_name, prov):
+            _add(model, prov_name)
+    for profile in cfg.model_profiles.values():
+        _add(profile.model, profile.provider)
+    return mapping
 
 
 def cheaper_models(current_model: str, provider: str, config: ForgeConfig) -> list[str]:

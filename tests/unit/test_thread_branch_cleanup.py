@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from agent_forge.acp.super_threads import ThreadService
 from agent_forge.orchestration.super_agent import TicketState
 from agent_forge.orchestration.super_agent_store import load_super_ledger
+from agent_forge.super_agent.super_threads import ThreadService
 from tests.unit.test_super_threads import _commit_branch, _git, _init_repo, _settle
 
 if TYPE_CHECKING:
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult
+    from agent_forge.super_agent.super_dispatch import DispatchRequest, DispatchResult
 
 
 class _Workers:

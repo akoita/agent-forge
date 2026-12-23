@@ -13,24 +13,24 @@ from fastapi.testclient import TestClient
 
 from agent_forge.acp.server import ACPServer
 from agent_forge.acp.server_state import _requested_role
-from agent_forge.acp.super_threads import ThreadError, ThreadService, describe_tool_call
-from agent_forge.acp.supervisor import (
-    SUPERVISOR_ROLE,
-    NullSandbox,
-    build_supervisor_prompt,
-    create_supervisor_registry,
-)
 from agent_forge.acp.ws_transport import create_acp_ws_app
 from agent_forge.agent.session import SessionStore
 from agent_forge.orchestration.events import Event, EventType
 from agent_forge.orchestration.super_agent import TicketState
 from agent_forge.orchestration.super_agent_dispatcher import FOLLOW_UPS_KEY
 from agent_forge.orchestration.super_agent_store import load_super_ledger, load_ticket_diff_files
+from agent_forge.super_agent.super_threads import ThreadError, ThreadService, describe_tool_call
+from agent_forge.super_agent.supervisor import (
+    SUPERVISOR_ROLE,
+    NullSandbox,
+    build_supervisor_prompt,
+    create_supervisor_registry,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult
+    from agent_forge.super_agent.super_dispatch import DispatchRequest, DispatchResult
 
 
 def _init_repo(path: Path) -> Path:
@@ -707,7 +707,7 @@ def test_pull_request_policy_opens_a_pr_and_leaves_the_checkout_alone(repo: Path
 
 
 def test_pull_request_failure_says_why(repo: Path) -> None:
-    from agent_forge.acp.thread_pr import PullRequestError
+    from agent_forge.super_agent.thread_pr import PullRequestError
 
     async def no_remote(root: Path, **_kw: Any) -> str:
         raise PullRequestError("This folder has no 'origin' remote to open a pull request on.")
@@ -728,7 +728,7 @@ def test_pull_request_failure_says_why(repo: Path) -> None:
 
 
 def test_open_pull_request_needs_a_github_remote(repo: Path) -> None:
-    from agent_forge.acp.thread_pr import PullRequestError, open_pull_request
+    from agent_forge.super_agent.thread_pr import PullRequestError, open_pull_request
 
     async def scenario() -> None:
         with pytest.raises(PullRequestError, match="origin"):
@@ -833,8 +833,8 @@ def test_work_that_is_gone_asks_to_run_again(repo: Path) -> None:
 
 def test_retry_runs_a_failed_thread_again_on_the_picked_model(repo: Path) -> None:
     from agent_forge.acp.protocol import model_providers
-    from agent_forge.acp.super_threads import ThreadError
     from agent_forge.config import load_config
+    from agent_forge.super_agent.super_threads import ThreadError
 
     cfg = load_config()
     mapping = model_providers(cfg)
@@ -953,7 +953,7 @@ def test_a_thread_stopped_by_its_budget_continues_from_its_work(repo: Path) -> N
 
 
 def test_an_outcome_that_repeats_the_last_error_is_shown_once() -> None:
-    from agent_forge.acp.super_threads import _ThreadRuntime
+    from agent_forge.super_agent.super_threads import _ThreadRuntime
 
     rt = _ThreadRuntime()
     rt.add("error", "Token budget exceeded")
@@ -1041,7 +1041,7 @@ def test_pull_without_a_remote_says_why(repo: Path) -> None:
 def test_threads_work_in_a_folder_that_is_not_a_git_repository(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from agent_forge.acp.shadow_repo import thread_root
+    from agent_forge.super_agent.shadow_repo import thread_root
 
     monkeypatch.setattr(
         "agent_forge.orchestration.super_agent_store.USER_CONFIG_DIR", tmp_path / "user-cfg"

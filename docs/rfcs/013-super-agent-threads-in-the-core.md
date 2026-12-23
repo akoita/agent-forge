@@ -38,7 +38,7 @@ flowchart LR
 | Part | Goes to |
 | --- | --- |
 | `super_threads`, `super_thread_*`, `super_dispatch`, `super_inbox`, `thread_*` | `super_agent/` |
-| `super_swarms`, `super_swarm_*`, `swarm_*` | `super_agent/swarms/` |
+| `super_swarms`, `super_swarm_*`, `swarm_*` | `super_agent/`, with their file names, so the move reads as renames |
 | `supervisor`, `supervisor_files`, `turn_roles`, and the turn itself (`_run_supervisor_turn` in `acp/server.py`) | `super_agent/` |
 | `checkout_git`, `checkout_snapshot`, `shadow_repo` | `super_agent/`, imported by Studio where it uses them |
 | HTTP routes (`ws_super_routes`), cards, layout, session storage for editors | stay in `acp/` |

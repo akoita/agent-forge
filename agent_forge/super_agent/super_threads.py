@@ -19,65 +19,6 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Literal
 
-from agent_forge.acp.checkout_snapshot import keep_snapshot, snapshot_checkout
-from agent_forge.acp.shadow_repo import (
-    FolderCopyError,
-    copy_notes,
-    is_private_copy,
-    refresh_copy,
-    user_folder,
-)
-from agent_forge.acp.super_dispatch import DispatchFn, DispatchRequest, run_admitted_tickets
-from agent_forge.acp.super_inbox import (
-    InboxError,
-    failed_check_command,
-    find_item,
-    fix_thread_request,
-    inbox_view,
-    resolve_item,
-)
-from agent_forge.acp.super_thread_batch import (
-    BatchState,
-    ThreadBatchMixin,
-    check_combined,
-    passed_its_check,
-)
-from agent_forge.acp.super_thread_network import ThreadNetworkMixin, host_request_view
-from agent_forge.acp.super_thread_state import (
-    _ACTIVE_STATUSES,
-    _BUDGET_WAIT_DETAIL,
-    _BUDGET_WAIT_KEY,
-    _FOLDER_TTL_SECONDS,
-    _LIVE_STATES,
-    _NOT_STARTED_DETAIL,
-    _ON_READY_VALUES,
-    _RETRIED_DETAIL,
-    _SETTINGS_FILE,
-    _STALE_DETAIL,
-    _STATUS_BY_STATE,
-    _THREAD_SOURCE_TAG,
-    _WORK_LOST_DETAIL,
-    ANSWER_KINDS,
-    CHAT_ID_KEY,
-    OnReady,
-    ThreadError,
-    ThreadSettings,
-    ThreadStatus,
-    _git_out,
-    _landed_detail,
-    _merge_blocker,
-    _outcome_text,
-    _short,
-    _ThreadRuntime,
-    describe_tool_call,
-    looks_like_thread_id,
-)
-from agent_forge.acp.super_thread_steering import ThreadSteeringMixin
-from agent_forge.acp.thread_pr import (
-    folder_info,
-    open_pull_request,
-    pull_request_state,
-)
 from agent_forge.agent.run_limits import strip_note
 from agent_forge.config import load_config
 from agent_forge.error_catalog import describe_error, strip_cli_advice
@@ -108,6 +49,65 @@ from agent_forge.orchestration.super_agent_work import (
     REPORTED_PROBLEMS_KEY,
     THREAD_NETWORK_MODES,
 )
+from agent_forge.super_agent.checkout_snapshot import keep_snapshot, snapshot_checkout
+from agent_forge.super_agent.shadow_repo import (
+    FolderCopyError,
+    copy_notes,
+    is_private_copy,
+    refresh_copy,
+    user_folder,
+)
+from agent_forge.super_agent.super_dispatch import DispatchFn, DispatchRequest, run_admitted_tickets
+from agent_forge.super_agent.super_inbox import (
+    InboxError,
+    failed_check_command,
+    find_item,
+    fix_thread_request,
+    inbox_view,
+    resolve_item,
+)
+from agent_forge.super_agent.super_thread_batch import (
+    BatchState,
+    ThreadBatchMixin,
+    check_combined,
+    passed_its_check,
+)
+from agent_forge.super_agent.super_thread_network import ThreadNetworkMixin, host_request_view
+from agent_forge.super_agent.super_thread_state import (
+    _ACTIVE_STATUSES,
+    _BUDGET_WAIT_DETAIL,
+    _BUDGET_WAIT_KEY,
+    _FOLDER_TTL_SECONDS,
+    _LIVE_STATES,
+    _NOT_STARTED_DETAIL,
+    _ON_READY_VALUES,
+    _RETRIED_DETAIL,
+    _SETTINGS_FILE,
+    _STALE_DETAIL,
+    _STATUS_BY_STATE,
+    _THREAD_SOURCE_TAG,
+    _WORK_LOST_DETAIL,
+    ANSWER_KINDS,
+    CHAT_ID_KEY,
+    OnReady,
+    ThreadError,
+    ThreadSettings,
+    ThreadStatus,
+    _git_out,
+    _landed_detail,
+    _merge_blocker,
+    _outcome_text,
+    _short,
+    _ThreadRuntime,
+    describe_tool_call,
+    looks_like_thread_id,
+)
+from agent_forge.super_agent.super_thread_steering import ThreadSteeringMixin
+from agent_forge.super_agent.thread_pr import (
+    folder_info,
+    open_pull_request,
+    pull_request_state,
+)
 from agent_forge.token_budget import (
     DEFAULT_SUPER_AGENT_TOKENS,
     DEFAULT_THREAD_STEPS,
@@ -119,12 +119,12 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from pathlib import Path
 
-    from agent_forge.acp.super_thread_batch import CombinedCheck
-    from agent_forge.acp.super_thread_state import PullRequestOpener
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
     from agent_forge.orchestration.events import Event
     from agent_forge.orchestration.super_agent import Ticket
+    from agent_forge.super_agent.super_thread_batch import CombinedCheck
+    from agent_forge.super_agent.super_thread_state import PullRequestOpener
 
 
 _logger = logging.getLogger(__name__)

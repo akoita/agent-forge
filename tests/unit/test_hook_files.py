@@ -229,8 +229,8 @@ def test_studio_and_editor_sessions_run_hooks_but_the_supervisor_chat_does_not(
     tmp_path: Path, home: Path
 ) -> None:
     from agent_forge.acp.server import ACPServer
-    from agent_forge.acp.supervisor import SUPERVISOR_ROLE
     from agent_forge.agent.session import SessionStore
+    from agent_forge.super_agent.supervisor import SUPERVISOR_ROLE
 
     (home / ".agent-forge" / "hooks.json").write_text(
         json.dumps(_doc("PreToolUse", "true", "Bash")), encoding="utf-8"

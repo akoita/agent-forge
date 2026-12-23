@@ -7,7 +7,13 @@ import contextlib
 import logging
 from typing import TYPE_CHECKING, Any, Literal
 
-from agent_forge.acp.super_swarm_state import (
+from agent_forge.orchestration.super_agent import TicketState
+from agent_forge.orchestration.super_swarm import (
+    Swarm,
+    SwarmState,
+)
+from agent_forge.orchestration.worktree import WorktreeError, WorktreeManager
+from agent_forge.super_agent.super_swarm_state import (
     _FINAL_TICKET_STATES,
     _NOTE_CHARS,
     _PICK_ONE_PATTERNS,
@@ -16,14 +22,8 @@ from agent_forge.acp.super_swarm_state import (
     _now,
     _SwarmServiceState,
 )
-from agent_forge.acp.super_threads import ThreadError
-from agent_forge.acp.swarm_judge import JudgeCandidate, run_tournament
-from agent_forge.orchestration.super_agent import TicketState
-from agent_forge.orchestration.super_swarm import (
-    Swarm,
-    SwarmState,
-)
-from agent_forge.orchestration.worktree import WorktreeError, WorktreeManager
+from agent_forge.super_agent.super_threads import ThreadError
+from agent_forge.super_agent.swarm_judge import JudgeCandidate, run_tournament
 
 if TYPE_CHECKING:
     from pathlib import Path
