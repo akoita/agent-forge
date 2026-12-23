@@ -274,22 +274,32 @@ class SwarmService(SwarmFanInMixin):
 
         A swarm that was running when the server stopped is marked failed.
         """
-        ledger = self._load(root)
-        self._recover_stale(root, ledger)
+        ledger = self._recover_stale(root, self._load(root))
         swarms = sorted(ledger.list_swarms(), key=lambda s: s.created_at, reverse=True)
         return [self._summary(ledger, s) for s in swarms]
 
     def detail(self, root: Path, swarm_id: str) -> dict[str, Any]:
         """Return one swarm with its members."""
-        ledger = self._load(root)
-        self._recover_stale(root, ledger)
+        ledger = self._recover_stale(root, self._load(root))
         return self._summary(ledger, self._get(ledger, swarm_id))
 
-    def _recover_stale(self, root: Path, ledger: TicketLedger) -> None:
+    def _recover_stale(self, root: Path, ledger: TicketLedger) -> TicketLedger:
+        """Mark swarms nobody runs as failed, and return the ledger to read from."""
         if runs_elsewhere(root):
-            return  # it runs in another program, so nothing here is stale
-        for swarm in ledger.list_swarms():
-            if swarm.state == SwarmState.RUNNING and swarm.swarm_id not in self._runtime:
+            return ledger  # it runs in another program, so nothing here is stale
+
+        def _unwatched() -> list[Swarm]:
+            return [
+                s
+                for s in ledger.list_swarms()
+                if s.state == SwarmState.RUNNING and s.swarm_id not in self._runtime
+            ]
+
+        if _unwatched():
+            # A swarm can end between the load and the check. Its runtime goes only after
+            # its new state is saved, so a second load tells an ended swarm from a stale one.
+            ledger = self._load(root)
+            for swarm in _unwatched():
                 with contextlib.suppress(InvalidSwarmTransitionError):
                     ledger.update_swarm(
                         swarm.swarm_id,
@@ -297,6 +307,7 @@ class SwarmService(SwarmFanInMixin):
                         detail=_STALE_DETAIL,
                         finished_at=_now(),
                     )
+        return ledger
 
     # -- creating --------------------------------------------------------
 
@@ -415,8 +426,9 @@ class SwarmService(SwarmFanInMixin):
                 except WorktreeError as exc:
                     raise SwarmError(f"Could not create the swarm branch: {exc}") from exc
                 swarm = ledger.update_swarm(swarm.swarm_id, branch=branch)
-            swarm = ledger.update_swarm(swarm.swarm_id, state=SwarmState.RUNNING, started_at=_now())
+            # Before the state is saved: a reader takes a running swarm without one for stale.
             self._runtime[swarm.swarm_id] = _SwarmRuntime(started=self._clock())
+            swarm = ledger.update_swarm(swarm.swarm_id, state=SwarmState.RUNNING, started_at=_now())
             for index, member in enumerate(swarm.members):
                 if member.depends_on:
                     continue
