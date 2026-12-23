@@ -16,12 +16,7 @@ from agent_forge.acp.protocol import (
     EFFORT_LEVELS,
     LEGACY_MODE_IDS,
 )
-from agent_forge.acp.session_plan import (
-    PLAN_MODE_ID,
-    apply_agent_update,
-    load_plan,
-    save_plan,
-)
+from agent_forge.acp.session_plan import PLAN_MODE_ID
 from agent_forge.acp.session_worktrees import (
     WORKTREE_KEY,
     SessionWorktree,
@@ -55,7 +50,6 @@ from agent_forge.workspace_root import sandbox_root
 
 if TYPE_CHECKING:
     from agent_forge.acp.model_check import ModelCheckCache
-    from agent_forge.acp.server import ACPServer
     from agent_forge.acp.session_checkpoints import (
         SessionCheckpoints,
     )
@@ -236,25 +230,6 @@ RunExecutor = Callable[
     [ACPSession, str, ForgeConfig, AgentConfig, EventBus, ApprovalGate, CancellationToken],
     Awaitable[AgentRun],
 ]
-
-
-class _SessionPlanBoard:
-    """The ``update_plan`` tool's view of one session's plan document (#346)."""
-
-    def __init__(self, server: ACPServer, session: ACPSession) -> None:
-        self._server = server
-        self._session = session
-
-    async def update_from_agent(self, steps: list[dict[str, Any]]) -> str:
-        dev = self._session.dev_session
-        if dev is None:
-            return "No session to keep a plan in."
-        plan = load_plan(dev)
-        text = apply_agent_update(plan, steps)
-        save_plan(dev, plan)
-        self._server.persist_session(self._session)
-        await self._server.send_plan(self._session, plan)
-        return text
 
 
 class _ClientBufferReadFileTool(Tool):

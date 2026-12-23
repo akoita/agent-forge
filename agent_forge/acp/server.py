@@ -65,7 +65,6 @@ from agent_forge.acp.server_state import (
     _normalize_client_path,
     _parse_permission_option,
     _permission_options,
-    _SessionPlanBoard,
     _shell_command,
     _StdioReaderAdapter,
     _StdioWriterAdapter,
@@ -95,11 +94,7 @@ from agent_forge.acp.session_plan import (
     PLAN_EDIT_METHOD,
     PLAN_GET_METHOD,
     PLAN_MODE_ID,
-    load_plan,
     plan_update,
-    record_checks,
-    save_plan,
-    turn_task,
 )
 from agent_forge.acp.session_worktrees import (
     MERGE_METHOD,
@@ -138,6 +133,12 @@ from agent_forge.agent.permission_levels import (
 )
 from agent_forge.agent.private_details import to_client
 from agent_forge.agent.session import SessionStore
+from agent_forge.agent.session_plan import (
+    SessionPlanBoard,
+    begin_plan_turn,
+    finish_plan_turn,
+    load_plan,
+)
 from agent_forge.agent.session_title import (
     SessionTitler,
     TitleWriter,
@@ -410,6 +411,10 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
     ) -> Callable[[], ToolRegistry]:
         """Add ``update_plan``, bound to this session's plan document (#346)."""
 
+        async def _changed(plan: dict[str, Any]) -> None:
+            self.persist_session(session)
+            await self.send_plan(session, plan)
+
         def _factory() -> ToolRegistry:
             if base_factory is not None:
                 registry = base_factory()
@@ -417,7 +422,9 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                 from agent_forge.tools import create_default_registry
 
                 registry = create_default_registry()
-            registry.register(UpdatePlanTool(_SessionPlanBoard(self, session)), replace=True)
+            assert session.dev_session is not None  # noqa: S101
+            board = SessionPlanBoard(session.dev_session, _changed)
+            registry.register(UpdatePlanTool(board), replace=True)
             return registry
 
         return _factory
@@ -663,12 +670,9 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         dev = session.dev_session
         if dev is None or session.acting_role == SUPERVISOR_ROLE:
             return []
-        plan = load_plan(dev)
-        if not plan["steps"]:
-            return []
-        rows = record_checks(plan, entries, session.turn_number)
-        save_plan(dev, plan)
-        self._plan_dirty.add(session.session_id)
+        rows = finish_plan_turn(dev, entries, session.turn_number)
+        if load_plan(dev)["steps"]:
+            self._plan_dirty.add(session.session_id)
         return rows
 
     def _turn_receipt(self, entries: list[Any], session: ACPSession) -> dict[str, Any] | None:
@@ -1054,12 +1058,9 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
         # "/<skill> request" loads that skill's instructions for this turn (#626).
         expanded = await expand_skill_command(self._config, session.cwd, prompt_text)
         prompt_text = expanded or prompt_text
-        plan = load_plan(dev)
-        before = (plan["revision"], plan["agentRevision"])
-        task = turn_task(prompt_text, plan, plan_mode=session.mode_id == PLAN_MODE_ID)
-        if (plan["revision"], plan["agentRevision"]) != before or task != prompt_text:
-            save_plan(dev, plan)
-            await self.send_plan(session, plan)
+        task, changed = begin_plan_turn(dev, prompt_text, plan_mode=session.mode_id == PLAN_MODE_ID)
+        if changed:
+            await self.send_plan(session, load_plan(dev))
         return task
 
     async def _execute_prompt_turn(

@@ -39,6 +39,18 @@ agent-forge memory add "Run make test-unit before pushing" --category testing --
 agent-forge memory list --repo .
 ```
 
+### Plan first
+
+| Command | What it does |
+| --- | --- |
+| `/plan <request>` | The agent reads the code and writes a plan. File edits and shell commands are refused. |
+| `/plan` | Shows the steps, their checks and results, and comments the agent has not read. |
+| `/plan comment 2 <text>` | Leaves a note that the agent reads before it starts step 2. |
+| `/plan go` | Carries out the plan. The result shows which checks passed and any step marked done without proof. |
+| `/plan clear` | Removes the plan. |
+
+The plan is saved with the session, so Studio shows it too. See [how checks count](studio-plans.md#how-it-works).
+
 ### Go back
 
 The folder is checkpointed before each turn and after each tool call that changed files.
@@ -60,7 +72,7 @@ With `--message`, `chat` runs one turn and exits; see [Headless automation](head
 ## How to test it
 
 ```bash
-pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_controls.py tests/unit/test_workspace_history.py tests/unit/test_chat_cost.py tests/unit/test_chat_session_title.py tests/unit/test_repo_memory.py -v
+pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_controls.py tests/unit/test_workspace_history.py tests/unit/test_chat_plan.py tests/unit/test_chat_cost.py tests/unit/test_chat_session_title.py tests/unit/test_repo_memory.py -v
 ```
 
 ## Surfaces
