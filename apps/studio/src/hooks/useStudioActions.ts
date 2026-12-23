@@ -89,7 +89,7 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
     () => [
       { id: "palette.open", category: "View", title: "Show all actions", keys: { mod: true, shift: true, key: "p" }, enabled: true, run: d.openPalette },
       { id: "help.shortcuts", category: "Help", title: "Keyboard shortcuts", enabled: true, run: d.openShortcuts },
-      { id: "help.guide", category: "Help", title: "Studio guide", enabled: true, run: () => d.openLink(LINKS.guide) },
+      { id: "help.guide", category: "Help", title: "User guide", enabled: true, run: () => d.openLink(LINKS.guide) },
       { id: "help.news", category: "Help", title: "What's new", enabled: true, run: () => d.openLink(LINKS.releases) },
       { id: "help.report", category: "Help", title: "Report a problem", enabled: true, run: () => d.openLink(LINKS.report) },
       { id: "help.about", category: "Help", title: "About Agent Forge Studio", enabled: true, run: d.openAbout },

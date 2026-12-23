@@ -1,6 +1,6 @@
 # Features
 
-Product capability catalog for users, operators, and coding agents working with Agent Forge.
+Product capability catalog for users, operators, and coding agents working with Agent Forge. New here? Start with the [user guide](../guide/README.md).
 
 | Feature | Status | Where it runs | Agent access | What it does |
 | --- | --- | --- | --- | --- |

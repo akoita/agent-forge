@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/status-alpha-f59e0b?style=flat-square" alt="Status: alpha" />
 </p>
 
-[Quick start](#quick-start) &middot; [Features](#features) &middot; [Guides](docs/getting-started.md) &middot; [How it works](#how-a-verified-run-works) &middot; [Status](#project-status) &middot; [Docs](#documentation)
+[User guide](docs/guide/README.md) &middot; [Quick start](#quick-start) &middot; [Features](#features) &middot; [Guides](docs/getting-started.md) &middot; [How it works](#how-a-verified-run-works) &middot; [Status](#project-status) &middot; [Docs](#documentation)
 
 </div>
 
@@ -130,7 +130,7 @@ Clients (CLI, Studio, ACP, HTTP API) drive one agent core. The core calls models
 
 | Topic | Read |
 | --- | --- |
-| Using it | [Getting started](docs/getting-started.md) |
+| Using it | [User guide](docs/guide/README.md) &middot; [Getting started](docs/getting-started.md) |
 | Every feature | [Feature catalog](docs/features/README.md) &middot; [Documentation map](docs/README.md) &middot; [Status](docs/status.md) |
 | Running it | [Configuration](docs/configuration.md) &middot; [Hosted service](docs/hosted-service.md) &middot; [ACP and IDEs](docs/acp-ide-interop.md) &middot; [Extending](docs/extending.md) |
 | Design | [Architecture](docs/architecture.md) &middot; [Threat model](docs/security/threat-model.md) |

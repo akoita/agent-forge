@@ -3,7 +3,7 @@ import type { StudioAction } from "../utils/actions";
 import { MenuActions, RailMenu } from "./RailMenu";
 
 const LEARN = [
-  { id: "help.guide", label: "Studio guide" },
+  { id: "help.guide", label: "User guide" },
   { id: "help.shortcuts", label: "Keyboard shortcuts" },
   { id: "help.news", label: "What's new" },
   { id: "help.report", label: "Report a problem" },

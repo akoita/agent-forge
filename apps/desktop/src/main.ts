@@ -333,7 +333,7 @@ function buildMenu(): Menu {
     {
       role: "help",
       submenu: [
-        { label: "Studio Guide", click: () => void shell.openExternal(`${projectPage()}/blob/main/docs/features/studio-agent-workflow.md`) },
+        { label: "User Guide", click: () => void shell.openExternal(`${projectPage()}/blob/main/docs/guide/README.md`) },
         { label: "What's New", click: () => void shell.openExternal(`${projectPage()}/releases`) },
         { label: "Report a Problem", click: () => void shell.openExternal(`${projectPage()}/issues/new?template=bug_report.md`) },
         // macOS has About in the app's own menu.

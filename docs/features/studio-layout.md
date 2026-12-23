@@ -16,7 +16,7 @@ The window has three zones, and each control sits beside what it opens:
 - Each column has at most one header above its content. **Save** and **Revert** show only when the file has unsaved edits. **Changes** hides the file tabs until you close it. Errors and notices float over the page instead of adding a bar.
 - Each button is a toggle and runs the same action as the command palette, with the same shortcut. Open views show as pressed, and counts show as badges.
 - **Settings**, at the foot of the activity bar, holds the theme, API keys and **Disconnect**. In the [desktop app](studio-desktop.md) it also holds updates and **Quit**.
-- **Help**, above **Settings**, opens the Studio guide, the keyboard shortcuts, the release notes and a problem report. **About Agent Forge Studio** shows the version that runs, and **Copy details** copies it for a bug report.
+- **Help**, above **Settings**, opens the [user guide](../guide/README.md), the keyboard shortcuts, the release notes and a problem report. **About Agent Forge Studio** shows the version that runs, and **Copy details** copies it for a bug report.
 - **Collapse** and **Expand**, above **Help**, switch the activity bar between icons and names. The first button of the top bar (`Ctrl+Shift+B`) hides the whole bar and brings it back. While it is hidden, that button shows how many things need you.
 - **Actions**, the magnifier in the top bar (`Ctrl+Shift+P`), searches everything Studio can do. The **+** after the project tabs opens another folder.
 - **Threads** in the top bar holds everything about threads: the list with its counts, swarms and the thread settings. Its number is what needs you, the same as on the **Chat** button.

@@ -7,6 +7,7 @@ Start with the question a contributor, CLI user, or service operator needs to an
 | Reader’s question | Where to write | What to include |
 | --- | --- | --- |
 | How do I get started? | [README](../README.md) | Prerequisites, a first run, its expected result, and a link to the next task. |
+| How do I use Studio or the terminal? (new to the project) | [User guide](guide/README.md) | One task in plain words, with the button names on the screen. See [how to update it](engineering/update-user-guide.md). |
 | How do I perform a task? | [Testing](testing.md), [extensions](extending.md), or [hosted service](hosted-service.md) | Starting conditions, ordered steps, verification, and recovery. Include rollback instructions for deployment changes. |
 | How do I configure a setting? | [Configuration](configuration.md) | Exact name, type, units, default, precedence, and a minimal example. Link to the definition when its details matter. |
 | How does the system work? | [Architecture](architecture.md) | Component responsibilities, public contracts, execution flow, and failure behavior. Verify claims against the relevant entry point. |

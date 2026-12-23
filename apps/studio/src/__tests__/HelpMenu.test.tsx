@@ -15,7 +15,7 @@ describe("HelpMenu", () => {
     render(<HelpMenu actions={actions} expanded />);
     await userEvent.click(screen.getByRole("button", { name: "Help" }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Studio guide",
+      "User guide",
       "Keyboard shortcuts",
       "What's new",
       "Report a problem",

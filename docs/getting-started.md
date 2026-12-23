@@ -1,6 +1,6 @@
 # Getting started
 
-This guide is for a developer trying Agent Forge for the first time. Install once, export one model key, then follow the use case you need. Each use case is self-contained.
+This guide is for a developer setting up Agent Forge from source. To use the Studio app or the terminal without a checkout, start with the [user guide](guide/README.md). Install once, export one model key, then follow the use case you need. Each use case is self-contained.
 
 | I want to… | Command | Key needed | Guide |
 | --- | --- | --- | --- |

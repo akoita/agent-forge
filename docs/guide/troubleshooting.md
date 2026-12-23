@@ -1,0 +1,54 @@
+# Troubleshooting
+
+Find the message or the problem, then the fix. Studio's error cards also have buttons for the usual fixes.
+
+## Installing and starting
+
+| Problem | What to do |
+| --- | --- |
+| The computer says the app is not safe or not verified | Expected: the app is not signed. See [install](install.md#1-install-the-studio-app). |
+| Windows: Studio does not start | Open **Ubuntu** from the Start menu. If it does not open, [set up WSL](install.md#windows-set-up-wsl-first). Then choose **Try Again** in the app. |
+| Studio in the browser says **Disconnected** | Open the link that `agent-forge studio` shows in the terminal. |
+| No **Update to** button, but a new version is out | Install the new file over the old one. |
+
+## Sandbox
+
+| Message | What to do |
+| --- | --- |
+| The agent's sandbox could not start | [Prepare the sandbox](install.md#2-prepare-the-sandbox), then **Try again**. |
+| `setting up uid map: Permission denied` | Ubuntu blocks the sandbox. [Allow it once](../getting-started.md#bubblewrap-fails-on-ubuntu). |
+| Docker is not running | Start Docker, then **Try again**. |
+| A command such as `node` or `java` is not found | Install that tool on your computer. On Windows, install it in Ubuntu. |
+
+## Model and key
+
+| Message | What to do |
+| --- | --- |
+| No API key is set for this provider | **Add an API key**, or choose a model from a company whose key you have. |
+| The provider rejected the API key | Copy the key again, with no missing character. If it still fails, make a new one. |
+| The model's quota is used up | Free keys have a daily limit. Wait, choose another model, or pay for a plan. |
+| The provider is rate limiting requests | Wait a minute, then **Try again**. |
+| The provider could not be reached | Check your internet connection or company network. |
+| The conversation no longer fits the model's context | Choose **Start a new conversation**, and say briefly where you were. |
+
+## Results
+
+| Problem | What to do |
+| --- | --- |
+| It misunderstood | Rewind, then say more: the file, what you expected, how to check it. See [ask and steer](ask-and-steer.md). |
+| It goes in circles | Press `Esc`. Ask it to explain the problem first, or choose a stronger model. |
+| It says it is done, but it is not | Read **Commands run** in the receipt. Ask it to run your check and fix what fails. |
+| It cannot install a package | Allow package downloads when it asks. |
+| I lost my own edits after a Rewind | [Take back the Rewind](review-and-undo.md#go-back). |
+
+## Check your computer
+
+If you installed the `agent-forge` command, this names what is missing and how to fix it:
+
+```bash
+agent-forge doctor
+```
+
+## Get help
+
+Choose **Help → Report a problem** in Studio, or [open an issue](https://github.com/akoita/agent-forge/issues/new?template=bug_report.md). Issues are public, so leave out keys, private code and names. Say what you did, what you expected and what happened. **Help → About Agent Forge Studio → Copy details** gives your version.

@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **A user guide ([read it](docs/guide/README.md)):** install Studio, do a first task, review and undo changes, decide what the agent may do, hand work to the Super-Agent and use the terminal, in plain words and with pictures. **Help → User guide** in Studio and the desktop app opens it.
+
 ### Fixed
 - **Steps shown in the wrong turn in Studio:** from the second message of a chat on, a step or a Super-Agent thread's card could replace one in an earlier turn. Each now shows where it happened.
 
