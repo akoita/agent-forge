@@ -51,6 +51,22 @@ agent-forge memory list --repo .
 
 The plan is saved with the session, so Studio shows it too. See [how checks count](studio-plans.md#how-it-works).
 
+### Choose what runs without asking
+
+| Command | What it does |
+| --- | --- |
+| `/access` | Shows the levels, the one in use, and what you always allow in this session. |
+| `/access boundary` | Picks a level: `review`, `boundary`, `auto` or `full`. |
+| `agent-forge chat --access auto` | Starts the chat at a level. |
+
+They are [Studio's access levels](../configuration-recipes.md#network-modes), saved with the session, so both interfaces follow the same choice. Every level stays in the sandbox.
+
+When the agent needs you, answer `y` or `n`. `a` always allows that kind of action in this session, and `p` allows commands like the one shown. A change in a [connected service](connections.md) asks every time. What a level allowed without asking is printed as `[allowed]`.
+
+- **No level picked:** `--approval-mode` or the config file decides, as before.
+- **`--approval-mode` given:** it wins over a level saved in the session. It cannot be combined with `--access`.
+- **Nobody at the terminal:** a call that would ask is refused.
+
 ### Go back
 
 The folder is checkpointed before each turn and after each tool call that changed files.
@@ -72,7 +88,7 @@ With `--message`, `chat` runs one turn and exits; see [Headless automation](head
 ## How to test it
 
 ```bash
-pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_controls.py tests/unit/test_workspace_history.py tests/unit/test_chat_plan.py tests/unit/test_chat_cost.py tests/unit/test_chat_session_title.py tests/unit/test_repo_memory.py -v
+pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_controls.py tests/unit/test_workspace_history.py tests/unit/test_chat_plan.py tests/unit/test_chat_access.py tests/unit/test_chat_cost.py tests/unit/test_chat_session_title.py tests/unit/test_repo_memory.py -v
 ```
 
 ## Surfaces

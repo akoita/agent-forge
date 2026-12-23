@@ -413,4 +413,4 @@ agent-forge session compact <session-id> --keep-recent 2
 agent-forge session delete <session-id>
 ```
 
-Inside `agent-forge chat`, use `/diff [--stat]`, `/undo [--force]`, `/rewind [<turn>]`, `/plan [<request>]`, `/subagents`, `/apply <branch> [--strategy merge|rebase]`, `/sessions [--all] [N]`, `/resume <id|latest>`, `/compact [keep_recent]`, `/context`, `/model [spec]`, `/skills`, `/skill <name> [request]`, `/clear [--sandbox]`, `/help`, or `/exit`. Enter multiline prompts via trailing `\` or `"""..."""` blocks.
+Inside `agent-forge chat`, use `/diff [--stat]`, `/undo [--force]`, `/rewind [<turn>]`, `/plan [<request>]`, `/access [<level>]`, `/subagents`, `/apply <branch> [--strategy merge|rebase]`, `/sessions [--all] [N]`, `/resume <id|latest>`, `/compact [keep_recent]`, `/context`, `/model [spec]`, `/skills`, `/skill <name> [request]`, `/clear [--sandbox]`, `/help`, or `/exit`. Enter multiline prompts via trailing `\` or `"""..."""` blocks.

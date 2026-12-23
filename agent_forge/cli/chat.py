@@ -5,12 +5,15 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import click
 
+from agent_forge.agent.access import AccessState, load_access, save_access
 from agent_forge.cli._console import console, err_console
+from agent_forge.cli.access_prompt import terminal_asker
 from agent_forge.cli.headless import (
     MACHINE_FORMATS,
     STREAM_JSON,
@@ -96,6 +99,7 @@ def _create_chat_runtime(
     approval_gate: Any,
     idle_timeout: float,
     max_cost: float | None = None,
+    use_saved_access: bool = True,
 ) -> Any:
     from agent_forge.agent.chat import ChatSessionRuntime
 
@@ -107,6 +111,8 @@ def _create_chat_runtime(
         approval_gate=approval_gate,
         idle_timeout_seconds=idle_timeout,
         max_session_cost_usd=max_cost,
+        ask_access=terminal_asker(),
+        use_saved_access=use_saved_access,
     )
 
 
@@ -185,6 +191,12 @@ def _run_one_turn(runtime: Any, prompt: str, output_format: str) -> None:
     help="Approval policy for destructive host/tool operations.",
 )
 @click.option(
+    "--access",
+    default=None,
+    type=click.Choice(["review", "boundary", "auto", "full"], case_sensitive=False),
+    help="Access level: what the agent may do without asking, as in Studio.",
+)
+@click.option(
     "--sandbox-backend",
     default=None,
     type=click.Choice(
@@ -247,6 +259,7 @@ def chat(
     base_url: str | None,
     model_profile: str | None,
     approval_mode: str | None,
+    access: str | None,
     sandbox_backend: str | None,
     sandbox_image: str | None,
     toolchain: str | None,
@@ -273,6 +286,9 @@ def chat(
     prompt = read_prompt_text(message, message_file, option="--message") if one_turn else None
     if not one_turn and output_format != "text":
         raise click.UsageError("--output-format needs --message or --message-file.")
+
+    if access and approval_mode:
+        raise click.UsageError("Use --access or --approval-mode, not both.")
 
     cfg = load_config(
         cli_overrides=_build_cli_overrides(
@@ -306,6 +322,9 @@ def chat(
         model=model,
         model_profile=model_profile,
     )
+    if access:
+        kept = load_access(dev_session) or AccessState(access)
+        save_access(dev_session, replace(kept, level=access.lower()))
     active_provider = dev_session.provider
     if base_url is not None and active_provider in cfg.providers:
         cfg.providers[active_provider].base_url = base_url.strip()
@@ -318,6 +337,8 @@ def chat(
         approval_gate=_build_approval_gate(cfg.agent.approval_mode),
         idle_timeout=idle_timeout,
         max_cost=max_cost,
+        # An --approval-mode given now wins over a level picked earlier, here or in Studio.
+        use_saved_access=approval_mode is None,
     )
     if prompt is not None:
         _run_one_turn(runtime, prompt, output_format)
