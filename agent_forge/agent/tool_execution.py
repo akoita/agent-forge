@@ -461,6 +461,7 @@ async def _check_approval(
         ``None`` when the call was denied.
     """
     from agent_forge.agent.approvals import ApprovalGate as _ApprovalGate
+    from agent_forge.agent.approvals import journal_allowed_change
     from agent_forge.tools.base import ToolResult
 
     arguments = dict(tool_call.arguments)
@@ -532,6 +533,7 @@ async def _check_approval(
         },
     )
     if decision.approved:
+        journal_allowed_change(journal, request, decision, run.iterations)
         return arguments
 
     denial_msg = f"Approval denied ({request.category}): {request.reason}" + (

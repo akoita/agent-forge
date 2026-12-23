@@ -146,7 +146,10 @@ def build_worker_registry(
             allow_nested_subagents and tool_def.name == "spawn_subagent"
         ):
             continue
-        child.register(parent_tools.get(tool_def.name))
+        tool = parent_tools.get(tool_def.name)
+        if getattr(tool, "is_connection_tool", False):
+            continue  # the agent the user talks to makes these calls (RFC 012)
+        child.register(tool)
     return child
 
 

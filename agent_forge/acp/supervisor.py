@@ -303,6 +303,7 @@ class _ThreadTool(Tool):
         summary: Callable[[dict[str, Any]], str] | None = None,
         category: str = "thread_integration",
         always_ask: bool = False,
+        confirm_landing: Callable[[], bool] | None = None,
     ) -> None:
         self._name = name
         self._description = description
@@ -313,6 +314,8 @@ class _ThreadTool(Tool):
         self._summary = summary
         self._category = category
         self._always_ask = always_ask
+        # Asked on every call: the answer changes when a turn reads outside text.
+        self._confirm_landing = confirm_landing or (lambda: False)
 
     @property
     def name(self) -> str:
@@ -337,17 +340,17 @@ class _ThreadTool(Tool):
     @property
     def requires_approval(self) -> bool:
         """Whether the user approves each call."""
-        return self._requires_approval
+        return self._requires_approval or self._confirm_landing()
 
     @property
     def approval_mode(self) -> str:
         """``prompt`` for tools the user must approve even when approvals are automatic."""
-        return "prompt" if self._always_ask else "inherit"
+        return "prompt" if self._always_ask or self._confirm_landing() else "inherit"
 
     @property
     def approval_category(self) -> str:
         """Approval category shown to the user."""
-        return self._category
+        return LANDING_CATEGORY if self._confirm_landing() else self._category
 
     def approval_summary(self, arguments: dict[str, Any]) -> str:
         """Readable approval prompt."""
@@ -865,7 +868,7 @@ _SWARM_ID_PARAM = {"type": "string", "description": "Swarm id, for example swm-1
 
 
 def _register_swarm_tools(
-    registry: ToolRegistry, acts: _SwarmActions, confirm_landing: bool = False
+    registry: ToolRegistry, acts: _SwarmActions, confirm_landing: Callable[[], bool] | None = None
 ) -> None:
     defaults = acts.swarms.defaults()
     registry.register(
@@ -1048,7 +1051,8 @@ def _register_swarm_tools(
                 else f"Merge or act on the result of swarm {args.get('swarm_id', '?')}: a split "
                 "swarm merges every part; a review or hypothesis swarm starts one fix thread."
             ),
-            category=LANDING_CATEGORY if confirm_landing else "swarm_integration",
+            category="swarm_integration",
+            confirm_landing=confirm_landing,
             always_ask=True,
         )
     )
@@ -1062,7 +1066,7 @@ def create_supervisor_registry(
     model: str | None = None,
     swarms: SwarmService | None = None,
     chat_id: str = "",
-    confirm_landing: bool = False,
+    confirm_landing: Callable[[], bool] | None = None,
 ) -> ToolRegistry:
     """Build the supervisor's tools for the workspace at *root*.
 
@@ -1073,15 +1077,10 @@ def create_supervisor_registry(
         model: Model for new threads' workers, by default the session's.
         swarms: Swarm service; its tools are added when swarms are enabled.
         chat_id: The Super-Agent chat's session id, kept on the threads it starts.
-        confirm_landing: Ask the user before each call that lands work or changes how
-            work lands, whatever the access level (RFC-011). For a chat that also holds
-            Agent turns, whose web pages and command output could carry instructions.
+        confirm_landing: Whether to ask the user before each call that lands work or
+            changes how work lands, whatever the access level (RFC-011). True for a chat
+            that holds text from outside, which could carry instructions.
     """
-    landing: dict[str, Any] = (
-        {"requires_approval": True, "always_ask": True, "category": LANDING_CATEGORY}
-        if confirm_landing
-        else {}
-    )
     acts = _Actions(service, Path(root).resolve(), provider, model, chat_id)
     registry = ToolRegistry()
     for tool in workspace_read_tools(root):
@@ -1207,7 +1206,7 @@ def create_supervisor_registry(
             acts.integrate,
             side_effecting=True,
             summary=_landing_summary(acts, "Merge into your current branch"),
-            **landing,
+            confirm_landing=confirm_landing,
         )
     )
     registry.register(
@@ -1233,7 +1232,7 @@ def create_supervisor_registry(
             acts.apply,
             side_effecting=True,
             summary=_landing_summary(acts, "Apply to your files"),
-            **landing,
+            confirm_landing=confirm_landing,
         )
     )
     registry.register(
@@ -1251,7 +1250,7 @@ def create_supervisor_registry(
             acts.apply_many,
             side_effecting=True,
             summary=_batch_summary(acts),
-            **landing,
+            confirm_landing=confirm_landing,
         )
     )
     registry.register(
@@ -1276,7 +1275,7 @@ def create_supervisor_registry(
             acts.pull,
             side_effecting=True,
             summary=lambda _args: "Update your current branch from origin",
-            **landing,
+            confirm_landing=confirm_landing,
         )
     )
     registry.register(
@@ -1288,7 +1287,7 @@ def create_supervisor_registry(
             acts.open_pr,
             side_effecting=True,
             summary=_landing_summary(acts, "Push the branch and open a pull request for"),
-            **landing,
+            confirm_landing=confirm_landing,
         )
     )
     registry.register(
@@ -1307,7 +1306,7 @@ def create_supervisor_registry(
             acts.set_when_done,
             side_effecting=True,
             summary=_when_done_summary,
-            **landing,
+            confirm_landing=confirm_landing,
         )
     )
     _register_checkout_tools(registry, acts, confirm_landing)
@@ -1364,7 +1363,7 @@ def _unstage_summary(args: dict[str, Any]) -> str:
 
 
 def _register_checkout_tools(
-    registry: ToolRegistry, acts: _Actions, confirm_landing: bool = False
+    registry: ToolRegistry, acts: _Actions, confirm_landing: Callable[[], bool] | None = None
 ) -> None:
     """Git tools on the user's own checkout, used only when the user asks."""
     paths_param = {
@@ -1404,7 +1403,8 @@ def _register_checkout_tools(
             side_effecting=True,
             requires_approval=True,
             summary=_commit_summary,
-            category=LANDING_CATEGORY if confirm_landing else "checkout_git",
+            category="checkout_git",
+            confirm_landing=confirm_landing,
         )
     )
     registry.register(
@@ -1418,7 +1418,8 @@ def _register_checkout_tools(
             side_effecting=True,
             requires_approval=True,
             summary=_unstage_summary,
-            category=LANDING_CATEGORY if confirm_landing else "checkout_git",
+            category="checkout_git",
+            confirm_landing=confirm_landing,
         )
     )
 

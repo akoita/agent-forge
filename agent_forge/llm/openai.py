@@ -438,6 +438,8 @@ class OpenAIProvider(LLMProvider):
                     "name": t.name,
                     "description": t.description,
                     "parameters": t.parameters,
+                    # When unset, this API makes the model fill every optional argument.
+                    "strict": False,
                 }
                 for t in tools
             ]

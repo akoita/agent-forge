@@ -265,7 +265,7 @@ def test_every_way_to_land_work_asks_in_a_shared_chat(repo: Path) -> None:
         "pull_branch",
         "set_when_done",
     }
-    shared = create_supervisor_registry(service, repo, confirm_landing=True)
+    shared = create_supervisor_registry(service, repo, confirm_landing=lambda: True)
     for name in landing:
         tool = shared.get(name)
         assert tool.requires_approval, name
