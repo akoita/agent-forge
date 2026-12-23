@@ -305,6 +305,25 @@ class CheckpointStore:
             target = self._tree_of(checkpoint_id)
             return [path for _status, path in self._diff(target, now)]
 
+    def patch_since(self, checkpoint_id: str) -> str:
+        """What changed from the checkpoint to the folder now, as a git patch."""
+        with self._lock:
+            self._ensure()
+            self._stage()
+            now = self._git("write-tree").decode().strip()
+            patch = self._git(
+                "diff-tree",
+                "-r",
+                "-p",
+                "--binary",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-textconv",
+                self._tree_of(checkpoint_id),
+                now,
+            )
+            return patch.decode("utf-8", errors="replace")
+
     def restore(self, checkpoint_id: str, *, turn: int = 0, session_id: str = "") -> RestoreResult:
         """Put every captured path back as it was at *checkpoint_id*.
 

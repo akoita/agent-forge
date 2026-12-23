@@ -20,6 +20,15 @@ from agent_forge_cloud.service.control_plane_models import (
     SystemRollbackRequest,
     TenantQuotaUsageResponse,
 )
+from agent_forge_cloud.service.conversation_models import (
+    ApprovalAnswer,
+    Conversation,
+    ConversationDiff,
+    ConversationRequest,
+    ConversationTurn,
+    PendingApproval,
+    TurnRequest,
+)
 from agent_forge_cloud.service.models import (
     ErrorResponse,
     RunReceipt,
@@ -114,6 +123,64 @@ class BaseHostedServiceClient(Generic[ReportT]):
         """Fetch what a finished run changed, ran, verified and cost."""
         response = await self._client.get(f"/v1/runs/{run_id}/receipt", headers=self._headers())
         return self._parse_response(response, RunReceipt)
+
+    async def create_conversation(self, request: ConversationRequest) -> Conversation:
+        """Open a conversation about one source."""
+        return await self._conversation("POST", "", Conversation, request)
+
+    async def get_conversation(self, conversation_id: str) -> Conversation:
+        """Fetch a conversation's turns, spend and pending approvals."""
+        return await self._conversation("GET", f"/{conversation_id}", Conversation)
+
+    async def send_message(self, conversation_id: str, message: str) -> ConversationTurn:
+        """Start a turn; poll :meth:`get_conversation` for the reply."""
+        return await self._conversation(
+            "POST", f"/{conversation_id}/turns", ConversationTurn, TurnRequest(message=message)
+        )
+
+    async def cancel_turn(self, conversation_id: str, turn: int) -> ConversationTurn:
+        """Stop a running turn."""
+        return await self._conversation(
+            "POST", f"/{conversation_id}/turns/{turn}/cancel", ConversationTurn
+        )
+
+    async def answer_approval(
+        self, conversation_id: str, approval: PendingApproval, *, allow: bool
+    ) -> PendingApproval:
+        """Send a person's answer to *approval*, bound to the action they were shown."""
+        answer = ApprovalAnswer(decision="allow" if allow else "deny", digest=approval.digest)
+        return await self._conversation(
+            "POST", f"/{conversation_id}/approvals/{approval.approval_id}", PendingApproval, answer
+        )
+
+    async def get_turn_receipt(self, conversation_id: str, turn: int) -> RunReceipt:
+        """Fetch what a finished turn changed, ran and cost."""
+        return await self._conversation(
+            "GET", f"/{conversation_id}/turns/{turn}/receipt", RunReceipt
+        )
+
+    async def get_conversation_diff(self, conversation_id: str) -> ConversationDiff:
+        """Fetch the folder's changes since the conversation started, as a patch."""
+        return await self._conversation("GET", f"/{conversation_id}/diff", ConversationDiff)
+
+    async def delete_conversation(self, conversation_id: str) -> None:
+        """End a conversation and delete its folder and history."""
+        response = await self._client.delete(
+            f"/v1/conversations/{conversation_id}", headers=self._headers()
+        )
+        if not response.is_success:
+            self._raise_service_error(response)
+
+    async def _conversation(
+        self, method: str, path: str, model: type[ModelT], body: BaseModel | None = None
+    ) -> ModelT:
+        response = await self._client.request(
+            method,
+            f"/v1/conversations{path}",
+            json=body.model_dump(mode="json") if body is not None else None,
+            headers=self._headers(),
+        )
+        return self._parse_response(response, model)
 
     async def wait_for_report(
         self,

@@ -128,17 +128,21 @@ allow_local_path_sources = false
 max_source_size_bytes = 50_000_000
 lease_ttl_seconds = 300.0
 recovery_interval_seconds = 5.0
+approval_timeout_seconds = 900.0
+conversation_idle_seconds = 1800.0
 ```
 
 Relevant settings:
 
 - `service.root_dir`: hosted data root for extracted sources, SQLite run state (`runs.db`), and audit logs
 - `service.healthcheck_path`: readiness endpoint used by load balancers and compose health checks
-- `service.auth_enabled`: enforces API-key authentication on `/v1/runs*`, `/v1/systems*`, `/v1/system-runs*`, and `/v1/control-plane*` before request validation or lookup (anonymous callers receive `401`)
+- `service.auth_enabled`: enforces API-key authentication on `/v1/runs*`, `/v1/conversations*`, `/v1/systems*`, `/v1/system-runs*`, and `/v1/control-plane*` before request validation or lookup (anonymous callers receive `401`)
 - `service.clients_path`: TOML registry describing external clients and their policy limits
 - `service.allow_local_path_sources`: global safety switch for colocated `local_path` submissions
 - `service.max_source_size_bytes`: upper bound on accepted source material size
 - `service.lease_ttl_seconds`: active worker lease duration (`AGENT_FORGE_SERVICE_LEASE_TTL_SECONDS`)
+- `service.approval_timeout_seconds`: how long a [conversation](#8-hold-a-conversation-with-approvals) waits for an answer before it refuses the action (`AGENT_FORGE_SERVICE_APPROVAL_TIMEOUT_SECONDS`, default 900)
+- `service.conversation_idle_seconds`: idle time before a conversation's sandbox stops; its folder and history stay (`AGENT_FORGE_SERVICE_CONVERSATION_IDLE_SECONDS`, default 1800)
 - `service.recovery_interval_seconds`: background sweep interval for undispatched or lease-expired runs (`AGENT_FORGE_SERVICE_RECOVERY_INTERVAL_SECONDS`)
 
 For versioned multi-agent system deployments, canary/rollback workflows, RBAC roles, and host-brokered secret leases, see the [Managed Multi-Agent Control Plane Guide](control-plane.md).
@@ -310,6 +314,64 @@ curl -X POST "http://127.0.0.1:8000/v1/runs/$RUN_ID/cancel" \
 ```
 
 `POST /v1/runs/{run_id}/cancel` enforces API-key auth (`401`) and client ownership (`403` for another client's run, `404` for unknown `run_id`), persists `status="cancelled"` in SQLite, trips `CancellationToken`, stops active sandbox containers, and removes ephemeral sources under `<service.root_dir>/sources/`.
+
+### 8. Hold A Conversation With Approvals
+
+A conversation keeps one folder and one history over several messages. When the agent wants to do something destructive, it waits for your answer. The design is in [RFC-014](rfcs/014-hosted-conversations-with-approvals.md).
+
+Turn it on for a client in `clients.toml`. The service also needs `auth_enabled = true`:
+
+```toml
+allow_conversations = true
+max_conversations = 3
+```
+
+Open one, then send a message:
+
+```bash
+API=http://127.0.0.1:8000/v1/conversations
+KEY="X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY"
+
+ID=$(curl -s -X POST "$API" -H "$KEY" -H "Content-Type: application/json" -d '{
+  "client": {"name": "my-app", "request_id": "1"},
+  "profile": {"id": "general"},
+  "source": {"kind": "archive_uri", "uri": "file:///tmp/project.zip"},
+  "access_level": "boundary"
+}' | jq -r .conversation_id)
+
+curl -s -X POST "$API/$ID/turns" -H "$KEY" -H "Content-Type: application/json" \
+  -d '{"message": "Remove the unused files"}'
+```
+
+Poll `GET $API/$ID`. When the turn's status is `waiting_for_approval`, show `pending_approvals` to a person: the tool, its full arguments and the reason. Send their answer with the `digest` of the action they saw:
+
+```bash
+curl -s "$API/$ID" -H "$KEY" | jq '.pending_approvals[0]'
+curl -s -X POST "$API/$ID/approvals/$APPROVAL_ID" -H "$KEY" -H "Content-Type: application/json" \
+  -d "{\"decision\": \"allow\", \"digest\": \"$DIGEST\"}"
+```
+
+| Route | Purpose |
+| --- | --- |
+| `GET $API/$ID/diff` | The changes since the start, as a git patch. Text files that are not UTF-8 are not exact |
+| `GET $API/$ID/turns/1/receipt` | What turn 1 changed, ran and cost |
+| `POST $API/$ID/turns/1/cancel` | Stop turn 1 |
+| `DELETE $API/$ID` | End the conversation and delete its folder and history |
+
+- **Access levels:** `boundary` asks before destructive commands. `review` asks before every command and edit.
+- **Refused without asking:** opening the network, pushing, pull requests, and writes into editor or git folders. An answer never widens the sandbox.
+- **Your app must ask a person.** The service cannot tell who answered: whoever holds the API key can.
+- **Limits:** each turn counts as a run in `max_active_runs` and `max_runs_per_day`.
+
+| Answer | Meaning |
+| --- | --- |
+| `403` | The client has no `allow_conversations`, or authentication is off |
+| `404` | Unknown conversation, or another client's |
+| `409 turn_running` | Wait for the turn, or cancel it |
+| `409 digest_mismatch` | The digest is not the one of this action. Read the pending action again |
+| `409 approval_not_pending` | Already answered, expired or cancelled |
+
+After a restart, a turn that was running shows `interrupted`. Send the next message to go on.
 
 ## Operations And Debugging
 
