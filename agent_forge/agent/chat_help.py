@@ -3,6 +3,7 @@
 HELP_TEXT = """Available slash commands:
   /compact [keep_recent]  Compact older conversation turns while keeping working set
   /cost                   Show what this session spent, per turn and in total
+  /receipt [<turn>]       Show what a turn changed, ran, verified and cost, as Markdown
   /context                Show token usage, mode flags, active files, and warm sandbox status
   /diff [--stat]          Show uncommitted workspace changes in the active repository
   /undo [--force]         Revert the last turn's workspace edits (checks for external edits)

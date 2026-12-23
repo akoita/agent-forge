@@ -229,6 +229,8 @@ class ServiceSettings(BaseModel):
     max_source_size_bytes: int = 50_000_000
     lease_ttl_seconds: float = Field(default=300.0, gt=0)
     recovery_interval_seconds: float = Field(default=5.0, gt=0)
+    approval_timeout_seconds: float = Field(default=900.0, gt=0)
+    conversation_idle_seconds: float = Field(default=1800.0, gt=0)
 
 
 class ProviderSettings(BaseModel):

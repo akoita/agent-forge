@@ -21,7 +21,7 @@ from agent_forge.agent.approvals import (
 )
 from agent_forge.agent.chat_access import access_command, chat_gate
 from agent_forge.agent.chat_apply import format_apply_result, parse_apply_args
-from agent_forge.agent.chat_cost import cost_report, format_usd
+from agent_forge.agent.chat_cost import cost_report, format_usd, receipt_report
 from agent_forge.agent.chat_help import HELP_TEXT
 from agent_forge.agent.chat_input import read_entry, read_stdin
 from agent_forge.agent.chat_plan import plan_command, render_for_user
@@ -1125,6 +1125,9 @@ class ChatSessionRuntime:
         )
         return SlashCommandResult(handled=True, output=output, payload=payload)
 
+    async def _handle_receipt_command(self, args: list[str]) -> SlashCommandResult:
+        return SlashCommandResult(True, receipt_report(self.session, self.cfg, args))
+
     async def handle_slash_command(self, line: str) -> SlashCommandResult:
         """Dispatch a ``/...`` slash command locally without invoking the model."""
         stripped = line.strip()
@@ -1159,6 +1162,7 @@ class ChatSessionRuntime:
             "/compact": lambda: self._handle_compact_command(args),
             "/context": self._handle_context_command,
             "/cost": self._handle_cost_command,
+            "/receipt": lambda: self._handle_receipt_command(args),
             "/diff": lambda: self._handle_diff_command(args),
             "/undo": lambda: self._handle_undo_command(args),
             "/rewind": lambda: self._handle_rewind_command(args),

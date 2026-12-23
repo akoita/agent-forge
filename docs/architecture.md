@@ -281,7 +281,7 @@ adds a FastAPI edge for machine clients plus client auth/policy enforcement. It
 ships in the optional `agent-forge-cloud` package, which imports the core; the
 core never imports it ([ADR-048](adr/048-core-and-cloud-package-split.md)).
 
-- `packages/agent-forge-cloud/agent_forge_cloud/service/app.py` builds the FastAPI app and `HostedRunService`; `runs_router.py` holds the `/v1/runs` routes
+- `packages/agent-forge-cloud/agent_forge_cloud/service/app.py` builds the FastAPI app and `HostedRunService`; `runs_router.py` holds the `/v1/runs` routes; `conversations.py` and `conversations_router.py` hold conversations with approvals
 - `HostedRunService` is split by concern: `access.py` (authentication, authorization, quotas), `sources.py` (source materialization) and `execution.py` (leased run execution)
 - `packages/agent-forge-cloud/agent_forge_cloud/service/security.py` loads client policy from the hosted client registry
 - `packages/agent-forge-cloud/agent_forge_cloud/service/client.py` provides a typed Python client for the hosted API and control plane

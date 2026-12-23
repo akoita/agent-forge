@@ -470,6 +470,17 @@ def run(
         _exit_unless_completed(result.state.value)
 
 
+def _print_receipt(run_id: str, output_format: str) -> None:
+    from agent_forge.agent.receipt import receipt_markdown, run_receipt
+    from agent_forge.observability.cost import build_pricing_overrides
+
+    found = run_receipt(run_id, pricing_overrides=build_pricing_overrides(load_config()))
+    if found is None:
+        err_console.print(f"[red]No recorded run:[/red] {run_id}")
+        sys.exit(1)
+    click.echo(json.dumps(found, indent=2) if output_format == "json" else receipt_markdown(found))
+
+
 @click.command()
 @click.argument("run_id")
 @click.option(
@@ -483,11 +494,19 @@ def run(
     default=False,
     help="Stream live typed run events from the durable event journal.",
 )
-def status(run_id: str, output_format: str, follow: bool) -> None:
+@click.option(
+    "--receipt",
+    is_flag=True,
+    help="Show what the run changed, ran, verified and cost, from its journal.",
+)
+def status(run_id: str, output_format: str, follow: bool, receipt: bool) -> None:
     """Show the status and summary of a specific run."""
     from agent_forge.agent.persistence import load_run
     from agent_forge.orchestration.event_stream import RunEventStream
 
+    if receipt:
+        _print_receipt(run_id, output_format)
+        return
     if follow:
         stream = RunEventStream(run_id)
         _ensure_run_or_stream_exists(run_id, stream)

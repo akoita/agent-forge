@@ -41,6 +41,28 @@ def _tree(folder: Path) -> dict[str, tuple[bytes, int]]:
 
 
 class TestCheckpointStore:
+    def test_patch_since_applies_to_the_start(self, tmp_path: Path) -> None:
+        """The patch holds edits, binary files and deletions, and git can apply it."""
+        ws, copy = tmp_path / "ws", tmp_path / "copy"
+        for folder in (ws, copy):
+            folder.mkdir()
+            (folder / "edit.txt").write_text("one\n")
+            (folder / "gone.txt").write_text("bye\n")
+        store = CheckpointStore(ws, tmp_path / "store")
+        start = store.snapshot("s", turn=0, kind="turn")
+        assert start is not None
+        assert store.patch_since(start.id) == ""
+        (ws / "edit.txt").write_text("two\n")
+        (ws / "image.bin").write_bytes(bytes(range(256)))
+        (ws / "gone.txt").unlink()
+        subprocess.run(
+            ["git", "apply", "-"],  # noqa: S607
+            cwd=copy,
+            input=store.patch_since(start.id).encode(),
+            check=True,
+        )
+        assert _tree(copy) == _tree(ws)
+
     def test_two_windows_on_one_folder_take_turns(self, tmp_path: Path) -> None:
         """Each window has its own store object over the same git index."""
         ws = tmp_path / "ws"
