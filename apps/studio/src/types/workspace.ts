@@ -759,6 +759,8 @@ export interface RerunResult {
 export interface ProjectEntry {
   root: string;
   name: string;
+  /** Studio's own folder, for conversations without a project. */
+  scratch?: boolean;
 }
 
 /** `GET /workspace/projects`: open projects and recently used folders. */
@@ -794,6 +796,8 @@ export interface WorkspaceTransport {
   browseFolders?(path?: string): Promise<FolderListing>;
   /** Open a host folder as the workspace, creating it first when `create` is true. */
   openWorkspace?(path: string, create?: boolean): Promise<string>;
+  /** Open the folder for conversations without a project, and return its root. */
+  openScratch?(): Promise<string>;
   /** Open projects and recent folders (multi-project bridges only). */
   listProjects?(): Promise<ProjectsResponse>;
   /** Close an open project; its agents stop once their turn ends. */

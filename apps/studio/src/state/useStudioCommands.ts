@@ -46,6 +46,9 @@ export function useStudioCommands(store: StudioStore) {
     openShortcuts: () => set({ shortcuts: true }),
     openQuickOpen: () => set({ quickOpen: true }),
     openFolder: () => set({ folderPicker: true }),
+    canStartScratch: Boolean(store.startScratch),
+    startScratch: () =>
+      void store.startScratch?.().catch((err) => store.notices.reportError(err, "Failed to start a conversation.")),
     saveActive: () => void store.saveActive(),
     closeActiveTab: () => {
       if (editor.activePath) editor.dispatch({ type: "close", path: editor.activePath });

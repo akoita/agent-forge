@@ -49,6 +49,10 @@ export interface ProjectHost {
   select(root: string): void;
   /** Open a folder as a project (or show it, if open) and switch to it. */
   open(path: string, create?: boolean): Promise<string>;
+  /** Show a new conversation that belongs to no project; absent when the bridge cannot. */
+  startScratch?(): Promise<void>;
+  /** Counts `startScratch` calls, so the scratch view knows to start a conversation. */
+  scratchStarts: number;
   /** Close an open project. */
   close(root: string): Promise<void>;
   /** Reload the project list from the bridge. */
@@ -77,6 +81,7 @@ export function useProjectShell(base: WorkspaceTransport) {
   const [list, setList] = useState<ProjectsResponse>(EMPTY);
   const [active, setActive] = useState("");
   const [activity, setActivity] = useState<Record<string, ProjectActivity>>({});
+  const [scratchStarts, setScratchStarts] = useState(0);
   const clients = useRef(new Map<string, WorkspaceTransport>());
 
   const apply = useCallback((next: ProjectsResponse, prefer?: string) => {
@@ -115,6 +120,14 @@ export function useProjectShell(base: WorkspaceTransport) {
     },
     [apply, base, fetchList],
   );
+
+  const startScratch = useCallback(async () => {
+    if (!base.openScratch) return;
+    const root = await base.openScratch();
+    const next = await fetchList();
+    setScratchStarts((count) => count + 1);
+    apply(next, root);
+  }, [apply, base, fetchList]);
 
   const close = useCallback(
     async (root: string) => {
@@ -159,12 +172,14 @@ export function useProjectShell(base: WorkspaceTransport) {
       activity,
       select: setActive,
       open,
+      startScratch: base.openScratch ? startScratch : undefined,
+      scratchStarts,
       close,
       refresh,
       report,
       disconnected,
     }),
-    [active, activity, close, disconnected, list, open, refresh, report],
+    [active, activity, base, close, disconnected, list, open, refresh, report, scratchStarts, startScratch],
   );
 
   return supported ? { host, clientFor } : null;

@@ -475,7 +475,7 @@ export function useAcpSession({
   }, [acp]);
 
   const startSessionFlow = useCallback(
-    async (workspaceRoot: string) => {
+    async (workspaceRoot: string, options: { fresh?: boolean } = {}) => {
       workspaceRootRef.current = workspaceRoot;
       setAgentError("");
       await acp.connect();
@@ -491,8 +491,9 @@ export function useAcpSession({
       setSessions(listed(listResp.sessions));
 
       // Reopen the newest session for this folder, so a reload keeps the
-      // conversation instead of starting another empty one (#452).
-      const resume = listed(listResp.sessions)[0];
+      // conversation instead of starting another empty one (#452). `fresh`
+      // starts a new one, when that is what the user asked for.
+      const resume = options.fresh ? undefined : listed(listResp.sessions)[0];
       if (workspaceRoot && resume) {
         activeSessionRef.current = resume.sessionId;
         setActiveSessionId(resume.sessionId);

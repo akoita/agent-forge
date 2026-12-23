@@ -32,7 +32,8 @@ from agent_forge.acp.browser_signin import COOKIE_MAX_AGE
 from agent_forge.acp.preview import PREVIEW_HOST, PortForwarder, PreviewError
 from agent_forge.acp.provider_keys import ProviderKeyService, register_provider_key_routes
 from agent_forge.acp.sandbox_images import register_sandbox_image_routes
-from agent_forge.acp.studio_layout import LayoutStore, register_layout_routes
+from agent_forge.acp.scratch import SCRATCH_NAME, ensure_scratch_root, scratch_root
+from agent_forge.acp.studio_layout import LayoutStore, StudioLayout, register_layout_routes
 from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
 from agent_forge.acp.super_swarms import SwarmService
 from agent_forge.acp.super_threads import ThreadService
@@ -538,12 +539,20 @@ def _projects_payload(workspace: WorkspaceHolder, layouts: LayoutStore) -> dict[
     """Open projects plus recently used folders that still exist, newest first."""
     open_roots = workspace.projects
     open_set = {str(root) for root in open_roots}
+    scratch = scratch_root()
     recent = [
-        path for path in layouts.recent_workspaces() if path not in open_set and Path(path).is_dir()
+        path
+        for path in layouts.recent_workspaces()
+        if path not in open_set and path != str(scratch) and Path(path).is_dir()
     ]
     default = workspace.default_root
     return {
-        "projects": [{"root": str(root), "name": root.name or str(root)} for root in open_roots],
+        "projects": [
+            {"root": str(root), "name": SCRATCH_NAME, "scratch": True}
+            if root == scratch
+            else {"root": str(root), "name": root.name or str(root)}
+            for root in open_roots
+        ],
         "defaultProject": str(default) if default is not None else None,
         "recent": [{"root": path, "name": Path(path).name or path} for path in recent],
     }
@@ -766,6 +775,27 @@ def _register_workspace_select_routes(
         # Busy sandboxes finish their turn; idle ones of this project stop now.
         await sandbox_pool.close_workspace(str(root))
         return await asyncio.to_thread(_projects_payload, workspace, layouts)
+
+
+def _register_workspace_scratch_route(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    layouts: LayoutStore,
+) -> None:
+    @app.post("/workspace/scratch")
+    async def workspace_scratch(request: Request) -> dict[str, Any]:
+        """Open the folder for conversations without a project."""
+        auth.authenticate_http(request, require_csrf=True)
+        try:
+            root = await asyncio.to_thread(ensure_scratch_root)
+            bridge = await asyncio.to_thread(workspace.open, str(root))
+        except (OSError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # The file list starts closed: there is no project to browse.
+        first = StudioLayout(explorerCollapsed=True)
+        await asyncio.to_thread(layouts.touch, str(bridge.root), first)
+        return {"workspaceRoot": str(bridge.root)}
 
 
 def _register_workspace_symbol_route(
@@ -1223,6 +1253,7 @@ def create_acp_ws_app(
     layouts = LayoutStore()
     _register_auth_and_health_routes(app, auth, workspace)
     _register_workspace_select_routes(app, auth, workspace, sandbox_pool, layouts)
+    _register_workspace_scratch_route(app, auth, workspace, layouts)
     _register_workspace_file_routes(app, auth, workspace)
     _register_workspace_symbol_route(app, auth, workspace)
     _register_workspace_image_route(app, auth, workspace)

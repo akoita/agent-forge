@@ -4,6 +4,7 @@ import { useStudio } from "../../state/StudioContext";
 import { EDITOR_WIDTH_MAX } from "../../state/useStudioCommands";
 import { DEFAULT_LAYOUT, type SandboxImageClient } from "../../types/workspace";
 import { ActivityBar } from "../ActivityBar";
+import { SCRATCH_AGENT_HINT, SCRATCH_INTRO, SCRATCH_STARTERS } from "../AgentPanel";
 import { PlanPanel } from "../PlanPanel";
 import { ChatPanel } from "../ChatPanel";
 import { FileExplorer } from "../FileExplorer";
@@ -226,6 +227,9 @@ export function Workbench() {
                   Staged · {store.changes.hunkCount}
                 </button>
               ) : undefined,
+              ...(store.scratch
+                ? { starterPrompts: SCRATCH_STARTERS, emptyIntro: SCRATCH_INTRO, agentHint: SCRATCH_AGENT_HINT, dryRunIntro: false }
+                : {}),
               turnRole: agent.turnRole,
               onTurnRoleChange: agent.setTurnRole,
             }}

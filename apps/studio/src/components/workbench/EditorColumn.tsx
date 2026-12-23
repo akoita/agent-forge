@@ -211,6 +211,11 @@ export function EditorColumn({ visible }: { visible: boolean }) {
                 onOpenFolder={
                   conn.canOpenFolder ? () => viewDispatch({ type: "set", patch: { folderPicker: true } }) : undefined
                 }
+                onStartScratch={
+                  store.startScratch
+                    ? () => void store.startScratch?.().catch((err) => store.notices.reportError(err, "Failed to start a conversation."))
+                    : undefined
+                }
                 onDryRun={agent.activeSessionId && !agent.promptRunning ? store.runDryRun : undefined}
                 onFocusPrompt={store.focusPrompt}
               />

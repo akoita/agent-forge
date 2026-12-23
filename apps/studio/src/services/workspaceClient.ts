@@ -397,6 +397,18 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return data.workspaceRoot;
   }
 
+  async openScratch(): Promise<string> {
+    const resp = await this.send(this.url("/workspace/scratch"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return ((await resp.json()) as { workspaceRoot: string }).workspaceRoot;
+  }
+
   async listProjects(): Promise<ProjectsResponse> {
     const resp = await this.send(this.url("/workspace/projects"), { method: "GET", credentials: "include" });
     if (!resp.ok) {

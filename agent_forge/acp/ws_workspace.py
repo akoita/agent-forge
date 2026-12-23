@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
+from agent_forge.acp.scratch import scratch_root
 from agent_forge.acp.workspace import WorkspaceBridge
 
 if TYPE_CHECKING:
@@ -81,7 +82,8 @@ class WorkspaceHolder:
     @property
     def suggested_path(self) -> Path:
         """Folder the Studio picker starts from: the open workspace, else the launch folder."""
-        return self.root if self.root is not None else self._browse_start
+        root = self.root
+        return root if root is not None and root != scratch_root() else self._browse_start
 
     def require(self) -> WorkspaceBridge:
         """Return this request's project bridge or raise HTTP 409 when none is open."""
