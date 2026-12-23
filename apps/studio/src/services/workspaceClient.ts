@@ -431,6 +431,18 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return (await resp.json()) as ProjectsResponse;
   }
 
+  async projectShown(sessionId: string, active: boolean): Promise<void> {
+    const resp = await this.send(this.url("/workspace/projects/shown"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+      body: JSON.stringify({ path: this.project, sessionId, active }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+  }
+
   async closeProject(root: string): Promise<ProjectsResponse> {
     const resp = await this.send(`${this.baseUrl}/workspace/projects/close`, {
       method: "POST",

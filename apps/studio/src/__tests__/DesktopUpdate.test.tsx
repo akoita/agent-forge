@@ -1,9 +1,12 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { StudioRoot } from "../App";
+import { SLOW_INSTALL_MS } from "../components/InstallingUpdate";
 import { SettingsMenu } from "../components/SettingsMenu";
 import { UpdateButton } from "../components/UpdateButton";
 import { desktopQuit, useUnsavedCheck, type UpdateState } from "../state/desktopUpdates";
+import type { WorkspaceTransport } from "../types/workspace";
 
 const NONE: UpdateState = {
   current: "0.22.0",
@@ -145,5 +148,41 @@ describe("quitting", () => {
     unsaved = false;
     desktopQuit()!();
     expect(quit).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe("while an update installs", () => {
+  const INSTALLING: UpdateState = { ...AVAILABLE, phase: "installing" };
+  const transport = () =>
+    ({ resumeSession: vi.fn(async () => false), getWorkspaceRoot: () => "", listTree: vi.fn(async () => []) }) as unknown as WorkspaceTransport;
+
+  afterEach(() => vi.useRealTimers());
+
+  it("covers Studio with one calm message, and uncovers it when the install fails", async () => {
+    const { push } = desktop(AVAILABLE);
+    const { container } = render(<StudioRoot transport={transport()} />);
+    await screen.findByRole("button", { name: "Update to 0.23.0" });
+    push(INSTALLING);
+    const dialog = screen.getByRole("dialog", { name: "Updating to 0.23.0" });
+    expect(dialog).toHaveFocus();
+    expect(dialog).toHaveTextContent(/opens again by itself/);
+    expect(container.querySelector(".studio-projects")).toHaveAttribute("inert");
+    push(AVAILABLE);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(container.querySelector(".studio-projects")).not.toHaveAttribute("inert");
+  });
+
+  it("gives Studio back when the install takes too long", async () => {
+    const { push } = desktop(AVAILABLE);
+    const { container } = render(<StudioRoot transport={transport()} />);
+    await screen.findByRole("button", { name: "Update to 0.23.0" });
+    vi.useFakeTimers();
+    push(INSTALLING);
+    expect(screen.queryByRole("button", { name: "Back to Studio" })).toBeNull();
+    act(() => vi.advanceTimersByTime(SLOW_INSTALL_MS));
+    expect(screen.getByRole("link", { name: "Open download page" })).toHaveAttribute("href", AVAILABLE.notesUrl);
+    act(() => screen.getByRole("button", { name: "Back to Studio" }).click());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(container.querySelector(".studio-projects")).not.toHaveAttribute("inert");
   });
 });

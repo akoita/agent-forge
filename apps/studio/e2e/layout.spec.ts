@@ -177,3 +177,25 @@ for (const [width, height] of [[1024, 768], [1440, 900]]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
+
+test("a status message stays beside the side bar, off Settings", async ({ page }) => {
+  await mockBridge(page, { layout: null });
+  await connect(page);
+  const bar = page.getByRole("navigation", { name: "Views" });
+  const note = page.locator(".studio-footer.is-note");
+  const refresh = async () => {
+    await page.keyboard.press("Control+Shift+P");
+    await page.getByPlaceholder(/command/i).fill("Refresh");
+    await page.keyboard.press("Enter");
+    await expect(note).toBeVisible();
+    return (await note.boundingBox())!.x;
+  };
+  const barEnd = async () => {
+    const box = (await bar.boundingBox())!;
+    return box.x + box.width;
+  };
+  await expect(note).toHaveCount(0);
+  expect(await refresh()).toBeGreaterThanOrEqual(await barEnd());
+  await bar.getByRole("button", { name: "Expand" }).click();
+  expect(await refresh()).toBeGreaterThanOrEqual(await barEnd());
+});

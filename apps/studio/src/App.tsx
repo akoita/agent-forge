@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ConnectBar } from "./components/ConnectBar";
+import { InstallingUpdate } from "./components/InstallingUpdate";
 import { StudioDialogs, StudioFooter } from "./components/workbench/StudioChrome";
 import { Workbench } from "./components/workbench/Workbench";
 import type { EditorRenderer } from "./components/CodeEditorPane";
@@ -8,6 +9,7 @@ import { WebSocketACPClient, type WebSocketConstructor } from "./services/acpCli
 import { HttpWorkspaceClient } from "./services/workspaceClient";
 import { useUiUpdateCheck } from "./hooks/useUiUpdateCheck";
 import { StudioProvider } from "./state/StudioContext";
+import { useDesktopUpdate } from "./state/desktopUpdates";
 import { HeaderSlotContext } from "./state/headerSlot";
 import { useStudioCommands } from "./state/useStudioCommands";
 import { useStudioStore } from "./state/useStudioStore";
@@ -127,6 +129,24 @@ export function StudioApp({
  * agents carry on. A bridge that cannot scope requests gets one plain view.
  */
 export function StudioRoot(props: StudioAppProps) {
+  const update = useDesktopUpdate()?.state;
+  const installing = update?.phase === "installing";
+  const [dismissed, setDismissed] = useState(false);
+  useEffect(() => {
+    if (!installing) setDismissed(false);
+  }, [installing]);
+  const covered = installing && !dismissed;
+  return (
+    <>
+      <div className="studio-projects" inert={covered}>
+        <StudioProjects {...props} />
+      </div>
+      {covered ? <InstallingUpdate update={update} onDismiss={() => setDismissed(true)} /> : null}
+    </>
+  );
+}
+
+function StudioProjects(props: StudioAppProps) {
   const base = useMemo(() => props.transport ?? new HttpWorkspaceClient(), [props.transport]);
   const shell = useProjectShell(base);
   if (!shell) return <StudioApp {...props} transport={base} />;
