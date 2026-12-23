@@ -298,7 +298,8 @@ agent-forge run --task "Fix the flaky date parser test" --repo . \
 
 ### 9. Add tools, MCP servers and plugins
 
-- **MCP tools:** declare external MCP servers under `[mcp.servers]` in `agent-forge.toml`, then check them with `agent-forge mcp list`.
+- **GitHub and other services:** `agent-forge connections add github`, or any MCP server ([connections](features/connections.md)). Every change asks you first.
+- **MCP tools in config:** declare external MCP servers under `[mcp.servers]` in `agent-forge.toml`, then check them with `agent-forge mcp list`.
 - **Your own extension:** `agent-forge init-extension my-extension` scaffolds a package that adds tools and profiles. `agent-forge extensions list` shows what is loaded.
 - **Domain plugins** in [`plugins/`](../plugins): [cloud deployment](../plugins/cloud_deploy/README.md) with plan-before-apply, [EVM and Foundry](../plugins/evm_foundry/README.md), [Proof of Audit](../plugins/proof_of_audit/README.md) reports, and a [Harbor benchmark adapter](../plugins/harbor_adapter/README.md).
 

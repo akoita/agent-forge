@@ -28,6 +28,8 @@ agent-forge worktrees list --repo .
 agent-forge auth status
 ```
 
+For a service your agents post to, prefer a [connection](connections.md): it signs in for you, limits each call to the project and asks before every change.
+
 ## MCP protocol versions
 
 The client prefers the stateless `2026-07-28` revision and detects older servers itself:

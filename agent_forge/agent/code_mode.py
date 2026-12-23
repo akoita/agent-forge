@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.agent.approvals import ApprovalGate
+from agent_forge.agent.approvals import ApprovalGate, journal_allowed_change
 from agent_forge.agent.diagnostics import maybe_attach_post_edit_diagnostics
 from agent_forge.agent.hooks import active_hooks
 from agent_forge.agent.journal import compute_tool_idempotency_key, is_side_effecting_tool
@@ -300,6 +300,7 @@ class HostToolBridge:
             },
         )
         if decision.approved:
+            journal_allowed_change(self.journal, request, decision, self.run.iterations)
             return None
 
         denial_msg = f"Approval denied ({request.category}): {request.reason}" + (

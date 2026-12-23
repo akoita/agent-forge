@@ -13,7 +13,12 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.agent.approvals import ApprovalDecision, ApprovalGate, ApprovalRequest
+from agent_forge.agent.approvals import (
+    CONNECTION_CHANGE_CATEGORY,
+    ApprovalDecision,
+    ApprovalGate,
+    ApprovalRequest,
+)
 from agent_forge.agent.chat_cost import cost_report, format_usd
 from agent_forge.agent.context import ContextAssembly, ContextEngine, estimate_messages_tokens
 from agent_forge.agent.models import AgentConfig, AgentRun
@@ -55,6 +60,7 @@ if TYPE_CHECKING:
 
     from agent_forge.agent.session import DevSession, SessionStore, SessionSummary
     from agent_forge.config import ForgeConfig
+    from agent_forge.connections import ConnectionSession
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.worktree import IntegrationResult
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
@@ -193,6 +199,7 @@ class ChatSessionRuntime:
         self._last_activity_at: float | None = None
         self._tools: ToolRegistry | None = None
         self._mcp_manager: Any = None
+        self._connections: ConnectionSession | None = None
         self._undo_stack: list[TurnWorkspaceSnapshot] = []
 
         self.context_engine: ContextEngine = self.session.build_context_engine()
@@ -237,6 +244,11 @@ class ChatSessionRuntime:
         else:
             tools = self._tools_factory()
         attach_skill_tool(self.cfg, tools, self.session.repo_path)
+        from agent_forge.connections import ConnectionOptions, attach_connections
+
+        self._connections = await attach_connections(
+            self.cfg, tools, ConnectionOptions(), self.session.repo_path
+        )
         self._mcp_manager = await _attach_mcp_tools(self.cfg, tools, self.session.repo_path)
         self._tools = tools
         return tools
@@ -298,6 +310,9 @@ class ChatSessionRuntime:
             await self.close_sandbox()
         finally:
             try:
+                if self._connections is not None:
+                    await self._connections.close()
+                    self._connections = None
                 if self._mcp_manager is not None:
                     await self._mcp_manager.close()
                     self._mcp_manager = None
@@ -361,6 +376,7 @@ class ChatSessionRuntime:
             report_schema=None,
             discover_extensions=True,
             dev_session=self.session,
+            connections_note=self._connections.note if self._connections else "",
         )
         run_holder.append(agent_run)
         title_from_prompt(self.session, prompt)
@@ -1119,9 +1135,13 @@ class _CoordinatorApprovalGate:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
 
-    async def evaluate(self, request: ApprovalRequest) -> ApprovalDecision:
+    async def evaluate(
+        self, tool_name: str, arguments: dict[str, Any], *, tool: Any = None
+    ) -> tuple[ApprovalRequest | None, ApprovalDecision | None]:
         self._coordinator.finish_stream_line()
-        result: ApprovalDecision = await self._inner.evaluate(request)
+        result: tuple[ApprovalRequest | None, ApprovalDecision | None] = await self._inner.evaluate(
+            tool_name, arguments, tool=tool
+        )
         return result
 
 
@@ -1336,7 +1356,8 @@ def _resolve_turn_approval_gate(
         mode = getattr(existing, "mode", None) or runtime.approval_mode
         runtime.approval_gate = ApprovalGate(mode=str(mode), callback=_confirm_callback)
         return True, existing
-    if existing is not None and getattr(existing, "mode", "") == "prompt":
+    # Under automatic approval, a change in a connected service still asks.
+    if existing is not None and existing.can_ask(CONNECTION_CHANGE_CATEGORY):
         runtime.approval_gate = _CoordinatorApprovalGate(existing, coordinator)
         return True, existing
     return False, existing

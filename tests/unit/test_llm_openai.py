@@ -303,6 +303,7 @@ class TestOpenAIComplete:
         assert len(body["tools"]) == 1
         assert body["tools"][0]["type"] == "function"
         assert body["tools"][0]["name"] == "read_file"
+        assert body["tools"][0]["strict"] is False
 
     @respx.mock
     @pytest.mark.asyncio
