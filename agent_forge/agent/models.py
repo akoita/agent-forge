@@ -46,7 +46,7 @@ class AgentConfig:
     refusal_fallback: str = ""
     """Same-provider model to retry once on after a refusal; empty fails the run."""
     """Follow each step's tool results with the run's usage (#503); off in interactive sessions."""
-    model: str = "gemini-4-hydrogen"
+    model: str = "gemini-helium"
     provider: str = "gemini"  # "gemini" | "openai" | "anthropic"
     temperature: float = 0.0
     system_prompt: str | None = None  # Override default system prompt

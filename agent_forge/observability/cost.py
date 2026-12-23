@@ -46,9 +46,9 @@ _FALLBACK_PRICES: dict[str, dict[str, float]] = {
         "input_cost_per_token": 5e-07,
         "output_cost_per_token": 3e-06,
     },
-    "gemini-4-hydrogen": {
-        "input_cost_per_token": 7.5e-07,
-        "output_cost_per_token": 3.75e-06,
+    "gemini-helium": {
+        "input_cost_per_token": 1.5e-06,
+        "output_cost_per_token": 7.5e-06,
     },
     "gemini-4-neon": {
         "input_cost_per_token": 3e-06,
@@ -90,11 +90,11 @@ _FALLBACK_PRICES: dict[str, dict[str, float]] = {
         "input_cost_per_token": 5e-06,
         "output_cost_per_token": 2.5e-05,
     },
-    "claude-sonnet-5-5": {
+    "claude-sonnet-5-6": {
         "input_cost_per_token": 2e-06,
         "output_cost_per_token": 1e-05,
     },
-    "claude-opus-5-5": {
+    "claude-opus-5-6": {
         "input_cost_per_token": 4e-06,
         "output_cost_per_token": 2e-05,
     },
@@ -160,6 +160,8 @@ def _pricing_candidates_for_model(model: str) -> tuple[str, ...]:
         elif "/" in slug:
             suffix = slug.rsplit("/", 1)[-1]
             candidates.append(suffix)
+            # Gateways write ``claude-sonnet-5.6``; the table has ``claude-sonnet-5-6``.
+            candidates.append(suffix.replace(".", "-"))
         else:
             candidates.extend((f"gemini/{slug}", f"anthropic/{slug}", f"openai/{slug}"))
         candidates.append(f"openrouter/{slug}")

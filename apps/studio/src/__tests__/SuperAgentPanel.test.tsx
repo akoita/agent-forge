@@ -321,9 +321,9 @@ describe("SuperAgentPanel", () => {
             id: "model",
             name: "Model",
             type: "select",
-            currentValue: "gemini-4-hydrogen",
+            currentValue: "gemini-helium",
             options: [
-              { value: "gemini-4-hydrogen", name: "Gemini hydrogen" },
+              { value: "gemini-helium", name: "Gemini Helium" },
               { value: "claude-haiku-5-5", name: "Haiku" },
             ],
           },

@@ -68,16 +68,16 @@ describe("turn receipt", () => {
       agentForge: {
         receipt: {
           ...meta.agentForge.receipt,
-          model_fallback: { from: "claude-sonnet-5-5", to: "claude-opus-5-5" },
+          model_fallback: { from: "claude-sonnet-5-6", to: "claude-opus-5-6" },
         },
       },
     };
     const receipt = parseReceipt(fellBack)!;
-    expect(receipt.modelFallback).toEqual({ from: "claude-sonnet-5-5", to: "claude-opus-5-5" });
+    expect(receipt.modelFallback).toEqual({ from: "claude-sonnet-5-6", to: "claude-opus-5-6" });
     expect(parseReceipt(meta)!.modelFallback).toBeUndefined();
     render(<TurnReceiptCard receipt={receipt} onOpenLocation={vi.fn()} />);
     expect(screen.getByRole("note", { name: "Model switched" })).toHaveTextContent(
-      "claude-sonnet-5-5 declined a request; this turn finished on claude-opus-5-5.",
+      "claude-sonnet-5-6 declined a request; this turn finished on claude-opus-5-6.",
     );
   });
 

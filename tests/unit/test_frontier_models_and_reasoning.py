@@ -152,7 +152,7 @@ class TestCutOffReplies:
 
         # At the ceiling the cap cannot rise, so the cut-off reply is kept.
         cfg = AgentConfig(
-            model="claude-sonnet-5-5",
+            model="claude-sonnet-5-6",
             provider="anthropic",
             max_iterations=4,
             context_enabled=False,
@@ -226,7 +226,7 @@ class TestCutOffReplies:
 
         await bus.subscribe(EventType.ASSISTANT_PROGRESS, _on_progress)
         cfg = AgentConfig(
-            model="claude-sonnet-5-5", provider="anthropic", max_iterations=2, context_enabled=False
+            model="claude-sonnet-5-6", provider="anthropic", max_iterations=2, context_enabled=False
         )
         run = AgentRun(task="Do it", repo_path=str(tmp_path), config=cfg)
         result = await react_loop(
@@ -251,13 +251,13 @@ class TestFrontierCapabilitiesAndContextSizing:
         assert resolve_capabilities("openai", "gpt-6.2-1m").max_context_tokens == 1_000_000
 
         assert (
-            resolve_capabilities("anthropic", "claude-opus-5-5-1m").max_context_tokens == 1_000_000
+            resolve_capabilities("anthropic", "claude-opus-5-6-1m").max_context_tokens == 1_000_000
         )
         assert resolve_capabilities("gemini", "gemini-4-neon").max_context_tokens == 1_000_000
 
         ant_caps = AnthropicProvider(
             api_key="test-key", capability_overrides={"max_context_tokens": 500_000}
-        ).capabilities("claude-opus-5-5")
+        ).capabilities("claude-opus-5-6")
         assert ant_caps.max_context_tokens == 500_000
 
         gem_caps = GeminiProvider(
@@ -297,7 +297,7 @@ class TestReasoningPayloadsAndCliProfileWiring:
         respx.post(url).respond(
             200,
             json={
-                "model": "claude-opus-5-5",
+                "model": "claude-opus-5-6",
                 "stop_reason": "end_turn",
                 "content": [{"type": "text", "text": "Done"}],
                 "usage": {"input_tokens": 10, "output_tokens": 5},
@@ -307,13 +307,17 @@ class TestReasoningPayloadsAndCliProfileWiring:
         await provider.complete(
             [Message(role=Role.USER, content="Solve")],
             config=LLMConfig(
-                model="claude-opus-5-5",
+                model="claude-opus-5-6",
                 thinking_mode="adaptive",
                 reasoning_effort="high",
             ),
         )
         body = json.loads(respx.calls[0].request.content)
-        assert body["thinking"] == {"type": "adaptive", "display": "updates"}
+        assert body["thinking"] == {
+            "type": "adaptive",
+            "display": "updates",
+            "block_binding": {"prefix_mismatch_behavior": "drop_block"},
+        }
         assert body["output_config"] == {"effort": "high"}
 
         await provider.complete(
@@ -385,7 +389,7 @@ class TestReasoningPayloadsAndCliProfileWiring:
         cfg_file.write_text(
             "[model_profiles.frontier]\n"
             'provider = "anthropic"\n'
-            'model = "claude-opus-5-5-custom"\n'
+            'model = "claude-opus-5-6-custom"\n'
             "input_cost_per_million = 15.0\n"
             "output_cost_per_million = 75.0\n"
             'thinking_mode = "adaptive"\n'
@@ -395,15 +399,15 @@ class TestReasoningPayloadsAndCliProfileWiring:
         cfg = load_config(project_path=cfg_file, user_path=tmp_path / "none.toml")
         _apply_model_profile(cfg, "frontier")
         agent_cfg = _build_agent_config(cfg, cfg.agent.default_provider)
-        assert agent_cfg.model == "claude-opus-5-5-custom"
+        assert agent_cfg.model == "claude-opus-5-6-custom"
         assert agent_cfg.thinking_mode == "adaptive"
         assert agent_cfg.reasoning_effort == "high"
-        assert agent_cfg.pricing_overrides["claude-opus-5-5-custom"][
+        assert agent_cfg.pricing_overrides["claude-opus-5-6-custom"][
             "input_cost_per_token"
         ] == pytest.approx(15e-6)
         assert (
             build_pricing_overrides(cfg)["*"]
-            == agent_cfg.pricing_overrides["claude-opus-5-5-custom"]
+            == agent_cfg.pricing_overrides["claude-opus-5-6-custom"]
         )
 
         with (
@@ -466,7 +470,7 @@ class TestRefusalFallback:
     def _run(tmp_path: Path, fallback: str) -> AgentRun:
         thinking = {"type": "thinking", "thinking": "", "signature": "sig"}
         cfg = AgentConfig(
-            model="claude-sonnet-5-5",
+            model="claude-sonnet-5-6",
             provider="anthropic",
             max_iterations=3,
             context_enabled=False,
@@ -487,7 +491,7 @@ class TestRefusalFallback:
     @pytest.mark.asyncio
     async def test_refusal_retries_once_on_the_fallback_model(self, tmp_path: Path) -> None:
         calls: list[tuple[str, list[Message]]] = []
-        run = self._run(tmp_path, "claude-opus-5-5")
+        run = self._run(tmp_path, "claude-opus-5-6")
         bus = EventBus()
         seen: list[dict[str, Any]] = []
 
@@ -497,18 +501,18 @@ class TestRefusalFallback:
         await bus.subscribe(EventType.MODEL_FALLBACK, _on_fallback)
         result = await react_loop(
             run,
-            self._llm({"claude-sonnet-5-5"}, calls),
+            self._llm({"claude-sonnet-5-6"}, calls),
             ToolRegistry(),
             _NoopSandbox(),
             event_bus=bus,
         )  # type: ignore[arg-type]
 
         assert result.state == RunState.COMPLETED
-        assert [model for model, _ in calls] == ["claude-sonnet-5-5", "claude-opus-5-5"]
+        assert [model for model, _ in calls] == ["claude-sonnet-5-6", "claude-opus-5-6"]
         # Another model cannot read the first model's thinking blocks.
         assert all(not m.reasoning_blocks for m in calls[1][1])
         assert (
-            seen and seen[0]["from"] == "claude-sonnet-5-5" and seen[0]["to"] == "claude-opus-5-5"
+            seen and seen[0]["from"] == "claude-sonnet-5-6" and seen[0]["to"] == "claude-opus-5-6"
         )
 
     @pytest.mark.asyncio
@@ -516,7 +520,7 @@ class TestRefusalFallback:
         calls: list[tuple[str, list[Message]]] = []
         run = self._run(tmp_path, "")
         result = await react_loop(
-            run, self._llm({"claude-sonnet-5-5"}, calls), ToolRegistry(), _NoopSandbox()
+            run, self._llm({"claude-sonnet-5-6"}, calls), ToolRegistry(), _NoopSandbox()
         )  # type: ignore[arg-type]
         assert result.state == RunState.FAILED
         assert "declined" in (result.error or "")
@@ -525,12 +529,12 @@ class TestRefusalFallback:
     @pytest.mark.asyncio
     async def test_a_second_refusal_fails_the_run(self, tmp_path: Path) -> None:
         calls: list[tuple[str, list[Message]]] = []
-        run = self._run(tmp_path, "claude-opus-5-5")
+        run = self._run(tmp_path, "claude-opus-5-6")
         result = await react_loop(
             run,
-            self._llm({"claude-sonnet-5-5", "claude-opus-5-5"}, calls),
+            self._llm({"claude-sonnet-5-6", "claude-opus-5-6"}, calls),
             ToolRegistry(),
             _NoopSandbox(),
         )  # type: ignore[arg-type]
         assert result.state == RunState.FAILED
-        assert [model for model, _ in calls] == ["claude-sonnet-5-5", "claude-opus-5-5"]
+        assert [model for model, _ in calls] == ["claude-sonnet-5-6", "claude-opus-5-6"]

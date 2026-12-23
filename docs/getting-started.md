@@ -115,10 +115,10 @@ Set the variable for the provider you want. Agent Forge reads keys from the envi
 
 | Provider | Environment variable | Example flags | Notes |
 | --- | --- | --- | --- |
-| Google Gemini | `GEMINI_API_KEY` | none, it is the default (`gemini-4-hydrogen`) | A **free-tier** key from [Google AI Studio](https://aistudio.google.com/apikey) is enough to try these examples on `gemini-4-hydrogen`, within its daily quota. `gemini-4-carbon` and `gemini-4-neon` need a paid tier. |
-| Anthropic Claude | `ANTHROPIC_API_KEY` | `--provider anthropic --model claude-haiku-5-5` | Haiku 5.5 is the cheapest. Sonnet 5.5, Opus 5.5 and Fable 5.2 also work. |
+| Google Gemini | `GEMINI_API_KEY` | none, it is the default (`gemini-helium`) | A **free-tier** key from [Google AI Studio](https://aistudio.google.com/apikey) is enough to try these examples on `gemini-helium`, within its daily quota. `gemini-4-carbon` and `gemini-4-neon` need a paid tier. |
+| Anthropic Claude | `ANTHROPIC_API_KEY` | `--provider anthropic --model claude-haiku-5-5` | Haiku 5.5 is the cheapest. Sonnet 5.6, Opus 5.6 and Fable 5.2 also work. |
 | OpenAI | `OPENAI_API_KEY` | `--provider openai --model gpt-6-luna` | GPT-6 Luna is the cheapest. GPT-6.2 Sol and Astra also work. |
-| OpenRouter | `OPENROUTER_API_KEY` | `--provider openrouter --model anthropic/claude-sonnet-5-5` | One key for many vendors. |
+| OpenRouter | `OPENROUTER_API_KEY` | `--provider openrouter --model anthropic/claude-sonnet-5.6` | One key for many vendors. |
 | Local model (Ollama, vLLM, llama.cpp) | none | `--provider openai-compatible --base-url http://localhost:11434/v1 --model <name>` | No key and no cloud. Quality depends on the model. |
 
 ```bash

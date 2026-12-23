@@ -53,7 +53,7 @@ class AgentSettings(BaseModel):
     #: request (Claude's ``refusal`` stop). Empty: the run fails with the reason.
     refusal_fallback: str = ""
     default_provider: str = "gemini"
-    default_model: str = "gemini-4-hydrogen"
+    default_model: str = "gemini-helium"
     temperature: float = 0.0
     system_prompt_path: str = ""
     approval_mode: Literal["auto", "prompt", "deny"] = "auto"
@@ -392,9 +392,24 @@ class MCPSettings(BaseModel):
 # Models each built-in provider offers in model pickers (for example Studio) when
 # its settings list none. Keep to the supported families only.
 DEFAULT_PROVIDER_MODELS: dict[str, tuple[str, ...]] = {
-    "gemini": ("gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"),
+    "gemini": ("gemini-helium", "gemini-4-carbon", "gemini-4-neon"),
     "openai": ("gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"),
-    "anthropic": ("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-2"),
+    "anthropic": (
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
+        "claude-haiku-5-5",
+        "claude-fable-5-2",
+    ),
+}
+
+
+# Models dropped from the lists above, with the one that took their place. A model
+# remembered from an earlier pick moves on; one named in settings is left alone.
+REPLACED_MODELS: dict[str, str] = {
+    "gemini-4-hydrogen": "gemini-helium",
+    "claude-sonnet-5-5": "claude-sonnet-5-6",
+    "claude-opus-5-5": "claude-opus-5-6",
+    "anthropic/claude-sonnet-5-5": "anthropic/claude-sonnet-5.6",
 }
 
 
@@ -418,7 +433,7 @@ def _default_providers() -> dict[str, ProviderSettings]:
     return {
         "gemini": ProviderSettings(
             api_key_env="GEMINI_API_KEY",
-            default_model="gemini-4-hydrogen",
+            default_model="gemini-helium",
         ),
         "openai": ProviderSettings(
             api_key_env="OPENAI_API_KEY",
@@ -426,7 +441,7 @@ def _default_providers() -> dict[str, ProviderSettings]:
         ),
         "anthropic": ProviderSettings(
             api_key_env="ANTHROPIC_API_KEY",
-            default_model="claude-sonnet-5-5",
+            default_model="claude-sonnet-5-6",
         ),
         "openai-compatible": ProviderSettings(
             api_key_env="",
@@ -437,7 +452,7 @@ def _default_providers() -> dict[str, ProviderSettings]:
         ),
         "openrouter": ProviderSettings(
             api_key_env="OPENROUTER_API_KEY",
-            default_model="anthropic/claude-sonnet-5-5",
+            default_model="anthropic/claude-sonnet-5.6",
             base_url="https://openrouter.ai/api/v1",
             api_mode="chat_completions",
         ),

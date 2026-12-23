@@ -107,10 +107,10 @@ def test_cheaper_models_are_priced_below_the_current_one() -> None:
     config = ForgeConfig()
     config.model_profiles = {
         "fast": ModelProfileSettings(provider="anthropic", model="claude-haiku-5-5"),
-        "deep": ModelProfileSettings(provider="anthropic", model="claude-opus-5-5"),
+        "deep": ModelProfileSettings(provider="anthropic", model="claude-opus-5-6"),
         "local": ModelProfileSettings(provider="openai", model="my-unpriced-model"),
     }
-    cheaper = cheaper_model_options("claude-sonnet-5-5", "anthropic", config)
+    cheaper = cheaper_model_options("claude-sonnet-5-6", "anthropic", config)
     # Haiku only: Gemini is cheaper too, but a model switch keeps the provider.
     assert [option["value"] for option in cheaper] == ["claude-haiku-5-5"]
     assert cheaper_model_options("claude-haiku-5-5", "anthropic", config) == []
@@ -128,4 +128,4 @@ def test_anthropic_prompt_tokens_count_cached_tokens() -> None:
     assert usage.total_tokens == 10_169
     # Sonnet 5.5: 1,119 uncached at $2/M, 9,000 cache reads at $0.10/M, 50 out at $10/M.
     expected = 1_119 * 2e-6 + 9_000 * 1e-7 + 50 * 1e-5
-    assert _estimate_cost(usage, "claude-sonnet-5-5") == pytest.approx(expected)
+    assert _estimate_cost(usage, "claude-sonnet-5-6") == pytest.approx(expected)
