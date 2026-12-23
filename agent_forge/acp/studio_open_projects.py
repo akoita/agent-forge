@@ -128,8 +128,7 @@ class OpenProjects:
             state = _SavedState(
                 active=str(active) if active is not None else None,
                 projects=[
-                    _SavedProject(root=str(root), session=self.session(root))
-                    for root in roots
+                    _SavedProject(root=str(root), session=self.session(root)) for root in roots
                 ],
             )
             try:
