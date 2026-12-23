@@ -5,9 +5,9 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from agent_forge.acp.supervisor import build_supervisor_prompt
 from agent_forge.agent.guidelines import AGENT_GUIDELINES, format_guidelines
 from agent_forge.agent.prompts import build_hosted_system_prompt, build_system_prompt
+from agent_forge.super_agent.supervisor import build_supervisor_prompt
 
 _PAGE = Path(__file__).parents[2] / "docs" / "features" / "agent-guidelines.md"
 

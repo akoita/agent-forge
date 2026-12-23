@@ -15,7 +15,6 @@ import pytest
 import respx
 from click.testing import CliRunner
 
-from agent_forge.acp.turn_roles import SUPERVISOR_ROLE
 from agent_forge.agent.approvals import (
     ALLOW_CHANGE_DECIDER,
     CONNECTION_CHANGE_CATEGORY,
@@ -44,6 +43,7 @@ from agent_forge.connections.service import (
     from_description,
     review,
 )
+from agent_forge.super_agent.turn_roles import SUPERVISOR_ROLE
 from agent_forge.tools.base import ToolRegistry
 from agent_forge.tools.sandbox_permission import is_session_grantable
 

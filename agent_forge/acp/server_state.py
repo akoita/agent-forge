@@ -22,10 +22,6 @@ from agent_forge.acp.session_worktrees import (
     SessionWorktree,
 )
 from agent_forge.acp.staging import STAGED_DIR_KEY
-from agent_forge.acp.supervisor import (
-    AGENT_ROLE,
-    SUPERVISOR_ROLE,
-)
 from agent_forge.agent.access import shell_command
 from agent_forge.agent.approvals import (
     ApprovalGate,
@@ -43,6 +39,10 @@ from agent_forge.agent.session import DevSession, SessionStore, SessionSummary
 from agent_forge.config import ForgeConfig, MCPServerSettings
 from agent_forge.observability import get_logger
 from agent_forge.orchestration.events import EventBus
+from agent_forge.super_agent.supervisor import (
+    AGENT_ROLE,
+    SUPERVISOR_ROLE,
+)
 from agent_forge.tools.base import WORKSPACE_ROOT, Tool, ToolResult, validate_path
 from agent_forge.tools.sandbox_permission import (
     is_session_grantable,
@@ -54,12 +54,12 @@ if TYPE_CHECKING:
     from agent_forge.acp.session_checkpoints import (
         SessionCheckpoints,
     )
-    from agent_forge.acp.super_swarms import SwarmService
-    from agent_forge.acp.super_threads import ThreadService
     from agent_forge.agent.context import ContextEngine
     from agent_forge.llm.base import ImageContent
     from agent_forge.sandbox.base import Sandbox
     from agent_forge.sandbox.warm import WarmSandboxPool
+    from agent_forge.super_agent.super_swarms import SwarmService
+    from agent_forge.super_agent.super_threads import ThreadService
 
 logger = get_logger("acp")
 

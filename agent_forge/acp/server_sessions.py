@@ -20,7 +20,6 @@ from agent_forge.acp.protocol import (
     make_error,
     make_notification,
     make_response,
-    model_providers,
     translate_acp_mcp_servers,
 )
 from agent_forge.acp.scratch import (
@@ -51,10 +50,6 @@ from agent_forge.acp.session_worktrees import (
     SessionWorktreeError,
     create_session_worktree,
 )
-from agent_forge.acp.supervisor import (
-    AGENT_ROLE,
-    SUPERVISOR_ROLE,
-)
 from agent_forge.agent.permission_levels import (
     DEFAULT_PERMISSION_LEVEL,
     level_for_approval_mode,
@@ -62,7 +57,12 @@ from agent_forge.agent.permission_levels import (
 )
 from agent_forge.agent.session import DevSession, validate_session_id
 from agent_forge.config import MCPServerSettings
+from agent_forge.llm.model_choice import model_providers
 from agent_forge.observability import get_logger
+from agent_forge.super_agent.supervisor import (
+    AGENT_ROLE,
+    SUPERVISOR_ROLE,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable

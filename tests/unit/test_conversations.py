@@ -44,7 +44,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for module in (
         "agent_forge.agent.persistence",
         "agent_forge.agent.session",
-        "agent_forge.acp.shadow_repo",
+        "agent_forge.super_agent.shadow_repo",
         "agent_forge.orchestration.super_agent_store",
         "agent_forge.orchestration.worktree",
     ):

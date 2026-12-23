@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from agent_forge.acp.swarm_review import _clip, _json_block
+from agent_forge.super_agent.swarm_review import _clip, _json_block
 
 VERDICTS = ("supported", "rejected", "inconclusive")
 

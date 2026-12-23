@@ -10,16 +10,16 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_forge.acp.server import ACPServer
-from agent_forge.acp.super_threads import ThreadService
-from agent_forge.acp.supervisor import (
-    build_supervisor_prompt,
-    supervisor_web_access,
-    with_supervisor_web_tools,
-)
 from agent_forge.agent.session import SessionStore
 from agent_forge.config import ForgeConfig, WebSettings
 from agent_forge.llm.base import LLMResponse, TokenUsage
 from agent_forge.llm.capabilities import ProviderCapabilities
+from agent_forge.super_agent.super_threads import ThreadService
+from agent_forge.super_agent.supervisor import (
+    build_supervisor_prompt,
+    supervisor_web_access,
+    with_supervisor_web_tools,
+)
 from agent_forge.tools.base import ToolRegistry
 from agent_forge.tools.web import WebAccess, WebDeniedError
 

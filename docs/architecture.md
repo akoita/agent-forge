@@ -137,8 +137,9 @@ graph TD
 | Plans and their checks | `agent/session_plan.py` |
 | Checkpoints, undo and rewind | `workspace_history/` |
 | Access levels, "always allow" answers and the approval gate | `agent/access.py`, `agent/permission_levels.py` |
+| Super-Agent turns, threads and swarms | `super_agent/` (only Studio offers them today) |
 
-`agent_forge/acp/` also still holds staged mode and the Super-Agent's threads. These are not specific to Studio, and move to the core when a second interface needs them.
+`agent_forge/acp/` also still holds staged mode, which is not specific to Studio. It moves to the core when a second interface needs it.
 
 `scripts/check_boundaries.py` fails when the core imports an interface or one interface imports another. Only `cli/acp.py` and `cli/studio.py`, which start the server, and `eval/`, which measures it, are exempt.
 

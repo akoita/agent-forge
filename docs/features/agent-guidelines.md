@@ -51,7 +51,7 @@ The guidelines steer the model, and a model can miss one. The harness enforces t
 
 ## The rest of the system prompt
 
-The full prompt also holds the task, the editing and checking rules, facts about the sandbox, and your project's instruction files. [`prompts.py`](../../agent_forge/agent/prompts.py) builds it for the coding agent and hosted runs, and [`supervisor.py`](../../agent_forge/acp/supervisor.py) for the Super-Agent chat.
+The full prompt also holds the task, the editing and checking rules, facts about the sandbox, and your project's instruction files. [`prompts.py`](../../agent_forge/agent/prompts.py) builds it for the coding agent and hosted runs, and [`supervisor.py`](../../agent_forge/super_agent/supervisor.py) for the Super-Agent chat.
 
 ## Change what your agents are told
 

@@ -12,13 +12,13 @@ from urllib.parse import unquote
 from agent_forge import __version__
 from agent_forge.acp.model_options import model_option_meta
 from agent_forge.acp.session_admin import kept_turn_cards
-from agent_forge.acp.turn_roles import AGENT_ROLE, turn_role
 from agent_forge.agent.models import RunState
 from agent_forge.agent.permission_levels import DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_INFO
 from agent_forge.agent.run_limits import strip_note
-from agent_forge.config import ForgeConfig, MCPServerSettings, provider_models
+from agent_forge.config import ForgeConfig, MCPServerSettings
 from agent_forge.llm.base import ImageContent, Role
-from agent_forge.llm.model_choice import cheaper_models
+from agent_forge.llm.model_choice import cheaper_models, model_providers
+from agent_forge.super_agent.turn_roles import AGENT_ROLE, turn_role
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -136,38 +136,6 @@ def build_session_modes(current_mode_id: str) -> dict[str, Any]:
         "availableModes": [dict(item) for item in ACP_MODES],
         "currentModeId": mode,
     }
-
-
-def model_providers(cfg: ForgeConfig) -> dict[str, list[str]]:
-    """Map each configured model id to the providers that serve it.
-
-    Studio lists every provider's default model and every model profile in one
-    picker. Picking one must also switch the provider, or the request goes to
-    the wrong API (for example an OpenRouter model id sent to Gemini).
-
-    Args:
-        cfg: Loaded configuration.
-
-    Returns:
-        Model id to provider names, in configuration order.
-    """
-    mapping: dict[str, list[str]] = {}
-
-    def _add(model: str, provider: str) -> None:
-        cleaned = model.strip()
-        if not cleaned or not provider:
-            return
-        providers = mapping.setdefault(cleaned, [])
-        if provider not in providers:
-            providers.append(provider)
-
-    _add(cfg.agent.default_model, cfg.agent.default_provider)
-    for prov_name, prov in cfg.providers.items():
-        for model in provider_models(prov_name, prov):
-            _add(model, prov_name)
-    for profile in cfg.model_profiles.values():
-        _add(profile.model, profile.provider)
-    return mapping
 
 
 def _model_select_options(

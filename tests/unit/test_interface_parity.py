@@ -10,7 +10,6 @@ import pytest
 from click.testing import CliRunner
 
 from agent_forge.acp.server import ACPServer
-from agent_forge.acp.supervisor import SUPERVISOR_ROLE
 from agent_forge.agent.chat import ChatSessionRuntime, _agent_config_from_runtime, run_chat_repl
 from agent_forge.agent.runner import build_agent_config
 from agent_forge.agent.session import DevSession, SessionStore
@@ -19,6 +18,7 @@ from agent_forge.config import ForgeConfig
 from agent_forge.error_catalog import describe_error
 from agent_forge.llm.base import LLMResponse, Message, Role, TokenUsage, ToolCall
 from agent_forge.model_preference import remember_model
+from agent_forge.super_agent.supervisor import SUPERVISOR_ROLE
 from agent_forge.tools import create_default_registry
 from tests.unit.test_cli_chat_and_session import _ScriptedLLM, _WarmDummySandbox
 

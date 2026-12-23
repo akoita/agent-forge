@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, Any
 from fastapi.testclient import TestClient
 
 from agent_forge.acp import ACPServer
-from agent_forge.acp.super_thread_state import _ThreadRuntime
 from agent_forge.acp.ws_transport import create_acp_ws_app
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.session import SessionStore
+from agent_forge.super_agent.super_thread_state import _ThreadRuntime
 
 if TYPE_CHECKING:
     from pathlib import Path

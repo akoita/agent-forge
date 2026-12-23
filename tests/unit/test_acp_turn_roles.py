@@ -11,20 +11,20 @@ import pytest
 from agent_forge.acp.protocol import build_replay_updates
 from agent_forge.acp.server import ACPServer
 from agent_forge.acp.server_state import ACPSession
-from agent_forge.acp.super_threads import ThreadService
-from agent_forge.acp.supervisor import NullSandbox, create_supervisor_registry
-from agent_forge.acp.turn_roles import (
+from agent_forge.agent.approvals import LANDING_CATEGORY
+from agent_forge.agent.session import DevSession, SessionStore
+from agent_forge.config import ForgeConfig
+from agent_forge.llm.base import LLMResponse, TokenUsage, ToolCall
+from agent_forge.llm.capabilities import ProviderCapabilities
+from agent_forge.super_agent.super_threads import ThreadService
+from agent_forge.super_agent.supervisor import NullSandbox, create_supervisor_registry
+from agent_forge.super_agent.turn_roles import (
     AGENT_ROLE,
     AGENT_SHARED_CHAT_NOTE,
     SUPERVISOR_PROMPT_OPENING,
     SUPERVISOR_ROLE,
     prompt_role,
 )
-from agent_forge.agent.approvals import LANDING_CATEGORY
-from agent_forge.agent.session import DevSession, SessionStore
-from agent_forge.config import ForgeConfig
-from agent_forge.llm.base import LLMResponse, TokenUsage, ToolCall
-from agent_forge.llm.capabilities import ProviderCapabilities
 from agent_forge.testing import FolderSandbox
 
 from .test_acp_stateful_sessions import _collect_until_id, _QueueReader, _QueueWriter
