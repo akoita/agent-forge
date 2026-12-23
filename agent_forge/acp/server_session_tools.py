@@ -22,7 +22,13 @@ from agent_forge.acp.session_admin import (
     fork_session,
     session_receipts,
 )
-from agent_forge.acp.session_plan import (
+from agent_forge.acp.session_worktrees import (
+    WORKTREE_KEY,
+    SessionWorktree,
+    merge_session_worktree,
+)
+from agent_forge.agent.session import validate_session_id
+from agent_forge.agent.session_plan import (
     PlanError,
     add_comment,
     apply_user_edit,
@@ -30,12 +36,6 @@ from agent_forge.acp.session_plan import (
     remove_comment,
     save_plan,
 )
-from agent_forge.acp.session_worktrees import (
-    WORKTREE_KEY,
-    SessionWorktree,
-    merge_session_worktree,
-)
-from agent_forge.agent.session import validate_session_id
 from agent_forge.agent.session_title import rename
 from agent_forge.observability import get_logger
 

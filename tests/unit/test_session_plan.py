@@ -10,7 +10,9 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from agent_forge.acp import ACPServer
-from agent_forge.acp.session_plan import (
+from agent_forge.agent.journal import JournalEntry
+from agent_forge.agent.session import SessionStore
+from agent_forge.agent.session_plan import (
     CHECK_FAILED,
     CHECK_MET,
     CHECK_NOT_RUN,
@@ -24,8 +26,6 @@ from agent_forge.acp.session_plan import (
     remove_comment,
     turn_task,
 )
-from agent_forge.agent.journal import JournalEntry
-from agent_forge.agent.session import SessionStore
 from agent_forge.config import ForgeConfig
 from agent_forge.llm.base import LLMResponse, Message, Role, TokenUsage, ToolCall
 from agent_forge.tools.base import Tool, ToolRegistry, ToolResult

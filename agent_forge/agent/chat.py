@@ -19,7 +19,9 @@ from agent_forge.agent.approvals import (
     ApprovalGate,
     ApprovalRequest,
 )
+from agent_forge.agent.chat_apply import format_apply_result, parse_apply_args
 from agent_forge.agent.chat_cost import cost_report, format_usd
+from agent_forge.agent.chat_plan import plan_command, render_for_user
 from agent_forge.agent.chat_rewind import rewind_command, undo_command
 from agent_forge.agent.context import ContextAssembly, ContextEngine, estimate_messages_tokens
 from agent_forge.agent.models import AgentConfig, AgentRun
@@ -35,6 +37,12 @@ from agent_forge.agent.runner import (
     build_sandbox_config,
     execute_agent_run,
 )
+from agent_forge.agent.session_plan import (
+    SessionPlanBoard,
+    begin_plan_turn,
+    finish_plan_turn,
+    load_plan,
+)
 from agent_forge.agent.session_title import (
     SessionTitler,
     TitleWriter,
@@ -48,12 +56,14 @@ from agent_forge.host_git import safe_git_argv
 from agent_forge.model_preference import remember_model
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.worktree import WorktreeManager, is_git_repo
+from agent_forge.tools.update_plan import UpdatePlanTool
 from agent_forge.workspace_history import WorkspaceHistory
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from typing import Literal
 
+    from agent_forge.agent.journal import JournalEntry
     from agent_forge.agent.session import DevSession, SessionStore, SessionSummary
     from agent_forge.config import ForgeConfig
     from agent_forge.connections import ConnectionSession
@@ -72,6 +82,9 @@ _HELP_TEXT = """Available slash commands:
   /rewind [<turn> [--code | --conversation] | undo]
                           List the turns, go back to before one (files, conversation or
                           both), or take the last rewind or undo of the files back
+  /plan [<request> | go | comment <step> <text> | clear]
+                          Show the plan, have the agent write one without changing
+                          anything, carry it out, or comment on a step
   /subagents              List committed subagent worker branches ready for integration
   /apply <branch> [--strategy merge|rebase]
                           Integrate a committed subagent worker branch into HEAD
@@ -107,6 +120,15 @@ def _extract_reply(run: AgentRun) -> str:
         if msg.role.value == "assistant" and msg.content:
             return msg.content
     return ""
+
+
+def _journal_entries(run_id: str) -> list[JournalEntry]:
+    from agent_forge.agent.journal import RunJournal
+
+    try:
+        return RunJournal(run_id).load()
+    except (OSError, ValueError):
+        return []
 
 
 def _resolve_default_api_key(cfg: ForgeConfig, provider_name: str) -> str:
@@ -328,9 +350,17 @@ class ChatSessionRuntime:
         verify_command: str | None = None,
         on_sandbox_started: Callable[[Sandbox], None] | None = None,
         stream_tokens: bool = False,
+        plan_mode: bool = False,
     ) -> AgentRun:
-        """Execute a single conversational turn using the warm session sandbox."""
+        """Execute a single conversational turn using the warm session sandbox.
+
+        With *plan_mode* the agent only reads and writes the session's plan.
+        """
         tools = await self._ensure_tools()
+        tools.register(
+            UpdatePlanTool(SessionPlanBoard(self.session, self._plan_changed)), replace=True
+        )
+        gate = ApprovalGate(mode="deny", read_only=True) if plan_mode else self.approval_gate
         sandbox, sandbox_cfg = await self._ensure_sandbox()
 
         agent_cfg = _agent_config_from_runtime(
@@ -358,13 +388,14 @@ class ChatSessionRuntime:
             llm_factory=lambda: self._build_llm(agent_cfg.provider),
             sandbox_factory=self._sandbox_factory,
             event_bus=event_bus,
-            approval_gate=self.approval_gate,
+            approval_gate=gate,
             cancellation_token=cancellation_token,
             react_loop_fn=self._react_loop_fn,
         )
 
+        task, _ = begin_plan_turn(self.session, prompt, plan_mode=plan_mode)
         agent_run = _prepare_agent_run_for_task(
-            prompt,
+            task,
             self.session.repo_path,
             tools,
             sandbox_cfg,
@@ -393,7 +424,7 @@ class ChatSessionRuntime:
                 sandbox,
                 repo_path=self.session.repo_path,
                 event_bus=event_bus,
-                approval_gate=self.approval_gate,
+                approval_gate=gate,
                 cancellation_token=cancellation_token,
                 verify_command=verify_command,
                 context_engine=self.context_engine,
@@ -409,10 +440,14 @@ class ChatSessionRuntime:
             run=result_run,
             context_engine=self.context_engine,
         )
+        finish_plan_turn(self.session, _journal_entries(result_run.id), turn_number)
         self.session_store.save(self.session)
         self._titler.start(self.session, self.cfg, agent_cfg.provider, agent_cfg.model)
         self._last_activity_at = self._clock()
         return result_run
+
+    async def _plan_changed(self, _plan: dict[str, Any]) -> None:
+        self.session_store.save(self.session)
 
     async def _start_history(self, turn: int, prompt: str, event_bus: EventBus) -> None:
         """Checkpoint the folder now, and after each tool call of the turn."""
@@ -705,6 +740,11 @@ class ChatSessionRuntime:
             },
         )
 
+    async def _handle_plan_command(self, text: str) -> SlashCommandResult:
+        output, payload = plan_command(self.session, text)
+        self.session_store.save(self.session)
+        return SlashCommandResult(handled=True, output=output, payload=payload)
+
     def _reset_context_engine(self) -> None:
         """Rebuild the context engine after the conversation was cut or replaced."""
         self.context_engine = self.session.build_context_engine()
@@ -815,7 +855,7 @@ class ChatSessionRuntime:
         )
 
     async def _handle_apply_command(self, args: list[str]) -> SlashCommandResult:
-        branch, strategy, usage_err = _parse_apply_args(args)
+        branch, strategy, usage_err = parse_apply_args(args)
         if usage_err is not None or branch is None:
             return SlashCommandResult(
                 handled=True,
@@ -824,7 +864,7 @@ class ChatSessionRuntime:
         res = await self.apply_subagent_branch(branch, strategy=strategy)
         return SlashCommandResult(
             handled=True,
-            output=_format_apply_result(res),
+            output=format_apply_result(res),
             payload={
                 "branch": res.branch,
                 "target_branch": res.target_branch,
@@ -1037,6 +1077,7 @@ class ChatSessionRuntime:
             "/diff": lambda: self._handle_diff_command(args),
             "/undo": lambda: self._handle_undo_command(args),
             "/rewind": lambda: self._handle_rewind_command(args),
+            "/plan": lambda: self._handle_plan_command(stripped[len("/plan") :]),
             "/subagents": self._handle_subagents_command,
             "/apply": lambda: self._handle_apply_command(args),
             "/sessions": lambda: self._handle_sessions_command(args),
@@ -1134,51 +1175,6 @@ class _CoordinatorApprovalGate:
 def _truncate_value(value: Any, *, max_len: int = 56) -> str:
     text = str(value).replace("\n", "\\n")
     return text[: max_len - 3] + "..." if len(text) > max_len else text
-
-
-def _parse_apply_args(
-    args: list[str],
-) -> tuple[str | None, Literal["merge", "rebase"], str | None]:
-    usage = "Usage: /apply <branch> [--strategy merge|rebase]"
-    branch: str | None = None
-    strategy: Literal["merge", "rebase"] = "merge"
-    idx = 0
-    while idx < len(args):
-        tok = args[idx]
-        if tok == "--strategy":
-            if idx + 1 >= len(args):
-                return None, strategy, usage
-            raw_strat = args[idx + 1].strip().lower()
-            if raw_strat not in {"merge", "rebase"}:
-                return None, strategy, f"Invalid strategy '{raw_strat}'. {usage}"
-            strategy = "rebase" if raw_strat == "rebase" else "merge"
-            idx += 2
-            continue
-        if tok == "--rebase":
-            strategy = "rebase"
-            idx += 1
-            continue
-        if tok.startswith("-"):
-            return None, strategy, f"Unknown flag '{tok}'. {usage}"
-        if branch is not None:
-            return None, strategy, usage
-        branch = tok
-        idx += 1
-    if branch is None:
-        return None, strategy, usage
-    return branch, strategy, None
-
-
-def _format_apply_result(res: IntegrationResult) -> str:
-    if res.status == "merged":
-        rev = res.merged_revision[:8] if res.merged_revision else "HEAD"
-        return f"Applied '{res.branch}' onto '{res.target_branch}' via {res.strategy} ({rev})."
-    if res.status == "no_changes":
-        return f"No unmerged changes on '{res.branch}'; cleaned up branch."
-    if res.status == "conflict":
-        files = ", ".join(res.conflicted_files) if res.conflicted_files else "unknown files"
-        return f"Apply conflict on '{res.branch}' ({files}); integration aborted cleanly."
-    return f"Apply failed for '{res.branch}': {res.detail or res.status}"
 
 
 def _format_tool_call_status(data: dict[str, Any]) -> str:
@@ -1361,6 +1357,7 @@ async def _run_repl_turn(
     coordinator: _ReplOutputCoordinator,
     *,
     stream_tokens: bool,
+    plan_mode: bool = False,
 ) -> None:
     coordinator.reset_turn()
     left = runtime.session_budget_left()
@@ -1372,12 +1369,14 @@ async def _run_repl_turn(
         )
         return
     turn_bus = EventBus()
+    plan_before = load_plan(runtime.session)
     await _attach_repl_event_handlers(turn_bus, coordinator)
     try:
         result_run = await runtime.run_turn(
             prompt,
             event_bus=turn_bus,
             stream_tokens=stream_tokens and coordinator.stream_fn is not None,
+            plan_mode=plan_mode,
         )
     except Exception as exc:  # noqa: BLE001 - a failed turn must not end the conversation
         coordinator.finish_stream_line()
@@ -1392,6 +1391,9 @@ async def _run_repl_turn(
         coordinator.emit_output(_explain_failure(result_run.state.value, result_run.error))
     else:
         coordinator.emit_output(f"[{result_run.state.value}]")
+    plan = load_plan(runtime.session)
+    if plan_mode or plan != plan_before:
+        coordinator.emit_output(render_for_user(plan))
     turns = runtime.session.turns
     if turns:
         coordinator.emit_status(
@@ -1451,7 +1453,11 @@ async def run_chat_repl(
                 skill_prompt = cmd_res.payload.get("prompt")
                 if isinstance(skill_prompt, str) and skill_prompt:
                     await _run_repl_turn(
-                        runtime, skill_prompt, coordinator, stream_tokens=stream_tokens
+                        runtime,
+                        skill_prompt,
+                        coordinator,
+                        stream_tokens=stream_tokens,
+                        plan_mode=bool(cmd_res.payload.get("plan_mode")),
                     )
                 continue
             await _run_repl_turn(runtime, stripped, coordinator, stream_tokens=stream_tokens)

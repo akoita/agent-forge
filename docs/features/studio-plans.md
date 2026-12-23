@@ -53,4 +53,5 @@ Agent Forge ACP extensions; plain ACP clients get the standard `plan` update.
 - Plan and Ask modes refuse every shell command, even one that only reads, because the command's text cannot prove it. The agent uses its read, list, search and diff tools instead.
 - At most 30 steps, 20 comments per step and 2,000 characters per comment.
 - Steps cannot be edited while a turn runs; comments can.
+- Terminal chat shows and runs the same plan with [`/plan`](interactive-chat-and-sessions.md#plan-first), but edits steps only through comments.
 - Plans cover one session. Super-Agent tickets keep their own read-only plan.
