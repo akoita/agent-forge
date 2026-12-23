@@ -62,20 +62,16 @@ test("one click replaces the installed app and starts it again", async () => {
     env.XDG_CONFIG_HOME = path.join(env.HOME, ".config");
     mkdirSync(env.HOME);
   }
-  const launch = () => electron.launch({ executablePath: program!, args: rootArgs, env });
-
   // The new version starts with the default settings folder, so the stand-in Studio is named there.
   const starts = path.join(dir, "starts.log");
-  const first = await launch();
-  const settings = path.join(await first.evaluate(({ app }) => app.getPath("userData")), "desktop.json");
-  first.process().kill();
-  await first.waitForEvent("close").catch(() => undefined);
+  const settings = path.join(windows ? env.APPDATA! : env.XDG_CONFIG_HOME!, "@agent-forge", "desktop", "desktop.json");
   mkdirSync(path.dirname(settings), { recursive: true });
   const command = [process.execPath, path.join(import.meta.dirname, "fake-studio.mjs"), starts];
   writeFileSync(settings, JSON.stringify({ command, checkForUpdates: false }));
 
-  const app = await launch();
+  const app = await electron.launch({ executablePath: program!, args: rootArgs, env });
   await pretendRelease(app, update!, createHash("sha256").update(readFileSync(update!)).digest("hex"));
+  expect(await app.evaluate(({ app: running }) => running.getPath("userData"))).toBe(path.dirname(settings));
   const page = await app.firstWindow();
   await expect(page.getByText("Fake Studio")).toBeVisible({ timeout: 40_000 });
   const state = () => page.evaluate(() => (window as unknown as Page).agentForgeDesktop.updates.state());
