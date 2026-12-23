@@ -1,7 +1,7 @@
 import { Check, Settings } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
 import { useDesktopUpdate } from "../state/desktopUpdates";
-import { formatChord, type StudioAction } from "../utils/actions";
+import type { StudioAction } from "../utils/actions";
+import { MenuActions, RailMenu } from "./RailMenu";
 
 interface SettingsMenuProps {
   /** Registry actions by id; the menu shows the ones it knows and that exist. */
@@ -11,10 +11,10 @@ interface SettingsMenuProps {
 }
 
 /** Preferences and account actions, in the order the menu shows them. */
-const ITEMS: { id: string; label: string; danger?: boolean }[] = [
+const ITEMS = [
   { id: "settings.apiKeys", label: "API keys…" },
-  { id: "help.shortcuts", label: "Keyboard shortcuts" },
   { id: "session.disconnect", label: "Disconnect", danger: true },
+  { id: "app.quit", label: "Quit" },
 ];
 
 /** The installed app's version and updates; nothing in a browser. */
@@ -63,64 +63,14 @@ function UpdateItems() {
   );
 }
 
-/** One place for what is set once and rarely touched: theme, keys, shortcuts, sign-out. */
+/** One place for what is set once and rarely touched: theme, keys, updates, sign-out and quit. */
 export function SettingsMenu({ actions, expanded }: SettingsMenuProps) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
-  }, [open]);
-
   // The registry disables the theme in use, so that is the selected one.
   const themes = [...actions.values()].filter((action) => action.id.startsWith("theme."));
-
-  const moveFocus = (step: number): void => {
-    const items = Array.from(
-      rootRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [],
-    );
-    if (items.length === 0) return;
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    items[(at + step + items.length) % items.length].focus();
-  };
-
   return (
-    <div
-      className="settings-menu-anchor"
-      ref={rootRef}
-      onKeyDown={(event) => {
-        if (!open) return;
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          setOpen(false);
-          triggerRef.current?.focus();
-        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          event.preventDefault();
-          moveFocus(event.key === "ArrowDown" ? 1 : -1);
-        }
-      }}
-    >
-      <button
-        type="button"
-        ref={triggerRef}
-        className={`activity-btn${open ? " is-open" : ""}`}
-        aria-label="Settings"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="Theme, API keys, shortcuts"
-        onClick={() => setOpen((was) => !was)}
-      >
-        <Settings size={20} strokeWidth={1.75} aria-hidden="true" />
-        {expanded ? <span className="activity-label">Settings</span> : null}
-      </button>
-      {open ? (
-        <div className="settings-menu" role="menu" aria-label="Settings">
+    <RailMenu label="Settings" icon={Settings} title="Theme, API keys, updates" expanded={expanded}>
+      {(close) => (
+        <>
           {themes.length > 0 ? (
             <div role="group" aria-label="Theme">
               <div className="settings-menu-title">Theme</div>
@@ -143,28 +93,9 @@ export function SettingsMenu({ actions, expanded }: SettingsMenuProps) {
             </div>
           ) : null}
           <UpdateItems />
-          {ITEMS.map(({ id, label, danger }) => {
-            const action = actions.get(id);
-            if (!action) return null;
-            return (
-              <button
-                key={id}
-                type="button"
-                role="menuitem"
-                className={`settings-menu-item${danger ? " is-danger" : ""}`}
-                disabled={!action.enabled}
-                onClick={() => {
-                  setOpen(false);
-                  action.run();
-                }}
-              >
-                <span>{label || action.title}</span>
-                {action.keys ? <kbd>{formatChord(action.keys)}</kbd> : null}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-    </div>
+          <MenuActions items={ITEMS} actions={actions} onPick={close} />
+        </>
+      )}
+    </RailMenu>
   );
 }

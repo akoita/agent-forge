@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { useStudio } from "../../state/StudioContext";
+import { AboutDialog } from "../AboutDialog";
 import { ApiKeysDialog } from "../ApiKeysDialog";
 import { CommandPalette, ShortcutsView } from "../CommandPalette";
 import { DiagnosticsBar } from "../DiagnosticsBar";
@@ -76,7 +77,7 @@ export function StudioDialogs({ history, onPickHistory }: { history: HistoryItem
   const { store, actions } = useStudio();
   const { views, viewDispatch, agent, conn, keys, tree, client } = store;
   const close = useCallback(
-    (view: "palette" | "shortcuts" | "quickOpen") =>
+    (view: "palette" | "shortcuts" | "about" | "quickOpen") =>
       viewDispatch({ type: "set", patch: { [view]: false } }),
     [viewDispatch],
   );
@@ -124,6 +125,7 @@ export function StudioDialogs({ history, onPickHistory }: { history: HistoryItem
         onPickHistory={onPickHistory}
       />
       <ShortcutsView open={views.shortcuts} actions={actions} onClose={() => close("shortcuts")} />
+      {views.about ? <AboutDialog onClose={() => close("about")} /> : null}
       <QuickOpenModal
         open={views.quickOpen}
         entries={tree.entries}

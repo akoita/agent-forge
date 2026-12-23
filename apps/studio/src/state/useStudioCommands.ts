@@ -3,6 +3,8 @@ import { useStudioActions } from "../hooks/useStudioActions";
 import { DEFAULT_LAYOUT } from "../types/workspace";
 import { actionForEvent, collectHistory, type HistoryItem, type StudioAction } from "../utils/actions";
 import { conversationMarkdown } from "../utils/conversation";
+import { openLink } from "../utils/links";
+import { desktopQuit } from "./desktopUpdates";
 import type { StudioStore } from "./useStudioStore";
 import { sidePanelOpen, type ViewState } from "./views";
 
@@ -44,6 +46,9 @@ export function useStudioCommands(store: StudioStore) {
     canListProcesses: Boolean(client.listSandboxActivity),
     openPalette: () => set({ palette: true }),
     openShortcuts: () => set({ shortcuts: true }),
+    openAbout: () => set({ about: true }),
+    openLink,
+    quit: desktopQuit(),
     openQuickOpen: () => set({ quickOpen: true }),
     openFolder: () => set({ folderPicker: true }),
     canStartScratch: Boolean(store.startScratch),

@@ -1,7 +1,8 @@
-/** What Studio's page can reach of the app: updates, and nothing else (ADR-062). */
+/** What Studio's page can reach of the app: updates and quitting, and nothing else (ADR-062). */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
 contextBridge.exposeInMainWorld("agentForgeDesktop", {
+  quit: (unsaved: boolean) => ipcRenderer.invoke("app:quit", unsaved),
   updates: {
     /** The state now, or null when this app cannot update itself. */
     state: () => ipcRenderer.invoke("updates:state"),

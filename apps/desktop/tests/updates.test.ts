@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { checksForUpdates, withChecksForUpdates } from "../src/command.js";
 import { installDeb } from "../src/installer.js";
+import { quitWarning } from "../src/quit.js";
 import { checksumOf, installerSuffix, isNewer, matches, readRelease, Updater, type UpdateState, type UpdaterOptions } from "../src/updates.js";
 
 const PROJECT = "https://github.com/akoita/agent-forge";
@@ -209,5 +210,15 @@ describe("the settings file", () => {
     expect(JSON.parse(saved)).toEqual({ command: ["af"], checkForUpdates: false });
     expect(checksForUpdates(saved)).toBe(false);
     expect(() => withChecksForUpdates("{oops", true)).toThrow();
+  });
+});
+
+describe("quitting", () => {
+  it("asks only when an agent would stop or work would be lost", () => {
+    expect(quitWarning(0, false)).toBeNull();
+    expect(quitWarning(1, false)).toBe("An agent is still working and will stop.");
+    expect(quitWarning(3, true)).toBe(
+      "3 agents are still working and will stop.\nThis window has unsaved files or an unsent prompt, which will be lost.",
+    );
   });
 });
