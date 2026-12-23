@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from agent_forge.agent.session import DevSession
     from agent_forge.agent.verification import VerificationWorkspace
     from agent_forge.config import ForgeConfig
+    from agent_forge.connections import ConnectionOptions
     from agent_forge.llm.base import ImageContent, LLMProvider
     from agent_forge.orchestration.events import EventBus
     from agent_forge.sandbox.base import Sandbox
@@ -809,7 +810,10 @@ def _prepare_agent_run_for_task(
     task_guidance: str | None = None,
     instructions: str | None = None,
     renew_prompt: bool = False,
+    connections_note: str = "",
 ) -> AgentRun:
+    if system_prompt:
+        system_prompt += connections_note
     if dev_session is not None and dev_session.messages and not renew_prompt:
         if system_prompt:
             # A caller-built prompt describes this turn (folder, access level, web);
@@ -839,6 +843,8 @@ def _prepare_agent_run_for_task(
         sandbox_preview=sandbox_preview,
         task_guidance=task_guidance,
     )
+    if system_prompt is None:
+        agent_config.system_prompt += connections_note
     if instructions and instructions.strip() and system_prompt is None:
         agent_config.system_prompt += APP_INSTRUCTIONS_HEADER + instructions.strip()
     if dev_session is not None:
@@ -916,6 +922,7 @@ async def run_agent_task(
     task_guidance: str | None = None,
     instructions: str | None = None,
     renew_prompt: bool = False,
+    connections: ConnectionOptions | None = None,
 ) -> AgentRun:
     """Compose dependencies and execute an agent task via :func:`execute_agent_run`.
 
@@ -933,7 +940,8 @@ async def run_agent_task(
     Pass *task_guidance* to replace the opening coding guidance (as a profile
     does), and *instructions* to add an app's own instructions after the rules.
     *renew_prompt* writes a new system prompt for a session that carries another
-    role's, instead of keeping the one it has.
+    role's, instead of keeping the one it has. Pass *connections* to let the agent
+    use the services the user connected; without it the run has none.
 
     Raises:
         ImageInputUnsupportedError: *task_images* is set and the model cannot read images.
@@ -949,6 +957,9 @@ async def run_agent_task(
     from agent_forge.tools.web import attach_web_tools
 
     attach_web_tools(cfg, tools, enabled=agent_config.web_tools)
+    from agent_forge.connections import attach_connections
+
+    connection_session = await attach_connections(cfg, tools, connections, repo_path)
     mcp_manager = await _attach_mcp_tools(cfg, tools, repo_path)
     borrowed_sandbox = False
     try:
@@ -998,6 +1009,7 @@ async def run_agent_task(
             task_guidance=task_guidance,
             instructions=instructions,
             renew_prompt=renew_prompt,
+            connections_note=connection_session.note if connection_session else "",
         )
         run_holder.append(agent_run)
 
@@ -1058,5 +1070,7 @@ async def run_agent_task(
     finally:
         if borrowed_sandbox and warm_sandbox is not None:
             warm_sandbox.release()
+        if connection_session is not None:
+            await connection_session.close()
         if mcp_manager is not None:
             await mcp_manager.close()

@@ -392,6 +392,16 @@ class MCPSettings(BaseModel):
     """HTTPS URL of a Client ID Metadata Document used as the OAuth client id."""
 
 
+class ConnectionsSettings(BaseModel):
+    """Whether agents may use the services the user connected (RFC 012).
+
+    The connections themselves live in ``~/.agent-forge/connections.json``, which
+    only ``agent-forge connections`` and Studio write.
+    """
+
+    enabled: bool = True
+
+
 # Models each built-in provider offers in model pickers (for example Studio) when
 # its settings list none. Keep to the supported families only.
 DEFAULT_PROVIDER_MODELS: dict[str, tuple[str, ...]] = {
@@ -615,6 +625,7 @@ class ForgeConfig(BaseModel):
     context: ContextSettings = Field(default_factory=ContextSettings)
     routing: RoutingSettings = Field(default_factory=RoutingSettings)
     mcp: MCPSettings = Field(default_factory=MCPSettings)
+    connections: ConnectionsSettings = Field(default_factory=ConnectionsSettings)
     skills: SkillsSettings = Field(default_factory=SkillsSettings)
     plugins: PluginsSettings = Field(default_factory=PluginsSettings)
     hooks: HooksSettings = Field(default_factory=HooksSettings)
@@ -679,6 +690,7 @@ _SECTION_MODELS: dict[str, type[BaseModel]] = {
     "context": ContextSettings,
     "routing": RoutingSettings,
     "mcp": MCPSettings,
+    "connections": ConnectionsSettings,
     "skills": SkillsSettings,
     "plugins": PluginsSettings,
     "hooks": HooksSettings,
@@ -887,6 +899,7 @@ PROJECT_HOST_KEYS: dict[str, frozenset[str] | Literal["*"]] = {
     "providers": frozenset({"base_url", "api_key_env", "api_key_required", "http_referer"}),
     "model_profiles": frozenset({"base_url", "api_key_env", "api_key_required"}),
     "mcp": "*",
+    "connections": "*",
     "web": frozenset({"search_provider", "search_url", "search_api_key_env"}),
     "logging": frozenset({"log_file"}),
     "queue": frozenset({"backend", "redis_url", "worktree_root"}),

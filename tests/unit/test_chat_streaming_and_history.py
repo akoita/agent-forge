@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from click.testing import CliRunner
 
+from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.agent.chat import ChatSessionRuntime, run_chat_repl
 from agent_forge.agent.session import DevSession, SessionStore
 from agent_forge.cli import main
@@ -359,6 +360,45 @@ async def test_interactive_approval_prompt_flushes_stream_and_honors_decision(
     assert any("approved" in val for kind, val in timeline if kind == "status")
     confirm_idx = next(i for i, (kind, _) in enumerate(timeline) if kind == "confirm")
     assert timeline[confirm_idx - 1][0] != "stream" or timeline[confirm_idx - 1][1] == "\n"
+
+
+async def test_terminal_approval_gate_is_asked_during_a_chat_turn(tmp_path: Path) -> None:
+    """``chat --approval-mode prompt`` asks through its own gate, without a ``confirm_fn``."""
+    sb = _DummySandbox()
+    asked: list[str] = []
+    calls = [ToolCall(id="c1", name="run_shell", arguments={"command": "rm -rf /workspace/old"})]
+    replies = iter(
+        [
+            LLMResponse(
+                content=None,
+                tool_calls=calls,
+                usage=TokenUsage(1, 1, 2),
+                finish_reason="tool_calls",
+            ),
+            LLMResponse(content="Done.", usage=TokenUsage(1, 1, 2), finish_reason="stop"),
+        ]
+    )
+
+    async def _yes(request: ApprovalRequest) -> bool:
+        asked.append(request.category)
+        return True
+
+    runtime = _make_runtime(
+        tmp_path,
+        llm_factory=lambda *_a: _StreamingLLM(stream_fn=lambda _m: [next(replies)]),
+        sandbox=sb,
+        approval_mode="prompt",
+    )
+    runtime.approval_gate = ApprovalGate(mode="prompt", callback=_yes)
+    inputs = iter(["Clean up", "/exit"])
+    await run_chat_repl(
+        runtime,
+        input_fn=lambda _p: next(inputs),
+        output_fn=lambda _s: None,
+        stream_fn=lambda _c: None,
+    )
+    assert asked == ["file_deletion"]
+    assert sb.commands == ["rm -rf /workspace/old"]
 
 
 def test_cli_chat_wires_stream_and_history_flags(

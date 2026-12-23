@@ -58,6 +58,7 @@ def _isolated_credentials_file(
     monkeypatch.setenv(
         "AGENT_FORGE_STUDIO_BROWSERS_FILE", str(path.parent / "studio-browsers.json")
     )
+    monkeypatch.setenv("AGENT_FORGE_CONNECTIONS_FILE", str(path.parent / "connections.json"))
     monkeypatch.setenv("AGENT_FORGE_CHECKPOINT_DIR", str(path.parent / "checkpoints"))
     monkeypatch.setenv("AGENT_FORGE_STAGING_DIR", str(path.parent / "staging"))
     monkeypatch.setenv(

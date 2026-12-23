@@ -5,10 +5,13 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Connect GitHub and other services (#807, [guide](docs/features/connections.md), [ADR-064](docs/adr/064-connections-are-core-and-changes-always-ask.md)):** `agent-forge connections add github`, or any MCP server, gives it to `run`, `chat` and both Studio agents. Reads you accept run. Every change shows its full content and asks, even at **Full access**. With nobody there, changes are refused unless you name one with `run --allow-change`.
 - **Claude replies that stop early now continue where they stopped ([guide](docs/configuration-recipes.md#claude-replies-that-stop-early)):** a long reply or file write that reaches the output cap goes on in a second request instead of starting again. Each continuation is billed and stays within the run's token, cost and time limits. Set `resume_cut_off_replies = false` to turn it off.
 - **Help, About and Quit in Studio ([guide](docs/features/studio-layout.md)):** a **Help** menu above **Settings** opens the guide, the keyboard shortcuts, the release notes and a problem report. **About Agent Forge Studio** shows the version that runs. In the desktop app, **Settings → Quit** closes it, and asks first when an agent is running or work is unsaved.
 
 ### Fixed
+- **OpenAI models filling in optional tool arguments:** they now leave out what they do not need. Before, a tool with many options received made-up values.
+- **`agent-forge chat --approval-mode prompt`:** a call that needed approval failed with an error. It now asks.
 - **One "Running" in Studio's top bar ([guide](docs/features/studio-turn-timeline.md#checking-a-failed-command)):** a working chat showed the same status twice. One pill now says **Running**, then becomes the check result. It also shows when you switch to a chat that is still working.
 - **Claude streams that fail midway:** an error sent in the middle of a reply is now reported. Before, the partial reply counted as finished.
 

@@ -32,10 +32,15 @@ def is_session_grantable(category: str) -> bool:
     Only registry access can be granted for the session. Allowlist and open
     requests name different hosts each time, so each one needs its own answer.
     """
-    from agent_forge.agent.approvals import LANDING_CATEGORY, PROTECTED_WRITE_CATEGORY
+    from agent_forge.agent.approvals import (
+        CONNECTION_CHANGE_CATEGORY,
+        LANDING_CATEGORY,
+        PROTECTED_WRITE_CATEGORY,
+    )
 
-    if category in (PROTECTED_WRITE_CATEGORY, LANDING_CATEGORY):
-        # Each write to hooks or editor settings, and each landing, needs its own answer.
+    if category in (PROTECTED_WRITE_CATEGORY, LANDING_CATEGORY, CONNECTION_CHANGE_CATEGORY):
+        # Each write to hooks or editor settings, each landing, and each change in a
+        # connected service needs its own answer.
         return False
     return category == network_category("registries") or not category.startswith(_CATEGORY_PREFIX)
 

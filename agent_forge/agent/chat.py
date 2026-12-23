@@ -9,15 +9,20 @@ import shutil
 import subprocess
 import sys
 import time
-from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.agent.approvals import ApprovalDecision, ApprovalGate, ApprovalRequest
+from agent_forge.agent.approvals import (
+    CONNECTION_CHANGE_CATEGORY,
+    ApprovalDecision,
+    ApprovalGate,
+    ApprovalRequest,
+)
 from agent_forge.agent.chat_cost import cost_report, format_usd
 from agent_forge.agent.context import ContextAssembly, ContextEngine, estimate_messages_tokens
 from agent_forge.agent.models import AgentConfig, AgentRun
+from agent_forge.agent.prompt_history import PromptHistory
 from agent_forge.agent.runner import (
     _attach_mcp_tools,
     _create_provider_from_config,
@@ -50,6 +55,7 @@ if TYPE_CHECKING:
 
     from agent_forge.agent.session import DevSession, SessionStore, SessionSummary
     from agent_forge.config import ForgeConfig
+    from agent_forge.connections import ConnectionSession
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.worktree import IntegrationResult
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
@@ -198,6 +204,7 @@ class ChatSessionRuntime:
         self._last_activity_at: float | None = None
         self._tools: ToolRegistry | None = None
         self._mcp_manager: Any = None
+        self._connections: ConnectionSession | None = None
         self._undo_stack: list[TurnWorkspaceSnapshot] = []
 
         self.context_engine: ContextEngine = self.session.build_context_engine()
@@ -239,6 +246,11 @@ class ChatSessionRuntime:
         else:
             tools = self._tools_factory()
         attach_skill_tool(self.cfg, tools, self.session.repo_path)
+        from agent_forge.connections import ConnectionOptions, attach_connections
+
+        self._connections = await attach_connections(
+            self.cfg, tools, ConnectionOptions(), self.session.repo_path
+        )
         self._mcp_manager = await _attach_mcp_tools(self.cfg, tools, self.session.repo_path)
         self._tools = tools
         return tools
@@ -299,6 +311,9 @@ class ChatSessionRuntime:
             await self.close_sandbox()
         finally:
             try:
+                if self._connections is not None:
+                    await self._connections.close()
+                    self._connections = None
                 if self._mcp_manager is not None:
                     await self._mcp_manager.close()
                     self._mcp_manager = None
@@ -362,6 +377,7 @@ class ChatSessionRuntime:
             report_schema=None,
             discover_extensions=True,
             dev_session=self.session,
+            connections_note=self._connections.note if self._connections else "",
         )
         run_holder.append(agent_run)
         repo_dir = Path(self.session.repo_path)
@@ -1109,64 +1125,14 @@ class _CoordinatorApprovalGate:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
 
-    async def evaluate(self, request: ApprovalRequest) -> ApprovalDecision:
+    async def evaluate(
+        self, tool_name: str, arguments: dict[str, Any], *, tool: Any = None
+    ) -> tuple[ApprovalRequest | None, ApprovalDecision | None]:
         self._coordinator.finish_stream_line()
-        result: ApprovalDecision = await self._inner.evaluate(request)
+        result: tuple[ApprovalRequest | None, ApprovalDecision | None] = await self._inner.evaluate(
+            tool_name, arguments, tool=tool
+        )
         return result
-
-
-class _PromptHistory:
-    """Manage persistent line-based REPL prompt history with optional readline integration."""
-
-    def __init__(
-        self,
-        history_path: Path | None,
-        *,
-        use_readline: bool,
-        max_entries: int = 1000,
-    ) -> None:
-        self._path = history_path
-        self._use_readline = use_readline
-        self._max_entries = max_entries
-        self._entries: list[str] = []
-
-    def load(self) -> None:
-        if self._path is not None and self._path.is_file():
-            with suppress(OSError):
-                raw_lines = self._path.read_text(encoding="utf-8").splitlines()
-                self._entries = [line for line in raw_lines if line.strip()][-self._max_entries :]
-        if self._use_readline:
-            try:
-                import readline
-
-                readline.set_history_length(self._max_entries)
-                for item in self._entries:
-                    readline.add_history(item)
-            except Exception:  # noqa: BLE001
-                self._use_readline = False
-
-    def record(self, entry: str) -> None:
-        cleaned = entry.strip()
-        if not cleaned:
-            return
-        single_line = " ".join(cleaned.splitlines())
-        if not self._entries or self._entries[-1] != single_line:
-            self._entries.append(single_line)
-            if len(self._entries) > self._max_entries:
-                self._entries = self._entries[-self._max_entries :]
-        if self._use_readline:
-            with suppress(Exception):
-                import readline
-
-                readline.add_history(single_line)
-
-    def save(self) -> None:
-        if self._path is None:
-            return
-        with suppress(OSError):
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            content = "\n".join(self._entries) + ("\n" if self._entries else "")
-            self._path.write_text(content, encoding="utf-8")
 
 
 def _truncate_value(value: Any, *, max_len: int = 56) -> str:
@@ -1380,7 +1346,8 @@ def _resolve_turn_approval_gate(
         mode = getattr(existing, "mode", None) or runtime.approval_mode
         runtime.approval_gate = ApprovalGate(mode=str(mode), callback=_confirm_callback)
         return True, existing
-    if existing is not None and getattr(existing, "mode", "") == "prompt":
+    # Under automatic approval, a change in a connected service still asks.
+    if existing is not None and existing.can_ask(CONNECTION_CHANGE_CATEGORY):
         runtime.approval_gate = _CoordinatorApprovalGate(existing, coordinator)
         return True, existing
     return False, existing
@@ -1451,7 +1418,7 @@ async def run_chat_repl(
         if history_path is not None
         else (USER_CONFIG_DIR / "chat_history" if input_fn is None else None)
     )
-    history = _PromptHistory(resolved_history, use_readline=(input_fn is None))
+    history = PromptHistory(resolved_history, use_readline=(input_fn is None))
     history.load()
 
     gate_swapped, original_gate = _resolve_turn_approval_gate(runtime, coordinator, confirm_fn)

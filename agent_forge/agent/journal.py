@@ -51,6 +51,7 @@ JournalEntryKind = Literal[
     "run_interrupted",
     "attempt_result",
     "hook_decision",
+    "change_allowed_for_run",
 ]
 
 
