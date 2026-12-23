@@ -135,6 +135,38 @@ describe("multi-project Studio", () => {
   });
 });
 
+describe("after a restart", () => {
+  it("shows each project's last conversation and tells the bridge what is on screen", async () => {
+    const user = userEvent.setup();
+    const bridge = fakeBridge({
+      projects: [{ ...project("/work/alpha"), session: "old" }, { ...project("/work/beta"), session: "gone" }],
+      defaultProject: "/work/alpha",
+      recent: [],
+    });
+    const shown = vi.fn(async (_root: string, _sessionId: string, _active: boolean) => {});
+    const forProject = bridge.forProject!;
+    bridge.forProject = (root) => ({
+      ...forProject(root),
+      projectShown: (sessionId, active) => shown(root, sessionId, active),
+    });
+    const acp = fakeAcp();
+    acp.listSessions = vi.fn(async () => ({
+      sessions: ["new", "old"].map((sessionId) => ({ sessionId, cwd: "/work", title: sessionId })),
+    }));
+    render(<StudioRoot transport={bridge} acpTransport={acp} />);
+
+    await waitFor(() => expect(shown).toHaveBeenCalledWith("/work/alpha", "old", true));
+    // A conversation that no longer exists gives way to the newest one.
+    await waitFor(() => expect(shown).toHaveBeenCalledWith("/work/beta", "new", false));
+    expect(acp.loadSession).toHaveBeenCalledWith("old", "/work/alpha");
+    expect(acp.newSession).not.toHaveBeenCalled();
+
+    await user.click(screen.getAllByRole("tab", { name: /beta/ })[0]);
+    await waitFor(() => expect(shown).toHaveBeenCalledWith("/work/beta", "new", true));
+    expect(shown).toHaveBeenCalledWith("/work/alpha", "old", false);
+  });
+});
+
 describe("conversations without a project", () => {
   const SCRATCH = "/data/agent-forge/conversations";
 

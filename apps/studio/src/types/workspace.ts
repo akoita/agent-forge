@@ -841,6 +841,8 @@ export interface ProjectEntry {
   name: string;
   /** Studio's own folder, for conversations without a project. */
   scratch?: boolean;
+  /** The conversation this project showed last, also before a restart. */
+  session?: string;
 }
 
 /** `GET /workspace/projects`: open projects and recently used folders. */
@@ -880,6 +882,8 @@ export interface WorkspaceTransport {
   openScratch?(): Promise<string>;
   /** Open projects and recent folders (multi-project bridges only). */
   listProjects?(): Promise<ProjectsResponse>;
+  /** Tell the bridge which conversation this project shows, so a restart opens it again. */
+  projectShown?(sessionId: string, active: boolean): Promise<void>;
   /** Close an open project; its agents stop once their turn ends. */
   closeProject?(root: string): Promise<ProjectsResponse>;
   /** A client for the open project `root` that shares this one's sign-in. */

@@ -270,6 +270,16 @@ export function useStudioStore({
   scratchStartsRef.current = scratchStarts;
   const [scratchHandled, setScratchHandled] = useState<number | null>(null);
 
+  // The bridge keeps what is on screen, so a reload or a restart opens it again.
+  const lastSessionRef = useRef<string | undefined>(undefined);
+  lastSessionRef.current = host?.projects.find((p) => p.root === project)?.session;
+  const online = conn.connected && agent.connectionState === "connected";
+  useEffect(() => {
+    if (!project || !online || !agent.activeSessionId) return;
+    // An older bridge has no such route: a restart then opens nothing by itself.
+    void projectClient.projectShown?.(agent.activeSessionId, active).catch(() => undefined);
+  }, [active, agent.activeSessionId, online, project, projectClient]);
+
   /** Once the folder's files are loaded: open the agent and start a conversation there. */
   const enterFolder = useCallback(
     async (root: string) => {
@@ -280,7 +290,7 @@ export function useStudioStore({
       }
       try {
         const starts = scratchStartsRef.current;
-        await agent.startSessionFlow(root, { fresh: scratch && starts > 0 });
+        await agent.startSessionFlow(root, { fresh: scratch && starts > 0, session: lastSessionRef.current });
         setScratchHandled(starts);
         if (scratch) requestAnimationFrame(() => composerRef.current?.focus());
       } catch (err) {
@@ -340,7 +350,7 @@ export function useStudioStore({
         if (scratch) {
           // Files, memory and threads load once a conversation, and so its folder, is on screen.
           conn.setConnected(true);
-          notices.setStatus("Connected");
+          notices.setStatus("");
           await enterFolder(project);
           return;
         }
@@ -355,7 +365,7 @@ export function useStudioStore({
         }
         await tree.loadWorkspace();
         conn.setConnected(true);
-        notices.setStatus("Connected");
+        notices.setStatus("");
         await enterFolder(root);
       } catch (err) {
         notices.reportError(err, "Failed to connect.");

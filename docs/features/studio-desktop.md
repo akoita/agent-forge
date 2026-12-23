@@ -53,7 +53,9 @@ When a newer release is out, **Update to** and its version show at the top right
 | Debian or Ubuntu | The system asks for your password, then the app starts again. |
 | macOS | The app quits and the disk image opens. Drag the app to **Applications**, choose **Replace**, and open it. |
 
-Servers that an agent left running stop with the app. Your chats, keys and settings are in `~/.agent-forge` and stay.
+While the new version installs, one message covers Studio, because the app stops Studio first. If it takes longer than 90 seconds, the message offers the download page and a way back to Studio.
+
+Afterwards Studio opens [the same projects and conversations](studio-projects.md#after-a-reload-or-a-restart). Servers that an agent left running stop with the app. Your chats, keys and settings are in `~/.agent-forge` and stay.
 
 The app asks GitHub for the latest release at every start and once a day. To stop that, open **Settings** and turn off **Look for updates daily**. **Check for updates** in the same menu still works. The choice is `checkForUpdates` in the [settings file](#use-another-agent-forge).
 

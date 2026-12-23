@@ -13,7 +13,7 @@ function wording({ phase, version, progress, waitsFor }: UpdateState): { label: 
           }
         : { label: "Update waits for agents", title: "Studio restarts and updates when no agent is running." };
     case "installing":
-      return { label: "Installing…", title: `Installing version ${version}. Studio starts again by itself.` };
+      return { label: "Installing…", title: `Installing version ${version}` };
     default:
       return {
         label: `Update to ${version}`,

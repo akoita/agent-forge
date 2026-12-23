@@ -40,6 +40,7 @@ from agent_forge.acp.scratch import (
     scratch_root,
 )
 from agent_forge.acp.studio_layout import LayoutStore, StudioLayout, register_layout_routes
+from agent_forge.acp.studio_open_projects import OpenProjects, register_shown_route
 from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
 from agent_forge.acp.super_swarms import SwarmService
 from agent_forge.acp.super_threads import ThreadService
@@ -542,7 +543,9 @@ def _attach_project_scope_middleware(app: FastAPI, workspace: WorkspaceHolder) -
             return JSONResponse({"detail": str(exc)}, status_code=409)
 
 
-def _projects_payload(workspace: WorkspaceHolder, layouts: LayoutStore) -> dict[str, Any]:
+def _projects_payload(
+    workspace: WorkspaceHolder, layouts: LayoutStore, opened: OpenProjects
+) -> dict[str, Any]:
     """Open projects plus recently used folders that still exist, newest first."""
     open_roots = workspace.projects
     open_set = {str(root) for root in open_roots}
@@ -558,9 +561,15 @@ def _projects_payload(workspace: WorkspaceHolder, layouts: LayoutStore) -> dict[
     default = workspace.default_root
     return {
         "projects": [
-            {"root": str(root), "name": SCRATCH_NAME, "scratch": True}
-            if root == scratch
-            else {"root": str(root), "name": root.name or str(root)}
+            {
+                "root": str(root),
+                **(
+                    {"name": SCRATCH_NAME, "scratch": True}
+                    if root == scratch
+                    else {"name": root.name or str(root)}
+                ),
+                **({"session": session} if (session := opened.session(root)) else {}),
+            }
             for root in open_roots
         ],
         "defaultProject": str(default) if default is not None else None,
@@ -739,6 +748,7 @@ def _register_workspace_select_routes(
     workspace: WorkspaceHolder,
     sandbox_pool: WarmSandboxPool,
     layouts: LayoutStore,
+    opened: OpenProjects,
 ) -> None:
     @app.get("/workspace/current")
     async def workspace_current(request: Request) -> dict[str, Any]:
@@ -766,13 +776,14 @@ def _register_workspace_select_routes(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         _logger.info("Studio project opened: %s", bridge.root)
         await asyncio.to_thread(layouts.touch, str(bridge.root))
+        await asyncio.to_thread(opened.save)
         # Other open projects keep their sessions and sandboxes.
         return {"workspaceRoot": str(bridge.root)}
 
     @app.get("/workspace/projects")
     async def workspace_projects(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request)
-        return await asyncio.to_thread(_projects_payload, workspace, layouts)
+        return await asyncio.to_thread(_projects_payload, workspace, layouts, opened)
 
     @app.post("/workspace/projects/close")
     async def workspace_project_close(request: Request, body: CloseProjectBody) -> dict[str, Any]:
@@ -782,9 +793,10 @@ def _register_workspace_select_routes(
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         _logger.info("Studio project closed: %s", root)
+        await asyncio.to_thread(opened.save)
         # Busy sandboxes finish their turn; idle ones of this project stop now.
         await sandbox_pool.close_workspace(str(root), nested=root == scratch_root())
-        return await asyncio.to_thread(_projects_payload, workspace, layouts)
+        return await asyncio.to_thread(_projects_payload, workspace, layouts, opened)
 
 
 def _register_workspace_scratch_route(
@@ -792,6 +804,7 @@ def _register_workspace_scratch_route(
     auth: ACPTransportAuth,
     workspace: WorkspaceHolder,
     layouts: LayoutStore,
+    opened: OpenProjects,
 ) -> None:
     @app.post("/workspace/scratch")
     async def workspace_scratch(request: Request) -> dict[str, Any]:
@@ -805,6 +818,7 @@ def _register_workspace_scratch_route(
         # The file list starts closed: there is no project to browse.
         first = StudioLayout(explorerCollapsed=True)
         await asyncio.to_thread(layouts.touch, str(bridge.root), first)
+        await asyncio.to_thread(opened.save)
         return {"workspaceRoot": str(bridge.root)}
 
 
@@ -1184,6 +1198,7 @@ def create_acp_ws_app(
     launch_token: str | None = None,
     browsers: BrowserSignInStore | None = None,
     cookie_suffix: str = "",
+    restore_projects: bool = False,
 ) -> FastAPI:
     """Create the authenticated FastAPI app hosting ACP WebSocket and workspace routes.
 
@@ -1195,7 +1210,8 @@ def create_acp_ws_app(
     ``image_builder`` builds the bundled sandbox images Studio offers to build.
     ``launch_token`` signs in one browser once, as the link Studio opens does.
     ``browsers`` remembers signed-in browsers across restarts, and ``cookie_suffix``
-    keeps the cookies of two bridges on one host apart.
+    keeps the cookies of two bridges on one host apart. ``restore_projects`` opens
+    the projects that were open when Studio last stopped, and saves them from then on.
     """
     origins = tuple(allowed_origins) if allowed_origins is not None else DEFAULT_ALLOWED_ORIGINS
     auth = ACPTransportAuth(
@@ -1214,6 +1230,8 @@ def create_acp_ws_app(
         window_seconds=rate_limit_window_seconds,
     )
     workspace = WorkspaceHolder(workspace_root, browse_start=browse_start)
+    opened = OpenProjects(workspace, persist=restore_projects)
+    opened.restore()
     dist_root: Path | None = None
     if studio_dist_dir is not None:
         candidate_dist = Path(studio_dist_dir).resolve()
@@ -1265,8 +1283,9 @@ def create_acp_ws_app(
     )
     layouts = LayoutStore()
     _register_auth_and_health_routes(app, auth, workspace)
-    _register_workspace_select_routes(app, auth, workspace, sandbox_pool, layouts)
-    _register_workspace_scratch_route(app, auth, workspace, layouts)
+    _register_workspace_select_routes(app, auth, workspace, sandbox_pool, layouts, opened)
+    register_shown_route(app, auth, opened)
+    _register_workspace_scratch_route(app, auth, workspace, layouts, opened)
     _register_workspace_file_routes(app, auth, workspace)
     _register_workspace_symbol_route(app, auth, workspace)
     _register_workspace_image_route(app, auth, workspace)
