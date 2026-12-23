@@ -17,11 +17,13 @@ Sessions now name themselves from what you ask, and Studio gains Help, About and
 - **Sessions are named from their content, in Studio and in `agent-forge chat` ([guide](docs/features/studio-sessions.md#session-names)):** a new session takes its prompt's first line as soon as you send it, then a short name such as "Fix login redirect loop". One small request to your provider's cheapest configured model writes it. A name you typed is never replaced. Set `name_sessions = false` to turn the request off.
 
 ### Changed
+- **`ApprovalGate(read_only=True)` in the Python API:** a new optional setting that refuses every tool not marked read-only.
 - **Skills by name in terminal chat:** `/<skill> <request>` now works in `agent-forge chat`, as it does in Studio.
 - **The last model you picked is shared:** a new `agent-forge chat` starts with the model last picked in Studio or with `/model`, and the reverse. Flags still override it, and `chat --message` keeps the config's model.
 - **Clear errors in terminal chat:** a failed turn says what happened and what to do, as Studio's error card does.
 
 ### Fixed
+- **Plan and Ask modes in Studio are now really read-only ([guide](docs/features/studio-plans.md#limits)):** the agent could still edit files and run most shell commands in these modes, although they promised not to. Both are now refused until you leave the mode.
 - **OpenAI models filling in optional tool arguments:** they now leave out what they do not need. Before, a tool with many options received made-up values.
 - **`agent-forge chat --approval-mode prompt`:** a call that needed approval failed with an error. It now asks.
 - **Cost and time limits in the hosted service:** runs started through `/v1/runs` now stop at the server's `[agent] max_cost_usd` and `max_duration_seconds`. Before, both were ignored.

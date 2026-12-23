@@ -4,7 +4,7 @@ Have the agent write a plan first, fix or comment on its steps, then watch each 
 
 ## What it does
 
-- **Plan mode** (Mode → **Plan**, or **Plan first** in the command palette) lets the agent read the code but change no files. It writes a plan of short steps, each with a check command.
+- **Plan mode** (Mode → **Plan**, or **Plan first** in the command palette) lets the agent read the code but change nothing: file edits and shell commands are refused. It writes a plan of short steps, each with a check command.
 - The **Plan** panel above the conversation shows the steps, their status, `2 of 5 done`, and each step's check result: **Check passed**, **Check failed** or **Check not run yet**.
 - **Comment** (the speech-bubble button on a step) leaves a note for that step. The agent reads it before it starts the step, even while a turn runs. A comment shows **Waiting for the agent** until then, and **Read by the agent** after. You can remove a comment until it is read.
 - **Edit steps** (the pencil) changes titles and checks, reorders, adds and deletes steps. Edits go with your next message; the panel says so.
@@ -50,6 +50,7 @@ Agent Forge ACP extensions; plain ACP clients get the standard `plan` update.
 
 ## Limits
 
+- Plan and Ask modes refuse every shell command, even one that only reads, because the command's text cannot prove it. The agent uses its read, list, search and diff tools instead.
 - At most 30 steps, 20 comments per step and 2,000 characters per comment.
 - Steps cannot be edited while a turn runs; comments can.
 - Plans cover one session. Super-Agent tickets keep their own read-only plan.
