@@ -202,6 +202,7 @@ export function Workbench() {
               composerRef: store.composerRef,
               missingKey: store.missingKey,
               onAddKey: store.openApiKeys,
+              keylessProviders: store.keylessProviders,
               sandboxImages: sandboxImages,
               onRewindTurn: agent.canRewind ? (turn, scope) => void store.rewindTurn(turn, scope) : undefined,
               onForkTurn: agent.canFork ? (turn, code) => void store.forkTurn(turn, code) : undefined,

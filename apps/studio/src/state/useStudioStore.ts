@@ -425,6 +425,10 @@ export function useStudioStore({
     if (!status || status.source !== null) return null;
     return { provider: status.provider, label: providerLabel(status.provider), envVar: status.envVar };
   }, [keys.providers, workerProvider]);
+  const keylessProviders = useMemo(
+    () => new Set(keys.providers.filter((p) => p.source === null).map((p) => p.provider)),
+    [keys.providers],
+  );
   const openApiKeys = useCallback(
     (provider?: string) => viewDispatch({ type: "set", patch: { apiKeys: { open: true, provider } } }),
     [viewDispatch],
@@ -603,6 +607,7 @@ export function useStudioStore({
     verificationRun,
     allDiffs,
     missingKey,
+    keylessProviders,
     runDryRun,
     planMode,
     togglePlanMode,

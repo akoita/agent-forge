@@ -190,6 +190,7 @@ export function ChatPanel({
     configOptions: chat.configOptions,
     onChangeConfig: chat.onChangeConfig,
     modelHealth: chat.modelHealth,
+    keylessProviders: chat.keylessProviders,
     files: chat.files,
     mentions: chat.mentions,
     draftStore: chat.draftStore,
@@ -197,10 +198,6 @@ export function ChatPanel({
   const selected = threads.find((t) => t.id === selectedThreadId) ?? null;
   const detail = threadDetail && threadDetail.id === selectedThreadId ? threadDetail : null;
   const modelOption = chat.configOptions.find((opt) => opt.id === "model");
-  const modelChoices = useMemo(
-    () => (modelOption?.options ?? []).map((o) => ({ value: o.value, label: o.name || o.value })),
-    [modelOption],
-  );
 
   const turnRole = chat.turnRole ?? "agent";
   const supervising = turnRole === "supervisor";
@@ -448,7 +445,7 @@ export function ChatPanel({
         onReviewThreadDiff && selected ? () => onReviewThreadDiff(selected) : undefined
       }
       onRetry={onRetryThread ? (model, fresh) => onRetryThread(selectedThreadId, model, fresh) : undefined}
-      models={modelChoices}
+      models={modelOption?.options}
       currentModel={modelOption?.currentValue ?? ""}
     />
   ) : null;

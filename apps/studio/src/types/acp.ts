@@ -70,10 +70,21 @@ export interface SessionModeState {
   currentModeId: string;
 }
 
+/** What the bridge knows about a model choice; prices are USD per million tokens. */
+export interface ModelDetails {
+  /** Who made the model. */
+  company: string;
+  /** Whose API serves it, which a gateway makes differ from the company. */
+  provider: string;
+  inputPerMillion?: number;
+  outputPerMillion?: number;
+}
+
 export interface SessionConfigSelectOption {
   value: string;
   name: string;
   description?: string | null;
+  _meta?: { agentForge?: ModelDetails };
 }
 
 export interface SessionConfigOption {
