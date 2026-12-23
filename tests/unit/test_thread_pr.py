@@ -14,8 +14,8 @@ import httpx
 import pytest
 import respx
 
-from agent_forge.acp import thread_pr
-from agent_forge.acp.thread_pr import (
+from agent_forge.super_agent import thread_pr
+from agent_forge.super_agent.thread_pr import (
     PullRequestError,
     folder_info,
     open_pull_request,

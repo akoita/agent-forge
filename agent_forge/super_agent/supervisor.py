@@ -2,7 +2,7 @@
 
 The supervisor is an ordinary ACP session with the ``supervisor`` role. It
 uses the session's model and the normal agent loop, but its only tools act on
-:class:`~agent_forge.acp.super_threads.ThreadService`. It has no sandbox, never
+:class:`~agent_forge.super_agent.super_threads.ThreadService`. It has no sandbox, never
 edits files, and never answers another thread's approval (RFC-006).
 """
 
@@ -13,32 +13,32 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from agent_forge.acp.checkout_git import (
+from agent_forge.agent.approvals import LANDING_CATEGORY
+from agent_forge.agent.guidelines import format_guidelines
+from agent_forge.orchestration.super_agent_work import CHECK_COMMAND_KEY
+from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
+from agent_forge.skills import bundled_skill_body
+from agent_forge.super_agent.checkout_git import (
     CheckoutGitError,
     checkout_status,
     commit_checkout,
     unstage_checkout,
 )
-from agent_forge.acp.super_thread_state import CHAT_ID_KEY
-from agent_forge.acp.super_threads import ThreadError, ThreadService
-from agent_forge.acp.supervisor_files import workspace_read_tools
-from agent_forge.acp.swarm_plans import (
+from agent_forge.super_agent.super_thread_state import CHAT_ID_KEY
+from agent_forge.super_agent.super_threads import ThreadError, ThreadService
+from agent_forge.super_agent.supervisor_files import workspace_read_tools
+from agent_forge.super_agent.swarm_plans import (
     PLAN_DIR,
     SwarmPlanError,
     list_plans,
     load_plan,
     merge_plan,
 )
-from agent_forge.acp.turn_roles import AGENT_ROLE, SUPERVISOR_ROLE
-from agent_forge.agent.approvals import LANDING_CATEGORY
-from agent_forge.agent.guidelines import format_guidelines
-from agent_forge.orchestration.super_agent_work import CHECK_COMMAND_KEY
-from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
-from agent_forge.skills import bundled_skill_body
+from agent_forge.super_agent.turn_roles import AGENT_ROLE, SUPERVISOR_ROLE
 from agent_forge.tools.base import Tool, ToolRegistry, ToolResult
 
 if TYPE_CHECKING:
-    from agent_forge.acp.super_swarms import SwarmService
+    from agent_forge.super_agent.super_swarms import SwarmService
 
 _MAX_WAIT_SECONDS = 900.0
 _DEFAULT_WAIT_SECONDS = 300.0

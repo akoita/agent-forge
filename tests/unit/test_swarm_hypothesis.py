@@ -7,13 +7,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_forge.acp.super_swarms import SwarmError
-from agent_forge.acp.swarm_hypothesis import (
-    hypothesis_detail,
-    hypothesis_fix_instructions,
-    investigator_instructions,
-    parse_hypothesis_verdict,
-)
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.llm.base import Message, Role, TokenUsage
@@ -28,6 +21,13 @@ from agent_forge.orchestration import (
     WorkerExecutionResult,
 )
 from agent_forge.sandbox.base import SandboxConfig
+from agent_forge.super_agent.super_swarms import SwarmError
+from agent_forge.super_agent.swarm_hypothesis import (
+    hypothesis_detail,
+    hypothesis_fix_instructions,
+    investigator_instructions,
+    parse_hypothesis_verdict,
+)
 from agent_forge.tools.base import ToolRegistry
 from tests.unit.test_super_agent_dispatcher import (
     _DummyLLM,
@@ -259,7 +259,7 @@ def test_unreadable_and_failed_investigators(repo: Path) -> None:
 
 
 def test_supervisor_plans_one_investigator_per_hypothesis(repo: Path) -> None:
-    from agent_forge.acp.supervisor import NullSandbox, create_supervisor_registry
+    from agent_forge.super_agent.supervisor import NullSandbox, create_supervisor_registry
 
     async def scenario() -> None:
         texts = {

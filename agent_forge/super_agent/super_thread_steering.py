@@ -7,19 +7,7 @@ import contextlib
 import logging
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.acp.checkout_snapshot import keep_snapshot
-from agent_forge.acp.protocol import model_providers
-from agent_forge.acp.super_thread_state import (
-    _BUDGET_WAIT_KEY,
-    _QUEUED_STATES,
-    _RESUME_NOTE,
-    _STALE_DETAIL,
-    _STATUS_BY_STATE,
-    REPLACED_BRANCH_KEY,
-    ThreadError,
-    _short,
-    _ThreadServiceState,
-)
+from agent_forge.llm.model_choice import model_providers
 from agent_forge.orchestration.super_agent import (
     START_SNAPSHOT_KEY,
     AttentionBudget,
@@ -32,6 +20,18 @@ from agent_forge.orchestration.super_agent_dispatcher import (
 )
 from agent_forge.orchestration.super_agent_store import (
     close_settled_inbox_items,
+)
+from agent_forge.super_agent.checkout_snapshot import keep_snapshot
+from agent_forge.super_agent.super_thread_state import (
+    _BUDGET_WAIT_KEY,
+    _QUEUED_STATES,
+    _RESUME_NOTE,
+    _STALE_DETAIL,
+    _STATUS_BY_STATE,
+    REPLACED_BRANCH_KEY,
+    ThreadError,
+    _short,
+    _ThreadServiceState,
 )
 
 if TYPE_CHECKING:

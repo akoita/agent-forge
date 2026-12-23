@@ -20,22 +20,6 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from agent_forge.acp.super_threads import ThreadError, ThreadService
-from agent_forge.acp.swarm_hypothesis import (
-    hypothesis_detail,
-    hypothesis_fix_instructions,
-    investigator_instructions,
-    parse_hypothesis_verdict,
-)
-from agent_forge.acp.swarm_judge import build_judge_policy
-from agent_forge.acp.swarm_review import (
-    dedupe_claims,
-    fix_instructions,
-    parse_claims,
-    parse_verdict,
-    refuter_instructions,
-    reviewer_instructions,
-)
 from agent_forge.config import load_config
 from agent_forge.observability.cost import lookup_model_pricing
 from agent_forge.orchestration.events import Event, EventType
@@ -54,6 +38,22 @@ from agent_forge.orchestration.super_swarm import (
     split_order,
 )
 from agent_forge.orchestration.worktree import WorktreeError, WorktreeManager
+from agent_forge.super_agent.super_threads import ThreadError, ThreadService
+from agent_forge.super_agent.swarm_hypothesis import (
+    hypothesis_detail,
+    hypothesis_fix_instructions,
+    investigator_instructions,
+    parse_hypothesis_verdict,
+)
+from agent_forge.super_agent.swarm_judge import build_judge_policy
+from agent_forge.super_agent.swarm_review import (
+    dedupe_claims,
+    fix_instructions,
+    parse_claims,
+    parse_verdict,
+    refuter_instructions,
+    reviewer_instructions,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -64,8 +64,8 @@ if TYPE_CHECKING:
     from agent_forge.orchestration.events import EventBus
     from agent_forge.orchestration.super_agent import Ticket, TicketLedger
 
-from agent_forge.acp.super_swarm_fanin import SwarmFanInMixin
-from agent_forge.acp.super_swarm_state import (
+from agent_forge.super_agent.super_swarm_fanin import SwarmFanInMixin
+from agent_forge.super_agent.super_swarm_state import (
     _ENDED_TICKET_STATES,
     _ESTIMATE_OUTPUT_SHARE,
     _FINAL_TICKET_STATES,

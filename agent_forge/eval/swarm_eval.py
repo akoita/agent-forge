@@ -41,9 +41,9 @@ from agent_forge.eval.corpus import VERIFY_CMD, BenchmarkTask, resolve_tasks
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from agent_forge.acp.super_swarms import SwarmService
-    from agent_forge.acp.super_threads import ThreadService
     from agent_forge.config import ForgeConfig
+    from agent_forge.super_agent.super_swarms import SwarmService
+    from agent_forge.super_agent.super_threads import ThreadService
 
     HiddenCheck = Callable[[Path, BenchmarkTask, str], Awaitable[bool]]
 
@@ -603,8 +603,8 @@ def _parser() -> argparse.ArgumentParser:
 
 
 async def _main_async(args: argparse.Namespace) -> list[RunResult]:
-    from agent_forge.acp.super_swarms import SwarmService
-    from agent_forge.acp.super_threads import ThreadService
+    from agent_forge.super_agent.super_swarms import SwarmService
+    from agent_forge.super_agent.super_threads import ThreadService
 
     split_ids = {s.task.id for s in SPLIT_TASKS}
     corpus_ids = [t for t in args.tasks if t not in split_ids]

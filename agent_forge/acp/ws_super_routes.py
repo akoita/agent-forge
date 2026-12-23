@@ -9,8 +9,6 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_forge.acp.shadow_repo import FolderCopyError, make_git_repository, thread_root
-from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.config import load_config
 from agent_forge.orchestration.super_agent import (
     AttentionBudget,
@@ -31,15 +29,17 @@ from agent_forge.orchestration.super_agent_store import (
     serialize_super_state,
     validate_ticket_id,
 )
+from agent_forge.super_agent.shadow_repo import FolderCopyError, make_git_repository, thread_root
+from agent_forge.super_agent.super_threads import ThreadError, ThreadService
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
     from pathlib import Path
 
-    from agent_forge.acp.super_dispatch import SuperDispatchRunner
-    from agent_forge.acp.super_swarms import SwarmService
     from agent_forge.acp.ws_transport import ACPTransportAuth
     from agent_forge.acp.ws_workspace import WorkspaceHolder
+    from agent_forge.super_agent.super_dispatch import SuperDispatchRunner
+    from agent_forge.super_agent.super_swarms import SwarmService
 
 _logger = logging.getLogger(__name__)
 

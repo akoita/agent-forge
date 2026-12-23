@@ -67,8 +67,8 @@ def test_chained_rm_with_force_push_is_classified_as_the_push() -> None:
 def test_studio_thread_gate_allows_worktree_deletions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from agent_forge.acp import super_dispatch
     from agent_forge.orchestration import super_agent_runtime
+    from agent_forge.super_agent import super_dispatch
 
     gates: list[ApprovalGate | None] = []
 

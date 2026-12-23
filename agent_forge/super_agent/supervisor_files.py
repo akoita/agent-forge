@@ -5,7 +5,7 @@ research thread. It gets three tools that only read the user's workspace:
 ``read_file``, ``list_directory`` and ``search_code``. They cannot write, run
 commands or reach the network.
 
-Every path goes through :class:`~agent_forge.acp.workspace.WorkspaceBridge`,
+Every path goes through :class:`~agent_forge.workspace_files.WorkspaceFiles`,
 which keeps it inside the workspace root and refuses symlinks that leave it.
 Files that usually hold secrets, and git's own directory, are refused too, so
 their contents never reach the model provider.
@@ -19,9 +19,9 @@ import subprocess
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.acp.workspace import WorkspaceBridge
 from agent_forge.host_git import safe_git_argv
 from agent_forge.tools.base import Tool, ToolResult
+from agent_forge.workspace_files import WorkspaceFiles
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -91,7 +91,7 @@ class _WorkspaceTool(Tool):
     """Base for a read-only tool on the host workspace; never touches the sandbox."""
 
     def __init__(self, root: str | Path) -> None:
-        self._bridge = WorkspaceBridge(root)
+        self._files = WorkspaceFiles(root)
 
     @property
     def side_effecting(self) -> bool:
@@ -103,8 +103,8 @@ class _WorkspaceTool(Tool):
         if cleaned and is_secret_path(cleaned):
             msg = f"{rel_path!r} may hold secrets, so it is not readable here."
             raise ValueError(msg)
-        target = self._bridge.resolve_safe_path(cleaned, allow_root=allow_root or not cleaned)
-        rel = target.relative_to(self._bridge.root).as_posix()
+        target = self._files.resolve_safe_path(cleaned, allow_root=allow_root or not cleaned)
+        rel = target.relative_to(self._files.root).as_posix()
         if rel != "." and is_secret_path(rel):
             msg = f"{rel_path!r} may hold secrets, so it is not readable here."
             raise ValueError(msg)
@@ -144,7 +144,7 @@ class WorkspaceReadFileTool(_WorkspaceTool):
             target, rel = self._safe(str(arguments.get("path") or ""))
             if target.is_dir():
                 return _error(f"{rel} is a directory; use list_directory.")
-            content = self._bridge.read_file(rel)["content"]
+            content = self._files.read_file(rel)["content"]
         except (ValueError, OSError) as exc:
             return _error(str(exc))
         lines = content.splitlines()
@@ -235,7 +235,7 @@ class WorkspaceSearchCodeTool(_WorkspaceTool):
 
     def _candidates(self) -> Iterator[str]:
         """Repo-relative files to search: git's view when possible, else a walk."""
-        root = self._bridge.root
+        root = self._files.root
         try:
             proc = subprocess.run(  # noqa: S603
                 safe_git_argv(root, "ls-files", "-co", "--exclude-standard", "-z"),

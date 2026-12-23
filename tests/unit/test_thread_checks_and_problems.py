@@ -6,14 +6,14 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
-from agent_forge.acp.super_threads import REPORTED_PROBLEMS_KEY, ThreadService
-from agent_forge.acp.supervisor import (
+from agent_forge.orchestration.super_agent_work import CHECK_COMMAND_KEY
+from agent_forge.super_agent.super_threads import REPORTED_PROBLEMS_KEY, ThreadService
+from agent_forge.super_agent.supervisor import (
     NullSandbox,
     _thread_line,
     build_supervisor_prompt,
     create_supervisor_registry,
 )
-from agent_forge.orchestration.super_agent_work import CHECK_COMMAND_KEY
 
 from .test_super_threads import _FakeWorkers, _settle, _ticket, repo  # noqa: F401
 

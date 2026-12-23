@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.agent.approvals import ApprovalGate, ApprovalRequest
 from agent_forge.orchestration.events import Event, EventType
 from agent_forge.orchestration.super_agent import TicketState
 from agent_forge.orchestration.super_agent_store import load_super_ledger
 from agent_forge.orchestration.super_agent_work import _worker_scope
 from agent_forge.sandbox.network_policy import EgressPolicy
+from agent_forge.super_agent.super_threads import ThreadError, ThreadService
 from agent_forge.tools.sandbox_permission import (
     HOST_ACCESS_CATEGORY,
     RequestHostAccessTool,
@@ -24,7 +24,7 @@ from agent_forge.tools.sandbox_permission import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult
+    from agent_forge.super_agent.super_dispatch import DispatchRequest, DispatchResult
 
 # The thread service tests share their git repo fixture and helpers.
 from tests.unit.test_super_threads import _init_repo

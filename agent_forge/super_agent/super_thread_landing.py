@@ -6,27 +6,6 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Literal
 
-from agent_forge.acp.checkout_snapshot import SnapshotError, rebase_onto_head
-from agent_forge.acp.shadow_repo import (
-    is_private_copy,
-    user_folder,
-)
-from agent_forge.acp.super_thread_state import (
-    _NOT_GIT_DETAIL,
-    _RESOLVE_NOTE,
-    _STATUS_BY_STATE,
-    REPLACED_BRANCH_KEY,
-    ThreadError,
-    _files_phrase,
-    _git_out,
-    _merge_blocked_detail,
-    _ThreadServiceState,
-)
-from agent_forge.acp.thread_apply import ApplyError, apply_change, prepare_resolution
-from agent_forge.acp.thread_pr import (
-    PullRequestError,
-    pull_current_branch,
-)
 from agent_forge.orchestration.super_agent import (
     START_SNAPSHOT_KEY,
     TicketState,
@@ -43,6 +22,27 @@ from agent_forge.orchestration.super_agent_store import (
     ticket_diff_revisions,
 )
 from agent_forge.orchestration.worktree import WorktreeManager
+from agent_forge.super_agent.checkout_snapshot import SnapshotError, rebase_onto_head
+from agent_forge.super_agent.shadow_repo import (
+    is_private_copy,
+    user_folder,
+)
+from agent_forge.super_agent.super_thread_state import (
+    _NOT_GIT_DETAIL,
+    _RESOLVE_NOTE,
+    _STATUS_BY_STATE,
+    REPLACED_BRANCH_KEY,
+    ThreadError,
+    _files_phrase,
+    _git_out,
+    _merge_blocked_detail,
+    _ThreadServiceState,
+)
+from agent_forge.super_agent.thread_apply import ApplyError, apply_change, prepare_resolution
+from agent_forge.super_agent.thread_pr import (
+    PullRequestError,
+    pull_current_branch,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path

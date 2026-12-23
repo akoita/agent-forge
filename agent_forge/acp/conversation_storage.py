@@ -8,12 +8,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.acp.scratch import owns_folder
-from agent_forge.acp.shadow_repo import shadow_path
 from agent_forge.acp.staging import remove_copy
 from agent_forge.acp.staging import staging_path as _staging_path
 from agent_forge.agent import persistence
 from agent_forge.orchestration.super_agent_store import _default_ledger_dir
 from agent_forge.orchestration.worktree import _default_worktrees_root
+from agent_forge.super_agent.shadow_repo import shadow_path
 from agent_forge.workspace_history.store import CheckpointStore
 
 if TYPE_CHECKING:

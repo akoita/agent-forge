@@ -13,8 +13,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from agent_forge.acp.checkout_snapshot import snapshot_checkout
-from agent_forge.acp.thread_apply import (
+from agent_forge.super_agent.checkout_snapshot import snapshot_checkout
+from agent_forge.super_agent.thread_apply import (
     ApplyError,
     _changed,
     _commit_tree,

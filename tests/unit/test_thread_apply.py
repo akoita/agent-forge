@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from agent_forge.acp.thread_apply import ApplyError, apply_change
+from agent_forge.super_agent.thread_apply import ApplyError, apply_change
 
 if TYPE_CHECKING:
     from pathlib import Path
