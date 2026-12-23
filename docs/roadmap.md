@@ -76,7 +76,7 @@ flowchart LR
 
 Milestones 11–17 and 19–29 have landed, and Milestone 18 has delivered the system spec and control plane. Open work, in order:
 
-1. **Software Factory v2** ([RFC-014](rfcs/014-verified-software-factory.md), Milestones 37 to 45) puts check integrity and strength first, then frozen specs, intake and lanes, signed evidence, metrics, a commerce test range for buying agents, multiplayer, and a Rust sandbox ported through the factory. Each milestone has a stop rule.
+1. **Software Factory v2** ([RFC-014](rfcs/014-verified-software-factory.md), Milestones 37 to 46) puts check integrity and strength first, then frozen specs, intake and lanes, signed evidence, metrics, a commerce test range for buying agents, multiplayer, and a Rust sandbox ported through the factory. Each milestone has a stop rule.
 2. The Admin Console ([#254](https://github.com/akoita/agent-forge/issues/254)) was paused until Milestone 19 closed ([ADR-032](adr/032-evidence-gated-orchestration-and-core-package-boundary.md)). It can now be scheduled.
 3. **Software Factory decision records** ([ADR-054](adr/054-software-factory-decision-records-as-portable-skills.md), Epic [#704](https://github.com/akoita/agent-forge/issues/704)) add one record type at a time, each after a trial by hand. The work needs no model budget.
 4. **Other agents in Studio** ([#241](https://github.com/akoita/agent-forge/issues/241)) start through the bridge, so the browser and the desktop app both get them. It needs a security design first, because each agent brings its own permissions.
