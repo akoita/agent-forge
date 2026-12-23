@@ -20,8 +20,6 @@ import time
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.acp.checkout_snapshot import keep_snapshot, snapshot_checkout
-from agent_forge.acp.error_catalog import describe_error, strip_cli_advice
-from agent_forge.acp.preferences import remembered_model
 from agent_forge.acp.shadow_repo import (
     FolderCopyError,
     copy_notes,
@@ -82,6 +80,8 @@ from agent_forge.acp.thread_pr import (
 )
 from agent_forge.agent.run_limits import strip_note
 from agent_forge.config import load_config
+from agent_forge.error_catalog import describe_error, strip_cli_advice
+from agent_forge.model_preference import remembered_model
 from agent_forge.orchestration.super_agent import (
     START_SNAPSHOT_KEY,
     AttentionBudget,
