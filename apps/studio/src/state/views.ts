@@ -13,6 +13,7 @@ export interface ViewState {
   processes: boolean;
   palette: boolean;
   shortcuts: boolean;
+  about: boolean;
   quickOpen: boolean;
   folderPicker: boolean;
   /** The conversation the folder dialog moves into a project; null when it opens one. */
@@ -54,6 +55,7 @@ export const INITIAL_VIEWS: ViewState = {
   processes: false,
   palette: false,
   shortcuts: false,
+  about: false,
   quickOpen: false,
   folderPicker: false,
   movingSession: null,

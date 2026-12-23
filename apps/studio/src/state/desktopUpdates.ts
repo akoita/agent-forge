@@ -26,7 +26,11 @@ export interface DesktopUpdates {
 declare global {
   interface Window {
     /** Set by the desktop app's preload script; absent in a browser. */
-    agentForgeDesktop?: { updates: DesktopUpdates };
+    agentForgeDesktop?: {
+      updates: DesktopUpdates;
+      /** Asks first when agents run or `unsaved` is true. Missing in apps up to 0.23. */
+      quit?(unsaved: boolean): Promise<unknown>;
+    };
   }
 }
 
@@ -39,8 +43,21 @@ const unsavedChecks = new Set<() => boolean>();
 let stopListening: (() => void) | null = null;
 let reporting: number | undefined;
 
+function hasUnsavedWork(): boolean {
+  return [...unsavedChecks].some((check) => check());
+}
+
+function quit(): void {
+  void window.agentForgeDesktop?.quit?.(hasUnsavedWork()).catch(() => undefined);
+}
+
+/** Quits the desktop app; undefined in a browser, where a page cannot close itself. */
+export function desktopQuit(): (() => void) | undefined {
+  return window.agentForgeDesktop?.quit ? quit : undefined;
+}
+
 function report(updates: DesktopUpdates): void {
-  void updates.setUnsaved([...unsavedChecks].some((check) => check())).catch(() => undefined);
+  void updates.setUnsaved(hasUnsavedWork()).catch(() => undefined);
 }
 
 function receive(updates: DesktopUpdates, next: UpdateState | null): void {
@@ -91,7 +108,7 @@ export function useDesktopUpdate(): { state: UpdateState; updates: DesktopUpdate
   return now && updates ? { state: now, updates } : null;
 }
 
-/** Tell the app, before it restarts, whether this project has work that is not saved. */
+/** Tell the app, before it restarts or quits, whether this project has work that is not saved. */
 export function useUnsavedCheck(check: () => boolean): void {
   useEffect(() => {
     unsavedChecks.add(check);

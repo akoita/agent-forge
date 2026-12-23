@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { nextTheme, THEME_LABELS, THEME_PREFERENCES, type ThemePreference } from "../theme/theme";
 import type { SessionRole } from "../types/acp";
 import type { StudioAction } from "../utils/actions";
+import { LINKS } from "../utils/links";
 
 /** What the registry needs from the app: state flags and the handlers actions call. */
 export interface StudioActionDeps {
@@ -17,6 +18,10 @@ export interface StudioActionDeps {
   canListProcesses: boolean;
   openPalette: () => void;
   openShortcuts: () => void;
+  openAbout: () => void;
+  openLink: (url: string) => void;
+  /** Quit the desktop app; absent in a browser. */
+  quit?: () => void;
   openQuickOpen: () => void;
   openFolder: () => void;
   canStartScratch: boolean;
@@ -84,6 +89,10 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
     () => [
       { id: "palette.open", category: "View", title: "Show all actions", keys: { mod: true, shift: true, key: "p" }, enabled: true, run: d.openPalette },
       { id: "help.shortcuts", category: "Help", title: "Keyboard shortcuts", enabled: true, run: d.openShortcuts },
+      { id: "help.guide", category: "Help", title: "Studio guide", enabled: true, run: () => d.openLink(LINKS.guide) },
+      { id: "help.news", category: "Help", title: "What's new", enabled: true, run: () => d.openLink(LINKS.releases) },
+      { id: "help.report", category: "Help", title: "Report a problem", enabled: true, run: () => d.openLink(LINKS.report) },
+      { id: "help.about", category: "Help", title: "About Agent Forge Studio", enabled: true, run: d.openAbout },
       { id: "file.quickOpen", category: "File", title: "Go to file…", keys: { mod: true, key: "p" }, enabled: d.connected && d.hasFolder, run: d.openQuickOpen },
       { id: "file.openFolder", category: "File", title: "Open folder…", enabled: d.connected && d.canOpenFolder, run: d.openFolder },
       { id: "file.save", category: "File", title: "Save file", keys: { mod: true, key: "s" }, enabled: d.connected && d.hasActiveTab, run: d.saveActive },
@@ -163,6 +172,7 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       })),
       { id: "settings.apiKeys", category: "Settings", title: "API keys…", enabled: d.canManageKeys, run: d.openApiKeys },
       { id: "session.disconnect", category: "Session", title: "Disconnect", enabled: d.connected, run: d.disconnect },
+      ...(d.quit ? [{ id: "app.quit", category: "Session", title: "Quit Agent Forge Studio", enabled: true, run: d.quit }] : []),
     ],
     // Every field is a flag or a handler; list them so the registry tracks them.
     // eslint-disable-next-line react-hooks/exhaustive-deps

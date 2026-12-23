@@ -11,6 +11,7 @@ import {
   shell,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
+  type MessageBoxOptions,
   type Session,
 } from "electron";
 import { runningAgents, StudioBridge, type StudioAddress } from "./bridge.js";
@@ -25,6 +26,7 @@ import {
 import { installDeb, startWindowsInstaller } from "./installer.js";
 import { isWebLink, linkLimiter, mayUsePermission, originOf } from "./policy.js";
 import { shippedRuntime } from "./runtime.js";
+import { quitWarning } from "./quit.js";
 import { altTap, overlayColors } from "./titlebar.js";
 import { installerSuffix, matches, Updater, type Installer } from "./updates.js";
 
@@ -38,6 +40,7 @@ const startingPage = path.join(import.meta.dirname, "..", "static", "starting.ht
 
 let address: StudioAddress | null = null;
 let quitting = false;
+let askingToQuit = false;
 const mayOpenLink = linkLimiter();
 const bridge = new StudioBridge((log) => void recover("Studio stopped.", log));
 
@@ -169,12 +172,43 @@ function ensureSettings(): void {
   }
 }
 
+function projectPage(): string {
+  return (JSON.parse(readFileSync(path.join(app.getAppPath(), "package.json"), "utf8")) as { homepage: string }).homepage;
+}
+
+/** Quit, asking first when that would stop an agent or lose work. */
+async function askToQuit(unsaved: boolean): Promise<void> {
+  if (quitting || askingToQuit) return;
+  askingToQuit = true;
+  try {
+    // A Studio that does not answer must not keep the app open.
+    const running = address ? await runningAgents(address).catch(() => 0) : 0;
+    const detail = quitWarning(running, unsaved);
+    if (detail) {
+      const options: MessageBoxOptions = {
+        type: "warning",
+        title: "Agent Forge Studio",
+        message: "Quit Agent Forge Studio?",
+        detail,
+        buttons: ["Quit", "Cancel"],
+        defaultId: 1,
+        cancelId: 1,
+      };
+      const window = BrowserWindow.getFocusedWindow();
+      const { response } = await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
+      if (response !== 0) return;
+    }
+    app.quit();
+  } finally {
+    askingToQuit = false;
+  }
+}
+
 /** Only an installed app can replace itself. */
 function createUpdater(): Updater {
-  const { homepage } = JSON.parse(readFileSync(path.join(app.getAppPath(), "package.json"), "utf8")) as { homepage: string };
   return new Updater({
     version: app.getVersion(),
-    project: homepage,
+    project: projectPage(),
     suffix: installerSuffix(process.platform, process.arch),
     folder: path.join(app.getPath("userData"), "update"),
     automatic: !existsSync(settingsPath()) || checksForUpdates(readFileSync(settingsPath(), "utf8")),
@@ -235,19 +269,20 @@ async function updateFailed(version: string, reason: string): Promise<void> {
 }
 
 /** Answer Studio's own page only, never a previewed app inside it or the starting page. */
-function handleUpdates(): void {
+function handleRequests(): void {
   const handle = (name: string, answer: (event: IpcMainInvokeEvent, value: unknown) => unknown): void =>
-    ipcMain.handle(`updates:${name}`, (event, value: unknown) => {
+    ipcMain.handle(name, (event, value: unknown) => {
       const frame = event.senderFrame;
       if (!address || !frame || frame !== event.sender.mainFrame || originOf(frame.url) !== address.origin) return null;
       return answer(event, value);
     });
-  handle("state", () => updater?.current ?? null);
-  handle("check", () => updater?.check());
-  handle("update", () => void updater?.update());
-  handle("cancel", () => updater?.cancel());
-  handle("unsaved", (event, unsaved) => void (unsaved === true ? unsavedPages.add(event.sender.id) : unsavedPages.delete(event.sender.id)));
-  handle("automatic", (_event, on) => {
+  handle("app:quit", (_event, unsaved) => void askToQuit(unsaved === true));
+  handle("updates:state", () => updater?.current ?? null);
+  handle("updates:check", () => updater?.check());
+  handle("updates:update", () => void updater?.update());
+  handle("updates:cancel", () => updater?.cancel());
+  handle("updates:unsaved", (event, unsaved) => void (unsaved === true ? unsavedPages.add(event.sender.id) : unsavedPages.delete(event.sender.id)));
+  handle("updates:automatic", (_event, on) => {
     ensureSettings();
     writeFileSync(settingsPath(), withChecksForUpdates(readFileSync(settingsPath(), "utf8"), on === true));
     updater?.setAutomatic(on === true);
@@ -268,7 +303,9 @@ function buildMenu(): Menu {
         { label: "New Window", accelerator: "CmdOrCtrl+Shift+N", click: () => void openWindow() },
         { label: "Open Settings File", click: openSettings },
         { type: "separator" },
-        process.platform === "darwin" ? { role: "close" } : { role: "quit" },
+        process.platform === "darwin"
+          ? { role: "close" }
+          : { label: "Quit", accelerator: "CmdOrCtrl+Q", click: () => void askToQuit(false) },
       ],
     },
     { role: "editMenu" },
@@ -293,6 +330,16 @@ function buildMenu(): Menu {
       ],
     },
     { role: "windowMenu" },
+    {
+      role: "help",
+      submenu: [
+        { label: "Studio Guide", click: () => void shell.openExternal(`${projectPage()}/blob/main/docs/features/studio-agent-workflow.md`) },
+        { label: "What's New", click: () => void shell.openExternal(`${projectPage()}/releases`) },
+        { label: "Report a Problem", click: () => void shell.openExternal(`${projectPage()}/issues/new?template=bug_report.md`) },
+        // macOS has About in the app's own menu.
+        ...(process.platform === "darwin" ? [] : [{ type: "separator" } as const, { role: "about" } as const]),
+      ],
+    },
   ];
   return Menu.buildFromTemplate(template);
 }
@@ -316,8 +363,9 @@ if (!app.requestSingleInstanceLock()) {
     void bridge.stop().finally(() => app.quit());
   });
   void app.whenReady().then(() => {
+    app.setAboutPanelOptions({ applicationName: "Agent Forge Studio", applicationVersion: app.getVersion(), website: projectPage() });
     Menu.setApplicationMenu(buildMenu());
-    handleUpdates();
+    handleRequests();
     if (app.isPackaged) updater = createUpdater();
     openWindow();
     void updater?.start();

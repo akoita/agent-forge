@@ -443,10 +443,9 @@ export function AgentPanel({
         </button>
       </div>
       {headerMiddle}
-      {connectionState === "connected" && !promptRunning ? null : (
-        <span className={`agent-conn-pill state-${connectionState}`}>
-          {promptRunning ? "running" : connectionState}
-        </span>
+      {/* The top bar's status pill says when a turn runs; this one is only about the connection. */}
+      {connectionState === "connected" ? null : (
+        <span className={`agent-conn-pill state-${connectionState}`}>{connectionState}</span>
       )}
       {headerExtra}
     </div>

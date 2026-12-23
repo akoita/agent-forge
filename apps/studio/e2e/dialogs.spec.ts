@@ -75,6 +75,16 @@ test("API keys dialog shows each provider's key source", async ({ page }) => {
   await expect(dialog).toBeHidden();
 });
 
+test("Help shows which version runs", async ({ page }) => {
+  await page.route("**/healthz", (route) => route.fulfill({ json: { status: "ok", version: "1.2.3" } }));
+  await page.getByRole("button", { name: "Help", exact: true }).click();
+  await page.getByRole("menuitem", { name: "About Agent Forge Studio" }).click();
+  const dialog = page.getByRole("dialog", { name: "About Agent Forge Studio" });
+  await expect(dialog).toContainText("1.2.3");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
 test.describe("without a folder", () => {
   test.beforeEach(async ({ page }) => {
     // Studio started without --workspace: the bridge reports no folder.

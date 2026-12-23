@@ -1,5 +1,6 @@
 import { Blocks, BookMarked, ChevronsLeft, ChevronsRight, Files, History, MessageSquare, type LucideIcon } from "lucide-react";
 import { formatChord, type StudioAction } from "../utils/actions";
+import { HelpMenu } from "./HelpMenu";
 import { SettingsMenu } from "./SettingsMenu";
 
 interface Slot {
@@ -33,7 +34,7 @@ interface ActivityBarProps {
 /**
  * The rail on the left picks what the left of the window shows: the chat, then
  * the one panel beside it. What opens on the right (Changes, Terminal) is
- * toggled in the top bar, whose first button hides this rail, and preferences sit in the Settings menu. Every slot
+ * toggled in the top bar, whose first button hides this rail, and help and preferences sit in the two menus at its foot. Every slot
  * is a registry action, so its title, shortcut and enabled state match the
  * command palette.
  */
@@ -88,6 +89,7 @@ export function ActivityBar({ actions, pressed, badges = {}, live = {}, expanded
             {expanded ? <span className="activity-label">Collapse</span> : null}
           </button>
         ) : null}
+        <HelpMenu actions={byId} expanded={expanded} />
         <SettingsMenu actions={byId} expanded={expanded} />
       </div>
     </nav>
