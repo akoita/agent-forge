@@ -6,7 +6,7 @@ Persistent multi-turn development sessions with a warm sandbox, live token strea
 
 - Keeps one warm `Sandbox` container (and active PTY sessions) alive across consecutive turns until `/exit` or `--idle-timeout` expiry.
 - Streams assistant deltas (`--stream/--no-stream`), handles multiline `\` and `"""..."""` input, and stores readline history (`~/.agent-forge/chat_history`).
-- Provides slash commands for diff inspection (`/diff`), snapshot rollback (`/undo`), subagent status (`/subagents`), branch integration (`/apply`), session switching (`/resume`), and manual context compaction (`/compact`, `/context`).
+- Provides slash commands for diff inspection (`/diff`), going back (`/undo`, `/rewind`), subagent status (`/subagents`), branch integration (`/apply`), session switching (`/resume`), and manual context compaction (`/compact`, `/context`).
 - Tracks spend: each turn ends with a dim `turn $… · session $…` line, `/cost` lists the cost per turn, and `--max-cost <usd>` stops new turns once the session has spent that much. Costs are estimates from token counts and the model price table, saved with the session.
 - Runs a skill you call by name (`/<skill> <request>`), and applies the same hooks, limits and tracing settings as `run` and Studio.
 - Starts with the model you last picked, here with `/model` or in Studio. `--model`, `--provider` or `--model-profile` override it for one conversation, and `--message` runs use the config's model.
@@ -39,12 +39,28 @@ agent-forge memory add "Run make test-unit before pushing" --category testing --
 agent-forge memory list --repo .
 ```
 
+### Go back
+
+The folder is checkpointed before each turn and after each tool call that changed files.
+
+| Command | What it does |
+| --- | --- |
+| `/undo` | Takes back the files of the last turn that changed any. The conversation stays. |
+| `/rewind` | Lists the turns with their numbers. |
+| `/rewind 3` | Goes back to before turn 3: files and conversation. Prints the prompt so you can edit it. |
+| `/rewind 3 --code` or `--conversation` | Goes back for the files only, or the conversation only. |
+| `/rewind undo` | Brings back the files that the last `/undo` or `/rewind` replaced. Cut turns do not return. |
+
+`/undo` touches only that turn's files, and stops if you changed one of them since; `/undo --force` overwrites it. `/rewind` restores every captured file, your own later edits included. Your Git branches and index are never touched.
+
+Studio uses the same history, so a turn made in one can be taken back in the other. See [checkpoints in Studio](studio-rewind.md) for what is captured.
+
 With `--message`, `chat` runs one turn and exits; see [Headless automation](headless-automation.md#hold-a-conversation-from-a-script).
 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_controls.py tests/unit/test_chat_cost.py tests/unit/test_chat_session_title.py tests/unit/test_repo_memory.py -v
+pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_controls.py tests/unit/test_workspace_history.py tests/unit/test_chat_cost.py tests/unit/test_chat_session_title.py tests/unit/test_repo_memory.py -v
 ```
 
 ## Surfaces
@@ -57,7 +73,7 @@ pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_co
 
 ## Limits
 
-- `/undo` relies on pre/post-turn workspace snapshots and refuses rollback when conflicting external edits are detected unless `--force` is passed.
+- `/undo` and `/rewind` need `git` on the machine, though the folder need not be a repository. Ignored files and files over 10 MB are not captured, and checkpoints last 14 days.
 - `--max-cost` checks the cap before each turn and caps the turn at what is left, so one turn can end slightly over it.
 - Switching repositories during `/resume` starts a new sandbox for the target repository.
 

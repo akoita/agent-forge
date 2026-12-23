@@ -173,7 +173,7 @@ bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/bug
 agent-forge chat --repo /tmp/buggy-app
 ```
 
-Type a request, such as `fix the failing test`. Then use `/diff` to see the changes, `/undo` to revert the last turn, `/help` for every command, and `/exit` to leave. `/diff` and `/undo` need a Git repository. Resume later with `agent-forge chat --repo /tmp/buggy-app --resume latest`. More in [chat and sessions](features/interactive-chat-and-sessions.md).
+Type a request, such as `fix the failing test`. Then use `/diff` to see the changes, `/undo` to revert the last turn, `/help` for every command, and `/exit` to leave. `/diff` needs a Git repository. Resume later with `agent-forge chat --repo /tmp/buggy-app --resume latest`. More in [chat and sessions](features/interactive-chat-and-sessions.md).
 
 ### 4. Use the web editor (Studio)
 

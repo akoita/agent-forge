@@ -299,7 +299,7 @@ An environment variable always wins. When it is unset or empty, Agent Forge fall
 | `AGENT_FORGE_ACP_TOKEN` | none | Default bearer token for `agent-forge acp --transport ws` and Studio. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | none | OTLP/HTTP collector for exported spans; other standard `OTEL_EXPORTER_OTLP_*` variables apply too ([OpenTelemetry traces](features/opentelemetry.md)). |
 | `TRACEPARENT` | none | W3C parent span for a run started by an outside caller. |
-| `AGENT_FORGE_CHECKPOINT_DIR` | `~/.agent-forge/checkpoints` | Where the bridge keeps folder checkpoints for rewind, one private git store per folder ([ADR-034](adr/034-checkpoints-rewind-and-staged-mode.md)). |
+| `AGENT_FORGE_CHECKPOINT_DIR` | `~/.agent-forge/checkpoints` | Where Studio and terminal chat keep folder checkpoints for undo and rewind, one private git store per folder ([ADR-034](adr/034-checkpoints-rewind-and-staged-mode.md)). |
 
 ### Config Overrides
 
@@ -413,4 +413,4 @@ agent-forge session compact <session-id> --keep-recent 2
 agent-forge session delete <session-id>
 ```
 
-Inside `agent-forge chat`, use `/diff [--stat]`, `/undo [--force]`, `/subagents`, `/apply <branch> [--strategy merge|rebase]`, `/sessions [--all] [N]`, `/resume <id|latest>`, `/compact [keep_recent]`, `/context`, `/model [spec]`, `/skills`, `/skill <name> [request]`, `/clear [--sandbox]`, `/help`, or `/exit`. Enter multiline prompts via trailing `\` or `"""..."""` blocks.
+Inside `agent-forge chat`, use `/diff [--stat]`, `/undo [--force]`, `/rewind [<turn>]`, `/subagents`, `/apply <branch> [--strategy merge|rebase]`, `/sessions [--all] [N]`, `/resume <id|latest>`, `/compact [keep_recent]`, `/context`, `/model [spec]`, `/skills`, `/skill <name> [request]`, `/clear [--sandbox]`, `/help`, or `/exit`. Enter multiline prompts via trailing `\` or `"""..."""` blocks.

@@ -20,6 +20,7 @@ from agent_forge.agent.approvals import (
     ApprovalRequest,
 )
 from agent_forge.agent.chat_cost import cost_report, format_usd
+from agent_forge.agent.chat_rewind import rewind_command, undo_command
 from agent_forge.agent.context import ContextAssembly, ContextEngine, estimate_messages_tokens
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.prompt_history import PromptHistory
@@ -40,19 +41,14 @@ from agent_forge.agent.session_title import (
     title_from_prompt,
     write_title,
 )
-from agent_forge.agent.workspace_undo import (
-    TurnWorkspaceSnapshot,
-    build_turn_snapshot,
-    capture_workspace_state,
-    render_workspace_diff,
-    restore_turn_snapshot,
-)
+from agent_forge.agent.workspace_diff import render_workspace_diff
 from agent_forge.config import USER_CONFIG_DIR
 from agent_forge.error_catalog import describe_error
 from agent_forge.host_git import safe_git_argv
 from agent_forge.model_preference import remember_model
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.worktree import WorktreeManager, is_git_repo
+from agent_forge.workspace_history import WorkspaceHistory
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -73,6 +69,9 @@ _HELP_TEXT = """Available slash commands:
   /context                Show token usage, mode flags, active files, and warm sandbox status
   /diff [--stat]          Show uncommitted workspace changes in the active repository
   /undo [--force]         Revert the last turn's workspace edits (checks for external edits)
+  /rewind [<turn> [--code | --conversation] | undo]
+                          List the turns, go back to before one (files, conversation or
+                          both), or take the last rewind or undo of the files back
   /subagents              List committed subagent worker branches ready for integration
   /apply <branch> [--strategy merge|rebase]
                           Integrate a committed subagent worker branch into HEAD
@@ -200,7 +199,7 @@ class ChatSessionRuntime:
         self._tools: ToolRegistry | None = None
         self._mcp_manager: Any = None
         self._connections: ConnectionSession | None = None
-        self._undo_stack: list[TurnWorkspaceSnapshot] = []
+        self._history = WorkspaceHistory()
 
         self.context_engine: ContextEngine = self.session.build_context_engine()
         agent_cfg = _agent_config_from_runtime(
@@ -381,31 +380,30 @@ class ChatSessionRuntime:
         run_holder.append(agent_run)
         title_from_prompt(self.session, prompt)
         self._titler.start(self.session, self.cfg, agent_cfg.provider, agent_cfg.model, prompt)
-        repo_dir = Path(self.session.repo_path)
-        before_state = capture_workspace_state(repo_dir)
+        turn_number = len(self.session.turns) + 1
+        event_bus = event_bus or EventBus()
+        await self._start_history(turn_number, prompt, event_bus)
         llm = self._build_llm(agent_cfg.provider)
-        result_run = await execute_agent_run(
-            agent_run,
-            sandbox_cfg,
-            llm,
-            tools,
-            sandbox,
-            repo_path=self.session.repo_path,
-            event_bus=event_bus,
-            approval_gate=self.approval_gate,
-            cancellation_token=cancellation_token,
-            verify_command=verify_command,
-            context_engine=self.context_engine,
-            on_sandbox_started=on_sandbox_started,
-            react_loop_fn=self._react_loop_fn,
-            manage_sandbox=False,
-            stream_tokens=stream_tokens,
-        )
-        after_state = capture_workspace_state(repo_dir)
-        turn_idx = len(self.session.turns)
-        snapshot = build_turn_snapshot(turn_idx, before_state, after_state)
-        if snapshot is not None:
-            self._undo_stack.append(snapshot)
+        try:
+            result_run = await execute_agent_run(
+                agent_run,
+                sandbox_cfg,
+                llm,
+                tools,
+                sandbox,
+                repo_path=self.session.repo_path,
+                event_bus=event_bus,
+                approval_gate=self.approval_gate,
+                cancellation_token=cancellation_token,
+                verify_command=verify_command,
+                context_engine=self.context_engine,
+                on_sandbox_started=on_sandbox_started,
+                react_loop_fn=self._react_loop_fn,
+                manage_sandbox=False,
+                stream_tokens=stream_tokens,
+            )
+        finally:
+            await self._history.end_turn(self.session.id, self.session.repo_path, turn_number)
         self.session.record_turn(
             prompt=prompt,
             run=result_run,
@@ -415,6 +413,22 @@ class ChatSessionRuntime:
         self._titler.start(self.session, self.cfg, agent_cfg.provider, agent_cfg.model)
         self._last_activity_at = self._clock()
         return result_run
+
+    async def _start_history(self, turn: int, prompt: str, event_bus: EventBus) -> None:
+        """Checkpoint the folder now, and after each tool call of the turn."""
+        session_id, folder = self.session.id, self.session.repo_path
+
+        async def _on_tool(event: Event) -> None:
+            await self._history.after_tool(
+                session_id,
+                folder,
+                turn,
+                str(event.data.get("tool_name", "") or ""),
+                str(event.data.get("tool_call_id", "") or ""),
+            )
+
+        await self._history.before_turn(session_id, folder, turn, prompt)
+        await event_bus.subscribe(EventType.TOOL_COMPLETED, _on_tool)
 
     def compact(self, *, keep_recent_turns: int | None = None) -> ContextAssembly:
         """Deterministically run two-stage compaction on the stored session history."""
@@ -524,16 +538,8 @@ class ChatSessionRuntime:
         self.session.total_tokens.total_tokens = 0
         self.session.total_tokens.cached_prompt_tokens = 0
         self.session.total_tokens.reasoning_tokens = 0
-        self._undo_stack.clear()
 
-        self.context_engine = self.session.build_context_engine()
-        agent_cfg = _agent_config_from_runtime(
-            self.cfg,
-            self.session,
-            approval_mode=self.approval_mode,
-            profile=self.profile,
-        )
-        _sync_context_engine_window(self.context_engine, self.cfg, agent_cfg)
+        self._reset_context_engine()
         self.session.capture_context_engine(self.context_engine)
         self.session_store.save(self.session)
         if reset_sandbox:
@@ -614,49 +620,6 @@ class ChatSessionRuntime:
         """Inspect uncommitted Git changes in the active session workspace."""
         return render_workspace_diff(Path(self.session.repo_path), stat_only=stat_only)
 
-    def undo_last_turn(self, *, force: bool = False) -> dict[str, Any]:
-        """Revert workspace edits from the latest turn that modified files."""
-        if not self._undo_stack:
-            return {
-                "reverted": False,
-                "reason": "empty",
-                "output": "Nothing to undo in this session.",
-            }
-        snapshot = self._undo_stack[-1]
-        restored, removed, conflicts = restore_turn_snapshot(
-            Path(self.session.repo_path),
-            snapshot,
-            force=force,
-        )
-        if conflicts:
-            return {
-                "reverted": False,
-                "reason": "conflict",
-                "conflicts": conflicts,
-                "output": (
-                    "Undo blocked: modified since last turn: "
-                    + ", ".join(conflicts)
-                    + ". Re-run with /undo --force to overwrite."
-                ),
-            }
-        self._undo_stack.pop()
-        self.session.capture_context_engine(self.context_engine)
-        self.session_store.save(self.session)
-        parts = []
-        if restored:
-            parts.append(f"restored {', '.join(restored)}")
-        if removed:
-            parts.append(f"removed {', '.join(removed)}")
-        summary = "; ".join(parts) or "no file changes"
-        return {
-            "reverted": True,
-            "turn_index": snapshot.turn_index,
-            "restored": restored,
-            "removed": removed,
-            "remaining_undo_steps": len(self._undo_stack),
-            "output": f"Undid turn {snapshot.turn_index + 1} workspace changes ({summary}).",
-        }
-
     def list_stored_sessions(
         self,
         *,
@@ -692,15 +655,7 @@ class ChatSessionRuntime:
         self.session = loaded
         self.cfg.agent.default_provider = loaded.provider
         self.cfg.agent.default_model = loaded.model
-        self._undo_stack.clear()
-        self.context_engine = loaded.build_context_engine()
-        agent_cfg = _agent_config_from_runtime(
-            self.cfg,
-            self.session,
-            approval_mode=self.approval_mode,
-            profile=self.profile,
-        )
-        _sync_context_engine_window(self.context_engine, self.cfg, agent_cfg)
+        self._reset_context_engine()
         return loaded
 
     async def _handle_model_command(self, args: list[str]) -> SlashCommandResult:
@@ -727,9 +682,39 @@ class ChatSessionRuntime:
         return SlashCommandResult(handled=True, output=str(result["output"]), payload=result)
 
     async def _handle_undo_command(self, args: list[str]) -> SlashCommandResult:
-        force = "--force" in args
-        result = self.undo_last_turn(force=force)
-        return SlashCommandResult(handled=True, output=str(result["output"]), payload=result)
+        output, payload = await undo_command(self._history, self.session, force="--force" in args)
+        self.session_store.save(self.session)
+        return SlashCommandResult(handled=True, output=output, payload=payload)
+
+    async def _handle_rewind_command(self, args: list[str]) -> SlashCommandResult:
+        output, result = await rewind_command(self._history, self.session, args)
+        if result is None:
+            return SlashCommandResult(handled=True, output=output, payload={"rewound": False})
+        if result.turns_kept is not None:
+            self._reset_context_engine()
+        self.session_store.save(self.session)
+        return SlashCommandResult(
+            handled=True,
+            output=output,
+            payload={
+                "rewound": True,
+                "scope": result.scope,
+                "restored": result.restored,
+                "removed": result.deleted,
+                "turns_kept": result.turns_kept,
+            },
+        )
+
+    def _reset_context_engine(self) -> None:
+        """Rebuild the context engine after the conversation was cut or replaced."""
+        self.context_engine = self.session.build_context_engine()
+        agent_cfg = _agent_config_from_runtime(
+            self.cfg,
+            self.session,
+            approval_mode=self.approval_mode,
+            profile=self.profile,
+        )
+        _sync_context_engine_window(self.context_engine, self.cfg, agent_cfg)
 
     def _subagent_branch_prefix(self) -> str:
         sub_cfg = getattr(self.cfg, "subagents", None)
@@ -1051,6 +1036,7 @@ class ChatSessionRuntime:
             "/cost": self._handle_cost_command,
             "/diff": lambda: self._handle_diff_command(args),
             "/undo": lambda: self._handle_undo_command(args),
+            "/rewind": lambda: self._handle_rewind_command(args),
             "/subagents": self._handle_subagents_command,
             "/apply": lambda: self._handle_apply_command(args),
             "/sessions": lambda: self._handle_sessions_command(args),

@@ -41,7 +41,7 @@ graph TD
 
 - Hooks and tracing now work in terminal chat, tracing works in Studio, and Studio's cost limit uses custom prices.
 - The settings for unattended long runs (context reset, done condition, judge) stay off in chat and Studio, where a person watches each turn.
-- `agent_forge.acp` still holds features that are not specific to Studio: checkpoints, plans and the Super-Agent's threads. They move to the core one at a time, each when a second interface needs it.
+- `agent_forge.acp` still holds features that are not specific to Studio: plans and the Super-Agent's threads. They move to the core one at a time, each when a second interface needs it.
 - The hosted service still builds its own run settings. It names each of the operator's settings that applies to a client's run, such as the cost and time limits, so a hook or tool meant for the operator never applies by accident.
 
 **Revisit when** an interface needs a rule the core cannot express without knowing which interface called it.

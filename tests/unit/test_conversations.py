@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent_forge.acp import ACPServer, ACPSession
-from agent_forge.acp.checkpoints import CheckpointStore, git_available
 from agent_forge.acp.scratch import (
     ConversationFolderError,
     copy_into_project,
@@ -24,6 +23,7 @@ from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.session import DevSession, SessionStore
 from agent_forge.llm.base import Message, Role
 from agent_forge.orchestration.events import Event, EventType
+from agent_forge.workspace_history.store import CheckpointStore, git_available
 from tests.unit.test_session_admin import _QueueReader, _QueueWriter
 
 if TYPE_CHECKING:

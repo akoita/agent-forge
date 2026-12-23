@@ -11,6 +11,8 @@ Developers using `agent-forge chat` needed in-session controls to inspect modifi
 
 ## Decision
 
+> **Update (2026-12-23):** `/undo` now uses the checkpoints of [ADR-034](034-checkpoints-rewind-and-staged-mode.md), shared with Studio. The in-memory snapshots below are gone; the conflict check stays.
+
 1. **Pre/Post Turn Workspace Snapshots & Safe Undo (`agent_forge/agent/workspace_undo.py`, `agent_forge/agent/chat.py`):**
    - Capture non-ignored workspace file states (`git ls-files --cached --others --exclude-standard` when in a Git repo, or bounded directory walk otherwise) before and after `execute_agent_run()`.
    - Record minimal reversible `TurnWorkspaceSnapshot` entries containing only touched files' pre-turn bytes and post-turn SHA-256 hashes.

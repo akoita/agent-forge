@@ -1,6 +1,6 @@
 """Workspace checkpoints for interactive sessions (ADR-034, #339).
 
-The bridge snapshots the open folder into a private git object store outside
+The session's host snapshots its folder into a private git object store outside
 it, before each turn and after each tool call that changed files. A rewind
 restores captured paths byte for byte. The user's own repository, index and
 branches are never touched, and folders that are not git repositories work
@@ -23,9 +23,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from agent_forge.acp.hunks import file_hunks, is_binary, merge, whole_file_hunk
-from agent_forge.agent.persistence import make_private
 from agent_forge.host_git import git_argv
+from agent_forge.workspace_history.hunks import file_hunks, is_binary, merge, whole_file_hunk
 
 #: Environment variable that moves the checkpoint store.
 CHECKPOINT_DIR_ENV = "AGENT_FORGE_CHECKPOINT_DIR"
@@ -61,7 +60,8 @@ class Checkpoint:
     session_id: str
     #: 1-based turn the checkpoint belongs to.
     turn: int
-    #: ``turn`` (before a prompt), ``edit`` (after a tool call) or ``rewind`` (before a rewind).
+    #: ``turn`` (before a prompt), ``edit`` (after a tool call), ``end`` (after a turn)
+    #: or ``rewind`` (before a rewind or an undo).
     kind: str
     tree: str
     created_at: float
@@ -91,6 +91,8 @@ class RestoreResult:
     deleted: list[str]
     #: The checkpoint taken just before, so the rewind can itself be undone.
     undo: Checkpoint | None
+    #: Files that changed since, for :meth:`CheckpointStore.revert`; nothing was touched.
+    conflicts: list[str] = field(default_factory=list)
 
 
 def default_checkpoint_root() -> Path:
@@ -194,6 +196,9 @@ class CheckpointStore:
         if not self.workspace.is_dir():
             raise CheckpointError(f"Workspace folder not found: {self.workspace}")
         if not (self.git_dir / "HEAD").is_file():
+            # Imported here: agent_forge.agent loads the terminal chat, which imports this package.
+            from agent_forge.agent.persistence import make_private
+
             if self.git_dir.parent == default_checkpoint_root():
                 make_private(self.git_dir.parent)
             self.git_dir.mkdir(parents=True, exist_ok=True)
@@ -231,9 +236,9 @@ class CheckpointStore:
         Args:
             session_id: Session the checkpoint belongs to.
             turn: 1-based turn number.
-            kind: ``turn``, ``edit`` or ``rewind``.
+            kind: ``turn``, ``edit``, ``end`` or ``rewind``.
             tool_call_id: The tool call that produced an ``edit`` checkpoint.
-            label: Short text shown in Studio, such as the prompt.
+            label: Short text shown to the user, such as the prompt.
             only_if_changed: Return ``None`` when the folder matches the
                 session's latest checkpoint.
 
@@ -318,28 +323,72 @@ class CheckpointStore:
         )
         assert undo is not None  # noqa: S101 - only_if_changed is False
         with self._lock:
-            restored: list[str] = []
-            deleted: list[str] = []
-            for status, path in self._diff(target_cp.tree, undo.tree):
-                if status == "A":
-                    # Created after the checkpoint.
-                    target = self.workspace / path
-                    with contextlib.suppress(FileNotFoundError):
-                        target.unlink()
-                    self._remove_empty_parents(target.parent)
-                    deleted.append(path)
-                else:
-                    restored.append(path)
-            if restored:
-                self._git(
-                    "checkout",
-                    "--force",
-                    target_cp.id,
-                    "--pathspec-from-file=-",
-                    "--pathspec-file-nul",
-                    stdin=b"\0".join(p.encode() for p in restored),
-                )
+            restored, deleted = self._put_back(target_cp, self._diff(target_cp.tree, undo.tree))
             return RestoreResult(restored=restored, deleted=deleted, undo=undo)
+
+    def turns_with_changes(self, session_id: str) -> list[tuple[Checkpoint, Checkpoint]]:
+        """Each turn that changed files, newest first: its start and end checkpoints."""
+        pairs: list[tuple[Checkpoint, Checkpoint]] = []
+        end: Checkpoint | None = None
+        for cp in self.list_checkpoints(session_id):
+            if cp.kind == "turn":
+                if end is not None and end.tree != cp.tree:
+                    pairs.append((cp, end))
+                end = None
+            elif cp.kind == "rewind":
+                # Taken between turns, so what follows it is not this turn's work.
+                end = None
+            elif end is None:
+                end = cp
+        return pairs
+
+    def revert(self, start: Checkpoint, end: Checkpoint, *, force: bool = False) -> RestoreResult:
+        """Put back only the files that changed between *start* and *end*.
+
+        Refuses, listing ``conflicts``, when one of them no longer is as it was
+        at *end*. *force* reverts it anyway.
+        """
+        with self._lock:
+            self._ensure()
+            self._stage()
+            now = self._git("write-tree").decode().strip()
+            changed = self._diff(start.tree, end.tree)
+            moved = {path for _status, path in self._diff(end.tree, now)}
+            conflicts = sorted(path for _status, path in changed if path in moved)
+        if conflicts and not force:
+            return RestoreResult(restored=[], deleted=[], undo=None, conflicts=conflicts)
+        undo = self.snapshot(
+            start.session_id, turn=start.turn, kind="rewind", label=f"Before undoing {start.turn}"
+        )
+        with self._lock:
+            restored, deleted = self._put_back(start, changed)
+        return RestoreResult(restored=restored, deleted=deleted, undo=undo)
+
+    def _put_back(
+        self, target: Checkpoint, changes: list[tuple[str, str]]
+    ) -> tuple[list[str], list[str]]:
+        """Restore changed paths from *target*; delete those created after it."""
+        restored: list[str] = []
+        deleted: list[str] = []
+        for status, path in changes:
+            if status == "A":
+                full = self.workspace / path
+                with contextlib.suppress(FileNotFoundError):
+                    full.unlink()
+                self._remove_empty_parents(full.parent)
+                deleted.append(path)
+            else:
+                restored.append(path)
+        if restored:
+            self._git(
+                "checkout",
+                "--force",
+                target.id,
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+                stdin=b"\0".join(p.encode(errors="surrogateescape") for p in restored),
+            )
+        return restored, deleted
 
     # -- per-hunk review (#340) ---------------------------------------------
 
