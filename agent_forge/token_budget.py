@@ -62,5 +62,7 @@ DEFAULT_MAX_TICKETS: Final[int] = 12
 DEFAULT_STEP_OUTPUT_TOKENS: Final[int] = 32_000
 #: Ceiling the loop raises the output cap to once a reply is cut off.
 MAX_STEP_OUTPUT_TOKENS: Final[int] = 64_000
+#: Extra requests one step may use to continue a cut-off reply (Claude).
+MAX_STEP_RESUMES: Final[int] = 3
 DEFAULT_SUPER_AGENT_TOKENS: Final[int] = 6_000_000
 """Total for one Super-Agent run: room for 12 tickets at the default budget."""

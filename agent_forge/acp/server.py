@@ -546,6 +546,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin):
             provider=provider,
             temperature=cfg.agent.temperature,
             max_output_tokens=cfg.agent.max_output_tokens,
+            resume_cut_off_replies=cfg.agent.resume_cut_off_replies,
             refusal_fallback=cfg.agent.refusal_fallback,
             usage_notes=False,  # a person is watching; no per-step countdown
             approval_mode=approval_mode,

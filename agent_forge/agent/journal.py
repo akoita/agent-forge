@@ -38,6 +38,7 @@ JournalEntryKind = Literal[
     "message_recorded",
     "llm_response",
     "output_cap_raised",
+    "reply_resumed",
     "model_fallback",
     "route_selected",
     "action_requested",

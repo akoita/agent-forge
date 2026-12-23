@@ -4,6 +4,12 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Claude replies that stop early now continue where they stopped ([guide](docs/configuration-recipes.md#claude-replies-that-stop-early)):** a long reply or file write that reaches the output cap goes on in a second request instead of starting again. Each continuation is billed and stays within the run's token, cost and time limits. Set `resume_cut_off_replies = false` to turn it off.
+
+### Fixed
+- **Claude streams that fail midway:** an error sent in the middle of a reply is now reported. Before, the partial reply counted as finished.
+
 ## [0.23.0] - 2026-12-23
 
 Studio can now update itself, and you can start a conversation without a project. The model picker is grouped by company and adds Claude 5.6, Gemini Helium, DeepSeek, Kimi and Mistral models.

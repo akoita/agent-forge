@@ -298,6 +298,10 @@ class CostTracker:
             )
         )
 
+    def estimate(self, usage: TokenUsage, model: str) -> float:
+        """Return the estimated cost of ``usage`` without recording it."""
+        return _estimate_cost(usage, model, pricing_overrides=self.pricing_overrides or None)
+
     # -- Aggregation -------------------------------------------------------
 
     def total_cost(self) -> float:

@@ -15,7 +15,7 @@ from agent_forge.llm.capabilities import ProviderCapabilities
 from agent_forge.token_budget import weighted_tokens
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
 
 
 class Role(Enum):
@@ -148,6 +148,11 @@ class LLMResponse:
     It is shown to the person and never added to the recorded reply; the
     reasoning block that carries it is kept in ``reasoning_blocks``.
     """
+    context_tokens: int | None = None
+    """Prompt size of the last request, when several requests produced this reply.
+
+    ``usage`` then adds up all of them. None: ``usage.prompt_tokens`` is the size.
+    """
 
 
 @dataclass
@@ -169,6 +174,12 @@ class LLMConfig:
     thinking_mode: str | None = None
     thinking_budget_tokens: int | None = None
     thinking_level: str | None = None
+    allow_resume: Callable[[TokenUsage], bool] | None = None
+    """Asked, with the usage so far, before each request that continues a cut-off reply.
+
+    Each such request is billed. None: a cut-off reply is returned as it is.
+    Adapters whose API cannot continue a reply ignore this.
+    """
 
 
 class LLMProvider(ABC):
