@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_forge.config import load_config
+from agent_forge.orchestration.folder_lock import holding_folder
 from agent_forge.orchestration.super_agent import (
     AttentionBudget,
     InvalidTicketTransitionError,
@@ -29,6 +30,7 @@ from agent_forge.orchestration.super_agent_store import (
     serialize_super_state,
     validate_ticket_id,
 )
+from agent_forge.super_agent.ownership import RUNS_ELSEWHERE_DETAIL, runs_elsewhere
 from agent_forge.super_agent.shadow_repo import FolderCopyError, make_git_repository, thread_root
 from agent_forge.super_agent.super_threads import ThreadError, ThreadService
 
@@ -229,6 +231,11 @@ def _clean_ticket_ids(raw: list[str] | None) -> list[str] | None:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _require_here(root: Path) -> None:
+    if runs_elsewhere(root):
+        raise HTTPException(status_code=409, detail=RUNS_ELSEWHERE_DETAIL)
+
+
 def _register_super_write_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
@@ -239,6 +246,7 @@ def _register_super_write_routes(
         root = workspace.require().root
         if runner.running_for(root):
             raise HTTPException(status_code=409, detail=_DISPATCH_BUSY_DETAIL)
+        _require_here(root)
         return root
 
     @app.post("/workspace/super/route")
@@ -310,9 +318,10 @@ def _register_super_write_routes(
             merge_strategy=body.strategy,
             target_branch=body.target_branch,
         )
-        outcomes = await dispatcher.integrate_ready_tickets(
-            ticket_ids=_clean_ticket_ids(body.ticket_ids)
-        )
+        with holding_folder(ledger_dir):
+            outcomes = await dispatcher.integrate_ready_tickets(
+                ticket_ids=_clean_ticket_ids(body.ticket_ids)
+            )
         await asyncio.to_thread(close_settled_inbox_items, ledger)
         state = {
             **serialize_super_state(ledger, ledger_dir),
@@ -365,6 +374,7 @@ def _register_super_run_routes(
         root = workspace.require().root
         if runner.running_for(root):
             raise HTTPException(status_code=409, detail=_DISPATCH_BUSY_DETAIL)
+        _require_here(root)
         try:
             clean_id = validate_ticket_id(ticket_id)
         except ValueError as exc:

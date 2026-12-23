@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.config import load_config
-from agent_forge.orchestration.super_agent_store import load_super_ledger
+from agent_forge.orchestration.folder_lock import hold_folder
+from agent_forge.orchestration.super_agent_store import load_super_ledger, resolve_ledger_dir
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -186,7 +187,7 @@ class SuperDispatchRunner:
         """Start dispatching ready tickets for *root* in the background.
 
         Raises:
-            RuntimeError: A dispatch is already running.
+            RuntimeError: A dispatch is already running, here or in another program.
         """
         if self.running:
             msg = "Workers are already running. Wait for them to finish."
@@ -194,9 +195,11 @@ class SuperDispatchRunner:
         request = DispatchRequest(
             root=root, provider=provider, model=model, verify_command=verify_command
         )
+        hold = hold_folder(resolve_ledger_dir(root))
         record = _DispatchRecord(request=request, started_at=time.time())
         self._record = record
         self._task = asyncio.create_task(self._run(record))
+        self._task.add_done_callback(lambda _done: hold.release())
 
     async def _run(self, record: _DispatchRecord) -> None:
         try:

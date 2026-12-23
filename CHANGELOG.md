@@ -17,6 +17,7 @@ All notable changes to Agent Forge are documented in this file.
 - **`/undo` survives a restart:** it now works after you leave and resume a chat, and on turns made in Studio. It needs `git` installed, but the folder does not have to be a repository.
 
 ### Fixed
+- **Threads shown as stopped while they run ([guide](docs/features/studio-super-agent.md#studio-recovers-on-its-own)):** a second Studio on the same folder said a running thread had stopped, and a message to it started it twice. It now shows as running, and only the program that runs it can change it. `agent-forge super` follows the same rule.
 - **A terminal chat opened in Studio no longer starts at Full access:** it gets Studio's own default, unless you picked a level in the terminal.
 
 ## [0.23.1] - 2026-12-23

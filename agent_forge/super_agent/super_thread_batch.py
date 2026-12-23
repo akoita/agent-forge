@@ -22,6 +22,7 @@ from agent_forge.orchestration.super_agent_work import (
     check_output_tail,
     verify_patch_independently,
 )
+from agent_forge.super_agent.ownership import acts_on_threads, spawn_holding
 from agent_forge.super_agent.shadow_repo import (
     FolderCopyError,
     is_private_copy,
@@ -154,6 +155,7 @@ class ThreadBatchMixin(ThreadLandingMixin):
 
     # -- applying ----------------------------------------------------------
 
+    @acts_on_threads
     async def start_batch(
         self, root: Path, ticket_ids: list[str], *, skip_check: bool = False
     ) -> None:
@@ -170,7 +172,7 @@ class ThreadBatchMixin(ThreadLandingMixin):
         batch = self._batches[str(root)] = BatchState(
             state="working", detail="Combining the threads", thread_ids=list(ticket_ids)
         )
-        task = asyncio.create_task(self._apply_into(root, ticket_ids, batch, skip_check=skip_check))
+        task = spawn_holding(root, self._apply_into(root, ticket_ids, batch, skip_check=skip_check))
         batch.task = task
         # A background failure is shown in the batch state; do not also log it as unhandled.
         task.add_done_callback(lambda done: done.cancelled() or done.exception())
@@ -178,6 +180,7 @@ class ThreadBatchMixin(ThreadLandingMixin):
         if done:
             task.result()
 
+    @acts_on_threads
     async def apply_threads(
         self, root: Path, ticket_ids: list[str], *, automatic: bool = False
     ) -> dict[str, Any]:
@@ -426,6 +429,7 @@ class ThreadBatchMixin(ThreadLandingMixin):
                 return None
         return record
 
+    @acts_on_threads
     async def undo_batch(self, root: Path) -> None:
         """Take the last batch out of the user's files; its threads wait to be applied again.
 

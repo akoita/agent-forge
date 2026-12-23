@@ -23,6 +23,7 @@ from agent_forge.orchestration.super_agent_store import (
 )
 from agent_forge.orchestration.worktree import WorktreeManager
 from agent_forge.super_agent.checkout_snapshot import SnapshotError, rebase_onto_head
+from agent_forge.super_agent.ownership import acts_on_threads, runs_elsewhere
 from agent_forge.super_agent.shadow_repo import (
     is_private_copy,
     user_folder,
@@ -59,6 +60,7 @@ _THREAD_PREFIX = "agent-forge/super"
 class ThreadLandingMixin(_ThreadServiceState):
     """Land finished Super-Agent threads: merge, pull requests, apply and pull."""
 
+    @acts_on_threads
     async def integrate_thread(
         self,
         root: Path,
@@ -124,6 +126,7 @@ class ThreadLandingMixin(_ThreadServiceState):
         self._changed.set()
         return self._summary(final)
 
+    @acts_on_threads
     async def open_thread_pr(self, root: Path, ticket_id: str) -> dict[str, Any]:
         """Push a ready thread's branch and open a pull request into the current branch.
 
@@ -163,6 +166,7 @@ class ThreadLandingMixin(_ThreadServiceState):
             self._changed.set()
             return self._summary(ledger.get_ticket(ticket.ticket_id))
 
+    @acts_on_threads
     async def apply_thread(
         self,
         root: Path,
@@ -307,6 +311,7 @@ class ThreadLandingMixin(_ThreadServiceState):
             raise ThreadError("This thread's change is no longer available to apply.")
         return revisions
 
+    @acts_on_threads
     async def resolve_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
         """Have the thread resolve its clash with the user's current files.
 
@@ -374,6 +379,8 @@ class ThreadLandingMixin(_ThreadServiceState):
         Returns:
             The threads whose pull request changed state.
         """
+        if runs_elsewhere(root):
+            return []  # the program that runs the threads follows their pull requests
         ledger = await asyncio.to_thread(self._load, root)
         changed: list[dict[str, Any]] = []
         for ticket in ledger.list_tickets():
@@ -465,6 +472,7 @@ class ThreadLandingMixin(_ThreadServiceState):
             ledger.update_ticket_metadata, ticket.ticket_id, {REPLACED_BRANCH_KEY: ""}
         )
 
+    @acts_on_threads
     async def pull(self, root: Path) -> str:
         """Fast-forward the user's branch from ``origin``, after a pull request merged.
 

@@ -13,6 +13,7 @@ from agent_forge.orchestration.super_swarm import (
     SwarmState,
 )
 from agent_forge.orchestration.worktree import WorktreeError, WorktreeManager
+from agent_forge.super_agent.ownership import acts_on_threads
 from agent_forge.super_agent.super_swarm_state import (
     _FINAL_TICKET_STATES,
     _NOTE_CHARS,
@@ -101,6 +102,7 @@ class SwarmFanInMixin(_SwarmServiceState):
         if swarm.pattern not in _PICK_ONE_PATTERNS:
             raise SwarmError(f"A {swarm.pattern} swarm does not pick one member.", status_code=400)
 
+    @acts_on_threads
     async def select(
         self,
         root: Path,
@@ -148,6 +150,7 @@ class SwarmFanInMixin(_SwarmServiceState):
             self._changed(swarm)
             return self._summary(ledger, swarm)
 
+    @acts_on_threads
     async def integrate(
         self,
         root: Path,
@@ -216,6 +219,7 @@ class SwarmFanInMixin(_SwarmServiceState):
         except Exception as exc:  # noqa: BLE001 — the user can still choose without the judge
             _logger.warning("Swarm %s judge failed: %s", swarm_id, exc)
 
+    @acts_on_threads
     async def judge(self, root: Path, swarm_id: str) -> dict[str, Any]:
         """Ask the judge to recommend one ready member, and store its selection record.
 

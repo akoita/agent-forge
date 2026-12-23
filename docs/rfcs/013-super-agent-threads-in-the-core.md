@@ -49,7 +49,7 @@ The package is imported only when used, and the Super-Agent stays experimental (
 
 ### 2. One program runs a folder's threads
 
-The first program that starts, steers or lands a thread takes a lock file next to the folder's ledger. The operating system releases it when the program ends, even after a crash.
+The first program that starts, steers or lands a thread takes a lock file next to the folder's ledger. The operating system releases it when the program ends, even after a crash. Native Windows has no such lock in Python's standard library, so there the rule is not enforced; the supported setup, WSL, has it.
 
 | Without the lock, a program can | It cannot |
 | --- | --- |

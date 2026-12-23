@@ -121,6 +121,7 @@ Studio's local server also limits how many requests one client sends. A signed-i
 - **Session tokens:** when another tab renews the sign-in, an action that fails with a stale security token gets a new one and is sent once more.
 - **Connection:** after the connection drops, Studio reconnects with growing waits, up to 30 seconds apart.
 - **Updates:** when Studio is updated while a tab is open, a banner offers **Reload**.
+- **Two programs, one folder:** the first one with a running thread holds the folder's threads. A second Studio or terminal shows them as running, and can act on them once they are done.
 - **Older threads:** a thread that finished under an earlier Studio version, but lost its branch, comes back **Committed** with its diff, or **Merged** when the change is already in your branch.
 
 ## Swarms (experimental)
@@ -130,7 +131,7 @@ A swarm runs several threads on one goal under one cost and time cap: best-of-N 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_super_thread_batch.py tests/unit/test_super_inbox.py -v
+pytest tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_super_thread_batch.py tests/unit/test_super_inbox.py tests/unit/test_folder_lock.py -v
 (cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx src/__tests__/ThreadBatchBar.test.tsx src/__tests__/NeedsYou.test.tsx)
 ```
 
