@@ -14,10 +14,13 @@ All notable changes to Agent Forge are documented in this file.
 - **Private details stay out of what agents send ([guide](docs/features/connections.md#private-details-stay-out)):** before an agent sends text to a service, a command-line tool or a pull request, Agent Forge checks it for home folders, account and computer names, and secrets. The agent must rewrite it first. Anything that remains is marked in the request you approve, and your saved keys never leave.
 
 ### Changed
+- **Studio opens again what was open ([guide](docs/features/studio-projects.md#after-a-reload-or-a-restart), [ADR-065](docs/adr/065-studio-reopens-what-was-open.md)):** after an update or any restart, the same projects come back, each on the conversation you had on screen. `--workspace` still opens only that folder.
 - **Every agent now follows the same published guidelines ([guide](docs/features/agent-guidelines.md)):** the system prompt says how to work with you, report honestly, leave your name, paths and keys out of what it posts, and take care before it deletes or publishes. They apply in new conversations, in the CLI, Studio, the SDK and hosted runs.
 - **`/undo` survives a restart:** it now works after you leave and resume a chat, and on turns made in Studio. It needs `git` installed, but the folder does not have to be a repository.
 
 ### Fixed
+- **An update no longer looks like a lost connection:** while the desktop app installs one, a calm message says that Studio opens again by itself. A failed or slow install still shows its real error.
+- **Status messages no longer cover Settings** at the bottom left.
 - **Threads shown as stopped while they run ([guide](docs/features/studio-super-agent.md#studio-recovers-on-its-own)):** a second Studio on the same folder said a running thread had stopped, and a message to it started it twice. It now shows as running, and only the program that runs it can change it. `agent-forge super` follows the same rule.
 - **Status marks in terminal chat show again:** `[ok]`, `[err]`, `[approved]` and `[allowed]` were dropped from the lines under a turn.
 - **A terminal chat opened in Studio no longer starts at Full access:** it gets Studio's own default, unless you picked a level in the terminal.

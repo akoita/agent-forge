@@ -42,7 +42,7 @@ class WorkspaceHolder:
     Studio keeps several projects open at once. Each request names its project
     with the ``project`` query parameter; :meth:`scope` binds it for the
     request, so routes resolve the bridge per request. A request that names no
-    project uses the most recently opened one, which keeps single-project
+    project uses the one opened or shown last, which keeps single-project
     clients working.
     """
 
@@ -65,7 +65,7 @@ class WorkspaceHolder:
 
     @property
     def default_root(self) -> Path | None:
-        """The project used by requests that name none: the one opened last."""
+        """The project used by requests that name none: the one opened or shown last."""
         return self._default
 
     @property
@@ -174,8 +174,8 @@ class WorkspaceHolder:
         self._default = bridge.root
         return bridge
 
-    def close(self, raw_path: str) -> Path:
-        """Close the open project at ``raw_path`` and return its root.
+    def require_open(self, raw_path: str) -> Path:
+        """Return the root of the open project at ``raw_path``.
 
         Raises:
             LookupError: If no open project matches ``raw_path``.
@@ -183,6 +183,24 @@ class WorkspaceHolder:
         root = self.find(raw_path)
         if root is None or root not in self._bridges:
             raise LookupError(_PROJECT_NOT_OPEN_DETAIL)
+        return root
+
+    def show(self, raw_path: str) -> Path:
+        """Make the open project at ``raw_path`` the default and return its root.
+
+        Raises:
+            LookupError: If no open project matches ``raw_path``.
+        """
+        self._default = self.require_open(raw_path)
+        return self._default
+
+    def close(self, raw_path: str) -> Path:
+        """Close the open project at ``raw_path`` and return its root.
+
+        Raises:
+            LookupError: If no open project matches ``raw_path``.
+        """
+        root = self.require_open(raw_path)
         del self._bridges[root]
         if root == scratch_root():
             self._conversations.clear()

@@ -21,7 +21,7 @@ A conversation also has to be kept, found, put away and removed. The first versi
 4. **Messages stay in the one session store.** Conversations with and without a project are saved, resumed and searched the same way. Studio lists those without a project under one **Conversations** tab.
 5. **The user decides how long one is kept.** Archive takes it out of the list and deletes nothing. Delete removes the messages, files, checkpoints and run logs, after a confirmation. Nothing is deleted automatically.
 6. **A conversation can become a project.** Move copies its files into a folder the user picks, then carries on there. It refuses if a name is already taken, never follows links, and leaves both sides as they were when it fails.
-7. **It is where Studio starts.** With no project open, Studio opens on an empty conversation, so a new user has a prompt box at once. It closes by itself if a project opens before anything was written.
+7. **It is where Studio starts.** With nothing to [open again](065-studio-reopens-what-was-open.md), Studio opens on an empty conversation, so a new user has a prompt box at once. It closes by itself if a project opens before anything was written.
 
 ```mermaid
 stateDiagram-v2

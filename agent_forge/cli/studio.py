@@ -170,7 +170,7 @@ def _resolve_workspace(workspace: Path | None) -> Path | None:
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
     help=(
-        "Folder to open at start. Omit it to start with no folder open and pick or "
+        "Folder to open at start, and nothing else. Omit it to open what was open last, or pick or "
         "create one in Studio."
     ),
 )
@@ -258,9 +258,8 @@ def studio_launch(
 ) -> None:
     """Launch Agent Forge Studio and its authenticated ACP/workspace bridge locally.
 
-    Without --workspace, Studio starts with no folder open. After you connect, it
-    shows a folder picker that starts in the current directory and can create a
-    new folder.
+    Without --workspace, Studio opens the projects and conversations that were open
+    when it last stopped. With none, it starts on an empty conversation.
     """
     import secrets
     import webbrowser
@@ -328,6 +327,8 @@ def studio_launch(
         launch_token=launch_token,
         browsers=browsers,
         cookie_suffix=f"_{port}",
+        # A named folder is an explicit choice: open that one and nothing else.
+        restore_projects=resolved_workspace is None,
     )
     url = f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
     if host_socket is not None:

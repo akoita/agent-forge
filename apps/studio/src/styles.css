@@ -971,12 +971,21 @@ body.is-resizing .studio-editor-column {
   /* Only text: a click goes to the button it may cover. */
   pointer-events: none;
   bottom: var(--space-2);
-  left: 56px;
+  /* Beside the activity bar, never over its buttons. */
+  left: calc(48px + var(--space-2));
   z-index: 50;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--elevation-2);
   overflow: hidden;
+}
+
+.studio-shell:has(.activity-bar.is-expanded) .studio-footer.is-note {
+  left: calc(168px + var(--space-2));
+}
+
+.studio-shell:not(:has(.activity-bar)) .studio-footer.is-note {
+  left: var(--space-2);
 }
 
 .studio-footer.is-note .statusbar {
@@ -7310,6 +7319,24 @@ a.super-btn {
   color: var(--text-main);
   font-size: var(--font-size-md);
   overflow: hidden;
+}
+
+/* Above every message of the page it covers. */
+.dialog-backdrop.is-installing {
+  z-index: 80;
+}
+
+.studio-projects {
+  display: contents;
+}
+
+.installing-card {
+  width: min(440px, 92vw);
+}
+
+.installing-text {
+  margin: 0;
+  line-height: var(--line-md);
 }
 
 .dialog:focus {
