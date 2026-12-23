@@ -275,6 +275,15 @@ curl -s "http://127.0.0.1:8000/v1/runs/$RUN_ID/report" \
   -H "X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY" | jq -r .patch | git apply
 ```
 
+Read what any finished run did, whether it completed, failed or was cancelled:
+
+```bash
+curl -s "http://127.0.0.1:8000/v1/runs/$RUN_ID/receipt" \
+  -H "X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY"
+```
+
+The receipt lists changed files, commands with their exit codes, the independent check, tokens, estimated cost and duration. It comes from the run's journal, not from what the model says. A `409` means the run has not finished (`run_not_completed`) or ended before the agent started (`run_never_started`).
+
 ### 6. Stream Run Events (JSON Pagination Or SSE)
 
 `GET /v1/runs/{run_id}/events` reads from the same `RunEventStream` journal used by `agent-forge events <run_id>`:

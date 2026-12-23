@@ -356,6 +356,7 @@ agent-forge run \
   --max-concurrent-runs 4
 
 agent-forge status <run-id> --output-format json
+agent-forge status <run-id> --receipt
 agent-forge resume <run-id> --max-tokens 400000 --max-cost 2.0
 agent-forge cancel <run-id> --reason "Stopped by operator"
 agent-forge worktrees list --repo ./my-project

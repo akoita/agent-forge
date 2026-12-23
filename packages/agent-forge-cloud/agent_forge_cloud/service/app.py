@@ -27,7 +27,9 @@ except ImportError as exc:
 
 from agent_forge import __version__
 from agent_forge.agent.models import AgentConfig
+from agent_forge.agent.receipt import run_receipt
 from agent_forge.config import USER_CONFIG_DIR, ForgeConfig, load_config
+from agent_forge.observability.cost import build_pricing_overrides
 from agent_forge.orchestration.event_stream import (
     JournalEventSink,
     RunEventStream,
@@ -47,6 +49,7 @@ from agent_forge_cloud.service.models import (
     ReportTarget,
     RunArtifactRef,
     RunError,
+    RunReceipt,
     RunReport,
     RunRequest,
     RunStatus,
@@ -413,6 +416,44 @@ class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
                 source_digest=record.request.source.source_digest,
             ).model_dump()
         return RunReport.model_validate(payload)
+
+    def get_receipt(
+        self,
+        run_id: str,
+        *,
+        headers: dict[str, str] | None = None,
+        request_origin: str | None = None,
+        user_agent: str | None = None,
+    ) -> RunReceipt:
+        """Return what a finished run changed, ran, verified and cost.
+
+        Raises:
+            KeyError: The run is unknown.
+            RuntimeError: It has not ended, or ended before the agent started.
+        """
+        client_service_id, _ = self._authenticate_headers(
+            headers,
+            request_origin=request_origin,
+            user_agent=user_agent,
+        )
+        record = self._require_record(run_id)
+        self._authorize_run_access(
+            record,
+            client_service_id=client_service_id,
+            request_origin=request_origin,
+            user_agent=user_agent,
+        )
+        if record.status not in TERMINAL_RUN_STATUSES:
+            raise RuntimeError("run_not_completed")
+        receipt = run_receipt(
+            run_id,
+            pricing_overrides=build_pricing_overrides(self._config),
+            workspace_root=str(record.workspace_dir),
+            base_dir=self._runs_dir,
+        )
+        if receipt is None:
+            raise RuntimeError("run_never_started")
+        return RunReceipt(run_id=run_id, **receipt)
 
     def get_logs(
         self,

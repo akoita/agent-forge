@@ -22,6 +22,7 @@ from agent_forge_cloud.service.control_plane_models import (
 )
 from agent_forge_cloud.service.models import (
     ErrorResponse,
+    RunReceipt,
     RunReport,
     RunRequest,
     RunStatus,
@@ -108,6 +109,11 @@ class BaseHostedServiceClient(Generic[ReportT]):
             return self._validate_report(response.json())
         self._raise_service_error(response)
         raise AssertionError("unreachable")
+
+    async def get_receipt(self, run_id: str) -> RunReceipt:
+        """Fetch what a finished run changed, ran, verified and cost."""
+        response = await self._client.get(f"/v1/runs/{run_id}/receipt", headers=self._headers())
+        return self._parse_response(response, RunReceipt)
 
     async def wait_for_report(
         self,
