@@ -71,7 +71,7 @@ test("one click replaces the installed app and starts it again", async () => {
 
   const app = await electron.launch({ executablePath: program!, args: rootArgs, env });
   await pretendRelease(app, update!, createHash("sha256").update(readFileSync(update!)).digest("hex"));
-  expect(await app.evaluate(({ app: running }) => running.getPath("userData"))).toBe(path.dirname(settings));
+  expect(path.normalize(await app.evaluate(({ app: running }) => running.getPath("userData")))).toBe(path.dirname(settings));
   const page = await app.firstWindow();
   await expect(page.getByText("Fake Studio")).toBeVisible({ timeout: 40_000 });
   const state = () => page.evaluate(() => (window as unknown as Page).agentForgeDesktop.updates.state());
