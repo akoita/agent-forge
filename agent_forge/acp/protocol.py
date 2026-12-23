@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
 from agent_forge import __version__
+from agent_forge.acp.model_options import model_option_meta
 from agent_forge.acp.session_admin import kept_turn_cards
 from agent_forge.acp.turn_roles import AGENT_ROLE, turn_role
 from agent_forge.agent.models import RunState
@@ -170,14 +171,18 @@ def model_providers(cfg: ForgeConfig) -> dict[str, list[str]]:
 
 def _model_select_options(
     cfg: ForgeConfig, current_model: str, current_provider: str = ""
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """List model choices, each labeled with the provider that serves it.
 
     The label names the provider so that, for example, Claude through
-    OpenRouter is not mistaken for Claude through the Anthropic API.
+    OpenRouter is not mistaken for Claude through the Anthropic API. ``_meta``
+    adds the company and price, so a client can group the choices.
     """
+    from agent_forge.observability.cost import build_pricing_overrides
+
     seen: set[str] = set()
-    options: list[dict[str, str]] = []
+    options: list[dict[str, Any]] = []
+    overrides = build_pricing_overrides(cfg)
 
     def _add(value: str, provider: str, description: str) -> None:
         cleaned = value.strip()
@@ -185,7 +190,14 @@ def _model_select_options(
             return
         seen.add(cleaned)
         label = f"{cleaned} · {provider}" if provider else cleaned
-        options.append({"value": cleaned, "name": label, "description": description})
+        options.append(
+            {
+                "value": cleaned,
+                "name": label,
+                "description": description,
+                "_meta": model_option_meta(cleaned, provider, overrides),
+            }
+        )
 
     providers = model_providers(cfg)
     current = current_model.strip()

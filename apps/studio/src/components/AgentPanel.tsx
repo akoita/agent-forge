@@ -155,6 +155,8 @@ export interface AgentPanelProps {
   /** Set when the selected provider has no API key; the prompt box then offers "Add key". */
   missingKey?: { provider: string; label: string; envVar: string } | null;
   onAddKey?: (provider: string) => void;
+  /** Providers without an API key; the model picker marks their models. */
+  keylessProviders?: ReadonlySet<string>;
   /** Builds a missing bundled sandbox image from an error card. */
   sandboxImages?: SandboxImageClient;
   /** Whether the session's model answered a minimal request. */
@@ -268,6 +270,7 @@ export function AgentPanel({
   mentions,
   missingKey = null,
   onAddKey,
+  keylessProviders,
   sandboxImages,
   draftStore,
   composerRef,
@@ -686,6 +689,7 @@ export function AgentPanel({
         availableCommands={availableCommands}
         configOptions={configOptions}
         modelHealth={modelHealth}
+        keylessProviders={keylessProviders}
         imageInputSupported={imageInputSupported}
         files={files}
         mentions={mentions}

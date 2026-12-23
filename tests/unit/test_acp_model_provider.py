@@ -53,6 +53,34 @@ def test_model_options_name_the_provider() -> None:
     assert option["options"][0]["value"] == "claude-sonnet-5-5"
 
 
+def _details(option: dict) -> dict[str, dict]:
+    return {o["value"]: o["_meta"]["agentForge"] for o in option["options"]}
+
+
+def test_model_options_name_the_company_apart_from_the_provider() -> None:
+    config = ForgeConfig()
+    gemini = config.providers["gemini"].default_model
+    details = _details(_model_option(config, "gemini", gemini))
+
+    assert details[gemini]["company"] == "Google"
+    assert details["claude-haiku-5-5"]["company"] == "Anthropic"
+    routed = details[config.providers["openrouter"].default_model]
+    assert (routed["company"], routed["provider"]) == ("Anthropic", "openrouter")
+
+
+def test_model_options_carry_prices_only_when_known() -> None:
+    config = ForgeConfig()
+    config.providers["openai-compatible"].models = ["my-local-model"]
+    details = _details(_model_option(config, "anthropic", "claude-haiku-5-5"))
+
+    assert details["claude-haiku-5-5"]["inputPerMillion"] == 0.1
+    assert details["claude-haiku-5-5"]["outputPerMillion"] == 0.5
+    assert details["my-local-model"] == {
+        "company": "openai-compatible",
+        "provider": "openai-compatible",
+    }
+
+
 def test_picker_lists_every_supported_model_without_profiles() -> None:
     config = ForgeConfig()
     config.model_profiles = {}

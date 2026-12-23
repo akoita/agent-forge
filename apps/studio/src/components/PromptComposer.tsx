@@ -27,7 +27,7 @@ import {
   type Ref,
 } from "react";
 import type { AvailableCommand, ContextKind, ModelHealth, PromptContext, SessionConfigOption, SessionRole } from "../types/acp";
-import { healthLabel } from "./ModelHealthNotice";
+import { ModelPicker } from "./ModelPicker";
 import { AGENT_ROLES, TurnRoleChip, TurnRoleSwitch } from "./TurnRole";
 import type { TreeEntry } from "../types/workspace";
 import { contextKey, mentionDetail, rankMentions, type WorkspaceSymbol } from "../utils/mentions";
@@ -100,6 +100,8 @@ export interface PromptComposerProps {
   configOptions: SessionConfigOption[];
   /** Shown as a dot on the model chip. */
   modelHealth?: ModelHealth;
+  /** Providers without an API key; the model picker marks their models. */
+  keylessProviders?: ReadonlySet<string>;
   imageInputSupported: boolean;
   /** Workspace files and folders offered after "@". */
   files: TreeEntry[];
@@ -155,13 +157,6 @@ function composerChips(options: SessionConfigOption[]): SessionConfigOption[] {
   return options.filter((opt) => !(opt.id in COVERED_CHIPS && ids.has(COVERED_CHIPS[opt.id])));
 }
 
-/** CSS modifier for a chip, so the model chip can be wider than the rest. */
-function chipKind(option: SessionConfigOption): string {
-  return `${option.category ?? ""} ${option.id}`.toLowerCase().includes("model")
-    ? "model"
-    : "setting";
-}
-
 /** Tooltip naming the setting and its full current value. */
 function chipTitle(option: SessionConfigOption): string {
   const current = option.options.find((choice) => choice.value === option.currentValue);
@@ -200,6 +195,7 @@ export function PromptComposer({
   availableCommands,
   configOptions,
   modelHealth,
+  keylessProviders,
   imageInputSupported,
   files,
   mentions,
@@ -691,10 +687,20 @@ export function PromptComposer({
             {onTurnRoleChange ? (
               <TurnRoleSwitch role={turnRole} disabled={!enabled} onChange={onTurnRoleChange} />
             ) : null}
-            {chips.map((opt) => (
+            {chips.map((opt) => opt.id === "model" ? (
+              <ModelPicker
+                key={opt.id}
+                option={opt}
+                title={chipTitle(opt)}
+                health={modelHealth}
+                keylessProviders={keylessProviders}
+                disabled={!enabled || promptRunning}
+                onChange={(value) => onChangeConfig(opt.id, value)}
+              />
+            ) : (
               <label
                 key={opt.id}
-                className={`composer-chip composer-chip-${chipKind(opt)}${opt.id === "access" ? " composer-chip-access" : ""}${
+                className={`composer-chip composer-chip-setting${opt.id === "access" ? " composer-chip-access" : ""}${
                   opt.id === "access" && opt.currentValue === "full" ? " is-warning" : ""
                 }${SELF_EXPLAINING_CHIPS.has(opt.id) ? "" : " composer-chip-named"}`}
                 title={chipTitle(opt)}
@@ -714,14 +720,6 @@ export function PromptComposer({
                       <Shield size={12} strokeWidth={1.8} />
                     )}
                   </span>
-                ) : null}
-                {opt.id === "model" && modelHealth && modelHealth.status !== "unknown" ? (
-                  <span
-                    className={`health-dot health-${modelHealth.status}`}
-                    role="img"
-                    aria-label={healthLabel(modelHealth)}
-                    title={healthLabel(modelHealth)}
-                  />
                 ) : null}
                 <select
                   aria-label={opt.name}

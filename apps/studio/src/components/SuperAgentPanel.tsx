@@ -23,6 +23,8 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import type { SessionConfigSelectOption } from "../types/acp";
+import { GroupedOptions } from "./ModelPicker";
 import type { AgentPanelProps } from "./AgentPanel";
 import { TurnMenu, type TurnMenuProps } from "./RewindMenu";
 import { ThreadBatchBar, hasBatchBar, threadsToApply } from "./ThreadBatchBar";
@@ -581,12 +583,6 @@ function IntegrationNote({
   );
 }
 
-/** A model the recovery card can switch to. */
-export interface ThreadModelChoice {
-  value: string;
-  label: string;
-}
-
 /**
  * Why a thread failed, in plain words, with a way out: pick another model and
  * run it again. A quota or key error does not go away by retrying the same model.
@@ -600,7 +596,7 @@ export function ThreadErrorCard({
 }: {
   error: ThreadError;
   busy: boolean;
-  models?: ThreadModelChoice[];
+  models?: SessionConfigSelectOption[];
   currentModel?: string;
   onRetry?: (model?: string, fresh?: boolean) => void;
 }) {
@@ -641,11 +637,7 @@ export function ThreadErrorCard({
                   disabled={busy}
                   onChange={(ev) => setChoice(ev.target.value)}
                 >
-                  {models.map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                    </option>
-                  ))}
+                  <GroupedOptions options={models} />
                 </select>
               </label>
             ) : null}
@@ -1002,7 +994,7 @@ interface ThreadViewProps {
   /** Run a failed or stopped thread again, optionally on another model or from scratch. */
   onRetry?: (model?: string, fresh?: boolean) => void;
   /** Models the recovery card offers, and the one picked now. */
-  models?: ThreadModelChoice[];
+  models?: SessionConfigSelectOption[];
   currentModel?: string;
   /** The same prompt box as the Agent's: model chip, @ context and drafts. */
   composer?: ThreadComposerProps;
@@ -1011,7 +1003,7 @@ interface ThreadViewProps {
 /** What a thread's prompt box shares with the Super-Agent's. */
 export type ThreadComposerProps = Pick<
   AgentPanelProps,
-  "configOptions" | "onChangeConfig" | "modelHealth" | "files" | "mentions" | "draftStore"
+  "configOptions" | "onChangeConfig" | "modelHealth" | "keylessProviders" | "files" | "mentions" | "draftStore"
 >;
 
 /** The setting a thread's run takes from the prompt box; the rest are chat-only. */
@@ -1283,6 +1275,7 @@ export function ThreadView({
           availableCommands={[]}
           configOptions={chips}
           modelHealth={composer?.modelHealth}
+          keylessProviders={composer?.keylessProviders}
           imageInputSupported={false}
           files={composer?.files ?? []}
           mentions={composer?.mentions}
