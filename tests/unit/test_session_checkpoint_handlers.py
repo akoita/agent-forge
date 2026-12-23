@@ -15,7 +15,7 @@ import pytest
 
 from agent_forge.acp import ACPSession
 from agent_forge.acp import session_checkpoints as sc
-from agent_forge.acp.checkpoints import CheckpointError, git_available
+from agent_forge.workspace_history.store import CheckpointError, git_available
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -69,12 +69,12 @@ async def test_diff_lists_added_deleted_modified_and_binary_files(
     checkpoints: sc.SessionCheckpoints, wire: _Wire, folder: Path
 ) -> None:
     session = _session(folder)
-    await checkpoints.before_turn(session, 1, "tidy up")
+    await checkpoints.before_turn(session.session_id, session.work_dir, 1, "tidy up")
     (folder / "keep.txt").write_text("one\nTWO\nthree\n")
     (folder / "gone.txt").unlink()
     (folder / "new.txt").write_text("fresh\n")
     (folder / "logo.bin").write_bytes(b"\x00\xff\x02\x03")
-    await checkpoints.after_tool(session, 1, "write_file", "call-1")
+    await checkpoints.after_tool(session.session_id, session.work_dir, 1, "write_file", "call-1")
 
     await checkpoints.handle_diff(7, session)
 
@@ -98,7 +98,7 @@ async def test_diff_without_changes_is_empty(
     checkpoints: sc.SessionCheckpoints, wire: _Wire, folder: Path
 ) -> None:
     session = _session(folder)
-    await checkpoints.before_turn(session, 1, "look only")
+    await checkpoints.before_turn(session.session_id, session.work_dir, 1, "look only")
 
     await checkpoints.handle_diff(1, session)
 
@@ -175,16 +175,18 @@ async def test_read_only_tools_take_no_checkpoint(
     checkpoints: sc.SessionCheckpoints, wire: _Wire, folder: Path
 ) -> None:
     session = _session(folder)
-    await checkpoints.before_turn(session, 1, "p")
+    await checkpoints.before_turn(session.session_id, session.work_dir, 1, "p")
     (folder / "keep.txt").write_text("changed\n")
 
-    await checkpoints.after_tool(session, 1, "read_file", "c1")
+    await checkpoints.after_tool(session.session_id, session.work_dir, 1, "read_file", "c1")
     await checkpoints.handle_list(1, session)
     kinds = [c["kind"] for c in wire.result["checkpoints"]]
     assert kinds == ["turn"]
 
-    await checkpoints.after_tool(session, 1, "write_file", "c2")
-    await checkpoints.after_tool(session, 1, "write_file", "c3")  # nothing new: skipped
+    await checkpoints.after_tool(session.session_id, session.work_dir, 1, "write_file", "c2")
+    await checkpoints.after_tool(
+        session.session_id, session.work_dir, 1, "write_file", "c3"
+    )  # nothing new: skipped
     await checkpoints.handle_list(2, session)
     kinds = [c["kind"] for c in wire.result["checkpoints"]]
     assert kinds == ["edit", "turn"]
@@ -202,7 +204,7 @@ async def test_failed_snapshot_is_logged_not_raised(
 
     monkeypatch.setattr(store, "snapshot", broken)
 
-    assert await checkpoints._take(session, turn=1, kind="turn") is None
+    assert await checkpoints.take(session.session_id, session.work_dir, turn=1, kind="turn") is None
 
 
 async def test_store_is_none_without_a_folder(checkpoints: sc.SessionCheckpoints) -> None:
@@ -216,9 +218,9 @@ async def test_attribution_marks_agent_lines_with_the_turn_verification(
     checkpoints: sc.SessionCheckpoints, wire: _Wire, folder: Path
 ) -> None:
     session = _session(folder)
-    await checkpoints.before_turn(session, 1, "fix two")
+    await checkpoints.before_turn(session.session_id, session.work_dir, 1, "fix two")
     (folder / "keep.txt").write_text("one\nTWO\nthree\n")
-    await checkpoints.after_tool(session, 1, "edit_file", "call-9")
+    await checkpoints.after_tool(session.session_id, session.work_dir, 1, "edit_file", "call-9")
     await checkpoints.after_turn(
         session,
         1,
@@ -249,7 +251,7 @@ async def test_after_turn_without_a_receipt_or_check(
     checkpoints: sc.SessionCheckpoints, folder: Path
 ) -> None:
     session = _session(folder)
-    await checkpoints.before_turn(session, 1, "p")
+    await checkpoints.before_turn(session.session_id, session.work_dir, 1, "p")
     await checkpoints.after_turn(session, 1, "r", None)
     await checkpoints.after_turn(session, 1, "r", {"verification": "skipped"})
 
@@ -344,7 +346,7 @@ async def test_rewind_refuses_another_sessions_checkpoint(
     checkpoints: sc.SessionCheckpoints, wire: _Wire, folder: Path
 ) -> None:
     mine, other = _session(folder, "mine"), _session(folder, "other")
-    await checkpoints.before_turn(other, 1, "theirs")
+    await checkpoints.before_turn(other.session_id, other.work_dir, 1, "theirs")
     await checkpoints.handle_list(1, other)
     their_id = wire.result["checkpoints"][0]["id"]
 
@@ -357,7 +359,7 @@ async def test_rewind_code_restores_files_and_offers_undo(
     checkpoints: sc.SessionCheckpoints, wire: _Wire, folder: Path
 ) -> None:
     session = _session(folder)
-    await checkpoints.before_turn(session, 1, "p")
+    await checkpoints.before_turn(session.session_id, session.work_dir, 1, "p")
     await checkpoints.handle_list(1, session)
     first = wire.result["checkpoints"][0]["id"]
     (folder / "keep.txt").write_text("ruined\n")

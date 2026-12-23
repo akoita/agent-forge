@@ -13,9 +13,9 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.acp.checkpoints import CheckpointError
 from agent_forge.acp.scratch import copy_folder
 from agent_forge.acp.staging import STAGED_DIR_KEY
+from agent_forge.workspace_history.store import CheckpointError
 
 if TYPE_CHECKING:
     from agent_forge.acp.session_checkpoints import SessionCheckpoints

@@ -1,8 +1,9 @@
 """Checkpoints, rewind and per-hunk review for ACP sessions (ADR-034, #339, #340).
 
-The server calls :class:`SessionCheckpoints` before each prompt and after each
-tool call. Studio lists checkpoints when it needs them and rewinds through two
-extension methods, so editors that do not know them see no extra traffic.
+When to checkpoint and what a rewind does live in :mod:`agent_forge.workspace_history`;
+this module is the ACP side of it. Studio lists checkpoints when it needs them and
+rewinds through two extension methods, so editors that do not know them see no
+extra traffic.
 """
 
 from __future__ import annotations
@@ -10,20 +11,12 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import shutil
 import subprocess
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.acp.checkpoints import (
-    READ_ONLY_TOOLS,
-    Checkpoint,
-    CheckpointError,
-    CheckpointStore,
-    git_available,
-)
 from agent_forge.acp.protocol import (
     JSONRPC_INVALID_PARAMS,
     JSONRPC_INVALID_REQUEST,
@@ -33,6 +26,7 @@ from agent_forge.acp.protocol import (
 from agent_forge.acp.staging import STAGED_DIR_KEY, StagingError, create_copy, remove_copy
 from agent_forge.host_git import safe_git_argv
 from agent_forge.observability import get_logger
+from agent_forge.workspace_history import REWIND_SCOPES, CheckpointError, WorkspaceHistory
 
 if TYPE_CHECKING:
     from agent_forge.acp.server_state import ACPSession
@@ -51,8 +45,6 @@ CLEAR_ATTRIBUTION_METHOD = "_agentforge/attribution/clear"
 #: Files kept in the store's git directory for the line marks.
 ATTRIBUTION_FILE = "attribution.json"
 TURN_RESULTS_FILE = "turn-results.json"
-
-REWIND_SCOPES = ("code", "conversation", "both")
 
 SendJson = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -131,65 +123,12 @@ def _record_turn_result(path: Path, session_id: str, turn: int, result: dict[str
     _write_json(path, data)
 
 
-class SessionCheckpoints:
-    """Takes checkpoints for sessions and answers the checkpoint methods."""
+class SessionCheckpoints(WorkspaceHistory):
+    """Answers Studio's checkpoint methods from the shared :class:`WorkspaceHistory`."""
 
     def __init__(self, send_json: SendJson, *, enabled: bool | None = None) -> None:
+        super().__init__(enabled=enabled)
         self._send = send_json
-        self._enabled = git_available() if enabled is None else enabled
-        self._stores: dict[str, CheckpointStore] = {}
-
-    def store_for(self, cwd: str) -> CheckpointStore | None:
-        """The store for a session folder, or ``None`` when git is missing."""
-        if not self._enabled or not cwd:
-            return None
-        store = self._stores.get(cwd)
-        if store is None:
-            store = CheckpointStore(cwd)
-            self._stores[cwd] = store
-        return store
-
-    def copy_history(self, source: str, target: str) -> None:
-        """Start *target*'s undo history as a copy of *source*'s."""
-        origin, copy = self.store_for(source), self.store_for(target)
-        if origin is not None and copy is not None and origin.git_dir.is_dir():
-            shutil.copytree(origin.git_dir, copy.git_dir, dirs_exist_ok=True)
-
-    def forget(self, cwd: str) -> None:
-        """Drop the open store of a folder that is gone."""
-        self._stores.pop(cwd, None)
-
-    async def _take(
-        self,
-        session: ACPSession,
-        *,
-        turn: int,
-        kind: str,
-        tool_call_id: str = "",
-        label: str = "",
-        only_if_changed: bool = False,
-    ) -> Checkpoint | None:
-        store = self.store_for(session.work_dir)
-        if store is None:
-            return None
-        try:
-            checkpoint = await asyncio.to_thread(
-                store.snapshot,
-                session.session_id,
-                turn=turn,
-                kind=kind,
-                tool_call_id=tool_call_id,
-                label=label,
-                only_if_changed=only_if_changed,
-            )
-        except CheckpointError as exc:
-            logger.warning("checkpoint_failed", session_id=session.session_id, error=str(exc))
-            return None
-        return checkpoint
-
-    async def before_turn(self, session: ACPSession, turn: int, prompt: str) -> None:
-        """Checkpoint the folder before turn *turn* starts."""
-        await self._take(session, turn=turn, kind="turn", label=prompt)
 
     async def after_turn(
         self, session: ACPSession, turn: int, run_id: str, receipt: dict[str, Any] | None
@@ -221,21 +160,6 @@ class SessionCheckpoints:
             )
         except OSError as exc:
             logger.warning("turn_result_failed", session_id=session.session_id, error=str(exc))
-
-    async def after_tool(
-        self, session: ACPSession, turn: int, tool_name: str, call_id: str
-    ) -> None:
-        """Checkpoint after a tool call, when it may have changed files."""
-        if tool_name in READ_ONLY_TOOLS:
-            return
-        await self._take(
-            session,
-            turn=turn,
-            kind="edit",
-            tool_call_id=call_id,
-            label=tool_name,
-            only_if_changed=True,
-        )
 
     async def handle_list(self, req_id: int | str | None, session: ACPSession | None) -> None:
         """Answer ``_agentforge/checkpoints/list``."""
@@ -494,31 +418,21 @@ class SessionCheckpoints:
                 make_error(req_id, JSONRPC_INVALID_PARAMS, "Need a checkpointId and a scope")
             )
             return
-        checkpoint = await asyncio.to_thread(store.get, checkpoint_id)
-        if checkpoint is None or checkpoint.session_id != session.session_id:
-            await self._send(make_error(req_id, JSONRPC_INVALID_PARAMS, "Unknown checkpoint"))
+        dev = session.dev_session
+        assert dev is not None  # noqa: S101
+        try:
+            done = await self.rewind(dev, session.work_dir, checkpoint_id, scope)
+        except CheckpointError as exc:
+            await self._send(make_error(req_id, JSONRPC_INVALID_REQUEST, str(exc)))
             return
-
+        persist(session)
         result: dict[str, Any] = {"scope": scope, "checkpointId": checkpoint_id}
-        if scope in ("code", "both"):
-            try:
-                restore = await asyncio.to_thread(store.restore, checkpoint_id)
-            except CheckpointError as exc:
-                await self._send(make_error(req_id, JSONRPC_INVALID_REQUEST, str(exc)))
-                return
+        if done.restored is not None:
             result.update(
-                restored=restore.restored,
-                deleted=restore.deleted,
-                undoCheckpointId=restore.undo.id if restore.undo else None,
+                restored=done.restored,
+                deleted=done.deleted,
+                undoCheckpointId=done.undo.id if done.undo else None,
             )
-        if scope in ("conversation", "both"):
-            dev = session.dev_session
-            assert dev is not None  # noqa: S101
-            # A turn checkpoint is taken before its turn: keep the turns before it.
-            cut = dev.rewind_to(checkpoint.turn - 1)
-            persist(session)
-            result.update(
-                turnsKept=len(dev.turns),
-                prompt=cut[0].prompt if cut else "",
-            )
+        if done.turns_kept is not None:
+            result.update(turnsKept=done.turns_kept, prompt=done.prompt)
         await self._send(make_response(req_id, result))
