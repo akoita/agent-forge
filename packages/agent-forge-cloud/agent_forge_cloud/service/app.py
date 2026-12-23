@@ -41,6 +41,8 @@ from agent_forge.orchestration.worker import Worker
 from agent_forge.profiles import AgentProfile, load_profiles
 from agent_forge_cloud.service.control_plane import ControlPlaneService
 from agent_forge_cloud.service.control_plane_router import build_control_plane_router
+from agent_forge_cloud.service.conversations import ConversationService
+from agent_forge_cloud.service.conversations_router import build_conversations_router
 from agent_forge_cloud.service.models import (
     ErrorResponse,
     HealthResponse,
@@ -128,6 +130,7 @@ class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
             poll_interval=0.05,
         )
         self._recovery_task: asyncio.Task[None] | None = None
+        self._conversations = ConversationService(self)
 
     async def start(self) -> None:
         """Start persistence hydration, dispatch recovery, and the background worker."""
@@ -153,6 +156,7 @@ class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
                 raise ValueError(msg)
             self._resolved_persona = self._profile_registry[self._persona_id]
         await self._event_sink.attach(self._event_bus)
+        self._conversations.load()
         await self.recover_runs(reclaim_all_running=True)
         await self._worker.start()
         self._recovery_task = asyncio.create_task(self._recovery_loop())
@@ -164,6 +168,7 @@ class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
             with contextlib.suppress(asyncio.CancelledError):
                 await self._recovery_task
             self._recovery_task = None
+        await self._conversations.stop()
         try:
             await self._worker.stop()
         finally:
@@ -876,7 +881,13 @@ def create_app(
     app.state.service = service
     app.state.control_plane = control_plane
 
-    protected_prefixes = ("/v1/runs", "/v1/systems", "/v1/system-runs", "/v1/control-plane")
+    protected_prefixes = (
+        "/v1/runs",
+        "/v1/conversations",
+        "/v1/systems",
+        "/v1/system-runs",
+        "/v1/control-plane",
+    )
 
     @app.middleware("http")
     async def require_hosted_auth(http_request: Request, call_next: Any) -> Any:
@@ -915,5 +926,6 @@ def create_app(
         )
 
     app.include_router(build_runs_router(service))
+    app.include_router(build_conversations_router(service._conversations))
     app.include_router(build_control_plane_router(service, control_plane))
     return app

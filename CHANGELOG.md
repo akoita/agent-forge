@@ -5,6 +5,7 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Conversations with approvals on the hosted service ([guide](docs/hosted-service.md#8-hold-a-conversation-with-approvals)):** `/v1/conversations` keeps one folder and history over several messages, and waits for a person before a destructive action. An answer covers one exact action and never opens the network. Off until you set `allow_conversations` for a client.
 - **Receipts everywhere ([guide](docs/hosted-service.md#5-exercise-the-api)):** see what a run changed, ran, verified and cost, taken from its journal. Use `/receipt` in terminal chat, `agent-forge status <run-id> --receipt`, or `GET /v1/runs/{run_id}/receipt` on the hosted service. Studio already shows it after each turn.
 - **The Super-Agent in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#hand-work-to-the-super-agent)):** `/super <request>` hands a message to the Super-Agent, which works through threads in separate copies of your folder. `/threads` lists them, shows a diff, applies, merges or opens a pull request. Studio shows the same threads.
 - **Access levels in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#choose-what-runs-without-asking)):** `/access` and `chat --access` pick the same four levels as Studio, saved with the session. When asked, you can also always allow that kind of action or commands like it.
