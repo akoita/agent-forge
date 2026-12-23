@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.config import MCPServerSettings
@@ -47,7 +47,11 @@ connected. Use them when the request involves that service. The user is asked be
 change and sees its full content, so make the call instead of asking in chat first.
 When a request needs a service you have no tool for, say so and tell the user they can connect \
 it with `agent-forge connections add`, or in Studio under Extensions, Connections. \
-Never ask for a password or token in the chat."""
+Never ask for a password or token in the chat.
+
+Other people may read what you send or draft for a service. Leave out the private details of \
+the user's computer: home folders and other absolute paths, account and computer names, keys and \
+tokens. Write paths relative to the project, and use placeholder values in examples."""
 _UNAVAILABLE_NOTE = """
 Connected, but not usable when this conversation started: {names}. \
 `agent-forge connections show <name>` tells the user why."""
@@ -238,6 +242,7 @@ def _agent_tools(
 ) -> Iterator[ServiceTool]:
     connection = opened.connection
     service = connection.service
+    folder = str(options.project_dir or "")
     if service.program:
         kinds: list[Kind] = ["read", "change"] if service.read_commands else ["change"]
         for kind in kinds:
@@ -248,6 +253,7 @@ def _agent_tools(
                 token=_token(connection, store),
                 facts=opened.facts,
                 on_outside_text=options.on_outside_text,
+                project_folder=folder,
             )
         return
     if opened.client is None:
@@ -261,6 +267,7 @@ def _agent_tools(
                 limits=opened.limits,
                 allowed=f"{connection.name}:{descriptor.remote_name}" in options.allow_changes,
                 on_outside_text=options.on_outside_text,
+                project_folder=folder,
             )
 
 
@@ -286,6 +293,7 @@ async def attach_connections(
     """
     if options is None or not cfg.connections.enabled:
         return None
+    options = replace(options, project_dir=options.project_dir or repo_path)
     store = options.store or ConnectionStore()
     session = ConnectionSession()
     try:
@@ -295,7 +303,7 @@ async def attach_connections(
         return session
     if not saved:
         return session
-    facts = await asyncio.to_thread(project_facts, options.project_dir or repo_path)
+    facts = await asyncio.to_thread(project_facts, options.project_dir)
     session.opened = list(
         await asyncio.gather(*(open_connection(item, store, facts) for item in saved))
     )

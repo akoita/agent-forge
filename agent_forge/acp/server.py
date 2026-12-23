@@ -136,6 +136,7 @@ from agent_forge.agent.permission_levels import (
     REVIEW_STEP_CATEGORY,
     decide_by_level,
 )
+from agent_forge.agent.private_details import to_client
 from agent_forge.agent.session import SessionStore
 from agent_forge.agent.session_title import (
     SessionTitler,
@@ -796,6 +797,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                 "reason": request.reason,
                 "rule": request.rule,
                 "mode": mode,
+                "privateDetails": to_client(request.private_details),
             }
             if command:
                 policy["suggestedPattern"] = suggest_command_pattern(command)

@@ -21,6 +21,8 @@ An agent in Studio could not open a GitHub issue: the Super-Agent dropped every 
 8. **Reading a service taints a Super-Agent chat.** From then on, landing work asks each time ([ADR-058](058-one-chat-with-a-role-per-turn.md)).
 9. **A command-line tool runs on the host, under stricter rules.** Only the connected program runs, by full path, without a shell, in an empty folder and with a small environment. Commands that start with words the user accepted are reads. Every other command is a change, and `--allow-change` never covers it.
 
+10. **Code keeps private details out of what is sent.** `agent_forge/agent/private_details.py` checks every tool that declares `sends_text_outside`, before the approval. The agent must rewrite first. What it sends again is marked in the request, and is refused with nobody there. The user's own credentials are always refused. A prompt instruction alone would not be a guarantee.
+
 A tool of a server the user described is off when its name or definition differs from the one they reviewed. Catalog tools skip this check, because the catalog fixes which tools are reads and a vendor edits its descriptions often.
 
 ## Consequences

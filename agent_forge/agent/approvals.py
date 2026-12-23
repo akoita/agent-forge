@@ -14,6 +14,7 @@ from agent_forge.workspace_root import relative_to_root
 
 if TYPE_CHECKING:
     from agent_forge.agent.journal import RunJournal
+    from agent_forge.agent.private_details import PrivateDetail
 
 VALID_APPROVAL_MODES = frozenset({"auto", "prompt", "deny"})
 _APPROVAL_STRICTNESS: dict[str, int] = {"auto": 0, "prompt": 1, "deny": 2}
@@ -34,6 +35,8 @@ class ApprovalRequest:
     reason: str
     #: The policy rule that matched, in words a user can check.
     rule: str = ""
+    #: Private details in text that would leave the computer, for the user to see.
+    private_details: tuple[PrivateDetail, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -224,6 +227,15 @@ def _classify_mcp_tool(
     )
 
 
+def _private_details(arguments: dict[str, Any], tool: Any) -> tuple[PrivateDetail, ...]:
+    if getattr(tool, "sends_text_outside", False) is not True:
+        return ()
+    from agent_forge.agent.private_details import find_private_details
+
+    folder = getattr(tool, "project_folder", None)
+    return tuple(find_private_details(arguments, project_folder=folder))
+
+
 def _classify_declarative_tool(
     tool_name: str,
     arguments: dict[str, Any],
@@ -255,6 +267,7 @@ def _classify_declarative_tool(
         category=category,
         reason=reason,
         rule=f"tool '{tool_name}' declares requires_approval",
+        private_details=_private_details(arguments, tool),
     )
 
 
@@ -363,6 +376,17 @@ class ApprovalGate:
         if self._callback is None or self._mode == "deny":
             return False
         return self._callback_categories is None or category in self._callback_categories
+
+    def person_decides(self, tool_name: str, arguments: dict[str, Any], *, tool: Any) -> bool:
+        """Whether a person sees and decides this call, instead of a rule."""
+        request = classify_destructive_tool_call(tool_name, arguments, tool=tool)
+        return (
+            request is not None
+            and _resolve_effective_mode(self._mode, tool) == "prompt"
+            and getattr(tool, "approved_for_run", False) is not True
+            and request.category not in self._allowed_categories
+            and self.can_ask(request.category)
+        )
 
     @property
     def mode(self) -> str:

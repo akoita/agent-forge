@@ -20,6 +20,7 @@ from agent_forge.agent.diagnostics import maybe_attach_post_edit_diagnostics
 from agent_forge.agent.hooks import active_hooks
 from agent_forge.agent.journal import compute_tool_idempotency_key, is_side_effecting_tool
 from agent_forge.agent.models import ToolInvocation
+from agent_forge.agent.private_details import screen_outgoing
 from agent_forge.orchestration.events import Event, EventType
 from agent_forge.tools.base import ToolRegistry, ToolResult
 from agent_forge.workspace_root import sandbox_root, under_root
@@ -265,6 +266,15 @@ class HostToolBridge:
             # The caller runs the tool with this same dict, so rewrite it in place.
             arguments.clear()
             arguments.update(outcome.arguments)
+        not_sent = screen_outgoing(
+            tool_obj,
+            arguments,
+            self.run.messages,
+            person_sees_it=self.approval_gate is not None
+            and self.approval_gate.person_decides(tool_name, arguments, tool=tool_obj),
+        )
+        if not_sent is not None:
+            return not_sent
         active_gate = self.approval_gate
         if active_gate is None:
             tool_mode = getattr(tool_obj, "approval_mode", "inherit")

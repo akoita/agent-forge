@@ -55,6 +55,24 @@ describe("approving a change in a connected service", () => {
     expect(screen.getByRole("button", { name: "Don't run" })).toBeInTheDocument();
   });
 
+  it("names private details and marks them in the text", () => {
+    const leaking = {
+      ...request,
+      toolCall: { ...request.toolCall, rawInput: { body: "cd /home/zelda/app\non zelda-xps" } },
+      policy: {
+        ...request.policy!,
+        privateDetails: [
+          { label: "a home folder", text: "/home/zelda" },
+          { label: "this computer's name", text: "zelda-xps" },
+        ],
+      },
+    };
+    const { container } = render(<ApprovalDialog request={leaking} onRespond={vi.fn()} />);
+    expect(screen.getByRole("note")).toHaveTextContent("a home folder, this computer's name");
+    expect([...container.querySelectorAll("mark")].map((el) => el.textContent)).toEqual(["/home/zelda", "zelda-xps"]);
+    expect(container.querySelector("dd")).toHaveTextContent("cd /home/zelda/app on zelda-xps");
+  });
+
   it("does not take the keyboard from someone who is typing", async () => {
     const user = userEvent.setup();
     const onRespond = vi.fn();

@@ -57,8 +57,14 @@ class ProgramTool(ServiceTool):
         token: str = "",
         facts: dict[str, str] | None = None,
         on_outside_text: Callable[[], None] | None = None,
+        project_folder: str = "",
     ) -> None:
-        super().__init__(connection.name, kind=kind, on_outside_text=on_outside_text)
+        super().__init__(
+            connection.name,
+            kind=kind,
+            on_outside_text=on_outside_text,
+            project_folder=project_folder,
+        )
         self._service = connection.service
         self._folder = folder
         self._token = token

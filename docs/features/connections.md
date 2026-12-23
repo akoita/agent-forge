@@ -95,6 +95,17 @@ flowchart TD
 
 In Studio, the request shows every value that would be sent, as plain text, with **Send** and **Don't send** (**Run** and **Don't run** for a command). Invisible characters are written out, so they cannot hide anything.
 
+## Private details stay out
+
+Before you are asked, Agent Forge checks the text for private details of your computer: home folders, the project's location, your account and computer names, and what looks like a secret.
+
+- **First time:** nothing is sent, and the agent is told to rewrite the text.
+- **If it sends them again:** the request names each one and marks it in the text, and you decide.
+- **With nobody there:** the call stays refused.
+- **Your saved keys and tokens** are never sent, even if you approve.
+
+The check knows shapes and names, not meaning. Read the text before you say yes. Pull requests the agents open follow the same check.
+
 ## Runs with nobody there
 
 In CI or a script, reads work and changes are refused. The run continues, and the agent reports what it could not do. To allow one kind of change for one run, name it:

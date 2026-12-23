@@ -17,6 +17,9 @@ from rich.markup import escape
 from agent_forge.cli._console import console, err_console
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from agent_forge.agent.private_details import PrivateDetail
     from agent_forge.connections import Connection, ConnectionStore
     from agent_forge.connections.session import CheckedTool, OpenConnection
 
@@ -31,7 +34,9 @@ def printable(text: str) -> str:
     )
 
 
-def render_change(reason: str, arguments: dict[str, Any]) -> str:
+def render_change(
+    reason: str, arguments: dict[str, Any], private_details: Sequence[PrivateDetail] = ()
+) -> str:
     """Show a change in a connected service in full, before the user decides on it."""
     lines = ["", reason]
     for key, value in arguments.items():
@@ -47,6 +52,9 @@ def render_change(reason: str, arguments: dict[str, Any]) -> str:
             lines.extend(f"    | {line}" for line in shown.split("\n"))
         else:
             lines.append(f"  {key}: {shown}")
+    if private_details:
+        lines += ["", "Check before you say yes. This text includes:"]
+        lines += [f"  ! {item.label}: {printable(item.text)}" for item in private_details]
     return "\n".join(lines)
 
 

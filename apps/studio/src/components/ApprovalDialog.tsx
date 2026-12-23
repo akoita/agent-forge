@@ -101,22 +101,41 @@ function asText(value: unknown): string {
   return visibleText(words ? value.map(quoted).join(" ") : JSON.stringify(value, null, 2));
 }
 
+/** *text* with each private detail marked, so that it stands out in a long body. */
+function Marked({ text, details }: { text: string; details: string[] }) {
+  if (details.length === 0) return <>{text}</>;
+  const escaped = details.map((item) => item.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  // A split with one group puts the matches at the odd places.
+  const parts = text.split(new RegExp(`(${escaped.join("|")})`, "i"));
+  return <>{parts.map((part, idx) => (idx % 2 === 1 ? <mark key={idx}>{part}</mark> : part))}</>;
+}
+
 /** Everything that would be sent to a connected service, as text to read. */
 function ConnectionChangeBody({ request }: { request: PermissionRequest }) {
   const { rawInput } = request.toolCall;
   const [title, tool = ""] = (request.policy?.reason ?? "").split(": ");
+  const found = request.policy?.privateDetails ?? [];
+  const details = found.map((item) => visibleText(item.text)).filter(Boolean);
   const fields = rawInput && typeof rawInput === "object" ? Object.entries(rawInput) : [];
   return (
     <div className="approval-network">
       <div className="approval-network-title">{visibleText(title)}?</div>
       <code className="approval-connection-tool">{visibleText(tool)}</code>
+      {found.length > 0 ? (
+        <div className="approval-private" role="note">
+          Check before you answer. This text includes{" "}
+          {[...new Set(found.map((item) => item.label))].join(", ")}. It is marked below.
+        </div>
+      ) : null}
       <dl className="approval-fields">
         {fields.map(([name, value]) => {
           const text = asText(value);
           return (
             <div key={name} className={text.includes("\n") || text.length > 60 ? "is-long" : undefined}>
               <dt>{visibleText(name.replaceAll("_", " "))}</dt>
-              <dd>{text}</dd>
+              <dd>
+                <Marked text={text} details={details} />
+              </dd>
             </div>
           );
         })}

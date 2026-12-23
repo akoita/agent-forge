@@ -6977,6 +6977,21 @@ a.super-btn {
   color: var(--text-muted);
 }
 
+.approval-private {
+  font-size: var(--font-size-md);
+  line-height: 1.45;
+  color: var(--warning-text);
+}
+
+.approval-fields mark {
+  padding: 0 2px;
+  border-radius: var(--radius-sm);
+  outline: 1px solid var(--warning-text);
+  background: transparent;
+  color: var(--warning-text);
+  font-weight: 600;
+}
+
 /* What would be sent to a connected service, in full. */
 .approval-fields {
   margin: 4px 0 0;

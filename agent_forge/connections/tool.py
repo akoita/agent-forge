@@ -39,8 +39,15 @@ class ServiceTool(Tool):
     is_connection_tool = True
 
     def __init__(
-        self, source: str, *, kind: Kind, on_outside_text: Callable[[], None] | None = None
+        self,
+        source: str,
+        *,
+        kind: Kind,
+        on_outside_text: Callable[[], None] | None = None,
+        project_folder: str = "",
     ) -> None:
+        #: Where the project is on this computer, which no service needs to know.
+        self.project_folder = project_folder
         self._source = source
         self._kind = kind
         self._on_outside_text = on_outside_text
@@ -49,6 +56,11 @@ class ServiceTool(Tool):
     def side_effecting(self) -> bool:
         """Whether a call can change something in the service."""
         return self._kind != "read"
+
+    @property
+    def sends_text_outside(self) -> bool:
+        """The arguments go to the service, so private details are kept out of them."""
+        return True
 
     @property
     def requires_approval(self) -> bool:
@@ -82,8 +94,14 @@ class ConnectionTool(ServiceTool):
         limits: Limits,
         allowed: bool = False,
         on_outside_text: Callable[[], None] | None = None,
+        project_folder: str = "",
     ) -> None:
-        super().__init__(client.name, kind=kind, on_outside_text=on_outside_text)
+        super().__init__(
+            client.name,
+            kind=kind,
+            on_outside_text=on_outside_text,
+            project_folder=project_folder,
+        )
         self._descriptor = descriptor
         self._client = client
         self._limits = limits
