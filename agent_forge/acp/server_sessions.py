@@ -294,7 +294,6 @@ class SessionLifecycleMixin(_ServerState):
                 {
                     "sessionId": session_id,
                     **self._session_modes_and_config(session),
-                    "_meta": {"cwd": session.cwd},
                 },
             )
         )
@@ -386,12 +385,7 @@ class SessionLifecycleMixin(_ServerState):
         live = session.active_run_task is not None and not session.active_run_task.done()
         for payload in build_replay_updates(session.dev_session, live_turn=live):
             await self._send_json(make_notification("session/update", payload))
-        await self._send_json(
-            make_response(
-                req_id,
-                {**self._session_modes_and_config(session), "_meta": {"cwd": session.cwd}},
-            )
-        )
+        await self._send_json(make_response(req_id, self._session_modes_and_config(session)))
         await self._send_available_commands(session_id)
 
     async def _handle_session_list(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -295,3 +296,25 @@ def test_only_direct_children_are_conversation_folders() -> None:
     assert not owns_folder(root)
     assert not owns_folder(root / "sess_a" / "deeper")
     assert not owns_folder(root / "sess_a" / ".." / "..")
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    folder = tmp_path / "repo"
+    folder.mkdir()
+    git = ["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "init", "-q"], check=True)  # noqa: S603
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "start"], check=True)  # noqa: S603
+    return folder
+
+
+async def test_answers_name_the_folder_and_the_worktree(home: Path, repo: Path) -> None:
+    async with _serving(SessionStore()) as call:
+        meta = {"_meta": {"agentForge": {"worktree": True}}}
+        created = (await call("session/new", {"cwd": str(repo), **meta}))["result"]
+        params = {"sessionId": created["sessionId"], "cwd": str(repo)}
+        loaded = (await call("session/load", params))["result"]
+    for answer in (created, loaded):
+        assert answer["_meta"]["cwd"] == str(repo)
+        branch = answer["_meta"]["agentForge"]["worktree"]["branch"]
+        assert branch.startswith("agent-forge/session/")

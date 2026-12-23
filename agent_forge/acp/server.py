@@ -583,7 +583,10 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin):
                 permission_level=session.permission_level,
                 reasoning_effort=session.reasoning_effort,
             ),
-            "_meta": {"agentForge": {"worktree": _worktree_meta(session)}},
+            "_meta": {
+                "cwd": session.cwd,
+                "agentForge": {"worktree": _worktree_meta(session)},
+            },
         }
 
     def _turn_end_meta(
