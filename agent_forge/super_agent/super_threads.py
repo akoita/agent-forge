@@ -50,6 +50,12 @@ from agent_forge.orchestration.super_agent_work import (
     THREAD_NETWORK_MODES,
 )
 from agent_forge.super_agent.checkout_snapshot import keep_snapshot, snapshot_checkout
+from agent_forge.super_agent.ownership import (
+    RUNS_ELSEWHERE_DETAIL,
+    acts_on_threads,
+    runs_elsewhere,
+    spawn_holding,
+)
 from agent_forge.super_agent.shadow_repo import (
     FolderCopyError,
     copy_notes,
@@ -388,17 +394,27 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
     def _rt(self, ticket_id: str) -> _ThreadRuntime:
         return self._runtime.setdefault(ticket_id, _ThreadRuntime())
 
-    def _summary(self, ticket: Ticket, *, was_live: frozenset[str] = frozenset()) -> dict[str, Any]:
+    def _summary(
+        self,
+        ticket: Ticket,
+        *,
+        was_live: frozenset[str] = frozenset(),
+        elsewhere: bool = False,
+    ) -> dict[str, Any]:
         rt = self._runtime.get(ticket.ticket_id)
         live = rt is not None and rt.live
         if ticket.ticket_id in was_live and ticket.state in _LIVE_STATES:
             # Its run ended after *ticket* was read: this state is old, not abandoned.
             live = True
+        elsewhere = elsewhere and not live and ticket.state in _LIVE_STATES
+        live = live or elsewhere
         landed = str(ticket.metadata.get("integration_status") or "")
         pulled = landed == "pr_merged" and self._in_checkout(
             str(ticket.metadata.get("merged_revision") or "")
         )
         status, detail = self._status_and_detail(ticket, live=live, landed=landed, pulled=pulled)
+        if elsewhere:
+            detail = RUNS_ELSEWHERE_DETAIL
         host_request = host_request_view(rt) if live else None
         if host_request is not None:
             # The worker waits for the user's answer to its network request (ADR-055).
@@ -514,12 +530,17 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         was_live = frozenset(tid for tid, rt in list(self._runtime.items()) if rt.live)
         ledger = self._load(root)
         tickets = [t for t in ledger.list_tickets() if include_tickets or self._is_thread(t)]
-        tickets = [self._recover_finished_work(root, ledger, t) for t in tickets]
+        elsewhere = runs_elsewhere(root)
+        if not elsewhere:
+            tickets = [self._recover_finished_work(root, ledger, t) for t in tickets]
         self._retried.update(
             str(t.metadata["retry_of"]) for t in tickets if t.metadata.get("retry_of")
         )
         tickets.sort(key=lambda t: t.created_at, reverse=True)
-        return [self._with_merge_check(root, self._summary(t, was_live=was_live)) for t in tickets]
+        return [
+            self._with_merge_check(root, self._summary(t, was_live=was_live, elsewhere=elsewhere))
+            for t in tickets
+        ]
 
     @staticmethod
     def _with_merge_check(root: Path, item: dict[str, Any]) -> dict[str, Any]:
@@ -614,6 +635,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             "batch": self.batch_view(root),
         }
 
+    @acts_on_threads
     async def resolve_inbox(
         self, root: Path, item_id: str, decision: Literal["approve", "reject"]
     ) -> None:
@@ -630,6 +652,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
                 raise ThreadError(str(exc), status_code=exc.status_code) from exc
         self._changed.set()
 
+    @acts_on_threads
     async def fix_inbox(self, root: Path, item_id: str) -> dict[str, Any]:
         """Start a thread that fixes a failed whole check, and close its item (#564).
 
@@ -682,10 +705,13 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
     def detail(self, root: Path, ticket_id: str) -> dict[str, Any]:
         """Return one thread with its goal, steps, and worker conversation."""
         ledger = self._load(root)
-        ticket = self._recover_finished_work(root, ledger, self._get(ledger, ticket_id))
+        ticket = self._get(ledger, ticket_id)
+        elsewhere = runs_elsewhere(root)
+        if not elsewhere:
+            ticket = self._recover_finished_work(root, ledger, ticket)
         rt = self._runtime.get(ticket.ticket_id)
         return {
-            **self._with_merge_check(root, self._summary(ticket)),
+            **self._with_merge_check(root, self._summary(ticket, elsewhere=elsewhere)),
             "goal": ticket.goal,
             "follow_ups": list(ticket.metadata.get(FOLLOW_UPS_KEY) or []),
             "pending_notes": list(rt.pending_notes) if rt is not None else [],
@@ -759,6 +785,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
 
     # -- starting --------------------------------------------------------
 
+    @acts_on_threads
     async def start_thread(
         self,
         root: Path,
@@ -913,7 +940,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         rt.error = ""
         rt.finished_at = None
         rt.integration = None
-        rt.task = asyncio.create_task(self._run(root, ticket_id, request))
+        rt.task = spawn_holding(root, self._run(root, ticket_id, request))
 
     def _model_for_run(
         self,

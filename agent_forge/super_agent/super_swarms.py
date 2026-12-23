@@ -38,6 +38,7 @@ from agent_forge.orchestration.super_swarm import (
     split_order,
 )
 from agent_forge.orchestration.worktree import WorktreeError, WorktreeManager
+from agent_forge.super_agent.ownership import acts_on_threads, runs_elsewhere, spawn_holding
 from agent_forge.super_agent.super_threads import ThreadError, ThreadService
 from agent_forge.super_agent.swarm_hypothesis import (
     hypothesis_detail,
@@ -274,17 +275,19 @@ class SwarmService(SwarmFanInMixin):
         A swarm that was running when the server stopped is marked failed.
         """
         ledger = self._load(root)
-        self._recover_stale(ledger)
+        self._recover_stale(root, ledger)
         swarms = sorted(ledger.list_swarms(), key=lambda s: s.created_at, reverse=True)
         return [self._summary(ledger, s) for s in swarms]
 
     def detail(self, root: Path, swarm_id: str) -> dict[str, Any]:
         """Return one swarm with its members."""
         ledger = self._load(root)
-        self._recover_stale(ledger)
+        self._recover_stale(root, ledger)
         return self._summary(ledger, self._get(ledger, swarm_id))
 
-    def _recover_stale(self, ledger: TicketLedger) -> None:
+    def _recover_stale(self, root: Path, ledger: TicketLedger) -> None:
+        if runs_elsewhere(root):
+            return  # it runs in another program, so nothing here is stale
         for swarm in ledger.list_swarms():
             if swarm.state == SwarmState.RUNNING and swarm.swarm_id not in self._runtime:
                 with contextlib.suppress(InvalidSwarmTransitionError):
@@ -388,6 +391,7 @@ class SwarmService(SwarmFanInMixin):
 
     # -- running ---------------------------------------------------------
 
+    @acts_on_threads
     async def approve(self, root: Path, swarm_id: str) -> dict[str, Any]:
         """Start the members of a swarm that waits for approval.
 
@@ -424,7 +428,7 @@ class SwarmService(SwarmFanInMixin):
                     )
                     return self.detail(root, swarm.swarm_id)
             rt = self._runtime[swarm.swarm_id]
-            rt.task = asyncio.create_task(self._watch(root, swarm.swarm_id))
+            rt.task = spawn_holding(root, self._watch(root, swarm.swarm_id))
             self._changed(swarm)
             return self._summary(ledger, swarm)
 
@@ -714,6 +718,7 @@ class SwarmService(SwarmFanInMixin):
         self._runtime.pop(swarm.swarm_id, None)
         self._changed(swarm)
 
+    @acts_on_threads
     async def start_fix_thread(self, root: Path, swarm_id: str) -> dict[str, Any]:
         """Turn a finished read-only swarm's report into one fix thread.
 
@@ -1041,7 +1046,7 @@ class SwarmService(SwarmFanInMixin):
         )
         self._runtime.pop(swarm_id, None)
         if swarm.pattern in _PICK_ONE_PATTERNS and swarm.select != "user":
-            task = asyncio.create_task(self._judge_in_background(root, swarm_id))
+            task = spawn_holding(root, self._judge_in_background(root, swarm_id))
             self._judging[swarm_id] = task
             task.add_done_callback(lambda _t: self._judging.pop(swarm_id, None))
         self._changed(swarm)
@@ -1113,6 +1118,7 @@ class SwarmService(SwarmFanInMixin):
 
     # -- stopping --------------------------------------------------------
 
+    @acts_on_threads
     async def cancel(self, root: Path, swarm_id: str) -> dict[str, Any]:
         """Cancel a swarm: stop its members and remove their branches.
 

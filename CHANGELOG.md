@@ -20,6 +20,7 @@ All notable changes to Agent Forge are documented in this file.
 ### Fixed
 - **An update no longer looks like a lost connection:** while the desktop app installs one, a calm message says that Studio opens again by itself. A failed or slow install still shows its real error.
 - **Status messages no longer cover Settings** at the bottom left.
+- **Threads shown as stopped while they run ([guide](docs/features/studio-super-agent.md#studio-recovers-on-its-own)):** a second Studio on the same folder said a running thread had stopped, and a message to it started it twice. It now shows as running, and only the program that runs it can change it. `agent-forge super` follows the same rule.
 - **A terminal chat opened in Studio no longer starts at Full access:** it gets Studio's own default, unless you picked a level in the terminal.
 
 ## [0.23.1] - 2026-12-23
