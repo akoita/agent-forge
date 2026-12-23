@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -26,13 +26,11 @@ from agent_forge.agent.prompt_history import PromptHistory
 from agent_forge.agent.runner import (
     _attach_mcp_tools,
     _create_provider_from_config,
-    _max_output_tokens,
     _prepare_agent_run_for_task,
-    _refusal_fallback,
-    _resume_cut_off_replies,
     _sync_context_engine_window,
     attach_skill_tool,
     attach_subagent_tool,
+    build_agent_config,
     build_sandbox_config,
     execute_agent_run,
 )
@@ -51,7 +49,6 @@ from agent_forge.agent.workspace_undo import (
 )
 from agent_forge.config import USER_CONFIG_DIR
 from agent_forge.host_git import safe_git_argv
-from agent_forge.observability.cost import build_pricing_overrides
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.worktree import WorktreeManager, is_git_repo
 
@@ -83,7 +80,8 @@ _HELP_TEXT = """Available slash commands:
                           Inspect or update persistent repo memory (.agent-forge/memory.md)
   /model [spec]           Show or switch active model (model, provider/model, or profile)
   /skills                 List the Agent Skills found for this repository
-  /skill <name> [request] Load a skill's instructions and run [request] with them
+  /<skill> [request]      Load a skill's instructions and run [request] with them
+  /skill <name> [request] Same, for a skill named like a command above
   /clear [--sandbox]      Reset conversation history and optionally restart the warm sandbox
   /help                   Show this help message
   /exit, /quit            Save session state, stop the warm sandbox, and exit"""
@@ -130,41 +128,19 @@ def _agent_config_from_runtime(
     approval_mode: str,
     profile: Any | None = None,
 ) -> AgentConfig:
-    provider = session.provider or cfg.agent.default_provider
-    model = session.model or cfg.agent.default_model
-    raw_effort = getattr(profile, "reasoning_effort", None) or getattr(
-        cfg.agent, "reasoning_effort", None
+    built: AgentConfig = build_agent_config(
+        cfg,
+        session.provider or cfg.agent.default_provider,
+        profile=profile,
+        repo_path=session.repo_path,
+        interactive=True,
     )
-    raw_mode = getattr(cfg.agent, "thinking_mode", None)
-    raw_budget = getattr(cfg.agent, "thinking_budget_tokens", None)
-    raw_level = getattr(cfg.agent, "thinking_level", None)
-    raw_exec = getattr(cfg.agent, "execution_mode", None)
-    raw_diag = getattr(cfg.agent, "post_edit_diagnostics", False)
-    return AgentConfig(
-        model=model,
-        provider=provider,
-        max_iterations=cfg.agent.max_iterations,
-        max_tokens_per_run=cfg.agent.max_tokens_per_run,
-        max_output_tokens=_max_output_tokens(cfg.agent),
-        resume_cut_off_replies=_resume_cut_off_replies(cfg.agent),
-        refusal_fallback=_refusal_fallback(cfg.agent),
-        usage_notes=False,  # a person is watching; no per-step countdown
-        temperature=cfg.agent.temperature,
-        profile_id=profile.id if profile is not None else session.profile_id,
+    return replace(
+        built,
+        model=session.model or cfg.agent.default_model,
+        profile_id=built.profile_id or session.profile_id,
         approval_mode=approval_mode,
-        execution_mode=raw_exec if isinstance(raw_exec, str) else "tool_calling",
-        post_edit_diagnostics=bool(raw_diag) if isinstance(raw_diag, bool) else False,
-        max_cost_usd=cfg.agent.max_cost_usd,
-        max_duration_seconds=cfg.agent.max_duration_seconds,
-        budget_action=cfg.agent.budget_action,
-        context_enabled=cfg.context.enabled,
-        pricing_overrides=build_pricing_overrides(cfg),
-        reasoning_effort=raw_effort if isinstance(raw_effort, str) else None,
-        thinking_mode=raw_mode if isinstance(raw_mode, str) else None,
-        thinking_budget_tokens=(
-            raw_budget if isinstance(raw_budget, int) and not isinstance(raw_budget, bool) else None
-        ),
-        thinking_level=raw_level if isinstance(raw_level, str) else None,
+        reasoning_effort=getattr(profile, "reasoning_effort", None) or built.reasoning_effort,
     )
 
 
@@ -1008,7 +984,7 @@ class ChatSessionRuntime:
         return SlashCommandResult(handled=True, output="\n".join(lines))
 
     async def _handle_skill_command(self, args: list[str]) -> SlashCommandResult:
-        from agent_forge.tools.activate_skill import ActivateSkillTool
+        from agent_forge.skills.commands import SkillLoadError, skill_task
 
         if not args:
             return SlashCommandResult(handled=True, output="Usage: /skill <name> [request]")
@@ -1018,13 +994,10 @@ class ChatSessionRuntime:
             return SlashCommandResult(
                 handled=True, output=f"Unknown skill: {args[0]}. Type /skills to list them."
             )
-        loaded = await ActivateSkillTool(catalog, self.session.repo_path).render_activation(
-            skill, None
-        )
-        if loaded.error:
-            return SlashCommandResult(handled=True, output=loaded.error)
-        request = " ".join(args[1:]).strip() or f"Apply the {skill.name} skill to this repository."
-        prompt = f"{loaded.output}\n\nFollow the skill above for this request:\n{request}"
+        try:
+            prompt = await skill_task(catalog, skill, self.session.repo_path, " ".join(args[1:]))
+        except SkillLoadError as exc:
+            return SlashCommandResult(handled=True, output=str(exc))
         return SlashCommandResult(
             handled=True,
             output=f"Loaded skill {skill.name}.",
@@ -1087,6 +1060,16 @@ class ChatSessionRuntime:
         handler = handlers.get(cmd)
         if handler is not None:
             return await handler()
+        from agent_forge.skills.commands import expand_skill_command
+
+        prompt = await expand_skill_command(self.cfg, self.session.repo_path, stripped)
+        if prompt is not None:
+            name = stripped[1:].split(None, 1)[0]
+            return SlashCommandResult(
+                handled=True,
+                output=f"Loaded skill {name}.",
+                payload={"prompt": prompt, "skill": name},
+            )
         return SlashCommandResult(
             handled=True,
             output=f"Unknown command: {cmd}. Type /help for available commands.",
@@ -1395,11 +1378,16 @@ async def _run_repl_turn(
         return
     turn_bus = EventBus()
     await _attach_repl_event_handlers(turn_bus, coordinator)
-    result_run = await runtime.run_turn(
-        prompt,
-        event_bus=turn_bus,
-        stream_tokens=stream_tokens and coordinator.stream_fn is not None,
-    )
+    try:
+        result_run = await runtime.run_turn(
+            prompt,
+            event_bus=turn_bus,
+            stream_tokens=stream_tokens and coordinator.stream_fn is not None,
+        )
+    except Exception as exc:  # noqa: BLE001 - a failed turn must not end the conversation
+        coordinator.finish_stream_line()
+        coordinator.emit_output(f"[failed] {exc}")
+        return
     coordinator.finish_stream_line()
     reply = _extract_reply(result_run)
     if reply:

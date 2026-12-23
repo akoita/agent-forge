@@ -61,11 +61,19 @@ def build_agent_config(
     *,
     profile: Any | None = None,
     repo_path: str | Path | None = None,
+    interactive: bool = False,
+    with_hooks: bool = True,
 ) -> Any:
     """Build an ``AgentConfig`` from resolved settings, guarding mocked configs.
 
+    Every interface (``run``, terminal chat, Studio, the SDK) builds its config
+    here, so a setting works the same in all of them. An interface changes only
+    what the user picked in it, with :func:`dataclasses.replace`.
+
     *repo_path* lets the project's own hook file and plugins load, when the
-    user allowed them.
+    user allowed them. *interactive* is for a turn a person is watching: no
+    per-step usage notes, and none of the unattended long-run settings.
+    *with_hooks* is off for a role that has no workspace tools to hook.
     """
     from agent_forge.observability.cost import build_pricing_overrides
 
@@ -85,7 +93,8 @@ def build_agent_config(
     raw_level = getattr(cfg.agent, "thinking_level", None)
     raw_exec = getattr(cfg.agent, "execution_mode", None)
     raw_diag = getattr(cfg.agent, "post_edit_diagnostics", False)
-    long_run = _long_run_fields(cfg.agent)
+    long_run = {} if interactive else _long_run_fields(cfg.agent)
+    context_on = getattr(getattr(cfg, "context", None), "enabled", True)
     return AgentConfig(
         model=cfg.agent.default_model,
         provider=provider_name,
@@ -95,6 +104,7 @@ def build_agent_config(
         resume_cut_off_replies=_resume_cut_off_replies(cfg.agent),
         refusal_fallback=_refusal_fallback(cfg.agent),
         temperature=cfg.agent.temperature,
+        usage_notes=not interactive,
         profile_id=profile.id if profile else None,
         approval_mode=approval,
         execution_mode=raw_exec if isinstance(raw_exec, str) else "tool_calling",
@@ -102,6 +112,7 @@ def build_agent_config(
         max_cost_usd=float(max_cost) if max_cost is not None else None,
         max_duration_seconds=float(max_duration) if max_duration is not None else None,
         budget_action=budget_action,
+        context_enabled=context_on if isinstance(context_on, bool) else True,
         pricing_overrides=build_pricing_overrides(cfg),
         reasoning_effort=raw_effort if isinstance(raw_effort, str) else None,
         thinking_mode=raw_mode if isinstance(raw_mode, str) else None,
@@ -110,7 +121,7 @@ def build_agent_config(
         ),
         thinking_level=raw_level if isinstance(raw_level, str) else None,
         base_url=provider_base_url(cfg, provider_name),
-        hooks=_hook_specs(cfg, profile, repo_path),
+        hooks=_hook_specs(cfg, profile, repo_path) if with_hooks else [],
         otel_enabled=bool(getattr(getattr(cfg, "telemetry", None), "otel_enabled", False)),
         otel_capture_content=bool(
             getattr(getattr(cfg, "telemetry", None), "capture_content", False)
