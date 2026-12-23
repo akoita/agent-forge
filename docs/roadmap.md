@@ -39,6 +39,15 @@ Agent Forge delivers an open, self-hostable agent runtime with verified results 
 | [29. Open standards: plugins, skills, hooks, AGENTS.md](https://github.com/akoita/agent-forge/milestone/29) | *Delivered (Epic [#627](https://github.com/akoita/agent-forge/issues/627), [ADR-051](adr/051-open-standards-for-plugins-skills-and-hooks.md)):* a plugin, skill or hook written to the public specifications loads unchanged, and Studio lists them. |
 | [30. Software Factory v0](https://github.com/akoita/agent-forge/milestone/30) | *Delivered ([ADR-053](adr/053-software-factory-offline-impact-and-evidence.md), Epic [#673](https://github.com/akoita/agent-forge/issues/673)):* a release owner runs one offline command and sees which decisions a change reopens, who must approve them, and whether the saved run evidence matches the candidate. Experimental and optional, under `plugins/software_factory/`. |
 | [31. Software Factory v1: repository facts and dogfood](https://github.com/akoita/agent-forge/milestone/31) | *Delivered, then stopped:* facts are read from the repository ([#680](https://github.com/akoita/agent-forge/issues/680)) and the run report carries a patch digest ([#682](https://github.com/akoita/agent-forge/issues/682)). The [dogfood report](eval/software-factory-dogfood-2026-12.md) found no review that normal review missed, so the evaluator stops there. |
+| [37. Software Factory v2: checks you can trust](https://github.com/akoita/agent-forge/milestone/37) | *Planned ([RFC-014](rfcs/014-verified-software-factory.md)):* a verified run shows whether its check was left intact and how much it would catch. Epic [#826](https://github.com/akoita/agent-forge/issues/826). |
+| [38. Software Factory v2: specs that freeze the checks](https://github.com/akoita/agent-forge/milestone/38) | *Planned:* a person approves a short change spec, and its acceptance checks become checks the agent cannot edit. Epic [#833](https://github.com/akoita/agent-forge/issues/833). |
+| [39. Software Factory v2: intake, lanes and the human queue](https://github.com/akoita/agent-forge/milestone/39) | *Planned:* issues enter the ticket ledger by risk lane, each person sees one queue, and results are reported back on the issue. Epic [#839](https://github.com/akoita/agent-forge/issues/839). |
+| [40. Commerce range: stop tests](https://github.com/akoita/agent-forge/milestone/40) | *Planned:* one week of stop tests decides whether the commerce range is worth building. Epic [#845](https://github.com/akoita/agent-forge/issues/845). |
+| [41. Software Factory v2: signed evidence and staged autonomy](https://github.com/akoita/agent-forge/milestone/41) | *Planned:* every change carries a signed evidence chain, and each change category earns autonomy from its record ([#684](https://github.com/akoita/agent-forge/issues/684)). Epic [#849](https://github.com/akoita/agent-forge/issues/849). |
+| [42. Commerce range: mandate evidence](https://github.com/akoita/agent-forge/milestone/42) | *Planned:* a signed bundle shows whether an agent's purchase stayed within its mandate, re-checkable offline. Epic [#855](https://github.com/akoita/agent-forge/issues/855). |
+| [43. Software Factory v2: metrics and the release loop](https://github.com/akoita/agent-forge/milestone/43) | *Planned:* factory cost and reviewer load come from data, and releases are compared with their Release record. Epic [#860](https://github.com/akoita/agent-forge/issues/860). |
+| [44. Commerce range: test range for buying agents](https://github.com/akoita/agent-forge/milestone/44) | *Planned:* a deterministic range of fake merchants scores buying agents against planted hazards, with replays. Epic [#864](https://github.com/akoita/agent-forge/issues/864). |
+| [45. Multiplayer sessions](https://github.com/akoita/agent-forge/milestone/45) | *Planned:* a team steers one session together, with presence, take-over, roles and a shared queue. Epic [#872](https://github.com/akoita/agent-forge/issues/872). |
 
 The [delivery plan](delivery-plan.md) records prerequisites, issue order, and exit criteria. GitHub tracks current assignments. Use the documented criteria and observed evidence to close a milestone.
 
@@ -66,9 +75,10 @@ flowchart LR
 
 Milestones 11–17 and 19–29 have landed, and Milestone 18 has delivered the system spec and control plane. Open work, in order:
 
-1. The Admin Console ([#254](https://github.com/akoita/agent-forge/issues/254)) was paused until Milestone 19 closed ([ADR-032](adr/032-evidence-gated-orchestration-and-core-package-boundary.md)). It can now be scheduled.
-2. **Software Factory decision records** ([ADR-054](adr/054-software-factory-decision-records-as-portable-skills.md), Epic [#704](https://github.com/akoita/agent-forge/issues/704)) add one record type at a time, each after a trial by hand. The work needs no model budget.
-3. **Other agents in Studio** ([#241](https://github.com/akoita/agent-forge/issues/241)) start through the bridge, so the browser and the desktop app both get them. It needs a security design first, because each agent brings its own permissions.
+1. **Software Factory v2** ([RFC-014](rfcs/014-verified-software-factory.md), Milestones 37 to 45) puts check integrity and strength first, then frozen specs, intake and lanes, signed evidence, metrics, a commerce test range for buying agents, and multiplayer. Each milestone has a stop rule.
+2. The Admin Console ([#254](https://github.com/akoita/agent-forge/issues/254)) was paused until Milestone 19 closed ([ADR-032](adr/032-evidence-gated-orchestration-and-core-package-boundary.md)). It can now be scheduled.
+3. **Software Factory decision records** ([ADR-054](adr/054-software-factory-decision-records-as-portable-skills.md), Epic [#704](https://github.com/akoita/agent-forge/issues/704)) add one record type at a time, each after a trial by hand. The work needs no model budget.
+4. **Other agents in Studio** ([#241](https://github.com/akoita/agent-forge/issues/241)) start through the bridge, so the browser and the desktop app both get them. It needs a security design first, because each agent brings its own permissions.
 
 ### Software Factory stages
 
@@ -83,6 +93,7 @@ The Software Factory prepares the decisions around a change for a named person t
 | Retire record | A checklist for stopping a product, service or deployment, with what only the owner can confirm. | Available after a replay of the retired dev deployment. |
 | Architecture horizons | A three-horizon architecture note: does what is built fit the direction now, in six months and in eighteen? | Delivered. |
 | Standards map | A map of standards generated from record headers. | Tried and stopped: it showed nothing a plain chat missed. |
+| Verified pipeline v2 | Check integrity and strength, frozen specs, intake and lanes, signed evidence and autonomy levels ([RFC-014](rfcs/014-verified-software-factory.md)). | Planned in Milestones 37 to 43. |
 
 **Stop rule:** drop a record type when its trial adds nothing to a plain checklist or costs the owner more time than the decision is worth. Stop the approach if the first three record types all stop.
 

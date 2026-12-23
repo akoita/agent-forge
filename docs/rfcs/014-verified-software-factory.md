@@ -1,6 +1,6 @@
 # RFC 014 — Software Factory v2: The Verified Pipeline
 
-**Status:** Draft · 2026-12-23
+**Status:** Accepted · 2026-12-23 · Milestones [37](https://github.com/akoita/agent-forge/milestone/37) to [45](https://github.com/akoita/agent-forge/milestone/45); the ADR is tracked in [#834](https://github.com/akoita/agent-forge/issues/834)
 **Related:** [ADR-053](../adr/053-software-factory-offline-impact-and-evidence.md) (the evaluator and its stop rule), [ADR-054](../adr/054-software-factory-decision-records-as-portable-skills.md) (decision records), [Verified coding runs](../features/verified-coding-runs.md), [RFC-005](005-super-agent-project-orchestration.md) (tickets and admission), [#684](https://github.com/akoita/agent-forge/issues/684) (signed evidence), Epic [#704](https://github.com/akoita/agent-forge/issues/704)
 
 **Reader:** the maintainer deciding what the Software Factory does next, and a contributor who will build it.
@@ -70,7 +70,7 @@ flowchart LR
 
 ## Delivery
 
-One pull request each, in this order, as Milestones 32 and 33:
+One pull request each, in this order, as Milestones 37 and 38:
 
 1. `verify.protected_paths` and `check_tampered`, with tampered-check fixtures in the deterministic eval.
 2. Base-revision test comparison.
