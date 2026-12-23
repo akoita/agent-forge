@@ -62,7 +62,6 @@ def build_agent_config(
     profile: Any | None = None,
     repo_path: str | Path | None = None,
     interactive: bool = False,
-    with_hooks: bool = True,
 ) -> Any:
     """Build an ``AgentConfig`` from resolved settings, guarding mocked configs.
 
@@ -73,7 +72,6 @@ def build_agent_config(
     *repo_path* lets the project's own hook file and plugins load, when the
     user allowed them. *interactive* is for a turn a person is watching: no
     per-step usage notes, and none of the unattended long-run settings.
-    *with_hooks* is off for a role that has no workspace tools to hook.
     """
     from agent_forge.observability.cost import build_pricing_overrides
 
@@ -121,7 +119,7 @@ def build_agent_config(
         ),
         thinking_level=raw_level if isinstance(raw_level, str) else None,
         base_url=provider_base_url(cfg, provider_name),
-        hooks=_hook_specs(cfg, profile, repo_path) if with_hooks else [],
+        hooks=_hook_specs(cfg, profile, repo_path),
         otel_enabled=bool(getattr(getattr(cfg, "telemetry", None), "otel_enabled", False)),
         otel_capture_content=bool(
             getattr(getattr(cfg, "telemetry", None), "capture_content", False)

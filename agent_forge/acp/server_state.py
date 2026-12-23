@@ -43,6 +43,7 @@ from agent_forge.super_agent.supervisor import (
     AGENT_ROLE,
     SUPERVISOR_ROLE,
 )
+from agent_forge.super_agent.turn import super_agent_approval_mode
 from agent_forge.tools.base import WORKSPACE_ROOT, Tool, ToolResult, validate_path
 from agent_forge.tools.sandbox_permission import (
     is_session_grantable,
@@ -177,7 +178,7 @@ class ACPSession:
         if self.approval_mode == "deny" or self.read_only:
             return "deny"
         if self.acting_role == SUPERVISOR_ROLE:
-            return "prompt"  # landing a thread always asks, whatever the access level
+            return super_agent_approval_mode(self.approval_mode)
         if self.role == SUPERVISOR_ROLE:
             # The session keeps the supervisor's "prompt"; an Agent turn follows its level.
             return LEVEL_APPROVAL_MODE[self.permission_level]

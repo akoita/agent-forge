@@ -27,6 +27,14 @@ if TYPE_CHECKING:
     from agent_forge.super_agent.super_threads import ThreadService
 
 
+def super_agent_approval_mode(mode: str) -> str:
+    """The approval mode of a Super-Agent turn in a chat whose own mode is *mode*.
+
+    Landing a thread always asks, whatever the access level.
+    """
+    return "deny" if mode == "deny" else "prompt"
+
+
 async def run_super_agent_turn(
     prompt: str,
     dev: DevSession,
@@ -39,7 +47,7 @@ async def run_super_agent_turn(
     chat_id: str,
     default_role: str,
     threads: ThreadService,
-    swarms: SwarmService,
+    swarms: SwarmService | None,
     full_access: bool,
     separate_copy: bool,
     provider_factory: Any,
@@ -62,7 +70,8 @@ async def run_super_agent_turn(
         chat_id: Marks the threads this chat starts.
         default_role: Who took the turns that recorded no role.
         threads: Starts and lands threads.
-        swarms: Runs swarms, when the folder has them on.
+        swarms: Runs swarms, when the folder has them on. ``None`` in an interface
+            that cannot show a swarm to approve.
         full_access: Lets the turn read the web.
         separate_copy: Whether the Agent works in another folder than *folder*.
         provider_factory: Builds the model client.
@@ -80,9 +89,12 @@ async def run_super_agent_turn(
     sup_cfg.mcp.servers = {}
     sup_cfg.plugins.enabled = False
     agent_cfg.context_enabled = False
+    # It has no sandbox to run code in, and no workspace tools to hook.
+    agent_cfg.execution_mode = "tool_calling"
+    agent_cfg.hooks = []
     root = thread_root(Path(folder))
     try:
-        swarms_on = swarms.enabled(root)
+        swarms_on = swarms is not None and swarms.enabled(root)
     except Exception:  # noqa: BLE001 — a bad config must not break the supervisor
         swarms_on = False
     provider, model = agent_cfg.provider, agent_cfg.model

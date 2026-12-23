@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock
 
 import pytest
 
+from agent_forge.agent.approvals import ApprovalGate
+from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.hook_compat import (
     from_standard_input,
     load_hooks_file,
@@ -15,7 +19,9 @@ from agent_forge.agent.hook_compat import (
     to_standard_payload,
 )
 from agent_forge.agent.hooks import HookRunner, hooks_from_specs
+from agent_forge.agent.session import DevSession
 from agent_forge.config import ForgeConfig, HooksSettings, load_config
+from agent_forge.orchestration.events import EventBus
 from agent_forge.plugins import hooks_for
 from agent_forge.plugins.inventory import build_inventory
 from agent_forge.sandbox.base import PROTECTED_WORKSPACE_PATHS
@@ -225,12 +231,13 @@ def test_agent_cannot_write_files_that_start_host_commands() -> None:
         assert path in PROTECTED_WORKSPACE_PATHS
 
 
-def test_studio_and_editor_sessions_run_hooks_but_the_supervisor_chat_does_not(
-    tmp_path: Path, home: Path
+def test_studio_and_editor_sessions_run_hooks_but_the_super_agent_does_not(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from agent_forge.acp.server import ACPServer
     from agent_forge.agent.session import SessionStore
-    from agent_forge.super_agent.supervisor import SUPERVISOR_ROLE
+    from agent_forge.super_agent.super_threads import ThreadService
+    from agent_forge.super_agent.turn import run_super_agent_turn
 
     (home / ".agent-forge" / "hooks.json").write_text(
         json.dumps(_doc("PreToolUse", "true", "Bash")), encoding="utf-8"
@@ -243,5 +250,31 @@ def test_studio_and_editor_sessions_run_hooks_but_the_supervisor_chat_does_not(
         ("stop", "make test"),
         ("pre_tool", "true"),
     ]
-    session.role = SUPERVISOR_ROLE
-    assert server._build_session_config(session)[1].hooks == []
+
+    # The Super-Agent has no workspace tools to hook, in Studio or in the terminal.
+    run_task = AsyncMock()
+    monkeypatch.setattr("agent_forge.agent.runner.run_agent_task", run_task)
+    agent_cfg.execution_mode = "code_mode"
+    asyncio.run(
+        run_super_agent_turn(
+            "Hi",
+            DevSession(repo_path=str(tmp_path)),
+            cfg,
+            agent_cfg,
+            "anthropic",
+            "k",
+            folder=str(tmp_path),
+            chat_id="s1",
+            default_role="supervisor",
+            threads=ThreadService(),
+            swarms=None,
+            full_access=False,
+            separate_copy=False,
+            provider_factory=None,
+            event_bus=EventBus(),
+            approval_gate=ApprovalGate(),
+            cancellation_token=CancellationToken(),
+        )
+    )
+    used = run_task.await_args.args[3]
+    assert (used.hooks, used.execution_mode) == ([], "tool_calling")

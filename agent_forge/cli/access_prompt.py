@@ -22,6 +22,17 @@ def terminal_asker() -> Callable[[ApprovalRequest], Awaitable[AccessAnswer]] | N
     return ask_in_terminal if sys.stdin.isatty() else None
 
 
+def terminal_wait_asker() -> Callable[[int], Awaitable[bool]] | None:
+    """Asks whether to wait for running threads, or ``None`` with no person to ask."""
+    return _ask_to_wait if sys.stdin.isatty() else None
+
+
+async def _ask_to_wait(count: int) -> bool:
+    threads = "1 thread is" if count == 1 else f"{count} threads are"
+    question = f"{threads} still running. Wait? No stops the work"
+    return await asyncio.to_thread(click.confirm, question, default=True, err=True)
+
+
 async def ask_in_terminal(request: ApprovalRequest) -> AccessAnswer:
     """Show *request* and read yes, no, or "always" for its kind or command."""
     return await asyncio.to_thread(_ask, request)

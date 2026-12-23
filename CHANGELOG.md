@@ -5,6 +5,7 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **The Super-Agent in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#hand-work-to-the-super-agent)):** `/super <request>` hands a message to the Super-Agent, which works through threads in separate copies of your folder. `/threads` lists them, shows a diff, applies, merges or opens a pull request. Studio shows the same threads.
 - **Access levels in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#choose-what-runs-without-asking)):** `/access` and `chat --access` pick the same four levels as Studio, saved with the session. When asked, you can also always allow that kind of action or commands like it.
 - **Plans in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#plan-first)):** `/plan <request>` has the agent write a plan without changing anything. Comment on a step with `/plan comment`, then `/plan go` carries it out and shows which checks passed. It is the plan Studio shows for the same session.
 - **Rewind in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#go-back)):** `/rewind` lists the turns, and `/rewind 3` goes back to before turn 3: files, conversation or both. `/rewind undo` brings the files back. Terminal and Studio share one history, so you can rewind in either.
@@ -18,6 +19,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Fixed
 - **Threads shown as stopped while they run ([guide](docs/features/studio-super-agent.md#studio-recovers-on-its-own)):** a second Studio on the same folder said a running thread had stopped, and a message to it started it twice. It now shows as running, and only the program that runs it can change it. `agent-forge super` follows the same rule.
+- **Status marks in terminal chat show again:** `[ok]`, `[err]`, `[approved]` and `[allowed]` were dropped from the lines under a turn.
 - **A terminal chat opened in Studio no longer starts at Full access:** it gets Studio's own default, unless you picked a level in the terminal.
 
 ## [0.23.1] - 2026-12-23

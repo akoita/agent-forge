@@ -490,7 +490,7 @@ def test_running_swarm_from_a_stopped_server_is_marked_failed(repo: Path) -> Non
     _threads, swarms = _services(_Members(repo))
     item = swarms.detail(repo, swarm.swarm_id)
     assert item["state"] == "failed"
-    assert item["detail"] == "Stopped when Studio closed."
+    assert item["detail"] == "Stopped when Agent Forge closed."
 
 
 def test_remove_branch_only_touches_its_own_prefix(repo: Path) -> None:

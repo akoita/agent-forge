@@ -116,7 +116,7 @@ _ACTIVE_STATUSES = frozenset({"queued", "running", "checking"})
 _MAX_ACTIVITY = 200
 _MAX_ARG_CHARS = 90
 _THREAD_SOURCE_TAG = "super_thread"
-_STALE_DETAIL = "Stopped when Studio closed. Send it a message to run it again."
+_STALE_DETAIL = "Stopped when Agent Forge closed. Send it a message to run it again."
 
 
 class ThreadError(Exception):

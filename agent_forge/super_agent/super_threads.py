@@ -1208,6 +1208,15 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
 
     # -- waiting ---------------------------------------------------------
 
+    async def changed(self, *, timeout_seconds: float) -> bool:
+        """Wait for any thread to change. ``False`` when none did in time."""
+        self._changed.clear()
+        try:
+            await asyncio.wait_for(self._changed.wait(), timeout=timeout_seconds)
+        except TimeoutError:
+            return False
+        return True
+
     async def wait(
         self,
         root: Path,
