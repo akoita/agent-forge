@@ -157,6 +157,7 @@ export function Workbench() {
           open={views.extensions}
           connected={conn.connected}
           load={client.listExtensions ? () => client.listExtensions!() : undefined}
+          connections={client.connections}
           onUseSkill={(name) => store.setDraft(`/${name} `)}
           onOpenFile={(path) => store.showFile(path)}
           onClose={() => viewDispatch({ type: "set", patch: { extensions: false } })}

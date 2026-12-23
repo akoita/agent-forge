@@ -6972,6 +6972,70 @@ a.super-btn {
   color: var(--warning-text);
 }
 
+.approval-connection-tool {
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+.approval-private {
+  font-size: var(--font-size-md);
+  line-height: 1.45;
+  color: var(--warning-text);
+}
+
+.approval-fields mark {
+  padding: 0 2px;
+  border-radius: var(--radius-sm);
+  outline: 1px solid var(--warning-text);
+  background: transparent;
+  color: var(--warning-text);
+  font-weight: 600;
+}
+
+/* What would be sent to a connected service, in full. */
+.approval-fields {
+  margin: 4px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 45vh;
+  overflow: auto;
+}
+
+.approval-fields > div {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.approval-fields > .is-long {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.approval-fields dt {
+  flex: none;
+  min-width: 64px;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+.approval-fields dd {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+  color: var(--text-main);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.approval-fields .is-long dd {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-root);
+}
+
 .approval-why-quiet {
   color: var(--text-muted);
 }
@@ -9232,6 +9296,10 @@ a.super-btn {
 }
 
 /* Extensions (#626): skills, plugins and hooks in the Sessions / Repo memory slot. */
+.studio-memory-slot.is-extensions {
+  width: 300px;
+}
+
 .extension-tabs {
   display: flex;
   gap: var(--space-1);
@@ -9240,12 +9308,12 @@ a.super-btn {
 }
 
 .extension-tab {
-  flex: 1;
+  flex: 1 1 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 4px 6px;
+  padding: 4px;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: transparent;
@@ -9475,4 +9543,137 @@ button.update-main {
 :is(.update-main, .update-side):focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
+}
+
+/* Connections (RFC 012): services the user connected, in the Extensions view. */
+.connection-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.connection-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+.connection-form .token-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.connection-form .token-input.is-code {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.connection-choice {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.connection-choice .extension-tab[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--bg-panel);
+  color: var(--text-main);
+}
+
+.connection-lead {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+
+.connection-help {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.connection-tools {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.connection-form .connection-tools label {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-main);
+}
+
+.connection-tools .extension-desc {
+  padding-left: 22px;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  -webkit-line-clamp: 2;
+}
+
+.connection-tool-name,
+.connection-names {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.connection-tool-name {
+  flex: 1;
+}
+
+.connection-names {
+  margin: 4px 0 0;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.connection-rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.connection-group summary {
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+}
+
+.connection-note {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.connection-note p {
+  margin: 0 0 var(--space-1);
+}
+
+.connection-note.is-error {
+  color: var(--danger-text);
+}
+
+.connection-note.is-warning {
+  color: var(--warning-text);
+}
+
+.connection-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.connection-note .btn-quiet,
+.extension-actions .composer-link {
+  white-space: nowrap;
 }

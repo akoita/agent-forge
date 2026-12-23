@@ -1,6 +1,6 @@
 # RFC 012 — Connections: One Managed Way to Use Services and Tools
 
-**Status:** Accepted, step 1 built ([ADR-064](../adr/064-connections-are-core-and-changes-always-ask.md)) · 2026-12-23
+**Status:** Accepted and built ([ADR-064](../adr/064-connections-are-core-and-changes-always-ask.md)) · 2026-12-23
 **Related:** [ADR-044](../adr/044-mcp-2026-07-28-client-and-host-oauth.md) (MCP client and OAuth), [ADR-014](../adr/014-host-brokered-auth-and-git-push.md) (credentials stay on the host), [RFC-008](008-sandbox-permissions-for-coding-sessions.md) (sandbox permissions), [ADR-058](../adr/058-one-chat-with-a-role-per-turn.md) (landing asks in a shared chat)
 
 **Reader:** a contributor who builds or reviews how agents reach outside services.

@@ -12,6 +12,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from agent_forge.agent.private_details import without_private_details
 from agent_forge.host_git import safe_git_argv
 from agent_forge.tools.create_pr import CreatePRTool
 from agent_forge.tools.git_common import github_token, parse_github_repo
@@ -86,6 +87,8 @@ async def open_pull_request(root: Path, *, branch: str, title: str, body: str) -
     )
     if pushed.exit_code != 0:
         raise PullRequestError(f"Could not push {branch}: {pushed.error}")
+    title = without_private_details(title, project_folder=root)
+    body = without_private_details(body, project_folder=root)
     created = await CreatePRTool().execute(
         {"title": title, "body": body, "head": branch, "base": base, "repo": repo}, sandbox
     )

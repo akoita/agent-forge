@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import shutil
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
@@ -46,7 +49,8 @@ def from_description(name: str, **details: Any) -> Connection:
 
     Args:
         name: What to call the connection.
-        details: Fields of :class:`ServiceDefinition`.
+        details: Fields of :class:`ServiceDefinition`. ``program`` may be a plain
+            name, which is looked up once and kept as a full path.
 
     Raises:
         ConnectionSetupError: A value is missing or not allowed.
@@ -55,6 +59,8 @@ def from_description(name: str, **details: Any) -> Connection:
     if name in load_catalog():
         msg = f"'{name}' is the name of a service in the catalog. Choose another name."
         raise ConnectionSetupError(msg)
+    if details.get("program"):
+        details["program"] = find_program(details["program"])
     try:
         return Connection(name=name, custom=ServiceDefinition(**details))
     except ValidationError as exc:
@@ -70,6 +76,50 @@ async def check(
     return await open_connection(connection, store, facts, needs_project=False)
 
 
+async def connect(
+    connection: Connection,
+    store: ConnectionStore,
+    project_dir: str | Path | None,
+    *,
+    token: str = "",
+) -> OpenConnection:
+    """Try a new connection, and keep nothing of its sign-in when it does not work.
+
+    The caller saves the connection. Until the user reviews a server's tools they
+    stay off, so saving before the review is safe.
+
+    Args:
+        connection: The connection to try, from :func:`from_catalog` or
+            :func:`from_description`.
+        store: Where the token is kept.
+        project_dir: Project whose facts fill the limits.
+        token: A token to keep for this connection. Empty when it is signed in already.
+
+    Returns:
+        The connection's state. Its link to the service is already closed.
+
+    Raises:
+        ConnectionSetupError: The name is taken, or the service cannot be reached.
+    """
+    if connection.name in store.load():
+        msg = f"'{connection.name}' is already connected."
+        raise ConnectionSetupError(msg)
+    try:
+        if token.strip():
+            store.set_token(connection.name, token.strip())
+        opened = await check(connection, store, project_dir)
+    except BaseException:
+        store.forget_sign_in(connection)
+        raise
+    with suppress(Exception):  # the tools are already read; a messy goodbye changes nothing
+        await opened.close()
+    if opened.error:
+        store.forget_sign_in(connection)
+        msg = f"Could not connect: {opened.error}"
+        raise ConnectionSetupError(msg)
+    return opened
+
+
 def suggested_reads(tools: Iterable[CheckedTool]) -> list[str]:
     """Tools the server itself labels read-only: a suggestion for the user to confirm."""
     return [tool.name for tool in tools if tool.labelled_read_only]
@@ -77,7 +127,7 @@ def suggested_reads(tools: Iterable[CheckedTool]) -> list[str]:
 
 def needs_review(connection: Connection, tools: Iterable[CheckedTool]) -> list[CheckedTool]:
     """Tools that are new, or changed since the user reviewed them."""
-    if connection.catalog:
+    if connection.catalog or connection.service.program:
         return []
     return [tool for tool in tools if connection.reviewed.get(tool.name) != tool.digest]
 
@@ -94,6 +144,8 @@ def review(
     if connection.catalog:
         msg = "The catalog already says which of this service's tools only read."
         raise ConnectionSetupError(msg)
+    if connection.custom is not None and connection.custom.program:
+        return accept_commands(connection, reads)
     seen = {tool.name: tool.digest for tool in tools}
     chosen = sorted(set(reads))
     unknown = [name for name in chosen if name not in seen]
@@ -125,6 +177,30 @@ async def sign_in_with_browser(
     )
 
 
+def accept_commands(connection: Connection, reads: Iterable[str]) -> Connection:
+    """Let a command-line tool's commands that start with *reads* run without asking.
+
+    Raises:
+        ConnectionSetupError: One is not a command's leading words.
+    """
+    details = connection.service.model_dump(exclude_defaults=True)
+    wanted = sorted({" ".join(item.split()) for item in reads})
+    return from_description(connection.name, **{**details, "read_commands": wanted})
+
+
+def find_program(name: str) -> str:
+    """Return the full path of a command-line tool, so that no other one runs in its place.
+
+    Raises:
+        ConnectionSetupError: It is not installed.
+    """
+    found = shutil.which(name.strip())
+    if found is None:
+        msg = f"There is no program called '{name}' on this computer. Install it first."
+        raise ConnectionSetupError(msg)
+    return os.path.abspath(found)
+
+
 def check_allowed_changes(
     values: Iterable[str], store: ConnectionStore | None = None
 ) -> frozenset[str]:
@@ -143,6 +219,9 @@ def check_allowed_changes(
         connection = connections.get(name)
         if connection is None:
             msg = f"No connection named '{name}'."
+            raise ConnectionSetupError(msg)
+        if connection.service.program:
+            msg = f"{name} is a command-line tool: with nobody there, only its reads run."
             raise ConnectionSetupError(msg)
         offered = (
             connection.service.change_tools if connection.catalog else list(connection.reviewed)
