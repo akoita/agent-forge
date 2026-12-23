@@ -25,6 +25,7 @@ from agent_forge.agent.session import DevSession, SessionStore
 from agent_forge.config import ForgeConfig
 from agent_forge.llm.base import LLMResponse, TokenUsage, ToolCall
 from agent_forge.llm.capabilities import ProviderCapabilities
+from agent_forge.testing import FolderSandbox
 
 from .test_acp_stateful_sessions import _collect_until_id, _QueueReader, _QueueWriter
 from .test_super_threads import _FakeWorkers, _init_repo
@@ -394,3 +395,36 @@ def test_an_older_super_agent_chat_is_listed_by_its_first_prompt(
             return [s.title for s in chat.store.list_sessions()]
 
     assert asyncio.run(scenario()) == ["Split the exports"]
+
+
+@pytest.mark.parametrize("mode", ["plan", "ask"])
+def test_read_only_modes_change_no_file(repo: Path, tmp_path: Path, mode: str) -> None:
+    """The model tries to write anyway; nothing changes until the user leaves the mode."""
+    second = _use("write_file", path="new.txt", content="x")
+    second.tool_calls[0].id = "call_second"  # providers never repeat an id
+    replies = [
+        _use("write_file", path="new.txt", content="x"),
+        _use("run_shell", command="echo x > new.txt"),
+        _say("I could not."),
+        second,
+        _say("Written."),
+    ]
+    written: list[bool] = []
+
+    async def scenario() -> _Chat:
+        async with _Chat(repo, tmp_path, replies) as chat:
+            # A sandbox that really runs commands, so a call let through shows.
+            chat.server._sandbox_factory = lambda _c: FolderSandbox()
+            await chat.new()
+            await chat.call("session/set_mode", {"sessionId": chat.sid, "modeId": mode})
+            await chat.ask("Add new.txt")
+            written.append((repo / "new.txt").exists())
+            await chat.call("session/set_mode", {"sessionId": chat.sid, "modeId": "code"})
+            await chat.ask("Now add it")
+            written.append((repo / "new.txt").exists())
+            return chat
+
+    chat = asyncio.run(scenario())
+
+    assert written == [False, True]
+    assert chat.calls[2]["text"].count("read-only mode") >= 2

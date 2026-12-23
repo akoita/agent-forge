@@ -323,3 +323,23 @@ def test_config_env_and_cli_approval_mode(
     )
     assert res.exit_code == 0, res.output
     assert captured_mode == ["prompt"]
+
+
+@pytest.mark.parametrize("mode", ["auto", "prompt", "deny"])
+async def test_read_only_gate_allows_only_tools_marked_read_only(mode: str) -> None:
+    from agent_forge.tools import create_default_registry
+
+    registry = create_default_registry(load_plugins=False)
+
+    async def _yes(_request: ApprovalRequest) -> bool:
+        return True
+
+    gate = ApprovalGate(mode=mode, callback=_yes, read_only=True)
+    for definition in registry.list_definitions():
+        tool = registry.get(definition.name)
+        _, decision = await gate.evaluate(definition.name, {"command": "ls"}, tool=tool)
+        refused = decision is not None and not decision.approved
+        assert refused is tool.side_effecting, definition.name
+    _, unknown = await gate.evaluate("mystery", {}, tool=None)
+    assert unknown is not None
+    assert not unknown.approved

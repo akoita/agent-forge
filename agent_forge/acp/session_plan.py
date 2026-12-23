@@ -48,9 +48,10 @@ MAX_COMMENTS_PER_STEP = 20
 _COMMAND_TOOLS = frozenset({"run_shell", "shell_start"})
 
 PLAN_MODE_INSTRUCTIONS = (
-    "[Plan mode] Do not change files. Read what you need, then write the plan with "
-    "update_plan: short, ordered steps, each with a check command that proves it is "
-    "done. End your answer with a two-line summary of the plan. The user will review, "
+    "[Plan mode] Do not change files: edits and shell commands are refused. "
+    "Read what you need, then write the plan with update_plan: short, ordered steps, "
+    "each with a check command that proves it is done. End your answer with "
+    "a two-line summary of the plan. The user will review, "
     "edit and comment on it before you carry it out."
 )
 

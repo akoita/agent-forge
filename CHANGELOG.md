@@ -10,11 +10,13 @@ All notable changes to Agent Forge are documented in this file.
 - **Sessions are named from their content, in Studio and in `agent-forge chat` ([guide](docs/features/studio-sessions.md#session-names)):** a new session takes its prompt's first line as soon as you send it, then a short name such as "Fix login redirect loop". One small request to your provider's cheapest configured model writes it. A name you typed is never replaced. Set `name_sessions = false` to turn the request off.
 
 ### Changed
+- **`ApprovalGate(read_only=True)` in the Python API:** a new optional setting that refuses every tool not marked read-only.
 - **Skills by name in terminal chat:** `/<skill> <request>` now works in `agent-forge chat`, as it does in Studio.
 - **The last model you picked is shared:** a new `agent-forge chat` starts with the model last picked in Studio or with `/model`, and the reverse. Flags still override it, and `chat --message` keeps the config's model.
 - **Clear errors in terminal chat:** a failed turn says what happened and what to do, as Studio's error card does.
 
 ### Fixed
+- **Plan and Ask modes in Studio are now really read-only ([guide](docs/features/studio-plans.md#limits)):** the agent could still edit files and run most shell commands in these modes, although they promised not to. Both are now refused until you leave the mode.
 - **Cost and time limits in the hosted service:** runs started through `/v1/runs` now stop at the server's `[agent] max_cost_usd` and `max_duration_seconds`. Before, both were ignored.
 - **Your hooks now run in `agent-forge chat`.** Before, terminal chat ignored every lifecycle hook, including one set to block a command. `run` and Studio were not affected.
 - **The same settings everywhere:** OpenTelemetry export now works in terminal chat and Studio, and Studio's cost limit uses your custom model prices.
