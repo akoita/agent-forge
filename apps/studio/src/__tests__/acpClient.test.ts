@@ -219,6 +219,20 @@ describe("WebSocketACPClient JSON-RPC 2.0 contract", () => {
     expect(JSON.parse(sock.sent[0]).result.outcome._meta).toEqual({ agentForge: { pattern: "rm *" } });
   });
 
+  it("passes on a turn another connection started, and drops a malformed notice", async () => {
+    const { client, getSocket } = createHarness();
+    const seen: unknown[] = [];
+    client.onTurn((notice) => seen.push(notice));
+    const connPromise = client.connect();
+    const sock = getSocket();
+    sock.emitOpen();
+    await connPromise;
+    const frame = { jsonrpc: "2.0", method: "_agentforge/session/turn" };
+    sock.emitMessage({ ...frame, params: { sessionId: "s", state: "started" } });
+    sock.emitMessage({ ...frame, params: { sessionId: "s", state: "odd" } });
+    expect(seen).toEqual([{ sessionId: "s", state: "started" }]);
+  });
+
   it("reads the _agentforge/usage meter", async () => {
     const { client, getSocket } = createHarness();
     const reports: unknown[] = [];

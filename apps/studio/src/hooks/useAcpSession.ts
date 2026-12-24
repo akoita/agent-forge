@@ -194,7 +194,9 @@ export function useAcpSession({
     setWorktrees((all) => ({ ...all, [sessionId]: tree }));
     const folder = result._meta?.cwd || workspaceRootRef.current;
     setFolders((all) => (all[sessionId] === folder ? all : { ...all, [sessionId]: folder }));
-  }, []);
+    // Opened while someone else's turn runs: show it as working.
+    if (result._meta?.agentForge?.stream?.turnRunning) setSessionRunning(sessionId, true);
+  }, [setSessionRunning]);
 
   /** The folder a session's paths are in; known from the list before it loads. */
   const folderOf = useCallback(
@@ -411,6 +413,23 @@ export function useAcpSession({
           setUsage(report);
         }
       }) ?? (() => {});
+    const unsubTurn =
+      acp.onTurn?.((notice) => {
+        // A turn another window or teammate sent: its steps arrive as updates.
+        const { sessionId } = notice;
+        if (notice.state === "started") {
+          setSessionRunning(sessionId, true);
+          return;
+        }
+        setSessionRunning(sessionId, false);
+        const receipt = parseReceipt(notice._meta);
+        const runError = parseAgentError(notice._meta);
+        updateTimeline(sessionId, (prev) => [
+          ...settleUnfinishedSteps(prev),
+          ...(receipt ? [{ kind: "receipt" as const, id: nextId("rcpt"), receipt }] : []),
+          ...(runError ? [{ kind: "error" as const, id: nextId("err"), error: runError, prompt: "" }] : []),
+        ]);
+      }) ?? (() => {});
     const unsubConn = acp.onConnectionChange((state) => {
       setConnectionState(state);
       if ((state === "disconnected" || state === "error") && wantConnectedRef.current) {
@@ -435,9 +454,10 @@ export function useAcpSession({
       unsubUpdate();
       unsubPerm();
       unsubUsage();
+      unsubTurn();
       unsubConn();
     };
-  }, [acp, applySessionUpdate]);
+  }, [acp, applySessionUpdate, nextId, setSessionRunning, updateTimeline]);
 
   // Check the model whenever the session, model or provider changes, so a bad
   // key shows up before the first prompt rather than after it.

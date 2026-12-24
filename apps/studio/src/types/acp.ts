@@ -115,8 +115,29 @@ export interface SessionNewResult {
 export interface SessionLoadResult {
   modes?: SessionModeState | null;
   configOptions: SessionConfigOption[];
-  _meta?: { cwd?: string; agentForge?: { worktree?: SessionWorktreeInfo | null } };
+  _meta?: {
+    cwd?: string;
+    agentForge?: { worktree?: SessionWorktreeInfo | null; stream?: SessionStream };
+  };
 }
+
+/** Where a session's shared event stream stands when it is opened. */
+export interface SessionStream {
+  epoch: string;
+  seq: number;
+  /** Another connection's turn is running now. */
+  turnRunning?: boolean;
+}
+
+/** Another connection started a turn of a session this one follows, or it ended. */
+export interface TurnNotice {
+  sessionId: string;
+  state: "started" | "ended";
+  stopReason?: string;
+  _meta?: Record<string, unknown>;
+}
+export const TURN_NOTIFICATION = "_agentforge/session/turn";
+export type ACPTurnListener = (notice: TurnNotice) => void;
 
 /** Where a conversation carries on after it moved into a project. */
 export interface SessionMoveResult {
@@ -675,6 +696,8 @@ export interface ACPTransport {
   onSessionUpdate(listener: ACPUpdateListener): () => void;
   /** Optional: transports without the usage extension never report. */
   onUsage?(listener: ACPUsageListener): () => void;
+  /** Hear when another connection starts or ends a turn of a followed session. */
+  onTurn?(listener: ACPTurnListener): () => void;
   onPermissionRequest(listener: ACPPermissionListener): () => void;
   onConnectionChange(listener: ACPConnectionListener): () => void;
   setReadFileHandler(handler: ACPReadFileHandler | null): void;

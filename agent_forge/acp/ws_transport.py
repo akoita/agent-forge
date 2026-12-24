@@ -39,6 +39,7 @@ from agent_forge.acp.scratch import (
     is_conversation_folder,
     scratch_root,
 )
+from agent_forge.acp.server_shared import running_turns
 from agent_forge.acp.studio_layout import LayoutStore, StudioLayout, register_layout_routes
 from agent_forge.acp.studio_open_projects import OpenProjects, register_shown_route
 from agent_forge.acp.terminal import WorkspaceTerminalSession
@@ -66,6 +67,7 @@ from agent_forge.agent.memory import RepoMemoryStore
 from agent_forge.agent.session import SessionStore
 from agent_forge.config import load_config
 from agent_forge.llm.credentials import CredentialStore
+from agent_forge.orchestration.session_hub import SessionHub
 from agent_forge.sandbox.image_build import SandboxImageBuilder
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
 from agent_forge.super_agent.super_dispatch import DispatchFn, SuperDispatchRunner
@@ -1135,6 +1137,7 @@ def _register_websocket_routes(
     thread_service: ThreadService,
     swarm_service: SwarmService,
     acp_servers: set[ACPServer],
+    session_hub: SessionHub,
 ) -> None:
     @app.websocket("/ws/acp")
     async def acp_websocket(ws: WebSocket) -> None:
@@ -1145,6 +1148,7 @@ def _register_websocket_routes(
         writer = _WebSocketLineWriter(ws)
         acp_server = server_factory()
         acp_server.share_sandbox_pool(sandbox_pool)
+        acp_server.share_session_hub(session_hub)
         acp_server.share_thread_service(thread_service)
         acp_server.share_swarm_service(swarm_service)
         acp_servers.add(acp_server)
@@ -1326,11 +1330,14 @@ def create_acp_ws_app(
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)
     acp_servers: set[ACPServer] = set()
+    # One hub for the bridge: every connection sees the same live sessions (RFC-018).
+    session_hub = SessionHub()
+    app.state.session_hub = session_hub
     register_activity_route(
         app,
         auth,
         [
-            lambda: sum(server.running_turns for server in acp_servers),
+            lambda: running_turns(session_hub),
             lambda: thread_service.live_count,
             lambda: int(runner.running),
         ],
@@ -1346,6 +1353,7 @@ def create_acp_ws_app(
         thread_service,
         swarm_service,
         acp_servers,
+        session_hub,
     )
     return app
 

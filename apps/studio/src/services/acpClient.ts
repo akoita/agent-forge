@@ -57,6 +57,9 @@ import {
   STAGED_METHOD,
   REWIND_METHOD,
   USAGE_NOTIFICATION,
+  TURN_NOTIFICATION,
+  type ACPTurnListener,
+  type TurnNotice,
 } from "../types/acp";
 
 const ACP_PROTOCOL_VERSION = 1;
@@ -207,6 +210,7 @@ export class WebSocketACPClient implements ACPTransport {
   private pendingRequests = new Map<number, PendingRpc>();
   private updateListeners = new Set<ACPUpdateListener>();
   private usageListeners = new Set<ACPUsageListener>();
+  private turnListeners = new Set<ACPTurnListener>();
   private permissionListeners = new Set<ACPPermissionListener>();
   private connectionListeners = new Set<ACPConnectionListener>();
   private readFileHandler: ACPReadFileHandler | null = null;
@@ -241,6 +245,14 @@ export class WebSocketACPClient implements ACPTransport {
     this.usageListeners.add(listener);
     return () => {
       this.usageListeners.delete(listener);
+    };
+  }
+
+  /** Hear when another connection starts or ends a turn of a followed session. */
+  onTurn(listener: ACPTurnListener): () => void {
+    this.turnListeners.add(listener);
+    return () => {
+      this.turnListeners.delete(listener);
     };
   }
 
@@ -625,6 +637,18 @@ export class WebSocketACPClient implements ACPTransport {
       if (report) {
         for (const listener of this.usageListeners) {
           listener(report);
+        }
+      }
+      return;
+    }
+    if (frame.method === TURN_NOTIFICATION) {
+      const params = frame.params ?? {};
+      const state = params.state;
+      if (typeof params.sessionId === "string" && (state === "started" || state === "ended")) {
+        // The turn's text comes before its end, so show it first.
+        this.flushBufferedDeltas();
+        for (const listener of this.turnListeners) {
+          listener(params as unknown as TurnNotice);
         }
       }
       return;
