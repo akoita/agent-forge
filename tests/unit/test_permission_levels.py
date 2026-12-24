@@ -211,3 +211,31 @@ def test_auto_asks_for_registries_when_a_publish_token_is_present(tmp_path: Path
     (tmp_path / ".npmrc").write_text("//registry.npmjs.org/:_authToken=abc\n")
     assert decide_by_level("auto", _REGISTRIES, tmp_path) is None
     assert decide_by_level("full", _REGISTRIES, tmp_path) is not None
+
+
+def test_studio_opens_a_terminal_chat_at_the_level_picked_there(tmp_path: Path) -> None:
+    from agent_forge.agent.access import AccessState, save_access
+    from agent_forge.agent.session import DevSession, SessionStore
+
+    store = SessionStore(base_dir=tmp_path / "sessions")
+    picked = DevSession(repo_path=str(tmp_path), provider="anthropic", model="m")
+    save_access(picked, AccessState("auto", {"file_deletion"}, ["rm a*"]))
+    # The terminal's own default mode is not a choice of Full access in Studio.
+    unpicked = DevSession(
+        repo_path=str(tmp_path), provider="anthropic", model="m", approval_mode="auto"
+    )
+    for dev in (picked, unpicked):
+        store.save(dev)
+    server = ACPServer(session_store=store, approval_mode="prompt")
+
+    opened = server._restore_acp_session(
+        session_id=picked.id, raw_cwd=str(tmp_path), incoming_mcp={}
+    )
+    assert opened is not None
+    assert (opened.permission_level, opened.allowed_categories) == ("auto", {"file_deletion"})
+    assert opened.allowed_command_patterns == ["rm a*"]
+    other = server._restore_acp_session(
+        session_id=unpicked.id, raw_cwd=str(tmp_path), incoming_mcp={}
+    )
+    assert other is not None
+    assert other.permission_level == "boundary"

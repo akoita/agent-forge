@@ -107,7 +107,7 @@ The override starts `agent-reentrancy` (`8001`), `agent-access-control` (`8002`)
 
 ### 4. Forward Provider Credentials
 
-Export only the provider API keys your personas require before running compose (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`).
+Export only the provider API keys your personas require before running compose (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `MOONSHOT_API_KEY`).
 
 ## Dev Deployment
 
@@ -128,17 +128,21 @@ allow_local_path_sources = false
 max_source_size_bytes = 50_000_000
 lease_ttl_seconds = 300.0
 recovery_interval_seconds = 5.0
+approval_timeout_seconds = 900.0
+conversation_idle_seconds = 1800.0
 ```
 
 Relevant settings:
 
 - `service.root_dir`: hosted data root for extracted sources, SQLite run state (`runs.db`), and audit logs
 - `service.healthcheck_path`: readiness endpoint used by load balancers and compose health checks
-- `service.auth_enabled`: enforces API-key authentication on `/v1/runs*`, `/v1/systems*`, `/v1/system-runs*`, and `/v1/control-plane*` before request validation or lookup (anonymous callers receive `401`)
+- `service.auth_enabled`: enforces API-key authentication on `/v1/runs*`, `/v1/conversations*`, `/v1/systems*`, `/v1/system-runs*`, and `/v1/control-plane*` before request validation or lookup (anonymous callers receive `401`)
 - `service.clients_path`: TOML registry describing external clients and their policy limits
 - `service.allow_local_path_sources`: global safety switch for colocated `local_path` submissions
 - `service.max_source_size_bytes`: upper bound on accepted source material size
 - `service.lease_ttl_seconds`: active worker lease duration (`AGENT_FORGE_SERVICE_LEASE_TTL_SECONDS`)
+- `service.approval_timeout_seconds`: how long a [conversation](#8-hold-a-conversation-with-approvals) waits for an answer before it refuses the action (`AGENT_FORGE_SERVICE_APPROVAL_TIMEOUT_SECONDS`, default 900)
+- `service.conversation_idle_seconds`: idle time before a conversation's sandbox stops; its folder and history stay (`AGENT_FORGE_SERVICE_CONVERSATION_IDLE_SECONDS`, default 1800)
 - `service.recovery_interval_seconds`: background sweep interval for undispatched or lease-expired runs (`AGENT_FORGE_SERVICE_RECOVERY_INTERVAL_SECONDS`)
 
 For versioned multi-agent system deployments, canary/rollback workflows, RBAC roles, and host-brokered secret leases, see the [Managed Multi-Agent Control Plane Guide](control-plane.md).
@@ -275,6 +279,15 @@ curl -s "http://127.0.0.1:8000/v1/runs/$RUN_ID/report" \
   -H "X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY" | jq -r .patch | git apply
 ```
 
+Read what any finished run did, whether it completed, failed or was cancelled:
+
+```bash
+curl -s "http://127.0.0.1:8000/v1/runs/$RUN_ID/receipt" \
+  -H "X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY"
+```
+
+The receipt lists changed files, commands with their exit codes, the independent check, tokens, estimated cost and duration. It comes from the run's journal, not from what the model says. A `409` means the run has not finished (`run_not_completed`) or ended before the agent started (`run_never_started`).
+
 ### 6. Stream Run Events (JSON Pagination Or SSE)
 
 `GET /v1/runs/{run_id}/events` reads from the same `RunEventStream` journal used by `agent-forge events <run_id>`:
@@ -301,6 +314,64 @@ curl -X POST "http://127.0.0.1:8000/v1/runs/$RUN_ID/cancel" \
 ```
 
 `POST /v1/runs/{run_id}/cancel` enforces API-key auth (`401`) and client ownership (`403` for another client's run, `404` for unknown `run_id`), persists `status="cancelled"` in SQLite, trips `CancellationToken`, stops active sandbox containers, and removes ephemeral sources under `<service.root_dir>/sources/`.
+
+### 8. Hold A Conversation With Approvals
+
+A conversation keeps one folder and one history over several messages. When the agent wants to do something destructive, it waits for your answer. The design is in [RFC-014](rfcs/014-hosted-conversations-with-approvals.md).
+
+Turn it on for a client in `clients.toml`. The service also needs `auth_enabled = true`:
+
+```toml
+allow_conversations = true
+max_conversations = 3
+```
+
+Open one, then send a message:
+
+```bash
+API=http://127.0.0.1:8000/v1/conversations
+KEY="X-Agent-Forge-API-Key: $AGENT_FORGE_LOCAL_CLIENT_KEY"
+
+ID=$(curl -s -X POST "$API" -H "$KEY" -H "Content-Type: application/json" -d '{
+  "client": {"name": "my-app", "request_id": "1"},
+  "profile": {"id": "general"},
+  "source": {"kind": "archive_uri", "uri": "file:///tmp/project.zip"},
+  "access_level": "boundary"
+}' | jq -r .conversation_id)
+
+curl -s -X POST "$API/$ID/turns" -H "$KEY" -H "Content-Type: application/json" \
+  -d '{"message": "Remove the unused files"}'
+```
+
+Poll `GET $API/$ID`. When the turn's status is `waiting_for_approval`, show `pending_approvals` to a person: the tool, its full arguments and the reason. Send their answer with the `digest` of the action they saw:
+
+```bash
+curl -s "$API/$ID" -H "$KEY" | jq '.pending_approvals[0]'
+curl -s -X POST "$API/$ID/approvals/$APPROVAL_ID" -H "$KEY" -H "Content-Type: application/json" \
+  -d "{\"decision\": \"allow\", \"digest\": \"$DIGEST\"}"
+```
+
+| Route | Purpose |
+| --- | --- |
+| `GET $API/$ID/diff` | The changes since the start, as a git patch. Text files that are not UTF-8 are not exact |
+| `GET $API/$ID/turns/1/receipt` | What turn 1 changed, ran and cost |
+| `POST $API/$ID/turns/1/cancel` | Stop turn 1 |
+| `DELETE $API/$ID` | End the conversation and delete its folder and history |
+
+- **Access levels:** `boundary` asks before destructive commands. `review` asks before every command and edit.
+- **Refused without asking:** opening the network, pushing, pull requests, and writes into editor or git folders. An answer never widens the sandbox.
+- **Your app must ask a person.** The service cannot tell who answered: whoever holds the API key can.
+- **Limits:** each turn counts as a run in `max_active_runs` and `max_runs_per_day`.
+
+| Answer | Meaning |
+| --- | --- |
+| `403` | The client has no `allow_conversations`, or authentication is off |
+| `404` | Unknown conversation, or another client's |
+| `409 turn_running` | Wait for the turn, or cancel it |
+| `409 digest_mismatch` | The digest is not the one of this action. Read the pending action again |
+| `409 approval_not_pending` | Already answered, expired or cancelled |
+
+After a restart, a turn that was running shows `interrupted`. Send the next message to go on.
 
 ## Operations And Debugging
 
@@ -334,7 +405,7 @@ curl -X POST "http://127.0.0.1:8000/v1/runs/$RUN_ID/cancel" \
 - `policy_denied`: client requested a disallowed profile, report schema, or source kind
 - `quota_exceeded`: active-run or daily-run limit reached
 - `source_fetch_failed`: submitted source URI could not be resolved, downloaded, or extracted
-- `sandbox_execution_failed`: run reached the sandbox but failed during execution
+- `sandbox_execution_failed`: run reached the sandbox but failed during execution, or passed the cost or time limit (`max_cost_usd`, `max_duration_seconds`) in the server's `[agent]` config. A run stopped by the cost limit is not `retryable`
 - `report_generation_failed`: run ended `VERIFICATION_FAILED` after contract evaluation and bounded remediation without writing `.agent-forge/report.json`
 - `report_invalid_json`: `report.json` exists but contains malformed JSON
 - `report_schema_invalid`: `report.json` fails required fields or extension schema validation

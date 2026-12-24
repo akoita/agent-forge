@@ -38,6 +38,8 @@ agent-forge list
 
 A run with `--verify-command` works on a copy and leaves your repository unchanged. The summary prints the patch path and the `git apply` command to apply it.
 
+The JSON report (`agent-forge-run-result-v1`) carries the check's evidence under `verification`: `base_revision`, the inline `patch`, `command`, `reason` and `exit_code`. For a patch run, `verification.patch_sha256` is the SHA-256 of the exact bytes written to `change.patch`, line endings included, so a consumer can identify the checked change without comparing whole patches. A digest is not a signature: it does not prove who produced the report.
+
 The patch leaves out untracked test and tool caches, such as `__pycache__/`, `*.pyc` and `.pytest_cache/`, even when the repository has no `.gitignore`.
 
 `agent-forge resume` reuses the provider, model and OpenAI-compatible `--base-url` saved with the run. Pass `--base-url` or `--sandbox-backend` to change them. A run paused by a budget pauses again unless you raise that budget, for example with `--max-duration`.
@@ -134,8 +136,8 @@ A model plans better when it can see its limits, so every run shows them. The li
 
 | Where | What the model reads |
 | --- | --- |
-| End of the system prompt | `[Run limits] This task may use up to 25 steps (one step is one model reply), 1,000,000 tokens across all model calls, ...` |
+| End of the system prompt | `[Run limits] This task may use up to 25 steps (one step is one model reply), 1,000,000 tokens across all model calls (cached input counts a tenth), ...` |
 | After each step's tool results, as separate text | `[Run status] step 3 of 25 · 41,200 of 1,000,000 tokens · 1m 15s elapsed` |
 
-The notes list only the limits that are set: cost and time appear when `max_cost_usd` or `max_duration_seconds` is configured. Tokens count every model call, prompt included, so a long run uses its token budget faster than its context window suggests. Default budgets allow 40,000 tokens per step, so the step limit ends a normal run ([measurements](../eval/token-budget-2026-12.md)). The status line is never part of a tool result, so the model does not read it as tool output or as an injected instruction. Claude receives it as its own text block after the results; other providers get it appended to the last result. Studio and `agent-forge chat` sessions skip the status line, because a person is watching; their system prompt still lists the limits.
+The notes list only the limits that are set: cost and time appear when `max_cost_usd` or `max_duration_seconds` is configured. Tokens count every model call, prompt included, so a long run uses its token budget faster than its context window suggests. Input read from the provider's cache counts as a tenth of a token. Default budgets allow 40,000 tokens per step, so the step limit ends a normal run ([measurements](../eval/token-budget-2026-12.md)). The status line is never part of a tool result, so the model does not read it as tool output or as an injected instruction. Claude receives it as its own text block after the results; other providers get it appended to the last result. Studio and `agent-forge chat` sessions skip the status line, because a person is watching; their system prompt still lists the limits.
 

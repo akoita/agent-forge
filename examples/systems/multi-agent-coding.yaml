@@ -22,7 +22,7 @@ agents:
     instructions: Split incoming changes into non-overlapping backend and frontend scopes.
     model:
       provider: gemini
-      model: gemini-4-hydrogen
+      model: gemini-helium
       temperature: 0.0
     memory:
       scope: repo
@@ -48,7 +48,7 @@ agents:
     instructions: Implement backend changes safely within agent_forge/.
     model:
       provider: anthropic
-      model: claude-sonnet-5-5
+      model: claude-sonnet-5-6
       temperature: 0.0
     memory:
       scope: repo
@@ -112,7 +112,7 @@ agents:
     instructions: Verify tests pass on clean detached checkouts before reporting ready.
     model:
       provider: gemini
-      model: gemini-4-hydrogen
+      model: gemini-helium
       temperature: 0.0
     memory:
       scope: repo

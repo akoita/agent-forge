@@ -221,7 +221,7 @@ class TestCheckpointResumeLifecycle:
 
         await bus.subscribe(EventType.RUN_PAUSED, _capture)
 
-        run = AgentRun(task="Interruptible", repo_path="/tmp", config=AgentConfig())
+        run = AgentRun(task="Interruptible", repo_path=str(tmp_path), config=AgentConfig())
         task = asyncio.create_task(
             react_loop(
                 run,

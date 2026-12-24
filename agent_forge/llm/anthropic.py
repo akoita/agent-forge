@@ -21,6 +21,13 @@ if TYPE_CHECKING:
 
 import httpx
 
+from agent_forge.llm.anthropic_resume import (
+    CUT_OFF_REASONS,
+    RESUMPTION_BETA,
+    enable_resumption,
+    resuming_body,
+    resumption_token,
+)
 from agent_forge.llm.base import (
     LLMConfig,
     LLMProvider,
@@ -33,10 +40,12 @@ from agent_forge.llm.base import (
 from agent_forge.llm.capabilities import resolve_capabilities
 from agent_forge.llm.errors import (
     LLMAuthError,
+    LLMError,
     LLMRateLimitError,
     LLMRefusalError,
     LLMResponseError,
     LLMTimeoutError,
+    forbidden_message,
     is_quota_exhausted,
     retries_exhausted_message,
 )
@@ -51,7 +60,7 @@ from agent_forge.observability import get_logger
 logger = get_logger("anthropic")
 
 _ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1"
-_DEFAULT_MODEL = "claude-sonnet-5-5"
+_DEFAULT_MODEL = "claude-sonnet-5-6"
 #: Above this output cap, ``complete`` streams the request so a long reply
 #: does not hit the request timeout.
 _NON_STREAMING_MAX_TOKENS = 16_000
@@ -73,18 +82,24 @@ _NO_SAMPLING_PARAMS_RE = re.compile(
 
 
 # Models that return a 400 for ``thinking: {"type": "disabled"}``: thinking is
-# always on (Fable, Mythos, Opus 5.5), or turns off only with ``between_tools``
-# (Sonnet 5.5).
-_THINKING_ALWAYS_ON_RE = re.compile(r"^claude-(?:fable|mythos|opus-5-5)(?:[.\-_]|$)")
+# always on (Fable, Mythos, Opus 5.5 and 5.6, Sonnet 5.6), or turns off only with
+# ``between_tools`` (Sonnet 5.5).
+_THINKING_ALWAYS_ON_RE = re.compile(r"^claude-(?:fable|mythos|opus-5-[56]|sonnet-5-6)(?:[.\-_]|$)")
 _BETWEEN_TOOLS_RE = re.compile(r"^claude-sonnet-5-5(?:[.\-_]|$)")
 #: Models that write progress notes between tool calls as thinking blocks,
 #: empty unless the request asks for ``thinking.display: "updates"``.
-_PROGRESS_UPDATES_RE = re.compile(r"^claude-(?:fable|mythos|opus-5-5|sonnet-5-5)(?:[.\-_]|$)")
+_PROGRESS_UPDATES_RE = re.compile(r"^claude-(?:fable|mythos|opus-5-[56]|sonnet-5-[56])(?:[.\-_]|$)")
 _PROGRESS_UPDATES_BETA = "thinking-display-updates-2026-08-18"
+#: Models that refuse, on every account, a thinking block sent back after the
+#: system prompt, the tools or an earlier message changed. A run changes them
+#: when it compacts its history or when a chat switches agents, so the request
+#: asks the API to drop such blocks instead of failing.
+_BOUND_THINKING_RE = re.compile(r"^claude-(?:fable-5-2|mythos-5-2|opus-5-6|sonnet-5-6)(?:[.\-_]|$)")
+_BLOCK_BINDING_BETA = "thinking-binding-controls-2026-08-01"
 #: Text of a progress block that stands in for work cut off by a stop.
 _INTERRUPTED_PROGRESS = "This part of the response was interrupted before it finished."
 # Models that accept ``disabled`` only at effort ``high`` or below.
-_DISABLED_UP_TO_HIGH_RE = re.compile(r"^claude-(?:opus-5(?![.\-_]5)|haiku-5-5)(?:[.\-_]|$)")
+_DISABLED_UP_TO_HIGH_RE = re.compile(r"^claude-(?:opus-5(?![.\-_][56])|haiku-5-5)(?:[.\-_]|$)")
 
 
 def _refusal_message(stop_details: dict[str, Any] | None) -> str:
@@ -133,7 +148,7 @@ class AnthropicProvider(LLMProvider):
         self._capability_overrides = dict(capability_overrides or {})
         # Beta features are only sent to Anthropic's own API; a gateway or
         # compatible endpoint may reject an unknown beta value.
-        self._progress_updates = self._base_url.rstrip("/") == _ANTHROPIC_BASE_URL.rstrip("/")
+        self._first_party = self._base_url.rstrip("/") == _ANTHROPIC_BASE_URL.rstrip("/")
         self._client = httpx.AsyncClient(
             base_url=self._base_url,
             timeout=httpx.Timeout(120.0),
@@ -170,12 +185,14 @@ class AnthropicProvider(LLMProvider):
 
         A request whose output cap is above ``_NON_STREAMING_MAX_TOKENS`` is
         streamed and assembled here: a long reply on one non-streamed request
-        can outlast the request timeout.
+        can outlast the request timeout. So is one that may be resumed.
         """
         cfg = config or LLMConfig(model=_DEFAULT_MODEL)
         if cfg.max_tokens > _NON_STREAMING_MAX_TOKENS:
             return await self._complete_streamed(messages, tools, cfg)
         body = self._build_request_body(messages, tools, cfg)
+        if "resumption" in body:
+            return await self._complete_streamed(messages, tools, cfg)
 
         data = await self._post_with_retry("/messages", body, cfg)
         return self._parse_response(data, cfg.model)
@@ -205,11 +222,45 @@ class AnthropicProvider(LLMProvider):
         tools: list[ToolDefinition] | None = None,
         config: LLMConfig | None = None,
     ) -> AsyncIterator[LLMResponse]:
-        """Stream partial responses as they arrive via SSE."""
-        cfg = config or LLMConfig(model=_DEFAULT_MODEL)
-        body = self._build_request_body(messages, tools, cfg)
-        body["stream"] = True
+        """Stream partial responses as they arrive via SSE.
 
+        A reply that stops before its end is continued with its resumption
+        token while ``config.allow_resume`` agrees, and arrives as one reply:
+        the last chunk adds up the usage of every request.
+        """
+        cfg = config or LLMConfig(model=_DEFAULT_MODEL)
+        first_body = self._build_request_body(messages, tools, cfg)
+        first_body["stream"] = True
+
+        body = first_body
+        blocks: list[dict[str, Any]] = []
+        paused: LLMResponse | None = None
+        while True:
+            assembler = _StreamAssembler(cfg.model, progress=_asks_for_progress_updates(body))
+            try:
+                async for chunk in self._stream_request(body, cfg, assembler):
+                    yield chunk
+            except LLMError as exc:
+                if paused is None:
+                    raise
+                # What arrived before is paid for and shown: keep it as a cut-off reply.
+                logger.warning("anthropic_resume_failed", error=str(exc))
+                yield paused
+                return
+            final = assembler.final(self._map_finish_reason, earlier=blocks, paused=paused)
+            token = resumption_token(assembler.stop_details)
+            if token is None or cfg.allow_resume is None or not cfg.allow_resume(final.usage):
+                yield final
+                return
+            logger.info("anthropic_reply_resumed", output_tokens=final.usage.completion_tokens)
+            blocks = [*blocks, *assembler.complete_blocks()]
+            body = resuming_body(first_body, blocks, token)
+            paused = final
+
+    async def _stream_request(
+        self, body: dict[str, Any], cfg: LLMConfig, assembler: _StreamAssembler
+    ) -> AsyncIterator[LLMResponse]:
+        """Send one request, feed ``assembler`` and yield what to show live."""
         max_retries = _MAX_RETRIES if cfg.max_retries is None else cfg.max_retries
         try:
             for attempt in range(max_retries + 1):
@@ -232,9 +283,6 @@ class AnthropicProvider(LLMProvider):
                             logger=logger,
                         )
                         continue
-                    assembler = _StreamAssembler(
-                        cfg.model, progress=_asks_for_progress_updates(body)
-                    )
                     async for line in response.aiter_lines():
                         if not line.startswith("data: "):
                             continue
@@ -253,7 +301,6 @@ class AnthropicProvider(LLMProvider):
                             yield LLMResponse(
                                 content=None, progress=note, model=cfg.model, finish_reason=""
                             )
-                    yield assembler.final(self._map_finish_reason)
                     return
         except httpx.TransportError as exc:
             raise_stream_transport_error(
@@ -368,8 +415,9 @@ class AnthropicProvider(LLMProvider):
             "max_tokens": config.max_tokens,
         }
         self._apply_thinking_config(body, config)
-        if self._progress_updates:
+        if self._first_party:
             _ask_for_progress_updates(body, config.model)
+            _drop_unbound_thinking(body, config.model)
         if _accepts_sampling_params(config.model):
             body["temperature"] = config.temperature
             body["top_p"] = config.top_p
@@ -401,6 +449,8 @@ class AnthropicProvider(LLMProvider):
                 "type": "json_schema",
                 "schema": config.response_schema,
             }
+        if self._first_party:
+            enable_resumption(body, config)
         return body
 
     @staticmethod
@@ -489,7 +539,11 @@ class AnthropicProvider(LLMProvider):
                     # assistant message cannot be `thinking`.
                     continue
                 content: list[dict[str, Any]] = [
-                    dict(block) for block in (msg.reasoning_blocks or ()) if isinstance(block, dict)
+                    dict(block)
+                    for block in (msg.reasoning_blocks or ())
+                    # Another vendor's reasoning, from before a model switch, is refused.
+                    if isinstance(block, dict)
+                    and block.get("type") in ("thinking", "redacted_thinking")
                 ]
                 if msg.content:
                     content.append({"type": "text", "text": msg.content})
@@ -574,10 +628,14 @@ class AnthropicProvider(LLMProvider):
 
         Raises:
             LLMResponseError: The conversation filled the model's context window,
-                so the reply is not a finished answer.
+                or the output never matched the requested schema, so the reply
+                is not a finished answer.
         """
         if anthropic_reason == "model_context_window_exceeded":
             msg = f"Claude ran out of context window (stop_reason: {anthropic_reason})."
+            raise LLMResponseError(msg)
+        if anthropic_reason == "schema_enforcement_failed":
+            msg = f"Claude's output did not match the schema (stop_reason: {anthropic_reason})."
             raise LLMResponseError(msg)
         if tool_calls:
             return "tool_calls"
@@ -585,6 +643,7 @@ class AnthropicProvider(LLMProvider):
             "end_turn": "stop",
             "stop_sequence": "stop",
             "max_tokens": "length",
+            "server_timeout": "length",
         }
         return mapping.get(anthropic_reason, "stop")
 
@@ -687,11 +746,12 @@ class AnthropicProvider(LLMProvider):
     def _check_status(resp: httpx.Response) -> None:
         """Raise specific errors for non-retryable status codes."""
         status_code = resp.status_code
-        if status_code == 401 or status_code == 403:
+        if status_code == 401:
             raise LLMAuthError(
-                f"Anthropic authentication failed (HTTP {status_code}). "
-                "Check your ANTHROPIC_API_KEY."
+                "Anthropic authentication failed (HTTP 401). Check your ANTHROPIC_API_KEY."
             )
+        if status_code == 403:
+            raise LLMAuthError(forbidden_message("Anthropic", resp, "ANTHROPIC_API_KEY"))
         if status_code >= 400:
             try:
                 body = resp.json()
@@ -719,6 +779,14 @@ def _ask_for_progress_updates(body: dict[str, Any], model: str) -> None:
         body["thinking"] = {"type": "adaptive", "display": "updates"}
 
 
+def _drop_unbound_thinking(body: dict[str, Any], model: str) -> None:
+    """Ask the API to drop thinking blocks that no longer fit the history."""
+    if not _BOUND_THINKING_RE.match(model.strip().lower()):
+        return
+    thinking = body.setdefault("thinking", {"type": "adaptive"})
+    thinking["block_binding"] = {"prefix_mismatch_behavior": "drop_block"}
+
+
 def _asks_for_progress_updates(body: dict[str, Any]) -> bool:
     thinking = body.get("thinking")
     return isinstance(thinking, dict) and thinking.get("display") == "updates"
@@ -726,7 +794,12 @@ def _asks_for_progress_updates(body: dict[str, Any]) -> bool:
 
 def _beta_headers(body: dict[str, Any]) -> dict[str, str]:
     """Return the ``anthropic-beta`` header the request body needs, if any."""
-    return {"anthropic-beta": _PROGRESS_UPDATES_BETA} if _asks_for_progress_updates(body) else {}
+    betas = [_PROGRESS_UPDATES_BETA] if _asks_for_progress_updates(body) else []
+    if "block_binding" in (body.get("thinking") or {}):
+        betas.append(_BLOCK_BINDING_BETA)
+    if "resumption" in body:
+        betas.append(RESUMPTION_BETA)
+    return {"anthropic-beta": ",".join(betas)} if betas else {}
 
 
 class _StreamAssembler:
@@ -745,12 +818,13 @@ class _StreamAssembler:
         self._pending_progress: str | None = None
         self._blocks: dict[int, dict[str, Any]] = {}
         self._input_json: dict[int, str] = {}
+        self._incomplete: set[int] = set()
         self._input_tokens = 0
         self._cache_write_tokens = 0
         self._output_tokens = 0
         self._cached_tokens = 0
         self._stop_reason = "end_turn"
-        self._stop_details: dict[str, Any] | None = None
+        self.stop_details: dict[str, Any] | None = None
         self._reported_model: str | None = None
         self._response_id: str | None = None
 
@@ -766,14 +840,22 @@ class _StreamAssembler:
         elif event_type == "content_block_start" and isinstance(index, int):
             self._blocks[index] = dict(event.get("content_block") or {})
         elif event_type == "content_block_delta" and isinstance(index, int):
-            return self._apply_delta(index, event.get("delta") or {})
+            text = self._apply_delta(index, event.get("delta") or {})
+            # A resumed reply repeats its unfinished block, already shown.
+            return None if event.get("replayed") else text
         elif event_type == "content_block_stop" and isinstance(index, int):
-            self._note_progress(self._blocks.get(index) or {})
+            if event.get("incomplete"):
+                self._incomplete.add(index)
+            else:
+                self._note_progress(self._blocks.get(index) or {})
         elif event_type == "message_delta":
             delta = event.get("delta") or {}
             self._stop_reason = delta.get("stop_reason") or self._stop_reason
-            self._stop_details = delta.get("stop_details") or self._stop_details
+            self.stop_details = delta.get("stop_details") or self.stop_details
             self._record_usage(event.get("usage") or {})
+        elif event_type == "error":
+            detail = (event.get("error") or {}).get("message") or "unknown error"
+            raise LLMResponseError(f"Anthropic stream failed midway: {detail}")
         return None
 
     def _apply_delta(self, index: int, delta: dict[str, Any]) -> str | None:
@@ -820,24 +902,45 @@ class _StreamAssembler:
         if "cache_creation_input_tokens" in usage:
             self._cache_write_tokens = int(usage.get("cache_creation_input_tokens") or 0)
 
-    def final(self, map_finish_reason: Any) -> LLMResponse:
-        """Return the tool calls, reasoning blocks and usage collected so far."""
+    def complete_blocks(self) -> list[dict[str, Any]]:
+        """Return the finished content blocks in order, with parsed tool inputs."""
+        blocks: list[dict[str, Any]] = []
+        for index in sorted(self._blocks.keys() - self._incomplete):
+            block = self._blocks[index]
+            raw_input = self._input_json.get(index, "")
+            if block.get("type") == "tool_use" and raw_input.strip():
+                try:
+                    block = {**block, "input": json.loads(raw_input)}
+                except json.JSONDecodeError:
+                    block = {**block, "input": {}}
+            blocks.append(block)
+        return blocks
+
+    def final(
+        self,
+        map_finish_reason: Any,
+        *,
+        earlier: list[dict[str, Any]] | None = None,
+        paused: LLMResponse | None = None,
+    ) -> LLMResponse:
+        """Return the tool calls, reasoning blocks and usage collected so far.
+
+        Args:
+            map_finish_reason: Maps the stop reason and tool calls to ours.
+            earlier: Complete blocks from the requests this one resumed.
+            paused: The turn's response before this request, whose usage is added.
+        """
         if self._stop_reason == "refusal":
-            raise LLMRefusalError(_refusal_message(self._stop_details))
+            raise LLMRefusalError(_refusal_message(self.stop_details))
         tool_calls: list[ToolCall] = []
         reasoning_blocks: list[dict[str, Any]] = []
-        for index in sorted(self._blocks):
-            block = self._blocks[index]
+        for block in [*(earlier or []), *self.complete_blocks()]:
             block_type = block.get("type")
             if block_type in ("thinking", "redacted_thinking"):
                 reasoning_blocks.append(block)
-            elif block_type == "tool_use" and self._stop_reason != "max_tokens":
-                # A tool call cut off at max_tokens is incomplete: never run it.
-                raw_input = self._input_json.get(index, "")
-                try:
-                    arguments = json.loads(raw_input) if raw_input.strip() else block.get("input")
-                except json.JSONDecodeError:
-                    arguments = {}
+            elif block_type == "tool_use" and self._stop_reason not in CUT_OFF_REASONS:
+                # A tool call in a cut-off reply may be incomplete: never run it.
+                arguments = block.get("input")
                 tool_calls.append(
                     ToolCall(
                         id=str(block.get("id", "")),
@@ -845,18 +948,20 @@ class _StreamAssembler:
                         arguments=arguments if isinstance(arguments, dict) else {},
                     )
                 )
+        usage = _token_usage(
+            input_tokens=self._input_tokens,
+            output_tokens=self._output_tokens,
+            cache_read=self._cached_tokens,
+            cache_write=self._cache_write_tokens,
+        )
         return LLMResponse(
             content=None,
             tool_calls=tool_calls,
-            usage=_token_usage(
-                input_tokens=self._input_tokens,
-                output_tokens=self._output_tokens,
-                cache_read=self._cached_tokens,
-                cache_write=self._cache_write_tokens,
-            ),
+            usage=paused.usage + usage if paused else usage,
             model=self._model,
             finish_reason=map_finish_reason(self._stop_reason, tool_calls),
             reported_model=self._reported_model,
             response_id=self._response_id,
             reasoning_blocks=reasoning_blocks,
+            context_tokens=usage.prompt_tokens if paused else None,
         )

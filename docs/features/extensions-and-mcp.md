@@ -22,11 +22,13 @@ agent-forge extensions list
 agent-forge init-extension my-extension
 agent-forge mcp list
 agent-forge models list
-agent-forge models validate gemini-4-hydrogen --live
+agent-forge models validate gemini-helium --live
 agent-forge models capabilities --probe
 agent-forge worktrees list --repo .
 agent-forge auth status
 ```
+
+For a service your agents post to, prefer a [connection](connections.md): it signs in for you, limits each call to the project and asks before every change.
 
 ## MCP protocol versions
 

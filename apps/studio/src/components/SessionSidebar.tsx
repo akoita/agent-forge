@@ -1,59 +1,7 @@
-import {
-  Bell,
-  BellOff,
-  CircleAlert,
-  CircleCheck,
-  CircleDot,
-  CircleSlash,
-  GitBranch,
-  GitBranchPlus,
-  GitCompareArrows,
-  GitFork,
-  Loader2,
-  Pencil,
-  Plus,
-  Search,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+import { Bell, BellOff, ChevronRight, GitBranchPlus, Plus, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { SessionInfo } from "../types/acp";
-
-/** What a session shows in the list: live state first, then how its last turn ended. */
-export type SessionStatus = "working" | "waiting" | "verified" | "failed" | "done" | "stopped" | "new";
-
-const STATUS: Record<SessionStatus, { label: string; icon: LucideIcon }> = {
-  working: { label: "Working", icon: Loader2 },
-  waiting: { label: "Needs you", icon: CircleAlert },
-  verified: { label: "Verified", icon: CircleCheck },
-  failed: { label: "Failed", icon: CircleAlert },
-  done: { label: "Done", icon: CircleDot },
-  stopped: { label: "Stopped", icon: CircleSlash },
-  new: { label: "New", icon: CircleDot },
-};
-
-/** The status a session shows, from live state and the bridge's record. */
-export function sessionStatus(info: SessionInfo, working: boolean, waiting: boolean): SessionStatus {
-  if (waiting) return "waiting";
-  if (working) return "working";
-  const outcome = info._meta?.outcome;
-  return outcome ? outcome : "new";
-}
-
-/** "just now", "5 min ago", "3 h ago", "2 d ago", or the date. */
-export function relativeTime(iso: string | null | undefined, now: number = Date.now()): string {
-  if (!iso) return "";
-  const then = Date.parse(iso);
-  if (Number.isNaN(then)) return "";
-  const minutes = Math.floor((now - then) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days} d ago`;
-  return new Date(then).toLocaleDateString();
-}
+import { DeleteQuestion, SessionRow, sessionStatus } from "./SessionRow";
 
 export interface SessionNotifications {
   /** The browser can show notifications at all. */
@@ -82,13 +30,21 @@ interface SessionSidebarProps {
   onCompare?: (sessionId: string) => void;
   /** Absent when the bridge cannot rename. */
   onRename?: (sessionId: string, title: string) => Promise<boolean> | boolean;
+  /** Put a session away, or bring it back. */
+  onArchive?: (sessionId: string, archived: boolean) => void;
+  /** Delete a session for good; asked for confirmation first. */
+  onDelete?: (sessionId: string) => void;
+  /** Move a conversation into a project; only for those without one. */
+  onMove?: (sessionId: string) => void;
+  /** Conversations without a project: each has a folder that goes with it. */
+  ownFolders?: boolean;
   notifications?: SessionNotifications;
   onClose: () => void;
 }
 
 /**
  * The folder's sessions, newest first: title, status and last activity, with
- * search and rename. Forks show the session they came from.
+ * search, rename, archive and delete. Forks show the session they came from.
  */
 export function SessionSidebar({
   sessions,
@@ -102,12 +58,19 @@ export function SessionSidebar({
   onNewWorktree,
   onCompare,
   onRename,
+  onArchive,
+  onDelete,
+  onMove,
+  ownFolders = false,
   notifications,
   onClose,
 }: SessionSidebarProps) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  /** The session asked to be deleted, until the user confirms. */
+  const [deleting, setDeleting] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const titles = useMemo(
     () => new Map(sessions.map((s) => [s.sessionId, s.title || "Untitled session"])),
@@ -117,6 +80,11 @@ export function SessionSidebar({
   const shown = needle
     ? sessions.filter((s) => (s.title || "Untitled session").toLowerCase().includes(needle))
     : sessions;
+  const current = shown.filter((s) => !s._meta?.archived);
+  const archived = shown.filter((s) => s._meta?.archived);
+  // A search looks everywhere, and the open session is never hidden.
+  const archivedShown = archivedOpen || Boolean(needle) || archived.some((s) => s.sessionId === activeSessionId);
+  const noun = ownFolders ? "conversation" : "session";
   const waiting = new Set(waitingSessionIds);
   const working = new Set(workingSessionIds);
 
@@ -132,6 +100,70 @@ export function SessionSidebar({
       await onRename(sessionId, title);
     }
     listRef.current?.querySelector<HTMLButtonElement>(`[data-session="${sessionId}"]`)?.focus();
+  };
+
+  const row = (info: SessionInfo) => {
+    const id = info.sessionId;
+    const title = titles.get(id) ?? "Untitled session";
+    if (editing === id) {
+      return (
+        <li key={id} className="session-row is-editing">
+          <input
+            className="token-input session-rename-input"
+            aria-label={`Rename ${title}`}
+            value={draft}
+            maxLength={120}
+            autoFocus
+            onChange={(ev) => setDraft(ev.target.value)}
+            onBlur={() => void finishRename(id, true)}
+            onKeyDown={(ev) => {
+              if (ev.key === "Enter") {
+                ev.preventDefault();
+                void finishRename(id, true);
+              } else if (ev.key === "Escape") {
+                ev.preventDefault();
+                void finishRename(id, false);
+              }
+            }}
+          />
+        </li>
+      );
+    }
+    if (deleting === id) {
+      return (
+        <DeleteQuestion
+          key={id}
+          title={title}
+          ownFolder={ownFolders}
+          onCancel={() => setDeleting(null)}
+          onConfirm={() => {
+            setDeleting(null);
+            onDelete?.(id);
+          }}
+        />
+      );
+    }
+    const active = id === activeSessionId;
+    const parent = info._meta?.forkedFrom;
+    return (
+      <SessionRow
+        key={id}
+        info={info}
+        title={title}
+        status={sessionStatus(info, working.has(id), waiting.has(id))}
+        active={active}
+        locked={switchDisabled && !active}
+        busy={working.has(id) || waiting.has(id)}
+        forkedFrom={parent ? (titles.get(parent) ?? "another session") : undefined}
+        ownFolder={ownFolders}
+        onSelect={() => onSelect(id)}
+        onCompare={onCompare && !active ? () => onCompare(id) : undefined}
+        onRename={onRename ? () => startRename(info) : undefined}
+        onArchive={onArchive ? (put) => onArchive(id, put) : undefined}
+        onDelete={onDelete ? () => setDeleting(id) : undefined}
+        onMove={onMove ? () => onMove(id) : undefined}
+      />
+    );
   };
 
   const NotifyIcon = notifications?.enabled ? Bell : BellOff;
@@ -215,9 +247,9 @@ export function SessionSidebar({
         <div className="empty-hint">Connect to Agent Forge to see your sessions.</div>
       ) : sessions.length === 0 ? (
         <div className="session-empty">
-          <p>No sessions in this folder yet.</p>
+          <p>{ownFolders ? "No conversations yet." : "No sessions in this folder yet."}</p>
           <button type="button" className="btn-secondary" onClick={onNew} disabled={switchDisabled}>
-            Start a session
+            Start a {noun}
           </button>
         </div>
       ) : shown.length === 0 ? (
@@ -226,7 +258,7 @@ export function SessionSidebar({
         <ul
           className="session-list"
           ref={listRef}
-          aria-label="Sessions in this folder"
+          aria-label={ownFolders ? "Conversations" : "Sessions in this folder"}
           onKeyDown={(ev) => {
             if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
             const items = [...(listRef.current?.querySelectorAll<HTMLButtonElement>(".session-item") ?? [])];
@@ -236,111 +268,29 @@ export function SessionSidebar({
             items[Math.max(0, Math.min(items.length - 1, at + (ev.key === "ArrowDown" ? 1 : -1)))]?.focus();
           }}
         >
-          {shown.map((info) => {
-            const active = info.sessionId === activeSessionId;
-            const status = sessionStatus(info, working.has(info.sessionId), waiting.has(info.sessionId));
-            const branch = info._meta?.worktreeBranch;
-            const { label, icon: Icon } = STATUS[status];
-            const title = titles.get(info.sessionId) ?? "Untitled session";
-            const parent = info._meta?.forkedFrom;
-            const turns = info._meta?.turnCount ?? 0;
-            const when = relativeTime(info.updatedAt);
-            if (editing === info.sessionId) {
-              return (
-                <li key={info.sessionId} className="session-row is-editing">
-                  <input
-                    className="token-input session-rename-input"
-                    aria-label={`Rename ${title}`}
-                    value={draft}
-                    maxLength={120}
-                    autoFocus
-                    onChange={(ev) => setDraft(ev.target.value)}
-                    onBlur={() => void finishRename(info.sessionId, true)}
-                    onKeyDown={(ev) => {
-                      if (ev.key === "Enter") {
-                        ev.preventDefault();
-                        void finishRename(info.sessionId, true);
-                      } else if (ev.key === "Escape") {
-                        ev.preventDefault();
-                        void finishRename(info.sessionId, false);
-                      }
-                    }}
-                  />
-                </li>
-              );
-            }
-            return (
-              <li key={info.sessionId} className={`session-row${active ? " is-active" : ""}`}>
-                <button
-                  type="button"
-                  className="session-item"
-                  data-session={info.sessionId}
-                  aria-current={active ? "true" : undefined}
-                  disabled={switchDisabled && !active}
-                  title={switchDisabled && !active ? "Wait for the turn to finish" : title}
-                  onClick={() => {
-                    if (!active) onSelect(info.sessionId);
-                  }}
-                  onDoubleClick={() => startRename(info)}
-                  onKeyDown={(ev) => {
-                    if (ev.key === "F2") {
-                      ev.preventDefault();
-                      startRename(info);
-                    }
-                  }}
-                >
-                  <span className="session-item-title">
-                    {parent ? (
-                      <GitFork
-                        size={12}
-                        className="session-fork-icon"
-                        aria-label={`Forked from ${titles.get(parent) ?? "another session"}`}
-                      />
-                    ) : null}
-                    <span className="session-item-name">{title}</span>
-                  </span>{" "}
-                  <span className="session-item-meta">
-                    <span className={`session-status status-${status}`}>
-                      <Icon size={12} aria-hidden="true" className={status === "working" ? "spin" : undefined} />
-                      {label}
-                    </span>{" "}
-                    <span className="session-item-when">
-                      {turns > 0 ? `${turns} turn${turns === 1 ? "" : "s"} · ` : ""}
-                      {when}
-                    </span>
-                  </span>{" "}
-                  {branch ? (
-                    <span className="session-item-branch" title={`Works on ${branch}, in its own worktree`}>
-                      <GitBranch size={11} aria-hidden="true" />
-                      <span>{branch.replace(/^agent-forge\/session\//, "")}</span>
-                    </span>
-                  ) : null}
-                </button>
-                {onCompare && !active ? (
-                  <button
-                    type="button"
-                    className="btn-ghost session-icon-btn session-rename-btn"
-                    aria-label={`Compare ${title} with the open session`}
-                    title="Compare with the open session"
-                    onClick={() => onCompare(info.sessionId)}
-                  >
-                    <GitCompareArrows size={12} aria-hidden="true" />
-                  </button>
-                ) : null}
-                {onRename ? (
-                  <button
-                    type="button"
-                    className="btn-ghost session-icon-btn session-rename-btn"
-                    aria-label={`Rename ${title}`}
-                    title="Rename (F2)"
-                    onClick={() => startRename(info)}
-                  >
-                    <Pencil size={12} aria-hidden="true" />
-                  </button>
-                ) : null}
-              </li>
-            );
-          })}
+          {current.map(row)}
+          {current.length === 0 && !needle ? (
+            <li className="empty-hint">Every {noun} is archived. Start a new one, or restore one below.</li>
+          ) : null}
+          {archived.length > 0 ? (
+            <li className="session-archived">
+              <button
+                type="button"
+                className="session-archived-toggle"
+                aria-expanded={archivedShown}
+                onClick={() => setArchivedOpen(!archivedShown)}
+              >
+                <ChevronRight size={12} aria-hidden="true" className="session-archived-chevron" />
+                Archived
+                <span className="session-archived-count">{archived.length}</span>
+              </button>
+              {archivedShown ? (
+                <ul className="session-archived-list" aria-label={`Archived ${noun}s`}>
+                  {archived.map(row)}
+                </ul>
+              ) : null}
+            </li>
+          ) : null}
         </ul>
       )}
     </aside>

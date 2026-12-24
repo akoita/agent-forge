@@ -324,7 +324,7 @@ class TestGeminiEmptyErrorBody:
     @respx.mock
     @pytest.mark.asyncio
     async def test_stream_404_names_the_model(self) -> None:
-        model = "anthropic/claude-sonnet-5-5"
+        model = "anthropic/claude-sonnet-5.6"
         respx.post(f"{_GEMINI_URL}/v1beta/models/{model}:streamGenerateContent").respond(
             404, content=b""
         )
@@ -338,5 +338,5 @@ class TestGeminiEmptyErrorBody:
 
         text = str(excinfo.value)
         assert "HTTP 404" in text
-        assert "'anthropic/claude-sonnet-5-5'" in text
+        assert "'anthropic/claude-sonnet-5.6'" in text
         assert "switch the provider" in text

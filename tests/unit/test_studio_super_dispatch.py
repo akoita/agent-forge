@@ -13,9 +13,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent_forge.acp.server import ACPServer
-from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult, SuperDispatchRunner
 from agent_forge.acp.ws_transport import create_acp_ws_app
 from agent_forge.orchestration.super_agent import looks_like_question
+from agent_forge.super_agent.super_dispatch import (
+    DispatchRequest,
+    DispatchResult,
+    SuperDispatchRunner,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

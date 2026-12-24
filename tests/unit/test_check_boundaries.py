@@ -190,3 +190,39 @@ def test_similar_names_are_not_cloud_imports(tmp_path: Path) -> None:
     pkg = _make_pkg(tmp_path)
     _write(pkg, "mod.py", "import agent_forge_cloudy\nfrom agent_forge import cloud\n")
     assert _run(pkg, _baseline(tmp_path)) == 0
+
+
+# ---------------------------------------------------------------------------
+# Features stay out of the interfaces (ADR-063)
+# ---------------------------------------------------------------------------
+
+
+def _write_in(pkg: Path, rel: str, content: str) -> None:
+    path = pkg / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def test_core_and_other_interfaces_may_not_import_an_interface(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pkg = _make_pkg(tmp_path)
+    _write_in(pkg, "agent/a.py", "def f():\n    from agent_forge.acp.plans import load\n")
+    _write_in(pkg, "agent/b.py", "from agent_forge import cli\n")
+    _write_in(pkg, "cli/chat.py", "from agent_forge.acp.plans import load\n")
+    _write_in(pkg, "acp/server.py", "from agent_forge.cli._console import console\n")
+    assert _run(pkg, _baseline(tmp_path)) == 1
+    err = capsys.readouterr().err
+    for rel in ("agent/a.py:2", "agent/b.py:1", "cli/chat.py:1", "acp/server.py:1"):
+        assert f"agent_forge/{rel}" in err
+
+
+def test_an_interface_may_import_itself_the_core_and_be_started_or_measured(
+    tmp_path: Path,
+) -> None:
+    pkg = _make_pkg(tmp_path)
+    _write_in(pkg, "acp/server.py", "from agent_forge.acp.plans import load\nimport agent_forge\n")
+    _write_in(pkg, "cli/chat.py", "from agent_forge.agent.chat import run\n")
+    _write_in(pkg, "cli/studio.py", "from agent_forge.acp.server import serve\n")
+    _write_in(pkg, "eval/live.py", "from agent_forge.acp.server import serve\n")
+    assert _run(pkg, _baseline(tmp_path)) == 0

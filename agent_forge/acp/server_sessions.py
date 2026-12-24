@@ -20,8 +20,13 @@ from agent_forge.acp.protocol import (
     make_error,
     make_notification,
     make_response,
-    model_providers,
     translate_acp_mcp_servers,
+)
+from agent_forge.acp.scratch import (
+    create_folder,
+    is_conversation_folder,
+    is_scratch_root,
+    owns_folder,
 )
 from agent_forge.acp.server_state import (
     _LIST_PAGE_SIZE,
@@ -45,10 +50,6 @@ from agent_forge.acp.session_worktrees import (
     SessionWorktreeError,
     create_session_worktree,
 )
-from agent_forge.acp.supervisor import (
-    AGENT_ROLE,
-    SUPERVISOR_ROLE,
-)
 from agent_forge.agent.permission_levels import (
     DEFAULT_PERMISSION_LEVEL,
     level_for_approval_mode,
@@ -56,7 +57,12 @@ from agent_forge.agent.permission_levels import (
 )
 from agent_forge.agent.session import DevSession, validate_session_id
 from agent_forge.config import MCPServerSettings
+from agent_forge.llm.model_choice import model_providers
 from agent_forge.observability import get_logger
+from agent_forge.super_agent.supervisor import (
+    AGENT_ROLE,
+    SUPERVISOR_ROLE,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -87,6 +93,7 @@ class SessionLifecycleMixin(_ServerState):
         session.dev_session.metadata["role"] = session.role
         session.dev_session.metadata["acp"] = {
             "allowed_categories": sorted(session.allowed_categories),
+            "supervisor_categories": sorted(session.supervisor_categories),
             "allowed_command_patterns": list(session.allowed_command_patterns),
             "execution_mode": session.execution_mode,
             "mode_id": session.mode_id,
@@ -133,7 +140,6 @@ class SessionLifecycleMixin(_ServerState):
             role=role,
         )
         if role == SUPERVISOR_ROLE:
-            dev_session.title = "Super-Agent"
             # Merging a thread always asks the user, whatever the chat's mode.
             session.approval_mode = "prompt"
         self._sessions[session_id] = session
@@ -148,13 +154,21 @@ class SessionLifecycleMixin(_ServerState):
         incoming_mcp: dict[str, MCPServerSettings],
     ) -> ACPSession | None:
         dev_session = self._session_store.load(session_id)
-        target_cwd = str(Path(raw_cwd).resolve()) if raw_cwd else dev_session.repo_path
+        # A conversation without a project keeps its own folder.
+        named = bool(raw_cwd) and not is_scratch_root(raw_cwd)
+        target_cwd = str(Path(raw_cwd).resolve()) if named else dev_session.repo_path
+        if owns_folder(target_cwd):
+            create_folder(Path(target_cwd).name)
         if not target_cwd or not Path(target_cwd).is_dir():
             return None
         acp_meta = dev_session.metadata.get("acp")
+        # A terminal chat with no access level picked nothing for Studio: its default
+        # approval mode must not turn into Full access here. A refusal still holds.
+        picked = isinstance(acp_meta, dict) or dev_session.approval_mode == "deny"
+        approval_mode = (dev_session.approval_mode if picked else "") or self._approval_mode
         allowed_categories, mcp_servers, execution_mode, mode_id = self._unpack_acp_meta(
             acp_meta,
-            dev_session.approval_mode,
+            approval_mode,
         )
         if incoming_mcp:
             mcp_servers.update(incoming_mcp)
@@ -171,18 +185,23 @@ class SessionLifecycleMixin(_ServerState):
             ],
             provider=self._provider_override or dev_session.provider,
             model=self._model_override or dev_session.model,
-            approval_mode=dev_session.approval_mode or self._approval_mode,
+            approval_mode=approval_mode,
             execution_mode=execution_mode,
             mode_id=mode_id,
-            permission_level=_saved_level(
-                acp_meta, dev_session.approval_mode or self._approval_mode
-            ),
+            permission_level=_saved_level(acp_meta, approval_mode),
             reasoning_effort=_saved_effort(acp_meta),
             dev_session=dev_session,
             role=SUPERVISOR_ROLE
             if dev_session.metadata.get("role") == SUPERVISOR_ROLE
             else AGENT_ROLE,
         )
+        saved = acp_meta.get("supervisor_categories") if isinstance(acp_meta, dict) else None
+        if isinstance(saved, list):
+            session.supervisor_categories = {str(cat) for cat in saved if str(cat)}
+        elif session.role == SUPERVISOR_ROLE:
+            # Saved before the two roles shared a chat: every answer was the supervisor's.
+            session.supervisor_categories = session.allowed_categories
+            session.allowed_categories = set()
         self._sessions[session_id] = session
         return session
 
@@ -257,6 +276,8 @@ class SessionLifecycleMixin(_ServerState):
             except SessionWorktreeError as exc:
                 await self._send_json(make_error(req_id, JSONRPC_INVALID_REQUEST, str(exc)))
                 return
+        if is_scratch_root(resolved_cwd):
+            resolved_cwd = str(create_folder(session_id))
         session = self._create_acp_session(
             session_id=session_id,
             cwd=resolved_cwd,
@@ -272,7 +293,10 @@ class SessionLifecycleMixin(_ServerState):
         await self._send_json(
             make_response(
                 req_id,
-                {"sessionId": session_id, **self._session_modes_and_config(session)},
+                {
+                    "sessionId": session_id,
+                    **self._session_modes_and_config(session),
+                },
             )
         )
         await self._send_available_commands(session_id)
@@ -286,7 +310,7 @@ class SessionLifecycleMixin(_ServerState):
     ) -> ACPSession | None:
         session = self._sessions.get(session_id)
         if session is not None:
-            if raw_cwd:
+            if raw_cwd and not is_scratch_root(raw_cwd):
                 session.cwd = str(Path(raw_cwd).resolve())
             if incoming_mcp:
                 session.mcp_servers.update(incoming_mcp)
@@ -315,9 +339,10 @@ class SessionLifecycleMixin(_ServerState):
                 )
             )
             return None
+        scratch = is_scratch_root(raw_cwd)
         return self._create_acp_session(
             session_id=session_id,
-            cwd=str(Path(raw_cwd).resolve()),
+            cwd=str(create_folder(session_id) if scratch else Path(raw_cwd).resolve()),
             mcp_servers=incoming_mcp,
         )
 
@@ -385,7 +410,14 @@ class SessionLifecycleMixin(_ServerState):
 
         raw_cwd = str(params.get("cwd", "") or "").strip()
         cwd_filter = Path(raw_cwd).resolve() if raw_cwd else None
-        summaries = self._session_store.list_sessions(repo_path=cwd_filter)
+        if cwd_filter is not None and is_scratch_root(cwd_filter):
+            summaries = [
+                item
+                for item in self._session_store.list_sessions()
+                if is_conversation_folder(item.repo_path)
+            ]
+        else:
+            summaries = self._session_store.list_sessions(repo_path=cwd_filter)
         page = summaries[offset : offset + _LIST_PAGE_SIZE]
         result: dict[str, Any] = {"sessions": [_map_session_summary(item) for item in page]}
         if offset + _LIST_PAGE_SIZE < len(summaries):

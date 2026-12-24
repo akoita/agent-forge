@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from agent_forge.acp.super_thread_state import (
+from agent_forge.orchestration.super_agent import Ticket, TicketState
+from agent_forge.super_agent.super_thread_state import (
     _NOT_STARTED_DETAIL,
     _RETRIED_DETAIL,
     _STALE_DETAIL,
@@ -19,8 +20,7 @@ from agent_forge.acp.super_thread_state import (
     _short,
     _ThreadRuntime,
 )
-from agent_forge.acp.super_threads import ThreadService
-from agent_forge.orchestration.super_agent import Ticket, TicketState
+from agent_forge.super_agent.super_threads import ThreadService
 
 
 def _ticket(state: TicketState, **kwargs: Any) -> Ticket:

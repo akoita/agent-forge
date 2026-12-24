@@ -8,6 +8,7 @@ Persists runs under ~/.agent-forge/runs/<run_id>/:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from dataclasses import asdict
@@ -169,6 +170,14 @@ def _atomic_write_text(path: Path, text: str) -> None:
     _atomic_write_bytes(path, text.encode("utf-8"))
 
 
+def make_private(directory: Path) -> None:
+    """Create Agent Forge's own *directory*, readable by this user only."""
+    directory.mkdir(parents=True, exist_ok=True)
+    if directory.stat().st_mode & 0o077:
+        with contextlib.suppress(OSError):  # another user's folder, or no modes at all
+            directory.chmod(0o700)
+
+
 def _default_runs_dir() -> Path:
     """Return the default runs directory (~/.agent-forge/runs)."""
     return USER_CONFIG_DIR / "runs"
@@ -180,6 +189,8 @@ def save_run(run: AgentRun, *, base_dir: Path | str | None = None) -> Path:
     Returns the run directory path.
     """
     runs_dir = Path(base_dir) if base_dir is not None else _default_runs_dir()
+    if base_dir is None:
+        make_private(runs_dir)
     run_dir = runs_dir / run.id
     run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -211,7 +222,7 @@ def save_run(run: AgentRun, *, base_dir: Path | str | None = None) -> Path:
     if run.verification and run.verification.patch:
         _atomic_write_bytes(
             run_dir / "change.patch",
-            run.verification.patch.encode(errors="surrogateescape"),
+            run.verification.patch_bytes,
         )
     if run.verification and run.verification.artifacts:
         out_root = (run_dir / "artifacts").resolve()

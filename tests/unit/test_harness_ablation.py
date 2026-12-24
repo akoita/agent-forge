@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from agent_forge.agent.guidelines import AGENT_GUIDELINES, format_guidelines
 from agent_forge.agent.prompts import build_system_prompt
 from agent_forge.config import ModelProfileSettings
 from agent_forge.eval.benchmark import (
@@ -31,6 +32,13 @@ def test_verify_rule_can_be_left_out_but_check_status_guidance_stays() -> None:
     assert "7. Stay within the" in without
 
 
+def test_leaving_out_the_guidelines_changes_nothing_else() -> None:
+    assert VARIANTS["no_guidelines"].guidelines is False
+    assert VARIANTS["no_guidelines"].verify_rule is True
+    assert _prompt(guidelines=False) == _prompt().replace(format_guidelines() + "\n\n", "")
+    assert AGENT_GUIDELINES not in _prompt(guidelines=False)
+
+
 def test_rules_do_not_name_a_dropped_tool() -> None:
     assert "apply_patch" in _prompt()
     assert "Prefer apply_patch" not in _prompt(drop=["apply_patch"])
@@ -57,7 +65,7 @@ def test_variants_change_one_thing_each() -> None:
 
 def test_effort_variant_overrides_only_the_effort() -> None:
     profile = ModelProfileSettings(
-        provider="anthropic", model="claude-sonnet-5-5", reasoning_effort="high"
+        provider="anthropic", model="claude-sonnet-5-6", reasoning_effort="high"
     )
     assert reasoning_settings(profile, DEFAULT_VARIANT)["reasoning_effort"] == "high"
     settings = reasoning_settings(profile, VARIANTS["effort_medium"])

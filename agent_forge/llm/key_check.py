@@ -11,11 +11,16 @@ from dataclasses import dataclass
 
 import httpx
 
+from agent_forge.llm.errors import provider_error_detail
+
 _DEFAULT_BASE_URLS: dict[str, str] = {
     "anthropic": "https://api.anthropic.com/v1",
     "openai": "https://api.openai.com/v1",
     "gemini": "https://generativelanguage.googleapis.com",
     "openrouter": "https://openrouter.ai/api/v1",
+    "deepseek": "https://api.deepseek.com",
+    "mistral": "https://api.mistral.ai/v1",
+    "moonshot": "https://api.moonshot.ai/v1",
 }
 _ANTHROPIC_VERSION = "2023-06-01"
 _TIMEOUT_SECONDS = 15.0
@@ -59,14 +64,25 @@ def _request_for(provider_name: str, api_key: str, base_url: str) -> tuple[str, 
     return f"{base}/models", {"Authorization": f"Bearer {api_key}"}
 
 
-def _describe_status(provider_name: str, status: int) -> KeyCheckResult:
+def _describe_status(
+    provider_name: str, status: int, detail: str = "", api_key: str = ""
+) -> KeyCheckResult:
+    if api_key and detail:
+        detail = detail.replace(api_key, "***")
+    said = f": {detail.rstrip('.')}" if detail else ""
     if status < _HTTP_BAD_REQUEST:
         return KeyCheckResult(True, f"{provider_name} accepted the key.")
-    if status in (_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN) or (
-        provider_name == "gemini" and status == _HTTP_BAD_REQUEST
-    ):
+    if status == _HTTP_UNAUTHORIZED or (provider_name == "gemini" and status == _HTTP_BAD_REQUEST):
         return KeyCheckResult(
-            False, f"{provider_name} rejected the key (HTTP {status}).", rejected=True
+            False, f"{provider_name} rejected the key (HTTP {status}){said}.", rejected=True
+        )
+    if status == _HTTP_FORBIDDEN:
+        # A network policy, region rule or missing key permission answers 403 to a
+        # valid key, so the key is kept and the provider's own words explain (#710).
+        return KeyCheckResult(
+            False,
+            f"{provider_name} refused the request (HTTP 403){said}. The key may still "
+            "be valid: a network policy, region or key permission can cause this.",
         )
     if status == _HTTP_TOO_MANY:
         # The key authenticated; the account is just out of quota or rate-limited.
@@ -96,4 +112,5 @@ async def check_api_key(
     finally:
         if owns_client:
             await http.aclose()
-    return _describe_status(provider_name, resp.status_code)
+    detail = provider_error_detail(resp) if resp.status_code >= _HTTP_BAD_REQUEST else ""
+    return _describe_status(provider_name, resp.status_code, detail, api_key)

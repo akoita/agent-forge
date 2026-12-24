@@ -4,11 +4,12 @@ import asyncio
 import json
 import shutil
 import zipfile
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 
+from agent_forge.agent.journal import RunJournal
 from agent_forge.config import ForgeConfig, ServiceSettings
 from agent_forge_cloud.service.app import create_app
 
@@ -635,6 +636,13 @@ async def test_service_prevents_cross_client_run_access(
         assert status_response.status_code == 403
         assert status_response.json()["detail"]["error"]["code"] == "policy_denied"
 
+        receipt_response = await client.get(
+            f"/v1/runs/{run_id}/receipt",
+            headers={"X-Agent-Forge-API-Key": "other-service-key"},
+        )
+        assert receipt_response.status_code == 403
+        assert (await client.get(f"/v1/runs/{run_id}/receipt")).status_code == 401
+
 
 @pytest.mark.asyncio
 async def test_service_writes_audit_log_entries(
@@ -861,3 +869,62 @@ def test_report_prompt_and_target_use_generic_fields() -> None:
         "entry": "Vault",
         "attributes": {"network": "base-sepolia", "chain_id": 84532, "contract_address": "0xabc"},
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fails", [False, True])
+async def test_receipt_of_a_finished_run(tmp_path: Path, fails: bool) -> None:
+    """A finished run says what it did, a failed one too; an unfinished one answers 409."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    runs_dir = tmp_path / "runs"
+    app = create_app(service_root=tmp_path / "service-root", runs_dir=runs_dir)
+    service = app.state.service
+    finish = asyncio.Event()
+
+    async def fake_agent(record: Any, task: Task, cancel_token: Any) -> None:
+        del cancel_token
+        await finish.wait()
+        journal = RunJournal(task.id, base_dir=runs_dir)
+        journal.append(
+            "action_result",
+            {
+                "tool_name": "run_shell",
+                "arguments": {"command": "make test"},
+                "result": {"exit_code": 0},
+                "duration_ms": 1200,
+            },
+        )
+        journal.append(
+            "verification_recorded",
+            {"command": "make check", "passed": not fails, "exit_code": int(fails)},
+        )
+        if fails:
+            raise RuntimeError("the check failed")
+        record.report_path.parent.mkdir(parents=True, exist_ok=True)
+        record.report_path.write_text("{}", encoding="utf-8")
+
+    service._run_leased_task_agent = fake_agent
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as http,
+    ):
+        assert (await http.get("/v1/runs/unknown/receipt")).status_code == 404
+        created = await http.post("/v1/runs", json=_request_payload(str(repo)))
+        url = f"/v1/runs/{created.json()['run_id']}"
+        early = await http.get(f"{url}/receipt")
+        assert (early.status_code, early.json()["detail"]) == (409, "run_not_completed")
+        finish.set()
+        for _ in range(100):
+            if (await http.get(url)).json()["status"] in {"completed", "failed"}:
+                break
+            await asyncio.sleep(0.02)
+        response = await http.get(f"{url}/receipt")
+
+    assert response.status_code == 200, response.text
+    receipt = response.json()
+    assert receipt["schema_version"] == "agent-forge-run-receipt-v1"
+    assert receipt["commands"] == [{"command": "make test", "exit_code": 0, "duration_ms": 1200}]
+    assert receipt["verification"]["passed"] is not fails

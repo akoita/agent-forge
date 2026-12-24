@@ -21,10 +21,12 @@ from agent_forge.agent.contracts import (
     resolve_completion_contract,
 )
 from agent_forge.agent.core import react_loop
+from agent_forge.agent.journal import RunJournal
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.runner import run_agent_task
 from agent_forge.agent.verification import VerificationWorkspace
 from agent_forge.llm.factory import create_provider, provider_names
+from agent_forge.observability.cost import build_pricing_overrides
 from agent_forge.sandbox.factory import create_sandbox
 from agent_forge.tools import create_default_registry
 from agent_forge_cloud.service.models import (
@@ -198,6 +200,29 @@ class RunExecutionMixin(_HostedRunState):
             with contextlib.suppress(asyncio.CancelledError):
                 await heartbeat_task
 
+    def _run_agent_config(
+        self, task: Task, profile: AgentProfile | None, provider_name: str
+    ) -> AgentConfig:
+        """Settings of one client run, inside the operator's cost and time limits.
+
+        Set field by field, so a setting meant for the operator's own runs, such
+        as a hook, never applies to a client's run by accident (ADR-063).
+        """
+        agent = self._config.agent
+        return AgentConfig(
+            model=(profile.llm_model if profile else None) or task.config.model,
+            provider=provider_name,
+            max_iterations=task.config.max_iterations,
+            max_tokens_per_run=task.config.max_tokens_per_run,
+            max_cost_usd=agent.max_cost_usd,
+            max_duration_seconds=agent.max_duration_seconds,
+            pricing_overrides=build_pricing_overrides(self._config),
+            temperature=task.config.temperature,
+            profile_id=profile.id if profile else None,
+            reasoning_effort=(profile.reasoning_effort if profile else None)
+            or agent.reasoning_effort,
+        )
+
     async def _run_leased_task_agent(
         self,
         record: HostedRunRecord,
@@ -207,24 +232,7 @@ class RunExecutionMixin(_HostedRunState):
         resolved_profile = self._profile_registry.get(record.request.profile.id)
         prompt_scope = resolved_profile.prompt_scope if resolved_profile else None
         provider_name, api_key = self._resolve_provider_credentials(record, resolved_profile)
-        model_name = (
-            resolved_profile.llm_model
-            if resolved_profile and resolved_profile.llm_model
-            else task.config.model
-        )
-        agent_config = AgentConfig(
-            model=model_name,
-            provider=provider_name,
-            max_iterations=task.config.max_iterations,
-            max_tokens_per_run=task.config.max_tokens_per_run,
-            temperature=task.config.temperature,
-            profile_id=resolved_profile.id if resolved_profile else None,
-            reasoning_effort=(
-                resolved_profile.reasoning_effort
-                if resolved_profile and resolved_profile.reasoning_effort
-                else self._config.agent.reasoning_effort
-            ),
-        )
+        agent_config = self._run_agent_config(task, resolved_profile, provider_name)
 
         completion_contract = self._build_run_completion_contract(record, resolved_profile)
 
@@ -279,6 +287,7 @@ class RunExecutionMixin(_HostedRunState):
                 provider_factory=create_provider,
                 react_loop_fn=react_loop,
                 verification=verification,
+                journal_factory=lambda run_id: RunJournal(run_id, base_dir=self._runs_dir),
             )
 
     def _complete_leased_run(
@@ -441,7 +450,8 @@ class RunExecutionMixin(_HostedRunState):
         record.error = RunError(
             code="sandbox_execution_failed",
             message=f"Agent run {state}: {detail}",
-            retryable=state == "timeout",
+            # A run over the cost limit would spend the same money again.
+            retryable=state == "timeout" and not detail.startswith("Cost budget"),
         )
         raise RuntimeError(record.error.message)
 

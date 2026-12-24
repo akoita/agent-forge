@@ -37,7 +37,7 @@ EOF
 agent-forge run --task "Write release notes for the last 10 commits" --repo .
 ```
 
-In `agent-forge chat`, `/skills` lists what was found and `/skill <name> [request]` loads a skill yourself. From a shell, `agent-forge skills list` shows the same list, and `agent-forge skills validate <folder>` checks a skill against every rule of the specification (exit code 1 on a problem).
+In `agent-forge chat`, `/skills` lists what was found and `/<name> [request]` loads a skill yourself, as in Studio. Use `/skill <name> [request]` for a skill named like a chat command. From a shell, `agent-forge skills list` shows the same list, and `agent-forge skills validate <folder>` checks a skill against every rule of the specification (exit code 1 on a problem).
 
 ### Discovery order
 

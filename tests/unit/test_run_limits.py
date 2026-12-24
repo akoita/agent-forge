@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
@@ -133,7 +134,10 @@ async def test_react_loop_shows_limits_and_per_step_status(
     assert system.role == Role.SYSTEM
     assert system.content.endswith(limits_note(run.config))
     tool_msg = next(m for m in result.messages if m.role == Role.TOOL)
-    assert tool_msg.note == "[Run status] step 1 of 5 · 40 of 1,000 tokens · 0s elapsed"
+    # Wall-clock time: a loaded CI runner can take over a second for the step.
+    assert re.fullmatch(
+        r"\[Run status\] step 1 of 5 · 40 of 1,000 tokens · \d+s elapsed", tool_msg.note
+    )
     assert "[Run status]" not in tool_msg.content
     user = next(m for m in result.messages if m.role == Role.USER)
     assert user.content == "Read foo.py"

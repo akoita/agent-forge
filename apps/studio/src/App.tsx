@@ -1,5 +1,6 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ConnectBar } from "./components/ConnectBar";
+import { InstallingUpdate } from "./components/InstallingUpdate";
 import { StudioDialogs, StudioFooter } from "./components/workbench/StudioChrome";
 import { Workbench } from "./components/workbench/Workbench";
 import type { EditorRenderer } from "./components/CodeEditorPane";
@@ -8,6 +9,8 @@ import { WebSocketACPClient, type WebSocketConstructor } from "./services/acpCli
 import { HttpWorkspaceClient } from "./services/workspaceClient";
 import { useUiUpdateCheck } from "./hooks/useUiUpdateCheck";
 import { StudioProvider } from "./state/StudioContext";
+import { useDesktopUpdate } from "./state/desktopUpdates";
+import { HeaderSlotContext } from "./state/headerSlot";
 import { useStudioCommands } from "./state/useStudioCommands";
 import { useStudioStore } from "./state/useStudioStore";
 import { useProjectShell, type ProjectHost } from "./state/projects";
@@ -17,8 +20,6 @@ import type { EditorDiagnostic, WorkspaceTransport } from "./types/workspace";
 export interface StudioAppProps {
   transport?: WorkspaceTransport;
   acpTransport?: ACPTransport;
-  /** Connection for the Super-Agent chat. Defaults to its own WebSocket client. */
-  superAcpTransport?: ACPTransport;
   initialDiagnostics?: EditorDiagnostic[];
   editorRenderer?: EditorRenderer;
   diffRenderer?: DiffRenderer;
@@ -38,7 +39,6 @@ const NO_DIAGNOSTICS: EditorDiagnostic[] = [];
 export function StudioApp({
   transport,
   acpTransport,
-  superAcpTransport,
   initialDiagnostics = NO_DIAGNOSTICS,
   editorRenderer,
   diffRenderer,
@@ -48,27 +48,22 @@ export function StudioApp({
 }: StudioAppProps) {
   const client = useMemo(() => transport ?? new HttpWorkspaceClient(), [transport]);
   const acpClient = useMemo(() => acpTransport ?? new WebSocketACPClient(), [acpTransport]);
-  // The Super-Agent chat has its own connection, so its turns never block the Agent's.
-  const superAcpClient = useMemo(
-    () => superAcpTransport ?? acpTransport ?? new WebSocketACPClient(),
-    [superAcpTransport, acpTransport],
-  );
   // A closed project's view unmounts: drop the connections it opened itself.
   useEffect(
     () => () => {
       if (!acpTransport) acpClient.disconnect();
-      if (!superAcpTransport && !acpTransport) superAcpClient.disconnect();
     },
-    [acpClient, acpTransport, superAcpClient, superAcpTransport],
+    [acpClient, acpTransport],
   );
-  const store = useStudioStore({ client, acpClient, superAcpClient, diagnostics: initialDiagnostics, host, active });
+  const store = useStudioStore({ client, acpClient, diagnostics: initialDiagnostics, host, active });
   const { actions, history, pickHistory } = useStudioCommands(store);
   const renderers = useMemo(
     () => ({ editorRenderer, diffRenderer, terminalWsFactory }),
     [diffRenderer, editorRenderer, terminalWsFactory],
   );
-  const { conn, notices, tree, viewDispatch } = store;
+  const { conn, layout, notices, tree, views, viewDispatch } = store;
   const uiUpdated = useUiUpdateCheck();
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
 
   return (
     <StudioProvider value={{ store, actions, renderers }}>
@@ -85,7 +80,19 @@ export function StudioApp({
             conn.canOpenFolder ? () => viewDispatch({ type: "set", patch: { folderPicker: true } }) : undefined
           }
           onConnect={store.connectWithToken}
-          onDisconnect={store.disconnect}
+          verification={store.agent.verification}
+          verificationOpen={views.verification}
+          onOpenVerification={() => viewDispatch({ type: "toggleTray", tray: "verification" })}
+          sideBarHidden={layout.activityHidden ?? false}
+          waitingCount={store.superAgent.waitingCount + store.agent.waitingSessionIds.length}
+          headerSlotRef={setHeaderSlot}
+          actions={actions}
+          pressed={{
+            "agent.reviewDiffs": views.reviewingDiff || views.changes,
+            "view.terminal": views.terminal,
+            "view.focus": layout.focus === "editor",
+          }}
+          changeCount={store.changes.enabled ? store.changes.hunkCount : store.allDiffs.filter((d) => !d.applied).length}
         />
 
         {uiUpdated ? (
@@ -106,7 +113,9 @@ export function StudioApp({
           </div>
         ) : null}
 
-        <Workbench />
+        <HeaderSlotContext.Provider value={headerSlot}>
+          <Workbench />
+        </HeaderSlotContext.Provider>
         <StudioFooter />
         <StudioDialogs history={history} onPickHistory={pickHistory} />
       </div>
@@ -120,6 +129,24 @@ export function StudioApp({
  * agents carry on. A bridge that cannot scope requests gets one plain view.
  */
 export function StudioRoot(props: StudioAppProps) {
+  const update = useDesktopUpdate()?.state;
+  const installing = update?.phase === "installing";
+  const [dismissed, setDismissed] = useState(false);
+  useEffect(() => {
+    if (!installing) setDismissed(false);
+  }, [installing]);
+  const covered = installing && !dismissed;
+  return (
+    <>
+      <div className="studio-projects" inert={covered}>
+        <StudioProjects {...props} />
+      </div>
+      {covered ? <InstallingUpdate update={update} onDismiss={() => setDismissed(true)} /> : null}
+    </>
+  );
+}
+
+function StudioProjects(props: StudioAppProps) {
   const base = useMemo(() => props.transport ?? new HttpWorkspaceClient(), [props.transport]);
   const shell = useProjectShell(base);
   if (!shell) return <StudioApp {...props} transport={base} />;

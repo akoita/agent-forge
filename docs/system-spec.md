@@ -29,10 +29,10 @@ flowchart LR
 
 ## Quick Start CLI
 
-Five commands take you from nothing to a verified change:
+Install the optional `agent-forge-cloud` package once, from a checkout: `pip install -e packages/agent-forge-cloud`. Then five commands take you from nothing to a verified change:
 
 ```bash
-agent-forge system init system.yaml --template single   # or pipeline, parallel
+agent-forge system init system.yaml --template single   # or pipeline, parallel; --provider/--model pick the model
 agent-forge system validate system.yaml                 # topology, bindings, budgets, security
 agent-forge system plan system.yaml --output-format mermaid
 agent-forge system run system.yaml --goal "Fix the health endpoint" --repo .          # simulated
@@ -45,7 +45,7 @@ agent-forge system run system.yaml --goal "Fix the health endpoint" --repo . --l
 | `pipeline` | An implementer, then a documenter limited to docs files, linked by a `handoff` edge. |
 | `parallel` | Two agents scoped to separate folders, running at the same time. |
 
-`init` uses your configured provider and model, declares that provider's key under `secrets`, and refuses to overwrite a file unless you pass `--force`. Every template passes `validate`.
+`init` uses your configured provider and model, or `--provider` and `--model` (for example `--provider anthropic --model claude-haiku-5-5`). It declares that provider's key under `secrets`, and refuses to overwrite a file unless you pass `--force`. Every template passes `validate`.
 
 ### Editor completion
 

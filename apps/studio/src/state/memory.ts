@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { MemoryEntry, MemoryResponse, WorkspaceTransport } from "../types/workspace";
 import type { Notices } from "./notices";
 
@@ -10,6 +10,9 @@ export function useMemoryStore(client: WorkspaceTransport, notices: Notices, rel
   const [path, setPath] = useState(DEFAULT_MEMORY_PATH);
   const [loading, setLoading] = useState(false);
   const { reportError } = notices;
+  // An answer about another folder than the one on screen is dropped.
+  const latest = useRef(client);
+  latest.current = client;
 
   const run = useCallback(
     async (call: (() => Promise<MemoryResponse>) | undefined, fallback: string, reload: boolean) => {
@@ -17,6 +20,7 @@ export function useMemoryStore(client: WorkspaceTransport, notices: Notices, rel
       setLoading(true);
       try {
         const resp = await call();
+        if (latest.current !== client) return;
         if (!reload) setPath(resp.path || DEFAULT_MEMORY_PATH);
         setEntries(resp.entries);
         if (reload) await reloadWorkspace();
@@ -26,7 +30,7 @@ export function useMemoryStore(client: WorkspaceTransport, notices: Notices, rel
         setLoading(false);
       }
     },
-    [reloadWorkspace, reportError],
+    [client, reloadWorkspace, reportError],
   );
 
   const load = useCallback(

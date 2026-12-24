@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-72 -72 144 144" width="1024" height="1024">
+  <defs>
+    <linearGradient id="anvil" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0e222a"/>
+      <stop offset="100%" stop-color="#131a2c"/>
+    </linearGradient>
+  </defs>
+  <polygon points="0,-66 57.2,-33 57.2,33 0,66 -57.2,33 -57.2,-33" fill="url(#anvil)" stroke="#22d3ee" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M -28,20 L 28,20 L 20,33 L -20,33 Z" fill="#818cf8"/>
+  <rect x="-12" y="13" width="24" height="7" rx="2" fill="#22d3ee"/>
+  <path d="M -17,-14 L -30,-2 L -17,10" fill="none" stroke="#f0f6fc" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 17,-14 L 30,-2 L 17,10" fill="none" stroke="#f0f6fc" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 0,-42 L 4.4,-29.5 L 17,-25 L 4.4,-20.5 L 0,-8 L -4.4,-20.5 L -17,-25 L -4.4,-29.5 Z" fill="#fbbf24"/>
+</svg>

@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent_forge.acp import ACPServer, ACPSession
-from agent_forge.acp.supervisor import SUPERVISOR_ROLE
 from agent_forge.agent.session import SessionStore
 from agent_forge.config import ForgeConfig, ProviderSettings
+from agent_forge.super_agent.supervisor import SUPERVISOR_ROLE
 
 if TYPE_CHECKING:
     from pathlib import Path

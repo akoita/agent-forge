@@ -36,7 +36,7 @@ test:                      ## Run all tests (excludes integration + e2e)
 COVERAGE_FLOOR ?= 86
 
 test-unit:                 ## Run unit tests with the coverage floor
-	python -m pytest tests/unit tests/cloud plugins/software_factory/tests -v --cov=agent_forge --cov=agent_forge_cloud --cov-report=term:skip-covered --cov-fail-under=$(COVERAGE_FLOOR)
+	python -m pytest tests/unit tests/cloud $(wildcard plugins/*/tests) -v --cov=agent_forge --cov=agent_forge_cloud --cov-report=term:skip-covered --cov-fail-under=$(COVERAGE_FLOOR)
 
 test-integration:          ## Run integration tests (requires Docker)
 	pytest tests/integration -v
@@ -71,6 +71,7 @@ check:                     ## Run full local quality gate (lint, boundaries, mod
 	python3 scripts/check_release.py
 	python3 scripts/docs_check.py
 	python3 scripts/check_readme.py
+	python3 scripts/check_user_guide.py
 	$(MAKE) test-unit
 
 run:                       ## Run a demo task

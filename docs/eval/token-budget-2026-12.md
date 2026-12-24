@@ -1,12 +1,12 @@
 # Token budget sizing, December 2026
 
-**Result:** the old default of 200,000 tokens per run stopped both measured runs on Claude Haiku 5.5 at step 9 or 10, far before the 25-step limit. Defaults now allow 40,000 tokens per step, so the default run budget is 1,000,000 tokens and the step limit ends a normal run.
+**Result:** the old default of 200,000 tokens per run stopped both measured runs on Claude Haiku 5.5 at step 9 or 10, far before the 25-step limit. Defaults now allow 40,000 tokens per step, so the default run budget is 1,000,000 tokens and the step limit ends a normal run. Cached input [counts at a tenth](#follow-up-cached-input-counts-at-a-tenth).
 
 This note is for maintainers who change run limits. It records the measurements behind `agent_forge/token_budget.py`.
 
 ## Why the old budget ran out early
 
-`max_tokens_per_run` counts every token of every model call. Each step sends the whole conversation again, so the prompt grows with the history and the run total grows faster than the step count.
+When this was measured, `max_tokens_per_run` counted every token of every model call at full weight. Each step sends the whole conversation again, so the prompt grows with the history and the run total grows faster than the step count.
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ The 12 short benchmark tasks in the [harness ablation](harness-ablation-2026-12.
 | `super_agent.max_total_tokens` | 12 tickets | 4,000,000 | 6,000,000 |
 
 - **40,000 tokens per step** sits above the late-run prompt size measured here (38,000) and covers the 25-step projection of task 1, about 830,000 tokens.
-- **The token budget stays a runaway guard.** It still stops a run whose prompts balloon. Use `max_cost_usd` to cap spend, since cached prompt tokens cost a tenth of fresh ones.
+- **The token budget stays a runaway guard.** It still stops a run whose prompts balloon. Use `max_cost_usd` to cap spend, since output tokens cost more than input and prices differ by model.
 - **Explicit settings win.** A project that sets any of these keys keeps its value.
 
 ## Follow-up: history caching
@@ -65,6 +65,22 @@ Both runs completed. Caching the history cut the cost by about 55%. Per-call num
 - **One run per task, on Haiku 5.5 only.**
 - **Measured on a development branch.** The runs used v0.12.0 plus a separate implementation that marks the same last message. The merged change is [#546](https://github.com/akoita/agent-forge/pull/546), which also groups parallel tool results. The 4,096-token output cap still applied; it has since been raised ([#549](https://github.com/akoita/agent-forge/pull/549)).
 - **Reported cost is slightly low.** Agent Forge prices cache writes as normal input, but Anthropic charges 1.25 times that. The costs in this table include the extra charge. The run summaries and `--max-cost` do not, and came out up to 6% lower.
+
+## Follow-up: cached input counts at a tenth
+
+With history caching, the budget stopped cheap runs again. In the [public benchmarks](public-benchmarks-2026-12.md), 33 recorded gpt-6-luna trials ended with "Token budget exceeded" although most of their input came from the cache.
+
+A cached prompt token now counts as a tenth of a token ([#788](https://github.com/akoita/agent-forge/issues/788)). That is what the supported model families charge for a cache read, or more. A run with no cached input is limited exactly as before.
+
+| 33 stopped trials, recounted | Lowest | Median | Highest |
+| --- | --- | --- | --- |
+| Step at the stop | 18 | 29 | 43 |
+| Tokens used, cached input at a tenth | 149,136 | 162,550 | 207,804 |
+| Cost | $0.018 | | $0.031 |
+
+- **This is a recount, not a rerun.** It shows the runs had used about a fifth of their budget. It does not show that they would have solved more tasks.
+- **Runs can last longer.** The step limit, `max_cost_usd` and `max_duration_seconds` still end them. Set `max_cost_usd` if you relied on the token budget to cap spend.
+- **Reported totals keep every token.** Only the comparison with the budget is weighted, as `budget_tokens` in the usage meter.
 
 ## Reproduce
 

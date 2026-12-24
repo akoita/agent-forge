@@ -172,7 +172,8 @@ def _check_model_key(cfg: ForgeConfig) -> DoctorCheck:
         "missing",
         f"no key for {provider}/{model}",
         "Export one key: GEMINI_API_KEY (free tier works), ANTHROPIC_API_KEY, "
-        "OPENAI_API_KEY or OPENROUTER_API_KEY. Agent Forge picks the model from it.",
+        "OPENAI_API_KEY, MISTRAL_API_KEY, DEEPSEEK_API_KEY, MOONSHOT_API_KEY or "
+        "OPENROUTER_API_KEY. Agent Forge picks the model from it.",
     )
 
 
@@ -187,18 +188,40 @@ def _node_major(node: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+WINDOWS_NODE_HINT = (
+    "Only a Windows Node.js was found (under /mnt/). Install Node.js "
+    f"{MIN_NODE_MAJOR} or newer inside WSL too (https://nodejs.org or nvm)."
+)
+
+
+def find_node_tools() -> tuple[str | None, str | None, bool]:
+    """Return ``(node, npm, windows_only)`` for building Studio's UI.
+
+    In WSL, ``PATH`` often reaches a Windows Node.js under ``/mnt/c``. Its npm
+    hangs or fails on a Linux checkout, so it counts as missing, and
+    ``windows_only`` says why.
+    """
+    node, npm = shutil.which("node"), shutil.which("npm")
+    windows = [path for path in (node, npm) if path and path.startswith("/mnt/")]
+    if windows:
+        return None, None, True
+    return node, npm, False
+
+
 def _check_studio(app_root: Path) -> DoctorCheck:
     name = "Studio (optional)"
-    node = shutil.which("node")
+    node, npm, windows_only = find_node_tools()
     built = (app_root / "dist" / "index.html").is_file()
-    if node is None or shutil.which("npm") is None:
+    if node is None or npm is None:
         if built:
             return DoctorCheck(name, "ok", "UI is built; Node.js is needed only to rebuild it")
         return DoctorCheck(
             name,
             "optional",
             "Node.js is not installed, so Studio cannot build its UI",
-            f"Install Node.js {MIN_NODE_MAJOR} or newer (https://nodejs.org).",
+            WINDOWS_NODE_HINT
+            if windows_only
+            else f"Install Node.js {MIN_NODE_MAJOR} or newer (https://nodejs.org).",
         )
     major = _node_major(node)
     if major is None or major < MIN_NODE_MAJOR:

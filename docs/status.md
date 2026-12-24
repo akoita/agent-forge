@@ -2,7 +2,7 @@
 
 This page tells users and evaluators which Agent Forge capabilities have live-model evidence, which are only tested deterministically, and which are planned. Check it before you rely on a claim elsewhere in the docs.
 
-**Current answer:** live-model evidence exists on one vendor only, Claude Haiku 5.5. The in-repo benchmark corpus ran live on 2026-12-09 and 2026-12-10 (88% to 91% verified), and most features added since 2026-12-08 have a dated live check. No public benchmark (Terminal-Bench, SWE-bench Pro or DeepSWE) has run, and no second vendor has been measured. Milestone 19 ([#274](https://github.com/akoita/agent-forge/issues/274)) adds both; its runs are not yet scheduled.
+**Current answer:** most live-model evidence comes from one vendor, Claude Haiku 5.5. The in-repo benchmark corpus ran live on 2026-12-09 and 2026-12-10 (88% to 91% verified), and most features added since 2026-12-08 have a dated live check. Seeded subsets of two public benchmarks ran on two vendors' economy models ([report](eval/public-benchmarks-2026-12.md)). Claude Haiku 5.5 passed 8 of 15 Terminal-Bench 2.0 tasks and 27 of 43 SWE-bench Pro tasks. OpenAI's gpt-6-luna passed 6 of 15 and 24 of 50.
 
 ## Status values
 
@@ -23,7 +23,7 @@ flowchart LR
 
 | Capability | State | Date | Evidence or command |
 | --- | --- | --- | --- |
-| Verified coding run on the in-repo corpus | measured live, one vendor | 2026-12-10 | [Prompt A/B](eval/prompt-tool-text-2026-12.md): 64/70 verified on Claude Haiku 5.5, 14 tasks. [Effort sweep](eval/effort-sweep-2026-12.md): 62/70 at default and low effort, low 21% cheaper. [Harness ablation](eval/harness-ablation-2026-12.md): 53/60 (88%, 95% CI 78% to 94%), 12 tasks. The Gemini run in [baseline-v0.4.0](eval/baseline-v0.4.0.md) is stale. |
+| Verified coding run on the in-repo corpus | measured live, one vendor | 2026-12-24 | [Guidelines A/B](eval/agent-guidelines-2026-12.md): 61/70 verified on Claude Haiku 5.5, 14 tasks. [Prompt A/B](eval/prompt-tool-text-2026-12.md): 64/70 verified on Claude Haiku 5.5, 14 tasks. [Effort sweep](eval/effort-sweep-2026-12.md): 62/70 at default and low effort, low 21% cheaper. [Harness ablation](eval/harness-ablation-2026-12.md): 53/60 (88%, 95% CI 78% to 94%), 12 tasks. The Gemini run in [baseline-v0.4.0](eval/baseline-v0.4.0.md) is stale. |
 | Clean-checkout verification and the corpus gates | tested deterministically | 2026-11-25 | [baseline-v0.8.0](eval/baseline-v0.8.0.md) replays a scripted oracle: `python -m agent_forge.eval --suite full --include-paired --assert-gates` |
 | Default tool set and run token budget | measured live, one vendor | 2026-12-09 | [Harness ablation](eval/harness-ablation-2026-12.md) and [token budget sizing](eval/token-budget-2026-12.md), Claude Haiku 5.5 |
 | Code Mode (`--code-mode`) | tested deterministically | 2026-11-25 | Same oracle replay. The token difference compares two hand-written scripts, not model behavior. |
@@ -46,11 +46,11 @@ flowchart LR
 | `agent-forge system run` | tested deterministically | every CI run | Runs the stub simulator unless you pass a real worker and check. Reports `outcome: simulated`. See [system spec](system-spec.md). |
 | Control plane dispatch (`agent-forge deploy run`) | tested deterministically | every CI run | `pytest tests/cloud/test_control_plane.py tests/cloud/test_system_executor.py`. `--live` runs real workers and independent checks (scripted model in CI); `--dry-run`, the default, simulates and reports `outcome: simulated`. See [control plane](control-plane.md#live-runs). |
 | Frontier model profiles in `agent-forge.toml` | planned: configured, not yet qualified | — | No checked-in run of `agent-forge models validate <profile> --live` |
-| Harbor benchmark adapter | tested deterministically | 2026-11-29 | `harbor run -p plugins/harbor_adapter/smoke_task --agent plugins.harbor_adapter.agent:AgentForgeHarborAgent --model agent-forge/oracle ...` scores 1.0 with no model call; see the [adapter README](../plugins/harbor_adapter/README.md). No live-model run yet. |
-| Live Terminal-Bench baseline | planned, not scheduled | — | [#279](https://github.com/akoita/agent-forge/issues/279), runs through the Harbor adapter |
-| Live SWE-bench Pro or DeepSWE subset | planned, not scheduled | — | [#280](https://github.com/akoita/agent-forge/issues/280) |
-| Second vendor's models | planned, not scheduled | — | Every live row above ran on Claude Haiku 5.5 only. [#279](https://github.com/akoita/agent-forge/issues/279) and [#280](https://github.com/akoita/agent-forge/issues/280) add a second vendor. |
-| Scheduled live qualification | planned, not scheduled | — | [#281](https://github.com/akoita/agent-forge/issues/281). The only real-model workflow, `e2e-tests.yml`, is manual and Gemini-only. |
+| Harbor benchmark adapter | measured live, two vendors | 2026-12-22 | Ran both public subsets below; spend ledger and Git history isolation in the [adapter README](../plugins/harbor_adapter/README.md). The oracle smoke task still scores 1.0 with no model call. |
+| Live Terminal-Bench baseline | measured live, two vendors, subset | 2026-12-22 | [Report](eval/public-benchmarks-2026-12.md), 15 of 89 tasks, not a leaderboard run: Claude Haiku 5.5 8/15 (53%, 95% CI 27% to 80%), gpt-6-luna 6/15 (40%, 13% to 67%). Four tasks need hosts that were blocked. |
+| Live SWE-bench Pro or DeepSWE subset | measured live, two vendors, subset | 2026-12-22 | [Report](eval/public-benchmarks-2026-12.md), later Git history hidden: Claude Haiku 5.5 27/43 (63%, 95% CI 49% to 77%, 7 wrongly graded tasks excluded), gpt-6-luna 24/50 (48%, 34% to 62%). |
+| Second vendor's models | measured live on the public benchmarks only | 2026-12-22 | gpt-6-luna ran both public subsets above. The in-repo corpus and the other benchmark rows ran on Claude Haiku 5.5 only. Gemini 4 Hydrogen is not measured: its free-tier key ran out of quota after 5 calls. |
+| Scheduled live qualification | tested deterministically; off until enabled | 2026-12-16 | [`live-qualification.yml`](eval/live-qualification.md) runs weekly once `LIVE_QUALIFICATION_ENABLED` is set; its script passed a local Haiku 5.5 run. [#281](https://github.com/akoita/agent-forge/issues/281) |
 
 ## Python versions
 

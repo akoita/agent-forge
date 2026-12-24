@@ -50,7 +50,9 @@ a baseline entry, say which. If you added domain code, it belongs in
 ## Docs
 
 Which docs did you update in this branch (behaviour changes require doc updates
-in the same PR)? Or state why none are needed.
+in the same PR)? Or state why none are needed. A change people can see in
+Studio, the desktop app or the terminal also updates the user guide in
+`docs/guide/`.
 
 ## Rollback
 

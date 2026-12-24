@@ -235,6 +235,7 @@ describe("WebSocketACPClient JSON-RPC 2.0 contract", () => {
         runId: "r",
         usage: {
           total_tokens: 2820,
+          budget_tokens: 480,
           prompt_tokens: 2700,
           completion_tokens: 120,
           cost_usd: 0.0012,
@@ -245,7 +246,7 @@ describe("WebSocketACPClient JSON-RPC 2.0 contract", () => {
           max_tokens: 10000,
           max_cost_usd: null,
           max_duration_seconds: null,
-          model: "claude-sonnet-5-5",
+          model: "claude-sonnet-5-6",
         },
         cheaperModels: [{ value: "claude-haiku-5-5", name: "claude-haiku-5-5 (fast)" }],
       },
@@ -256,6 +257,7 @@ describe("WebSocketACPClient JSON-RPC 2.0 contract", () => {
         runId: "r",
         usage: {
           totalTokens: 2820,
+          budgetTokens: 480,
           promptTokens: 2700,
           completionTokens: 120,
           costUsd: 0.0012,
@@ -266,7 +268,7 @@ describe("WebSocketACPClient JSON-RPC 2.0 contract", () => {
           maxTokens: 10000,
           maxCostUsd: null,
           maxDurationSeconds: null,
-          model: "claude-sonnet-5-5",
+          model: "claude-sonnet-5-6",
         },
         cheaperModels: [{ value: "claude-haiku-5-5", name: "claude-haiku-5-5 (fast)" }],
       },

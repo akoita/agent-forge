@@ -47,7 +47,10 @@ def limits_note(config: AgentConfig) -> str:
     """
     parts = [f"{config.max_iterations} steps (one step is one model reply)"]
     if config.max_tokens_per_run > 0:
-        parts.append(f"{config.max_tokens_per_run:,} tokens across all model calls")
+        parts.append(
+            f"{config.max_tokens_per_run:,} tokens across all model calls "
+            "(cached input counts a tenth)"
+        )
     if config.max_cost_usd is not None:
         parts.append(f"${config.max_cost_usd:.2f}")
     if config.max_duration_seconds is not None:
@@ -77,7 +80,7 @@ def status_line(
     Args:
         config: The run's configuration, for the limits.
         step: Steps used so far.
-        tokens: Tokens used so far across all model calls.
+        tokens: Tokens used of the budget so far (``TokenUsage.budget_tokens``).
         cost_usd: Cost so far in US dollars.
         elapsed_seconds: Time since the run started.
 

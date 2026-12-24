@@ -152,6 +152,7 @@ async def test_oracle_run_solves_smoke_task_and_records_reproduction_metadata(
         "workdir": "/app",
         "network_enabled": False,
         "command_timeout_seconds": 600,
+        "isolate_git_history": False,
     }
     assert meta["budget"]["max_iterations"] == 5
     assert set(meta["reasoning"]) == {
@@ -181,7 +182,7 @@ async def test_live_profile_without_credential_fails_before_running(
         await run_in_environment(
             "anything",
             fake_env,
-            HarborRunSettings(model_name="gemini-4-hydrogen"),
+            HarborRunSettings(model_name="gemini-helium"),
             cfg=load_config(),
         )
     assert fake_env.commands == []

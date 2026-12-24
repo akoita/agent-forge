@@ -207,7 +207,9 @@ def test_run_uses_named_model_profile(tmp_path: Path, monkeypatch: pytest.Monkey
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OPENAI_API_KEY", "recorded-key")
     with (
-        patch("agent_forge.cli.runs._run_agent") as run,
+        patch(
+            "agent_forge.cli.runs._run_agent", **{"return_value.state.value": "completed"}
+        ) as run,
         patch("agent_forge.cli.runs._emit_run_output"),
     ):
         result = CliRunner().invoke(

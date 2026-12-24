@@ -23,6 +23,11 @@ core never imports the optional packages that build on it
 (:data:`_OPTIONAL_PACKAGES`), not even lazily. A command or feature that needs
 one is registered by that package through an entry point.
 
+Last, it keeps features out of the interfaces (ADR-063): the core never imports
+``agent_forge.cli`` or ``agent_forge.acp``, and neither interface imports the
+other, except the commands that start a server (:data:`_MAY_IMPORT_INTERFACE`).
+Code that two interfaces need therefore has to live in the core.
+
 Usage::
 
     python scripts/check_boundaries.py
@@ -74,12 +79,41 @@ _FORBIDDEN_TERMS: tuple[str, ...] = (
 _OPTIONAL_PACKAGES: tuple[str, ...] = ("agent_forge_cloud",)
 
 
+# Interfaces over the core (ADR-063). Each may import the core, never the reverse.
+_INTERFACES: tuple[str, ...] = ("agent_forge.acp", "agent_forge.cli")
+
+# Files allowed to import an interface that is not their own, by path prefix.
+_MAY_IMPORT_INTERFACE: tuple[str, ...] = (
+    "agent_forge/cli/acp.py",  # starts the ACP server
+    "agent_forge/cli/studio.py",  # starts Studio's server
+    "agent_forge/eval/",  # measures the interfaces from outside
+)
+
+
 def _is_optional(module: str) -> bool:
     return any(module == pkg or module.startswith(pkg + ".") for pkg in _OPTIONAL_PACKAGES)
 
 
 def _scan_imports(path: Path) -> list[tuple[int, str]]:
-    """Return ``(line, module)`` for each import of an optional package in *path*.
+    """Return ``(line, module)`` for each import of an optional package in *path*."""
+    return [(line, module) for line, module in _all_imports(path) if _is_optional(module)]
+
+
+def _scan_interface_imports(path: Path, rel: str) -> list[tuple[int, str]]:
+    """Return ``(line, module)`` for each import of an interface *rel* may not use."""
+    if rel.startswith(_MAY_IMPORT_INTERFACE):
+        return []
+    own = ".".join(Path(rel).parts[:2])
+    return [
+        (line, module)
+        for line, module in _all_imports(path)
+        for interface in _INTERFACES
+        if interface != own and (module == interface or module.startswith(interface + "."))
+    ]
+
+
+def _all_imports(path: Path) -> list[tuple[int, str]]:
+    """Return ``(line, module)`` for each absolute import in *path*.
 
     Covers ``import x``, ``from x import y`` and literal
     ``importlib.import_module("x")`` / ``__import__("x")`` calls.
@@ -95,6 +129,8 @@ def _scan_imports(path: Path) -> list[tuple[int, str]]:
             modules = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             modules = [node.module]
+            if node.module == "agent_forge":  # ``from agent_forge import acp``
+                modules = [f"agent_forge.{alias.name}" for alias in node.names]
         elif isinstance(node, ast.Call) and node.args:
             func = node.func
             name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
@@ -105,7 +141,7 @@ def _scan_imports(path: Path) -> list[tuple[int, str]]:
                 and isinstance(first.value, str)
             ):
                 modules = [first.value]
-        found.extend((node.lineno, module) for module in modules if _is_optional(module))
+        found.extend((node.lineno, module) for module in modules)
     return found
 
 
@@ -132,6 +168,22 @@ def _report_reverse_imports(files: list[Path], base_dir: Path) -> bool:
     ]
     if hits:
         print("Core imports an optional package (ADR-048):", file=sys.stderr)
+        for rel, lineno, module in hits:
+            print(f"  {rel}:{lineno}: imports '{module}'", file=sys.stderr)
+    return bool(hits)
+
+
+def _report_interface_imports(files: list[Path], base_dir: Path) -> bool:
+    """Print every import that reaches into an interface; return True when any exists."""
+    hits: list[tuple[str, int, str]] = []
+    for path in files:
+        rel = path.relative_to(base_dir).as_posix()
+        hits.extend((rel, line, module) for line, module in _scan_interface_imports(path, rel))
+    if hits:
+        print(
+            "Shared code imports an interface; move what it needs to the core (ADR-063):",
+            file=sys.stderr,
+        )
         for rel, lineno, module in hits:
             print(f"  {rel}:{lineno}: imports '{module}'", file=sys.stderr)
     return bool(hits)
@@ -265,6 +317,8 @@ def main(argv: list[str] | None = None) -> int:
         for rel, lineno, term, text in new_violations:
             print(f"  {rel}:{lineno}: forbidden term '{term}' -> {text}", file=sys.stderr)
     if _report_reverse_imports(files, base_dir):
+        exit_code = 1
+    if _report_interface_imports(files, base_dir):
         exit_code = 1
     if _report_stale(stale_entries):
         exit_code = 1

@@ -8,14 +8,16 @@ export interface ViewState {
   memory: boolean;
   /** Skills, plugins and hooks of the folder (#626). */
   extensions: boolean;
-  superAgent: boolean;
   terminal: boolean;
   verification: boolean;
   processes: boolean;
   palette: boolean;
   shortcuts: boolean;
+  about: boolean;
   quickOpen: boolean;
   folderPicker: boolean;
+  /** The conversation the folder dialog moves into a project; null when it opens one. */
+  movingSession: string | null;
   /** The editor column shows the diff review instead of files. */
   reviewingDiff: boolean;
   activeDiffId: string | null;
@@ -48,14 +50,15 @@ export const INITIAL_VIEWS: ViewState = {
   sessions: false,
   memory: false,
   extensions: false,
-  superAgent: false,
   terminal: false,
   verification: false,
   processes: false,
   palette: false,
   shortcuts: false,
+  about: false,
   quickOpen: false,
   folderPicker: false,
+  movingSession: null,
   reviewingDiff: false,
   activeDiffId: null,
   changes: false,
@@ -65,21 +68,20 @@ export const INITIAL_VIEWS: ViewState = {
   apiKeys: { open: false },
 };
 
-/**
- * The Agent and the Super-Agent share one chat slot: opening one closes the
- * other, and closing the Super-Agent goes back to the Agent.
- */
-function oneChat(next: ViewState, changed: Partial<ViewState>): ViewState {
-  if (changed.agent === true && changed.superAgent === undefined) return { ...next, superAgent: false };
-  if (changed.superAgent !== undefined && changed.agent === undefined) return { ...next, agent: !changed.superAgent };
-  return next;
-}
-
 const SIDE_PANELS = ["sessions", "memory", "extensions"] as const;
 
 /**
- * Sessions, Repo memory and Extensions share one side-panel slot beside the
- * chat, so opening one closes the others and the conversation keeps its width (#457).
+ * Whether Sessions, Memory or Extensions holds the side-panel slot. The file
+ * tree shares that slot and shows whenever none of them does. The session
+ * list belongs to the chat, so it hides with it.
+ */
+export function sidePanelOpen(views: ViewState): boolean {
+  return (views.sessions && views.agent) || views.memory || views.extensions;
+}
+
+/**
+ * Sessions, Memory and Extensions share one side-panel slot beside the chat,
+ * so opening one closes the others and the conversation keeps its width (#457).
  */
 function oneSidePanel(next: ViewState, changed: Partial<ViewState>): ViewState {
   const opened = SIDE_PANELS.find((panel) => changed[panel] === true);
@@ -94,11 +96,11 @@ function oneSidePanel(next: ViewState, changed: Partial<ViewState>): ViewState {
 export function viewsReducer(state: ViewState, action: ViewAction): ViewState {
   switch (action.type) {
     case "set":
-      return oneSidePanel(oneChat({ ...state, ...action.patch }, action.patch), action.patch);
+      return oneSidePanel({ ...state, ...action.patch }, action.patch);
     case "toggle": {
       const value = !state[action.view];
       const changed = { [action.view]: value };
-      return oneSidePanel(oneChat({ ...state, ...changed }, changed), changed);
+      return oneSidePanel({ ...state, ...changed }, changed);
     }
     case "toggleTray": {
       const other = action.tray === "verification" ? "processes" : "verification";

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-forge"
-version = "0.16.0"
+version = "0.24.0"
 description = "Open, self-hostable framework for building, running and hosting AI agents whose results are verified (alpha)"
 readme = "README.md"
 license = "MIT"
@@ -88,6 +88,9 @@ Issues = "https://github.com/akoita/agent-forge/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["agent_forge"]
+
+# Ships the built Studio UI (apps/studio/dist) when it exists; see hatch_build.py.
+[tool.hatch.build.hooks.custom]
 
 [tool.ruff]
 target-version = "py311"

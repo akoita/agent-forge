@@ -7,7 +7,6 @@ from xml.etree import ElementTree
 
 import pytest
 
-from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.config import PROJECT_HOST_KEYS, ForgeConfig
 from agent_forge.orchestration.super_agent_work import _isolated_sandbox_config
 from agent_forge.sandbox.base import SandboxConfig
@@ -19,13 +18,14 @@ from agent_forge.sandbox.jvm_env import (
     write_maven_settings,
 )
 from agent_forge.sandbox.network_policy import resolve_egress_policy
+from agent_forge.super_agent.super_threads import ThreadError, ThreadService
 
 from .test_super_threads import _init_repo
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from agent_forge.acp.super_dispatch import DispatchRequest
+    from agent_forge.super_agent.super_dispatch import DispatchRequest
 
 
 def test_thread_sandbox_is_offline_by_default_whatever_the_session_allows() -> None:
@@ -186,7 +186,8 @@ async def test_bwrap_offers_only_the_maven_artifact_cache_read_only(
     assert cache in ro_binds
     assert cache not in binds
     assert str((fake_home / ".m2").resolve()) not in ro_binds + binds
-    assert f"-Dmaven.repo.local.tail={cache}" in env_vars["MAVEN_OPTS"]
+    # The sandbox home shows the host cache, so Maven needs no tail: Quarkus ignores it.
+    assert "maven.repo.local.tail" not in env_vars["MAVEN_OPTS"]
     assert "-Duser.home=/tmp/home" in env_vars["MAVEN_OPTS"]
     assert "threads=1" not in env_vars["MAVEN_OPTS"]
     assert closed_env["MAVEN_OPTS"] == "-Duser.home=/tmp/home"

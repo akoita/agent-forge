@@ -43,6 +43,9 @@ _ECOSYSTEM_MARKERS: dict[str, tuple[str, ...]] = {
     "jvm": ("pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle"),
 }
 
+EXACT_HOSTS_MODE = ""
+"""Pass as the mode with hosts to allow exactly those hosts and no registries (ADR-055)."""
+
 _READ_ONLY_METHODS = frozenset({"GET", "HEAD"})
 _WEB_PORTS = frozenset({80, 443})
 

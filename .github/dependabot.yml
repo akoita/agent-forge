@@ -1,6 +1,7 @@
 version: 2
 # Patch and minor bumps land as one weekly PR per group and auto-merge once the
 # required `build` check passes (.github/workflows/dependabot-auto-merge.yml).
+# Main does not require PRs to be up to date, so they do not stall as behind.
 # Majors stay one PR each for review. Security fixes skip the groups and the
 # cooldown, so they open at once.
 updates:
@@ -30,6 +31,18 @@ updates:
           - "patch"
       studio-production-dependencies:
         dependency-type: "production"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "npm"
+    directory: "/apps/desktop"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      desktop-dependencies:
         update-types:
           - "minor"
           - "patch"

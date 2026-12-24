@@ -1,0 +1,53 @@
+# Installers for the desktop app: `npm run package`. See docs/features/studio-desktop.md.
+appId: io.github.akoita.agent-forge-studio
+productName: Agent Forge Studio
+copyright: Copyright © Agent Forge contributors
+directories:
+  output: release
+  buildResources: static
+files:
+  - dist/**
+  - static/**
+  - "!static/installer.nsh"
+  - package.json
+artifactName: agent-forge-studio-${version}-${os}-${arch}.${ext}
+publish: null
+npmRebuild: false
+
+# The app's program must not double as a plain Node.js, nor run changed code.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  onlyLoadAppFromAsar: true
+
+linux:
+  # No AppImage: Ubuntu 24.04 refuses its window sandbox, and we do not turn that off.
+  target: deb
+  icon: static/icon.png
+  category: Development
+  synopsis: AI agents whose results are verified
+  maintainer: Agent Forge <akoita@users.noreply.github.com>
+  executableName: agent-forge-studio
+  extraResources: [{ from: build/runtime, to: runtime }]
+deb:
+  packageName: agent-forge-studio
+  recommends: [bubblewrap, git]
+
+mac:
+  target: dmg
+  icon: static/icon.png
+  category: public.app-category.developer-tools
+  # Ad hoc: we have no Apple certificate, so macOS asks before the first start.
+  identity: "-"
+  hardenedRuntime: false
+  extraResources: [{ from: build/runtime, to: runtime }]
+
+win:
+  target: nsis
+  icon: static/icon.png
+  # Agent Forge runs in WSL, so this is the Linux build.
+  extraResources: [{ from: build, to: ., filter: "runtime-*.tar.gz" }]
+nsis:
+  oneClick: true
+  perMachine: false
+  include: static/installer.nsh

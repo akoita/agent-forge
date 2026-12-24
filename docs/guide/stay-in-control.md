@@ -1,0 +1,53 @@
+# Stay in control
+
+Choose what the agent may do alone, and answer when it asks.
+
+## What always holds
+
+- Commands run in a sandbox. They can change the open folder, not the rest of your computer.
+- The sandbox has no internet until it is allowed.
+- Your keys never enter the sandbox.
+- It asks before each change in a [connected service](connect-services.md), at every level.
+
+## Pick an access level
+
+Choose the shield button under the prompt box.
+
+| Level | The agent works alone, except that it asks before… | Good for |
+| --- | --- | --- |
+| Review each step | every command and edit | A project you cannot risk |
+| **Ask at the boundary** (default) | deleting files, using the internet, pushing or rewriting Git history | Everyday work |
+| Auto | the same, but it may delete files that Rewind can bring back, and download packages from the usual registries | Longer tasks |
+| Full access | nothing inside the sandbox. It may also use the internet | Projects and tasks you fully trust |
+
+The level is saved with the chat. Only you can change it.
+
+Be careful with **Full access**. Text the agent reads, such as a web page or a file from someone else, can contain instructions meant to mislead it. With the internet open, it could send your files out.
+
+## Answer a request
+
+![A request to run "rm README.md", with four answers](images/approval.png)
+
+Read the command, then choose:
+
+| Answer | Key | What it does |
+| --- | --- | --- |
+| Allow once | `Y` | Only this time |
+| Always allow category | `A` | This kind of action, for the rest of this chat |
+| Allow commands like this | `P` | Commands that match a pattern you can edit |
+| Reject | `N` | Refuses. The agent is told, and looks for another way or stops |
+
+Not sure? Reject and ask "why do you need this?". Nothing is lost.
+
+**Allow package downloads?** means the agent needs the internet to install something your project uses. It opens only the usual package registries. While the internet is on, a line above the prompt box says so and has **Turn off**.
+
+## Limit the cost
+
+The cost of each turn is in its receipt, and a running turn shows it under the prompt box. To cap every turn, add this to `~/.agent-forge/config.toml`, on Windows in Ubuntu:
+
+```toml
+[agent]
+max_cost_usd = 0.50
+```
+
+Restart Studio. A turn that reaches the limit stops. Costs are estimates; the company's bill is what counts. Set a limit on your account there too.

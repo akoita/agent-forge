@@ -78,14 +78,14 @@ def _llm() -> AsyncMock:
             ],
             usage=TokenUsage(2000, 100, 2100, cached_prompt_tokens=1500),
             finish_reason="tool_calls",
-            model="claude-sonnet-5-5",
+            model="claude-sonnet-5-6",
         ),
         LLMResponse(
             content="Done.",
             tool_calls=[],
             usage=TokenUsage(2500, 50, 2550, cached_prompt_tokens=2000),
             finish_reason="stop",
-            model="claude-sonnet-5-5",
+            model="claude-sonnet-5-6",
         ),
     ]
     return llm
@@ -125,7 +125,7 @@ async def test_receipt_numbers_match_the_run_journal(tmp_path: Path) -> None:
     assert receipt["tokens"]["total"] == run.total_tokens.total_tokens == 4650
     # Cached prompt tokens are journaled, so the receipt prices them as the run's tracker did.
     tracked = sum(
-        _estimate_cost(call.usage, "claude-sonnet-5-5") for call in _llm().complete.side_effect
+        _estimate_cost(call.usage, "claude-sonnet-5-6") for call in _llm().complete.side_effect
     )
     assert receipt["cost_usd"] == pytest.approx(tracked, abs=1e-6)
     assert receipt["cost_usd"] > 0
@@ -165,9 +165,9 @@ def test_receipt_reports_the_last_verification() -> None:
     assert receipt["model_fallback"] is None
 
     fell_back = build_turn_receipt(
-        [_entry(0, "model_fallback", {"from": "claude-sonnet-5-5", "to": "claude-opus-5-5"})]
+        [_entry(0, "model_fallback", {"from": "claude-sonnet-5-6", "to": "claude-opus-5-6"})]
     )
-    assert fell_back["model_fallback"] == {"from": "claude-sonnet-5-5", "to": "claude-opus-5-5"}
+    assert fell_back["model_fallback"] == {"from": "claude-sonnet-5-6", "to": "claude-opus-5-6"}
 
 
 @pytest.mark.asyncio
