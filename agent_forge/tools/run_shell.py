@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.sandbox.output_stream import exec_keeping_output
 from agent_forge.tools.base import Tool, ToolResult
+from agent_forge.tools.sandbox_permission import refused_hosts_note
 
 if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
@@ -121,11 +122,12 @@ class RunShellTool(Tool):
             return ToolResult(output="", error=blocked, exit_code=1)
 
         start = time.monotonic()
+        refused_before = len(_refused_hosts(sandbox))
         result = await exec_keeping_output(sandbox, command, timeout_seconds=timeout)
         elapsed_ms = int((time.monotonic() - start) * 1000)
 
         output = result.stdout
-        stderr = result.stderr or None
+        stderr = _with_note(result.stderr, sandbox, refused_before)
         raw_bytes = output.encode("utf-8", errors="replace")
         total_bytes = len(raw_bytes)
         metadata: dict[str, Any] = {
@@ -172,3 +174,19 @@ class RunShellTool(Tool):
             execution_time_ms=elapsed_ms,
             metadata=metadata,
         )
+
+
+def _refused_hosts(sandbox: Sandbox) -> list[str]:
+    reader = getattr(sandbox, "refused_hosts", None)
+    found = reader() if callable(reader) else None
+    return found if isinstance(found, list) else []
+
+
+def _with_note(stderr: str, sandbox: Sandbox, refused_before: int) -> str | None:
+    """*stderr* plus the hosts the sandbox refused while the command ran."""
+    if len(_refused_hosts(sandbox)) <= refused_before:
+        return stderr or None
+    note = refused_hosts_note(sandbox, refused_before)
+    if not note:
+        return stderr or None
+    return "\n".join(part for part in (stderr.rstrip("\n"), note) if part)

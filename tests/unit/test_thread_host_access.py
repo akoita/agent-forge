@@ -323,3 +323,21 @@ def test_only_the_runs_own_check_gets_the_hosts_allowed_for_it() -> None:
     assert (closed.network_mode, closed.allowed_egress_domains) == ("off", [])
     granted = WorkerExecutionResult(True, metadata={GRANTED_HOSTS_KEY: ["a.example.com"]})
     assert _granted_hosts(granted) == ("a.example.com",)
+
+
+def test_offline_thread_that_can_ask_is_told_to_ask_not_to_give_up() -> None:
+    from agent_forge.orchestration.super_agent_work import _worker_scope
+
+    def scope(*, can_ask: bool) -> str:
+        return _worker_scope(
+            is_read_only=False,
+            is_investigation=False,
+            thread_network="off",
+            can_request_hosts=can_ask,
+        )
+
+    assert "call request_host_access for the hosts" in scope(can_ask=True)
+    # Telling it to finish and suggest a setting made threads never ask.
+    assert "then ask for a rerun" not in scope(can_ask=True)
+    assert "then ask for a rerun" in scope(can_ask=False)
+    assert "request_host_access" not in scope(can_ask=False)

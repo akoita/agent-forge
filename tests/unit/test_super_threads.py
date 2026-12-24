@@ -302,6 +302,35 @@ def test_supervisor_note_never_approves_a_waiting_thread(repo: Path) -> None:
     asyncio.run(scenario())
 
 
+def test_supervisor_reruns_a_thread_whose_check_failed(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers()
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="T", instructions="Do it.")
+        await _settle(service, repo, item["id"])
+        ledger, _ = load_super_ledger(repo)
+        reason = "Verification failed after 1 attempt(s): exit 127"
+        ledger.transition_ticket(
+            item["id"],
+            TicketState.BLOCKED_ON_HUMAN,
+            blocked_reason=reason,
+            metadata_update={"check_failed": reason},
+        )
+        again = await service.message_thread(repo, item["id"], "Run it again.", by_user=False)
+        assert again["outcome"] == "rerun"
+        await _settle(service, repo, item["id"])
+        assert len(workers.calls) == 2
+
+        # A later wait for approval is not covered by the old failed check.
+        ledger, _ = load_super_ledger(repo)
+        ledger.transition_ticket(item["id"], TicketState.BLOCKED_ON_HUMAN, blocked_reason="risky")
+        held = await service.message_thread(repo, item["id"], "Go on.", by_user=False)
+        assert held["outcome"] == "held"
+        assert len(workers.calls) == 2
+
+    asyncio.run(scenario())
+
+
 def test_stale_running_thread_reads_as_stopped(repo: Path) -> None:
     async def scenario() -> None:
         workers = _FakeWorkers(hold=True)

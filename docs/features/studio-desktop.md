@@ -87,6 +87,12 @@ To start your own `agent-forge` instead, such as one in a virtual environment, n
 
 The command must keep `--ready-json`. Add any other [`agent-forge studio`](acp-and-studio.md) option, such as `--workspace`. Restart the app to apply it. With `"command": null`, the app uses its own again.
 
+## Which tools the agent finds
+
+At each start, the app's Studio asks your shell (`$SHELL`) for the `PATH` your terminal has. Commands, threads and their checks use it. No other variable is read, and the sandbox shows no extra folder because of it. If the shell does not answer within 10 seconds, Studio keeps the `PATH` it was started with.
+
+An `agent-forge studio` you start in a terminal uses that terminal's `PATH`.
+
 ## Limits
 
 - An app started from a checkout does not offer updates.

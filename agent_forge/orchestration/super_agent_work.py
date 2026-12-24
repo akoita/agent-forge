@@ -58,7 +58,18 @@ _OFFLINE_THREAD_NOTE = (
     "that the user can pick Package registries only under Thread network in the "
     "Super-Agent's Thread settings, then ask for a rerun."
 )
-"""Worker note for threads that run with the network off (ADR-052)."""
+"""Worker note for threads with the network off whose user cannot be asked (ADR-052)."""
+
+_OFFLINE_ASK_NOTE = (
+    " Your sandbox has no network yet, but the user can open it for you. When a command "
+    "needs something to download that the host's caches lack, do not retry it offline, "
+    "settle for another version or skip the check: call request_host_access for the hosts "
+    "it downloads from, then retry. A host can redirect a download to another one: when a "
+    "result names a refused host, ask for that one too. Only after a decline, say in your "
+    "report what you could not check, and that the user can also pick Package registries "
+    "only under Thread network in the Super-Agent's Thread settings."
+)
+"""Worker note for threads with the network off that can ask the user (ADR-055)."""
 
 _WORKER_SCOPE = (
     "You are an isolated Super-Agent worker executing in your own Git worktree. "
@@ -99,7 +110,7 @@ def _worker_scope(
         return _READ_ONLY_SCOPE
     scope = _INVESTIGATE_SCOPE if is_investigation else _WORKER_SCOPE
     if thread_network == "off":
-        scope += _OFFLINE_THREAD_NOTE
+        scope += _OFFLINE_ASK_NOTE if can_request_hosts else _OFFLINE_THREAD_NOTE
     return scope + _HOST_ACCESS_NOTE if can_request_hosts else scope
 
 
@@ -160,6 +171,13 @@ NO_VERIFIER_SUMMARY = "Not checked: no verify command is set. Review the diff be
 
 UNVERIFIED_REASON = "unverified"
 #: Ticket metadata: the end of a failed check's output.
+CHECK_FAILED_KEY = "check_failed"
+"""Ticket metadata key holding the blocked reason a failed check gave a thread.
+
+The thread waits because its check failed, not for permission, only while this
+still equals the ticket's ``blocked_reason``.
+"""
+
 CHECK_OUTPUT_KEY = "check_output"
 #: Ticket metadata: problems the worker reported on its last run (#733).
 REPORTED_PROBLEMS_KEY = "reported_problems"

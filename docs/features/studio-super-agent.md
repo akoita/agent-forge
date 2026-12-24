@@ -84,7 +84,7 @@ When a worker reports a problem, such as a check it could not run with the netwo
 
 **Threads → Thread settings** in the top bar holds the settings: the check command and what happens when a thread is done. A check command you save applies to threads already running, when they reach their check. When a check fails, the thread shows the end of its output under **Check output**. It also names the model threads use. The settings are kept for the folder. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`. A check command set for the folder wins over one the Super-Agent passes for a thread, and the Super-Agent is told so. With none at all, changes arrive marked **Committed, unchecked**.
 
-The Super-Agent cannot let a thread that waits for your approval run; only you can, with **Let it run**.
+The Super-Agent cannot let a thread that waits for your approval run; only you can, with **Let it run**. A thread whose check failed was already allowed to run, so the Super-Agent runs it again when you ask.
 
 ## Needs you
 

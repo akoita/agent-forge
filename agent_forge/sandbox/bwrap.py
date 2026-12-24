@@ -738,11 +738,13 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             argv.extend(["--ro-bind", host_path, f"{self._config.workspace_path}/{rel}"])
         argv.extend(["--remount-ro", "/", "--chdir", self._config.workspace_path])
 
-        for key, value in self._build_env_vars(setup=setup).items():
+        env_vars = self._build_env_vars(setup=setup)
+        for key, value in env_vars.items():
             argv.extend(["--setenv", key, value])
 
         shell_path = "/bin/bash" if Path("/bin/bash").exists() else "/bin/sh"
-        argv.extend(["--seccomp", str(seccomp_fd), "--", shell_path, "-lc", command])
+        argv.extend(["--seccomp", str(seccomp_fd), "--", shell_path, "-lc"])
+        argv.extend([_KEEP_PATH_SCRIPT, shell_path, env_vars["PATH"], command])
         return argv
 
     def _build_env_vars(self, *, setup: bool = False) -> dict[str, str]:
@@ -781,6 +783,10 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             msg = "Sandbox is not running. Call start() first."
             raise RuntimeError(msg)
 
+
+# Some systems' /etc/profile replaces PATH in a login shell. Put ours ($1) back when
+# it did, then run the command ($2) in the same shell.
+_KEEP_PATH_SCRIPT = 'case ":$PATH:" in *":$1:"*) ;; *) PATH="$1:$PATH" ;; esac; eval "$2"'
 
 _REAP_TIMEOUT_SECONDS = 5.0
 

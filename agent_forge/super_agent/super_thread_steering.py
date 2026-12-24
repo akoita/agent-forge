@@ -21,6 +21,7 @@ from agent_forge.orchestration.super_agent_dispatcher import (
 from agent_forge.orchestration.super_agent_store import (
     close_settled_inbox_items,
 )
+from agent_forge.orchestration.super_agent_work import CHECK_FAILED_KEY
 from agent_forge.super_agent.checkout_snapshot import keep_snapshot
 from agent_forge.super_agent.ownership import acts_on_threads
 from agent_forge.super_agent.super_thread_state import (
@@ -46,6 +47,13 @@ _logger = logging.getLogger(__name__)
 _FOLLOW_UP = " (follow-up)"
 
 
+def _waits_for_approval(ticket: Ticket) -> bool:
+    """Whether only the user may let *ticket* run: not when its check merely failed."""
+    return ticket.state == TicketState.BLOCKED_ON_HUMAN and (
+        not ticket.blocked_reason or ticket.metadata.get(CHECK_FAILED_KEY) != ticket.blocked_reason
+    )
+
+
 class ThreadSteeringMixin(_ThreadServiceState):
     """Steer running Super-Agent threads: message, retry, approve and cancel."""
 
@@ -63,6 +71,8 @@ class ThreadSteeringMixin(_ThreadServiceState):
         when its attempt ends. A failed or cancelled thread continues in a new
         thread. A thread waiting for approval runs only when the user sends
         the message (``by_user``); the supervisor's note waits for that approval.
+        One that stopped because its check failed was already allowed to run, so
+        the supervisor's message runs it again, like a finished one.
 
         Raises:
             ThreadError: The text is empty or the thread does not exist.
@@ -108,7 +118,7 @@ class ThreadSteeringMixin(_ThreadServiceState):
             ticket = ledger.transition_ticket(
                 ticket.ticket_id, TicketState.ADMITTED, blocked_reason="", verification_summary=""
             )
-        elif ticket.state == TicketState.BLOCKED_ON_HUMAN and not by_user:
+        elif _waits_for_approval(ticket) and not by_user:
             rt.pending_notes.append(note)
             rt.add("state", f"Note saved until you approve: {_short(note)}")
             self._changed.set()

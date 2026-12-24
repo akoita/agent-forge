@@ -5,9 +5,10 @@ Mode ``local_servers`` asks to let servers listen in the macOS sandbox (#500).
 
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.sandbox.egress_proxy import validate_egress_domain
+from agent_forge.sandbox.egress_proxy import is_domain_allowed, validate_egress_domain
 from agent_forge.sandbox.network_policy import EXACT_HOSTS_MODE
 from agent_forge.tools.base import Tool, ToolResult
 
@@ -207,6 +208,39 @@ def validate_thread_host(raw: str) -> str:
         msg = f"Ask for exact hostnames, not wildcards: '{raw}'"
         raise ValueError(msg)
     return host
+
+
+def refused_hosts_note(sandbox: Sandbox, seen: int) -> str:
+    """Tell the agent which hosts a command was refused, or ``""``.
+
+    A program often reports a refused host badly, above all when an allowed host
+    redirected it there. The agent then works around a download that the user
+    would have allowed, and the user is never asked.
+
+    Args:
+        sandbox: Where the command ran.
+        seen: ``len(sandbox.refused_hosts())`` before the command.
+    """
+    status = sandbox.network_status()
+    if status.get("mode") == "open":
+        return ""  # Only private addresses are refused there, and nobody can allow those.
+    allowed = status.get("hosts")
+    rules = [str(rule) for rule in allowed] if isinstance(allowed, list) else []
+    hosts: list[str] = []
+    for raw in sandbox.refused_hosts()[seen:]:
+        # Sandboxed code picks these names, so only plain public hostnames are repeated.
+        with contextlib.suppress(ValueError):
+            host = validate_thread_host(raw)
+            if host not in hosts and not is_domain_allowed(host, rules):
+                hosts.append(host)
+    if not hosts:
+        return ""
+    return (
+        f"[The sandbox network refused: {', '.join(hosts[:_MAX_THREAD_HOSTS])}. An allowed host "
+        "may have redirected there. If the task or its check needs it, ask the user for access "
+        "with your permission tool before working around it: the final check starts in a fresh "
+        "sandbox without your workaround. If you have no such tool, report the host.]"
+    )
 
 
 class RequestHostAccessTool(Tool):
