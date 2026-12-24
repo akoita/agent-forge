@@ -142,6 +142,8 @@ async function openFolder(page: Page, home: string, folder: string): Promise<voi
   await page.getByRole("button", { name: "Open folder", exact: true }).first().click();
   const picker = page.getByRole("dialog", { name: "Open a folder" });
   // On macOS the picker starts in the real home folder, whatever HOME says, so the path is typed.
+  // The first listing writes its own folder in the field, so the path is typed once it is there.
+  await expect(picker.getByRole("heading", { name: /^Inside / })).toBeVisible();
   if (home) await picker.getByLabel("Folder path").fill(path.join(home, folder));
   else await picker.getByText(`${folder}/`, { exact: true }).click();
   await expect(picker.getByLabel("Folder path")).toHaveValue(new RegExp(`/${folder}$`));
