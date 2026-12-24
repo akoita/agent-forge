@@ -52,7 +52,7 @@ Set **Check each thread with** in the same settings, for example `mvn -q test`. 
 
 Studio has no per-tool integrations. The agent's prompt states the sandbox's facts, and the model configures each tool from them:
 
-- It may write only in the workspace, `$HOME` and the temp directory. Both stay for the sandbox's lifetime and are private to it.
+- It may write only in the workspace, `$HOME` and the temp directory, all private to it. `$HOME` stays for the sandbox's lifetime. The native Linux sandbox empties the temp directory after each command, so the prompt tells the agent to keep logs under `$HOME`.
 - The user database agrees with `$HOME`: the sandbox user's home in `/etc/passwd` is the sandbox's `$HOME`. A program that asks for its home that way, such as a JVM a build tool starts without the tool's own options, finds the same caches and proxy settings.
 - Toolchains and package caches from your home, such as `~/.gradle/caches`, are mounted read-only.
 - Your `~/.m2/repository` also shows in the sandbox's `$HOME`, at the same place. Large files there are links to your copy, and small files (16 KB or less) are private copies, because tools rewrite small status and metadata files in place. Any tool that reads it finds what you downloaded; its writes and new downloads stay in the sandbox.

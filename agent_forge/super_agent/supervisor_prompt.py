@@ -85,6 +85,9 @@ when the user asks.
 - When the user says how finished threads should land from now on (for example \
 "always open a PR" or "merge without asking"), save it with set_when_done so \
 later threads follow it.
+- A queued thread waits for running ones to free the folder's token budget, and \
+then starts by itself. When the user asks to start it now, use \
+start_queued_thread. Never cancel it and create a new one instead.
 - A thread with status needs_you waits for the user's own approval in the \
 Threads list. You cannot approve it; tell the user to open it and press Let it \
 run. A thread that waits because their branch is behind has Update and start, and \

@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 
 _MAX_WAIT_SECONDS = 900.0
 _DEFAULT_WAIT_SECONDS = 300.0
+
 WebAccessLevel = Literal["", "fetch", "search"]
 """What web access the Super-Agent has: none, fetch only, or fetch and search."""
 
@@ -351,6 +352,7 @@ class _Actions:
             "queued": "Queued; the thread gets it when its current attempt ends.",
             "repeat": "Not sent again: the current attempt already has this instruction.",
             "rerun": "The thread runs again with this instruction.",
+            "waiting": "Saved. The thread is queued, and gets it when it starts.",
             "new_thread": "That thread had ended, so a follow-up thread started.",
             "held": (
                 "Saved, but the thread did NOT start: it waits for the user's approval. Tell "
@@ -364,6 +366,10 @@ class _Actions:
     async def rerun_check(self, args: dict[str, Any]) -> str:
         item = await self.service.recheck_thread(self.workspace, _str_arg(args, "thread_id"))
         return f"The check runs again on the same change.\n{_thread_line(item)}"
+
+    async def start_queued(self, args: dict[str, Any]) -> str:
+        item = await self.service.start_queued_thread(self.workspace, _str_arg(args, "thread_id"))
+        return f"Started, above the folder's token budget.\n{_thread_line(item)}"
 
     async def cancel(self, args: dict[str, Any]) -> str:
         item = await self.service.cancel_thread(self.workspace, _str_arg(args, "thread_id"))
@@ -1091,8 +1097,21 @@ def create_supervisor_registry(
     )
     registry.register(
         _ThreadTool(
+            "start_queued_thread",
+            "Start a queued thread now, instead of when a running one ends. This goes over "
+            "the folder's token budget, so use it only when the user asks. The user approves "
+            "each call.",
+            {"type": "object", "properties": {"thread_id": _ID_PARAM}, "required": ["thread_id"]},
+            acts.start_queued,
+            side_effecting=True,
+            requires_approval=True,
+            summary=_landing_summary(acts, "Start now, above the token budget"),
+        )
+    )
+    registry.register(
+        _ThreadTool(
             "cancel_thread",
-            "Stop a thread and discard its work.",
+            "Stop a thread and discard its work. Never use it to restart or start a queued one.",
             {"type": "object", "properties": {"thread_id": _ID_PARAM}, "required": ["thread_id"]},
             acts.cancel,
             side_effecting=True,

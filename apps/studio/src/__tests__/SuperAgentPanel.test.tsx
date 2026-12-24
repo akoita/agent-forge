@@ -403,6 +403,24 @@ describe("SuperAgentPanel", () => {
     expect(onRetryThread).toHaveBeenLastCalledWith(stopped.id, undefined, true);
   });
 
+  it("lets a thread queued for budget run now, and shows what a thread used (#770)", async () => {
+    const user = userEvent.setup();
+    const queued = thread({
+      status: "queued", live: false, waits_for_budget: true, current_step: "", tokens: 0, cost_usd: 0,
+      detail: "Waits for a running thread to finish, then starts on its own. Let it run starts it now.",
+    });
+    const handlers = renderPanel({ threads: [queued], selectedThreadId: queued.id });
+    expect(screen.queryByText(/tokens/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Let it run/ }));
+    expect(handlers.onApproveThread).toHaveBeenCalledWith(queued.id);
+    cleanup();
+
+    const running = thread({ tokens: 12_400, cost_usd: 0.021 });
+    renderPanel({ threads: [running], selectedThreadId: running.id });
+    expect(screen.getByText("12k tokens · $0.021")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Let it run/ })).not.toBeInTheDocument();
+  });
+
   it("shows a Stop button for a running thread", async () => {
     const user = userEvent.setup();
     const running = thread();

@@ -461,6 +461,8 @@ export interface SuperThread {
   earlier_result?: boolean;
   /** Its check failed and its change is kept, so only the check can run again. */
   can_recheck?: boolean;
+  /** It is queued for the folder's token budget; letting it run starts it now. */
+  waits_for_budget?: boolean;
   tokens?: number;
   cost_usd?: number;
 }

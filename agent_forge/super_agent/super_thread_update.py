@@ -167,6 +167,7 @@ class ThreadUpdateMixin(_ThreadServiceState):
                     self._rt(ticket.ticket_id).add("state", "Starts on the older code, as you said")
                 try:
                     ledger.update_ticket_metadata(ticket.ticket_id, update)
+                    self._queued_here.add(ticket.ticket_id)
                 except (KeyError, InvalidTicketTransitionError) as exc:
                     _logger.warning("Could not release thread %s: %s", ticket.ticket_id, exc)
         if held:

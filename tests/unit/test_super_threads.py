@@ -414,6 +414,7 @@ def test_supervisor_tools_start_list_and_read(repo: Path) -> None:
             "wait_for_threads",
             "message_thread",
             "rerun_check",
+            "start_queued_thread",
             "cancel_thread",
             "integrate_thread",
             "open_pull_request",
