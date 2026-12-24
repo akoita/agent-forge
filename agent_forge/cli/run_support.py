@@ -105,6 +105,19 @@ def _validate_outputs(
         sys.exit(2)
 
 
+def _validate_protected_paths(paths: tuple[str, ...], verify_command: str | None) -> None:
+    """Refuse ``--protect-path`` that would do nothing or cannot match, before the run."""
+    from agent_forge.agent.check_integrity import normalize_protected_paths
+
+    if paths and verify_command is None:
+        msg = "--protect-path needs --verify-command: it protects the files that check relies on."
+        raise click.UsageError(msg)
+    try:
+        normalize_protected_paths(paths)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
+
+
 def _validate_verification_mode(command: str | None, queue_backend: str | None) -> None:
     if command is not None and (queue_backend is not None or not command.strip()):
         msg = "--verify-command requires direct mode and a non-empty command."
@@ -140,6 +153,7 @@ async def _run_agent(
     the live stream events (``--output-format stream-json``). *allow_changes*
     names the changes in connected services that need no answer in this run.
     """
+    from agent_forge.agent.check_integrity import describe_protected_paths
     from agent_forge.agent.contracts import resolve_completion_contract
     from agent_forge.agent.models import AgentRun
     from agent_forge.agent.runner import (
@@ -159,6 +173,10 @@ async def _run_agent(
     task += describe_outputs(outputs)
     sandbox_config = _build_sandbox_config(cfg, repo_path=repo)
     agent_config = _build_agent_config(cfg, provider_name, profile=profile, repo_path=repo)
+    if verify_command is not None:
+        task += describe_protected_paths(
+            agent_config.protected_paths, allowed=agent_config.allow_check_changes
+        )
     prompt_scope = profile.prompt_scope if profile else None
     completion_contract = resolve_completion_contract(
         profile=profile,
@@ -321,6 +339,8 @@ async def _execute_with_workspace(
             base_revision=base_revision,
             initial_patch=initial_patch,
             outputs=outputs,
+            protected_paths=agent_run.config.protected_paths,
+            allow_check_changes=agent_run.config.allow_check_changes,
         )
         if verify_command is not None
         else nullcontext()
@@ -616,6 +636,8 @@ def _build_cli_overrides(
     done_condition: str | None = None,
     judge: bool | None = None,
     context_reset_tokens: int | None = None,
+    protect_path: tuple[str, ...] = (),
+    allow_check_changes: bool = False,
 ) -> dict[str, Any] | None:
     """Collect non-empty CLI overrides into config dotted keys."""
     mapping = {
@@ -638,6 +660,8 @@ def _build_cli_overrides(
         "agent.thinking_level": thinking_level.lower() if thinking_level is not None else None,
         "agent.thinking_budget_tokens": thinking_budget,
         "subagents.enabled": subagents,
+        "verify.protected_paths": list(protect_path) if protect_path else None,
+        "verify.allow_check_changes": True if allow_check_changes else None,
         "sandbox.image": sandbox_image,
         "sandbox.dockerfile": sandbox_dockerfile,
         "sandbox.setup_command": setup_command,
@@ -692,6 +716,10 @@ def _add_verification_rows(table: Any, run: Any) -> None:
     verification = run.verification
     table.add_row("Verification", verification.reason)
     table.add_row("Base revision", verification.base_revision)
+    integrity = verification.integrity
+    if integrity is not None:
+        label = "Check files changed (allowed)" if integrity.allowed else "Check files changed"
+        table.add_row(label, ", ".join(integrity.touched) or "none")
     if verification.patch:
         table.add_row("Patch", "saved (path below)")
     if verification.artifacts:

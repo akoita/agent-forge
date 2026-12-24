@@ -1069,6 +1069,9 @@ async def _finish_run(
                 "stderr": run.verification.stderr,
                 "kind": run.verification.kind,
                 "artifacts": run.verification.artifact_manifest(),
+                "integrity": asdict(run.verification.integrity)
+                if run.verification.integrity is not None
+                else None,
             },
             iteration=run.iterations,
         )
