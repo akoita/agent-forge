@@ -10,6 +10,7 @@ import contextlib
 import functools
 import ipaddress
 import os
+import posixpath
 import re
 import tempfile
 from abc import ABC, abstractmethod
@@ -83,6 +84,15 @@ PROTECTED_WORKSPACE_PATHS: tuple[str, ...] = (
     ".agent-forge/plugins",
     ".agents/plugins",
 )
+
+
+def protected_workspace_path(rel: str) -> str:
+    """The entry of :data:`PROTECTED_WORKSPACE_PATHS` that *rel* is or lies in, or ``""``.
+
+    Case is ignored, as macOS and Windows disks ignore it.
+    """
+    path = posixpath.normpath(rel).lower() + "/"
+    return next((p for p in PROTECTED_WORKSPACE_PATHS if path.startswith(f"{p}/")), "")
 
 
 #: Git metadata the sandbox mounts read-only as well. Host git reads each linked

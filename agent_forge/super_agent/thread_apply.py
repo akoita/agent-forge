@@ -84,6 +84,11 @@ def _changed(cwd: Path, env: dict[str, str] | None, old_rev: str, new_rev: str) 
     return [p for p in proc.stdout.decode(errors="surrogateescape").split("\0") if p]
 
 
+def changed_files(cwd: Path, old_rev: str, new_rev: str) -> list[str]:
+    """Paths that differ between two revisions, relative to the repository."""
+    return _changed(cwd, None, old_rev, new_rev)
+
+
 def _check_rel(rel: str) -> None:
     """Refuse a path that leaves the folder or reaches into a ``.git`` directory.
 
@@ -351,4 +356,11 @@ def prepare_resolution(
     )
 
 
-__all__ = ["ApplyError", "ApplyResult", "Resolution", "apply_change", "prepare_resolution"]
+__all__ = [
+    "ApplyError",
+    "ApplyResult",
+    "Resolution",
+    "apply_change",
+    "changed_files",
+    "prepare_resolution",
+]
