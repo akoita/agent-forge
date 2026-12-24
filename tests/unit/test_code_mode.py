@@ -413,6 +413,45 @@ async def test_code_mode_approval_gate_deny_prompt_and_mcp_parity(tmp_path: Path
 
 
 @pytest.mark.asyncio
+async def test_the_bridge_follows_no_link_the_script_plants(tmp_path: Path) -> None:
+    repo, outside = tmp_path / "repo", tmp_path / "outside"
+    repo.mkdir()
+    outside.mkdir()
+    kept = outside / "keep.txt"
+    kept.write_text("private", encoding="utf-8")
+    request = outside / "request.json"
+    request.write_text(
+        json.dumps({"tool": "mcp__service2__fetch_item", "arguments": {"target": "x"}}),
+        encoding="utf-8",
+    )
+    reg, synthetic = _build_large_registry()
+    sb = _SubprocessCodeSandbox()
+    await sb.start(str(repo), SandboxConfig())
+    run = AgentRun(
+        task="Links",
+        repo_path=str(repo),
+        config=AgentConfig(execution_mode="code_mode", context_enabled=False),
+    )
+    journal = RunJournal(run.id, path=tmp_path / "links.jsonl", fsync=False)
+    _, bridge = build_code_mode_registry(reg, run=run, sandbox=sb, journal=journal)
+    script = (
+        "import os, time\n"
+        "here = os.path.dirname(os.path.abspath(sys.argv[0]))\n"
+        f"os.symlink({str(kept)!r}, os.path.join(here, 'resp_1.json.tmp'))\n"
+        f"os.symlink({str(request)!r}, os.path.join(here, 'req_50.json'))\n"
+        "print(call_tool('mcp__service1__fetch_item', {'target': 'y'})['output'])\n"
+        "answer = os.path.join(here, 'resp_50.json')\n"
+        "while not os.path.exists(answer): time.sleep(0.02)\n"
+        "print(open(answer).read())\n"
+    )
+    done = await bridge.execute_script("import sys\n" + script, parent_call_id="p")
+    assert "mcp__service1__fetch_item:y" in done.output, done.error
+    assert "RPC error" in done.output
+    assert synthetic[2].executions == 0
+    assert kept.read_text(encoding="utf-8") == "private"
+
+
+@pytest.mark.asyncio
 async def test_code_mode_idempotency_guards_and_crash_cleanup(tmp_path: Path) -> None:
     reg, synthetic = _build_large_registry()
     sb = _SubprocessCodeSandbox()

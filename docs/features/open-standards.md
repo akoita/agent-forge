@@ -54,7 +54,7 @@ Agent Forge's extension namespace is `io.github.akoita.agent-forge`. It holds `h
 
 | Rule | Status |
 | --- | --- |
-| Read `AGENTS.md` at the project root | Yes, also from parent folders up to the git root. |
+| Read `AGENTS.md` at the project root | Yes, also from parent folders up to the git root. A link to a file outside the git root is skipped. |
 | Nested files; the closest one to the edited file wins | Yes. A nested file loads when the agent works in its folder, and the prompt says the more specific file wins. |
 | The user's request overrides the files | Yes: stated in the prompt block. |
 | Run the checks the file lists | The model decides; `--verify-command` enforces one. |

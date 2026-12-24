@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import tempfile
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -15,6 +13,7 @@ from agent_forge.acp.git_repo import (
     pick_remote,
     remote_links,
 )
+from agent_forge.contained_files import read_file, write_file
 from agent_forge.git_freshness import check_branch
 from agent_forge.git_remote import describe_remote
 from agent_forge.host_git import UnsafeGitDirError, safe_git_argv
@@ -156,7 +155,7 @@ class WorkspaceBridge(WorkspaceFiles):
         if target.stat().st_size > max_bytes:
             msg = f"Image exceeds {max_bytes} bytes: {rel_path!r}"
             raise PayloadTooLargeError(msg)
-        return target.read_bytes(), media_type
+        return read_file(self._root, target.relative_to(self._root).as_posix()), media_type
 
     def write_file(self, rel_path: str, content: str) -> dict[str, Any]:
         """Atomically write UTF-8 *content* to *rel_path* inside the workspace root."""
@@ -168,21 +167,8 @@ class WorkspaceBridge(WorkspaceFiles):
         if target.exists() and target.is_dir():
             msg = f"Target is a directory: {rel_path!r}"
             raise ValueError(msg)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        resolved_parent = target.parent.resolve()
-        if not self._is_within_root(resolved_parent):
-            msg = f"Parent directory escapes workspace boundary: {rel_path!r}"
-            raise ValueError(msg)
-        fd, tmp_name = tempfile.mkstemp(prefix=".af-tmp-", dir=str(resolved_parent))
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(raw)
-                handle.flush()
-            os.replace(tmp_name, target)
-        except Exception:
-            if os.path.exists(tmp_name):
-                os.unlink(tmp_name)
-            raise
+        # The path is resolved: a link put there since then is refused, not followed.
+        write_file(self._root, target.relative_to(self._root).as_posix(), raw)
         stat = target.stat()
         rel = target.relative_to(self._root).as_posix()
         return {"path": rel, "size": len(raw), "mtime_ns": stat.st_mtime_ns}
