@@ -45,6 +45,7 @@ from agent_forge.sandbox.jvm_env import (
     host_maven_repository,
     write_maven_settings,
 )
+from agent_forge.sandbox.launch_spec import LaunchSpec, Mount, to_bwrap_argv
 from agent_forge.sandbox.limits import launch_env, limit_plan, limit_prefix, parse_memory
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.output_stream import OutputSink, current_sink
@@ -375,20 +376,34 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
     async def _run_command(
         self, command: str, *, timeout_seconds: int, setup: bool = False
     ) -> ExecResult:
-        read_fd = self._seccomp_fd()
+        argv, fds = self._prepare_launch(command, setup=setup)
         try:
-            argv = self._build_bwrap_argv(command, seccomp_fd=read_fd, setup=setup)
             process = await asyncio.create_subprocess_exec(
                 *argv,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=dict(self._launch_env),
-                pass_fds=(read_fd,),
+                pass_fds=fds,
             )
         finally:
-            os.close(read_fd)
+            _close_all(fds)
         return await self._collect(process, timeout_seconds=timeout_seconds)
+
+    def _prepare_launch(
+        self, command: str, *, setup: bool = False
+    ) -> tuple[list[str], tuple[int, ...]]:
+        """The argv that runs *command* and the descriptors it inherits.
+
+        The caller closes the descriptors once the child has started.
+        Launchers other than bubblewrap override this (RFC-016).
+        """
+        read_fd = self._seccomp_fd()
+        try:
+            return self._build_bwrap_argv(command, seccomp_fd=read_fd, setup=setup), (read_fd,)
+        except BaseException:
+            os.close(read_fd)
+            raise
 
     def _seccomp_fd(self) -> int:
         """A pipe holding the seccomp filter; bwrap reads it once."""
@@ -605,20 +620,20 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         """Start a resumable PTY or pipe session inside bubblewrap."""
         self._ensure_running()
         assert self._sessions is not None  # noqa: S101
-        read_fd = self._seccomp_fd()
+        argv, fds = self._prepare_launch(command)
         try:
             return await self._sessions.start(
-                self._build_bwrap_argv(command, seccomp_fd=read_fd),
+                argv,
                 command_label=command,
                 env=dict(self._launch_env),
                 pty_enabled=pty,
                 max_duration_seconds=max_duration_seconds,
                 initial_wait_seconds=wait_seconds,
                 max_bytes=max_bytes,
-                pass_fds=(read_fd,),
+                pass_fds=fds,
             )
         finally:
-            os.close(read_fd)
+            _close_all(fds)
 
     def _collect_toolchain_ro_binds(self) -> list[str]:
         candidates: list[Path] = []
@@ -643,23 +658,23 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             binds.append(resolved)
         return binds
 
-    def _home_binds(self) -> list[str]:
+    def _home_binds(self) -> list[Mount]:
         """Bind the sandbox's private cache or home, with views of the host caches."""
-        binds: list[str] = []
+        binds: list[Mount] = []
         if self._setup_cache_dir is None and self._config.writable_cache_mounts:
             # One cache and home per sandbox, network on or off, kept between
             # commands so a tool's setup or download is not lost after each
             # command, private to this sandbox and removed when it stops (#665).
             self._setup_cache_dir = create_setup_cache_dir()
         if self._setup_cache_dir is not None:
-            binds.extend(["--bind", self._setup_cache_dir, "/cache"])
+            binds.append(Mount("bind", "/cache", self._setup_cache_dir))
             home = Path(self._setup_cache_dir) / "home"
         else:
             # Without the cache, $HOME is still one private folder kept between
             # commands and removed when the sandbox stops, as the prompt says.
             if self._home_dir is None:
                 self._home_dir = tempfile.mkdtemp(prefix="agent-forge-home-")
-            binds.extend(["--bind", self._home_dir, _OFFLINE_HOME])
+            binds.append(Mount("bind", _OFFLINE_HOME, self._home_dir))
             home = Path(self._home_dir)
         if self._passwd_path is None:
             # Programs that read the user database, not $HOME, see the same home.
@@ -673,79 +688,70 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             )
         return binds
 
-    def _build_bwrap_argv(self, command: str, *, seccomp_fd: int, setup: bool = False) -> list[str]:
-        """Argv that runs *command* in the sandbox.
+    def _launch_spec(self, command: str, *, setup: bool = False) -> LaunchSpec:
+        """Every decision about how *command* runs, for any launcher (RFC-016).
 
-        Order: resource limits, then ``nsenter`` into the shared network
-        namespace, then ``bwrap`` with its own user, PID, IPC and UTS
-        namespaces, no capabilities, no nested user namespaces and the
-        seccomp filter read from *seccomp_fd*, which the launch passes on.
+        The command joins the shared network namespace, then gets its own
+        user, PID, IPC and UTS namespaces, no capabilities and no nested user
+        namespaces. The root is read-only except the workspace, ``/tmp`` and
+        the sandbox's private home or cache.
         """
         assert self._repo_path is not None  # noqa: S101
-        assert self._bwrap_path is not None  # noqa: S101
         assert self._holder is not None  # noqa: S101
-        assert self._nsenter_path is not None  # noqa: S101
+        workspace = self._config.workspace_path
 
-        argv = [
-            *self._limit_prefix,
-            *self._holder.nsenter_prefix(self._nsenter_path),
-            self._bwrap_path,
-            "--unshare-user",
-            "--disable-userns",
-            "--unshare-pid",
-            "--unshare-ipc",
-            "--unshare-uts",
-            "--unshare-cgroup-try",
-            "--cap-drop",
-            "ALL",
-            "--clearenv",
-            "--die-with-parent",
-            "--new-session",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--tmpfs",
-            "/tmp",  # noqa: S108
+        mounts: list[Mount] = [
+            Mount("proc", "/proc"),
+            Mount("dev", "/dev"),
+            Mount("tmpfs", "/tmp"),  # noqa: S108
+            *self._home_binds(),
         ]
-        argv.extend(self._home_binds())
-
-        for host_path in _READ_ONLY_DIRS:
-            if Path(host_path).exists():
-                argv.extend(["--ro-bind", host_path, host_path])
+        mounts.extend(
+            Mount("ro_bind", host_path, host_path)
+            for host_path in _READ_ONLY_DIRS
+            if Path(host_path).exists()
+        )
         if self._passwd_path is not None and Path("/etc/passwd").exists():
-            argv.extend(["--ro-bind", self._passwd_path, "/etc/passwd"])
-
-        for toolchain_path in self._collect_toolchain_ro_binds():
-            argv.extend(["--ro-bind", toolchain_path, toolchain_path])
-
+            mounts.append(Mount("ro_bind", "/etc/passwd", self._passwd_path))
+        mounts.extend(Mount("ro_bind", path, path) for path in self._collect_toolchain_ro_binds())
         git_dir = linked_worktree_git_dir(self._repo_path)
         if git_dir is not None:
-            argv.extend(["--ro-bind", git_dir, git_dir])
-
-        argv.extend(["--bind", self._repo_path, self._config.workspace_path])
+            mounts.append(Mount("ro_bind", git_dir, git_dir))
+        mounts.append(Mount("bind", workspace, self._repo_path))
         pinned = pinned_git_marker(self._repo_path)
         if pinned is not None:
             git_path, is_dir = pinned
-            argv.extend(
-                [
-                    "--bind" if is_dir else "--ro-bind",
-                    git_path,
-                    f"{self._config.workspace_path}/.git",
-                ]
-            )
-        for host_path, rel in protected_workspace_paths(self._repo_path):
-            argv.extend(["--ro-bind", host_path, f"{self._config.workspace_path}/{rel}"])
-        argv.extend(["--remount-ro", "/", "--chdir", self._config.workspace_path])
+            mounts.append(Mount("bind" if is_dir else "ro_bind", f"{workspace}/.git", git_path))
+        mounts.extend(
+            Mount("ro_bind", f"{workspace}/{rel}", host_path)
+            for host_path, rel in protected_workspace_paths(self._repo_path)
+        )
 
         env_vars = self._build_env_vars(setup=setup)
-        for key, value in env_vars.items():
-            argv.extend(["--setenv", key, value])
-
         shell_path = "/bin/bash" if Path("/bin/bash").exists() else "/bin/sh"
-        argv.extend(["--seccomp", str(seccomp_fd), "--", shell_path, "-lc"])
-        argv.extend([_KEEP_PATH_SCRIPT, shell_path, env_vars["PATH"], command])
-        return argv
+        return LaunchSpec(
+            argv=(shell_path, "-lc", _KEEP_PATH_SCRIPT, shell_path, env_vars["PATH"], command),
+            chdir=workspace,
+            env=env_vars,
+            mounts=tuple(mounts),
+            namespace_holder_pid=self._holder.pid,
+        )
+
+    def _build_bwrap_argv(self, command: str, *, seccomp_fd: int, setup: bool = False) -> list[str]:
+        """Argv that runs *command* in the sandbox: resource limits, ``nsenter``, ``bwrap``.
+
+        The seccomp filter is read from *seccomp_fd*, which the launch passes on.
+        """
+        assert self._bwrap_path is not None  # noqa: S101
+        return [
+            *self._limit_prefix,
+            *to_bwrap_argv(
+                self._launch_spec(command, setup=setup),
+                bwrap_path=self._bwrap_path,
+                nsenter_path=self._nsenter_path,
+                seccomp_fd=seccomp_fd,
+            ),
+        ]
 
     def _build_env_vars(self, *, setup: bool = False) -> dict[str, str]:
         use_cache = self._setup_cache_dir is not None or self._config.writable_cache_mounts
@@ -789,6 +795,12 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
 _KEEP_PATH_SCRIPT = 'case ":$PATH:" in *":$1:"*) ;; *) PATH="$1:$PATH" ;; esac; eval "$2"'
 
 _REAP_TIMEOUT_SECONDS = 5.0
+
+
+def _close_all(fds: Sequence[int]) -> None:
+    for fd in fds:
+        with contextlib.suppress(OSError):
+            os.close(fd)
 
 
 async def _kill_and_reap(process: asyncio.subprocess.Process) -> None:
