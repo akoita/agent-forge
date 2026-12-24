@@ -60,6 +60,7 @@ def test_markdown_lists_changes_commands_and_the_check(recorded: str) -> None:
     assert "- `echo 'date' false`: exit 1, 1.5 s" in text
     assert "- `make check`: passed" in text
     assert "2 tool calls" in text
+    assert "Files changed by a command are not listed." in text
 
 
 def test_status_prints_the_receipt(recorded: str) -> None:

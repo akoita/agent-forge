@@ -119,6 +119,8 @@ class ThreadNetworkMixin(_ThreadServiceState):
         )
         with contextlib.suppress(asyncio.InvalidStateError):
             answer.set_result(allow)
+        # Answered: the summary below must not show the request as still open.
+        rt.host_request = None
         self._changed.set()
         return self._summary(ticket)
 
