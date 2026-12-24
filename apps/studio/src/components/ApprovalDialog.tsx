@@ -15,12 +15,12 @@ function formatInputPreview(rawInput: unknown): string {
     return "";
   }
   if (typeof rawInput === "string") {
-    return rawInput;
+    return visibleText(rawInput);
   }
   try {
-    return JSON.stringify(rawInput, null, 2);
+    return visibleText(JSON.stringify(rawInput, null, 2));
   } catch {
-    return String(rawInput);
+    return visibleText(String(rawInput));
   }
 }
 
@@ -33,7 +33,7 @@ function ActionPreview({ request }: { request: PermissionRequest }) {
   const { rawInput, title } = request.toolCall;
   const command = field(rawInput, "command");
   if (typeof command === "string" && command.trim()) {
-    return <pre className="approval-input approval-command">{`$ ${command}`}</pre>;
+    return <pre className="approval-input approval-command">{`$ ${visibleText(command)}`}</pre>;
   }
   const operations = field(rawInput, "operations");
   if (title === "apply_patch" && Array.isArray(operations)) {
@@ -43,7 +43,7 @@ function ActionPreview({ request }: { request: PermissionRequest }) {
           const action = String(field(op, "action") ?? "change");
           return (
             <li key={idx} className={`approval-op op-${action}`}>
-              <span className="approval-op-action">{action}</span> <code>{String(field(op, "path") ?? "?")}</code>
+              <span className="approval-op-action">{action}</span> <code>{visibleText(String(field(op, "path") ?? "?"))}</code>
             </li>
           );
         })}
@@ -67,9 +67,9 @@ const NETWORK_TITLES: Record<string, string> = {
 function NetworkRequestBody({ request }: { request: PermissionRequest }) {
   const { rawInput } = request.toolCall;
   const mode = String(field(rawInput, "mode") ?? "");
-  const reason = String(field(rawInput, "reason") ?? "").trim();
+  const reason = visibleText(String(field(rawInput, "reason") ?? "").trim());
   const rawHosts = field(rawInput, "hosts");
-  const hosts = Array.isArray(rawHosts) ? rawHosts.map(String) : [];
+  const hosts = Array.isArray(rawHosts) ? rawHosts.map((host) => visibleText(String(host))) : [];
   const facts: Record<string, string> = {
     registries: "Package registries only, such as pypi.org or registry.npmjs.org. Other hosts stay blocked.",
     allowlist: `${hosts.join(", ")}, plus package registries. Other hosts stay blocked.`,
@@ -300,7 +300,7 @@ export function ApprovalDialog({ request, queueLength = 1, onRespond }: Approval
           </details>
         ) : policy ? (
           <>
-            <div>{policy.reason}</div>
+            <div>{visibleText(policy.reason)}</div>
             <div className="approval-rule">
               <span className="approval-rule-label">Rule</span> <code>{policy.rule || policy.category}</code>
               {policy.mode ? <span className="approval-rule-mode"> · approval mode {policy.mode}</span> : null}

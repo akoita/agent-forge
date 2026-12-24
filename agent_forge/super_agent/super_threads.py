@@ -110,6 +110,7 @@ from agent_forge.super_agent.super_thread_state import (
     ThreadSettings,
     ThreadStatus,
     _git_out,
+    _host_run_text,
     _landed_detail,
     _merge_blocker,
     _outcome_text,
@@ -1164,19 +1165,34 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             await self._land_finished(root, ticket)
         self._changed.set()
 
-    async def _land_finished(self, root: Path, ticket: Ticket) -> None:
-        """Do what the folder's policy says with a thread that just committed its work."""
-        ticket_id, rt = ticket.ticket_id, self._rt(ticket.ticket_id)
+    def _landing_policy(self, root: Path, ticket: Ticket) -> str:
+        """The folder's policy, or ``ask`` when this thread's work must wait for the user."""
+        rt = self._rt(ticket.ticket_id)
         policy: str = self.on_ready(root)
         if is_private_copy(root) and policy != "apply":
             # No branch or remote to land on: "merge" applies to the folder instead.
             policy = "apply_one" if policy == "merge" else "ask"
         if policy == "apply" and not passed_its_check(ticket):
             rt.add("state", "Waits for you: only work that passed its check applies by itself")
-            policy = "ask"
-        elif policy not in ("ask", "pull_request") and check_timed_out(ticket):
+            return "ask"
+        if policy not in ("ask", "pull_request") and check_timed_out(ticket):
             rt.add("state", "Waits for you: its check did not finish in time")
-            policy = "ask"
+            return "ask"
+        return policy
+
+    async def _land_finished(self, root: Path, ticket: Ticket) -> None:
+        """Do what the folder's policy says with a thread that just committed its work."""
+        ticket_id, rt = ticket.ticket_id, self._rt(ticket.ticket_id)
+        policy = self._landing_policy(root, ticket)
+        if policy in ("merge", "apply", "apply_one"):
+            try:
+                files = await self.host_run_files(root, [ticket_id])
+            except ThreadError as exc:
+                rt.add("error", str(exc))
+                return
+            if files:
+                rt.add("state", f"Waits for you: {_host_run_text(files)}")
+                return
         if policy == "ask":
             return
         rt.merging = True
