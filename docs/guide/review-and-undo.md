@@ -1,0 +1,62 @@
+# Review and undo
+
+See exactly what the agent did, keep the good parts, and take back the rest.
+
+## Read the receipt
+
+Each turn that used a tool ends with a **Turn receipt**. Click it to open it.
+
+| Line | What to look for |
+| --- | --- |
+| Files changed | A file you did not expect. Click it to open it. |
+| Commands run | Whether your tests ran, and whether they say `ok`. |
+| Problems reported | What the agent could not do, such as a missing tool. |
+
+**Copy as Markdown** copies it, for example into a pull request.
+
+The mark at the top right sums up the last turn:
+
+| Mark | Meaning |
+| --- | --- |
+| Running | The agent is working. |
+| Unchecked | The turn ended and no separate check ran. Normal when you work with the Agent, even if it ran your tests. |
+| Passed | A separate check ran after the work and passed. |
+| Failed | The separate check failed, the turn hit an error, or you stopped it. |
+
+Click the mark to see the last command and its output. **Rerun** runs it again, and **Ask agent to fix** writes the request for you.
+
+[Super-Agent threads](super-agent.md) and [`agent-forge run`](terminal.md#let-it-finish-a-task-alone) run a separate check with the command you give them.
+
+## Accept or reject changes
+
+Choose **Changes** at the top right.
+
+- **Accept** marks a change as read. The file already has it.
+- **Reject** takes back only that change.
+- The keys `j` and `k` move between changes, `a` accepts and `r` rejects.
+
+To see changes before they reach your files, switch from **Live** to **Staged**. The agent then works on a copy, and **Accept** writes to your folder.
+
+## Go back
+
+Move the mouse over one of your messages and choose **Rewind**.
+
+![The Rewind menu on a message, with its three choices](images/rewind.png)
+
+| Choice | Files | Chat |
+| --- | --- | --- |
+| Rewind files and conversation | Back to before that message | Back to before that message |
+| Rewind files only | Back to before that message | Stays |
+| Rewind conversation only | Stay | Back to before that message |
+
+Going back to an older message also takes back everything after it, **including your own edits since then**. To try another way and keep the first one, choose **Fork** instead: it opens a second chat from that point.
+
+Rewound by mistake? If you have the `agent-forge` command, run `agent-forge chat --resume latest` in the project's folder and type `/rewind undo`. Your files come back. Removed messages do not.
+
+## What cannot be undone
+
+- Files that Git ignores, and files over 10 MB, are not saved, so Rewind leaves them.
+- Saved points last 14 days.
+- Anything sent outside your computer stays sent, such as a comment on GitHub.
+
+Rewind is not a backup. Commit work you care about.

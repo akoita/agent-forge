@@ -60,7 +60,7 @@ This spends provider credits. Pass an Agent Forge model profile from `agent-forg
 export GEMINI_API_KEY=...   # the key the profile's provider needs
 harbor run -p plugins/harbor_adapter/smoke_task \
   --agent plugins.harbor_adapter.agent:AgentForgeHarborAgent \
-  --model gemini-4-hydrogen \
+  --model gemini-helium \
   --ak max_iterations=30 --ak max_cost_usd=0.50 \
   -o jobs --job-name af-live-smoke -y
 ```
@@ -78,8 +78,52 @@ Pass options as `--ak key=value`.
 | `max_cost_usd` | none | Spend cap per trial |
 | `command_timeout_seconds` | `600` | Cap for each shell command |
 | `oracle_task_dir` | none | Task directory, required with `--model agent-forge/oracle` |
+| `spend_ledger` | none | Ledger file that caps total spend across trials and jobs |
+| `spend_cap_usd` | none | Total cap for `spend_ledger`; needs `max_cost_usd` |
+| `isolate_git_history` | `false` | Hide Git commits that `HEAD` cannot reach while the agent runs |
 
 Harbor enforces its own agent timeout from `task.toml` by cancelling the trial.
+
+## Cap total spend across trials
+
+`max_cost_usd` caps one trial. To cap a whole benchmark campaign, give every job the same ledger file and cap:
+
+```bash
+harbor run -d terminal-bench@2.0 \
+  --agent plugins.harbor_adapter.agent:AgentForgeHarborAgent \
+  --model anthropic-haiku55 \
+  --ak max_cost_usd=0.15 \
+  --ak spend_ledger=$HOME/bench/ledger.json --ak spend_cap_usd=5 \
+  -o jobs --job-name tb2-haiku -y
+```
+
+```mermaid
+sequenceDiagram
+    participant T as Trial
+    participant L as Ledger file (flock)
+    participant M as Model
+    T->>L: reserve max_cost_usd
+    L-->>T: grant min(request, cap - committed)
+    T->>M: run with the granted cap
+    T->>L: settle with the real cost
+```
+
+- Each live trial reserves its `max_cost_usd` before the first model call. Near the end of the budget it gets only what is left.
+- When less than $0.005 is left, the trial fails at start with `Spend cap reached`, and no model is called.
+- The cap is fixed when the file is created. A later job may lower it, never raise it.
+- A trial that crashes keeps its full reservation counted, so the ledger errs on spending less.
+- The agent checks its cap after each model call, so one trial can overshoot its grant by at most one call.
+- The ledger uses `fcntl.flock`, so it works for parallel trials on one POSIX host, not across machines.
+
+## Hide later Git history
+
+Some benchmark images ship the full upstream clone, so the fixing commit is reachable with `git log --all`. Pass `--ak isolate_git_history=true` to stop that:
+
+1. Before the run, the adapter copies `.git` to the host, then deletes every ref except the branch `HEAD` is on, and prunes what `HEAD` cannot reach.
+2. The agent runs and sees only `HEAD` and its ancestors.
+3. After the run, the adapter puts the pruned objects back, without touching `HEAD`, the index or branches, so a verifier can still check out files from later commits.
+
+The result records `git_history.commits_before` and `commits_visible`. The trial fails at start if refs still reach commits beyond `HEAD`, and fails at the end if an original ref is still unreadable. Rerun such a trial: its grade would be wrong.
 
 ## Recorded metadata
 
@@ -88,7 +132,7 @@ Every trial records these fields under `agent_result.metadata` in Harbor's `resu
 | Field | Example |
 | --- | --- |
 | `harness_version`, `harness_commit` | `0.8.0`, full git SHA of the Agent Forge checkout |
-| `model_profile`, `provider`, `model_id` | `gemini-4-hydrogen`, `gemini`, `gemini-4-hydrogen` |
+| `model_profile`, `provider`, `model_id` | `gemini-helium`, `gemini`, `gemini-helium` |
 | `reasoning` | `reasoning_effort`, `thinking_mode`, `thinking_budget_tokens`, `thinking_level` |
 | `sandbox` | `backend: harbor`, `environment_type: docker`, `workdir: /app`, `network_enabled` |
 | `budget` | `max_iterations`, `max_tokens`, `max_cost_usd`, `max_duration_seconds` |

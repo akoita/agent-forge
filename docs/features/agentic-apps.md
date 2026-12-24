@@ -105,15 +105,34 @@ example this way in CI. More: [Python SDK testing](python-sdk.md#test-your-app-w
 ## Go multi-agent
 
 When one agent is not enough, describe several in a `system.yaml` and run them
-on your machine:
+on your machine. Systems live in the optional `agent-forge-cloud` package:
 
 ```bash
-agent-forge system init my-system.yaml --template pipeline
+pip install -e packages/agent-forge-cloud
+agent-forge system init my-system.yaml --template pipeline --provider anthropic --model claude-haiku-5-5
 agent-forge system run my-system.yaml --goal "..." --repo . --live --apply
 ```
 
 Each agent's work is checked by its verify command before the next one starts.
 See [Systems](../system-spec.md#live-runs-on-your-machine).
+
+## Ship it
+
+- **Logs:** an app shows only Agent Forge's warnings and errors, and your own
+  logging setup is left alone. Set `AGENT_FORGE_LOGGING_LEVEL=INFO` for step
+  logs and the run summary, or set the level of the `agent_forge` logger.
+- **Same behavior on every machine:** by default an `Agent` also loads the
+  skills in your home folder (such as `~/.claude/skills`) and your plugins.
+  Turn them off for a deployed app:
+
+```python
+from agent_forge.config import load_config
+
+config = load_config()
+config.skills.user = False
+config.plugins.enabled = False
+agent = Agent(config=config, provider="anthropic", model="claude-haiku-5-5")
+```
 
 ## Live results
 

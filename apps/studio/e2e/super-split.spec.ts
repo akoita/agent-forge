@@ -62,9 +62,9 @@ test("the Super-Agent keeps one header bar and a draggable thread divider", asyn
   await page.getByRole("button", { name: "Super-Agent" }).click();
 
   // The thread summary sits in the panel header: no second bar under it.
-  const panel = page.getByRole("complementary", { name: "Super-Agent" });
-  const header = panel.locator(".agent-panel-header");
-  const toggle = header.getByRole("button", { name: /All threads/ });
+  const panel = page.getByRole("complementary", { name: "Chat" });
+  const header = page.getByRole("group", { name: "Chat controls" });
+  const toggle = header.getByRole("button", { name: /^Threads/ });
   await expect(toggle).toBeVisible();
   await expect(panel.getByRole("region", { name: "Threads" })).toHaveCount(0);
   await toggle.click();

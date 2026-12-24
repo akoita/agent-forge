@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ToolCallEntry } from "../components/ToolCallCard";
 import type {
   ACPConnectionState,
@@ -16,6 +16,7 @@ import type {
   PromptOptions,
   SessionConfigOption,
   SessionInfo,
+  SessionMoveResult,
   SessionRole,
   SessionUpdate,
   AgentErrorInfo,
@@ -50,7 +51,15 @@ export interface TurnOutcome {
 }
 
 export type TimelineEntry =
-  | { kind: "user"; id: string; text: string; images?: PromptImageInput[]; context?: PromptContext[] }
+  | {
+      kind: "user";
+      id: string;
+      text: string;
+      images?: PromptImageInput[];
+      context?: PromptContext[];
+      /** Who took the turn; the Agent when absent. */
+      role?: SessionRole;
+    }
   | { kind: "assistant"; id: string; text: string }
   | { kind: "thought"; id: string; text: string }
   | { kind: "receipt"; id: string; receipt: TurnReceipt }
@@ -62,19 +71,19 @@ interface UseAcpSessionOptions {
   acp: ACPTransport;
   onTurnCompleted?: () => Promise<void> | void;
   readFileBuffer?: ACPReadFileHandler;
-  /**
-   * "supervisor" drives the Super-Agent chat: it resumes the folder's latest
-   * Super-Agent conversation and lists only those. Default "agent".
-   */
-  role?: SessionRole;
   /** Sign in again after the bridge dropped, before reopening the socket. */
   reauthenticate?: () => Promise<ReauthResult>;
   /** The bridge came back with another token: the page must connect again. */
   onSignedOut?: () => void;
 }
 
-function sessionRole(info: SessionInfo): SessionRole {
-  return info._meta?.role === "supervisor" ? "supervisor" : "agent";
+function sessionRole(info: SessionInfo | undefined): SessionRole {
+  return info?._meta?.role === "supervisor" ? "supervisor" : "agent";
+}
+
+/** Older Studios opened a Super-Agent chat before you wrote in it: leave those out. */
+function listed(sessions: SessionInfo[]): SessionInfo[] {
+  return sessions.filter((info) => sessionRole(info) === "agent" || info._meta?.turnCount !== 0);
 }
 
 function normalizeDiffPath(rawPath: string, workspaceRoot: string): string {
@@ -98,19 +107,9 @@ export function useAcpSession({
   acp,
   onTurnCompleted,
   readFileBuffer,
-  role = "agent",
   reauthenticate,
   onSignedOut,
 }: UseAcpSessionOptions) {
-  const ofRole = useCallback(
-    (list: SessionInfo[]) => list.filter((info) => sessionRole(info) === role),
-    [role],
-  );
-  const openSession = useCallback(
-    (cwd: string) =>
-      role === "supervisor" ? acp.newSession(cwd, { role }) : acp.newSession(cwd),
-    [acp, role],
-  );
   const [connectionState, setConnectionState] = useState<ACPConnectionState>(
     acp.getConnectionState(),
   );
@@ -133,6 +132,8 @@ export function useAcpSession({
   /** Each tool call's title and kind, so a diff it produces can be labelled. */
   const toolTitlesRef = useRef<Map<string, { title: string; kind: string }>>(new Map());
   const [permissionQueue, setPermissionQueue] = useState<PermissionRequest[]>([]);
+  /** Who you picked for the next message, by session; until you pick, the last turn's agent. */
+  const [pickedRoles, setPickedRoles] = useState<Record<string, SessionRole>>({});
   const [usage, setUsage] = useState<UsageReport | null>(null);
   const [network, setNetwork] = useState<NetworkStatus | null>(null);
   const [agentError, setAgentError] = useState("");
@@ -141,9 +142,15 @@ export function useAcpSession({
   const [healthNonce, setHealthNonce] = useState(0);
 
   const activeSessionRef = useRef<string | null>(null);
+  const sessionsRef = useRef<SessionInfo[]>(sessions);
+  sessionsRef.current = sessions;
   /** Sessions loaded on this connection: switching back to one needs no replay. */
   const loadedRef = useRef<Map<string, SessionConfigOption[]>>(new Map());
   /** Worktree of each session that has one, from session/new and session/load. */
+  /** Folder each loaded session works in: without a project, one of its own. */
+  const [folders, setFolders] = useState<Record<string, string>>({});
+  const foldersRef = useRef(folders);
+  foldersRef.current = folders;
   const [worktrees, setWorktrees] = useState<Record<string, SessionWorktreeInfo | null>>({});
   /** The chat was started and not reset, so a dropped connection comes back on its own. */
   const wantConnectedRef = useRef(false);
@@ -158,7 +165,6 @@ export function useAcpSession({
   }, [activeSessionId]);
 
   useEffect(() => {
-    // A chat without editor buffers (the Super-Agent) leaves the handler alone.
     if (!readFileBuffer) return undefined;
     acp.setReadFileHandler(readFileBuffer);
     return () => acp.setReadFileHandler(null);
@@ -186,7 +192,18 @@ export function useAcpSession({
     loadedRef.current.set(sessionId, result.configOptions);
     const tree = result._meta?.agentForge?.worktree ?? null;
     setWorktrees((all) => ({ ...all, [sessionId]: tree }));
+    const folder = result._meta?.cwd || workspaceRootRef.current;
+    setFolders((all) => (all[sessionId] === folder ? all : { ...all, [sessionId]: folder }));
   }, []);
+
+  /** The folder a session's paths are in; known from the list before it loads. */
+  const folderOf = useCallback(
+    (sessionId: string): string =>
+      foldersRef.current[sessionId] ||
+      sessionsRef.current.find((info) => info.sessionId === sessionId)?.cwd ||
+      workspaceRootRef.current,
+    [],
+  );
 
   const nextId = useCallback((prefix: string): string => {
     entryCounterRef.current += 1;
@@ -206,7 +223,8 @@ export function useAcpSession({
             if (last && last.kind === "user") {
               return [...prev.slice(0, -1), { ...last, text: last.text + text }];
             }
-            return [...prev, { kind: "user", id: nextId("usr"), text }];
+            const by = update._meta?.agentForge?.role;
+            return [...prev, { kind: "user", id: nextId("usr"), text, ...(by ? { role: by } : {}) }];
           });
           break;
         }
@@ -216,6 +234,8 @@ export function useAcpSession({
           const keptReceipt = parseReceipt(update._meta);
           const keptError = parseAgentError(update._meta);
           if (keptReceipt || keptError) {
+            // The last replayed turn sets the Verify pill, as the live turn did (#713).
+            if (isActive) setVerification(turnVerification(keptReceipt, keptError?.title ?? null, "end_turn"));
             setTimeline((prev) => {
               const prompt = [...prev].reverse().find((entry) => entry.kind === "user");
               return [
@@ -301,7 +321,7 @@ export function useAcpSession({
             setDiffs((prev) => {
               const next = [...prev];
               for (const diffBlock of incomingDiffs) {
-                const normPath = normalizeDiffPath(diffBlock.path, workspaceRootRef.current);
+                const normPath = normalizeDiffPath(diffBlock.path, folderOf(sessionId));
                 const diffId = `${update.toolCallId}:${normPath}`;
                 const existingIdx = next.findIndex((item) => item.id === diffId);
                 const record: PendingDiffItem = {
@@ -360,6 +380,12 @@ export function useAcpSession({
           setConfigOptions(update.configOptions);
           break;
         }
+        case "session_info_update": {
+          const { title } = update;
+          if (!title) break;
+          setSessions((prev) => prev.map((info) => (info.sessionId === sessionId ? { ...info, title } : info)));
+          break;
+        }
         case "current_mode_update": {
           if (!isActive) break;
           setConfigOptions((prev) =>
@@ -371,7 +397,7 @@ export function useAcpSession({
         }
       }
     },
-    [nextId, updateTimeline],
+    [folderOf, nextId, updateTimeline],
   );
 
   useEffect(() => {
@@ -471,7 +497,7 @@ export function useAcpSession({
   }, [acp]);
 
   const startSessionFlow = useCallback(
-    async (workspaceRoot: string) => {
+    async (workspaceRoot: string, options: { fresh?: boolean; session?: string } = {}) => {
       workspaceRootRef.current = workspaceRoot;
       setAgentError("");
       await acp.connect();
@@ -484,11 +510,15 @@ export function useAcpSession({
       setImageInputSupported(promptCaps?.image === true);
 
       const listResp = await acp.listSessions(workspaceRoot || undefined);
-      setSessions(ofRole(listResp.sessions));
+      setSessions(listed(listResp.sessions));
 
-      // Reopen the newest session for this folder, so a reload keeps the
-      // conversation instead of starting another empty one (#452).
-      const resume = ofRole(listResp.sessions)[0];
+      // Reopen the session on screen last (`session`), else the newest for this
+      // folder, so a reload keeps the conversation instead of starting another
+      // empty one (#452). `fresh` starts a new one, unless the newest is still empty.
+      const open = listed(listResp.sessions).filter((info) => !info._meta?.archived);
+      const newest: SessionInfo | undefined = open[0];
+      const last = open.find((info) => info.sessionId === options.session) ?? newest;
+      const resume = !options.fresh ? last : newest?._meta?.turnCount === 0 ? newest : undefined;
       if (workspaceRoot && resume) {
         activeSessionRef.current = resume.sessionId;
         setActiveSessionId(resume.sessionId);
@@ -503,16 +533,16 @@ export function useAcpSession({
             .catch(() => undefined);
         }
       } else if (workspaceRoot) {
-        const created = await openSession(workspaceRoot);
+        const created = await acp.newSession(workspaceRoot);
         activeSessionRef.current = created.sessionId;
         setActiveSessionId(created.sessionId);
         remember(created.sessionId, created);
         setConfigOptions(created.configOptions);
         const refreshed = await acp.listSessions(workspaceRoot);
-        setSessions(ofRole(refreshed.sessions));
+        setSessions(listed(refreshed.sessions));
       }
     },
-    [acp, ofRole, openSession, remember, role],
+    [acp, remember],
   );
 
   /**
@@ -571,18 +601,18 @@ export function useAcpSession({
     setVerification({ status: "idle", detail: "New session ready" });
     try {
       const created = options.worktree
-        ? await acp.newSession(cwd, { role, worktree: true })
-        : await openSession(cwd);
+        ? await acp.newSession(cwd, { worktree: true })
+        : await acp.newSession(cwd);
       activeSessionRef.current = created.sessionId;
       setActiveSessionId(created.sessionId);
       remember(created.sessionId, created);
       setConfigOptions(created.configOptions);
       const listResp = await acp.listSessions(cwd);
-      setSessions(ofRole(listResp.sessions));
+      setSessions(listed(listResp.sessions));
     } catch (err) {
       setAgentError(err instanceof Error ? err.message : "Failed to create ACP session.");
     }
-  }, [acp, ofRole, openSession, remember, role]);
+  }, [acp, remember]);
 
   const submitPrompt = useCallback(
     async (
@@ -597,8 +627,11 @@ export function useAcpSession({
         return null;
       }
       if (context.length > 0) {
-        options = { ...options, context: contextBlocks(context, workspaceRootRef.current ?? "") };
+        options = { ...options, context: contextBlocks(context, folderOf(sessionId)) };
       }
+      const by = options.role ?? "agent";
+      const ownRole = sessionRole(sessionsRef.current.find((info) => info.sessionId === sessionId));
+      options = { ...options, role: by === ownRole ? undefined : by };
       const sentImages = images.map(({ mimeType, data }) => ({ mimeType, data }));
       setAgentError("");
       setVerification({ status: "running", detail: "Running agent turn" });
@@ -608,6 +641,7 @@ export function useAcpSession({
           kind: "user",
           id: nextId("usr"),
           text: trimmed,
+          role: by,
           ...(sentImages.length > 0 ? { images: sentImages } : {}),
           ...(context.length > 0 ? { context } : {}),
         },
@@ -615,7 +649,7 @@ export function useAcpSession({
       setSessionRunning(sessionId, true);
       try {
         const res =
-          options.dryRun || options.context
+          options.dryRun || options.context || options.role
           ? await acp.sendPrompt(sessionId, trimmed, sentImages, options)
           : sentImages.length
             ? await acp.sendPrompt(sessionId, trimmed, sentImages)
@@ -644,7 +678,7 @@ export function useAcpSession({
         }
         if (workspaceRootRef.current) {
           const listResp = await acp.listSessions(workspaceRootRef.current);
-          setSessions(ofRole(listResp.sessions));
+          setSessions(listed(listResp.sessions));
         }
         await onTurnCompleted?.();
         return { stopReason: res.stopReason, receipt, failed: Boolean(runError) };
@@ -664,7 +698,7 @@ export function useAcpSession({
         setPermissionQueue((prev) => prev.filter((item) => item.sessionId !== sessionId));
       }
     },
-    [acp, nextId, ofRole, onTurnCompleted, setSessionRunning, updateTimeline],
+    [acp, folderOf, nextId, onTurnCompleted, setSessionRunning, updateTimeline],
   );
 
   const cancelTurn = useCallback(() => {
@@ -751,14 +785,14 @@ export function useAcpSession({
       }
       if (workspaceRootRef.current) {
         const listResp = await acp.listSessions(workspaceRootRef.current);
-        setSessions(ofRole(listResp.sessions));
+        setSessions(listed(listResp.sessions));
       }
       return result;
     } catch (err) {
       setAgentError(err instanceof Error ? err.message : "Could not merge the session.");
       return null;
     }
-  }, [acp, ofRole]);
+  }, [acp]);
 
   /** Rename a session; the list reloads so every view shows the new title. */
   /** Run a plan change on the open session and keep the document it returns. */
@@ -815,6 +849,104 @@ export function useAcpSession({
     [acp],
   );
 
+  const refreshSessions = useCallback(async (): Promise<SessionInfo[]> => {
+    const { sessions: all } = await acp.listSessions(workspaceRootRef.current || undefined);
+    const next = listed(all);
+    setSessions(next);
+    return next;
+  }, [acp]);
+
+  /** Show a session this view may not have listed yet, such as one just moved here. */
+  const openSession = useCallback(
+    async (sessionId: string) => {
+      try {
+        await refreshSessions();
+      } catch {
+        // The session opens all the same; the list catches up later.
+      }
+      if (activeSessionRef.current !== sessionId) await selectSession(sessionId, true);
+    },
+    [refreshSessions, selectSession],
+  );
+
+  /** After a session left the list: show the newest one still there, or a new one. */
+  const leaveSession = useCallback(
+    async (sessionId: string) => {
+      const rest = await refreshSessions();
+      if (activeSessionRef.current !== sessionId) return;
+      const next = rest.find((info) => info.sessionId !== sessionId && !info._meta?.archived);
+      if (next) await selectSession(next.sessionId);
+      else await createNewSession();
+    },
+    [createNewSession, refreshSessions, selectSession],
+  );
+
+  const forgetSession = useCallback((sessionId: string) => {
+    loadedRef.current.delete(sessionId);
+    const without = <T,>(all: Record<string, T>): Record<string, T> => {
+      const next = { ...all };
+      delete next[sessionId];
+      return next;
+    };
+    setTimelines(without);
+    setPlans(without);
+    setPickedRoles(without);
+    setWorktrees(without);
+  }, []);
+
+  /** Put a session away, or bring it back. */
+  const archiveSession = useCallback(
+    async (sessionId: string, archived: boolean): Promise<boolean> => {
+      if (!acp.archiveSession) return false;
+      setAgentError("");
+      try {
+        await acp.archiveSession(sessionId, archived);
+        if (archived) await leaveSession(sessionId);
+        else await refreshSessions();
+        return true;
+      } catch (err) {
+        setAgentError(err instanceof Error ? err.message : "Could not archive the session.");
+        return false;
+      }
+    },
+    [acp, leaveSession, refreshSessions],
+  );
+
+  /** Delete a session for good. */
+  const deleteSession = useCallback(
+    async (sessionId: string): Promise<boolean> => {
+      if (!acp.deleteSession) return false;
+      setAgentError("");
+      try {
+        await acp.deleteSession(sessionId);
+        await leaveSession(sessionId);
+        forgetSession(sessionId);
+        return true;
+      } catch (err) {
+        setAgentError(err instanceof Error ? err.message : "Could not delete the session.");
+        return false;
+      }
+    },
+    [acp, forgetSession, leaveSession],
+  );
+
+  /** Move a conversation without a project into the folder `path`. Errors reach the caller. */
+  const moveSession = useCallback(
+    async (sessionId: string, path: string): Promise<SessionMoveResult> => {
+      if (!acp.moveSession) throw new Error("This bridge cannot move conversations.");
+      const moved = await acp.moveSession(sessionId, path);
+      try {
+        await leaveSession(sessionId);
+      } catch (err) {
+        // It moved all the same: only this list is behind.
+        setAgentError(err instanceof Error ? err.message : "Could not reload the conversations.");
+      }
+      forgetSession(sessionId);
+      return moved;
+    },
+    [acp, forgetSession, leaveSession],
+  );
+
   /**
    * Start a new session from turn `turn` (1-based) of the open one: its
    * messages up to that turn and, unless `code` is false, its files.
@@ -829,7 +961,7 @@ export function useAcpSession({
         await selectSession(result.sessionId, true);
         if (workspaceRootRef.current) {
           const listResp = await acp.listSessions(workspaceRootRef.current);
-          setSessions(ofRole(listResp.sessions));
+          setSessions(listed(listResp.sessions));
         }
         return result;
       } catch (err) {
@@ -837,7 +969,7 @@ export function useAcpSession({
         return null;
       }
     },
-    [acp, ofRole, selectSession],
+    [acp, selectSession],
   );
 
   const markDiffApplied = useCallback((diffId: string, applied: boolean) => {
@@ -894,6 +1026,14 @@ export function useAcpSession({
     };
   }, [acp, connectionState, onSignedOut, reauthenticate, retryTick, selectSession]);
 
+  /** Reconnect a chat that gave up when the bridge refused to renew the sign-in. */
+  const resumeConnection = useCallback(() => {
+    if (!workspaceRootRef.current) return;
+    wantConnectedRef.current = true;
+    reconnectAttemptRef.current = 0;
+    setRetryTick((n) => n + 1);
+  }, []);
+
   const reset = useCallback(() => {
     wantConnectedRef.current = false;
     acp.disconnect();
@@ -907,8 +1047,10 @@ export function useAcpSession({
     setPlanEntries([]);
     setPlans({});
     setTimelines({});
+    setPickedRoles({});
     loadedRef.current.clear();
     setWorktrees({});
+    setFolders({});
     setDiffs([]);
     setVerification({ status: "idle", detail: "No verification run yet" });
     setPermissionQueue([]);
@@ -920,8 +1062,31 @@ export function useAcpSession({
     setModelHealth({ status: "unknown" });
   }, [acp]);
 
-  const timeline = (activeSessionId && timelines[activeSessionId]) || EMPTY_TIMELINE;
+  const stored = (activeSessionId && timelines[activeSessionId]) || EMPTY_TIMELINE;
+  const ownRole = sessionRole(sessions.find((info) => info.sessionId === activeSessionId));
+  // The bridge names a turn's agent only when it differs from the session's own.
+  const timeline = useMemo(
+    () =>
+      ownRole === "agent"
+        ? stored
+        : stored.map((entry) => (entry.kind === "user" && !entry.role ? { ...entry, role: ownRole } : entry)),
+    [ownRole, stored],
+  );
+  const lastTurnRole = useMemo(() => {
+    const last = timeline.filter((entry) => entry.kind === "user").at(-1);
+    return last?.kind === "user" ? (last.role ?? "agent") : ownRole;
+  }, [ownRole, timeline]);
+  const turnRole = (activeSessionId && pickedRoles[activeSessionId]) || lastTurnRole;
+  /** Pick who takes the next message of the open conversation; nothing is sent. */
+  const setTurnRole = useCallback((next: SessionRole) => {
+    const sessionId = activeSessionRef.current;
+    if (sessionId) setPickedRoles((all) => ({ ...all, [sessionId]: next }));
+  }, []);
   const promptRunning = Boolean(activeSessionId && running[activeSessionId]);
+  // Read from the open chat, so switching to one that is still working shows it.
+  const shownVerification: VerificationSummary = promptRunning
+    ? { status: "running", detail: "The agent is working" }
+    : verification;
   const activeQueue = permissionQueue.filter((item) => item.sessionId === activeSessionId);
 
   return {
@@ -938,8 +1103,10 @@ export function useAcpSession({
     removePlanComment,
     canEditPlan: Boolean(acp.editPlan && acp.commentOnPlan),
     timeline,
+    turnRole,
+    setTurnRole,
     diffs,
-    verification,
+    verification: shownVerification,
     pendingPermission: activeQueue[0] ?? null,
     pendingPermissionCount: activeQueue.length,
     /** Approvals waiting in every session, shown or not. */
@@ -948,6 +1115,8 @@ export function useAcpSession({
     runningSessionIds: Object.keys(running),
     /** The open session's own worktree, if it has one. */
     activeWorktree: (activeSessionId && worktrees[activeSessionId]) || null,
+    /** Folder the open session works in; "" until it has loaded. */
+    activeFolder: (activeSessionId && folders[activeSessionId]) || "",
     mergeSession,
     canMerge: Boolean(acp.mergeSession),
     canCompare: Boolean(acp.sessionReceipts),
@@ -965,6 +1134,13 @@ export function useAcpSession({
     canRewind: Boolean(acp.listCheckpoints && acp.rewind),
     renameSession,
     canRename: Boolean(acp.renameSession),
+    openSession,
+    archiveSession,
+    canArchive: Boolean(acp.archiveSession),
+    deleteSession,
+    canDelete: Boolean(acp.deleteSession),
+    moveSession,
+    canMove: Boolean(acp.moveSession),
     forkSession,
     canFork: Boolean(acp.forkSession),
     /** Sessions with an approval waiting, by id. */
@@ -976,6 +1152,7 @@ export function useAcpSession({
     cancelTurn,
     changeConfigOption,
     respondPermission,
+    resumeConnection,
     reset,
   };
 }

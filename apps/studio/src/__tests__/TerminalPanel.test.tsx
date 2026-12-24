@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TerminalPanel } from "../components/TerminalPanel";
 import type { WebSocketLike } from "../services/acpClient";
 
@@ -28,6 +28,10 @@ class MockTermSocket implements WebSocketLike {
   }
 
   close(): void {}
+
+  emitClose(): void {
+    for (const cb of this.listeners.get("close") ?? []) cb({ code: 1006 });
+  }
 
   emitOpen(): void {
     for (const cb of this.listeners.get("open") ?? []) cb({});
@@ -60,7 +64,8 @@ describe("TerminalPanel", () => {
     act(() => {
       sock!.emitOpen();
     });
-    expect(screen.getByText("Connected")).toBeInTheDocument();
+    // A working terminal does not announce that it works.
+    expect(screen.queryByText("Connecting...")).not.toBeInTheDocument();
     expect(JSON.parse(sock!.sent[0])).toEqual({ type: "resize", cols: 80, rows: 24 });
 
     act(() => {
@@ -68,6 +73,36 @@ describe("TerminalPanel", () => {
       sock!.emitJson({ type: "exit", code: 0 });
     });
     expect(screen.getByText("Exited (0)")).toBeInTheDocument();
+  });
+
+  it("signs in again and retries once when the bridge refuses the socket", async () => {
+    const socks: MockTermSocket[] = [];
+    const factory = function TermFactory(url: string) {
+      socks.push(new MockTermSocket(url));
+      return socks[socks.length - 1];
+    } as unknown as new (url: string) => WebSocketLike;
+    const onReauthenticate = vi.fn().mockResolvedValue("ok");
+    render(
+      <TerminalPanel
+        open
+        connected
+        wsUrl="ws://127.0.0.1:8765/ws/terminal"
+        webSocketFactory={factory}
+        onClose={() => {}}
+        onReauthenticate={onReauthenticate}
+      />,
+    );
+    await act(async () => socks[0].emitClose());
+    expect(onReauthenticate).toHaveBeenCalledTimes(1);
+    expect(socks).toHaveLength(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // Refused again: say so instead of looping, and leave Reconnect to the user.
+    await act(async () => socks[1].emitClose());
+    expect(onReauthenticate).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("The terminal could not connect");
+    await act(async () => screen.getByRole("button", { name: "Reconnect" }).click());
+    expect(socks).toHaveLength(3);
   });
 
   it("rejects WebSocket URLs carrying query tokens", () => {

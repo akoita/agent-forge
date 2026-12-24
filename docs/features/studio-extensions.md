@@ -4,7 +4,7 @@ See which skills, plugins and hooks the agent loads for the open folder, and run
 
 ## What it does
 
-- The **Extensions** view lists what the bridge loads for the open folder, in three tabs: **Skills**, **Plugins** and **Hooks**. Each tab shows its count.
+- The **Extensions** view lists what the bridge loads for the open folder, in three tabs: **Skills**, **Plugins** and **Hooks**. The open tab shows its count. A fourth tab, **Connections**, manages the services your agents may use ([guide](connections.md)).
 - A skill row shows its name, where it comes from (project, user or a plugin) and its description. **Use** writes `/<skill-name> ` into the prompt box. **Open** opens a project skill's `SKILL.md` in the editor.
 - A plugin row shows its version, layout, and the skills, MCP servers and hooks it brings. Anything the loader skipped is listed under the row with the reason.
 - A hook row shows the event, the tools it matches, its command and the file or plugin it comes from.
@@ -29,7 +29,7 @@ flowchart LR
 
 | Action | Result |
 | --- | --- |
-| **Extensions** in the activity bar, or **Show skills, plugins and hooks** in the palette | Open or close the view |
+| **Extensions** in the activity bar, or **Show skills, plugins, hooks and connections** in the palette | Open or close the view |
 | **Use** on a skill | Put `/<skill-name> ` in the prompt box, ready for your request |
 | Type `/` in the prompt box | Pick a command or a skill with the arrow keys and `Enter` |
 | **Reload** in the view | Read the folder again after you add or change a skill, plugin or hook file |
@@ -47,7 +47,7 @@ The same lists are available without Studio: `agent-forge skills list`, `agent-f
 
 ## Limits
 
-- The view is read-only. Install, remove, enable and allow happen in files and in your user config.
+- The Skills, Plugins and Hooks tabs are read-only. Install, remove, enable and allow happen in files and in your user config.
 - A skill with the name of a built-in command (`/plan`, `/compact`, and so on) is listed but not offered as a slash command. The model can still load it.
 - The Super-Agent's own chat offers no skill commands and runs no hooks. Its threads do.
 - Hook decisions are not shown in the timeline yet, beyond the tool error the model reads.

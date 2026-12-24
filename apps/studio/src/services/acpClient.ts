@@ -32,6 +32,7 @@ import type {
   AttributionResult,
   ForkResult,
   SessionMergeResult,
+  SessionMoveResult,
   SessionTurnReceipt,
 } from "../types/acp";
 import {
@@ -40,6 +41,9 @@ import {
   FORK_SESSION_METHOD,
   MERGE_SESSION_METHOD,
   RENAME_SESSION_METHOD,
+  ARCHIVE_SESSION_METHOD,
+  DELETE_SESSION_METHOD,
+  MOVE_SESSION_METHOD,
   SESSION_RECEIPTS_METHOD,
   PLAN_COMMENT_METHOD,
   PLAN_EDIT_METHOD,
@@ -139,6 +143,9 @@ function parsePolicy(meta: unknown): PermissionPolicy | undefined {
     rule: text("rule"),
     mode: text("mode"),
     suggestedPattern: text("suggestedPattern") || undefined,
+    ...(Array.isArray(raw.privateDetails) && raw.privateDetails.length > 0
+      ? { privateDetails: raw.privateDetails as PermissionPolicy["privateDetails"] }
+      : {}),
   };
 }
 
@@ -156,6 +163,7 @@ function parseUsageReport(params: Record<string, unknown>): UsageReport | null {
     runId: typeof params.runId === "string" ? params.runId : "",
     usage: {
       totalTokens: num("total_tokens"),
+      budgetTokens: num(typeof raw.budget_tokens === "number" ? "budget_tokens" : "total_tokens"),
       promptTokens: num("prompt_tokens"),
       completionTokens: num("completion_tokens"),
       costUsd: num("cost_usd"),
@@ -417,8 +425,11 @@ export class WebSocketACPClient implements ACPTransport {
     }
     prompt.push(...(options.context ?? []));
     const params: Record<string, unknown> = { sessionId, prompt };
-    if (options.dryRun) {
-      params._meta = { agentForge: { dryRun: true } };
+    const forge: Record<string, unknown> = {};
+    if (options.dryRun) forge.dryRun = true;
+    if (options.role) forge.role = options.role;
+    if (Object.keys(forge).length > 0) {
+      params._meta = { agentForge: forge };
     }
     return this.call<SessionPromptResult>("session/prompt", params);
   }
@@ -429,6 +440,18 @@ export class WebSocketACPClient implements ACPTransport {
 
   async renameSession(sessionId: string, title: string): Promise<{ sessionId: string; title: string }> {
     return this.call(RENAME_SESSION_METHOD, { sessionId, title });
+  }
+
+  async archiveSession(sessionId: string, archived: boolean): Promise<{ sessionId: string; archived: boolean }> {
+    return this.call(ARCHIVE_SESSION_METHOD, { sessionId, archived });
+  }
+
+  async deleteSession(sessionId: string): Promise<{ sessionId: string }> {
+    return this.call(DELETE_SESSION_METHOD, { sessionId });
+  }
+
+  async moveSession(sessionId: string, path: string): Promise<SessionMoveResult> {
+    return this.call<SessionMoveResult>(MOVE_SESSION_METHOD, { sessionId, path });
   }
 
   async forkSession(sessionId: string, turn: number, code = true): Promise<ForkResult> {

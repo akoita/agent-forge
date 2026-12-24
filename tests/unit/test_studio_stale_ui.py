@@ -58,7 +58,7 @@ class _Out:
 
 
 def _fake_npm(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]], code: int = 0) -> None:
-    monkeypatch.setattr("agent_forge.cli.studio.shutil.which", lambda _name: "/usr/bin/npm")
+    monkeypatch.setattr("agent_forge.doctor.shutil.which", lambda name: f"/usr/bin/{name}")
 
     def _run(argv: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
         calls.append(argv[1:])
@@ -118,7 +118,7 @@ def test_a_fresh_ui_is_left_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 def test_without_npm_it_prints_the_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     app = _with_package(_app(tmp_path))
     shutil.rmtree(app / "dist")
-    monkeypatch.setattr("agent_forge.cli.studio.shutil.which", lambda _name: None)
+    monkeypatch.setattr("agent_forge.doctor.shutil.which", lambda _name: None)
     out = _Out()
     _ensure_studio_ui_built(app, out)  # type: ignore[arg-type]
     assert "npm ci && npm run build" in out.lines[-1]
@@ -133,3 +133,21 @@ def test_a_failed_build_keeps_the_old_ui(tmp_path: Path, monkeypatch: pytest.Mon
     _ensure_studio_ui_built(app, out)  # type: ignore[arg-type]
     assert "failed" in out.lines[-1]
     assert "boom" in out.lines[-1]
+
+
+def test_a_windows_node_seen_from_wsl_counts_as_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # In WSL, PATH reaches Windows' npm, which hangs on a Linux checkout.
+    app = _with_package(_app(tmp_path))
+    shutil.rmtree(app / "dist")
+    windows = {"npm": "/mnt/c/Program Files/nodejs/npm", "node": None}
+    monkeypatch.setattr("agent_forge.doctor.shutil.which", lambda name: windows.get(name))
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        "agent_forge.cli.studio.subprocess.run", lambda argv, **_kw: calls.append(argv)
+    )
+    out = _Out()
+    _ensure_studio_ui_built(app, out)  # type: ignore[arg-type]
+    assert calls == []
+    assert "inside WSL" in out.lines[-1]

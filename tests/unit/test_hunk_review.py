@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_forge.acp.checkpoints import CheckpointStore, git_available
-from agent_forge.acp.hunks import file_hunks, merge
+from agent_forge.workspace_history.hunks import file_hunks, merge
+from agent_forge.workspace_history.store import CheckpointStore, git_available
 
 if TYPE_CHECKING:
     from pathlib import Path

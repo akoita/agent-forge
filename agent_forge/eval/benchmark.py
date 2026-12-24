@@ -80,6 +80,7 @@ class HarnessVariant:
         name: Label added to the profile name in the report.
         drop_tools: Built-in tools removed from the agent's tool set.
         verify_rule: Keep the system prompt's "verify your changes" instruction.
+        guidelines: Keep the shared behaviour guidelines in the system prompt.
         reasoning_effort: Effort sent to the model instead of the profile's own,
             such as ``low`` or ``medium``. ``None`` keeps the profile's value.
     """
@@ -87,6 +88,7 @@ class HarnessVariant:
     name: str = "default"
     drop_tools: frozenset[str] = frozenset()
     verify_rule: bool = True
+    guidelines: bool = True
     reasoning_effort: str | None = None
 
 
@@ -549,7 +551,10 @@ def _create_benchmark_provider(
     api_key: str,
     base_url: str | None,
 ) -> Any:
-    from agent_forge.llm.factory import provider_kwargs_from_settings
+    from agent_forge.llm.factory import (
+        CAPABILITY_OVERRIDE_PROVIDERS,
+        provider_kwargs_from_settings,
+    )
 
     api_mode = profile.api_mode
     provider_cfg = config.providers.get(profile.provider)
@@ -561,7 +566,7 @@ def _create_benchmark_provider(
     if profile.provider in ("openai", "openai-compatible", "openrouter") and api_mode != "auto":
         provider_kwargs["api_mode"] = api_mode
     merged_caps = resolve_profile_capabilities(config, profile)
-    if merged_caps and profile.provider in ("openai", "openai-compatible", "openrouter"):
+    if merged_caps and profile.provider in CAPABILITY_OVERRIDE_PROVIDERS:
         provider_kwargs["capability_overrides"] = merged_caps
     return create_provider(profile.provider, api_key, **provider_kwargs)
 
@@ -628,6 +633,7 @@ async def _run_single_attempt(
                 repo_map=repo_map_text,
                 scoped_instructions=scoped_instructions,
                 verify_rule=variant.verify_rule,
+                guidelines=variant.guidelines,
                 workspace_dir=workspace_dir,
             )
 

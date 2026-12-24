@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -13,7 +14,7 @@ if TYPE_CHECKING:
 import pytest
 
 from agent_forge.agent.approvals import ApprovalGate, ApprovalRequest
-from agent_forge.agent.models import AgentConfig, AgentRun, RunState
+from agent_forge.agent.models import AgentConfig, AgentRun, RunState, ToolInvocation
 from agent_forge.config import ForgeConfig
 from agent_forge.llm.base import Message, Role, TokenUsage
 from agent_forge.orchestration import (
@@ -355,6 +356,10 @@ class TestSuperAgentDispatcher:
         assert item.options == ["retry", "cancel"]
         assert item.detail.startswith("always failing")
         assert "FAILED tests/test_bad.py::test_bad" in item.detail
+        # The thread card shows the same output, not only the exit code (#744).
+        assert ledger.get_ticket(bad_id).metadata["check_output"] == (
+            "FAILED tests/test_bad.py::test_bad"
+        )
         assert feedback_seen and "AssertionError" in feedback_seen[0]
         readmitted = AttentionBudget().resolve_item(ledger, item.item_id, "approve")
         assert [t.verification_summary for t in readmitted] == [""]
@@ -401,6 +406,71 @@ class TestSuperAgentDispatcher:
         assert meta["usage_prompt_tokens"] == 2000
         assert meta["usage_completion_tokens"] == 200
         assert meta["usage_cost_usd"] == pytest.approx(0.003)
+
+    @pytest.mark.asyncio
+    async def test_an_answer_tickets_usage_is_recorded(self, tmp_path: Path) -> None:
+        """Read-only threads cost money too; their cards showed none (petstore run 3)."""
+        repo = _init_repo(tmp_path / "repo")
+        ledger = TicketLedger(tmp_path / "ledger")
+
+        async def _planner(*_args: Any) -> list[TicketDraft]:
+            return [TicketDraft(title="Look", goal="Explain fix.py", kind=TicketKind.INVESTIGATE)]
+
+        router = SuperAgentRouter(repo_path=repo, ledger=ledger, planner_fn=_planner)
+        (ticket,) = (await router.route_input("Look at it")).tickets
+
+        async def _worker(_ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            usage = {"prompt_tokens": 500, "completion_tokens": 50, "cost_usd": 0.0007}
+            return WorkerExecutionResult(success=True, summary="It is fine.", metadata=usage)
+
+        dispatcher = SuperAgentDispatcher(
+            repo_path=repo, ledger=ledger, worker_fn=_worker, worktree_root=tmp_path / "wts"
+        )
+        await dispatcher.run_until_idle()
+
+        done = ledger.get_ticket(ticket.ticket_id)
+        assert done.state == TicketState.READY_FOR_REVIEW
+        assert done.metadata["usage_prompt_tokens"] == 500
+        assert done.metadata["usage_cost_usd"] == pytest.approx(0.0007)
+
+    @pytest.mark.asyncio
+    async def test_reported_environment_problem_skips_the_retry(self, tmp_path: Path) -> None:
+        """A retry would hit the same broken environment at full cost (#755)."""
+        repo = _init_repo(tmp_path / "repo")
+        ledger = TicketLedger(tmp_path / "ledger")
+
+        async def _planner(*_args: Any) -> list[TicketDraft]:
+            return [TicketDraft(title="Fix", goal="Fix fix.py", scope_globs=["fix.py"])]
+
+        router = SuperAgentRouter(repo_path=repo, ledger=ledger, planner_fn=_planner)
+        (ticket,) = (await router.route_input("Fix it")).tickets
+        attempts: list[int] = []
+
+        async def _worker(ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            attempts.append(ctx.attempt)
+            (ctx.worktree_path / "fix.py").write_text("X = 1\n", encoding="utf-8")
+            problem = {"kind": "environment", "detail": "The test runner cannot start."}
+            return WorkerExecutionResult(
+                success=True, summary="tried", metadata={"reported_problems": [problem]}
+            )
+
+        async def _verifier(*_args: Any) -> TicketVerificationResult:
+            return TicketVerificationResult(passed=False, summary="bad", reason="check_failed")
+
+        dispatcher = SuperAgentDispatcher(
+            repo_path=repo,
+            ledger=ledger,
+            worker_fn=_worker,
+            verifier_fn=_verifier,
+            worktree_root=tmp_path / "wts",
+            max_verification_retries=1,
+        )
+        await dispatcher.run_until_idle()
+
+        assert attempts == [1]
+        blocked = ledger.get_ticket(ticket.ticket_id)
+        assert blocked.state == TicketState.BLOCKED_ON_HUMAN
+        assert "Not retried" in blocked.blocked_reason
 
     @pytest.mark.asyncio
     async def test_missing_verifier_hands_over_unchecked_without_integrating(
@@ -849,6 +919,17 @@ class TestSuperAgentDispatcher:
             run.iterations = 2
             run.total_tokens = TokenUsage(prompt_tokens=10, completion_tokens=5, total_tokens=15)
             run.messages.append(Message(role=Role.ASSISTANT, content="Implemented safely."))
+            problem = {"kind": "environment", "detail": "No compiler."}
+            run.tool_invocations.append(
+                ToolInvocation(
+                    tool_name="report_problem",
+                    arguments=dict(problem),
+                    result=ToolResult(output="Reported.", metadata={"problem": problem}),
+                    iteration=1,
+                    timestamp=datetime.now(UTC),
+                    duration_ms=0,
+                )
+            )
             run.state = RunState.COMPLETED
             return run
 
@@ -905,9 +986,15 @@ class TestSuperAgentDispatcher:
         assert result.success is True
         assert result.session_id
         assert result.tokens_used == 15
+        # The dispatcher skips a retry the worker said the environment would fail (#755).
+        assert result.metadata["reported_problems"] == [
+            {"kind": "environment", "detail": "No compiler."}
+        ]
         assert seen_gate == [gate]
         assert {"read_file", "apply_patch", "run_shell"}.issubset(seen_tool_names[0])
         assert {"git_push", "create_pr", "spawn_subagent"}.isdisjoint(seen_tool_names[0])
+        # A gate that reaches a person lets the thread ask for named hosts (ADR-055).
+        assert "request_host_access" in seen_tool_names[0]
         assert sandboxes[0].started_configs[0].network_enabled is False
         assert sandboxes[0].started_configs[0].writable_cache_mounts is False
         assert sandboxes[0].stop_calls == 1

@@ -331,8 +331,8 @@ class RunAccessMixin(_HostedRunState):
 
     def _owner_usage_counts(self, client_service_id: str) -> tuple[int, int]:
         now = datetime.now(UTC)
-        active_runs = 0
-        daily_runs = 0
+        # A turn of a conversation counts as a run.
+        active_runs, daily_runs = self._conversations.usage(client_service_id, now)
         seen_ids: set[str] = set()
         for record in self._records.values():
             owner = record.owner_service_id or record.request.client.service_id

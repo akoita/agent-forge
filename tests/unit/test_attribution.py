@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent_forge.acp import ACPServer, ACPSession
-from agent_forge.acp.checkpoints import git_available
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.session import SessionStore
 from agent_forge.orchestration.events import Event, EventType
+from agent_forge.workspace_history.store import git_available
 
 if TYPE_CHECKING:
     from agent_forge.agent.approvals import ApprovalGate

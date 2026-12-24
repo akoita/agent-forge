@@ -85,6 +85,39 @@ class ReportProblemTool(Tool):
         )
 
 
+def problems_from_run(run: Any) -> list[dict[str, str]]:
+    """Return the problems the agent reported during *run*, in order.
+
+    Args:
+        run: An agent run with ``tool_invocations``.
+
+    Returns:
+        One ``{"kind", "detail"}`` dict per successful ``report_problem`` call.
+    """
+    problems: list[dict[str, str]] = []
+    for invocation in getattr(run, "tool_invocations", None) or []:
+        meta = invocation.result.metadata
+        if invocation.tool_name == REPORT_PROBLEM_TOOL and isinstance(meta, dict):
+            problem = meta.get("problem")
+            if isinstance(problem, dict):
+                problems.append(
+                    {"kind": str(problem.get("kind")), "detail": str(problem.get("detail"))}
+                )
+    return problems
+
+
+def has_environment_problem(problems: Iterable[Any]) -> bool:
+    """Whether any reported problem says the environment is broken.
+
+    Args:
+        problems: ``{"kind", "detail"}`` dicts, as ``problems_from_run`` returns.
+
+    Returns:
+        True when one of them has the kind ``environment``.
+    """
+    return any(isinstance(p, dict) and p.get("kind") == "environment" for p in problems)
+
+
 def problems_from_journal(entries: Iterable[JournalEntry]) -> list[dict[str, str]]:
     """Return the problems a run reported, in order, from its journal.
 

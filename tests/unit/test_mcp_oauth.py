@@ -259,6 +259,15 @@ async def test_without_a_token_the_server_reports_how_to_authorize(
     assert "agent-forge auth mcp remote" in (status.error or "")
 
 
+@pytest.mark.parametrize(
+    "page", ["file:///etc/passwd", "javascript:alert(1)", "http://as.example/a"]
+)
+def test_a_server_cannot_make_the_browser_open_anything_else(page: str) -> None:
+    with pytest.raises(OAuthError, match="sign-in page"):
+        mcp_oauth._web_page(page)
+    assert mcp_oauth._web_page("https://as.example/a") == "https://as.example/a"
+
+
 def test_discovery_urls_follow_the_spec_order() -> None:
     assert mcp_oauth.protected_resource_urls("https://ex.com/public/mcp") == [
         "https://ex.com/.well-known/oauth-protected-resource/public/mcp",

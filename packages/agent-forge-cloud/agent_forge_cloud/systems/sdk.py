@@ -210,7 +210,7 @@ def single_agent_system(
     name: str,
     *,
     provider: str = "gemini",
-    model: str = "gemini-4-hydrogen",
+    model: str = "gemini-helium",
     verify_command: str = "",
     approval_mode: Literal["auto", "prompt", "deny"] = "prompt",
     instructions: str = "Complete bounded repository changes and verify locally.",

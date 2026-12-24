@@ -63,13 +63,6 @@ describe("viewsReducer", () => {
     expect(viewsReducer(state, { type: "toggleTray", tray: "processes" }).processes).toBe(false);
   });
 
-  it("shows the Agent or the Super-Agent in the chat slot, never both, and closing the Super-Agent goes back to the Agent", () => {
-    const superOpen = viewsReducer({ ...INITIAL_VIEWS, agent: true }, { type: "toggle", view: "superAgent" });
-    expect(superOpen).toMatchObject({ agent: false, superAgent: true });
-    expect(viewsReducer(superOpen, { type: "set", patch: { agent: true } })).toMatchObject({ agent: true, superAgent: false });
-    expect(viewsReducer(superOpen, { type: "toggle", view: "superAgent" })).toMatchObject({ agent: true, superAgent: false });
-  });
-
   it("keeps one side panel beside the chat: sessions and repo memory replace each other", () => {
     const sessions = viewsReducer({ ...INITIAL_VIEWS, agent: true }, { type: "set", patch: { sessions: true } });
     const memory = viewsReducer(sessions, { type: "toggle", view: "memory" });

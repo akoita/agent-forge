@@ -13,24 +13,24 @@ from fastapi.testclient import TestClient
 
 from agent_forge.acp.server import ACPServer
 from agent_forge.acp.server_state import _requested_role
-from agent_forge.acp.super_threads import ThreadError, ThreadService, describe_tool_call
-from agent_forge.acp.supervisor import (
-    SUPERVISOR_ROLE,
-    NullSandbox,
-    build_supervisor_prompt,
-    create_supervisor_registry,
-)
 from agent_forge.acp.ws_transport import create_acp_ws_app
 from agent_forge.agent.session import SessionStore
 from agent_forge.orchestration.events import Event, EventType
 from agent_forge.orchestration.super_agent import TicketState
 from agent_forge.orchestration.super_agent_dispatcher import FOLLOW_UPS_KEY
 from agent_forge.orchestration.super_agent_store import load_super_ledger, load_ticket_diff_files
+from agent_forge.super_agent.super_threads import ThreadError, ThreadService, describe_tool_call
+from agent_forge.super_agent.supervisor import (
+    SUPERVISOR_ROLE,
+    NullSandbox,
+    build_supervisor_prompt,
+    create_supervisor_registry,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult
+    from agent_forge.super_agent.super_dispatch import DispatchRequest, DispatchResult
 
 
 def _init_repo(path: Path) -> Path:
@@ -127,6 +127,12 @@ class _FakeWorkers:
         except asyncio.CancelledError:
             ledger.transition_ticket(tid, TicketState.CANCELLED, blocked_reason="Cancelled.")
             raise
+        if self.outcome == "blocked":
+            ledger.transition_ticket(tid, TicketState.VERIFYING)
+            ledger.transition_ticket(
+                tid, TicketState.BLOCKED_ON_HUMAN, blocked_reason="Verification failed"
+            )
+            return {"ready_for_review": [], "integrated": [], "blocked": [tid], "failed": []}
         if self.outcome == "failed":
             ledger.transition_ticket(
                 tid, TicketState.FAILED, blocked_reason="worker crashed", **self.fail_with
@@ -306,7 +312,7 @@ def test_stale_running_thread_reads_as_stopped(repo: Path) -> None:
         summary = ThreadService(dispatch_fn=_FakeWorkers()).list_threads(repo)[0]
         assert summary["id"] == item["id"]
         assert summary["status"] == "failed"
-        assert "Studio closed" in summary["detail"]
+        assert "Agent Forge closed" in summary["detail"]
         workers.gate.set()
         await _settle(service, repo, item["id"])
 
@@ -332,6 +338,7 @@ def test_supervisor_tools_start_list_and_read(repo: Path) -> None:
             "git_commit",
             "git_unstage",
             "apply_thread",
+            "apply_threads",
             "resolve_thread",
             "pull_branch",
             "read_file",
@@ -395,7 +402,7 @@ def test_session_new_reads_the_supervisor_role(tmp_path: Path) -> None:
     assert session.approval_mode == "prompt"
     summary = store.list_sessions(repo_path=tmp_path)[0]
     assert summary.role == SUPERVISOR_ROLE
-    assert summary.title == "Super-Agent"
+    assert summary.title == ""  # its first prompt names it
     restored = ACPServer(session_store=store)._restore_acp_session(
         session_id="sess_sup", raw_cwd=str(tmp_path), incoming_mcp={}
     )
@@ -447,7 +454,8 @@ def test_thread_routes_drive_a_thread(repo: Path, monkeypatch: pytest.MonkeyPatc
         assert cancel.json()["thread"]["status"] == "cancelled"
         again = client.post(f"/workspace/super/threads/{tid}/integrate", headers=headers)
         assert again.status_code == 409
-        assert workers.calls[0].verify_command == "pytest -q"
+        command = workers.calls[0].verify_command
+        assert (command() if callable(command) else command) == "pytest -q"
 
 
 def test_supervisor_chat_turn_starts_a_thread_with_only_thread_tools(
@@ -589,6 +597,44 @@ def test_merge_blocked_by_overlapping_edits_keeps_the_work_and_never_stashes(rep
     asyncio.run(scenario())
 
 
+def test_merge_blocker_names_a_snapshot_of_the_users_own_edits(repo: Path) -> None:
+    """Identical edits on both sides are the user's own work, not an overlap (#714)."""
+
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        (repo / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+        blocked = service.list_threads(repo)[0]["merge_blocked"]
+        assert "started from your uncommitted changes to app.py" in blocked
+        assert "overlap" not in blocked
+
+    asyncio.run(scenario())
+
+
+def test_merge_blocker_names_only_files_that_clash_with_the_thread(repo: Path) -> None:
+    """The user's other snapshot edits are not listed as an overlap (#734)."""
+
+    async def scenario() -> None:
+        (repo / "README.md").write_text("Original\n", encoding="utf-8")
+        _git(repo, "add", "README.md")
+        _git(repo, "commit", "-q", "-m", "readme")
+        workers = _FakeWorkers(change={"app.py": "VALUE = 2\n", "README.md": "Mine\n"})
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        await _settle(service, repo, item["id"])
+        # README.md matches the branch, like the user's own edit in a snapshot;
+        # app.py differs from it and clashes with the thread's change.
+        (repo / "README.md").write_text("Mine\n", encoding="utf-8")
+        (repo / "app.py").write_text("VALUE = 1\nOTHER = 3\n", encoding="utf-8")
+        blocked = service.list_threads(repo)[0]["merge_blocked"]
+        assert (
+            blocked == "Your uncommitted changes to app.py overlap this change. Commit them first."
+        )
+
+    asyncio.run(scenario())
+
+
 def test_finished_thread_is_committed_and_waits_by_default(repo: Path) -> None:
     async def scenario() -> None:
         service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
@@ -661,7 +707,7 @@ def test_pull_request_policy_opens_a_pr_and_leaves_the_checkout_alone(repo: Path
 
 
 def test_pull_request_failure_says_why(repo: Path) -> None:
-    from agent_forge.acp.thread_pr import PullRequestError
+    from agent_forge.super_agent.thread_pr import PullRequestError
 
     async def no_remote(root: Path, **_kw: Any) -> str:
         raise PullRequestError("This folder has no 'origin' remote to open a pull request on.")
@@ -682,7 +728,7 @@ def test_pull_request_failure_says_why(repo: Path) -> None:
 
 
 def test_open_pull_request_needs_a_github_remote(repo: Path) -> None:
-    from agent_forge.acp.thread_pr import PullRequestError, open_pull_request
+    from agent_forge.super_agent.thread_pr import PullRequestError, open_pull_request
 
     async def scenario() -> None:
         with pytest.raises(PullRequestError, match="origin"):
@@ -787,8 +833,8 @@ def test_work_that_is_gone_asks_to_run_again(repo: Path) -> None:
 
 def test_retry_runs_a_failed_thread_again_on_the_picked_model(repo: Path) -> None:
     from agent_forge.acp.protocol import model_providers
-    from agent_forge.acp.super_threads import ThreadError
     from agent_forge.config import load_config
+    from agent_forge.super_agent.super_threads import ThreadError
 
     cfg = load_config()
     mapping = model_providers(cfg)
@@ -907,7 +953,7 @@ def test_a_thread_stopped_by_its_budget_continues_from_its_work(repo: Path) -> N
 
 
 def test_an_outcome_that_repeats_the_last_error_is_shown_once() -> None:
-    from agent_forge.acp.super_threads import _ThreadRuntime
+    from agent_forge.super_agent.super_threads import _ThreadRuntime
 
     rt = _ThreadRuntime()
     rt.add("error", "Token budget exceeded")
@@ -995,7 +1041,7 @@ def test_pull_without_a_remote_says_why(repo: Path) -> None:
 def test_threads_work_in_a_folder_that_is_not_a_git_repository(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from agent_forge.acp.shadow_repo import thread_root
+    from agent_forge.super_agent.shadow_repo import thread_root
 
     monkeypatch.setattr(
         "agent_forge.orchestration.super_agent_store.USER_CONFIG_DIR", tmp_path / "user-cfg"
@@ -1138,5 +1184,158 @@ def test_a_failed_whole_check_becomes_a_fix_thread_from_the_inbox(repo: Path) ->
         assert service.snapshot(repo)["inbox"] == []
         with pytest.raises(ThreadError):
             await service.fix_inbox(repo, item.item_id)
+
+    asyncio.run(scenario())
+
+
+def test_thread_over_the_token_budget_waits_then_starts_on_its_own(repo: Path) -> None:
+    """A thread that does not fit the reserved budget queues instead of asking (petstore)."""
+    from agent_forge.config import ForgeConfig
+
+    cfg = ForgeConfig()
+    cfg.super_agent.thread_max_tokens = 10_000
+    cfg.super_agent.max_total_tokens = 20_000
+
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        service = ThreadService(dispatch_fn=workers, config_loader=lambda: cfg)
+        first = await service.start_thread(repo, title="One", instructions="Do one.")
+        second = await service.start_thread(repo, title="Two", instructions="Do two.")
+        third = await service.start_thread(repo, title="Three", instructions="Do three.")
+        assert third["status"] == "queued"
+        assert "starts on its own" in third["detail"]
+        ledger, _ = load_super_ledger(repo)
+        assert not ledger.list_inbox(unresolved_only=True), "a budget wait is not a question"
+        workers.gate.set()
+        for item in (first, second, third):
+            done = await _settle(service, repo, item["id"])
+            assert done["status"] == "ready"
+        assert len(workers.calls) == 3
+
+    asyncio.run(scenario())
+
+
+def test_a_run_that_ends_while_the_list_is_read_is_not_shown_as_stopped(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The saved state and the live state are read a moment apart (#768)."""
+
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="T", instructions="Do it.")
+        rt = service._rt(item["id"])
+        load = service._load
+
+        def _run_ends_after_the_read(root: Path) -> Any:
+            ledger = load(root)
+            monkeypatch.setattr(service, "_load", load)
+            rt.task, ended = None, rt.task
+            endings.append(ended)
+            return ledger
+
+        endings: list[Any] = []
+        monkeypatch.setattr(service, "_load", _run_ends_after_the_read)
+        assert service.list_threads(repo)[0]["status"] in ("queued", "running")
+        rt.task = endings[0]
+        workers.gate.set()
+        assert (await _settle(service, repo, item["id"]))["status"] == "ready"
+
+    asyncio.run(scenario())
+
+
+def test_check_command_saved_while_a_thread_runs_applies_to_it(repo: Path) -> None:
+    """The worker run reads the check command when it checks, not when it started."""
+
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="T", instructions="Do it.")
+        for _ in range(200):
+            if workers.calls:
+                break
+            await asyncio.sleep(0.01)
+        command = workers.calls[0].verify_command
+        assert callable(command)
+        assert not command()
+        service.update_settings(repo, verify_command="mvn -q test")
+        assert command() == "mvn -q test"
+        workers.gate.set()
+        await _settle(service, repo, item["id"])
+
+    asyncio.run(scenario())
+
+
+def test_threads_waiting_for_a_person_hold_no_budget(repo: Path) -> None:
+    """Failed checks waiting on the user must not keep queued threads from starting."""
+    from agent_forge.config import ForgeConfig
+
+    cfg = ForgeConfig()
+    cfg.super_agent.thread_max_tokens = 10_000
+    cfg.super_agent.max_total_tokens = 20_000
+
+    async def scenario() -> None:
+        workers = _FakeWorkers(outcome="blocked")
+        service = ThreadService(dispatch_fn=workers, config_loader=lambda: cfg)
+        for name in ("One", "Two", "Three"):
+            item = await service.start_thread(repo, title=name, instructions=f"Do {name}.")
+            done = await _settle(service, repo, item["id"])
+            assert done["status"] == "needs_you"
+        workers.outcome = "ready"
+        late = await service.start_thread(repo, title="Four", instructions="Do four.")
+        done = await _settle(service, repo, late["id"])
+        assert done["status"] == "ready", "nothing runs, so the new thread must start"
+
+    asyncio.run(scenario())
+
+
+def _small_budget() -> Any:
+    from agent_forge.config import ForgeConfig
+
+    cfg = ForgeConfig()
+    cfg.super_agent.thread_max_tokens = 10_000
+    cfg.super_agent.max_total_tokens = 20_000
+    return cfg
+
+
+def test_cancelling_a_running_thread_starts_a_queued_one(repo: Path) -> None:
+    """Stopping a thread frees its budget at once (petstore run 3)."""
+    cfg = _small_budget()
+
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        service = ThreadService(dispatch_fn=workers, config_loader=lambda: cfg)
+        first = await service.start_thread(repo, title="One", instructions="Do one.")
+        second = await service.start_thread(repo, title="Two", instructions="Do two.")
+        third = await service.start_thread(repo, title="Three", instructions="Do three.")
+        assert third["status"] == "queued"
+        await service.cancel_thread(repo, first["id"])
+        started = next(t for t in service.list_threads(repo) if t["id"] == third["id"])
+        assert started["live"], "the queued thread starts once the cancelled one frees budget"
+        workers.gate.set()
+        for item in (second, third):
+            assert (await _settle(service, repo, item["id"]))["status"] == "ready"
+
+    asyncio.run(scenario())
+
+
+def test_threads_another_studio_runs_hold_no_budget_here(repo: Path) -> None:
+    """A thread left over from before a restart must not queue new ones (petstore run 3)."""
+    cfg = _small_budget()
+
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        before = ThreadService(dispatch_fn=workers, config_loader=lambda: cfg)
+        old = [
+            await before.start_thread(repo, title=name, instructions=f"Do {name}.")
+            for name in ("One", "Two")
+        ]
+        restarted = ThreadService(dispatch_fn=workers, config_loader=lambda: cfg)
+        new = await restarted.start_thread(repo, title="Three", instructions="Do three.")
+        assert new["live"], "threads this Studio does not run must not hold its budget"
+        workers.gate.set()
+        assert (await _settle(restarted, repo, new["id"]))["status"] == "ready"
+        for item in old:
+            await _settle(before, repo, item["id"])
 
     asyncio.run(scenario())

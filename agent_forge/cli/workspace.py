@@ -188,7 +188,7 @@ def init_extension(name: str, target_dir: Path | None) -> None:
     console.print()
     console.print("Next steps:")
     console.print(f"  cd {project_path.name}")
-    console.print("  pip install -e '.[dev]'")
+    console.print("  pip install -e '.\\[dev]'")
     console.print("  pytest")
     console.print("  agent-forge extensions list")
 

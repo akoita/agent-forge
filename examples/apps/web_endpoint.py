@@ -92,6 +92,14 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8088")))
     args = parser.parse_args()
 
+    try:
+        import fastapi  # noqa: F401
+        import uvicorn
+    except ImportError:
+        raise SystemExit(
+            'This example needs FastAPI and uvicorn: pip install -e ".[service]"'
+        ) from None
+
     if args.scripted:
         from fastapi.testclient import TestClient
 

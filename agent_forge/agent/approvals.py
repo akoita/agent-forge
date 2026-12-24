@@ -8,9 +8,13 @@ import re
 import shlex
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agent_forge.workspace_root import relative_to_root
+
+if TYPE_CHECKING:
+    from agent_forge.agent.journal import RunJournal
+    from agent_forge.agent.private_details import PrivateDetail
 
 VALID_APPROVAL_MODES = frozenset({"auto", "prompt", "deny"})
 _APPROVAL_STRICTNESS: dict[str, int] = {"auto": 0, "prompt": 1, "deny": 2}
@@ -31,6 +35,8 @@ class ApprovalRequest:
     reason: str
     #: The policy rule that matched, in words a user can check.
     rule: str = ""
+    #: Private details in text that would leave the computer, for the user to see.
+    private_details: tuple[PrivateDetail, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -44,8 +50,9 @@ class ApprovalDecision:
 
 ApprovalCallback = Callable[[ApprovalRequest], Awaitable[bool]]
 
+# Irreversible categories come first: a rule may allow a reversible one without
+# asking, so "rm x && git push --force" must classify as the force push (#754).
 _SHELL_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
-    ("file_deletion", re.compile(r"\brm\s+"), "Shell command deletes files via 'rm'."),
     (
         "git_force_push",
         re.compile(r"\bgit\s+push\b.*(?:--force(?:-with-lease)?|\s-f(?:\s|$))"),
@@ -57,25 +64,38 @@ _SHELL_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
         "Shell command runs 'git reset --hard'.",
     ),
     (
-        "git_clean",
-        re.compile(r"\bgit\s+clean\b.*-[a-zA-Z]*f"),
-        "Shell command removes untracked files via 'git clean'.",
-    ),
-    (
         "git_branch_delete",
         re.compile(r"\bgit\s+branch\s+-D\b"),
         "Shell command force-deletes a git branch via 'git branch -D'.",
+    ),
+    (
+        "git_clean",
+        re.compile(r"\bgit\s+clean\b.*-[a-zA-Z]*f"),
+        "Shell command removes untracked files via 'git clean'.",
     ),
     (
         "git_discard_changes",
         re.compile(r"\bgit\s+(?:checkout\s+--\s|restore\b)"),
         "Shell command discards working-tree changes.",
     ),
+    ("file_deletion", re.compile(r"\brm\s+"), "Shell command deletes files via 'rm'."),
 )
 
 
 #: Category for writes to folders that git or an editor executes from later.
 PROTECTED_WRITE_CATEGORY = "protected_path_write"
+
+#: Any call that could change something while the session is in a read-only mode.
+READ_ONLY_CATEGORY = "read_only_mode"
+
+#: A change in a service the user connected, such as posting an issue (RFC 012).
+CONNECTION_CHANGE_CATEGORY = "connection_change"
+
+#: ``decided_by`` of a change the user allowed when starting the run (RFC 012).
+ALLOW_CHANGE_DECIDER = "policy:allow_change"
+
+#: Landing a worker's change in the user's own files, branch or remote.
+LANDING_CATEGORY = "thread_landing"
 
 #: Workspace folders whose contents git or an editor can run on the host
 #: (hooks, ``core.hooksPath``, folder-open tasks). The sandbox mounts the
@@ -85,6 +105,21 @@ _PROTECTED_DIRS: tuple[str, ...] = (".git", ".vscode", ".idea")
 #: Shell commands that name an editor folder. ``.git/hooks`` and ``.git/config``
 #: always exist in a repository, so their read-only mounts already stop writes.
 _PROTECTED_SHELL_RE = re.compile(r"(?:^|[\s'\"=/])(?:\.vscode|\.idea)(?:/|\s|$|['\"])")
+
+
+def journal_allowed_change(
+    journal: RunJournal, request: ApprovalRequest, decision: ApprovalDecision, iteration: int
+) -> None:
+    """Record a change that went ahead because the user allowed its tool for the run.
+
+    Nobody saw this one before it happened, so the journal says why it did.
+    """
+    if decision.decided_by == ALLOW_CHANGE_DECIDER:
+        journal.append(
+            "change_allowed_for_run",
+            {"tool_name": request.tool_name, "arguments": request.arguments},
+            iteration=iteration,
+        )
 
 
 def protected_workspace_dir(path: str) -> str:
@@ -195,6 +230,15 @@ def _classify_mcp_tool(
     )
 
 
+def _private_details(arguments: dict[str, Any], tool: Any) -> tuple[PrivateDetail, ...]:
+    if getattr(tool, "sends_text_outside", False) is not True:
+        return ()
+    from agent_forge.agent.private_details import find_private_details
+
+    folder = getattr(tool, "project_folder", None)
+    return tuple(find_private_details(arguments, project_folder=folder))
+
+
 def _classify_declarative_tool(
     tool_name: str,
     arguments: dict[str, Any],
@@ -226,6 +270,7 @@ def _classify_declarative_tool(
         category=category,
         reason=reason,
         rule=f"tool '{tool_name}' declares requires_approval",
+        private_details=_private_details(arguments, tool),
     )
 
 
@@ -281,6 +326,24 @@ def _review_step_request(
     )
 
 
+def _read_only_request(
+    tool_name: str, arguments: dict[str, Any], tool: Any
+) -> ApprovalRequest | None:
+    """The request to refuse in a read-only mode, unless the tool says it only reads.
+
+    A shell command counts as a change: its text cannot prove that it only reads.
+    """
+    if tool is not None and getattr(tool, "side_effecting", True) is False:
+        return None
+    return ApprovalRequest(
+        tool_name=tool_name,
+        arguments=arguments,
+        category=READ_ONLY_CATEGORY,
+        reason=f"Read-only mode: '{tool_name}' can change files or run commands.",
+        rule="read-only modes refuse every tool that is not marked read-only",
+    )
+
+
 def _resolve_effective_mode(global_mode: str, tool: Any) -> str:
     if tool is None:
         return global_mode
@@ -304,7 +367,24 @@ class ApprovalGate:
         callback: ApprovalCallback | None = None,
         *,
         review_every_step: bool = False,
+        callback_categories: frozenset[str] | None = None,
+        allowed_categories: frozenset[str] = frozenset(),
+        read_only: bool = False,
     ) -> None:
+        """Create a gate.
+
+        Args:
+            mode: ``auto``, ``prompt`` or ``deny``.
+            callback: Asks a person; without one, prompted calls are refused.
+            review_every_step: Ask before every tool call, not only destructive ones.
+            callback_categories: When set, only requests in these categories
+                reach *callback*; the rest are refused as if no one could answer.
+            allowed_categories: Requests in these categories are allowed by
+                rule under ``prompt`` without asking. ``deny`` still refuses them.
+            read_only: Refuse every tool not marked read-only, whatever *mode* is.
+                ``deny`` alone refuses only the calls that need approval, so
+                ordinary file edits pass it.
+        """
         normalized = mode.strip().lower()
         if normalized not in VALID_APPROVAL_MODES:
             allowed = ", ".join(sorted(VALID_APPROVAL_MODES))
@@ -313,6 +393,26 @@ class ApprovalGate:
         self._mode = normalized
         self._callback = callback
         self._review_every_step = review_every_step
+        self._callback_categories = callback_categories
+        self._allowed_categories = allowed_categories
+        self._read_only = read_only
+
+    def can_ask(self, category: str) -> bool:
+        """Whether a prompted request in *category* reaches a person."""
+        if self._callback is None or self._mode == "deny":
+            return False
+        return self._callback_categories is None or category in self._callback_categories
+
+    def person_decides(self, tool_name: str, arguments: dict[str, Any], *, tool: Any) -> bool:
+        """Whether a person sees and decides this call, instead of a rule."""
+        request = classify_destructive_tool_call(tool_name, arguments, tool=tool)
+        return (
+            request is not None
+            and _resolve_effective_mode(self._mode, tool) == "prompt"
+            and getattr(tool, "approved_for_run", False) is not True
+            and request.category not in self._allowed_categories
+            and self.can_ask(request.category)
+        )
 
     @property
     def mode(self) -> str:
@@ -327,6 +427,18 @@ class ApprovalGate:
         tool: Any = None,
     ) -> tuple[ApprovalRequest | None, ApprovalDecision | None]:
         """Evaluate whether *tool_name* with *arguments* may execute."""
+        if self._read_only:
+            refused = _read_only_request(tool_name, arguments, tool)
+            if refused is not None:
+                return refused, ApprovalDecision(
+                    approved=False,
+                    decided_by="policy:read_only",
+                    reason=(
+                        "This session is in a read-only mode: no edits and no shell "
+                        "commands. Use the read, list and search tools, or ask the user "
+                        "to leave the mode."
+                    ),
+                )
         request = classify_destructive_tool_call(tool_name, arguments, tool=tool)
         if request is None and self._review_every_step:
             request = _review_step_request(tool_name, arguments, tool)
@@ -343,14 +455,23 @@ class ApprovalGate:
                 reason="Operation denied by policy.",
             )
 
-        if self._callback is None:
+        if getattr(tool, "approved_for_run", False) is True:
+            return request, ApprovalDecision(approved=True, decided_by=ALLOW_CHANGE_DECIDER)
+
+        if request.category in self._allowed_categories:
+            return request, ApprovalDecision(approved=True, decided_by="policy:allowed_category")
+
+        callback = self._callback
+        if callback is None or not self.can_ask(request.category):
             return request, ApprovalDecision(
                 approved=False,
                 decided_by="policy:no_approver",
-                reason="No interactive approver available.",
+                reason=str(
+                    getattr(tool, "no_approver_reason", "") or "No interactive approver available."
+                ),
             )
 
-        approved = bool(await self._callback(request))
+        approved = bool(await callback(request))
         return request, ApprovalDecision(
             approved=approved,
             decided_by="human",

@@ -304,6 +304,35 @@ class TestEditFile:
         assert "def hello" in (result.error or "")  # file preview
 
     @pytest.mark.asyncio
+    async def test_ambiguous_match_fails_and_names_lines(self) -> None:
+        sandbox = AsyncMock()
+        sandbox.read_file.return_value = "a = 1\nb = 2\na = 1\n"
+
+        result = await EditFileTool().execute(
+            {"path": "main.py", "old_text": "a = 1", "new_text": "a = 3"}, sandbox
+        )
+
+        assert result.exit_code == 1
+        assert "occurs 2 times" in (result.error or "")
+        assert "lines 1, 3" in (result.error or "")
+        sandbox.write_file.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_replace_all_changes_every_occurrence(self) -> None:
+        sandbox = AsyncMock()
+        sandbox.read_file.return_value = "a = 1\nb = 2\na = 1\n"
+        sandbox.write_file.return_value = None
+
+        result = await EditFileTool().execute(
+            {"path": "main.py", "old_text": "a = 1", "new_text": "a = 3", "replace_all": True},
+            sandbox,
+        )
+
+        assert result.exit_code == 0
+        assert "2 occurrences" in result.output
+        sandbox.write_file.assert_called_once_with("/workspace/main.py", "a = 3\nb = 2\na = 3\n")
+
+    @pytest.mark.asyncio
     async def test_file_not_found(self) -> None:
         sandbox = AsyncMock()
         sandbox.read_file.side_effect = FileNotFoundError("not found")
@@ -341,20 +370,6 @@ class TestEditFile:
         tool = EditFileTool()
         result = await tool.execute({"path": "main.py", "new_text": "b"}, sandbox)
         assert result.exit_code == 1
-
-    @pytest.mark.asyncio
-    async def test_replaces_only_first_occurrence(self) -> None:
-        sandbox = AsyncMock()
-        sandbox.read_file.return_value = "aaa"
-        sandbox.write_file.return_value = None
-
-        tool = EditFileTool()
-        await tool.execute(
-            {"path": "file.txt", "old_text": "a", "new_text": "b"},
-            sandbox,
-        )
-
-        sandbox.write_file.assert_called_once_with("/workspace/file.txt", "baa")
 
 
 # ---------------------------------------------------------------------------

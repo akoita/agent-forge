@@ -263,39 +263,6 @@ export function SwarmCard({ swarm, busy, onOpen, onOpenThread, onCancel }: Swarm
   );
 }
 
-/** The header chip that opens the swarm menu; swarms are experimental. */
-export function SwarmsToggle({
-  swarms,
-  enabled,
-  open,
-  onToggle,
-}: {
-  swarms: SuperSwarm[];
-  enabled: boolean;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const running = swarms.filter(isSwarmOpen).length;
-  return (
-    <button
-      type="button"
-      className="thread-list-head swarms-toggle"
-      aria-expanded={open}
-      aria-controls="super-swarm-list"
-      title={open ? "Hide swarms" : "Swarms: several threads on one goal (experimental)"}
-      onClick={onToggle}
-    >
-      {open ? <ChevronDown size={ICON} /> : <ChevronRight size={ICON} />}
-      <Users size={ICON} aria-hidden="true" />
-      <span className="thread-list-title">Swarms</span>
-      {swarms.length > 0 ? <span className="thread-list-total">{swarms.length}</span> : null}
-      {running > 0 ? <span className="thread-counts">{running} open</span> : null}
-      {enabled ? null : <span className="swarms-off">off</span>}
-      <span className="experimental-badge">Experimental</span>
-    </button>
-  );
-}
-
 /** Example asks that make the Super-Agent propose each swarm pattern. */
 const SWARM_EXAMPLES: { pattern: string; ask: string }[] = [
   { pattern: "Best of N", ask: "Try this three ways and let me pick the best." },
@@ -691,7 +658,7 @@ export function SwarmView({
   if (!swarm) {
     return (
       <div className="thread-view swarm-view">
-        <div className="thread-view-head">{back}</div>
+        <div className="swarm-loading-head">{back}</div>
         <p className="thread-empty">
           <Loader2 size={ICON} className="super-spin" /> Loading the swarm…
         </p>
@@ -713,6 +680,7 @@ export function SwarmView({
 
   return (
     <div className="thread-view swarm-view" aria-label={`Swarm ${swarm.title}`}>
+      <div className="thread-view-body">
       <div className="thread-view-head">
         {back}
         <div className="thread-view-title">
@@ -726,7 +694,6 @@ export function SwarmView({
             <span>{swarm.members.length} members</span>
           </div>
         </div>
-      </div>
       <div className="thread-actions">
         {swarm.state === "ready" && (chosen || swarm.pattern === "split") && onIntegrate ? (
           <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={onIntegrate}>
@@ -747,7 +714,7 @@ export function SwarmView({
           </button>
         ) : null}
       </div>
-      <div className="thread-view-body">
+      </div>
         <section className="thread-section" aria-label="Goal">
           <h3>Goal</h3>
           <p className="swarm-goal">{swarm.goal}</p>
