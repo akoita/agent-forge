@@ -117,7 +117,10 @@ def build_super_router(
         window_seconds=sa.interrupt_window_seconds,
         max_interrupts_per_window=sa.max_interrupts_per_window,
     )
+    from agent_forge.orchestration.lanes import lane_policy_for
+
     return SuperAgentRouter(
+        lanes=lane_policy_for(Path(repo_path).resolve(), enabled=sa.risk_lanes),
         repo_path=repo_path,
         ledger=ledger,
         admission=admission,

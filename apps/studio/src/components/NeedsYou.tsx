@@ -99,6 +99,14 @@ export function kindLook(entry: Pick<InboxEntry, "kind" | "options">): KindLook 
   }
 }
 
+/** Who an item waits on: "for you", the owners by name, or nothing when it is for anyone. */
+function OwnerChip({ entry }: { entry: InboxEntry }) {
+  const owners = entry.owners ?? [];
+  if (entry.mine && owners.length > 0) return <span className="needs-you-owner is-mine">for you</span>;
+  if (owners.length === 0) return null;
+  return <span className="needs-you-owner">for {owners.join(", ")}</span>;
+}
+
 interface NeedsYouProps {
   items: InboxEntry[];
   busy: boolean;
@@ -118,6 +126,7 @@ function NeedsYouItem({ entry, busy, onAnswer, onFix, onOpenThread }: Omit<Needs
         </span>
         <h3 className="needs-you-title">{look.title}</h3>
         {outside ? <span className="needs-you-origin">started outside Studio</span> : null}
+        <OwnerChip entry={entry} />
       </div>
       <p className="needs-you-summary">{entry.summary}</p>
       {entry.tickets.length > 0 ? (
@@ -173,27 +182,48 @@ function NeedsYouItem({ entry, busy, onAnswer, onFix, onOpenThread }: Omit<Needs
  */
 export function NeedsYou({ items, busy, onAnswer, onFix, onOpenThread }: NeedsYouProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const [everyone, setEveryone] = useState(false);
   if (items.length === 0) return null;
+  // The server says whose each item is once you set super_agent.person (#842).
+  const knowsYou = items.some((entry) => entry.mine === true || entry.mine === false);
+  const mine = items.filter((entry) => entry.mine === true);
+  const shown = knowsYou && !everyone ? mine : items;
   return (
     <section className="needs-you" aria-label="Needs you">
       <button type="button" className="needs-you-bar" aria-expanded={!collapsed} onClick={() => setCollapsed((prev) => !prev)}>
         {collapsed ? <ChevronRight size={ICON} /> : <ChevronDown size={ICON} />}
         <span className="needs-you-label">Needs you</span>
-        <span className="needs-you-count">{items.length}</span>
+        <span className="needs-you-count">{knowsYou ? mine.length : items.length}</span>
       </button>
       {collapsed ? null : (
-        <ul className="needs-you-list">
-          {items.map((entry) => (
-            <NeedsYouItem
-              key={entry.item_id}
-              entry={entry}
-              busy={busy}
-              onAnswer={onAnswer}
-              onFix={onFix}
-              onOpenThread={onOpenThread}
-            />
-          ))}
-        </ul>
+        <>
+          {knowsYou ? (
+            <div className="needs-you-scope" role="group" aria-label="Whose decisions">
+              <button type="button" aria-pressed={!everyone} onClick={() => setEveryone(false)}>
+                Yours ({mine.length})
+              </button>
+              <button type="button" aria-pressed={everyone} onClick={() => setEveryone(true)}>
+                Everyone ({items.length})
+              </button>
+            </div>
+          ) : null}
+          {shown.length === 0 ? (
+            <p className="needs-you-empty">Nothing waits on you. Others have {items.length} open.</p>
+          ) : (
+            <ul className="needs-you-list">
+              {shown.map((entry) => (
+                <NeedsYouItem
+                  key={entry.item_id}
+                  entry={entry}
+                  busy={busy}
+                  onAnswer={onAnswer}
+                  onFix={onFix}
+                  onOpenThread={onOpenThread}
+                />
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </section>
   );
