@@ -95,6 +95,23 @@ class RestoreResult:
     conflicts: list[str] = field(default_factory=list)
 
 
+def pair_turns(checkpoints: list[Checkpoint]) -> list[tuple[Checkpoint, Checkpoint]]:
+    """Each turn that changed files, newest first, from one session's checkpoints, newest first."""
+    pairs: list[tuple[Checkpoint, Checkpoint]] = []
+    end: Checkpoint | None = None
+    for cp in checkpoints:
+        if cp.kind == "turn":
+            if end is not None and end.tree != cp.tree:
+                pairs.append((cp, end))
+            end = None
+        elif cp.kind == "rewind":
+            # Taken between turns, so what follows it is not this turn's work.
+            end = None
+        elif end is None:
+            end = cp
+    return pairs
+
+
 def default_checkpoint_root() -> Path:
     """Return the store root, honouring ``AGENT_FORGE_CHECKPOINT_DIR``."""
     override = os.environ.get(CHECKPOINT_DIR_ENV, "").strip()
@@ -347,19 +364,7 @@ class CheckpointStore:
 
     def turns_with_changes(self, session_id: str) -> list[tuple[Checkpoint, Checkpoint]]:
         """Each turn that changed files, newest first: its start and end checkpoints."""
-        pairs: list[tuple[Checkpoint, Checkpoint]] = []
-        end: Checkpoint | None = None
-        for cp in self.list_checkpoints(session_id):
-            if cp.kind == "turn":
-                if end is not None and end.tree != cp.tree:
-                    pairs.append((cp, end))
-                end = None
-            elif cp.kind == "rewind":
-                # Taken between turns, so what follows it is not this turn's work.
-                end = None
-            elif end is None:
-                end = cp
-        return pairs
+        return pair_turns(self.list_checkpoints(session_id))
 
     def revert(self, start: Checkpoint, end: Checkpoint, *, force: bool = False) -> RestoreResult:
         """Put back only the files that changed between *start* and *end*.
@@ -743,6 +748,11 @@ class CheckpointStore:
         stale = [
             ref for ref in refs if int(ref.rsplit("/", 1)[-1].split("-", 1)[0] or 0) < cutoff_ms
         ]
+        if stale:
+            # They may be the only proof that a session's change was merged (#908).
+            from agent_forge.merged_changes import remember_merged_changes
+
+            remember_merged_changes(self.workspace)
         for ref in stale:
             self._git("update-ref", "-d", ref)
         if stale:
