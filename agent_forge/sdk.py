@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
     from agent_forge.agent.approvals import ApprovalRequest
     from agent_forge.agent.journal import RunJournal
-    from agent_forge.agent.models import AgentRun
+    from agent_forge.agent.models import AgentConfig, AgentRun
     from agent_forge.config import ForgeConfig
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.events import EventBus
@@ -143,6 +143,34 @@ class RunResult:
             output=output,
             workspace=workspace,
         )
+
+
+def _protect_check(
+    agent_config: AgentConfig,
+    protected_paths: list[str] | None,
+    allow_check_changes: bool | None,
+    *,
+    verified: bool,
+) -> str:
+    """Add a run's own ``[verify]`` choices to *agent_config*; return the text for the task."""
+    from agent_forge.agent.check_integrity import (
+        describe_protected_paths,
+        normalize_protected_paths,
+    )
+
+    if protected_paths and not verified:
+        msg = "protected_paths need a verify_command: they are what it relies on"
+        raise ValueError(msg)
+    agent_config.protected_paths = normalize_protected_paths(
+        [*agent_config.protected_paths, *(protected_paths or [])]
+    )
+    if allow_check_changes is not None:
+        agent_config.allow_check_changes = allow_check_changes
+    if not verified:
+        return ""
+    return describe_protected_paths(
+        agent_config.protected_paths, allowed=agent_config.allow_check_changes
+    )
 
 
 class Agent:
@@ -274,6 +302,8 @@ class Agent:
         output_type: Any = None,
         files: Mapping[str, str | bytes] | None = None,
         keep_workspace: bool = False,
+        protected_paths: list[str] | None = None,
+        allow_check_changes: bool | None = None,
     ) -> RunResult:
         """Run *task* on the repository at *repo* and return its result.
 
@@ -308,10 +338,16 @@ class Agent:
                 before the run starts.
             keep_workspace: Keep the scratch folder; ``RunResult.workspace``
                 gives its path.
+            protected_paths: Paths or globs, relative to *repo*, that the check
+                relies on, such as ``["tests"]``. A change to one ends the run
+                with ``check_tampered``. Added to ``verify.protected_paths``
+                from the configuration. Requires *verify_command*.
+            allow_check_changes: Let this run change protected files. They are
+                still listed in ``result.run.verification.integrity``.
 
         Raises:
-            ValueError: *outputs* is given without *verify_command*, a path
-                is not relative to *repo*, or *files* is given with *repo*.
+            ValueError: *outputs* or *protected_paths* is given without
+                *verify_command*, a path is not relative to *repo*, or *files* is given with *repo*.
             TypeError: *output_type* has no JSON Schema.
         """
         if files and repo is not None:
@@ -331,6 +367,8 @@ class Agent:
                 output_type=output_type,
                 scratch=scratch is not None,
                 stream_text=self._stream_text,
+                protected_paths=protected_paths,
+                allow_check_changes=allow_check_changes,
             )
         finally:
             if scratch is not None and not keep_workspace:
@@ -349,6 +387,8 @@ class Agent:
         scratch: bool,
         stream_text: bool = False,
         dev_session: Any = None,
+        protected_paths: list[str] | None = None,
+        allow_check_changes: bool | None = None,
     ) -> RunResult:
         from agent_forge.agent.runner import build_agent_config, run_agent_task
         from agent_forge.agent.verification import VerificationWorkspace, describe_outputs
@@ -364,6 +404,12 @@ class Agent:
             msg = "outputs need a verify_command: the outputs are what it checks"
             raise ValueError(msg)
         task += describe_outputs(outputs)
+        task += _protect_check(
+            agent_config,
+            protected_paths,
+            allow_check_changes,
+            verified=verify_command is not None,
+        )
         extra_tools: list[Tool] = []
         contract = None
         submit = None
@@ -386,7 +432,12 @@ class Agent:
             task += describe_result_request()
         workspace_cm: Any = (
             VerificationWorkspace(
-                repo_path, verify_command, base_revision=base_revision, outputs=outputs
+                repo_path,
+                verify_command,
+                base_revision=base_revision,
+                outputs=outputs,
+                protected_paths=agent_config.protected_paths,
+                allow_check_changes=agent_config.allow_check_changes,
             )
             if verify_command is not None
             else contextlib.nullcontext()

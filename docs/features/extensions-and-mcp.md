@@ -85,7 +85,7 @@ What the client does, per the [MCP authorization spec](https://modelcontextproto
 
 | Tool | What it does |
 | --- | --- |
-| `start_verified_run` | Starts `task` on a Git repository at `revision` (default `HEAD`) and returns a `run_id`. `verify_command` is required. |
+| `start_verified_run` | Starts `task` on a Git repository at `revision` (default `HEAD`) and returns a `run_id`. `verify_command` is required. `protected_paths` names files the agent [may not change](check-integrity.md). |
 | `get_run_status` | State, elapsed time and token use; `done` is true once the run ended. |
 | `get_run_result` | Verified patch, verification report and final message. |
 | `cancel_run` | Stops a running run. |

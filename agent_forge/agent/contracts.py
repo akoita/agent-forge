@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_forge.agent.check_integrity import CHECK_TAMPERED_REASON
 from agent_forge.host_git import isolated_git_env, safe_git_argv
 from agent_forge.workspace_root import sandbox_root, under_root
 
@@ -171,7 +172,11 @@ class PatchAppliesCleanlyClause(ContractClause):
 
     async def evaluate(self, context: ContractContext) -> ClauseResult:
         ver = context.verification
-        if ver is not None and ver.reason in ("verified", "check_failed"):
+        if ver is not None and ver.reason in (
+            "verified",
+            "check_failed",
+            CHECK_TAMPERED_REASON,
+        ):
             return ClauseResult(
                 clause_id=self.clause_id,
                 description=self.description,
@@ -255,6 +260,8 @@ class VerificationChecksPassedClause(ContractClause):
             if ver is not None
             else "Independent verification result missing."
         )
+        if ver is not None and ver.integrity is not None and ver.integrity.tampered:
+            detail = ver.integrity.explain()
         return ClauseResult(
             clause_id=self.clause_id,
             description=self.description,
