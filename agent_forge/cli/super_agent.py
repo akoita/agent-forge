@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import click
+from rich.markup import escape
 from rich.table import Table
 
 from agent_forge.config import ForgeConfig, load_config
@@ -507,7 +508,7 @@ def super_inbox(
         table.add_row(
             item["item_id"],
             item["group"] or item["kind"],
-            ", ".join(item["owners"]) or "anyone",
+            escape(", ".join(item["owners"]) or "anyone"),
             "yes" if item["resolved"] else "no",
             ", ".join(item["ticket_ids"]),
             item["summary"],

@@ -43,7 +43,8 @@ _CY = Person(id="cy", name="Cy", role="viewer")
         (_CAREFUL, "budget", False),
         (_CAREFUL, "a_kind_added_later", False),
         (_CAREFUL, "clarification", True),
-        (_CAREFUL, "review_bundle", True),
+        (_CAREFUL, "review_bundle", False),
+        (_CAREFUL, "conflict", False),
         (_CY, "clarification", False),
         (_CY, "approval", False),
     ],
@@ -91,7 +92,11 @@ async def test_assigning_is_refused_for_a_viewer_an_unknown_item_and_a_bad_list(
     assert missing.value.status_code == 404
     with pytest.raises(TeamQueueError):
         assign(ledger, item_id, [f"p{i}" for i in range(11)], by=_BEN)
-    assert person_queue(ledger)[0].owners == ("dba-team",)
+    # A name is shown in a terminal and in Studio: no control characters, no markup.
+    for bad in ("\x1b]0;x\x07owner", "[bold red]akoita[/]", "a/b", "<b>Ben</b>"):
+        with pytest.raises(TeamQueueError):
+            assign(ledger, item_id, [bad], by=_BEN)
+    assert assign(ledger, item_id, ["dba-team", "ben.k_2"], by=_BEN) == ("dba-team", "ben.k_2")
 
 
 async def test_answering_needs_a_role_and_a_ceiling_that_cover_the_item(tmp_path: Path) -> None:

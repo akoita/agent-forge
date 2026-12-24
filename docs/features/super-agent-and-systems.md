@@ -81,7 +81,7 @@ With [invited people](../guide/projects-and-chats.md#invite-someone-to-a-chat), 
 
 - **Who asks** is the signed-in person; `super_agent.person` stays for one user and the terminal.
 - **Assignment:** `assign()` writes `owners` and `owners_assigned: {by, role, at}` on the item's tickets, a ledger record. Assigned owners replace those from the issue and the lane. `POST /workspace/super/threads/inbox/{item_id}/assign` with `{owners}`; `agent-forge super assign ITEM_ID [NAME...]`.
-- **Answering:** `may_answer(person, kind)`. The owner answers everything. A collaborator answers reviews and questions, and approvals when their ceiling is above `review`. A viewer answers nothing. The resolve routes return 403 otherwise.
+- **Answering:** `may_answer(person, kind)`. The owner answers everything. A collaborator answers questions, and approvals and reviews when their ceiling is above `review`, because both can land work. A viewer answers nothing. The resolve routes return 403 otherwise.
 - **Studio:** `inbox` entries also carry `can_answer`, `can_assign` and `assigned_by`. **Needs you** shows **Yours** and **Team**. `agent-forge super inbox --team` lists every open item with its owners.
 - Not yet: approvals waiting in a shared chat do not appear in the queue.
 

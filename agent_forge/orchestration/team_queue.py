@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 QUEUE_APPROVAL_CATEGORY = "queue_approval"
 
 MAX_OWNERS = 10
+#: Characters that would be read as markup or a path where a name is shown.
+_NOT_IN_A_NAME = frozenset("[]<>{}\\/\"'`|")
 
 #: The invited person a request acts for; ``None`` is the owner or the terminal.
 asking: ContextVar[Person | None] = ContextVar("agent_forge_asking_person", default=None)
@@ -53,14 +55,15 @@ def asking_name() -> str:
 def may_answer(person: Person | None, kind: str) -> bool:
     """Return True when *person* may answer an item of *kind*.
 
-    The owner answers everything. An invited person needs a role that drives
-    and, for an approval, a ceiling that covers it.
+    The owner answers everything. An invited person needs a role that drives.
+    Only a question needs no more: an approval and a review can land work, so
+    they need a ceiling that covers it.
     """
     if person is None:
         return True
     if not authorize(person, "drive"):
         return False
-    if GROUP_OF_KIND.get(kind, "approval") != "approval":
+    if GROUP_OF_KIND.get(kind, "approval") == "question":
         return True
     return covers(person.ceiling, QUEUE_APPROVAL_CATEGORY)
 
@@ -124,6 +127,8 @@ def assign(
             cleaned.append(name)
     if len(cleaned) > MAX_OWNERS or any(len(name) > 60 for name in cleaned):
         raise TeamQueueError(f"Give at most {MAX_OWNERS} names of at most 60 characters.")
+    if any(not name.isprintable() or set(name) & _NOT_IN_A_NAME for name in cleaned):
+        raise TeamQueueError("A name holds letters, digits, spaces and . _ - only.")
     item = find_open_item(ledger, item_id)
     tickets = item_tickets(ledger, item)
     if not tickets:

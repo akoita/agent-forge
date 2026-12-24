@@ -325,9 +325,12 @@ def _register_super_write_routes(
         root = _require_idle()
         ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, root)
         _require_may_answer(ledger, body.item_id, request)
+        person = asking_person(request)
+        # An invited person's note is theirs: it always says who wrote it.
+        note = f"answered by {person.name}: {body.note}".strip(": ") if person else body.note
         try:
             changed = AttentionBudget().resolve_item(
-                ledger, body.item_id, body.decision, resolution_note=body.note
+                ledger, body.item_id, body.decision, resolution_note=note
             )
         except KeyError as exc:
             raise HTTPException(

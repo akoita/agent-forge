@@ -91,7 +91,7 @@ Work from a GitHub issue waits on the issue's assignees. A risk-lane rule can na
 People you [invite to Studio](projects-and-chats.md#invite-someone-to-a-chat) see the same **Needs you**. Studio knows each of them from their sign-in, so they need no `person` setting.
 
 - **Assign an item:** select **Assign** on its card, type the names separated by commas, and save. An empty box gives it back to anyone. The names you type replace the ones from the issue or the risk lane. Hover the **for ...** label to see who assigned it. In the terminal: `agent-forge super assign <item id> ben dee`.
-- **Who can answer:** you, and collaborators. A collaborator invited with `--ceiling review` can answer questions and reviews, and cannot approve. A viewer reads the queue only. The buttons are off for someone who cannot answer.
+- **Who can answer:** you, and collaborators. A collaborator invited with `--ceiling review` can answer questions only: approving, or accepting a review, can land work. A viewer reads the queue only. The buttons are off for someone who cannot answer.
 - An answer given by an invited person is recorded with their name.
 
 ## When a thread could not download something
