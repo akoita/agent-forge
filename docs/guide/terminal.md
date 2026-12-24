@@ -71,6 +71,14 @@ Each issue becomes one ticket the first time, linked to the issue. Run it again 
 
 Expected result: a line per new issue, such as `Issue #12: 1 ticket(s), 1 admitted, 0 waiting on you.` See the tickets with `agent-forge super status`, and what waits on you with `agent-forge super inbox`.
 
+To tell each issue how its work went, run:
+
+```bash
+agent-forge super report --repo .
+```
+
+Each issue gets one comment from your GitHub account: where the work stands, each part's check, its pull request and its risk lane. Later runs edit that comment, and post nothing when nothing changed. Run both commands from a schedule to keep issues current.
+
 | If it says | What to do |
 | --- | --- |
 | GitHub refused the token | Set `GITHUB_TOKEN`, or run `agent-forge auth import-gh`. |

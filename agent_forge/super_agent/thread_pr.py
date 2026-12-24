@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import subprocess
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.private_details import without_private_details
 from agent_forge.host_git import safe_git_argv
@@ -178,6 +178,73 @@ async def pull_request_state(pr_url: str) -> dict[str, str]:
     return {"state": str(data.get("state") or "open"), "merge_commit": ""}
 
 
+class IssueComments:
+    """Reads and writes one issue's comments with the host's GitHub token (#843).
+
+    Args:
+        repo: ``owner/name``.
+        api_url: The REST API root, ``https://api.github.com`` on github.com.
+        transport: An httpx transport, for tests.
+    """
+
+    def __init__(self, repo: str, *, api_url: str, transport: object | None = None) -> None:
+        self._repo = repo
+        self._api_url = api_url.rstrip("/")
+        self._transport = transport
+
+    def _client(self) -> Any:
+        import httpx
+
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        token = github_token()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        return httpx.AsyncClient(timeout=20, headers=headers, transport=self._transport)  # type: ignore[arg-type]
+
+    async def _call(self, method: str, path: str, **kwargs: Any) -> Any:
+        import httpx
+
+        try:
+            async with self._client() as client:
+                resp = await client.request(method, f"{self._api_url}{path}", **kwargs)
+        except httpx.HTTPError as exc:
+            raise PullRequestError(f"Could not reach GitHub: {exc}") from exc
+        if resp.status_code not in {200, 201}:
+            raise PullRequestError(f"GitHub answered {resp.status_code} on {method} {path}.")
+        return resp.json()
+
+    async def find(self, number: int, marker: str) -> int | None:
+        """Return the id of the first comment on issue *number* containing *marker*."""
+        for page in range(1, 11):
+            items = await self._call(
+                "GET",
+                f"/repos/{self._repo}/issues/{number}/comments",
+                params={"per_page": "100", "page": str(page)},
+            )
+            for item in items:
+                if marker in str(item.get("body") or ""):
+                    return int(item["id"])
+            if len(items) < 100:
+                return None
+        return None
+
+    async def create(self, number: int, body: str) -> int:
+        """Post *body* on issue *number* and return the comment id."""
+        data = await self._call(
+            "POST", f"/repos/{self._repo}/issues/{number}/comments", json={"body": body}
+        )
+        return int(data["id"])
+
+    async def update(self, comment_id: int, body: str) -> None:
+        """Replace the text of comment *comment_id*."""
+        await self._call(
+            "PATCH", f"/repos/{self._repo}/issues/comments/{comment_id}", json={"body": body}
+        )
+
+
 def pull_current_branch(root: Path) -> str:
     """Update the checked-out branch from ``origin`` with a fast-forward only.
 
@@ -227,6 +294,7 @@ def pull_current_branch(root: Path) -> str:
 
 
 __all__ = [
+    "IssueComments",
     "PullRequestError",
     "folder_info",
     "open_pull_request",
