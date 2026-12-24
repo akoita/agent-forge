@@ -12,6 +12,7 @@ from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
+from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.sandbox.base import SandboxConfig, SandboxState
 from agent_forge.sandbox.docker import DockerSandbox
 from agent_forge.sandbox.exec_kill import EXEC_ID_VAR
@@ -55,6 +56,24 @@ class TestSandboxLifecycle:
 
             assert sandbox.state == SandboxState.RUNNING
             mock_docker_client.containers.run.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_start_refuses_a_disk_that_ignores_case(
+        self, mock_docker_client: MagicMock
+    ) -> None:
+        """There the read-only mounts do not hold, so no container is created."""
+        with (
+            patch("agent_forge.sandbox.docker.docker") as mock_docker,
+            patch("agent_forge.host_git.disk_ignores_case", return_value=True),
+        ):
+            mock_docker.from_env.return_value = mock_docker_client
+            sandbox = DockerSandbox()
+            config = SandboxConfig(setup_command="touch setup-ran")
+            with pytest.raises(SandboxStartupError, match="Move the project"):
+                await sandbox.start("/tmp/repo", config=config)
+
+            assert sandbox.state != SandboxState.RUNNING
+            mock_docker_client.containers.run.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_start_security_opts(self, mock_docker_client: MagicMock) -> None:

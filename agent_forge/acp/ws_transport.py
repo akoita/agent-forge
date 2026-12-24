@@ -1271,6 +1271,7 @@ def create_acp_ws_app(
         version=__version__,
         docs_url=None,
         redoc_url=None,
+        openapi_url=None,  # the list of routes is not for callers who are not signed in
         lifespan=_lifespan,
     )
     app.state.acp_auth = auth

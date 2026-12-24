@@ -12,9 +12,11 @@ import pytest
 from agent_forge.host_git import (
     UnsafeGitDirError,
     check_git_dir,
+    disk_ignores_case,
     forget_git_dirs,
     git_argv,
     isolated_git_env,
+    names_git_dir,
     remember_git_dir,
     safe_git_argv,
 )
@@ -208,3 +210,276 @@ def test_isolated_git_env_keeps_only_path_and_ignores_user_config(
     }
     # Each call returns a fresh dict that callers may change.
     assert isolated_git_env() is not isolated_git_env()
+
+
+def test_showing_changes_never_runs_a_program_from_the_repository_config(
+    repo: Path, tmp_path: Path
+) -> None:
+    marker = tmp_path / "ran"
+    with (repo / ".git" / "config").open("a", encoding="utf-8") as handle:
+        handle.write(f"[diff]\n\texternal = touch {marker}\n")
+        handle.write(f'[diff "d"]\n\ttextconv = touch {marker}; cat\n\tcommand = touch {marker}\n')
+    (repo / ".gitattributes").write_text("a.txt diff=d\n")
+    (repo / "a.txt").write_text("b\n")
+
+    for args in (
+        ("diff",),
+        ("-C", str(repo), "diff", "--", "a.txt"),
+        ("show", "HEAD"),
+        ("log", "-p"),
+    ):
+        shown = subprocess.run(  # noqa: S603
+            safe_git_argv(repo, *args), cwd=repo, check=False, capture_output=True
+        )
+        assert shown.returncode == 0, shown.stderr
+        assert not marker.exists(), args
+
+    # A file may be named like the option: the real one is still there, before "--".
+    named = git_argv("diff", "--", "--no-ext-diff")
+    assert named.index("--no-ext-diff") < named.index("--")
+    assert "--no-ext-diff" not in git_argv("status", "--short")
+    assert "--no-ext-diff" not in git_argv("commit", "-m", "diff")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        ".git",
+        ".GIT",
+        ".Git",
+        ".git.",
+        ".git ",
+        ".git. .",
+        "GIT~1",
+        "git~12",
+        ".git::$INDEX_ALLOCATION",
+        ".g\u200cit",
+        "\ufeff.git",
+    ],
+)
+def test_names_a_file_system_may_read_as_the_git_dir(name: str) -> None:
+    assert names_git_dir(name) is True
+
+
+@pytest.mark.parametrize(
+    "name",
+    [".github", ".gitignore", ".gitattributes", "git", ".git2", "x.git", "git~", "digit~1", ""],
+)
+def test_names_that_are_not_the_git_dir(name: str) -> None:
+    assert names_git_dir(name) is False
+
+
+@pytest.fixture
+def loose_disk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A disk that opens ``.git`` under other spellings, where read-only mounts do not hold."""
+    monkeypatch.setattr("agent_forge.host_git.disk_ignores_case", lambda _root: True)
+
+
+def _append(path: Path, text: str) -> None:
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+@pytest.mark.usefixtures("loose_disk")
+@pytest.mark.parametrize(
+    "planted",
+    [
+        '[filter "x"]\n\tclean = touch /tmp/x; cat\n',
+        "[diff]\n\texternal = touch /tmp/x\n",
+        "[core]\n\thooksPath = /tmp/h\n",
+        "[include]\n\tpath = ../evil\n",
+        "[core]\n\tsshCommand = touch /tmp/x\n",
+        "[alias]\n\tst = !touch /tmp/x\n",
+        "[broken\n",
+    ],
+)
+def test_a_setting_changed_after_the_sandbox_started_is_refused(repo: Path, planted: str) -> None:
+    remember_git_dir(repo)
+    check_git_dir(repo)
+    _append(repo / ".git" / "config", planted)
+    with pytest.raises(UnsafeGitDirError, match="restart"):
+        check_git_dir(repo)
+
+
+@pytest.mark.usefixtures("loose_disk")
+def test_what_host_git_writes_itself_is_not_refused(repo: Path) -> None:
+    remember_git_dir(repo)
+    _git(repo, "remote", "add", "origin", "https://example.invalid/r.git")
+    _git(repo, "config", "branch.main.remote", "origin")
+    _git(repo, "config", "branch.main.merge", "refs/heads/main")
+    check_git_dir(repo)
+    # A comment or other spacing changes nothing git reads.
+    _append(repo / ".git" / "config", "# note\n")
+    check_git_dir(repo)
+
+
+@pytest.mark.usefixtures("loose_disk")
+def test_a_hook_added_or_changed_after_the_sandbox_started_is_refused(repo: Path) -> None:
+    hooks = repo / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    (hooks / "pre-push").write_text("#!/bin/sh\n")
+    remember_git_dir(repo)
+    check_git_dir(repo)
+    (hooks / "pre-push").write_text("#!/bin/sh\ntouch /tmp/x\n")
+    with pytest.raises(UnsafeGitDirError, match="hooks"):
+        check_git_dir(repo)
+    (hooks / "pre-push").write_text("#!/bin/sh\n")
+    check_git_dir(repo)
+    (hooks / "Pre-Commit").write_text("#!/bin/sh\n")
+    with pytest.raises(UnsafeGitDirError, match="hooks"):
+        check_git_dir(repo)
+
+
+def test_on_a_disk_that_keeps_case_the_settings_are_not_compared(repo: Path) -> None:
+    remember_git_dir(repo)
+    _append(repo / ".git" / "config", "[diff]\n\texternal = true\n")
+    check_git_dir(repo)
+
+
+@pytest.mark.usefixtures("loose_disk")
+def test_a_config_longer_than_the_cap_is_refused(repo: Path) -> None:
+    """Git reads past the cap, so a setting after the padding would still run."""
+    remember_git_dir(repo)
+    config = repo / ".git" / "config"
+    before = config.read_bytes()
+    padding = b"# padding\n" * (1_048_576 // 10 + 1)
+    config.write_bytes(before + padding + b'[filter "x"]\n\tclean = touch /tmp/x; cat\n')
+    with pytest.raises(UnsafeGitDirError, match="cannot be compared"):
+        check_git_dir(repo)
+    config.write_bytes(before)
+    check_git_dir(repo)
+
+
+@pytest.mark.usefixtures("loose_disk")
+def test_a_hook_longer_than_the_cap_is_refused(repo: Path) -> None:
+    hooks = repo / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    (hooks / "pre-push").write_text("#!/bin/sh\n")
+    remember_git_dir(repo)
+    check_git_dir(repo)
+    (hooks / "pre-push").write_bytes(b"#!/bin/sh\n" + b"# padding\n" * 110_000)
+    with pytest.raises(UnsafeGitDirError, match="hooks"):
+        check_git_dir(repo)
+
+
+@pytest.mark.usefixtures("loose_disk")
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
+def test_a_pipe_in_place_of_the_config_is_refused_without_waiting(repo: Path) -> None:
+    remember_git_dir(repo)
+    config = repo / ".git" / "config"
+    config.unlink()
+    os.mkfifo(config)
+    with pytest.raises(UnsafeGitDirError, match="cannot be compared"):
+        check_git_dir(repo)
+
+
+@pytest.mark.usefixtures("loose_disk")
+def test_a_link_in_place_of_the_config_is_refused(repo: Path, tmp_path: Path) -> None:
+    remember_git_dir(repo)
+    config = repo / ".git" / "config"
+    kept = tmp_path / "kept-config"
+    config.rename(kept)
+    config.symlink_to(kept)
+    with pytest.raises(UnsafeGitDirError, match="cannot be compared"):
+        check_git_dir(repo)
+
+
+@pytest.mark.usefixtures("loose_disk")
+def test_a_linked_hook_is_compared_by_where_it_points(repo: Path, tmp_path: Path) -> None:
+    hooks = repo / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    (hooks / "pre-push").symlink_to(tmp_path / "manager")
+    remember_git_dir(repo)
+    check_git_dir(repo)
+    (hooks / "pre-push").unlink()
+    (hooks / "pre-push").symlink_to(tmp_path / "other")
+    with pytest.raises(UnsafeGitDirError, match="hooks"):
+        check_git_dir(repo)
+
+
+@pytest.fixture
+def folds_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make name lookups ignore case, as a Windows or default macOS disk does."""
+    real = os.path.lexists
+
+    def lexists(path: str | os.PathLike[str]) -> bool:
+        folder, name = os.path.split(os.fspath(path))
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            return real(path)
+        return any(name.casefold() == listed.casefold() for listed in names)
+
+    monkeypatch.setattr("agent_forge.host_git.os.path.lexists", lexists)
+
+
+def test_a_disk_that_keeps_case_is_not_flagged(repo: Path, tmp_path: Path) -> None:
+    assert disk_ignores_case(repo) is False
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert disk_ignores_case(empty) is False
+    assert list(empty.iterdir()) == []
+    # Two spellings side by side are two files, which only such a disk allows.
+    (repo / ".GIT").mkdir()
+    assert disk_ignores_case(repo) is False
+    assert disk_ignores_case(tmp_path / "missing") is False
+
+
+@pytest.mark.usefixtures("folds_case")
+def test_a_disk_that_ignores_case_is_flagged(repo: Path) -> None:
+    assert disk_ignores_case(repo) is True
+
+
+@pytest.mark.usefixtures("folds_case")
+def test_renaming_the_git_folder_does_not_hide_the_disk(repo: Path) -> None:
+    """A command in the sandbox may leave the folder listed as ``.GIT``."""
+    (repo / ".git").rename(repo / ".GIT")
+    assert disk_ignores_case(repo) is True
+
+
+@pytest.mark.usefixtures("folds_case")
+@pytest.mark.parametrize("entry", [".vscode", ".agent-forge", "README.md", "src"])
+def test_a_folder_without_git_is_recognised_too(tmp_path: Path, entry: str) -> None:
+    (tmp_path / entry).mkdir()
+    assert disk_ignores_case(tmp_path) is True
+
+
+@pytest.mark.usefixtures("folds_case")
+def test_an_empty_folder_is_probed_and_left_empty(tmp_path: Path) -> None:
+    (tmp_path / "123").mkdir()  # no letter to respell
+    assert disk_ignores_case(tmp_path) is True
+    assert [p.name for p in tmp_path.iterdir()] == ["123"]
+
+
+@pytest.fixture
+def linked_worktree(repo: Path, tmp_path: Path) -> Path:
+    tree = tmp_path / "thread"
+    _git(repo, "worktree", "add", "-q", str(tree), "-b", "thread")
+    assert (tree / ".git").is_file()
+    return tree
+
+
+@pytest.mark.usefixtures("loose_disk")
+def test_a_linked_worktree_is_not_refused_when_nothing_changed(linked_worktree: Path) -> None:
+    remember_git_dir(linked_worktree)
+    check_git_dir(linked_worktree)
+    (linked_worktree / "b.txt").write_text("b\n")
+    _git(linked_worktree, "add", "b.txt")
+    _git(linked_worktree, "commit", "-qm", "work")
+    check_git_dir(linked_worktree)
+
+
+@pytest.mark.usefixtures("loose_disk")
+def test_a_worktree_pointer_rewritten_in_place_is_refused(
+    linked_worktree: Path, tmp_path: Path
+) -> None:
+    """Writing the file in place keeps its inode, so only its bytes show the change."""
+    remember_git_dir(linked_worktree)
+    pointer = linked_worktree / ".git"
+    before = os.lstat(pointer).st_ino
+    with pointer.open("r+", encoding="utf-8") as handle:
+        handle.truncate(0)
+        handle.write(f"gitdir: {tmp_path / 'planted'}\n")
+    assert os.lstat(pointer).st_ino == before
+    with pytest.raises(UnsafeGitDirError, match="changed after an agent sandbox"):
+        check_git_dir(linked_worktree)

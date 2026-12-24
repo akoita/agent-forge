@@ -20,6 +20,11 @@ All notable changes to Agent Forge are documented in this file.
 - **See how many changes you kept ([guide](docs/guide/review-and-undo.md#see-what-you-kept)):** click the branch name in Studio, or run `agent-forge merged`, to count and list the changes made with Agent Forge that reached your main branch. The count stays on your computer.
 - **Use earlier result.** When a finished thread runs again and that run fails, one click brings the finished work back. `/threads <id> earlier` does the same in the terminal.
 
+### Security
+
+- **The default Linux sandbox and the Docker sandbox no longer start in a folder on a disk that ignores upper and lower case ([what to do](docs/guide/troubleshooting.md#sandbox)).** Examples are a Windows drive under `/mnt/c` and a default macOS volume used with Docker. The sandbox cannot keep a project's protected files read-only there. Move the project to a disk that keeps the two apart, such as your Linux home folder. If an agent already worked in a project on such a disk, read its `.git/config` and `.git/hooks` once.
+- Protected paths are recognised the same way on every kind of disk. Agent Forge's own `git diff`, `show` and `log` no longer run external diff or text conversion programs.
+
 ### Changed
 
 - **A conversation keeps its finished steps when Agent Forge is killed or crashes ([guide](docs/guide/ask-and-steer.md#while-it-works)):** it used to keep only your message. Studio and the terminal chat now show each finished step, and your next message continues from them. A Super-Agent thread also keeps its files: message it or retry it, and the new run continues from there.
