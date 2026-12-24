@@ -124,6 +124,23 @@ class TestPlanDocument:
         task = turn_task("Plan the change", empty_plan(), plan_mode=True)
         assert task == f"Plan the change\n\n{PLAN_MODE_INSTRUCTIONS}"
 
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "true # && make test",
+            "true || make lint && make test",
+            "echo '; make test",
+            "exit 0; make test",
+            "make test && true || true",
+            "make\ntest",
+        ],
+    )
+    def test_a_check_that_may_not_have_run_is_not_met(self, command: str) -> None:
+        plan = empty_plan()
+        apply_user_edit(plan, [{"title": "Test", "check": "make test"}])
+        rows = record_checks(plan, [_entry(1, "run_shell", command, 0)], turn=1)
+        assert rows[0]["result"] == CHECK_NOT_RUN
+
     def test_checks_met_failed_not_run_and_unproven(self) -> None:
         plan = _plan_with_two_steps()
         apply_user_edit(
