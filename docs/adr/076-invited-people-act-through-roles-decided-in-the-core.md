@@ -15,8 +15,9 @@ The Studio bridge knew one identity: whoever holds its token can do everything, 
 3. **`authorize(person, action)` in the core is the only place that says what a role allows.** The actions are `view`, `stop`, `drive`, `terminal` and `admin`. The bridge maps each route and each ACP method to one action and asks.
 4. **Anything not mapped needs `admin`.** A new route or method is closed to invited people until someone opens it.
 5. **Identity comes from the sign-in, never from a message.** A session cookie carries the person; a request cannot name another one.
-6. **Removing a person, or turning sharing off, takes effect on the next request**, also on connections that are already open.
-7. **Only the owner allows something for the rest of a session.** An invited person gets no "always" choice, and one sent anyway counts once.
+6. **Removing a person, or turning sharing off, takes effect on the next request.** An open connection gets no further event, is closed, and a turn its person started stops.
+7. **Only the owner allows something for the rest of a session.** An invited person gets no "always" choice, and any approval they send counts once, however it is spelled.
+9. **An invited person reaches only sessions of the open projects.** Every method that names a session is refused for one that works in another folder, and `session/list` leaves those out. They must open a session before sending to it.
 8. **Sharing is off by default and only the user's own configuration turns it on.** A project file cannot. An invite is redeemed only over HTTPS or on the computer that runs Studio.
 
 | Role | view | stop | drive | terminal | admin |
@@ -47,7 +48,8 @@ flowchart LR
 
 ## Consequences
 
-- An invited person can read every file of the open projects. Share only folders you would show them.
-- A collaborator's turn runs at the session's access level until per-person ceilings land (RFC-018, step 3). Only the owner changes that level.
+- An invited person can read every file of the open projects, and a collaborator can edit them directly. Share only folders you would show them.
+- `/super` commands typed in a chat stay with the owner.
+- A collaborator's turn runs within their ceiling ([ADR-077](077-shared-approvals-go-to-everyone-who-may-answer.md)). Only the owner changes the session's level.
 - Background threads, port forwarding, re-running a command, keys, connections and settings stay with the owner.
 - The hosted service is unchanged. It keeps its own client policy.

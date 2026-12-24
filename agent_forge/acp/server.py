@@ -39,6 +39,7 @@ from agent_forge.acp.protocol import (
     map_run_state_to_stop_reason,
     map_stream_event_to_acp_updates,
 )
+from agent_forge.acp.server_approvals import SharedApprovalsMixin
 from agent_forge.acp.server_conversations import (
     ARCHIVE_METHOD,
     DELETE_METHOD,
@@ -172,7 +173,7 @@ _METHOD_ACTIONS: dict[str, str] = {
     "authenticate": "view",
     "session/load": "view",
     "session/list": "view",
-    CHECK_MODEL_METHOD: "view",
+    CHECK_MODEL_METHOD: "drive",  # it spends the owner's provider key
     LIST_METHOD: "view",
     DIFF_METHOD: "view",
     STAGED_METHOD: "view",
@@ -207,6 +208,7 @@ __all__ = [
 
 class ACPServer(
     SharedSessionsMixin,
+    SharedApprovalsMixin,
     PeopleMixin,
     SessionLifecycleMixin,
     SessionToolsMixin,
@@ -554,7 +556,7 @@ class ACPServer(
 
         provider = session.provider or self._default_session_provider()
         model = session.model or self._default_session_model()
-        approval_mode = session.acting_approval_mode or self._approval_mode
+        approval_mode = self._turn_mode(session)
         execution_mode = session.execution_mode or cfg.agent.execution_mode
         built: AgentConfig = build_agent_config(
             cfg,
@@ -629,6 +631,7 @@ class ACPServer(
             # What the access level allowed without asking during this turn.
             meta["autoGrants"] = list(session.auto_grants)
             session.auto_grants.clear()
+        self._report_approvals(session, meta)
         protected = changed_protected_paths(
             session.protected_snapshot, snapshot_protected_paths(session.work_dir)
         )
@@ -760,7 +763,7 @@ class ACPServer(
         await self._send_json(make_response(req_id, {}))
 
     def _make_permission_gate(self, session: ACPSession) -> ApprovalGate:
-        mode = session.acting_approval_mode or self._approval_mode
+        mode = self._turn_mode(session)
         # Read now: an answer that comes late still counts for the role that asked.
         allowed = session.acting_categories
         patterns = (
@@ -793,10 +796,10 @@ class ACPServer(
                 "_meta": {"agentForge": {"policy": policy}},
             }
             try:
-                resp = await self._ask_driver(
-                    "session/request_permission",
+                resp = await self._ask_people(
                     params,
                     session=session,
+                    request=request,
                     timeout=self._permission_timeout_seconds,
                 )
             except (TimeoutError, asyncio.CancelledError):
@@ -809,13 +812,14 @@ class ACPServer(
 
         return access_gate(
             _ask,
-            level=lambda: session.permission_level,
+            level=lambda: self._turn_level(session),
             work_dir=session.work_dir,
             reversible=self._checkpoints.store_for(session.work_dir) is not None,
             categories=allowed,
             patterns=patterns,
             mode=mode,
             read_only=session.read_only,
+            always_ask=self._needs_two,
             on_grant=_granted,
             on_remember=lambda: self._persist_acp_session(session),
         )
@@ -1012,6 +1016,10 @@ class ACPServer(
         stripped = prompt_text.strip()
         if stripped != "/super" and not stripped.startswith("/super "):
             return False
+        if not self._allows("admin"):
+            await self._send_agent_text(session.session_id, "Only the owner can use /super here.")
+            await self._send_json(make_response(req_id, {"stopReason": "end_turn"}))
+            return True
         arg_text = stripped[len("/super") :].strip()
         parts = arg_text.split(None, 1)
         verb = parts[0].lower() if parts else "status"
@@ -1227,6 +1235,7 @@ class ACPServer(
             # A Super-Agent turn starts background threads: the owner's to run.
             return
         session.turn_images = images
+        session.turn_person = getattr(self._answerer(), "id", "")
         session.turn_role = role
         meta = params.get("_meta")
         agent_meta = meta.get("agentForge") if isinstance(meta, dict) else None
@@ -1272,7 +1281,7 @@ class ACPServer(
         req_id = msg.get("id")
         raw_params = msg.get("params")
         params = raw_params if isinstance(raw_params, dict) else {}
-        if await self._refused(method, req_id):
+        if await self._refused(method, req_id) or await self._outside_guest_reach(req_id, params):
             return
         if method == "session/load" and not self._allows("admin"):
             # Only the owner chooses the folder and the tools a session uses.

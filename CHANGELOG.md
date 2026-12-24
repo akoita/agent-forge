@@ -37,6 +37,8 @@ All notable changes to Agent Forge are documented in this file.
 
 - **Invite someone to a chat ([guide](docs/guide/projects-and-chats.md#invite-someone-to-a-chat)):** `agent-forge share --name Ben --role collaborator` prints a single-use link. A viewer reads and may stop a turn; a collaborator also drives and answers approvals once. The terminal, keys, settings and **Always allow** stay with you. Off until you set `enabled = true` under `[multiplayer]` in your own config; `agent-forge share remove` ends someone's access at once.
 
+- **Approvals in a shared chat ([guide](docs/guide/projects-and-chats.md#invite-someone-to-a-chat)):** an approval goes to everyone who may answer it, and the first answer settles it. `agent-forge share --ceiling review` limits what a person may approve, and a turn they drive runs within that limit. `two_person = ["git_push"]` under `[multiplayer]` makes a kind of approval need two different people. The turn receipt names who approved.
+
 ## [0.24.5] - 2026-12-24
 
 ### Security

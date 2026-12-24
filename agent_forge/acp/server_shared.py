@@ -44,9 +44,6 @@ _SESSION_EVENTS = frozenset(
     {"session/update", USAGE_NOTIFICATION, TURN_NOTIFICATION, PRESENCE_NOTIFICATION}
 )
 
-#: Answer that sends a waiting question to the new driver after a take-over.
-_REROUTED = "_rerouted"
-
 
 def stamp_seq(message: dict[str, Any], seq: int) -> dict[str, Any]:
     """Return *message* with *seq* under ``params._meta.agentForge.seq``."""
@@ -139,7 +136,7 @@ class SharedSessionsMixin(_ServerState):
         position = await self._hub.attach(
             session_id,
             self._connection_id,
-            self._send_direct,
+            self._send_followed,
             after=after,
             from_turn_start=from_turn_start,
             name=self._identity()["name"],
@@ -185,7 +182,9 @@ class SharedSessionsMixin(_ServerState):
     async def _may_prompt(self, session_id: str) -> bool:
         """Return True when this connection drives, or takes the free seat."""
         if not self._hub.is_following(session_id, self._connection_id):
-            return True  # a session nobody follows has no seat to hold
+            # A session nobody follows has no seat to hold. An invited person
+            # must have opened it: the seat and their limits depend on that.
+            return not self._is_guest()
         before = self._hub.driver(session_id)
         drives = self._hub.drive_if_free(session_id, self._connection_id)
         if drives and before != self._connection_id and self._hub.followers(session_id) > 1:
@@ -196,36 +195,13 @@ class SharedSessionsMixin(_ServerState):
         """Answer ``_agentforge/session/take_over``: the caller drives from now on."""
         session_id = str(params.get("sessionId", "")).strip()
         session = self._sessions.get(session_id)
-        before = self._hub.driver(session_id)
         if session is None or not self._hub.take_over(session_id, self._connection_id):
             await self._send_json(
                 make_error(req_id, JSONRPC_INVALID_PARAMS, "Open the session before taking over")
             )
             return
-        # A question the old driver has not answered goes to the new one.
-        for fut in list(session.pending_answers) if before != self._connection_id else ():
-            if not fut.done():
-                fut.set_result({_REROUTED: True})
         await self._announce_presence(session_id)
         await self._send_json(make_response(req_id, {"driver": self._connection_id}))
-
-    async def _ask_driver(
-        self, method: str, params: dict[str, Any], *, session: ACPSession, timeout: float
-    ) -> dict[str, Any]:
-        """Put a question to whoever drives *session*, also after a take-over."""
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + timeout
-        while True:
-            driver = self._hub.driver(session.session_id)
-            target = self._hub.peer(session.session_id, driver) or self
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                raise TimeoutError
-            answer: dict[str, Any] = await target._request_client(
-                method, target._options_for_me(params), session=session, timeout=remaining
-            )
-            if not answer.get(_REROUTED):
-                return answer
 
     async def _announce_turn_start(self, session: ACPSession, prompt_text: str) -> None:
         """Show the other connections the prompt and that a turn runs."""

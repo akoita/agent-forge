@@ -236,7 +236,10 @@ Off by default. Set it in your user config; a project file cannot. Restart Studi
 enabled = true            # let invited people sign in
 viewer_can_stop = true    # a viewer may stop a running turn
 behind_tls_proxy = false  # true when an HTTPS proxy or tunnel sits in front of Studio
+two_person = []           # approval kinds that need two different people, such as ["git_push"]
 ```
+
+An approval's kind is the `category` shown under **Rule** on its card and in the turn receipt.
 
 ### Logging and hosted service
 

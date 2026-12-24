@@ -58,8 +58,10 @@ if TYPE_CHECKING:
     from agent_forge.agent.context import ContextEngine
     from agent_forge.llm.base import ImageContent
     from agent_forge.orchestration.session_hub import Position, SessionHub
+    from agent_forge.people import Person
     from agent_forge.sandbox.base import Sandbox
     from agent_forge.sandbox.warm import WarmSandboxPool
+    from agent_forge.shared_approvals import Answerer
     from agent_forge.super_agent.super_swarms import SwarmService
     from agent_forge.super_agent.super_threads import ThreadService
 
@@ -141,6 +143,10 @@ class ACPSession:
     permission_level: str = DEFAULT_PERMISSION_LEVEL
     #: Effort from the composer picker; empty uses ``agent.reasoning_effort``.
     reasoning_effort: str = ""
+    #: Id of the person whose prompt started the turn in progress (RFC-018).
+    turn_person: str = ""
+    #: Who answered each approval of the turn, for the turn receipt.
+    approval_log: list[dict[str, Any]] = field(default_factory=list)
     #: Requests the access level allowed without asking, for the turn receipt.
     auto_grants: list[dict[str, str]] = field(default_factory=list)
     #: Protected workspace files at turn start, to report what the turn changed there.
@@ -495,7 +501,19 @@ class _ServerState:
 
         def _identity(self) -> dict[str, str]: ...
 
+        def _is_guest(self) -> bool: ...
+
+        async def _send_followed(self, message: dict[str, Any]) -> None: ...
+
+        def _guest_may_open(self, folder: str) -> bool: ...
+
+        async def _handle_session_cancel(self, params: dict[str, Any]) -> None: ...
+
         def _options_for_me(self, params: dict[str, Any]) -> dict[str, Any]: ...
+
+        def _person(self) -> Person | None: ...
+
+        def _answerer(self) -> Answerer | None: ...
 
         async def _request_client(
             self, method: str, params: dict[str, Any], *, session: ACPSession, timeout: float
