@@ -42,6 +42,7 @@ from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
 from agent_forge.sandbox.backend_mixins import LiveEgressMixin, SessionDelegateMixin
 from agent_forge.sandbox.base import (
+    GIT_METADATA_PATHS,
     PROTECTED_WORKSPACE_PATHS,
     WORKSPACE_CLEAN_ENV,
     ExecResult,
@@ -60,6 +61,7 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
+from agent_forge.sandbox.host_cache_view import link_tool_folders
 from agent_forge.sandbox.limits import parse_memory
 from agent_forge.sandbox.memory_watchdog import (
     SAMPLE_INTERVAL_SECONDS,
@@ -149,6 +151,9 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         self._repo_path = repo
         self._temp_dir = str(Path(tempfile.mkdtemp(prefix="agent-forge-sb-")).resolve())
         try:
+            if cfg.mount_host_toolchains:
+                # Commands get this folder as $HOME, where launchers look up versions.
+                await asyncio.to_thread(link_tool_folders, Path(self._temp_dir))
             if cfg.setup_command.strip():
                 await self._run_setup(cfg)
             policy = self._startup_policy(cfg, repo)
@@ -333,8 +338,8 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         repo = Path(self._repo_path)
         protected = [str(repo / rel) for rel in PROTECTED_WORKSPACE_PATHS if (repo / rel).exists()]
         if (repo / ".git").is_dir():
-            # Protect hooks and config even before they exist, so none can be planted.
-            for rel in (".git/hooks", ".git/config"):
+            # Protect git's own files even before they exist, so none can be planted.
+            for rel in (".git/hooks", ".git/config", *GIT_METADATA_PATHS):
                 if str(repo / rel) not in protected:
                     protected.append(str(repo / rel))
         marker = pinned_git_marker(self._repo_path)

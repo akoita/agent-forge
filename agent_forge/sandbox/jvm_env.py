@@ -22,6 +22,9 @@ This module builds the ``MAVEN_OPTS`` that fix that:
 
 from __future__ import annotations
 
+import contextlib
+import os
+import secrets
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from xml.sax.saxutils import escape
@@ -61,13 +64,35 @@ def maven_settings_xml(proxy_url: str) -> str:
     return f"<settings><proxies>{''.join(blocks)}</proxies></settings>\n"
 
 
-def write_maven_settings(home_dir: Path, proxy_url: str) -> bool:
-    """Write the proxy ``settings.xml`` under *home_dir* (a host path); report success."""
-    target = home_dir / ".m2" / "settings.xml"
+def write_maven_settings(root: Path, proxy_url: str, *, home: str = "") -> bool:
+    """Write the proxy ``settings.xml`` for a sandbox home and report success.
+
+    Sandboxed commands can change everything below *root*, so no symbolic link
+    there is followed: the file is always written inside *root*.
+
+    Args:
+        root: Host path of the folder mounted into the sandbox.
+        proxy_url: The egress proxy, with its credentials.
+        home: The sandbox home relative to *root*; empty when *root* is the home.
+    """
+    folders = [*Path(home).parts, ".m2"]
+    data = maven_settings_xml(proxy_url).encode("utf-8")
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(maven_settings_xml(proxy_url), encoding="utf-8")
-        target.chmod(0o600)
+        current = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for name in folders:
+                with contextlib.suppress(FileExistsError):
+                    os.mkdir(name, 0o755, dir_fd=current)
+                flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                parent, current = current, os.open(name, flags, dir_fd=current)
+                os.close(parent)
+            draft = f".settings-{secrets.token_hex(8)}"
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+            with os.fdopen(os.open(draft, flags, 0o600, dir_fd=current), "wb") as out:
+                out.write(data)
+            os.replace(draft, "settings.xml", src_dir_fd=current, dst_dir_fd=current)
+        finally:
+            os.close(current)
     except OSError:
         return False
     return True

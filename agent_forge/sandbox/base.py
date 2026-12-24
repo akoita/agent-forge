@@ -6,6 +6,7 @@ plus SandboxConfig and SandboxState.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import ipaddress
 import os
@@ -84,6 +85,30 @@ PROTECTED_WORKSPACE_PATHS: tuple[str, ...] = (
 )
 
 
+#: Git metadata the sandbox mounts read-only as well. Host git reads each linked
+#: worktree's private dir and the per-worktree config from the main ``.git``.
+#: Agent Forge itself adds worktrees here, so changes are not reported to the user.
+GIT_METADATA_PATHS: tuple[str, ...] = (".git/worktrees", ".git/config.worktree")
+
+
+def _prepare_git_metadata(root: Path) -> None:
+    """Create the git metadata a read-only mount needs, so the agent cannot be first.
+
+    Only inside an existing ``.git`` folder, where git ignores each empty entry.
+    """
+    git_dir = root / ".git"
+    if git_dir.is_symlink() or not git_dir.is_dir():
+        return
+    with contextlib.suppress(OSError):
+        for name in ("hooks", "worktrees"):
+            if not os.path.lexists(git_dir / name):
+                (git_dir / name).mkdir()
+        config = (git_dir / "config").read_text(encoding="utf-8", errors="replace")
+        # Git reads config.worktree only when this extension is on.
+        if "worktreeconfig" in config.lower() and not os.path.lexists(git_dir / "config.worktree"):
+            (git_dir / "config.worktree").touch(exist_ok=False)
+
+
 def pinned_git_marker(repo_path: str) -> tuple[str, bool] | None:
     """The workspace's own ``.git`` as ``(host path, is_dir)``, or ``None``.
 
@@ -108,10 +133,12 @@ def protected_workspace_paths(repo_path: str) -> list[tuple[str, str]]:
     """Return ``(host path, relative path)`` for each protected path that exists.
 
     A missing path is skipped: mounting it would create it in the user's folder.
+    Only inside ``.git`` are missing folders created first, empty.
     """
     root = Path(repo_path)
+    _prepare_git_metadata(root)
     found: list[tuple[str, str]] = []
-    for rel in PROTECTED_WORKSPACE_PATHS:
+    for rel in (*PROTECTED_WORKSPACE_PATHS, *GIT_METADATA_PATHS):
         host = root / rel
         if host.exists() and not host.is_symlink():
             found.append((str(host), rel))

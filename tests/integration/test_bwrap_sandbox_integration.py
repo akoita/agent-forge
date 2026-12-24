@@ -199,6 +199,69 @@ class TestBwrapNetwork:
             await sb.stop()
 
 
+class TestBwrapHome:
+    """What commands find in the sandbox's private home (#903)."""
+
+    @pytest.mark.asyncio
+    async def test_a_version_launcher_finds_the_installed_versions(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        folder = tmp_path / "home" / ".rbenv"
+        for sub in ("bin", "versions/1.2/bin"):
+            (folder / sub).mkdir(parents=True)
+        (folder / "version").write_text("1.2\n", encoding="utf-8")
+        tool = folder / "versions" / "1.2" / "bin" / "tool"
+        tool.write_text("#!/bin/sh\necho tool 1.2\n", encoding="utf-8")
+        launcher = folder / "bin" / "tool"
+        launcher.write_text(
+            '#!/bin/sh\nr="$HOME/.rbenv"\nexec "$r/versions/$(cat "$r/version")/bin/tool"\n',
+            encoding="utf-8",
+        )
+        for script in (tool, launcher):
+            script.chmod(0o755)
+        monkeypatch.setattr("pathlib.Path.home", classmethod(lambda _cls: tmp_path / "home"))
+        monkeypatch.setenv("PATH", f"{launcher.parent}:/usr/bin:/bin")
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        for cache in (True, False):
+            sb = await _start(repo, writable_cache_mounts=cache)
+            try:
+                result = await sb.exec("tool && mkdir ~/.rbenv/versions/1.3")
+                assert result.exit_code == 0, result.stderr
+                assert result.stdout == "tool 1.2\n"
+            finally:
+                await sb.stop()
+        assert not (folder / "versions" / "1.3").exists()
+
+    @pytest.mark.asyncio
+    async def test_a_host_allowed_after_an_offline_start_reaches_every_tool(
+        self, tmp_path: Path
+    ) -> None:
+        sb = await _start(tmp_path, network_mode="off", writable_cache_mounts=False)
+        try:
+            await sb.exec("true")
+            await sb.set_network_mode("", extra_domains=["example.com"])
+            result = await sb.exec("cat ~/.m2/settings.xml")
+            assert "<host>127.0.0.1</host>" in result.stdout
+        finally:
+            await sb.stop()
+
+    @pytest.mark.asyncio
+    async def test_settings_written_for_a_command_follow_no_link(self, tmp_path: Path) -> None:
+        mine = tmp_path / "mine.txt"
+        mine.write_text("mine", encoding="utf-8")
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        sb = await _start(repo, network_mode="open", writable_cache_mounts=True)
+        try:
+            planted = await sb.exec(f"rm ~/.m2/settings.xml && ln -s {mine} ~/.m2/settings.xml")
+            assert planted.exit_code == 0, planted.stderr
+            await sb.exec("true")
+        finally:
+            await sb.stop()
+        assert mine.read_text(encoding="utf-8") == "mine"
+
+
 def _bwrap_userns_works() -> bool:
     bwrap = shutil.which("bwrap")
     if platform.system() != "Linux" or bwrap is None:
@@ -297,6 +360,37 @@ class TestBwrapGitDirCannotBeSwapped:
         assert status["is_repo"] is True
         assert not marker.exists()
         forget_git_dirs()
+
+    @pytest.mark.asyncio
+    async def test_metadata_of_other_worktrees_is_read_only(self, tmp_path: Path) -> None:
+        import subprocess
+
+        if shutil.which("git") is None:
+            pytest.skip("git is not installed")
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        git = ["git", "-c", "user.email=a@b", "-c", "user.name=a"]
+
+        def host_git(*args: str) -> None:
+            subprocess.run([*git, *args], cwd=repo, check=True, capture_output=True)  # noqa: S603
+
+        host_git("init", "-q")
+        host_git("commit", "-q", "--allow-empty", "-m", "first")
+        sb = await _start(repo)
+        try:
+            # Added while the sandbox runs, as a thread is.
+            host_git("worktree", "add", "-q", str(tmp_path / "linked"), "-b", "side")
+            write = await sb.exec("echo x > .git/worktrees/linked/commondir", timeout_seconds=30)
+            commit = await sb.exec(
+                "git -c user.email=a@b -c user.name=a commit -q --allow-empty -m second",
+                timeout_seconds=30,
+            )
+        finally:
+            await sb.stop()
+        assert write.exit_code != 0
+        assert commit.exit_code == 0, commit.stderr
+        commondir = repo / ".git" / "worktrees" / "linked" / "commondir"
+        assert commondir.read_text().strip() == "../.."
 
 
 @pytest.mark.skipif(not _bwrap_userns_works(), reason="bwrap user namespaces unavailable")
