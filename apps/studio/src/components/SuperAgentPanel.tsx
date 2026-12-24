@@ -348,6 +348,8 @@ interface ThreadActionsProps {
   onApprove?: () => void;
   /** After a failed rerun: go back to the earlier finished work. */
   onUseEarlierResult?: () => void;
+  /** After a failed check: run only the check again, on the kept change. */
+  onRecheck?: () => void;
   onReviewDiff?: () => void;
   onIntegrate?: () => void;
   onOpenPullRequest?: () => void;
@@ -520,6 +522,47 @@ function BehindActions({
   );
 }
 
+/** For a thread whose check failed and whose change is kept: continue it, or only check it again. */
+function FailedCheckActions({
+  thread,
+  busy,
+  onFix,
+  onRecheck,
+}: {
+  thread: SuperThread;
+  busy: boolean;
+  onFix?: () => void;
+  onRecheck?: () => void;
+}) {
+  if (!thread.can_recheck) return null;
+  return (
+    <>
+      {onFix ? (
+        <button
+          type="button"
+          className="super-btn super-btn-primary"
+          disabled={busy}
+          title="The worker continues from its change, with the output of the check."
+          onClick={onFix}
+        >
+          <Play size={ICON} /> Try to fix
+        </button>
+      ) : null}
+      {onRecheck ? (
+        <button
+          type="button"
+          className="super-btn"
+          disabled={busy}
+          title="Run only the check again, on the same change. Use it when the problem was not in the code."
+          onClick={onRecheck}
+        >
+          <RotateCcw size={ICON} /> Check again
+        </button>
+      ) : null}
+    </>
+  );
+}
+
 /** For a failed rerun: the way back to what an earlier run finished. */
 function EarlierResultAction({
   thread,
@@ -546,6 +589,13 @@ function EarlierResultAction({
 
 /** Where the work is. */
 function CommittedNote({ thread }: { thread: SuperThread }) {
+  if (thread.can_recheck && thread.branch) {
+    return (
+      <p className="thread-committed">
+        Its change is kept on <code>{thread.branch}</code>. It cannot land until its check passes.
+      </p>
+    );
+  }
   if (!isCommitted(thread) || !thread.branch) return null;
   return (
     <p className="thread-committed">
@@ -745,6 +795,7 @@ export function ThreadCard({
   onOpen,
   onApprove,
   onUseEarlierResult,
+  onRecheck,
   onReviewDiff,
   onIntegrate,
   onOpenPullRequest,
@@ -786,6 +837,7 @@ export function ThreadCard({
           </button>
         ) : null}
         <BehindActions thread={thread} busy={busy} onPull={onPull} onApprove={onApprove} />
+        <FailedCheckActions thread={thread} busy={busy} onFix={onApprove} onRecheck={onRecheck} />
         <EarlierResultAction thread={thread} busy={busy} onUse={onUseEarlierResult} />
         <LandActions
           thread={thread}
@@ -1068,6 +1120,8 @@ interface ThreadViewProps {
   onApply?: () => void;
   onPull?: () => void;
   onUseEarlierResult?: () => void;
+  /** After a failed check: run only the check again, on the kept change. */
+  onRecheck?: () => void;
   folder?: ThreadFolder | null;
   onResolve?: () => void;
   onApplyMarked?: () => void;
@@ -1134,6 +1188,7 @@ export function ThreadView({
   onApply,
   onPull,
   onUseEarlierResult,
+  onRecheck,
   folder,
   onResolve,
   onApplyMarked,
@@ -1195,8 +1250,9 @@ export function ThreadView({
           </div>
           <div className="thread-actions">
         <BehindActions thread={base} busy={busy} onPull={onPull} onApprove={onApprove} />
+        <FailedCheckActions thread={base} busy={busy} onFix={onApprove} onRecheck={onRecheck} />
         <EarlierResultAction thread={base} busy={busy} onUse={onUseEarlierResult} />
-        {base.status === "needs_you" && !hostRequest && !base.behind && onApprove ? (
+        {base.status === "needs_you" && !hostRequest && !base.behind && !base.can_recheck && onApprove ? (
           <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={onApprove}>
             <Play size={ICON} /> Let it run
           </button>
@@ -1378,7 +1434,10 @@ export function ThreadView({
           To this thread only: <strong>{base.title}</strong>
           <span className="super-muted">
             {" "}
-            · {base.behind ? "It gets your message when it starts." : messageHint(base.status)}
+            · {base.behind ? "It gets your message when it starts."
+              : base.can_recheck
+                ? "It continues from its change with your message."
+                : messageHint(base.status)}
           </span>
         </p>
         <PromptComposer

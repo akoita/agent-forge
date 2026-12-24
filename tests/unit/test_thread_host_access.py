@@ -10,7 +10,7 @@ import pytest
 from agent_forge.agent.approvals import ApprovalGate, ApprovalRequest
 from agent_forge.orchestration.events import Event, EventType
 from agent_forge.orchestration.super_agent import TicketState
-from agent_forge.orchestration.super_agent_dispatcher import _granted_hosts
+from agent_forge.orchestration.super_agent_kept import granted_hosts
 from agent_forge.orchestration.super_agent_store import load_super_ledger
 from agent_forge.orchestration.super_agent_work import (
     GRANTED_HOSTS_KEY,
@@ -391,10 +391,10 @@ def test_only_the_runs_own_check_gets_the_hosts_allowed_for_it() -> None:
     registries = _isolated_sandbox_config(None, "registries", ["upload.wikimedia.org"])
     assert registries.network_mode == "allowlist"
     # A run that was allowed nothing leaves its check as closed as before.
-    closed = _isolated_sandbox_config(None, "off", _granted_hosts(WorkerExecutionResult(True)))
+    closed = _isolated_sandbox_config(None, "off", granted_hosts(WorkerExecutionResult(True)))
     assert (closed.network_mode, closed.allowed_egress_domains) == ("off", [])
     granted = WorkerExecutionResult(True, metadata={GRANTED_HOSTS_KEY: ["a.example.com"]})
-    assert _granted_hosts(granted) == ("a.example.com",)
+    assert granted_hosts(granted) == ("a.example.com",)
 
 
 def test_a_report_that_names_the_setting_offers_it_only_once_the_thread_stopped() -> None:

@@ -386,6 +386,7 @@ def super_approve(
     """Resolve a Super-Agent Attention Inbox escalation item."""
     from agent_forge.orchestration.folder_lock import FolderBusyError, holding_folder
     from agent_forge.orchestration.super_agent import AttentionBudget
+    from agent_forge.orchestration.super_agent_kept import discard_kept_work
     from agent_forge.orchestration.super_agent_store import load_super_ledger, serialize_super_state
 
     cfg = load_config()
@@ -398,6 +399,8 @@ def super_approve(
             updated = AttentionBudget().resolve_item(
                 ledger, item_id, normalized, resolution_note=note
             )
+            if normalized == "reject":
+                updated = [discard_kept_work(Path(repo), ledger, ticket) for ticket in updated]
     except FolderBusyError as exc:
         err_console.print(f"[red]{exc}[/red]")
         sys.exit(1)

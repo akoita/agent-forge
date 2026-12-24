@@ -92,6 +92,7 @@ class ThreadUpdateMixin(_ThreadServiceState):
         """
         return (
             found.can_update
+            and not (metadata or {}).get("resume_from")  # it continues earlier work
             and kind not in ANSWER_KINDS
             and not (metadata or {}).get("swarm_id")
             and self._accepted_old.get(str(root)) != (found.head, found.newest)
@@ -124,7 +125,12 @@ class ThreadUpdateMixin(_ThreadServiceState):
         return {START_SNAPSHOT_KEY: snapshot}
 
     async def _start_from_now(self, root: Path, ticket: Ticket) -> None:
-        """Record the user's files as they are now as where *ticket* starts."""
+        """Record the user's files as they are now as where *ticket* starts.
+
+        A thread that continues earlier work keeps the start of that work.
+        """
+        if ticket.metadata.get("resume_from"):
+            return
         ledger = await asyncio.to_thread(self._load, root)
         ledger.update_ticket_metadata(ticket.ticket_id, await self._start_now(root, ticket))
 
