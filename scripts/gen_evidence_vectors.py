@@ -144,7 +144,7 @@ def _statement(report: dict[str, Any]) -> dict[str, Any]:
     return build_statement(report)
 
 
-def build_cases(k: dict[str, PrivateKey], r: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:  # noqa: PLR0915
+def build_cases(k: dict[str, PrivateKey], r: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """Return every vector case with its envelope content."""
     cases: list[dict[str, Any]] = []
 
