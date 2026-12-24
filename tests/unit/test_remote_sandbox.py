@@ -317,24 +317,26 @@ async def _sleeping(seconds: int) -> bool:
 
 
 @pytest.mark.skipif(not Path("/proc/self/environ").exists(), reason="reads Linux /proc")
-@pytest.mark.parametrize("how", ["stop", "time limit"])
-async def test_a_command_cut_off_leaves_no_process(tmp_path: Path, how: str) -> None:
+@pytest.mark.parametrize(("how", "seconds"), [("stop", 98771), ("time limit", 98772)])
+async def test_a_command_cut_off_leaves_no_process(tmp_path: Path, how: str, seconds: int) -> None:
     sandbox = RemoteSandbox()
     sandbox._machine = _KeepsRunningMachine(RemoteMachineSpec())
     sandbox._state = SandboxState.RUNNING
     sandbox._config = _config(tmp_path)
     if how == "stop":
-        running = asyncio.create_task(sandbox.exec("sleep 98771 & sleep 98771", timeout_seconds=60))
-        while not await _sleeping(98771):
+        running = asyncio.create_task(
+            sandbox.exec(f"sleep {seconds} & sleep {seconds}", timeout_seconds=60)
+        )
+        while not await _sleeping(seconds):
             await asyncio.sleep(0.02)
         running.cancel()
         with pytest.raises(asyncio.CancelledError):
             await running
     else:
-        result = await sandbox.exec("sleep 98771 & sleep 98771", timeout_seconds=1)
+        result = await sandbox.exec(f"sleep {seconds} & sleep {seconds}", timeout_seconds=1)
         assert result.exit_code == 124
 
-    assert not await _sleeping(98771)
+    assert not await _sleeping(seconds)
 
 
 def test_egress_mapping() -> None:

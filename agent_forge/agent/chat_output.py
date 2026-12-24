@@ -17,6 +17,7 @@ from agent_forge.agent.chat_status import (
     format_tool_result_status,
     truncate_value,
 )
+from agent_forge.visible_text import one_line
 
 
 class ReplOutput:
@@ -107,7 +108,7 @@ async def attach_repl_event_handlers(
     async def _on_approval_requested(event: Event) -> None:
         tool_name = str(event.data.get("tool_name", "tool"))
         prefix = "[code-mode] " if event.data.get("code_mode") else ""
-        reason = str(event.data.get("reason", "")).strip()
+        reason = one_line(str(event.data.get("reason", "")).strip())
         msg = (
             f"  [?] {prefix}Approval needed for {tool_name}: {reason}"
             if reason

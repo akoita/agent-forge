@@ -74,3 +74,20 @@ def test_snapshot_reports_created_and_changed_files(tmp_path: Path) -> None:
     after = snapshot_protected_paths(str(tmp_path))
     assert changed_protected_paths(before, after) == [".git/config", ".vscode/tasks.json"]
     assert snapshot_protected_paths(None) == {}
+
+
+def test_git_metadata_exists_before_a_sandbox_mounts_it(tmp_path: Path) -> None:
+    from agent_forge.sandbox.base import protected_workspace_paths
+
+    git_dir = tmp_path / ".git"
+    git_dir.mkdir()
+    (git_dir / "config").write_text("[extensions]\n\tworktreeConfig = true\n")
+    protected = {rel for _host, rel in protected_workspace_paths(str(tmp_path))}
+    assert {".git/hooks", ".git/config", ".git/worktrees", ".git/config.worktree"} <= protected
+
+
+def test_a_folder_without_git_is_left_as_it_is(tmp_path: Path) -> None:
+    from agent_forge.sandbox.base import protected_workspace_paths
+
+    assert protected_workspace_paths(str(tmp_path)) == []
+    assert list(tmp_path.iterdir()) == []
