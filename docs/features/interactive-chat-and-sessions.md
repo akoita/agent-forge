@@ -70,6 +70,7 @@ The [Super-Agent](studio-super-agent.md) splits a request into threads. Each run
 
 - **Landing asks:** once the Agent has taken a turn, the Super-Agent needs your yes each time it lands work, at every access level. Your own `/threads` commands do not ask again.
 - **Stopping a turn:** `Ctrl+C` ends the turn and its running command, and keeps the chat open. A second `Ctrl+C` leaves the chat ([ADR-070](../adr/070-stop-ends-the-running-command.md)).
+- **After a crash:** `--resume` and `/resume` list the steps that a cut-off turn had finished, and your next message continues from them ([ADR-071](../adr/071-a-killed-turn-keeps-its-finished-steps.md)).
 - **Leaving:** with threads still running, `/exit` asks whether to wait or stop them. With nobody at the terminal it waits, and declines host requests.
 - **Shared with Studio:** both list the same threads. While one program runs them, the other can only read them.
 - **Cost:** threads have [their own token budget](studio-super-agent.md#what-it-does), outside `--max-cost`.

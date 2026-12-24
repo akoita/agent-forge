@@ -41,6 +41,7 @@ For a bigger change, agree on the steps before anything is touched.
 
 - **Add something:** type it and press **Enter**. It is sent when the turn ends.
 - **Stop:** press `Esc`. What it already changed stays; [undo it](review-and-undo.md) if you want.
+- **If Agent Forge closes or crashes:** open the conversation again. The steps that were finished are there. Send a message, such as "go on", to continue.
 
 ## Pick the model and effort
 

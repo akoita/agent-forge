@@ -377,6 +377,39 @@ class WorktreeManager:
         )
         return lease
 
+    def _adopt_sync(self, run_id: str, base_ref: str | None) -> WorktreeLease | None:
+        slug = _sanitize_slug(run_id)
+        # A name that was taken got a random suffix (see _allocate_target_sync).
+        name = re.compile(re.escape(f"{self.branch_prefix}/{slug}") + r"(-[0-9a-f]{6})?")
+        for info in self._list_worktrees_sync():
+            if (
+                info.branch is None
+                or not name.fullmatch(info.branch)
+                or not info.path.is_relative_to(self.worktrees_root)
+                or not info.path.is_dir()
+            ):
+                continue
+            resolved_ref = base_ref or self.default_base_ref
+            base = _git(self.repo_root, "merge-base", info.head, f"{resolved_ref}^{{commit}}")
+            lease = WorktreeLease(
+                run_id=run_id,
+                repo_root=self.repo_root,
+                worktree_path=info.path,
+                branch=info.branch,
+                base_ref=resolved_ref,
+                base_revision=base.decode(errors="replace").strip(),
+            )
+            self._leases[run_id] = lease
+            return lease
+        return None
+
+    async def adopt(self, run_id: str, *, base_ref: str | None = None) -> WorktreeLease | None:
+        """Take over the worktree an earlier, killed program left for *run_id*, if any.
+
+        The caller makes sure that program is gone.
+        """
+        return await self._run_locked(self._adopt_sync, run_id, base_ref)
+
     def _working_tree_dirty_sync(
         self, worktree_path: Path, *, include_untracked: bool = True
     ) -> bool:
