@@ -13,6 +13,9 @@ export class Terminal {
     this.written = [];
   }
   attachCustomKeyEventHandler(): void {}
+  getSelection(): string {
+    return "";
+  }
   onData(cb: (data: string) => void): { dispose: () => void } {
     this.dataListeners.add(cb);
     return {

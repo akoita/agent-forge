@@ -120,10 +120,12 @@ export function TerminalPanel({
     fitAddon.fit();
     // xterm would send these keys to the shell. The browser's own copy and paste need no clipboard permission.
     term.attachCustomKeyEventHandler((event) => {
-      const action = clipboardKey(event, navigator.platform, term.hasSelection());
+      // Selected blank space has no text: it must not empty the clipboard or swallow Ctrl+C.
+      const selected = term.getSelection() !== "";
+      const action = clipboardKey(event, navigator.platform, selected);
       if (action === "copy") {
         event.preventDefault();
-        if (term.hasSelection()) {
+        if (selected) {
           document.execCommand("copy");
           term.clearSelection(); // The next Ctrl+C interrupts again.
         }

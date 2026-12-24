@@ -96,7 +96,21 @@ test("copies and pastes with the keyboard and the right-click menu", async () =>
   await clipboard("echo windows-keys");
   await press("V", "control");
   await expect(rows).toContainText("echo windows-keys");
-  await rows.getByText("windows-keys").first().dblclick({ force: true }); // xterm covers its own text.
+  // The row can be much wider than its text, so find the word itself.
+  const word = await rows.evaluate((element) => {
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const at = texts.currentNode.nodeValue!.indexOf("windows-keys");
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(texts.currentNode, at);
+      range.setEnd(texts.currentNode, at + "windows-keys".length);
+      const { x, y, width, height } = range.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    }
+    throw new Error("The pasted command is not on the screen.");
+  });
+  await page.mouse.dblclick(word.x, word.y);
   await press("C", "control");
   await expect.poll(() => clipboard()).toContain("windows-keys");
   expect((await rows.innerText()).match(/\^C/g)).toHaveLength(1); // It copied, and did not interrupt.
