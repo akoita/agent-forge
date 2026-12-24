@@ -19,6 +19,14 @@ All notable changes to Agent Forge are documented in this file.
 - **Stop ends a running command at once ([guide](docs/guide/first-task.md)):** it used to wait until the command ended, up to 30 minutes. The command and everything it started are killed, and the step keeps what it printed. The same goes for a Super-Agent thread and for the final check.
 - **A Docker sandbox command that reaches its time limit is really ended.** It kept running in the container.
 - **You can send a message after stopping a turn between two steps.** Some providers refused the conversation because a step had no result.
+- **A plan's check that passed now shows as passed:** a command that succeeded but wrote to stderr, as Python's `unittest` does, was marked failed and its step "done without proof".
+- **Super-Agent threads follow all of your provider's settings:** they used its address but ignored the rest, such as `api_mode` and OpenRouter's `data_collection` and `zdr` privacy choices.
+- **Agents take private paths out of a pasted traceback** before they post it. They used to send it again unchanged, and left you to notice the marked paths.
+- **"Allow commands like this" is offered only when it can work.** For joined commands such as `cd app && rm notes.txt` it saved a pattern that never matched.
+- **Agents can commit when your Git name and email are only in your global settings.** `chat`, `run` and Studio's Agent pass those two values to the commit, and nothing else from your Git settings. The hosted service does not. A Python SDK app can turn it on with `create_default_registry(commit_as_host_user=True)`.
+- **Terminal lines about threads read right:** they wait for the end of a reply instead of splitting it, and `/threads <id> allow` confirms the site you allowed.
+- **Receipts say what they leave out:** the list of files covers the agent's file edits, not files that a command changed or deleted.
+- **MCP results that arrive as both text and data** no longer reach the model twice, which cost extra tokens.
 
 ## [0.24.4] - 2026-12-24
 
@@ -43,11 +51,6 @@ This security release tightens what an agent's work can do to your computer. Upd
 - **A host you allow for an offline thread now reaches every tool.** Tools that read their proxy from a settings file still failed after you allowed the download.
 - **A thread shows "Running checks" while its check runs**, instead of its last step.
 - **The settings file a sandbox gets for its network** can only be written inside that sandbox's own folder.
-- **A plan's check that passed now shows as passed:** a command that succeeded but wrote to stderr, as Python's `unittest` does, was marked failed and its step "done without proof".
-- **Super-Agent threads follow all of your provider's settings:** they used its address but ignored the rest, such as `api_mode` and OpenRouter's `data_collection` and `zdr` privacy choices.
-- **Agents take private paths out of a pasted traceback** before they post it. They used to send it again unchanged, and left you to notice the marked paths.
-- **"Allow commands like this" is offered only when it can work.** For joined commands such as `cd app && rm notes.txt` it saved a pattern that never matched.
-- **MCP results that arrive as both text and data** no longer reach the model twice, which cost extra tokens.
 
 ## [0.24.3] - 2026-12-24
 

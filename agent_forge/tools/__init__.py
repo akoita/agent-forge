@@ -104,6 +104,7 @@ def create_default_registry(
     load_plugins: bool = True,
     entry_points_factory: Callable[[], Iterable[EntryPoint]] | None = None,
     overlapping_tools: bool = False,
+    commit_as_host_user: bool = False,
 ) -> ToolRegistry:
     """Create a ToolRegistry with built-ins and optional external plugins.
 
@@ -113,6 +114,10 @@ def create_default_registry(
     (``docs/eval/harness-ablation-2026-12.md``). Roles without a shell, such
     as read-only subagents, still get ``list_directory`` and
     ``search_codebase``. Pass ``overlapping_tools=True`` to add all three.
+
+    ``commit_as_host_user=True`` gives ``git_commit`` the Git name and email of
+    this computer's user. Pass it only where that user is the one at work, never
+    in a service that acts for others.
     """
     registry = ToolRegistry()
     registry.register(ReadFileTool())
@@ -128,7 +133,7 @@ def create_default_registry(
     registry.register(ShellWriteTool())
     registry.register(ShellCancelTool())
     registry.register(GitDiffTool())
-    registry.register(GitCommitTool())
+    registry.register(GitCommitTool(as_host_user=commit_as_host_user))
     registry.register(GitCreateBranchTool())
     registry.register(GitPushTool())
     registry.register(CreatePRTool())

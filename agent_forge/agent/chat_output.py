@@ -37,6 +37,9 @@ class ReplOutput:
         self.streamed_any = False
         #: The prompt on screen while the person may be typing.
         self.prompt = ""
+        #: A reply is being streamed, and the notices that wait for its end.
+        self._replying = False
+        self._notices: list[str] = []
 
     def reset_turn(self) -> None:
         self.in_stream_line = False
@@ -47,12 +50,24 @@ class ReplOutput:
             return
         self.stream_fn(text)
         self.streamed_any = True
+        self._replying = True
         self.in_stream_line = not text.endswith("\n")
 
     def finish_stream_line(self) -> None:
         if self.in_stream_line and self.stream_fn is not None:
             self.stream_fn("\n")
             self.in_stream_line = False
+        self._replying = False
+        notices, self._notices = self._notices, []
+        for line in notices:
+            self.emit_status(line)
+
+    def emit_notice(self, line: str) -> None:
+        """Print news from outside the turn, such as a finished thread, after the current reply."""
+        if self._replying:
+            self._notices.append(line)
+        else:
+            self.emit_status(line)
 
     def emit_status(self, line: str) -> None:
         self.finish_stream_line()

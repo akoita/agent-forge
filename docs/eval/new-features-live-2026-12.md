@@ -1,6 +1,6 @@
 # Live checks of the features merged on 23 and 24 December 2026
 
-**Result:** gpt-6-luna used every feature below as intended, except rerunning a thread's failed check. That one loses the thread's work ([#921](https://github.com/akoita/agent-forge/issues/921)). The runs exposed five defects that scripted tests had missed, fixed with this report, and three open issues. All runs together cost an estimated $0.08 of a $5 limit. This is the evidence for issue [#906](https://github.com/akoita/agent-forge/issues/906).
+**Result:** gpt-6-luna used every feature below as intended, except rerunning a thread's failed check. That one loses the thread's work ([#921](https://github.com/akoita/agent-forge/issues/921)). The runs exposed five defects that scripted tests had missed, fixed with this report, and three larger issues. All runs together cost an estimated $0.08 of a $5 limit. This is the evidence for issue [#906](https://github.com/akoita/agent-forge/issues/906).
 
 These are single checks of behavior, not a benchmark. They show that a real model understands each feature's prompts and tools, not how often it succeeds.
 
@@ -22,7 +22,7 @@ Costs come from the token counts in OpenAI's answers and its public prices: $0.1
 | Feature | What the model did | Result | Cost |
 | --- | --- | --- | --- |
 | `/plan` | Planned without changing files, followed a comment on a step, then carried the plan out | Pass, after a fix to the plan's checks | $0.0026 |
-| `/access` | At `review`, each command asked. A refusal was respected. At `boundary`, only the deletion asked | Pass. It could not commit ([#922](https://github.com/akoita/agent-forge/issues/922)) | $0.0021 |
+| `/access` | At `review`, each command asked. A refusal was respected. At `boundary`, only the deletion asked | Pass. It could not commit, fixed since ([#922](https://github.com/akoita/agent-forge/issues/922)) | $0.0021 |
 | `/rewind`, `/undo` | Two turns, then one undone and the session rewound to the start | Pass | $0.0013 |
 | `/receipt` | Fixed the bug and ran the tests; the receipt matched | Pass | $0.0007 |
 | `/super`, `/threads` † | Split one request into two threads; one was applied to the files | Pass, after a fix to the threads' provider settings | $0.0036 |
@@ -55,8 +55,7 @@ Two fixes were measured with more runs:
 
 When the user asked to keep the exact paths, the model sent them again in 10 of 10 replays, so the person still decides. The replays all start from one conversation. In five fresh chats with the same traceback, the model shortened the paths by itself before any refusal.
 
-## Still open
+## Follow-up
 
-- [#921](https://github.com/akoita/agent-forge/issues/921): a failed check deletes the thread's work.
-- [#922](https://github.com/akoita/agent-forge/issues/922): an agent cannot commit when the Git identity is only in the user's global config.
-- [#923](https://github.com/akoita/agent-forge/issues/923): terminal thread lines and receipts that mislead.
+- Open: a failed check deletes the thread's work ([#921](https://github.com/akoita/agent-forge/issues/921)).
+- Fixed after these runs, with scripted tests only: committing with a global Git identity ([#922](https://github.com/akoita/agent-forge/issues/922)), and terminal thread lines and receipts that misled ([#923](https://github.com/akoita/agent-forge/issues/923)).

@@ -191,7 +191,7 @@ async def _run_agent(
     event_bus = EventBus()
     if event_writer is not None:
         await event_writer.attach(event_bus)
-    tools = create_default_registry()
+    tools = create_default_registry(commit_as_host_user=True)
     attach_skill_tool(cfg, tools, repo)
     attach_web_tools(cfg, tools, enabled=agent_config.web_tools)
     connections = await attach_connections(
