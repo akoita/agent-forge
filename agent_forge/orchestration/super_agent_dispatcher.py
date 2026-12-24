@@ -569,6 +569,8 @@ class SuperAgentDispatcher:
                 TicketState.VERIFYING,
                 branch=candidate_branch,
             )
+            # A check can run for many minutes: say that it started.
+            await self._emit_ticket_state(EventType.SUPER_TICKET_UPDATED, verifying)
 
             if not finalized.has_changes or not finalized.patch.strip():
                 satisfied = await self._complete_if_already_satisfied(

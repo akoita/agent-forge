@@ -7,7 +7,11 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from agent_forge.sandbox.base import SandboxConfig
-from agent_forge.sandbox.host_cache_view import build_cache_view, link_host_caches
+from agent_forge.sandbox.host_cache_view import (
+    build_cache_view,
+    link_host_caches,
+    link_tool_folders,
+)
 
 if TYPE_CHECKING:
     import pytest
@@ -89,6 +93,35 @@ def test_link_host_caches_names_the_views_built(tmp_path: Path) -> None:
     # Only the artifact cache: settings.xml can hold credentials (#636).
     assert not (sandbox_home / ".m2" / "settings.xml").exists()
     assert link_host_caches(tmp_path / "empty", tmp_path / "nohome") == frozenset()
+
+
+def test_tool_folder_shows_installed_versions_and_takes_new_ones(tmp_path: Path) -> None:
+    # #903: a version manager's launcher found an empty home and refused to run.
+    host_home = tmp_path / "host"
+    version = host_home / ".rustup" / "toolchains" / "stable"
+    (version / "bin").mkdir(parents=True)
+    (version / "bin" / "tool").write_bytes(b"x")
+    (host_home / ".rustup" / "settings.toml").write_text("default", encoding="utf-8")
+    launcher = host_home / ".pyenv" / "bin" / "pyenv"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+    launcher.chmod(0o555)
+    # A folder that also holds the package cache stays out: its tool writes there.
+    (host_home / ".cargo" / "registry").mkdir(parents=True)
+    home = tmp_path / "sandbox"
+
+    assert link_tool_folders(home, host_home) == frozenset({".rustup", ".pyenv"})
+
+    shown = home / ".rustup" / "toolchains"
+    assert (shown / "stable" / "bin").readlink() == version / "bin"
+    (shown / "new").mkdir()
+    assert not (host_home / ".rustup" / "toolchains" / "new").exists()
+    settings = home / ".rustup" / "settings.toml"
+    settings.write_text("changed", encoding="utf-8")
+    assert (host_home / ".rustup" / "settings.toml").read_text(encoding="utf-8") == "default"
+    copied = home / ".pyenv" / "bin" / "pyenv"
+    assert not copied.is_symlink() and copied.stat().st_mode & 0o777 == 0o755
+    assert not (home / ".cargo").exists()
 
 
 async def test_offline_bwrap_home_holds_the_view_and_drops_the_maven_tail(

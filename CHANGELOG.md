@@ -7,6 +7,12 @@ All notable changes to Agent Forge are documented in this file.
 ### Added
 - **An agent can no longer pass by weakening its own tests ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** add `--protect-path tests` to `agent-forge run`. A run that adds, edits or deletes a file there ends as `check_tampered`, even when the check passes, and the report lists the files. `--allow-check-changes` permits it when the task calls for new tests. You can also set this for every run under `[verify]`, or from the Python SDK and the MCP server.
 
+### Fixed
+- **Tools installed with a version manager run in threads ([#903](https://github.com/akoita/agent-forge/issues/903)):** a version manager's command was found, but not the versions you installed with it, so it refused to run.
+- **A host you allow for an offline thread now reaches every tool.** Tools that read their proxy from a settings file still failed after you allowed the download.
+- **A thread shows "Running checks" while its check runs**, instead of its last step.
+- **The settings file a sandbox gets for its network** can only be written inside that sandbox's own folder.
+
 ## [0.24.3] - 2026-12-24
 
 A project's first full check now has the time and CPU it needs, and a check that still runs out of time keeps the thread's work.
