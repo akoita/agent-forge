@@ -76,7 +76,7 @@ stateDiagram-v2
 | Take over | Owner, collaborator | The driver changes at once; the old driver is told. A running turn continues; its next approvals use the new driver's ceiling |
 | Stop | Every participant (see decision 3) | Cancels the turn as `session/cancel` does today, logged with the person |
 
-The first person to open a session drives. When the driver leaves, the session stays idle with no driver until someone takes over; it never picks one silently.
+The first person to open a session drives. When the driver leaves, nobody drives until someone takes over or sends the next message; the bridge never picks a driver itself.
 
 ### 3. Roles, per-person ceilings and approvals (#875)
 
