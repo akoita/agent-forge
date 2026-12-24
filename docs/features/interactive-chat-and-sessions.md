@@ -9,6 +9,7 @@ Persistent multi-turn development sessions with a warm sandbox, live token strea
 - Provides slash commands for diff inspection (`/diff`), going back (`/undo`, `/rewind`), subagent status (`/subagents`), branch integration (`/apply`), session switching (`/resume`), and manual context compaction (`/compact`, `/context`).
 - Tracks spend: each turn ends with a dim `turn $… · session $…` line, `/cost` lists the cost per turn, and `--max-cost <usd>` stops new turns once the session has spent that much. Costs are estimates from token counts and the model price table, saved with the session.
 - Shows proof: `/receipt` lists what the last turn changed, ran, verified and cost, as Markdown for a pull request. `/receipt 3` shows turn 3, and `agent-forge status <run-id> --receipt` does the same for any run.
+- Checks the work so far against an [approved spec](change-specs.md) with `/check <spec>`, on a clean copy of the folder.
 - Runs a skill you call by name (`/<skill> <request>`), and applies the same hooks, limits and tracing settings as `run` and Studio.
 - Starts with the model you last picked, here with `/model` or in Studio. `--model`, `--provider` or `--model-profile` override it for one conversation, and `--message` runs use the config's model.
 - Explains a failed turn: what happened, what to do, and the original message. The conversation stays open.

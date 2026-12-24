@@ -79,6 +79,9 @@ async def test_server_survives_between_turns_and_stops_when_idle(
 
     await asyncio.sleep(3)
     assert warm.sandbox is None
+    # The idle stop has begun, but a slow runtime may still be stopping the container.
+    # Nothing is left for close() to stop: it only waits for the stop in progress.
+    await warm.close()
     assert not await sandbox.is_alive()
 
 

@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.check_integrity import CheckIntegrity
+from agent_forge.agent.frozen_spec import SpecOutcome
 from agent_forge.agent.original_tests import OriginalTests
 from agent_forge.llm.base import TokenUsage
 from agent_forge.observability.cost import _estimate_cost
@@ -133,6 +134,9 @@ def _verification(data: Mapping[str, Any]) -> dict[str, Any]:
     originals = OriginalTests.from_record(data.get("original_tests"))
     if originals is not None:
         check["original_tests"] = originals.summary()
+    spec = SpecOutcome.from_record(data.get("spec"))
+    if spec is not None:
+        check["spec"] = [f"{label}: {text}" for label, text in spec.summary()]
     return check
 
 
@@ -282,6 +286,7 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
             lines.append(f"- Protected files changed: {changed}")
         if check.get("original_tests"):
             lines.append(f"- Original versions of the edited tests: {check['original_tests']}")
+        lines += [f"- {line}" for line in check.get("spec") or []]
     else:
         lines.append("No independent check ran.")
     if receipt["problems"]:

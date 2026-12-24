@@ -42,7 +42,7 @@ If the change touches a protected file, the run ends as `check_tampered` and exi
 
 | Where | How |
 | --- | --- |
-| CLI | `--protect-path PATH`, repeatable |
+| CLI | `--protect-path PATH`, repeatable, with `--verify-command` or `--spec` |
 | Every run of a project or user | `protected_paths` under `[verify]` in `agent-forge.toml` or `~/.agent-forge/config.toml`, or in a [change policy](change-policy.md) file |
 | Python SDK | `agent.run(..., protected_paths=["tests"])` |
 | MCP server | `protected_paths` of `start_verified_run` |
@@ -125,5 +125,6 @@ The second command runs three scripted agents that pass by weakening a test. The
 
 ## Related
 
+- [Run against an approved spec](change-specs.md), where an edit to a check has no effect
 - [Verified coding runs](verified-coding-runs.md)
 - [Configuration](../configuration.md)
