@@ -4,6 +4,14 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.24.2] - 2026-12-24
+
+Super-Agent threads now find the tools that work in your terminal, and ask you to allow a site instead of giving up on a download.
+
+**On the desktop app 0.23.0 or later?** Click the update button in the top bar. From 0.24.0 or later, your open projects come back by themselves; from 0.23.0 or 0.23.1, you may have to open them again. From 0.22.0 or older, download and run the installer by hand.
+
+**Was a thread stuck on "command not found"?** After the update, send that thread a message such as "Run the check again", and allow the sites it asks for.
+
 ### Fixed
 - **The desktop app finds the tools your terminal finds ([help](docs/guide/troubleshooting.md)):** a tool whose folder is added in a file such as `~/.bashrc` was "command not found" for the agent, its threads and the check of their work. Studio now reads `PATH`, and nothing else, from your shell when the app starts it.
 - **A thread asks before giving up on a download ([guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run)):** with the thread network off, a thread that missed a dependency was told to finish and suggest a setting. It now asks you to allow the sites it needs, and waits for your answer.
