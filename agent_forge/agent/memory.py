@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -11,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_forge.agent.instructions import find_repo_boundary
+from agent_forge.contained_files import UnsafePathError, read_file, remove_file, write_file
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -134,14 +134,21 @@ class RepoMemoryStore:
         self.repo_root = find_repo_boundary(raw_root).resolve()
         self.relative_path = relative_path.strip() or DEFAULT_MEMORY_PATH
         self.path = _resolve_memory_path(self.repo_root, self.relative_path)
+        # Agents can change the repository: from here on, follow no link in it.
+        self._file = self.path.relative_to(self.repo_root).as_posix()
+
+    def raw_text(self) -> str:
+        """The memory file's text; empty when it is missing or not a plain file."""
+        try:
+            return read_file(self.repo_root, self._file).decode("utf-8")
+        except (FileNotFoundError, NotADirectoryError, UnsafePathError):
+            return ""
 
     def load_entries(self) -> list[MemoryEntry]:
         """Load and deduplicate persisted entries from disk in file order."""
-        if not self.path.is_file():
-            return []
         entries: list[MemoryEntry] = []
         seen_ids: set[str] = set()
-        for raw_line in self.path.read_text(encoding="utf-8").splitlines():
+        for raw_line in self.raw_text().splitlines():
             parsed = _parse_memory_line(raw_line)
             if parsed is None or parsed.id in seen_ids:
                 continue
@@ -151,13 +158,9 @@ class RepoMemoryStore:
 
     def _write_entries(self, entries: Sequence[MemoryEntry]) -> None:
         if not entries:
-            if self.path.exists():
-                self.path.unlink()
+            remove_file(self.repo_root, self._file)
             return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
-        tmp_path.write_text(_format_memory_markdown(entries), encoding="utf-8")
-        os.replace(tmp_path, self.path)
+        write_file(self.repo_root, self._file, _format_memory_markdown(entries).encode())
 
     def add(
         self,

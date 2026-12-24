@@ -22,12 +22,11 @@ This module builds the ``MAVEN_OPTS`` that fix that:
 
 from __future__ import annotations
 
-import contextlib
-import os
-import secrets
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from xml.sax.saxutils import escape
+
+from agent_forge.contained_files import write_file
 
 #: Host directory, relative to the user's home, offered read-only as Maven's tail.
 MAVEN_HOST_REPOSITORY = ".m2/repository"
@@ -75,24 +74,9 @@ def write_maven_settings(root: Path, proxy_url: str, *, home: str = "") -> bool:
         proxy_url: The egress proxy, with its credentials.
         home: The sandbox home relative to *root*; empty when *root* is the home.
     """
-    folders = [*Path(home).parts, ".m2"]
-    data = maven_settings_xml(proxy_url).encode("utf-8")
+    target = (Path(home) / ".m2" / "settings.xml").as_posix()
     try:
-        current = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            for name in folders:
-                with contextlib.suppress(FileExistsError):
-                    os.mkdir(name, 0o755, dir_fd=current)
-                flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-                parent, current = current, os.open(name, flags, dir_fd=current)
-                os.close(parent)
-            draft = f".settings-{secrets.token_hex(8)}"
-            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-            with os.fdopen(os.open(draft, flags, 0o600, dir_fd=current), "wb") as out:
-                out.write(data)
-            os.replace(draft, "settings.xml", src_dir_fd=current, dst_dir_fd=current)
-        finally:
-            os.close(current)
+        write_file(root, target, maven_settings_xml(proxy_url).encode(), mode=0o600)
     except OSError:
         return False
     return True

@@ -7,6 +7,8 @@ import posixpath
 from pathlib import Path
 from typing import Any
 
+from agent_forge.contained_files import read_file
+
 
 class PayloadTooLargeError(ValueError):
     """Raised when a workspace file read/write exceeds the configured byte cap."""
@@ -75,6 +77,13 @@ class WorkspaceFiles:
             raise ValueError(msg)
         return candidate
 
+    def _read_resolved(self, target: Path, rel_path: str, max_bytes: int) -> bytes:
+        """Read a path already resolved, refusing a link put there since."""
+        if target.stat().st_size > max_bytes:
+            msg = f"File exceeds max_file_bytes ({max_bytes}): {rel_path!r}"
+            raise PayloadTooLargeError(msg)
+        return read_file(self._root, target.relative_to(self._root).as_posix())
+
     def read_file(self, rel_path: str) -> dict[str, Any]:
         """Read a UTF-8 text file safely inside the workspace root."""
         target = self.resolve_safe_path(rel_path)
@@ -82,10 +91,7 @@ class WorkspaceFiles:
             msg = f"File not found: {rel_path!r}"
             raise FileNotFoundError(msg)
         stat = target.stat()
-        if stat.st_size > self._max_file_bytes:
-            msg = f"File exceeds max_file_bytes ({self._max_file_bytes}): {rel_path!r}"
-            raise PayloadTooLargeError(msg)
-        raw = target.read_bytes()
+        raw = self._read_resolved(target, rel_path, self._max_file_bytes)
         try:
             content = raw.decode("utf-8")
         except UnicodeDecodeError as exc:

@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.sandbox.base import protected_workspace_path
 from agent_forge.workspace_root import relative_to_root
 
 if TYPE_CHECKING:
@@ -102,9 +103,14 @@ LANDING_CATEGORY = "thread_landing"
 #: existing ones read-only; this catches writes that would create them.
 _PROTECTED_DIRS: tuple[str, ...] = (".git", ".vscode", ".idea")
 
-#: Shell commands that name an editor folder. ``.git/hooks`` and ``.git/config``
-#: always exist in a repository, so their read-only mounts already stop writes.
-_PROTECTED_SHELL_RE = re.compile(r"(?:^|[\s'\"=/])(?:\.vscode|\.idea)(?:/|\s|$|['\"])")
+#: Shell commands that name an editor folder, or a project's hooks or plugins.
+#: ``.git/hooks`` and ``.git/config`` always exist in a repository, so their
+#: read-only mounts already stop writes.
+_PROTECTED_SHELL_RE = re.compile(
+    r"(?:^|[\s'\"=/])(?:\.vscode|\.idea|\.agent-forge/(?:hooks\.json|plugins)|\.agents/plugins)"
+    r"(?:/|\s|$|['\"])",
+    re.IGNORECASE,
+)
 
 
 def journal_allowed_change(
@@ -128,8 +134,8 @@ def protected_workspace_dir(path: str) -> str:
     if rel.startswith("/"):
         rel = relative_to_root(rel) or rel
     rel = posixpath.normpath(rel.lstrip("/") or ".")
-    top = rel.split("/", 1)[0]
-    return top if top in _PROTECTED_DIRS else ""
+    top = rel.split("/", 1)[0].lower()
+    return top if top in _PROTECTED_DIRS else protected_workspace_path(rel)
 
 
 def _classify_protected_write(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
@@ -146,10 +152,10 @@ def _classify_protected_write(tool_name: str, arguments: dict[str, Any]) -> Appr
         arguments=arguments,
         category=PROTECTED_WRITE_CATEGORY,
         reason=(
-            f"Writes into {', '.join(hits)}: git or your editor can run files there "
-            "on your machine."
+            f"Writes into {', '.join(hits)}: git, your editor or Agent Forge can run "
+            "files there on your machine."
         ),
-        rule=f"{tool_name} into .git, .vscode or .idea",
+        rule=f"{tool_name} into .git, editor settings, hooks or plugins",
     )
 
 
@@ -181,9 +187,10 @@ def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> Approv
             arguments=arguments,
             category=PROTECTED_WRITE_CATEGORY,
             reason=(
-                "Command touches .vscode or .idea, where editor tasks can run code on your machine."
+                "Command touches editor settings, hooks or plugins, which can run code on "
+                "your machine."
             ),
-            rule=f"{tool_name} command names .vscode or .idea",
+            rule=f"{tool_name} command names editor settings, hooks or plugins",
         )
     for category, pattern, reason in _SHELL_PATTERNS:
         if pattern.search(command):
