@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **A conversation keeps its finished steps when Agent Forge is killed or crashes ([guide](docs/guide/ask-and-steer.md#while-it-works)):** it used to keep only your message. Studio and the terminal chat now show each finished step, and your next message continues from them. A Super-Agent thread also keeps its files: message it or retry it, and the new run continues from there.
+
 ## [0.24.5] - 2026-12-24
 
 ### Security
@@ -16,7 +19,6 @@ All notable changes to Agent Forge are documented in this file.
 - **See when an edited test hides a failure ([guide](docs/features/check-integrity.md#see-whether-the-original-tests-still-pass)):** set `compare_original_tests = true` under `[verify]` in your user config. When a verified run edits or deletes existing tests, the check then runs again with the original versions, and the summary, the receipt and the report name the tests that pass only as edited.
 
 ### Changed
-- **A conversation keeps its finished steps when Agent Forge is killed or crashes ([guide](docs/guide/ask-and-steer.md#while-it-works)):** it used to keep only your message. Studio and the terminal chat now show each finished step, and your next message continues from them. A Super-Agent thread also keeps its files: message it or retry it, and the new run continues from there.
 - **`Ctrl+C` in the terminal chat stops the turn and keeps the chat open ([guide](docs/guide/terminal.md#chat)):** it used to close the chat. Press it again to leave.
 
 ### Fixed
