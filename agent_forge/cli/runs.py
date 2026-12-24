@@ -487,6 +487,7 @@ def run(
             report_file=report_file,
             profile=resolved_profile,
             event_writer=event_writer,
+            evidence=cfg.evidence,
         )
         _exit_unless_completed(result.state.value)
 
@@ -720,7 +721,7 @@ def resume(
             cfg,
             agent_run.config.provider,
             api_key,
-            create_default_registry(),
+            create_default_registry(commit_as_host_user=True),
             event_bus,
             verify_command=effective_verify,
             base_revision=checkpoint.base_revision,
@@ -736,7 +737,11 @@ def resume(
     )
 
     _emit_run_output(
-        result, output_format=output_format, report_file=report_file, event_writer=event_writer
+        result,
+        output_format=output_format,
+        report_file=report_file,
+        event_writer=event_writer,
+        evidence=cfg.evidence,
     )
     _exit_unless_completed(result.state.value)
 

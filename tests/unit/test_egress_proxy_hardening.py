@@ -136,6 +136,10 @@ class TestMalformedRequestsAreRefused:
             b"GET http://pypi.org:99999/ HTTP/1.1\r\n\r\n",
             # Content-Length that is not a plain number.
             b"POST http://pypi.org/ HTTP/1.1\r\nContent-Length: 1, 1\r\n\r\nx",
+            b"POST http://pypi.org/ HTTP/1.1\r\nContent-Length: \xb2\r\n\r\nxx",
+            b"POST http://pypi.org/ HTTP/1.1\r\nContent-Length: " + b"9" * 5000 + b"\r\n\r\n",
+            # Two lengths, which an upstream may read differently.
+            b"POST http://pypi.org/ HTTP/1.1\r\nContent-Length: 0\r\nContent-Length: 1\r\n\r\nx",
         ],
     )
     @pytest.mark.asyncio
@@ -170,6 +174,30 @@ class TestMalformedRequestsAreRefused:
         )
         assert response.startswith(b"HTTP/1.1 200 OK")
         assert b"Content-Length: 5\r\n" in upstream.heads[0]
+
+    @pytest.mark.asyncio
+    async def test_large_body_is_passed_on_in_pieces(self) -> None:
+        size = 300_000
+        received = bytearray()
+        largest = 0
+
+        class _Recorder:
+            """An upstream writer that keeps what it gets."""
+
+            def write(self, data: bytes) -> None:
+                nonlocal largest
+                largest = max(largest, len(data))
+                received.extend(data)
+
+            async def drain(self) -> None:
+                return None
+
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"x" * size + b"next request")
+        proxy = EgressProxyServer(("pypi.org",))
+        await proxy._forward_body(reader, _Recorder(), size)  # type: ignore[arg-type]
+        assert bytes(received) == b"x" * size
+        assert largest <= 65536
 
     @pytest.mark.asyncio
     async def test_unknown_method_gets_405(
@@ -299,6 +327,10 @@ class TestParsersAndAddressChecks:
             "::1",
             "fd00:ec2::254",
             "::ffff:127.0.0.1",
+            # IPv4 addresses behind NAT64 and 6to4 prefixes.
+            "64:ff9b::a9fe:a9fe",
+            "64:ff9b::a00:5",
+            "2002:7f00:1::1",
         ],
     )
     def test_non_public_addresses_are_blocked(self, address: str) -> None:

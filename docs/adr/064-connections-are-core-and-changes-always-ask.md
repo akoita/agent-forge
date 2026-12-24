@@ -23,11 +23,14 @@ An agent in Studio could not open a GitHub issue: the Super-Agent dropped every 
 
 10. **Code keeps private details out of what is sent.** `agent_forge/agent/private_details.py` checks every tool that declares `sends_text_outside`, before the approval. The agent must rewrite first. What it sends again is marked in the request, and is refused with nobody there. The user's own credentials are always refused. A prompt instruction alone would not be a guarantee.
 
+11. **One GitHub sign-in for the agents and for Open PR.** A catalog service that names a shared `credential` keeps its token there, not in the connection. The record carries `asks_each_time`, so `git_push` and `create_pr` keep this ADR's promise with it: they ask at every access level and are refused with nobody there. A token set for automation (environment, `agent-forge auth`) follows the approval mode, as in [ADR-014](014-host-brokered-auth-and-git-push.md). Without the flag, a token given to the agents on the promise of a question would let **Full access** push unasked.
+
 A tool of a server the user described is off when its name or definition differs from the one they reviewed. Catalog tools skip this check, because the catalog fixes which tools are reads and a vendor edits its descriptions often.
 
 ## Consequences
 
 - One request behaves the same in `run`, `chat` and both Studio agents.
+- Removing the GitHub connection signs **Open PR** out too.
 - Posting many items asks many times. That is the intended cost.
 - Each turn connects to each enabled service, which adds a short delay.
 - `[mcp.servers]` is unchanged, for people who want the access level to decide.

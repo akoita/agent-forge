@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import subprocess
 import tempfile
@@ -13,7 +14,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.approvals import ApprovalGate
+from agent_forge.agent.budget import stop_on_cancel
 from agent_forge.agent.core import react_loop
+from agent_forge.agent.cut_turn import begin_turn, end_turn
 from agent_forge.agent.models import AgentConfig, RunState
 from agent_forge.agent.prompts import build_system_prompt
 from agent_forge.agent.session import DevSession, SessionStore
@@ -78,7 +81,11 @@ _WORKER_SCOPE = (
     "never push branches or open PRs. Leave your changes uncommitted: the "
     "harness commits them on this ticket's branch when you finish, so do not "
     "run git add or git commit, and do not report a missing commit as a problem. "
-    "Read-only git commands such as git status and git diff work."
+    "Read-only git commands such as git status and git diff work. "
+    "End with a short report for someone who reviews the change and has not seen this "
+    "conversation: what changed, why, how you checked it and what you skipped. Cover all "
+    "the work on this ticket, not only this run. State only what you did and saw. The "
+    "report becomes the pull request's description."
 )
 
 _READ_ONLY_SCOPE = (
@@ -506,21 +513,30 @@ class SubagentTicketWorker:
         run = session.prepare_next_run(prompt, config=child_cfg, run_id=run_id)
         sandbox = self._sandbox_factory(child_sb_cfg)
         llm = self._llm_factory()
+        if self._session_store is not None:
+            # Killed mid-run, the thread still shows the steps it finished (#901).
+            begin_turn(session, prompt, run_id=run_id)
+            with contextlib.suppress(OSError):
+                self._session_store.save(session)
         started = False
         try:
             await sandbox.start(str(ctx.worktree_path), child_sb_cfg)
             started = True
             self._active_sandboxes.add(sandbox)
-            await self._react_loop_fn(
-                run,
-                llm,
-                child_tools,
-                sandbox,
-                event_bus=self._event_bus,
-                emit_lifecycle=False,
-                approval_gate=ApprovalGate(mode="auto") if is_read_only else ctx.approval_gate,
-                base_revision=ctx.base_revision,
-                raise_on_cancel=True,
+            await stop_on_cancel(
+                lambda token: self._react_loop_fn(
+                    run,
+                    llm,
+                    child_tools,
+                    sandbox,
+                    event_bus=self._event_bus,
+                    emit_lifecycle=False,
+                    approval_gate=ApprovalGate(mode="auto") if is_read_only else ctx.approval_gate,
+                    base_revision=ctx.base_revision,
+                    cancellation_token=token,
+                    raise_on_cancel=True,
+                ),
+                "The thread was stopped",
             )
             session.record_turn(prompt=prompt, run=run)
             success = run.state == RunState.COMPLETED
@@ -560,6 +576,7 @@ class SubagentTicketWorker:
         try:
             if not session.turns:
                 session.record_turn(prompt=prompt, run=run)
+            end_turn(session)
             self._session_store.save(session)
         except Exception:  # noqa: BLE001 — a lost transcript must not fail the ticket
             return

@@ -33,7 +33,7 @@ Then ask for a change, and say how to check it:
 
 > The health check should return 200 with status "ok". Fix it, then run the tests.
 
-The agent's steps appear as it works: files it reads, edits it makes, commands it runs. Click a line to see its details. **Stop** or `Esc` ends the turn.
+The agent's steps appear as it works: files it reads, edits it makes, commands it runs. Click a line to see its details. **Stop** or `Esc` ends the turn at once, with the command it is running. Files already changed stay changed, and you can [take them back](review-and-undo.md#go-back).
 
 If it asks for permission, read the command and choose **Allow once** or **Reject**. [Stay in control](stay-in-control.md) explains each choice.
 

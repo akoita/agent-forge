@@ -10,6 +10,7 @@ import type {
   SwarmDetailResponse,
   ThreadBatch,
   ThreadFolder,
+  GitHubSignInChoice,
   ThreadIntegration,
   ThreadNetwork,
   ThreadSettings,
@@ -81,6 +82,7 @@ export interface ChatPanelProps {
   onCancelThread?: (id: string) => void;
   onIntegrateThread?: (id: string) => void;
   onOpenThreadPullRequest?: (id: string) => void;
+  onSignInForPullRequest?: (id: string, choice: GitHubSignInChoice) => Promise<void>;
   /** Apply a thread's change to your files as uncommitted edits. */
   onApplyThread?: (id: string) => void;
   /** The last threads applied together, for its progress and Undo. */
@@ -93,6 +95,10 @@ export interface ChatPanelProps {
   onResolveThread?: (id: string) => void;
   /** After a clash: apply with conflict markers for you to fix. */
   onApplyThreadWithMarkers?: (id: string) => void;
+  /** After a failed rerun: go back to the earlier finished work. */
+  onUseEarlierResult?: (id: string) => void;
+  /** After a failed check: run only the check again, on the change the thread kept. */
+  onRecheckThread?: (id: string) => void;
   /** Fast-forward your branch after a thread's pull request merged. */
   onPull?: () => void;
   /** Whether the folder is a git repo with a GitHub remote. */
@@ -153,6 +159,7 @@ export function ChatPanel({
   onCancelThread,
   onIntegrateThread,
   onOpenThreadPullRequest,
+  onSignInForPullRequest,
   onApplyThread,
   batch,
   onApplyThreads,
@@ -160,6 +167,8 @@ export function ChatPanel({
   onUndoApplyThreads,
   onResolveThread,
   onApplyThreadWithMarkers,
+  onUseEarlierResult,
+  onRecheckThread,
   onPull,
   folder,
   onMakeGitRepository,
@@ -329,9 +338,15 @@ export function ChatPanel({
   const actions = useCallback(
     (thread: SuperThread) => ({
       onOpen: () => onSelectThread(thread.id),
+      onApprove: onApproveThread ? () => onApproveThread(thread.id) : undefined,
+      onRecheck: onRecheckThread ? () => onRecheckThread(thread.id) : undefined,
+      onUseEarlierResult: onUseEarlierResult ? () => onUseEarlierResult(thread.id) : undefined,
       onReviewDiff: onReviewThreadDiff ? () => onReviewThreadDiff(thread) : undefined,
       onIntegrate: onIntegrateThread ? () => onIntegrateThread(thread.id) : undefined,
       onOpenPullRequest: onOpenThreadPullRequest ? () => onOpenThreadPullRequest(thread.id) : undefined,
+      onSignIn: onSignInForPullRequest
+        ? (choice: GitHubSignInChoice) => onSignInForPullRequest(thread.id, choice)
+        : undefined,
       onApply: onApplyThread ? () => onApplyThread(thread.id) : undefined,
       onPull,
       folder,
@@ -341,9 +356,13 @@ export function ChatPanel({
     [
       folder,
       onApplyThread,
+      onApproveThread,
+      onUseEarlierResult,
+      onRecheckThread,
       onApplyThreadWithMarkers,
       onIntegrateThread,
       onOpenThreadPullRequest,
+      onSignInForPullRequest,
       onPull,
       onResolveThread,
       onReviewThreadDiff,
@@ -459,7 +478,10 @@ export function ChatPanel({
       onCancel={onCancelThread ? () => onCancelThread(selectedThreadId) : undefined}
       onIntegrate={onIntegrateThread ? () => onIntegrateThread(selectedThreadId) : undefined}
       onOpenPullRequest={onOpenThreadPullRequest ? () => onOpenThreadPullRequest(selectedThreadId) : undefined}
+      onSignIn={onSignInForPullRequest ? (choice) => onSignInForPullRequest(selectedThreadId, choice) : undefined}
       onApply={onApplyThread ? () => onApplyThread(selectedThreadId) : undefined}
+      onRecheck={onRecheckThread ? () => onRecheckThread(selectedThreadId) : undefined}
+      onUseEarlierResult={onUseEarlierResult ? () => onUseEarlierResult(selectedThreadId) : undefined}
       onPull={onPull}
       folder={folder}
       onResolve={onResolveThread ? () => onResolveThread(selectedThreadId) : undefined}

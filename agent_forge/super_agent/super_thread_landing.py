@@ -6,6 +6,8 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.connections import ConnectionSetupError
+from agent_forge.connections.github_sign_in import SignInSource, sign_in, sign_in_offer
 from agent_forge.orchestration.super_agent import (
     START_SNAPSHOT_KEY,
     TicketState,
@@ -21,40 +23,49 @@ from agent_forge.orchestration.super_agent_store import (
     keep_ticket_change,
     ticket_diff_revisions,
 )
-from agent_forge.orchestration.worktree import WorktreeManager
+from agent_forge.sandbox.base import protected_workspace_path
 from agent_forge.super_agent.checkout_snapshot import SnapshotError, rebase_onto_head
+from agent_forge.super_agent.cut_threads import thread_worktrees
 from agent_forge.super_agent.ownership import acts_on_threads, runs_elsewhere
 from agent_forge.super_agent.shadow_repo import (
     is_private_copy,
     user_folder,
 )
+from agent_forge.super_agent.super_thread_earlier import EARLIER_RESULT_KEY, earlier_result
 from agent_forge.super_agent.super_thread_state import (
     _NOT_GIT_DETAIL,
     _RESOLVE_NOTE,
     _STATUS_BY_STATE,
     REPLACED_BRANCH_KEY,
     ThreadError,
+    ThreadSignInError,
     _files_phrase,
     _git_out,
     _merge_blocked_detail,
     _ThreadServiceState,
 )
-from agent_forge.super_agent.thread_apply import ApplyError, apply_change, prepare_resolution
+from agent_forge.super_agent.thread_apply import (
+    ApplyError,
+    apply_change,
+    changed_files,
+    prepare_resolution,
+)
 from agent_forge.super_agent.thread_pr import (
+    GitHubSignInError,
     PullRequestError,
+    github_repo,
     pull_current_branch,
 )
+from agent_forge.super_agent.thread_pr_text import PullRequestText, pull_request_text
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from agent_forge.orchestration.super_agent import Ticket, TicketLedger
 
 
 _logger = logging.getLogger(__name__)
-
-# The default thread branch prefix, when no config is loaded.
-_THREAD_PREFIX = "agent-forge/super"
 
 
 class ThreadLandingMixin(_ThreadServiceState):
@@ -126,35 +137,93 @@ class ThreadLandingMixin(_ThreadServiceState):
         self._changed.set()
         return self._summary(final)
 
+    def _pr_ticket(self, root: Path, ticket_id: str) -> tuple[TicketLedger, Ticket]:
+        """The thread a pull request can be opened for.
+
+        Raises:
+            ThreadError: The thread has no committed work to open one for.
+        """
+        if is_private_copy(root):
+            raise ThreadError(_NOT_GIT_DETAIL)
+        ledger = self._load(root)
+        ticket = self._get(ledger, ticket_id)
+        if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
+            raise ThreadError("Only a thread with committed work can open a pull request.")
+        if not ticket.branch:
+            raise ThreadError("This thread has no branch to open a pull request for.")
+        return ledger, ticket
+
+    def _pr_text(self, root: Path, ticket: Ticket) -> PullRequestText:
+        """The text the user last wrote for this commit, else one from the thread's results."""
+        written = self._rt(ticket.ticket_id).pr_text
+        if written is not None and written[0] == ticket.metadata.get("commit_sha"):
+            return written[1]
+        return pull_request_text(ticket, report=self._worker_report(ticket), project_folder=root)
+
+    def _worker_report(self, ticket: Ticket) -> str:
+        """The message the worker ended its last run with, or empty when it was cut short."""
+        messages = [m for m in self._worker_messages(ticket) if m.content or m.tool_calls]
+        if not messages or messages[-1].tool_calls:
+            return ""
+        last = messages[-1]
+        role = getattr(last.role, "value", str(last.role))
+        return str(last.content or "").strip() if role == "assistant" else ""
+
+    async def pull_request_text(self, root: Path, ticket_id: str) -> PullRequestText:
+        """What the thread's pull request would say, for the user to read first.
+
+        Raises:
+            ThreadError: The thread has no committed work to open one for.
+        """
+        _ledger, ticket = await asyncio.to_thread(self._pr_ticket, root, ticket_id)
+        return await asyncio.to_thread(self._pr_text, root, ticket)
+
     @acts_on_threads
-    async def open_thread_pr(self, root: Path, ticket_id: str) -> dict[str, Any]:
+    async def open_thread_pr(
+        self, root: Path, ticket_id: str, *, text: PullRequestText | None = None
+    ) -> dict[str, Any]:
         """Push a ready thread's branch and open a pull request into the current branch.
 
         The user's working tree is not touched. The thread stays ready with its
         pull request linked; merging happens on GitHub.
 
+        Args:
+            root: The user's repository.
+            ticket_id: The thread.
+            text: What the user wants it to say. Kept until it is open, so a sign-in
+                or a failure in between does not lose it. Defaults to
+                :meth:`pull_request_text`.
+
         Raises:
             ThreadError: The thread is not ready, or the pull request could not be opened.
         """
-        if is_private_copy(root):
-            raise ThreadError(_NOT_GIT_DETAIL)
         async with self._integrate_lock:
-            ledger = await asyncio.to_thread(self._load, root)
-            ticket = self._get(ledger, ticket_id)
-            if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
-                raise ThreadError("Only a thread with committed work can open a pull request.")
-            if not ticket.branch:
-                raise ThreadError("This thread has no branch to open a pull request for.")
+            ledger, ticket = await asyncio.to_thread(self._pr_ticket, root, ticket_id)
             existing = str(ticket.metadata.get("pr_url") or "")
             if existing:
                 return self._summary(ticket)
             ticket = await self._off_snapshot(root, ledger, ticket)
             rt = self._rt(ticket.ticket_id)
-            body = (
-                f"{ticket.goal}\n\n---\nOpened by the Agent Forge Super-Agent ({ticket.ticket_id})."
-            )
+            if text is not None:
+                if not text.title.strip():
+                    raise ThreadError("The pull request needs a title.", status_code=400)
+                rt.pr_text = (ticket.metadata.get("commit_sha"), text)
+            said = await asyncio.to_thread(self._pr_text, root, ticket)
             try:
-                url = await self._open_pr(root, branch=ticket.branch, title=ticket.title, body=body)
+                url = await self._open_pr(
+                    root, branch=ticket.branch, title=said.title, body=said.body
+                )
+            except GitHubSignInError as exc:
+                offer = await asyncio.to_thread(sign_in_offer, exc.repo)
+                rt.integration = {
+                    "status": "sign_in",
+                    "detail": str(exc),
+                    "files": [],
+                    "sign_in": offer.as_dict(),
+                }
+                rt.add("blocked", f"No pull request: {exc}")
+                self._changed.set()
+                raise ThreadSignInError(str(exc), offer) from exc
             except PullRequestError as exc:
                 rt.integration = {"status": "error", "detail": str(exc), "files": []}
                 rt.add("blocked", f"No pull request: {exc}")
@@ -162,9 +231,27 @@ class ThreadLandingMixin(_ThreadServiceState):
                 raise ThreadError(str(exc)) from exc
             ledger.update_ticket_metadata(ticket.ticket_id, {"pr_url": url})
             rt.integration = None
+            rt.pr_text = None
             rt.add("state", f"Opened a pull request: {url}")
             self._changed.set()
             return self._summary(ledger.get_ticket(ticket.ticket_id))
+
+    async def sign_in_and_open_pr(
+        self, root: Path, ticket_id: str, *, source: SignInSource, token: str = ""
+    ) -> dict[str, Any]:
+        """Sign in to GitHub the way the user chose, then open the thread's pull request.
+
+        Only a person may choose: no agent tool calls this.
+
+        Raises:
+            ThreadError: The sign-in cannot be used, or the pull request could not be opened.
+        """
+        try:
+            repo = await asyncio.to_thread(github_repo, root)
+            await sign_in(repo, source=source, token=token)
+        except (ConnectionSetupError, PullRequestError) as exc:
+            raise ThreadError(str(exc), status_code=400) from exc
+        return await self.open_thread_pr(root, ticket_id)
 
     @acts_on_threads
     async def apply_thread(
@@ -311,6 +398,26 @@ class ThreadLandingMixin(_ThreadServiceState):
             raise ThreadError("This thread's change is no longer available to apply.")
         return revisions
 
+    async def host_run_files(self, root: Path, ticket_ids: Sequence[str]) -> list[str]:
+        """Files in these threads' changes that the user's own programs may run.
+
+        Editor tasks, hooks and plugins run outside the sandbox, so such a
+        change lands only when the user says so.
+        """
+
+        def _read() -> list[str]:
+            ledger = self._load(root)
+            found: set[str] = set()
+            for ticket_id in ticket_ids:
+                old, new = self._apply_revisions(root, self._get(ledger, ticket_id))
+                found |= {p for p in changed_files(root, old, new) if protected_workspace_path(p)}
+            return sorted(found)
+
+        try:
+            return await asyncio.to_thread(_read)
+        except ApplyError as exc:
+            raise ThreadError(str(exc)) from exc
+
     @acts_on_threads
     async def resolve_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
         """Have the thread resolve its clash with the user's current files.
@@ -360,6 +467,7 @@ class ThreadLandingMixin(_ThreadServiceState):
                 blocked_reason="Resolving against your files.",
                 metadata_update={
                     FOLLOW_UPS_KEY: notes,
+                    **earlier_result(ticket),
                     "resume_from": resolution.marked,
                     "apply_base": resolution.yours,
                 },
@@ -434,13 +542,7 @@ class ThreadLandingMixin(_ThreadServiceState):
         prefix are touched, so the user's own branches are never deleted, and
         nothing is pushed or deleted on a remote.
         """
-        cfg = self._config()
-        prefix = cfg.super_agent.worktree_branch_prefix if cfg is not None else _THREAD_PREFIX
-        manager = WorktreeManager(
-            root,
-            worktrees_root=(cfg.super_agent.worktree_root or None) if cfg is not None else None,
-            branch_prefix=prefix,
-        )
+        manager = thread_worktrees(root, self._config())
         try:
             await manager.remove_branch(branch)
         except Exception as exc:  # noqa: BLE001 — cleanup is best effort, logged
@@ -455,6 +557,9 @@ class ThreadLandingMixin(_ThreadServiceState):
         superseded. It is deleted only after the new run produced its own
         branch: a re-run that fails keeps the earlier work.
         """
+        if ticket.state == TicketState.READY_FOR_REVIEW and ticket.metadata.get(EARLIER_RESULT_KEY):
+            # This run committed its own result, so the earlier one is no longer needed.
+            ticket = ledger.update_ticket_metadata(ticket.ticket_id, {EARLIER_RESULT_KEY: {}})
         replaced = str(ticket.metadata.get(REPLACED_BRANCH_KEY) or "")
         if (
             not replaced
@@ -476,6 +581,8 @@ class ThreadLandingMixin(_ThreadServiceState):
     async def pull(self, root: Path) -> str:
         """Fast-forward the user's branch from ``origin``, after a pull request merged.
 
+        Threads that waited for this update start on the updated files.
+
         Raises:
             ThreadError: Git could not fast-forward; the message says why.
         """
@@ -486,5 +593,8 @@ class ThreadLandingMixin(_ThreadServiceState):
                 summary = await asyncio.to_thread(pull_current_branch, root)
             except PullRequestError as exc:
                 raise ThreadError(str(exc)) from exc
+            started = await self._release_held(root)
         self._changed.set()
+        if started:
+            summary += " The waiting thread starts." if started == 1 else " Waiting threads start."
         return summary

@@ -10,6 +10,7 @@ import platform
 import secrets
 import shlex
 import shutil
+import signal
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -46,10 +47,18 @@ from agent_forge.sandbox.jvm_env import (
     write_maven_settings,
 )
 from agent_forge.sandbox.limits import launch_env, limit_plan, limit_prefix, parse_memory
+from agent_forge.sandbox.mount_check import REFUSED_EXIT_CODE, LaunchGate, refusal_message
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.output_stream import OutputSink, current_sink
 from agent_forge.sandbox.passwd_view import write_passwd_view
-from agent_forge.sandbox.ports import PortStream, TcpPortStream, host_listening_ports, pump
+from agent_forge.sandbox.ports import (
+    PortStream,
+    TcpPortStream,
+    descendants,
+    host_listening_ports,
+    pump,
+)
+from agent_forge.sandbox.private_files import private_files_in
 from agent_forge.sandbox.seccomp import build_filter
 from agent_forge.sandbox.sessions import LocalPtySessionManager, SessionLimits, SessionSnapshot
 
@@ -133,6 +142,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         self._cache_views: frozenset[str] | None = None
         self._home_dir: str | None = None
         self._passwd_path: str | None = None
+        self._empty_file: str | None = None
         self._egress_proxy: EgressProxyServer | None = None
         self._egress_policy: EgressPolicy | None = None
         self._holder: NamespaceHolder | None = None
@@ -312,6 +322,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         self._cache_views = None
         self._home_dir = None
         self._passwd_path = None
+        self._empty_file = None
         self._limit_prefix = limit_prefix(cpu_limit=cfg.cpu_limit, memory_limit=cfg.memory_limit)
         self._launch_env = launch_env() if self._limit_prefix else {}
         self._holder = NamespaceHolder(self._bwrap_path)
@@ -375,20 +386,40 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
     async def _run_command(
         self, command: str, *, timeout_seconds: int, setup: bool = False
     ) -> ExecResult:
+        assert self._repo_path is not None  # noqa: S101
+        assert self._bwrap_path is not None  # noqa: S101
         read_fd = self._seccomp_fd()
+        gate = LaunchGate()
         try:
-            argv = self._build_bwrap_argv(command, seccomp_fd=read_fd, setup=setup)
+            argv = self._build_bwrap_argv(command, seccomp_fd=read_fd, setup=setup, gate=gate)
             process = await asyncio.create_subprocess_exec(
                 *argv,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=dict(self._launch_env),
-                pass_fds=(read_fd,),
+                pass_fds=(read_fd, *gate.child_fds),
             )
+        except BaseException:
+            gate.abandon()
+            raise
         finally:
             os.close(read_fd)
-        return await self._collect(process, timeout_seconds=timeout_seconds)
+        gate.close_child_ends()
+        # The command starts only once the sandbox's mounts are checked.
+        admission = asyncio.ensure_future(gate.admit(argv, self._bwrap_path, self._repo_path))
+        try:
+            result = await self._collect(process, timeout_seconds=timeout_seconds)
+        except BaseException:
+            admission.cancel()
+            raise
+        problem = await admission
+        if problem is not None:
+            logger.warning("sandbox_launch_refused", backend="bwrap", reason=problem)
+            return ExecResult(
+                exit_code=REFUSED_EXIT_CODE, stdout="", stderr=refusal_message(problem)
+            )
+        return result
 
     def _seccomp_fd(self) -> int:
         """A pipe holding the seccomp filter; bwrap reads it once."""
@@ -477,6 +508,9 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         if self._passwd_path is not None:
             Path(self._passwd_path).unlink(missing_ok=True)
             self._passwd_path = None
+        if self._empty_file is not None:
+            Path(self._empty_file).unlink(missing_ok=True)
+            self._empty_file = None
         self._cache_views = None
 
     async def stop(self) -> None:
@@ -605,20 +639,40 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         """Start a resumable PTY or pipe session inside bubblewrap."""
         self._ensure_running()
         assert self._sessions is not None  # noqa: S101
+        assert self._repo_path is not None  # noqa: S101
+        assert self._bwrap_path is not None  # noqa: S101
         read_fd = self._seccomp_fd()
+        gate = LaunchGate()
         try:
-            return await self._sessions.start(
-                self._build_bwrap_argv(command, seccomp_fd=read_fd),
+            argv = self._build_bwrap_argv(command, seccomp_fd=read_fd, gate=gate)
+        except BaseException:
+            os.close(read_fd)
+            gate.abandon()
+            raise
+        # The command starts only once the sandbox's mounts are checked.
+        admission = asyncio.ensure_future(gate.admit(argv, self._bwrap_path, self._repo_path))
+        try:
+            snapshot = await self._sessions.start(
+                argv,
                 command_label=command,
                 env=dict(self._launch_env),
                 pty_enabled=pty,
                 max_duration_seconds=max_duration_seconds,
                 initial_wait_seconds=wait_seconds,
                 max_bytes=max_bytes,
-                pass_fds=(read_fd,),
+                pass_fds=(read_fd, *gate.child_fds),
             )
+        except BaseException:
+            admission.cancel()
+            raise
         finally:
             os.close(read_fd)
+            gate.close_child_ends()
+        problem = await admission
+        if problem is not None:
+            logger.warning("sandbox_launch_refused", backend="bwrap", reason=problem)
+            raise OSError(refusal_message(problem))
+        return snapshot
 
     def _collect_toolchain_ro_binds(self) -> list[str]:
         candidates: list[Path] = []
@@ -675,8 +729,31 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
                 link_tool_folders(home)
         return binds
 
-    def _build_bwrap_argv(self, command: str, *, seccomp_fd: int, setup: bool = False) -> list[str]:
+    def _hide_private_files(self, toolchains: list[str]) -> list[str]:
+        """Cover each sign-in file in the mounted tool folders with an empty one."""
+        argv: list[str] = []
+        for path in private_files_in((*_READ_ONLY_DIRS, *toolchains)):
+            if path.is_dir():
+                argv.extend(["--tmpfs", str(path), "--remount-ro", str(path)])
+                continue
+            if self._empty_file is None:
+                fd, self._empty_file = tempfile.mkstemp(prefix="agent-forge-empty-")
+                os.close(fd)
+            argv.extend(["--ro-bind", self._empty_file, str(path)])
+        return argv
+
+    def _build_bwrap_argv(
+        self,
+        command: str,
+        *,
+        seccomp_fd: int,
+        setup: bool = False,
+        gate: LaunchGate | None = None,
+    ) -> list[str]:
         """Argv that runs *command* in the sandbox.
+
+        With *gate*, bubblewrap waits once the root is built until the gate
+        admits the launch; every real launch passes one.
 
         Order: resource limits, then ``nsenter`` into the shared network
         namespace, then ``bwrap`` with its own user, PID, IPC and UTS
@@ -718,8 +795,10 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         if self._passwd_path is not None and Path("/etc/passwd").exists():
             argv.extend(["--ro-bind", self._passwd_path, "/etc/passwd"])
 
-        for toolchain_path in self._collect_toolchain_ro_binds():
+        toolchains = self._collect_toolchain_ro_binds()
+        for toolchain_path in toolchains:
             argv.extend(["--ro-bind", toolchain_path, toolchain_path])
+        argv.extend(self._hide_private_files(toolchains))
 
         git_dir = linked_worktree_git_dir(self._repo_path)
         if git_dir is not None:
@@ -745,6 +824,8 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             argv.extend(["--setenv", key, value])
 
         shell_path = "/bin/bash" if Path("/bin/bash").exists() else "/bin/sh"
+        if gate is not None:
+            argv.extend(gate.bwrap_options())
         argv.extend(["--seccomp", str(seccomp_fd), "--", shell_path, "-lc"])
         argv.extend([_KEEP_PATH_SCRIPT, shell_path, env_vars["PATH"], command])
         return argv
@@ -796,14 +877,26 @@ _REAP_TIMEOUT_SECONDS = 5.0
 
 
 async def _kill_and_reap(process: asyncio.subprocess.Process) -> None:
-    """Kill ``process`` after a timeout and wait briefly for it to exit.
+    """Kill ``process`` and what it started, and wait briefly for it to exit.
+
+    Bubblewrap ends the whole command with its first process, but only once it
+    has set that up. A stop that comes earlier would leave the command behind,
+    so the process is frozen, its descendants are listed, and all are killed.
 
     The command can exit on its own between the timeout firing and the kill.
-    asyncio then raises ``ProcessLookupError`` from ``kill()``; that only means
-    there is nothing left to kill, so it must not fail the caller.
+    asyncio then raises ``ProcessLookupError``; that only means there is
+    nothing left to kill, so it must not fail the caller.
     """
-    with contextlib.suppress(ProcessLookupError, OSError):
-        process.kill()
+    if process.returncode is None:
+        below: list[int] = []
+        with contextlib.suppress(ProcessLookupError, OSError):
+            process.send_signal(signal.SIGSTOP)
+            below = descendants(process.pid)
+        with contextlib.suppress(ProcessLookupError, OSError):
+            process.kill()
+        for pid in below:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
     with contextlib.suppress(TimeoutError, OSError, ValueError):
         await asyncio.wait_for(process.communicate(), timeout=_REAP_TIMEOUT_SECONDS)
 

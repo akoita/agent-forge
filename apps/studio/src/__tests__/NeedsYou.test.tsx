@@ -68,4 +68,35 @@ describe("Needs you", () => {
     expect(look.title).toBe("Its check failed: run it again?");
     expect(look.choices.map((c) => c.label)).toEqual(["Run again", "Cancel"]);
   });
+
+  it("shows your own queue first once Studio knows who you are", async () => {
+    const user = userEvent.setup();
+    const yours: InboxEntry = { ...outsideApproval, item_id: "ibx-3", owners: ["akoita"], mine: true };
+    const theirs: InboxEntry = {
+      ...outsideApproval,
+      item_id: "ibx-4",
+      summary: "Migrate the users table",
+      owners: ["dba-team"],
+      mine: false,
+    };
+    render(<NeedsYou items={[yours, theirs]} busy={false} onAnswer={vi.fn()} onOpenThread={vi.fn()} />);
+    expect(screen.getByText("for you")).toBeInTheDocument();
+    expect(screen.queryByText("Migrate the users table")).toBeNull();
+    expect(screen.getByRole("button", { name: "Yours (1)" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Everyone (2)" }));
+    expect(screen.getByText("Migrate the users table")).toBeInTheDocument();
+    expect(screen.getByText("for dba-team")).toBeInTheDocument();
+  });
+
+  it("says when nothing is yours but others wait", () => {
+    const theirs: InboxEntry = { ...outsideApproval, owners: ["dba-team"], mine: false };
+    render(<NeedsYou items={[theirs]} busy={false} onAnswer={vi.fn()} onOpenThread={vi.fn()} />);
+    expect(screen.getByText("Nothing waits on you. Others have 1 open.")).toBeInTheDocument();
+  });
+
+  it("lists everything, with no switch, when Studio does not know who you are", () => {
+    render(<NeedsYou items={[{ ...outsideApproval, owners: [], mine: null }]} busy={false} onAnswer={vi.fn()} onOpenThread={vi.fn()} />);
+    expect(screen.queryByRole("group", { name: "Whose decisions" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+  });
 });

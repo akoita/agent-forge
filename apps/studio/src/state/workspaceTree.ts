@@ -24,13 +24,30 @@ export function useWorkspaceTree(
   const latest = useRef(client);
   latest.current = client;
 
-  const refreshGit = useCallback(async () => {
-    const status = await client.getGitStatus();
-    if (latest.current !== client) return;
-    setBranch(status.branch);
-    setGitEntries(status.entries);
-    setGit(status);
-  }, [client]);
+  const showGit = useCallback(
+    (status: GitStatusResponse) => {
+      if (latest.current !== client) return;
+      setBranch(status.branch);
+      setGitEntries(status.entries);
+      setGit(status);
+    },
+    [client],
+  );
+
+  const refreshGit = useCallback(async () => showGit(await client.getGitStatus()), [client, showGit]);
+
+  /** Ask the remote for newer commits. Returns why it could not be asked, or "". */
+  const checkRemote = useCallback(async () => {
+    if (!client.checkGitRemote) {
+      await refreshGit();
+      return "";
+    }
+    const status = await client.checkGitRemote();
+    showGit(status);
+    return status.check_note ?? "";
+  }, [client, refreshGit, showGit]);
+
+  const loadMerged = useMemo(() => client.getMergedChanges?.bind(client), [client]);
 
   const loadWorkspace = useCallback(async () => {
     if (latest.current !== client) return;
@@ -93,7 +110,7 @@ export function useWorkspaceTree(
 
   const gitStatusMap = useMemo(() => new Map(gitEntries.map((item) => [item.path, item])), [gitEntries]);
 
-  return { entries, branch, git, gitStatusMap, loadWorkspace, refreshGit, reset };
+  return { entries, branch, git, gitStatusMap, loadWorkspace, refreshGit, checkRemote, loadMerged, reset };
 }
 
 export type WorkspaceTree = ReturnType<typeof useWorkspaceTree>;

@@ -49,7 +49,7 @@ The **Effort** chip sets how much the model reasons before it acts: **Default**,
 | `/` | Pick a command the agent advertises. |
 | `↑` / `↓` | Walk back and forward through earlier prompts in this conversation. |
 | `Enter` while the agent works | Queue the message. It sends when the turn ends; **Edit** or **Remove** it before then. |
-| `Esc` while the agent works | Stop the turn. |
+| `Esc` while the agent works | Stop the turn, and the command it is running. |
 | `Ctrl+L` / `Cmd+L` | Jump to the prompt box from anywhere. |
 | Starter card | In an empty conversation, fills the box with a ready prompt. |
 

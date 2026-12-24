@@ -25,7 +25,7 @@ from agent_forge.agent.approvals import (
 from agent_forge.agent.subagent import build_worker_registry
 from agent_forge.auth import CredentialStore
 from agent_forge.cli import main
-from agent_forge.cli.connections import printable, render_change
+from agent_forge.cli.connections import render_change
 from agent_forge.config import ForgeConfig, MCPServerSettings, MCPSettings, load_config
 from agent_forge.connections import (
     ConnectionOptions,
@@ -46,6 +46,7 @@ from agent_forge.connections.service import (
 from agent_forge.super_agent.turn_roles import SUPERVISOR_ROLE
 from agent_forge.tools.base import ToolRegistry
 from agent_forge.tools.sandbox_permission import is_session_grantable
+from agent_forge.visible_text import visible_text
 
 from .test_acp_turn_roles import _Chat, _say, _use
 
@@ -575,13 +576,17 @@ def test_cli_shows_a_local_command_and_asks_before_it_starts(
     assert set(saved.reviewed) == {"find", "wipe", "add", "everywhere"}
 
 
-def test_cli_keeps_nothing_when_the_service_cannot_be_reached(repo: Path) -> None:
+def test_cli_keeps_the_earlier_sign_in_when_the_service_cannot_be_reached(repo: Path) -> None:
+    CredentialStore().set("github", "tok-before")
     with respx.mock as router:
         router.post(url__startswith="https://api.githubcopilot.com").respond(401)
         failed = _cli("add", "github", "--repo", str(repo), "--token-stdin", text="tok-bad\n")
     assert failed.exit_code == 1
     assert ConnectionStore().load() == {}
     assert CredentialStore().get("connection.github") is None
+    kept = CredentialStore().get("github")
+    assert kept is not None
+    assert (kept.token, kept.asks_each_time) == ("tok-before", False)
 
 
 def test_run_refuses_an_unknown_allowed_change_before_it_starts(repo: Path) -> None:
@@ -598,7 +603,7 @@ def test_the_terminal_shows_a_change_in_full_and_unhides_characters() -> None:
     assert "x" * 5000 in shown
     assert "\x1b" not in shown and "\\u001b" in shown and "\\u202e" in shown
     assert "labels: bug" in shown
-    assert printable("é ✓\n") == "é ✓\n"
+    assert visible_text("é ✓\n") == "é ✓\n"
 
 
 async def test_the_terminal_asks_about_a_change_even_under_automatic_approval(

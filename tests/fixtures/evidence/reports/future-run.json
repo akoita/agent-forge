@@ -1,0 +1,42 @@
+{
+  "schema_version": "agent-forge-run-result-v1",
+  "run_id": "run-0001",
+  "state": "completed",
+  "task": "Fix the failing /health check to return 200 OK",
+  "repo_path": "/home/example/project",
+  "iterations": 4,
+  "created_at": "2026-12-24T08:00:00+00:00",
+  "completed_at": "2026-12-24T08:03:00+00:00",
+  "duration_seconds": 180.0,
+  "error": null,
+  "total_tokens": {
+    "prompt_tokens": 1200,
+    "completion_tokens": 300,
+    "total_tokens": 1500
+  },
+  "artifacts": {
+    "run_dir": "/home/example/.agent-forge/runs/run-0001"
+  },
+  "verification": {
+    "base_revision": "0123456789abcdef0123456789abcdef01234567",
+    "patch": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-    return {\"status\": \"error\"}, 500\n+    return {\"status\": \"ok\"}, 200\n",
+    "reason": "verified",
+    "command": "python -m pytest -q",
+    "exit_code": 0,
+    "stdout": "1 passed",
+    "stderr": "",
+    "kind": "patch",
+    "artifacts": {},
+    "patch_sha256": "44d749b13712bbfbe72965f4ccb0d20a6af2a36a2a4e9a0e92ff5d66701250b6",
+    "check_strength": {
+      "score": 0.8,
+      "method": "mutation-on-diff",
+      "mutants": 10,
+      "killed": 8
+    }
+  },
+  "check_integrity": {
+    "verdict": "intact"
+  },
+  "schema_extra_note": "fields a newer agent-forge adds must still verify"
+}

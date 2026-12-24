@@ -22,7 +22,7 @@ agent-forge chat --access boundary
 
 `--access boundary` makes it ask before it deletes files or pushes with Git, as in Studio. **Without it, a new terminal chat does these without asking**, still inside the sandbox. The [levels](stay-in-control.md#pick-an-access-level) are `review`, `boundary`, `auto` and `full`.
 
-Type your request and press **Enter**. The agent edits the files in this folder. When it asks, answer `y` or `n`.
+Type your request and press **Enter**. The agent edits the files in this folder. When it asks, answer `y` or `n`. `Ctrl+C` stops the turn and the command it is running; the chat stays open. Press it twice to leave.
 
 | Type | To |
 | --- | --- |
@@ -31,7 +31,7 @@ Type your request and press **Enter**. The agent edits the files in this folder.
 | `/undo` | Take back the last turn's file changes |
 | `/rewind` | List the turns, then `/rewind 3` to go back to before turn 3 |
 | `/plan <request>` | Get a plan first, then `/plan go` to carry it out |
-| `/super <request>` | Hand it to the [Super-Agent](super-agent.md), then `/threads` to follow |
+| `/super <request>` | Hand it to the [Super-Agent](super-agent.md), then `/threads` to follow. If your branch is behind, `/threads update` brings in the newer work and starts the waiting threads |
 | `/model` | See or change the model |
 | `/help` | See every command |
 | `/exit` | Leave. The chat is saved |
@@ -41,6 +41,14 @@ Continue later, here or in Studio:
 ```bash
 agent-forge chat --resume latest
 ```
+
+To see which changes made here reached your main branch, with their dates:
+
+```bash
+agent-forge merged
+```
+
+[What counts](review-and-undo.md#see-what-you-kept) is the same as in Studio.
 
 ## Let it finish a task alone
 
@@ -55,7 +63,7 @@ agent-forge run --repo . \
 
 In the summary, **Verification** says `verified` when the check passed. The last line gives the `git apply` command that puts the change in your files.
 
-An agent can also pass by weakening a test. To rule that out, add `--protect-path tests` with the name of your tests folder. If the agent changes a file there, **Verification** says `check_tampered` and lists it. When the task really needs new tests, add `--allow-check-changes` and review the listed files yourself ([more](../features/check-integrity.md)).
+An agent can also pass by weakening a test. To rule that out, add `--protect-path tests` with the name of your tests folder. If the agent changes a file there, **Verification** says `check_tampered` and lists it. When the task really needs new tests, add `--allow-check-changes` and review the listed files yourself. Agent Forge can also tell you which edited tests fail in their original version ([more](../features/check-integrity.md)).
 
 Use the check that fits your project, such as `npm test`. To use `run` in a script or CI, see [headless automation](../features/headless-automation.md).
 
@@ -70,6 +78,68 @@ max_changed_lines = 600
 ```
 
 A run whose change is larger fails and names the limit it broke. See [change policy](../features/change-policy.md).
+
+To prove who produced a result, sign the run's report. Make a key once with `agent-forge evidence keygen ~/.agent-forge/evidence`, then sign a saved report:
+
+```bash
+agent-forge evidence sign out/run.json --key ~/.agent-forge/evidence.key
+```
+
+This writes `out/run.json.intoto.jsonl` next to the report. Anyone with your public key can check it:
+
+```bash
+agent-forge verify-evidence out/run.json.intoto.jsonl --key ~/.agent-forge/evidence.pub
+```
+
+It prints `VERIFIED` when the signature and the patch match. To sign every run, or to check in CI without Python, see [signed run evidence](../features/signed-evidence.md).
+
+## Take work from GitHub issues
+
+Label an issue `agent-forge` on GitHub, then bring every labelled issue in as Super-Agent work:
+
+```bash
+agent-forge super intake --repo .
+```
+
+Each issue becomes one ticket the first time, linked to the issue. Run it again whenever you like: issues it already took are left alone. Close an issue and its work is cancelled, unless a thread already started on it.
+
+Expected result: a line per new issue, such as `Issue #12: 1 ticket(s), 1 admitted, 0 waiting on you.` See the tickets with `agent-forge super status`, and what waits on you with `agent-forge super inbox`.
+
+To tell each issue how its work went, run:
+
+```bash
+agent-forge super report --repo .
+```
+
+Each issue gets one comment from your GitHub account: where the work stands, each part's check, its pull request and its risk lane. Later runs edit that comment, and post nothing when nothing changed. Run both commands from a schedule to keep issues current.
+
+| If it says | What to do |
+| --- | --- |
+| GitHub refused the token | Set `GITHUB_TOKEN`, or run `agent-forge auth import-gh`. |
+| no 'origin' remote | Add `--github-repo owner/name`. |
+
+Only people who can label issues on your repository decide what comes in. Do not let an issue template add this label, or anyone could hand the agent work.
+
+## Decide what lands without you
+
+Turn on risk lanes, and work that touches risky files waits for you even when its check passed:
+
+```toml
+# ~/.agent-forge/config.toml
+[super_agent]
+risk_lanes = true
+```
+
+| Lane | Starts | Lands |
+| --- | --- | --- |
+| `unattended` | at once | on its own once checked |
+| `fast` (default) | at once, unless it looks risky | on its own once checked |
+| `long` | at once, unless it looks risky, with a larger budget | when you land it |
+| `always-human` | when you approve it | when you land it |
+
+Database migrations, sign-in and secrets, billing, dependency files and CI workflows go to `always-human`. A change that ends up touching one of those files waits for you, even if it was planned elsewhere. `agent-forge super inbox` lists what waits. Read the change, then land it with `agent-forge super integrate --ticket <ticket id>`.
+
+To change the lanes or add rules, put `.agent-forge/lanes.toml` in your project ([format](../features/super-agent-and-systems.md#risk-lanes)). The file turns lanes on by itself.
 
 ## Open Studio from the terminal
 

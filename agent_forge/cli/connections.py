@@ -6,7 +6,6 @@ import asyncio
 import json
 import shlex
 import sys
-import unicodedata
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
@@ -15,6 +14,7 @@ import click
 from rich.markup import escape
 
 from agent_forge.cli._console import console, err_console
+from agent_forge.visible_text import visible_text
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -24,29 +24,20 @@ if TYPE_CHECKING:
     from agent_forge.connections.session import CheckedTool, OpenConnection
 
 
-def printable(text: str) -> str:
-    """Show invisible and control characters, so text cannot hide or move other text."""
-    return "".join(
-        char
-        if char in "\n\t" or unicodedata.category(char) not in ("Cc", "Cf")
-        else f"\\u{ord(char):04x}"
-        for char in text
-    )
-
-
 def render_change(
     reason: str, arguments: dict[str, Any], private_details: Sequence[PrivateDetail] = ()
 ) -> str:
     """Show a change in a connected service in full, before the user decides on it."""
-    lines = ["", reason]
-    for key, value in arguments.items():
+    lines = ["", visible_text(reason)]
+    for name, value in arguments.items():
+        key = visible_text(name).replace("\n", " ")
         if isinstance(value, str):
             text = value
         elif value and isinstance(value, list) and all(isinstance(item, str) for item in value):
             text = shlex.join(value)
         else:
             text = json.dumps(value, ensure_ascii=False, indent=2)
-        shown = printable(text)
+        shown = visible_text(text)
         if "\n" in shown:
             lines.append(f"  {key}:")
             lines.extend(f"    | {line}" for line in shown.split("\n"))
@@ -54,7 +45,7 @@ def render_change(
             lines.append(f"  {key}: {shown}")
     if private_details:
         lines += ["", "Check before you say yes. This text includes:"]
-        lines += [f"  ! {item.label}: {printable(item.text)}" for item in private_details]
+        lines += [f"  ! {item.label}: {visible_text(item.text)}" for item in private_details]
     return "\n".join(lines)
 
 
@@ -219,8 +210,8 @@ def connections_add(
     if (command or program) and not yes:
         _confirm_program(connection)
     try:
-        _sign_in(connection, store, token_stdin=token_stdin, reuse=True)
-        opened = asyncio.run(connect(connection, store, repo))
+        token = _sign_in(connection, store, token_stdin=token_stdin, reuse=True)
+        opened = asyncio.run(connect(connection, store, repo, token=token))
         if program:
             connection = connection if reads else _ask_reads(connection)
         elif connection.custom is not None:
@@ -247,7 +238,7 @@ def _confirm_program(connection: Connection) -> None:
         intro = "This starts a program on your computer, outside the sandbox:"
         question = "Start it, now and each time an agent runs?"
     console.print(intro)
-    click.echo(f"\n  {printable(connection.service.where)}\n")
+    click.echo(f"\n  {visible_text(connection.service.where)}\n")
     if not click.confirm(question, default=False):
         _fail("Nothing was connected.")
 
@@ -264,7 +255,8 @@ def _parse_limits(values: tuple[str, ...]) -> dict[str, str]:
 
 def _sign_in(
     connection: Connection, store: ConnectionStore, *, token_stdin: bool, reuse: bool
-) -> None:
+) -> str:
+    """Sign in, and return the token the user gave, for the caller to keep."""
     from agent_forge.connections.service import sign_in_with_browser
 
     service = connection.service
@@ -283,20 +275,17 @@ def _sign_in(
             raise ConnectionSetupError(msg) from exc
     elif service.auth == "token":
         if token_stdin:
-            store.set_token(connection.name, _nonempty(sys.stdin.read()))
-            return
+            return _nonempty(sys.stdin.read())
         token, source = store.token(connection) if reuse else ("", "")
         if token:
             from agent_forge.auth import mask_token
 
             console.print(f"Using the token from {source} ({mask_token(token)}).")
-            return
+            return ""
         if service.token_help:
             click.echo(service.token_help)
-        store.set_token(
-            connection.name,
-            _nonempty(click.prompt(f"Token for {connection.title}", hide_input=True)),
-        )
+        return _nonempty(click.prompt(f"Token for {connection.title}", hide_input=True))
+    return ""
 
 
 def _nonempty(token: str) -> str:
@@ -330,8 +319,8 @@ def _review(connection: Connection, tools: list[CheckedTool], reads: tuple[str, 
     for tool in tools:
         mark = " [yellow](new or changed)[/yellow]" if tool.name in new else ""
         label = " [dim](the server says it only reads)[/dim]" if tool.labelled_read_only else ""
-        console.print(f"  [cyan]{escape(printable(tool.name))}[/cyan]{label}{mark}")
-        click.echo(f"      {printable(' '.join(tool.description.split()))}")
+        console.print(f"  [cyan]{escape(visible_text(tool.name))}[/cyan]{label}{mark}")
+        click.echo(f"      {visible_text(' '.join(tool.description.split()))}")
     if reads:
         return review(connection, tools, reads)
     default = connection.reads if connection.reviewed else suggested_reads(tools)
@@ -355,14 +344,14 @@ def _print_tools(opened: OpenConnection) -> None:
     for kind, heading in (("read", "Runs without asking"), ("change", "Asks you each time")):
         names = [tool.name for tool in tools if tool.rule.kind == kind]
         if names:
-            console.print(f"[bold]{heading}:[/bold] {escape(printable(', '.join(names)))}")
+            console.print(f"[bold]{heading}:[/bold] {escape(visible_text(', '.join(names)))}")
     off = [tool for tool in tools if tool.rule.kind == "off"]
     if off and opened.connection.catalog and not limits.problem:
         console.print(f"[dim]{len(off)} more tools of this service are not offered.[/dim]")
     elif off and not limits.problem:
         console.print("[bold]Off:[/bold]")
         for tool in off:
-            console.print(f"  {escape(printable(tool.name))}: {escape(tool.rule.reason)}")
+            console.print(f"  {escape(visible_text(tool.name))}: {escape(tool.rule.reason)}")
 
 
 @connections.command("show")
@@ -440,7 +429,9 @@ def connections_sign_in(name: str, token_stdin: bool) -> None:
         connection = store.get(name)
         if connection.service.auth == "none":
             _fail(f"{name} needs no sign-in.")
-        _sign_in(connection, store, token_stdin=token_stdin, reuse=False)
+        token = _sign_in(connection, store, token_stdin=token_stdin, reuse=False)
+        if token:
+            store.save_token(connection, token)
     except ConnectionSetupError as exc:
         _fail(exc)
     console.print("[green]Signed in.[/green]")

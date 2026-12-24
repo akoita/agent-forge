@@ -130,6 +130,9 @@ class TerraformPlanTool(Tool):
 class TerraformApplyTool(Tool):
     """Apply a previously inspected Terraform plan behind ``ApprovalGate``."""
 
+    #: Stop lets a started change finish: a killed one leaves half of it live.
+    stop_grace_seconds = 180.0
+
     def __init__(self, tracker: PlanGateTracker | None = None) -> None:
         self._tracker = tracker or default_tracker()
 
@@ -286,6 +289,9 @@ class GcpCloudRunPlanTool(Tool):
 
 class GcpCloudRunDeployTool(Tool):
     """Deploy a container revision to Cloud Run behind ``ApprovalGate``."""
+
+    #: Stop lets a started change finish: a killed one leaves half of it live.
+    stop_grace_seconds = 180.0
 
     def __init__(self, tracker: PlanGateTracker | None = None) -> None:
         self._tracker = tracker or default_tracker()
@@ -461,6 +467,9 @@ class AwsDeployPlanTool(Tool):
 
 class AwsDeployApplyTool(Tool):
     """Apply an inspected AWS CloudFormation stack deployment behind ``ApprovalGate``."""
+
+    #: Stop lets a started change finish: a killed one leaves half of it live.
+    stop_grace_seconds = 180.0
 
     def __init__(self, tracker: PlanGateTracker | None = None) -> None:
         self._tracker = tracker or default_tracker()

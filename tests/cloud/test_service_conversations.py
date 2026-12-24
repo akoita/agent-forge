@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from waiting import polling
 
 from agent_forge.config import ForgeConfig, ServiceSettings
 from agent_forge.testing import FolderSandbox, ScriptedModel, Step, call, reply
@@ -107,7 +108,7 @@ max_runs_per_day = 3
         assert response.status_code == 202, response.text
 
     async def until(self, url: str, *statuses: str) -> dict[str, Any]:
-        for _ in range(400):
+        for _ in polling():
             state: dict[str, Any] = (await self.http.get(url)).json()
             if state["turns"][-1]["status"] in statuses:
                 return state
