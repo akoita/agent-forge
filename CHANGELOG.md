@@ -43,6 +43,11 @@ This security release tightens what an agent's work can do to your computer. Upd
 - **A host you allow for an offline thread now reaches every tool.** Tools that read their proxy from a settings file still failed after you allowed the download.
 - **A thread shows "Running checks" while its check runs**, instead of its last step.
 - **The settings file a sandbox gets for its network** can only be written inside that sandbox's own folder.
+- **A plan's check that passed now shows as passed:** a command that succeeded but wrote to stderr, as Python's `unittest` does, was marked failed and its step "done without proof".
+- **Super-Agent threads follow all of your provider's settings:** they used its address but ignored the rest, such as `api_mode` and OpenRouter's `data_collection` and `zdr` privacy choices.
+- **Agents take private paths out of a pasted traceback** before they post it. They used to send it again unchanged, and left you to notice the marked paths.
+- **"Allow commands like this" is offered only when it can work.** For joined commands such as `cd app && rm notes.txt` it saved a pattern that never matched.
+- **MCP results that arrive as both text and data** no longer reach the model twice, which cost extra tokens.
 
 ## [0.24.3] - 2026-12-24
 

@@ -195,13 +195,21 @@ def _format_content_item(item: Any) -> str:
     return json.dumps(item, ensure_ascii=False)
 
 
+def _is_same_json(text: str, value: Any) -> bool:
+    try:
+        return bool(json.loads(text) == value)
+    except ValueError:
+        return False
+
+
 def _format_tool_result_payload(payload: dict[str, Any], max_chars: int) -> tuple[str, bool, bool]:
     parts: list[str] = []
     content = payload.get("content")
     if isinstance(content, list):
         parts.extend(_format_content_item(item) for item in content)
     structured = payload.get("structuredContent")
-    if structured is not None:
+    # Servers also send the same JSON as text for older clients: give the model one copy.
+    if structured is not None and not any(_is_same_json(part, structured) for part in parts):
         parts.append(json.dumps(structured, indent=2, ensure_ascii=False))
     raw_text = "\n".join(part for part in parts if part)
     text, truncated = _truncate_text(raw_text, max_chars)

@@ -287,8 +287,10 @@ def record_checks(
         command = (data.get("arguments") or {}).get("command")
         if name in _COMMAND_TOOLS and isinstance(command, str):
             result = data.get("result") or {}
-            failed = bool(result.get("error"))
-            runs.append((command, 1 if failed else int(result.get("exit_code") or 0)))
+            # "error" is not a failure: it also holds what a passing command wrote to
+            # stderr, where many test runners print their results.
+            code = result.get("exit_code")
+            runs.append((command, int(code) if code is not None else int("error" in result)))
     rows: list[dict[str, Any]] = []
     for step in plan["steps"]:
         check = str(step.get("check") or "")

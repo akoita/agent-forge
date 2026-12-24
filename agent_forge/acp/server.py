@@ -736,8 +736,8 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                 "mode": mode,
                 "privateDetails": to_client(request.private_details),
             }
-            if command:
-                policy["suggestedPattern"] = suggest_command_pattern(command)
+            if pattern := suggest_command_pattern(command):
+                policy["suggestedPattern"] = pattern
             params = {
                 "sessionId": session.session_id,
                 "toolCall": {
