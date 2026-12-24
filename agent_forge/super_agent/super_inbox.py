@@ -11,11 +11,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
-from agent_forge.orchestration.person_queue import current_person, person_queue
+from agent_forge.orchestration.person_queue import ASSIGNMENT_KEY, current_person, person_queue
 from agent_forge.orchestration.super_agent import AttentionBudget, InboxItem
 from agent_forge.orchestration.super_agent_dispatcher import SuperAgentDispatcher
 from agent_forge.orchestration.super_agent_store import close_settled_inbox_items
 from agent_forge.orchestration.super_agent_work import INPUT_CHECK_KEY
+from agent_forge.orchestration.team_queue import asking, may_answer
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -59,8 +60,10 @@ def inbox_view(
         One dict per item with its kind, group, owners, summary, detail, options
         and tickets. ``mine`` is ``None`` when no person is known.
     """
+    asker = asking.get()
     if person is None:
-        person = _configured_person()
+        # A signed-in person is who they signed in as; the setting is for one user.
+        person = asker.name if asker is not None else _configured_person()
     thread_ids = {str(t.get("id")) for t in threads}
     out: list[dict[str, Any]] = []
     for entry in person_queue(ledger):
@@ -78,6 +81,8 @@ def inbox_view(
                 "group": entry.group,
                 "owners": list(entry.owners),
                 "mine": entry.is_for(person) if person else None,
+                "can_answer": may_answer(asker, item.kind),
+                "assigned_by": _assigned_by(entry.tickets),
                 "summary": item.summary,
                 "detail": item.detail,
                 "options": list(item.options),
@@ -94,6 +99,15 @@ def inbox_view(
             }
         )
     return out
+
+
+def _assigned_by(tickets: tuple[Any, ...]) -> str:
+    """Name of whoever assigned the item by hand, or ``""``."""
+    for ticket in tickets:
+        record = ticket.metadata.get(ASSIGNMENT_KEY)
+        if isinstance(record, dict) and record.get("by"):
+            return str(record["by"])
+    return ""
 
 
 def _configured_person() -> str:

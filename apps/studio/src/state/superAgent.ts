@@ -212,6 +212,23 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     },
     [client, runAction],
   );
+  /** Set who owns a Needs you item (#876). */
+  const assignInbox = useCallback(
+    async (itemId: string, owners: string[]) => {
+      if (!client.assignInboxItem) return;
+      setBusy(true);
+      setError("");
+      try {
+        setThreads(await client.assignInboxItem(itemId, owners));
+        setStatus(owners.length > 0 ? `Assigned to ${owners.join(", ")}` : "Anyone can answer it now");
+      } catch (err) {
+        reportError(err, "That item could not be assigned.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, reportError, setError, setStatus],
+  );
   /** Answer a Needs you item, then refresh the list (#564). */
   const resolveInbox = useCallback(
     async (itemId: string, decision: "approve" | "reject", done: string) => {
@@ -699,6 +716,7 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     approve,
     answerHostRequest,
     resolveInbox,
+    assignInbox,
     fixInbox,
     retry,
     cancel,

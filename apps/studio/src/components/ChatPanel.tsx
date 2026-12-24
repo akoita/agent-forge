@@ -78,6 +78,7 @@ export interface ChatPanelProps {
   inbox?: InboxEntry[];
   onAnswerInbox?: (itemId: string, decision: "approve" | "reject", done: string) => void;
   onFixInbox?: (itemId: string) => void;
+  onAssignInbox?: (itemId: string, owners: string[]) => void;
   onRetryThread?: (id: string, model?: string, fresh?: boolean) => void;
   onCancelThread?: (id: string) => void;
   onIntegrateThread?: (id: string) => void;
@@ -151,6 +152,7 @@ export function ChatPanel({
   inbox = [],
   onAnswerInbox,
   onFixInbox,
+  onAssignInbox,
   onRetryThread,
   onCancelThread,
   onIntegrateThread,
@@ -323,6 +325,7 @@ export function ChatPanel({
           busy={busy}
           onAnswer={onAnswerInbox}
           onFix={onFixInbox}
+          onAssign={onAssignInbox}
           onOpenThread={(id) => onSelectThread(id)}
         />
       ) : null}

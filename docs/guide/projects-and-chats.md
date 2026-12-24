@@ -82,7 +82,7 @@ The person lands in your newest chat. The top of the chat shows how many others 
 | Role | Can | Cannot |
 | --- | --- | --- |
 | Viewer (the default) | Read the chat, the files and the changes. Stop a running turn | Send a message, take over, answer the agent, change a file |
-| Collaborator | All of that, plus take over, send messages, answer an approval once, accept or reject changes, edit files | Open the terminal, start a chat, use the Super-Agent or its threads, change the access level, keys, connections or settings, choose **Always allow** |
+| Collaborator | All of that, plus take over, send messages, answer an approval once, accept or reject changes, edit files, [answer and assign items in **Needs you**](super-agent.md#share-the-queue-with-a-team) | Open the terminal, start a chat, start Super-Agent turns or threads, change the access level, keys, connections or settings, choose **Always allow** |
 
 - **They can read every file of your open projects.** Share only what you would show them.
 - A collaborator who drives answers the agent's approvals, so they can let a command run on your computer. Invite as a viewer when in doubt.

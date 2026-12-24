@@ -1029,7 +1029,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadAction(threadId, "network", { allow, request_id: requestId });
   }
 
-  private async inboxAction(itemId: string, action: "resolve" | "fix", body?: Record<string, unknown>): Promise<ThreadsResponse> {
+  private async inboxAction(itemId: string, action: "resolve" | "fix" | "assign", body?: Record<string, unknown>): Promise<ThreadsResponse> {
     const resp = await this.send(this.url(`/workspace/super/threads/inbox/${encodeURIComponent(itemId)}/${action}`), {
       method: "POST",
       credentials: "include",
@@ -1044,6 +1044,10 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   resolveInboxItem(itemId: string, decision: "approve" | "reject"): Promise<ThreadsResponse> {
     return this.inboxAction(itemId, "resolve", { decision });
+  }
+
+  assignInboxItem(itemId: string, owners: string[]): Promise<ThreadsResponse> {
+    return this.inboxAction(itemId, "assign", { owners });
   }
 
   fixInboxItem(itemId: string): Promise<ThreadsResponse> {

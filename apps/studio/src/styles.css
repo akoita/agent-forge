@@ -9394,6 +9394,17 @@ a.super-btn {
   flex-wrap: wrap;
 }
 
+.needs-you-assign {
+  display: flex;
+  gap: var(--space-2);
+  flex: 1 1 100%;
+}
+
+.needs-you-assign input {
+  flex: 1;
+  min-width: 0;
+}
+
 /* Swarms: a header chip beside the thread summary opens the swarm menu (experimental). */
 .swarms-off {
   font-size: 11px;

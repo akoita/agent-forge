@@ -49,5 +49,5 @@ flowchart LR
 
 - An invited person can read every file of the open projects. Share only folders you would show them.
 - A collaborator's turn runs within their ceiling ([ADR-074](074-shared-approvals-go-to-everyone-who-may-answer.md)). Only the owner changes the session's level.
-- Background threads, port forwarding, re-running a command, keys, connections and settings stay with the owner.
+- A collaborator answers and assigns items of the team queue within their ceiling (#876). Starting background threads, port forwarding, re-running a command, keys, connections and settings stay with the owner.
 - The hosted service is unchanged. It keeps its own client policy.

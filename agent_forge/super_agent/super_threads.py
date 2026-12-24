@@ -51,6 +51,7 @@ from agent_forge.orchestration.super_agent_work import (
     check_timed_out,
     is_unverified,
 )
+from agent_forge.orchestration.team_queue import TeamQueueError, assign, require_may_answer
 from agent_forge.super_agent.checkout_snapshot import keep_snapshot, snapshot_checkout
 from agent_forge.super_agent.ownership import (
     RUNS_ELSEWHERE_DETAIL,
@@ -68,6 +69,7 @@ from agent_forge.super_agent.shadow_repo import (
 from agent_forge.super_agent.super_dispatch import DispatchFn, DispatchRequest, run_admitted_tickets
 from agent_forge.super_agent.super_inbox import (
     InboxError,
+    _configured_person,
     failed_check_command,
     find_item,
     fix_thread_request,
@@ -136,6 +138,7 @@ if TYPE_CHECKING:
     from agent_forge.config import ForgeConfig
     from agent_forge.orchestration.events import Event
     from agent_forge.orchestration.super_agent import Ticket
+    from agent_forge.people import Person
     from agent_forge.super_agent.super_thread_batch import CombinedCheck
     from agent_forge.super_agent.super_thread_state import PullRequestOpener
 
@@ -664,18 +667,49 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
 
     @acts_on_threads
     async def resolve_inbox(
-        self, root: Path, item_id: str, decision: Literal["approve", "reject"]
+        self,
+        root: Path,
+        item_id: str,
+        decision: Literal["approve", "reject"],
+        *,
+        person: Person | None = None,
     ) -> None:
         """Answer a Needs you item: approve or reject it, or merge a review bundle (#564).
 
+        Args:
+            root: The folder's thread root.
+            item_id: The item to answer.
+            decision: The answer.
+            person: The invited person who answers; ``None`` for the owner (#876).
+
         Raises:
-            ThreadError: The item does not exist or is already resolved.
+            ThreadError: The item does not exist, is already resolved, or *person*
+                may not answer it.
+        """
+        note = f"answered in Studio by {person.name}" if person else "answered in Studio"
+        async with self._lock:
+            ledger = await asyncio.to_thread(self._load, root)
+            try:
+                require_may_answer(ledger, item_id, person)
+                await resolve_item(root, ledger, item_id, decision, note=note)
+            except (InboxError, TeamQueueError) as exc:
+                raise ThreadError(str(exc), status_code=exc.status_code) from exc
+        self._changed.set()
+
+    @acts_on_threads
+    async def assign_inbox(
+        self, root: Path, item_id: str, owners: list[str], *, person: Person | None = None
+    ) -> None:
+        """Set who owns a Needs you item; an empty list gives it back to anyone (#876).
+
+        Raises:
+            ThreadError: Unknown item, nothing to assign, or *person* may not assign.
         """
         async with self._lock:
             ledger = await asyncio.to_thread(self._load, root)
             try:
-                await resolve_item(root, ledger, item_id, decision, note="answered in Studio")
-            except InboxError as exc:
+                assign(ledger, item_id, owners, by=person, by_name=_configured_person())
+            except TeamQueueError as exc:
                 raise ThreadError(str(exc), status_code=exc.status_code) from exc
         self._changed.set()
 
