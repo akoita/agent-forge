@@ -19,6 +19,11 @@ from pydantic import BaseModel, Field
 from agent_forge.config import MultiplayerSettings
 from agent_forge.people import PeopleError, PeopleStore, Person, Revoked, authorize
 
+#: How long a long connection trusts what it last read about its person.
+_RECHECK_SECONDS = 0.5
+#: Headers a proxy adds; a request that carries one did not start on this computer.
+_FORWARDED_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-proto", "x-real-ip")
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
@@ -155,9 +160,14 @@ class PeopleGate:
             return True
         return authorize(person, action, viewer_can_stop=self.viewer_can_stop())
 
-    def may_sign_in_from(self, host: str | None) -> bool:
-        """Return True when a person's secret is safe on the way from *host*."""
-        return self.auth.tls_enabled or self.settings().behind_tls_proxy or _is_loopback(host)
+    def may_sign_in_from(self, host: str | None, *, forwarded: bool = False) -> bool:
+        """Return True when a person's secret is safe on the way from *host*.
+
+        A request a proxy passed on is not local, whatever address it comes from.
+        """
+        if self.auth.tls_enabled or self.settings().behind_tls_proxy:
+            return True
+        return _is_loopback(host) and not forwarded
 
     def ws_person(self, ws: WebSocket, action: str) -> tuple[Person | None, int | None]:
         """Return the person behind a WebSocket, and a close code when they may not open it."""
@@ -176,13 +186,32 @@ class PeopleGate:
         if person is None:
             return lambda: None
 
+        read_at = 0.0
+        current: Person | None = person
+
         def _current() -> Person | None:
-            current = self.store.get(person.id) if self.settings().enabled else None
+            # A session's events ask this often: read the file at most twice a second.
+            nonlocal read_at, current
+            if time.monotonic() - read_at > _RECHECK_SECONDS:
+                current = self.store.get(person.id) if self.settings().enabled else None
+                read_at = time.monotonic()
             if current is None:
                 raise Revoked
             return current
 
         return _current
+
+    def still_let_in(self, person: Person | None, action: str) -> Callable[[], bool]:
+        """Return a check that *person* may still do *action*, for a long connection."""
+        lookup = self.lookup_for(person)
+
+        def _check() -> bool:
+            try:
+                return self.allows(lookup(), action)
+            except Revoked:
+                return False
+
+        return _check
 
 
 def cached_settings(
@@ -251,7 +280,10 @@ def register_invite_route(
     async def redeem_invite(request: Request, body: RedeemInvite) -> JSONResponse:
         if not gate.settings().enabled:
             raise HTTPException(status_code=403, detail="Sharing is turned off on this Studio.")
-        if not gate.may_sign_in_from(request.client.host if request.client else None):
+        forwarded = any(name in request.headers for name in _FORWARDED_HEADERS)
+        if not gate.may_sign_in_from(
+            request.client.host if request.client else None, forwarded=forwarded
+        ):
             raise HTTPException(
                 status_code=403,
                 detail="Invites work only over HTTPS, or on the computer that runs Studio.",
@@ -266,7 +298,7 @@ def register_invite_route(
             value=secret,
             max_age=PERSON_COOKIE_MAX_AGE,
             httponly=True,
-            secure=gate.auth.tls_enabled,
+            secure=gate.auth.tls_enabled or gate.settings().behind_tls_proxy,
             samesite="strict",
             path=PERSON_COOKIE_PATH,
         )

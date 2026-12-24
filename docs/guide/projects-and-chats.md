@@ -84,12 +84,13 @@ The person lands in your newest chat. The top of the chat shows how many others 
 | Viewer (the default) | Read the chat, the files and the changes. Stop a running turn | Send a message, take over, answer the agent, change a file |
 | Collaborator | All of that, plus take over, send messages, answer an approval once, accept or reject changes, edit files | Open the terminal, start a chat, use the Super-Agent or its threads, change the access level, keys, connections or settings, choose **Always allow** |
 
-- **They can read every file of your open projects.** Share only what you would show them.
+- **They can read every file of your open projects**, also files such as `.env`, and the chats of those projects. Chats of other folders stay closed to them. Share only what you would show them.
+- **A collaborator's limit is about approvals.** They can still edit a file of an open project directly, with no approval.
 - A collaborator who drives answers the agent's approvals, so they can let a command run on your computer. Invite as a viewer when in doubt.
 - **Each person has a limit.** `--ceiling review` lets a collaborator approve only steps that stay inside the project folder; `boundary` (the default), `auto` and `full` let them answer every approval. A turn they drive runs at the chat's access level or their limit, whichever is more careful.
 - **An approval goes to everyone whose limit covers it**, you included. The first answer settles it, and the turn receipt names who gave it.
-- **Some approvals can need two people.** List their kinds under `two_person` in `[multiplayer]`, for example `two_person = ["git_push"]`. Then two different people must approve, neither of them the one who sent the message, and one refusal stops it. With too few people in the chat, the action is refused.
-- To see who you let in: `agent-forge share list`. To end someone's access at once: `agent-forge share remove Ben`.
+- **Some approvals can need two people.** List their kinds under `two_person` in `[multiplayer]`, for example `two_person = ["git_push"]`. Then two different people must approve, neither of them the one who sent the message, and one refusal stops it. With too few people in the chat, the action is refused. Such an action is asked every time: no access level and no earlier **Always allow** lets it through.
+- To see who you let in: `agent-forge share list`. To end someone's access at once: `agent-forge share remove Ben`. Their open windows are cut off and a turn they started stops.
 - To stop a viewer from stopping turns, set `viewer_can_stop = false` under `[multiplayer]`.
 
-If the link shows **This invite is not valid**, it was used, removed or expired: make a new one. If it shows **Sharing is turned off**, do step 1 and restart Studio.
+If the link shows **This invite is not valid**, it was used, removed or expired: make a new one. If it shows **Sharing is turned off**, do step 1. To turn sharing off again, set `enabled = false`: it applies within seconds, with no restart.

@@ -174,7 +174,7 @@ _METHOD_ACTIONS: dict[str, str] = {
     "authenticate": "view",
     "session/load": "view",
     "session/list": "view",
-    CHECK_MODEL_METHOD: "view",
+    CHECK_MODEL_METHOD: "drive",  # it spends the owner's provider key
     LIST_METHOD: "view",
     DIFF_METHOD: "view",
     STAGED_METHOD: "view",
@@ -820,6 +820,7 @@ class ACPServer(
             patterns=patterns,
             mode=mode,
             read_only=session.read_only,
+            always_ask=self._needs_two,
             on_grant=_granted,
             on_remember=lambda: self._persist_acp_session(session),
         )
@@ -1016,6 +1017,10 @@ class ACPServer(
         stripped = prompt_text.strip()
         if stripped != "/super" and not stripped.startswith("/super "):
             return False
+        if not self._allows("admin"):
+            await self._send_agent_text(session.session_id, "Only the owner can use /super here.")
+            await self._send_json(make_response(req_id, {"stopReason": "end_turn"}))
+            return True
         arg_text = stripped[len("/super") :].strip()
         parts = arg_text.split(None, 1)
         verb = parts[0].lower() if parts else "status"
@@ -1281,7 +1286,7 @@ class ACPServer(
         req_id = msg.get("id")
         raw_params = msg.get("params")
         params = raw_params if isinstance(raw_params, dict) else {}
-        if await self._refused(method, req_id):
+        if await self._refused(method, req_id) or await self._outside_guest_reach(req_id, params):
             return
         if method == "session/load" and not self._allows("admin"):
             # Only the owner chooses the folder and the tools a session uses.

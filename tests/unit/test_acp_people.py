@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+import tempfile
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -11,9 +13,6 @@ from agent_forge.acp.server import _METHOD_ACTIONS
 from agent_forge.acp.server_people import FORBIDDEN_ERROR
 from agent_forge.people import Person, Revoked
 from tests.unit.test_acp_shared_sessions import _Bridge, _Client, _prompt
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 class _Guest:
@@ -28,9 +27,17 @@ class _Guest:
         return self.person
 
 
-def _join(bridge: _Bridge, guest: _Guest, *, viewer_can_stop: bool = True) -> _Client:
+def _join(
+    bridge: _Bridge,
+    guest: _Guest,
+    *,
+    viewer_can_stop: bool = True,
+    roots: list[Path] | None = None,
+) -> _Client:
     client = _Client(bridge)
-    client.server.act_as(guest, viewer_can_stop=lambda: viewer_can_stop)
+    # By default every test folder counts as an open project.
+    shared = roots if roots is not None else [Path(tempfile.gettempdir())]
+    client.server.act_as(guest, viewer_can_stop=lambda: viewer_can_stop, roots=lambda: shared)
     return client
 
 
@@ -372,4 +379,172 @@ async def test_an_unlisted_method_is_refused_before_it_is_looked_up(
     bridge = _Bridge(tmp_path)
     ben = _join(bridge, _Guest("Ben", "collaborator"))
     assert _refusal(await ben.call(method, {})) == (FORBIDDEN_ERROR, "admin")
+    await ben.close()
+
+
+def _asked(client: _Client) -> list[dict[str, Any]]:
+    return [m for m in client.received if m.get("method") == "session/request_permission"]
+
+
+def _careful(name: str, ceiling: str) -> _Guest:
+    guest = _Guest(name, "collaborator")
+    guest.person = Person(id=name.lower(), name=name, role="collaborator", ceiling=ceiling)
+    return guest
+
+
+async def test_a_guest_must_open_a_session_before_sending_to_it(tmp_path: Path) -> None:
+    bridge = _Bridge(tmp_path)
+    bridge.approval_mode = "auto"
+    bridge.command = "rm -f tmp.txt"
+    bridge.go_on.set()
+    owner = _Client(bridge)
+    created = await owner.call("session/new", {"cwd": str(tmp_path)})
+    session_id = created["result"]["sessionId"]
+    bridge.hub.states[session_id].permission_level = "full"
+    ben = _join(bridge, _careful("Ben", "review"))
+
+    # Ben never opened the session on this connection: no seat, so no turn.
+    refused = await ben.call("session/prompt", _prompt(session_id, "run it"))
+
+    assert "error" in refused
+    assert bridge.hub.driver(session_id) == owner.me()
+    assert bridge.allowed == []
+    await owner.close()
+    await ben.close()
+
+
+async def test_a_turn_stays_within_its_senders_ceiling_when_the_owner_holds_the_seat(
+    tmp_path: Path,
+) -> None:
+    bridge = _Bridge(tmp_path)
+    bridge.approval_mode = "auto"
+    owner, ben, session_id = await _shared(bridge, tmp_path, _careful("Ben", "review"))
+    session = bridge.hub.states[session_id]
+    session.permission_level = "full"
+
+    assert bridge.hub.driver(session_id) == owner.me()
+    assert owner.server._turn_level(session) == "full"
+    # On Ben's connection a turn is Ben's, whoever holds the seat.
+    assert ben.server._turn_level(session) == "review"
+    assert ben.server._turn_mode(session) == "prompt"
+    await owner.close()
+    await ben.close()
+
+
+async def test_a_guest_sees_and_opens_only_the_chats_of_open_projects(tmp_path: Path) -> None:
+    bridge = _Bridge(tmp_path)
+    bridge.go_on.set()
+    shared, private = tmp_path / "shared", tmp_path / "private"
+    shared.mkdir()
+    private.mkdir()
+    owner = _Client(bridge)
+    ids = {}
+    for folder in (shared, private):
+        created = await owner.call("session/new", {"cwd": str(folder)})
+        ids[folder.name] = created["result"]["sessionId"]
+        await owner.call("session/prompt", _prompt(ids[folder.name], f"notes on {folder.name}"))
+    await owner.close()
+
+    for role in ("viewer", "collaborator"):
+        guest = _join(bridge, _Guest("Cy", role), roots=[shared])
+        listed = await guest.call("session/list", {})
+        assert [row["sessionId"] for row in listed["result"]["sessions"]] == [ids["shared"]]
+        by_folder = await guest.call("session/list", {"cwd": str(private)})
+        assert by_folder["result"]["sessions"] == []
+
+        assert "result" in await guest.call("session/load", {"sessionId": ids["shared"]})
+        for method in ("session/load", "session/prompt", "session/cancel"):
+            reply = guest.send(method, _prompt(ids["private"], "show me"))
+            if method != "session/cancel":
+                assert (await guest.reply(reply))["error"]["code"] == FORBIDDEN_ERROR
+        assert not any("notes on private" in what for _, what in guest.events())
+        await guest.close()
+
+
+async def test_super_commands_stay_with_the_owner(tmp_path: Path) -> None:
+    bridge = _Bridge(tmp_path)
+    bridge.go_on.set()
+    owner, ben, session_id = await _shared(bridge, tmp_path, _Guest("Ben", "collaborator"))
+    await ben.call("_agentforge/session/take_over", {"sessionId": session_id})
+
+    for command in ("/super approve ibx-1", "/super integrate", "/super run ship it", "/super"):
+        done = await ben.call("session/prompt", _prompt(session_id, command))
+        assert done["result"]["stopReason"] == "end_turn"
+
+    said = [what for _, what in ben.events() if what.startswith("agent_message_chunk:")]
+    assert said == ["agent_message_chunk:Only the owner can use /super here."] * 4
+    await owner.close()
+    await ben.close()
+
+
+@pytest.mark.parametrize("option", ["allow_always ", " allow_always", "allow_pattern", "ALLOW"])
+async def test_however_a_guest_spells_an_approval_it_counts_once(
+    tmp_path: Path, option: str
+) -> None:
+    bridge = _Bridge(tmp_path)
+    bridge.approval_mode = "prompt"
+    bridge.command = "rm -f tmp.txt"
+    bridge.go_on.set()
+    owner, ben, session_id = await _shared(bridge, tmp_path, _Guest("Ben", "collaborator"))
+    await ben.call("_agentforge/session/take_over", {"sessionId": session_id})
+
+    turn = ben.send("session/prompt", _prompt(session_id, "clean up"))
+    ben.answer(await ben.request("session/request_permission"), option)
+    await ben.reply(turn)
+
+    session = bridge.hub.states[session_id]
+    assert not session.acting_categories
+    assert not session.allowed_command_patterns
+    await owner.close()
+    await ben.close()
+
+
+async def test_a_removed_person_gets_no_more_events_and_their_turn_stops(tmp_path: Path) -> None:
+    bridge = _Bridge(tmp_path)
+    guest = _Guest("Ben", "collaborator")
+    owner, ben, session_id = await _shared(bridge, tmp_path, guest)
+    closed = asyncio.Event()
+
+    async def _close() -> None:
+        closed.set()
+
+    ben.server._on_removed = _close
+    await ben.call("_agentforge/session/take_over", {"sessionId": session_id})
+    turn = ben.send("session/prompt", _prompt(session_id, "a long job"))
+    await asyncio.wait_for(bridge.started.wait(), timeout=5)
+    before = len(ben.events())
+
+    guest.person = None  # the owner removes Ben
+    # The next event of the session finds him gone: it is not sent, and he is cut off.
+    await ben.server._send_followed({"jsonrpc": "2.0", "method": "session/update", "params": {}})
+    await asyncio.wait_for(closed.wait(), timeout=5)
+
+    assert (await ben.reply(turn))["result"]["stopReason"] == "cancelled"
+    assert len(ben.events()) == before
+    await owner.close()
+    await ben.close()
+
+
+async def test_a_two_person_kind_is_asked_even_when_the_level_or_an_old_answer_allows_it(
+    tmp_path: Path,
+) -> None:
+    bridge = _Bridge(tmp_path)
+    bridge.approval_mode = "auto"
+    bridge.command = "push"
+    bridge.go_on.set()
+    owner, ben, session_id = await _shared(bridge, tmp_path, _careful("Ben", "full"))
+    for client in (owner, ben):
+        client.server.require_two_people(lambda: frozenset({"git_push"}))
+    session = bridge.hub.states[session_id]
+    session.permission_level = "full"
+    session.allowed_categories.add("git_push")  # an earlier "always allow" by the owner
+    await ben.call("_agentforge/session/take_over", {"sessionId": session_id})
+
+    done = await ben.call("session/prompt", _prompt(session_id, "push it"))
+
+    # Ben asked, and only the owner is left to answer: one person is not two.
+    assert bridge.allowed == [False]
+    assert done["result"]["_meta"]["agentForge"]["approvals"][0]["decision"] == "nobody_to_ask"
+    assert not _asked(ben)
+    await owner.close()
     await ben.close()
