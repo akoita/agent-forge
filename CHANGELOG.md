@@ -41,9 +41,12 @@ All notable changes to Agent Forge are documented in this file.
 - **A tool's saved sign-in stays out of the sandbox:** agents run the tools in your home folder's tool folders as before, but the files there that can hold a token, a key or a password are now hidden from them. Settings a tool keeps in the same files, such as Cargo's, are hidden too.
 - **The network proxy of a sandbox reads less into memory and refuses unclear requests:** it passes a large upload on in pieces, keeps a bounded list of hosts, and refuses a request that states its length twice.
 - **A plan step counts as checked only when its check surely ran:** a command that hides the check in a comment or behind `||` no longer counts.
+- **The desktop app runs on Electron 45.8.0,** which carries backported Chromium security fixes. The tools that build the installers are updated too.
 
 ### Added
 - **See when an edited test hides a failure ([guide](docs/features/check-integrity.md#see-whether-the-original-tests-still-pass)):** set `compare_original_tests = true` under `[verify]` in your user config. When a verified run edits or deletes existing tests, the check then runs again with the original versions, and the summary, the receipt and the report name the tests that pass only as edited.
+- **Hold a change to a spec you approved ([guide](docs/guide/terminal.md#hold-a-change-to-a-spec)):** `agent-forge run --spec FILE` judges the run by the acceptance checks in an approved change spec. If the agent edits one of those checks, the approved version is used and the summary lists the edit. A spec or check file that changed since the approval stops the run and shows both digests. In a chat, `/check FILE` checks the work so far. The Python SDK takes `spec` and `spec_digest`.
+- **Split a big change without losing your checks ([guide](docs/guide/terminal.md#hold-a-change-to-a-spec)):** `agent-forge super run --spec FILE` gives the approved spec to the planner and to every ticket. A ticket merges only when its part of the checks passes and it broke none of the others, and all of them run once more on the merged result. The ledger records which spec and digest each ticket used.
 
 ### Changed
 - **`Ctrl+C` in the terminal chat stops the turn and keeps the chat open ([guide](docs/guide/terminal.md#chat)):** it used to close the chat. Press it again to leave.

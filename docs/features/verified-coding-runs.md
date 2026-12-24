@@ -10,6 +10,7 @@ Autonomous single-task coding runs with sandbox isolation, durable journals, and
 - Routes destructive operations through `ApprovalGate` (`auto`, `prompt`, or `deny`) and supports bounded `spawn_subagent` delegation (`--subagents`, opt-in and experimental: it matched a single session at about the same cost in the [orchestration comparison](../eval/orchestration-2026-12.md)).
 - Exports the candidate diff and grades it on an isolated clean checkout with `--verify-command`.
 - Fails a run that changes the files its check relies on, when you [protect them](check-integrity.md).
+- Judges a run by an [approved spec](change-specs.md) whose checks the agent cannot change, with `--spec`.
 - Appends `run-event-v1` (`stream.jsonl`) and `run-journal-v1` (`journal.jsonl`) logs under `~/.agent-forge/runs/<run_id>/`.
 
 ## Where it runs

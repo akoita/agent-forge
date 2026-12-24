@@ -351,7 +351,9 @@ class TestSuperAgentDispatcher:
         )
         batch = await dispatcher.run_until_idle()
 
-        assert batch.integrated_ids == (retry_id,)
+        # This has failed about once in many CI runs: say what stopped the ticket.
+        states = [(t.title, t.state, t.blocked_reason) for t in ledger.list_tickets()]
+        assert batch.integrated_ids == (retry_id,), states
         assert batch.blocked_ids == (bad_id,)
         (item,) = ledger.list_inbox(unresolved_only=True)
         assert item.options == ["retry", "cancel"]

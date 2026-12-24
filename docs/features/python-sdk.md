@@ -45,6 +45,8 @@ For a task whose result is files, pass `outputs=["out/report.md"]` with `verify_
 
 Pass `protected_paths=["tests"]` with `verify_command` to fail a run that changes the tests it is judged by. See [Protect the check](check-integrity.md).
 
+Pass `spec="docs/product/change.md"` to judge the run by an approved spec, whose checks the agent cannot change. See [Run against an approved spec](change-specs.md).
+
 For app features (your own functions as tools, and more), see [SDK building blocks for apps](sdk-building-blocks.md).
 
 ### `RunResult`

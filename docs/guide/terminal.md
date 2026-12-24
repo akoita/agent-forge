@@ -28,6 +28,7 @@ Type your request and press **Enter**. The agent edits the files in this folder.
 | --- | --- |
 | `/diff` | See what changed (needs Git) |
 | `/receipt` | See what the last turn did and cost |
+| `/check <spec>` | Check the work against a [spec you approved](#hold-a-change-to-a-spec) |
 | `/undo` | Take back the last turn's file changes |
 | `/rewind` | List the turns, then `/rewind 3` to go back to before turn 3 |
 | `/plan <request>` | Get a plan first, then `/plan go` to carry it out |
@@ -78,6 +79,18 @@ max_changed_lines = 600
 ```
 
 A run whose change is larger fails and names the limit it broke. See [change policy](../features/change-policy.md).
+
+### Hold a change to a spec
+
+A spec is a page that says what a change must do and which checks prove it. You approve it before the work starts. The agent cannot change what you approved: if it edits one of those checks, your version is used and the summary lists the edit.
+
+```bash
+agent-forge run --repo . --task "Fix the cart total" --spec cart-total.md
+```
+
+**Spec** in the summary says how many checks passed. **Check by hand** lists what only you can judge. In a chat, `/check cart-total.md` checks the work so far.
+
+For a bigger change, `agent-forge super run --spec cart-total.md "Fix the cart total and show it on the receipt"` splits the work into tickets. Each one must pass its part of your checks, and all of them run once more on the merged result. [How to write and approve one](../features/change-specs.md).
 
 To prove who produced a result, sign the run's report. Make a key once with `agent-forge evidence keygen ~/.agent-forge/evidence`, then sign a saved report:
 

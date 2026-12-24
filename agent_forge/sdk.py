@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 
     from agent_forge.agent.approvals import ApprovalRequest
+    from agent_forge.agent.frozen_spec import FrozenSpec
     from agent_forge.agent.journal import RunJournal
     from agent_forge.agent.models import AgentConfig, AgentRun
     from agent_forge.config import ForgeConfig
@@ -145,6 +146,18 @@ class RunResult:
         )
 
 
+def _load_spec(path: str | Path | None, digest: str | None, repo: Path) -> FrozenSpec | None:
+    """Read a run's approved spec, if it has one."""
+    from agent_forge.agent.frozen_spec import load_frozen_spec
+
+    if path is not None:
+        return load_frozen_spec(path, repo, expected_digest=digest)
+    if digest is not None:
+        msg = "spec_digest needs a spec: it is the digest that spec must have"
+        raise ValueError(msg)
+    return None
+
+
 def _protect_check(
     agent_config: AgentConfig,
     protected_paths: list[str] | None,
@@ -159,7 +172,7 @@ def _protect_check(
     )
 
     if protected_paths and not verified:
-        msg = "protected_paths need a verify_command: they are what it relies on"
+        msg = "protected_paths need a verify_command or a spec: they are what it relies on"
         raise ValueError(msg)
     agent_config.protected_paths = normalize_protected_paths(
         [*agent_config.protected_paths, *(protected_paths or [])]
@@ -304,6 +317,8 @@ class Agent:
         keep_workspace: bool = False,
         protected_paths: list[str] | None = None,
         allow_check_changes: bool | None = None,
+        spec: str | Path | None = None,
+        spec_digest: str | None = None,
     ) -> RunResult:
         """Run *task* on the repository at *repo* and return its result.
 
@@ -344,10 +359,19 @@ class Agent:
                 from the configuration. Requires *verify_command*.
             allow_check_changes: Let this run change protected files. They are
                 still listed in ``result.run.verification.integrity``.
+            spec: Path of an approved change spec. Its acceptance checks decide
+                the run, with or without *verify_command*, and use the approved
+                files whatever the agent edits. ``result.run.verification.spec``
+                has each check's result.
+            spec_digest: The digest you approved. The run does not start when
+                *spec* has another one.
 
         Raises:
+            SpecError: *spec* is not approved, or differs from what was approved.
+                A ``ValueError``.
             ValueError: *outputs* or *protected_paths* is given without
-                *verify_command*, a path is not relative to *repo*, or *files* is given with *repo*.
+                *verify_command* or *spec*, a path is not relative to *repo*,
+                or *files* is given with *repo*.
             TypeError: *output_type* has no JSON Schema.
         """
         if files and repo is not None:
@@ -369,6 +393,7 @@ class Agent:
                 stream_text=self._stream_text,
                 protected_paths=protected_paths,
                 allow_check_changes=allow_check_changes,
+                spec=_load_spec(spec, spec_digest, target),
             )
         finally:
             if scratch is not None and not keep_workspace:
@@ -389,7 +414,9 @@ class Agent:
         dev_session: Any = None,
         protected_paths: list[str] | None = None,
         allow_check_changes: bool | None = None,
+        spec: FrozenSpec | None = None,
     ) -> RunResult:
+        from agent_forge.agent.frozen_spec import describe_spec
         from agent_forge.agent.runner import build_agent_config, run_agent_task
         from agent_forge.agent.verification import VerificationWorkspace, describe_outputs
 
@@ -400,15 +427,19 @@ class Agent:
         agent_config.hooks = [*agent_config.hooks, *self._hooks]
         if dev_session is not None:
             agent_config.usage_notes = False  # a conversation, not a countdown
-        if outputs and verify_command is None:
-            msg = "outputs need a verify_command: the outputs are what it checks"
+        has_check = verify_command is not None or spec is not None
+        if spec is not None:
+            agent_config.frozen_spec = spec.to_record()
+            task += describe_spec(spec)
+        if outputs and not has_check:
+            msg = "outputs need a verify_command or a spec: the outputs are what it checks"
             raise ValueError(msg)
         task += describe_outputs(outputs)
         task += _protect_check(
             agent_config,
             protected_paths,
             allow_check_changes,
-            verified=verify_command is not None,
+            verified=has_check,
         )
         extra_tools: list[Tool] = []
         contract = None
@@ -426,7 +457,7 @@ class Agent:
             base = None
             if outputs:
                 base = artifact_task_contract()
-            elif verify_command is not None:
+            elif has_check:
                 base = coding_fix_contract(has_verifier=True)
             contract = result_contract(submit, base)
             task += describe_result_request()
@@ -440,8 +471,9 @@ class Agent:
                 allow_check_changes=agent_config.allow_check_changes,
                 compare_original_tests=agent_config.compare_original_tests,
                 test_paths=agent_config.test_paths,
+                spec=spec,
             )
-            if verify_command is not None
+            if has_check
             else contextlib.nullcontext()
         )
         holder: dict[str, RunJournal] = {}

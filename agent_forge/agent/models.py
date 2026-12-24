@@ -80,6 +80,8 @@ class AgentConfig:
     """Check a passing change again with the original versions of the tests it edits (#828)."""
     test_paths: list[str] = field(default_factory=list)
     """Paths that hold tests, besides the usual names."""
+    frozen_spec: dict[str, Any] | None = None
+    """The approved spec that checks the run (``FrozenSpec.to_record``), kept for resume (#836)."""
     web_tools: bool = False
     """Offer ``web_fetch``/``web_search``: set when the profile lists ``web`` (#291)."""
     context_reset_tokens: int = 0
