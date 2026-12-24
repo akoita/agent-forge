@@ -50,6 +50,9 @@ from agent_forge.orchestration.super_agent_store import (
 from agent_forge.orchestration.super_agent_work import (
     REPORTED_PROBLEMS_KEY,
     THREAD_NETWORK_MODES,
+    USAGE_COMPLETION_TOKENS_KEY,
+    USAGE_COST_KEY,
+    USAGE_PROMPT_TOKENS_KEY,
     check_timed_out,
     is_unverified,
 )
@@ -172,8 +175,23 @@ def _not_started_detail(ticket: Ticket) -> str:
     return _NOT_STARTED_DETAIL
 
 
+def _spent(ticket: Ticket, rt: Any) -> tuple[int, float]:
+    """Tokens and dollars *ticket* used: this program's count, or the saved one if higher.
+
+    The saved count outlasts a restart. The live one includes the current run.
+    """
+    saved = ticket.metadata
+    tokens = int(saved.get(USAGE_PROMPT_TOKENS_KEY) or 0) + int(
+        saved.get(USAGE_COMPLETION_TOKENS_KEY) or 0
+    )
+    cost = float(saved.get(USAGE_COST_KEY) or 0.0)
+    if rt is None:
+        return tokens, cost
+    return max(tokens, rt.tokens), max(cost, rt.cost_usd)
+
+
 def _runtime_fields(rt: Any, status: str) -> dict[str, Any]:
-    """Live progress, timing and spend; zeros when the thread is not running here."""
+    """Live progress and timing; empty when the thread is not running here."""
     if rt is None:
         return {
             "current_step": "",
@@ -185,8 +203,6 @@ def _runtime_fields(rt: Any, status: str) -> dict[str, Any]:
             "started_at": None,
             "finished_at": None,
             "queued_notes": 0,
-            "tokens": 0,
-            "cost_usd": 0.0,
         }
     working = status in ("running", "checking") or rt.merging
     return {
@@ -199,8 +215,6 @@ def _runtime_fields(rt: Any, status: str) -> dict[str, Any]:
         "started_at": rt.started_at,
         "finished_at": rt.finished_at,
         "queued_notes": len(rt.pending_notes),
-        "tokens": rt.tokens,
-        "cost_usd": round(rt.cost_usd, 6),
     }
 
 
@@ -256,6 +270,9 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         self._slots: asyncio.Semaphore | None = None
         # Threads already checked for finished work an earlier Studio run lost track of.
         self._recovery_checked: set[str] = set()
+        #: Threads that this program queued for token budget. One left from before a
+        #: restart waits for the user instead of starting by surprise (#770).
+        self._queued_here: set[str] = set()
         #: Failed threads that were retried as a new thread; they no longer wait for you.
         self._retried: set[str] = set()
         # One question to a folder's remote at a time, shared by threads started together.
@@ -431,6 +448,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         if ticket.ticket_id in was_live and ticket.state in _LIVE_STATES:
             # Its run ended after *ticket* was read: this state is old, not abandoned.
             live = True
+        runs_there = elsewhere and not live
         elsewhere = elsewhere and not live and ticket.state in _LIVE_STATES
         live = live or elsewhere
         landed = str(ticket.metadata.get("integration_status") or "")
@@ -438,6 +456,8 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             str(ticket.metadata.get("merged_revision") or "")
         )
         status, detail = self._status_and_detail(ticket, live=live, landed=landed, pulled=pulled)
+        if runs_there and ticket.metadata.get(_BUDGET_WAIT_KEY) and status == "needs_you":
+            status, detail = "queued", RUNS_ELSEWHERE_DETAIL
         if elsewhere:
             detail = RUNS_ELSEWHERE_DETAIL
         host_request = host_request_view(rt) if live else None
@@ -446,6 +466,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             status = "needs_you"
             detail = f"Asks to reach {', '.join(host_request['hosts'])}: {host_request['reason']}"
         reason = str(ticket.metadata.get("verification_reason") or "")
+        tokens, cost_usd = _spent(ticket, rt)
         problems = list(ticket.metadata.get(REPORTED_PROBLEMS_KEY) or [])
         return {
             "id": ticket.ticket_id,
@@ -460,6 +481,8 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             "no_change": ticket.state == TicketState.INTEGRATED and landed == "no_changes",
             "detail": _short(detail, 240) if detail else "",
             **_runtime_fields(rt, status),
+            "tokens": tokens,
+            "cost_usd": round(cost_usd, 6),
             "attempts": ticket.attempts,
             "branch": ticket.branch,
             "created_at": ticket.created_at,
@@ -487,6 +510,8 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             # A pull request merged on GitHub that the user's branch does not have yet.
             "needs_pull": landed == "pr_merged" and not pulled,
             "live": live,
+            # It waits for token budget; Let it run starts it now, above the budget.
+            "waits_for_budget": status == "queued" and self._is_queued_here(ticket),
             # The worker's open request to reach named hosts, for the user to answer.
             "host_request": host_request,
             # It waits because the user's branch is behind its remote.
@@ -527,7 +552,11 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         elif status == "merged":
             detail = _landed_detail(ticket, landed, pulled=pulled)
         elif status == "needs_you" and ticket.metadata.get(_BUDGET_WAIT_KEY):
-            status, detail = "queued", _BUDGET_WAIT_DETAIL
+            if self._is_queued_here(ticket):
+                status, detail = "queued", _BUDGET_WAIT_DETAIL
+            else:
+                # Queued before a restart: nothing starts it now but the user.
+                detail = _NOT_STARTED_DETAIL
         elif status == "queued" and not live:
             # Nothing will pick it up on its own, for example after a restart.
             status, detail = "needs_you", _not_started_detail(ticket)
@@ -950,6 +979,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             metadata_update={_BUDGET_WAIT_KEY: True},
         )
         rt.add("state", _BUDGET_WAIT_DETAIL)
+        self._queued_here.add(ticket.ticket_id)
         # Threads that wait for a person hold no budget: it may fit already.
         await self._start_waiting(root)
 
@@ -1081,11 +1111,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
                 if t.state in _RESERVING_STATES and self._runs_here(t.ticket_id)
             )
             waiting = sorted(
-                (
-                    t
-                    for t in tickets
-                    if t.state == TicketState.BLOCKED_ON_HUMAN and t.metadata.get(_BUDGET_WAIT_KEY)
-                ),
+                (t for t in tickets if self._is_queued_here(t)),
                 key=lambda t: t.created_at,
             )
             started: list[Ticket] = []
@@ -1094,13 +1120,16 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
                 if reserved and reserved + ticket.budget.max_tokens > limit:
                     break
                 reserved += ticket.budget.max_tokens
-                self._rt(ticket.ticket_id).starting = True
+                rt = self._rt(ticket.ticket_id)
+                rt.starting = True
+                given = list(ticket.metadata.get(FOLLOW_UPS_KEY) or [])
+                notes, rt.pending_notes = [*given, *rt.pending_notes], []
                 started.append(
                     ledger.transition_ticket(
                         ticket.ticket_id,
                         TicketState.ADMITTED,
                         blocked_reason="",
-                        metadata_update={_BUDGET_WAIT_KEY: False},
+                        metadata_update={_BUDGET_WAIT_KEY: False, FOLLOW_UPS_KEY: notes},
                     )
                 )
         for ticket in started:
@@ -1112,6 +1141,14 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
                 rt.starting = False
         if started:
             self._changed.set()
+
+    def _is_queued_here(self, ticket: Ticket) -> bool:
+        """Whether *ticket* waits for token budget and this program will start it."""
+        return (
+            ticket.state == TicketState.BLOCKED_ON_HUMAN
+            and bool(ticket.metadata.get(_BUDGET_WAIT_KEY))
+            and ticket.ticket_id in self._queued_here
+        )
 
     def _runs_here(self, ticket_id: str) -> bool:
         """Whether this Studio runs the thread's worker now."""

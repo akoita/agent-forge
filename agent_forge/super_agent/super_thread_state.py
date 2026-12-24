@@ -383,6 +383,7 @@ class _ThreadServiceState:
     _remote_lock: asyncio.Lock
     _remote_checks: dict[str, tuple[float, BranchFreshness]]
     _accepted_old: dict[str, tuple[str, str]]
+    _queued_here: set[str]
 
     if TYPE_CHECKING:
 
@@ -430,6 +431,8 @@ class _ThreadServiceState:
         def _close_ticket_inbox(ledger: TicketLedger, ticket_id: str, note: str) -> None: ...
 
         async def _start_waiting(self, root: Path) -> None: ...
+
+        def _is_queued_here(self, ticket: Ticket) -> bool: ...
 
         async def _release_held(self, root: Path) -> int: ...
 

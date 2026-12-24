@@ -144,6 +144,12 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
         if by_user or not _waits_for_approval(ticket):
             return None
         rt = self._rt(ticket.ticket_id)
+        if self._is_queued_here(ticket):
+            # It starts by itself, so the note needs no approval either.
+            rt.pending_notes.append(note)
+            rt.add("state", f"Follow-up: {_short(note)}")
+            self._changed.set()
+            return {**self._summary(ticket), "outcome": "waiting"}
         rt.pending_notes.append(note)
         rt.add("state", f"Note saved until you approve: {_short(note)}")
         self._changed.set()
@@ -378,6 +384,20 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
         self._launch(root, ticket.ticket_id, ticket.parent_input_id, None, None)
         self._changed.set()
         return self._summary(ledger.get_ticket(ticket.ticket_id))
+
+    async def start_queued_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
+        """Start a thread that waits for token budget now, for the Super-Agent.
+
+        Unlike :meth:`approve_thread`, this refuses a thread that waits for the
+        user's own answer.
+
+        Raises:
+            ThreadError: The thread is not in the queue.
+        """
+        ledger = await asyncio.to_thread(self._load, root)
+        if not self._is_queued_here(self._get(ledger, ticket_id)):
+            raise ThreadError("Only a thread queued for the token budget can start this way.")
+        return await self.approve_thread(root, ticket_id)
 
     # -- stopping and integrating ---------------------------------------
 

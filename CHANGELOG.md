@@ -8,12 +8,15 @@ All notable changes to Agent Forge are documented in this file.
 
 - **A thread no longer starts on old code without asking.** When your branch is behind its remote, a new Super-Agent thread waits and offers **Update and start** or **Start anyway**. In the terminal, use `/threads update` or `/threads <id> run`. `agent-forge super run` prints a notice. Turn it off with `check_remote = false` under `[super_agent]`.
 - **Update your branch from the top bar.** Click the branch name: Studio checks the remote and offers **Update**, which never overwrites uncommitted changes.
+- **See what the Super-Agent costs ([guide](docs/guide/super-agent.md#see-what-it-costs)):** an open thread shows its tokens and cost, also after a restart, and each Super-Agent reply that used a tool shows its own.
 - **Use earlier result.** When a finished thread runs again and that run fails, one click brings the finished work back. `/threads <id> earlier` does the same in the terminal.
 - **An agent can no longer pass by weakening its own tests ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** add `--protect-path tests` to `agent-forge run`. A run that adds, edits or deletes a file there ends as `check_tampered`, even when the check passes, and the report lists the files. `--allow-check-changes` permits it when the task calls for new tests. You can also set this for every run under `[verify]`, or from the Python SDK and the MCP server.
 
 ### Fixed
 
 - **A failed check no longer throws a thread's work away ([guide](docs/guide/super-agent.md#when-the-check-fails)):** the thread keeps its change, which cannot land until its check passes. **Check again** runs only the check, with no model call. **Try to fix**, or a message, continues from the change. In the terminal, use `/threads <id> check`.
+- **Queued threads ([guide](docs/guide/super-agent.md#when-a-thread-is-queued)):** a queued thread now offers **Let it run**, as its card says. Asked to start one, the Super-Agent starts it, with your approval, instead of cancelling it and creating another. After a restart, a thread that was queued waits for you and no longer starts by surprise.
+- Agents are told that the sandbox's temporary folder may be emptied after each command, so they keep logs elsewhere.
 - Stopping a thread that ran again no longer hides its earlier finished work: **Open PR**, **Apply** and **Merge** stay available.
 - **Tools installed with a version manager run in threads ([#903](https://github.com/akoita/agent-forge/issues/903)):** a version manager's command was found, but not the versions you installed with it, so it refused to run.
 - **A host you allow for an offline thread now reaches every tool.** Tools that read their proxy from a settings file still failed after you allowed the download.

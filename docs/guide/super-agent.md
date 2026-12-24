@@ -51,6 +51,16 @@ Choose **Open** on the thread and look under **What it is doing**. It says how l
 
 You can also ask the Super-Agent, which sees the same.
 
+## When a thread is queued
+
+Threads share a token budget. When it is full, a new thread shows **Queued** and starts by itself when another one ends. To start it now, choose **Open**, then **Let it run**.
+
+If you close Agent Forge first, the thread waits. Open it and choose **Let it run**.
+
+## See what it costs
+
+Open a thread to see the tokens it used and its cost, beside its status. The small line under a Super-Agent reply shows what that reply cost, without its threads. Costs are estimates from public prices.
+
 ## When a thread needs you
 
 A thread marked **Needs you** waits for an answer. Its card says why:

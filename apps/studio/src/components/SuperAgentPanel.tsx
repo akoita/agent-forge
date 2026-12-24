@@ -1,3 +1,4 @@
+import { formatCost, formatTokens } from "./RunMeter";
 import { ThreadHostRequestCard } from "./ThreadHostRequest";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -1247,13 +1248,25 @@ export function ThreadView({
             {base.started_at ? (
               <span>{formatElapsed(base.started_at, base.finished_at, now)}</span>
             ) : null}
+            {latest?.tokens ? (
+              <span title="What this thread's model used, all runs together">
+                {formatTokens(latest.tokens)} tokens{latest.cost_usd ? ` · ${formatCost(latest.cost_usd)}` : ""}
+              </span>
+            ) : null}
           </div>
           <div className="thread-actions">
         <BehindActions thread={base} busy={busy} onPull={onPull} onApprove={onApprove} />
         <FailedCheckActions thread={base} busy={busy} onFix={onApprove} onRecheck={onRecheck} />
         <EarlierResultAction thread={base} busy={busy} onUse={onUseEarlierResult} />
-        {base.status === "needs_you" && !hostRequest && !base.behind && !base.can_recheck && onApprove ? (
-          <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={onApprove}>
+        {(base.waits_for_budget ||
+          (base.status === "needs_you" && !hostRequest && !base.behind && !base.can_recheck)) &&
+        onApprove ? (
+          <button
+            type="button"
+            className={base.waits_for_budget ? "super-btn" : "super-btn super-btn-primary"}
+            disabled={busy}
+            onClick={onApprove}
+          >
             <Play size={ICON} /> Let it run
           </button>
         ) : null}

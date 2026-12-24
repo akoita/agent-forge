@@ -4487,6 +4487,13 @@ button.verification-pill {
   margin: 0 auto;
 }
 
+/* What a Super-Agent reply cost: one quiet line, not a receipt. */
+.super-turn-cost {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
 .thread-view-meta {
   display: flex;
   flex-wrap: wrap;
