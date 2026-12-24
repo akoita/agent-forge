@@ -26,8 +26,8 @@ export function ThreadHostRequestCard({
           {request.reason}
         </p>
         <p className="thread-host-request-note">
-          Allowing lets this thread reach only {request.hosts.length === 1 ? "this host" : "these hosts"}, and
-          only until this run ends. Other hosts stay blocked. If you do not answer in time, it is declined.
+          Allowing lets this thread and the check of its work reach only{" "}
+          {request.hosts.length === 1 ? "this host" : "these hosts"}, and only until this run ends. Other hosts stay blocked. If you do not answer in time, it is declined.
         </p>
         {onAnswer ? (
           <div className="thread-integration-actions">

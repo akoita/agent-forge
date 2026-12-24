@@ -32,7 +32,8 @@ from agent_forge.orchestration.super_agent import (
 )
 from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
 from agent_forge.sandbox.factory import create_sandbox, workspace_dir_for
-from agent_forge.sandbox.network_policy import describe_egress
+from agent_forge.sandbox.network_policy import EXACT_HOSTS_MODE, describe_egress
+from agent_forge.sandbox.output_stream import exec_keeping_output
 from agent_forge.tools.base import ToolRegistry
 from agent_forge.tools.report_problem import problems_from_run
 from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY, RequestHostAccessTool
@@ -164,6 +165,11 @@ CHECK_OUTPUT_KEY = "check_output"
 REPORTED_PROBLEMS_KEY = "reported_problems"
 """``verification_reason`` metadata for a ticket that is ready but was never checked."""
 
+GRANTED_HOSTS_KEY = "granted_hosts"
+"""Worker result metadata: hosts the user allowed for that run (ADR-055).
+
+Its own check reaches them too. Never kept on the ticket, so a later run asks again."""
+
 CHECK_COMMAND_KEY = "check_command"
 """Ticket metadata that replaces the folder's verify command for this ticket's own check.
 
@@ -253,22 +259,30 @@ THREAD_NETWORK_MODES: tuple[str, ...] = ("off", "registries")
 """What a ticket's sandbox may reach: nothing, or the package registries only."""
 
 
-def _isolated_sandbox_config(base: SandboxConfig | None, network: str = "off") -> SandboxConfig:
+def _isolated_sandbox_config(
+    base: SandboxConfig | None, network: str = "off", granted_hosts: Sequence[str] = ()
+) -> SandboxConfig:
     """Sandbox settings for a ticket's worker or check.
 
     The session's own network settings never carry over. *network* is ``off``
     or ``registries``: the package registries of the project's ecosystems,
     read-only, through the egress proxy, with a cache for the downloads.
+    *granted_hosts* are the hosts the user allowed for this run; its check
+    reaches them too, and nothing else opens (ADR-055).
     """
     cfg = replace(base) if base is not None else SandboxConfig()
     registries = network == "registries"
+    mode = "registries" if registries else "off"
+    if granted_hosts:
+        # The same modes the grant gave the worker (RequestHostAccessTool).
+        mode = "allowlist" if registries else EXACT_HOSTS_MODE
     return replace(
         cfg,
         network_enabled=False,
-        network_mode="registries" if registries else "off",
+        network_mode=mode,
         writable_cache_mounts=registries,
         published_ports=[],
-        allowed_egress_domains=[],
+        allowed_egress_domains=list(granted_hosts),
         setup_command="",
         env_vars=sanitize_sandbox_env(dict(cfg.env_vars)),
     )
@@ -394,8 +408,9 @@ class SubagentTicketWorker:
         # A thread may ask for named hosts only when someone can answer (ADR-055).
         # A fresh tool per run keeps one run's grants out of every other run.
         can_request_hosts = not is_read_only and ctx.approval_gate.can_ask(HOST_ACCESS_CATEGORY)
+        host_access = RequestHostAccessTool()
         if can_request_hosts:
-            child_tools.register(RequestHostAccessTool(), replace=True)
+            child_tools.register(host_access, replace=True)
         child_sb_cfg = _isolated_sandbox_config(self._sandbox_config, self._thread_network)
         prompt = _format_ticket_prompt(ctx)
         scope_text = _worker_scope(
@@ -485,6 +500,7 @@ class SubagentTicketWorker:
                     "cost_usd": _run_cost_usd(child_cfg.model, run.total_tokens),
                     # A broken environment fails a retry the same way (#755).
                     REPORTED_PROBLEMS_KEY: problems_from_run(run),
+                    GRANTED_HOSTS_KEY: list(host_access.granted_hosts),
                 },
             )
         finally:
@@ -521,6 +537,7 @@ async def verify_patch_independently(
     active_sandboxes: set[Sandbox] | None = None,
     allow_empty: bool = False,
     thread_network: str = "off",
+    granted_hosts: Sequence[str] = (),
 ) -> TicketVerificationResult:
     """Apply *patch* to a clean detached checkout at *base_revision* and verify independently.
 
@@ -602,13 +619,15 @@ async def verify_patch_independently(
                 reason="no_verifier",
             )
 
-        ver_sb_cfg = _isolated_sandbox_config(sandbox_config, thread_network)
+        ver_sb_cfg = _isolated_sandbox_config(sandbox_config, thread_network, granted_hosts)
         sandbox = (sandbox_factory or create_sandbox)(ver_sb_cfg)
         if active_sandboxes is not None:
             active_sandboxes.add(sandbox)
         await sandbox.start(str(verifier_dir), ver_sb_cfg)
         started = True
-        exec_result = await sandbox.exec(cleaned_cmd, timeout_seconds=ver_sb_cfg.timeout_seconds)
+        exec_result = await exec_keeping_output(
+            sandbox, cleaned_cmd, timeout_seconds=ver_sb_cfg.timeout_seconds
+        )
         passed = exec_result.exit_code == 0
         summary = (
             f"Independent check passed: `{cleaned_cmd}`"

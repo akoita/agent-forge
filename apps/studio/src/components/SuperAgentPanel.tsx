@@ -693,6 +693,9 @@ export function ThreadCard({
         <div className="thread-card-text">
           <span className="thread-card-title">{thread.title}</span>
           {sub ? <span className="thread-card-sub">{sub}</span> : null}
+          {isActive(thread) && thread.step_progress ? (
+            <span className="thread-card-progress">{thread.step_progress}</span>
+          ) : null}
         </div>
         <span className="thread-card-status">
           <span className="thread-card-badge">{look.label}</span>
@@ -1061,6 +1064,8 @@ export function ThreadView({
   composer,
 }: ThreadViewProps) {
   const base = thread ?? summary;
+  // The list refreshes live, so it shows the running command before the detail does.
+  const latest = summary ?? thread;
   // The list refreshes live, so it shows a new network request before the detail does.
   const hostRequest = (summary ? summary.host_request : thread?.host_request) ?? null;
   const stepsRef = useRef<HTMLOListElement>(null);
@@ -1190,10 +1195,16 @@ export function ThreadView({
               ))}
             </ol>
           )}
-          {live && base.current_step ? (
+          {live && latest?.current_step ? (
             <p className="thread-now">
-              Now: <span>{base.current_step}</span>
+              Now: <span>{latest.current_step}</span>
             </p>
+          ) : null}
+          {live && latest?.step_progress ? <p className="thread-progress">{latest.step_progress}</p> : null}
+          {live && latest?.step_output ? (
+            <pre className="thread-output" aria-label="Live output" tabIndex={0}>
+              {latest.step_output}
+            </pre>
           ) : null}
         </section>
         ) : null}

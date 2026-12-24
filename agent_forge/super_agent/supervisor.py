@@ -274,6 +274,11 @@ def _thread_line(item: dict[str, Any]) -> str:
         parts.append(f"worker reported a problem: {problem['detail']}")
     if item.get("current_step"):
         parts.append(f"now: {item['current_step']}")
+    if item.get("step_progress"):
+        parts.append(item["step_progress"])
+    if item.get("host_request"):
+        hosts = ", ".join(item["host_request"]["hosts"])
+        parts.append(f"waits for the user to allow or decline {hosts} on the thread")
     if item.get("detail") and item["status"] not in ("running", "queued"):
         parts.append(item["detail"])
     return " | ".join(parts)
@@ -446,9 +451,16 @@ class _Actions:
         if item.get("problems"):
             lines += ["", "Problems the worker reported:"]
             lines += [f"- {p['kind']}: {p['detail']}" for p in item["problems"]]
-        steps = [a["text"] for a in item["activity"] if a["kind"] != "state"][-12:]
+        if item.get("allowed_hosts"):
+            lines += ["", f"The user allowed for this run: {', '.join(item['allowed_hosts'])}"]
+        if item.get("declined_hosts"):
+            lines += ["", f"The user declined: {', '.join(item['declined_hosts'])}"]
+        if item.get("step_output"):
+            lines += ["", "The running command's last output:", item["step_output"]]
+        # State notes too: they hold the user's answers, such as "You allowed ...".
+        steps = [a["text"] for a in item["activity"]][-15:]
         if steps:
-            lines += ["", "Recent steps:", *[f"- {s}" for s in steps]]
+            lines += ["", 'Recent steps ("you" is the user):', *[f"- {s}" for s in steps]]
         replies = [c["text"] for c in item["conversation"] if c["role"] == "assistant"]
         if replies:
             lines += ["", "Worker's last message:", replies[-1][:2000]]
@@ -1150,8 +1162,8 @@ def create_supervisor_registry(
     registry.register(
         _ThreadTool(
             "read_thread",
-            "Read one thread: goal, follow-ups, check result, recent steps, and the "
-            "worker's last message.",
+            "Read one thread: goal, follow-ups, check result, recent steps, what the user "
+            "allowed, whether its running command still moves, and the worker's last message.",
             {"type": "object", "properties": {"thread_id": _ID_PARAM}, "required": ["thread_id"]},
             acts.read,
         )

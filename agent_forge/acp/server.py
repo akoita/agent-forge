@@ -837,6 +837,8 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                 )
 
         for etype in EventType:
+            if etype is EventType.TOOL_PROGRESS:
+                continue  # the session's tool card already shows live output
             sub_ids.append(await event_bus.subscribe(etype, _forward))
         return sub_ids, stream_state
 

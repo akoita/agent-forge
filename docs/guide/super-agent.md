@@ -40,6 +40,15 @@ Without a check, threads end as **Committed, unchecked**: read those changes wit
 
 Changes arrive uncommitted, so you commit them when you are ready. If your project is on GitHub, Studio offers **Open PR** first instead: each thread becomes a pull request.
 
+## Is it slow or stuck?
+
+Choose **Open** on the thread and look under **What it is doing**. It says how long the command has run, when it stops by itself, and what it downloaded or printed last.
+
+- **still arriving**, or new lines: it is working. Wait.
+- **it may be stuck**: nothing came for a minute. Some builds and tests are silent, so you can wait: the command stops by itself at the time shown, and the thread goes on. Or choose **Stop**.
+
+You can also ask the Super-Agent, which sees the same.
+
 ## When a thread needs you
 
 A thread marked **Needs you** waits for an answer. Its card says why:
@@ -47,7 +56,7 @@ A thread marked **Needs you** waits for an answer. Its card says why:
 | It says | What to do |
 | --- | --- |
 | The check failed | Open it, read **Check output**, and send a message with what to do. |
-| It wants to reach a website | **Allow for this run** or **Decline**. |
+| It wants to reach a website | **Allow for this run** or **Decline**. Allowing covers this run and the check of its work, nothing else. |
 | Lines clash with yours | **Resolve with the thread**: it redoes its change on top of your files. |
 | It reached a limit | **Continue with more budget** or **Start over**. |
 

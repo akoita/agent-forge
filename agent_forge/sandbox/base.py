@@ -676,6 +676,15 @@ class Sandbox(ABC):
         name = type(self).__name__.removesuffix("Sandbox").lower()
         return {"backend": name, "label": name}
 
+    def network_activity(self) -> dict[str, float] | None:
+        """Whether network data still moves: ``None`` when no egress proxy sees it.
+
+        Keys: ``received_bytes``, ``open_connections`` and, once data moved,
+        ``idle_seconds`` since the last of it.
+        """
+        activity = getattr(getattr(self, "_egress_proxy", None), "activity", None)
+        return activity() if callable(activity) else None
+
     def network_status(self) -> dict[str, object]:
         """Network mode, reachable hosts and request counts, for clients to show."""
         return {"mode": self.network_mode, "hosts": [], "requests": 0, "blocked": []}

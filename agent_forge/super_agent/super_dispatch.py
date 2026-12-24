@@ -40,6 +40,7 @@ WORKER_EVENT_TYPES: tuple[str, ...] = (
     "worktree.created",
     "iteration.started",
     "tool.called",
+    "tool.progress",
     "tool.completed",
     "super.ticket.dispatched",
     "super.ticket.updated",

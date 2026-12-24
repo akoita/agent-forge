@@ -6,6 +6,7 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.sandbox.output_stream import exec_keeping_output
 from agent_forge.tools.base import Tool, ToolResult
 
 if TYPE_CHECKING:
@@ -73,7 +74,8 @@ class RunShellTool(Tool):
         return (
             "Run one shell command in the sandbox and return its "
             "output and exit status. Output past 50 KB is cut and marked. The command is "
-            "stopped after timeout_seconds (default 30). For servers or watchers that keep "
+            "stopped after timeout_seconds (default 30), and what it printed until then is "
+            "returned. For servers or watchers that keep "
             "running, use shell_start where it is available instead. A pipeline's status "
             "is its last command's (`make test | tail` reports tail's), so use "
             "`set -o pipefail` or `${PIPESTATUS[0]}` when the first command's status matters."
@@ -99,13 +101,17 @@ class RunShellTool(Tool):
             "required": ["command"],
         }
 
-    async def execute(self, arguments: dict[str, Any], sandbox: Sandbox) -> ToolResult:
-        """Run a shell command with timeout and output truncation."""
-        command = arguments.get("command", "")
+    def time_limit_seconds(self, arguments: dict[str, Any], sandbox: Sandbox) -> int:
+        """When this command is stopped: the model's choice, capped by the sandbox."""
         timeout_cap = getattr(sandbox, "timeout_cap_seconds", _MAX_TIMEOUT)
         if not isinstance(timeout_cap, int) or timeout_cap <= 0:
             timeout_cap = _MAX_TIMEOUT
-        timeout = min(arguments.get("timeout_seconds", 30), timeout_cap, _MAX_TIMEOUT)
+        return int(min(arguments.get("timeout_seconds", 30), timeout_cap, _MAX_TIMEOUT))
+
+    async def execute(self, arguments: dict[str, Any], sandbox: Sandbox) -> ToolResult:
+        """Run a shell command with timeout and output truncation."""
+        command = arguments.get("command", "")
+        timeout = self.time_limit_seconds(arguments, sandbox)
 
         if not command:
             return ToolResult(output="", error="Missing required argument: command", exit_code=1)
@@ -115,7 +121,7 @@ class RunShellTool(Tool):
             return ToolResult(output="", error=blocked, exit_code=1)
 
         start = time.monotonic()
-        result = await sandbox.exec(command, timeout_seconds=timeout)
+        result = await exec_keeping_output(sandbox, command, timeout_seconds=timeout)
         elapsed_ms = int((time.monotonic() - start) * 1000)
 
         output = result.stdout

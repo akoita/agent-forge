@@ -10,6 +10,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.agent.tool_progress import describe_progress, format_duration
 from agent_forge.error_catalog import strip_cli_advice
 from agent_forge.host_git import safe_git_argv
 from agent_forge.orchestration.super_agent import (
@@ -115,6 +116,8 @@ _WORK_LOST_DETAIL = "Its earlier work is no longer in the repository. Choose Let
 _ACTIVE_STATUSES = frozenset({"queued", "running", "checking"})
 _MAX_ACTIVITY = 200
 _MAX_ARG_CHARS = 90
+_SLOW_STEP_S = 10.0
+"""A step without its own progress says how long it has run from here on."""
 _THREAD_SOURCE_TAG = "super_thread"
 _STALE_DETAIL = "Stopped when Agent Forge closed. Send it a message to run it again."
 
@@ -146,6 +149,10 @@ class _ThreadRuntime:
     started_at: float | None = None
     finished_at: float | None = None
     current_step: str = ""
+    #: When the current step began, and its latest ``tool.progress`` with the time it came.
+    step_since: float | None = None
+    progress: dict[str, Any] | None = None
+    progress_at: float = 0.0
     steps: int = 0
     pending_notes: list[str] = field(default_factory=list)
     error: str = ""
@@ -164,6 +171,9 @@ class _ThreadRuntime:
     host_request: dict[str, Any] | None = None
     #: Resolved with the user's answer to :attr:`host_request`.
     host_answer: asyncio.Future[bool] | None = None
+    #: Hosts the user allowed, and those they declined, since this attempt started.
+    allowed_hosts: list[str] = field(default_factory=list)
+    declined_hosts: list[str] = field(default_factory=list)
 
     @property
     def live(self) -> bool:
@@ -178,6 +188,39 @@ class _ThreadRuntime:
     @property
     def cost_usd(self) -> float:
         return sum(cost for _tokens, cost in self.usage_by_run.values())
+
+    def begin_step(self, text: str) -> None:
+        """Make *text* the current step, timed from now."""
+        self.current_step = text
+        self.step_since = time.time() if text else None
+        self.progress = None
+
+    def note_progress(self, kind: str, data: dict[str, Any]) -> bool:
+        """Keep a running command's progress until it ends; ``True`` for a progress event."""
+        if kind == "tool.completed":
+            self.progress = None
+        if kind != "tool.progress":
+            return False
+        self.progress, self.progress_at = dict(data), time.time()
+        return True
+
+    def step_progress(self) -> str:
+        """How long the current step has run and whether it still moves, in words."""
+        if not self.current_step or self.step_since is None:
+            return ""
+        if self.progress is not None:
+            return describe_progress(self.progress, age_seconds=time.time() - self.progress_at)
+        elapsed = time.time() - self.step_since
+        return f"Running for {format_duration(elapsed)}." if elapsed >= _SLOW_STEP_S else ""
+
+    @property
+    def step_output(self) -> str:
+        """The last lines the current command printed."""
+        return str((self.progress or {}).get("output_tail") or "")
+
+    def new_attempt(self) -> None:
+        """Forget what the last attempt was allowed: its sandbox is gone."""
+        self.allowed_hosts, self.declined_hosts = [], []
 
     def add(self, kind: Literal["step", "state", "error", "blocked"], text: str) -> None:
         last = self.activity[-1] if self.activity else None

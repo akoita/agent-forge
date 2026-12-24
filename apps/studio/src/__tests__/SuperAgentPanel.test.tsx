@@ -249,6 +249,20 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByText(/Sending approves this thread/)).toBeInTheDocument();
   });
 
+  it("shows how long the running command takes and what it prints", () => {
+    const running = thread({
+      status: "running",
+      live: true,
+      current_step: "run_shell scripts/check",
+      step_progress: "Running for 2m 10s, stops by itself at 5m. 34.1 MB downloaded, still arriving.",
+      step_output: "downloading toolchain",
+    });
+    renderPanel({ threads: [running], selectedThreadId: running.id });
+    const view = screen.getByLabelText(`Thread ${running.title}`);
+    expect(within(view).getByText(/34.1 MB downloaded, still arriving/)).toBeInTheDocument();
+    expect(within(view).getByLabelText("Live output")).toHaveTextContent("downloading toolchain");
+  });
+
   it("shows a thread's network request and passes the answer with its id", async () => {
     const user = userEvent.setup();
     const asking = thread({

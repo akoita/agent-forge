@@ -105,6 +105,7 @@ class ThreadNetworkMixin(_ThreadServiceState):
         if request_id and request_id != pending["id"]:
             raise ThreadError("That request was replaced. Check the new one.", status_code=409)
         hosts = ", ".join(pending["hosts"])
+        (rt.allowed_hosts if allow else rt.declined_hosts).extend(pending["hosts"])
         rt.add(
             "state",
             f"You allowed {hosts} until this run ends" if allow else f"You declined {hosts}",

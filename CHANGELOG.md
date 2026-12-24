@@ -6,8 +6,15 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Added
 - **A user guide ([read it](docs/guide/README.md)):** install Studio, do a first task, review and undo changes, decide what the agent may do, hand work to the Super-Agent and use the terminal, in plain words and with pictures. **Help → User guide** in Studio and the desktop app opens it.
+- **See whether a thread is slow or stuck ([guide](docs/guide/super-agent.md#is-it-slow-or-stuck)):** while a command runs, the thread shows how long it has run, when it stops by itself, what it downloaded and its last lines of output. It says so when nothing has come for a minute. Terminal chat shows the same with `/threads <id>`.
+
+### Changed
+- **A thread's check reaches the sites you allowed for that run ([guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run)):** before, a check that needed the same download failed after the thread's own run had passed. Other threads and later runs still start without them.
 
 ### Fixed
+- **The Super-Agent knows what you allowed:** asked about a thread, it now sees which sites you allowed or declined, and whether the running command still moves.
+- **A command stopped at its time limit keeps its output:** the agent sees what it printed until then, instead of only that it timed out.
+- **Downloads no longer wait on a site that does not answer:** the sandbox proxy gives up after 30 seconds, tries a site's other addresses, and notices a connection whose other end is gone.
 - **Steps shown in the wrong turn in Studio:** from the second message of a chat on, a step or a Super-Agent thread's card could replace one in an earlier turn. Each now shows where it happened.
 
 ## [0.24.0] - 2026-12-23
