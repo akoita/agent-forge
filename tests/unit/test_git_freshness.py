@@ -131,6 +131,18 @@ def test_a_silent_remote_is_given_up_on(
     assert time.monotonic() - start < 10
 
 
+def test_never_runs_a_command_the_repository_uses_as_its_remote(
+    clones: Clones,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    user, _ = clones
+    ran = tmp_path / "ran"
+    _git(user, "config", "protocol.ext.allow", "always")
+    _git(user, "remote", "set-url", "origin", f"ext::touch {ran}")
+    assert check_branch(user).problem == "own_programs"
+    assert not ran.exists()
+
+
 @pytest.mark.parametrize(
     ("key", "url"),
     [

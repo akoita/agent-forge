@@ -43,7 +43,8 @@ Problem = Literal["", "offline", "sign_in", "timeout", "own_programs", "missing"
 _PROGRAM_KEYS = (
     r"^(core\.(sshcommand|askpass|gitproxy|alternaterefscommand)"
     r"|credential\.(.*\.)?helper"
-    r"|remote\..*\.(uploadpack|vcs))$"
+    r"|remote\..*\.(uploadpack|vcs)"
+    r"|protocol\.(.*\.)?allow)$"  # allows ext:: addresses, which are commands
 )
 _REPOSITORY_SCOPES = frozenset({"local", "worktree"})
 
