@@ -97,16 +97,20 @@ class NamespaceHolder:
             "--",
         ]
 
+    def _argv(self, control_fd: int) -> list[str]:
+        """The holder's argv; it serves requests on *control_fd*."""
+        return holder_argv(
+            self._bwrap_path,
+            [sys.executable, "-I", "-c", _HOLDER_SCRIPT, str(control_fd)],
+        )
+
     async def start(self) -> None:
         """Start the holder and wait until it reports its PID."""
         await asyncio.to_thread(self._start_blocking)
 
     def _start_blocking(self) -> None:
         parent, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
-        argv = holder_argv(
-            self._bwrap_path,
-            [sys.executable, "-I", "-c", _HOLDER_SCRIPT, str(child.fileno())],
-        )
+        argv = self._argv(child.fileno())
         try:
             process = subprocess.Popen(  # noqa: S603 - fixed argv, trusted script
                 argv,

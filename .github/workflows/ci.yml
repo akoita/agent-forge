@@ -179,11 +179,29 @@ jobs:
             sudo systemctl reload apparmor
           fi
 
+      - name: Build forge-sandbox for the Rust launcher tests (RFC-016)
+        working-directory: native/forge-sandbox
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo build --release --locked
+          echo "AGENT_FORGE_FORGE_SANDBOX=$PWD/target/release/forge-sandbox" >> "$GITHUB_ENV"
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ]; then
+            sudo tee /etc/apparmor.d/forge-sandbox > /dev/null <<PROFILE
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile forge-sandbox $PWD/target/release/forge-sandbox flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+            sudo systemctl reload apparmor
+          fi
+          ./target/release/forge-sandbox check
+
       - name: Run integration tests
         run: make test-integration
 
-      - name: Containment eval (Docker and bubblewrap)
-        run: python -m agent_forge.eval.containment --backend docker --backend bwrap
+      - name: Containment eval (Docker, bubblewrap and forge-sandbox)
+        run: python -m agent_forge.eval.containment --backend docker --backend bwrap --backend forge
 
   integration-gvisor:
     name: Integration Tests (gVisor)

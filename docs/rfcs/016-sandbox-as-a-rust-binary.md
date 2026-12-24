@@ -77,7 +77,7 @@ flowchart LR
 | `namespace_holder_pid` | int or null | Join this process's user and network namespaces first. | `nsenter --target --user --net --preserve-credentials` |
 | `unshare` | list | `user`, `pid`, `ipc`, `uts`, `cgroup`, optional `net`. | `--unshare-*` |
 | `disable_nested_userns` | bool | Commands cannot create user namespaces. | `--disable-userns` |
-| `mounts` | ordered list | `{kind, source?, dest}`; kinds `ro_bind`, `bind`, `dev_bind`, `tmpfs`, `proc`, `dev`. Later entries mount over earlier ones. | `--ro-bind`, `--bind`, `--tmpfs`, `--proc`, `--dev` |
+| `mounts` | ordered list | `{kind, source?, dest}`; kinds `ro_bind`, `bind`, `dev_bind`, `tmpfs`, `ro_tmpfs` (an empty read-only folder that hides its destination), `proc`, `dev`. Later entries mount over earlier ones. | `--ro-bind`, `--bind`, `--tmpfs`, `--tmpfs` with `--remount-ro`, `--proc`, `--dev` |
 | `remount_root_ro` | bool | Make the new root read-only after all mounts. | `--remount-ro /` |
 | `chdir` | path | Working directory inside the sandbox. | `--chdir` |
 | `env` | object | The whole environment; nothing is inherited. | `--clearenv`, `--setenv` |

@@ -182,7 +182,7 @@ pub fn build(mounts: &[Mount], sources: &Sources, remount_root_ro: bool) -> Resu
     let mut writable = Vec::new();
     for (mount, source) in mounts.iter().zip(&sources.binds) {
         let (fd, is_dir) = apply(&root, mount, source.as_ref(), sources)?;
-        if mount.kind != MountKind::RoBind {
+        if !matches!(mount.kind, MountKind::RoBind | MountKind::RoTmpfs) {
             writable.push(Writable { fd, is_dir });
         }
     }
@@ -255,13 +255,13 @@ fn apply(
             let tree = bind(&source.fd, &target, mount.kind, dest)?;
             Ok((tree, source.is_dir))
         }
-        MountKind::Tmpfs => {
+        MountKind::Tmpfs | MountKind::RoTmpfs => {
             let target = open_dest(root, dest, true)?;
-            let fs = sys::new_fs(
-                "tmpfs",
-                &[("mode", Some("0755"))],
-                sys::MOUNT_ATTR_NOSUID | sys::MOUNT_ATTR_NODEV,
-            )?;
+            let mut attrs = sys::MOUNT_ATTR_NOSUID | sys::MOUNT_ATTR_NODEV;
+            if mount.kind == MountKind::RoTmpfs {
+                attrs |= sys::MOUNT_ATTR_RDONLY;
+            }
+            let fs = sys::new_fs("tmpfs", &[("mode", Some("0755"))], attrs)?;
             sys::move_mount(&fs, &target, dest)?;
             Ok((fs, true))
         }

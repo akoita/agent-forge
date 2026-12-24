@@ -123,6 +123,19 @@ fn read_only_binds_refuse_writes_and_tmpfs_accepts_them() {
 }
 
 #[test]
+fn a_read_only_tmpfs_hides_the_folder_and_refuses_writes() {
+    if !supported() {
+        return;
+    }
+    let mut spec = base_spec("ls -A /usr/share | wc -l; touch /usr/share/x 2>&1");
+    add_mount(&mut spec, json!({"kind": "ro_tmpfs", "dest": "/usr/share"}));
+    let out = run(&spec);
+    let stdout = text(&out.stdout);
+    assert!(stdout.starts_with("0\n"), "{stdout}");
+    assert!(stdout.contains("Read-only file system"), "{stdout}");
+}
+
+#[test]
 fn drops_every_capability_and_sets_no_new_privs() {
     if !supported() {
         return;

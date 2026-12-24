@@ -16,6 +16,8 @@ pub enum MountKind {
     Bind,
     DevBind,
     Tmpfs,
+    /// An empty read-only folder: it hides what is at the destination.
+    RoTmpfs,
     Proc,
     Dev,
 }
