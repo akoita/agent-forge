@@ -74,6 +74,7 @@ export function StudioApp({
           git={tree.git}
           onOpenFile={(path) => void store.editor.openFile(path)}
           onCheckRemote={tree.checkRemote}
+          loadMerged={tree.loadMerged}
           onUpdateBranch={() => void store.superAgent.pull()}
           workspaceRoot={conn.workspaceRoot}
           host={store.project ? host : undefined}

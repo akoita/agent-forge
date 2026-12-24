@@ -31,6 +31,7 @@ _COMMANDS: dict[str, str] = {
     "list": "agent_forge.cli.runs:list_runs",
     "mcp": "agent_forge.cli.mcp:mcp",
     "memory": "agent_forge.cli.memory:memory_group",
+    "merged": "agent_forge.cli.merged:merged",
     "models": "agent_forge.cli.models:models",
     "plugins": "agent_forge.cli.standards:plugins_group",
     "replay": "agent_forge.cli.runs:replay",

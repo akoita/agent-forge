@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { countChanges, GitRepoChip, timeAgo } from "../components/GitRepoChip";
@@ -71,6 +71,37 @@ describe("GitRepoChip", () => {
     expect(await screen.findByText(/it could not be reached/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Update main" }));
     expect(onUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("counts the changes made here that reached main, and lists them on demand", async () => {
+    const changes = Array.from({ length: 7 }, (_, n) => ({
+      kind: n ? ("session" as const) : ("thread" as const),
+      id: `s${n}`,
+      title: `Change ${n}`,
+      date: `2026-12-${20 - n}T10:00:00+00:00`,
+      commit: `${n}234567890`,
+    }));
+    const loadMerged = vi.fn().mockResolvedValue({ count: 7, branch: "main", changes, not_pulled: 1, note: "" });
+    render(<GitRepoChip status={github} loadMerged={loadMerged} />);
+    expect(loadMerged).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: /feat\/git-info/ }));
+    const section = await screen.findByRole("region", { name: "Merged with Agent Forge" });
+    expect(await within(section).findByText("7 changes on main")).toBeInTheDocument();
+    expect(within(section).getAllByRole("listitem")).toHaveLength(5);
+    expect(section).toHaveTextContent("1 more pull request was merged. Pull main to count it.");
+    await userEvent.click(within(section).getByRole("button", { name: "Show all 7" }));
+    expect(within(section).getAllByRole("listitem")).toHaveLength(7);
+  });
+
+  it("says what counts when nothing was merged yet, and when the count fails", async () => {
+    const none = { count: 0, branch: "main", changes: [], not_pulled: 0, note: "" };
+    const { unmount } = render(<GitRepoChip status={github} loadMerged={vi.fn().mockResolvedValue(none)} />);
+    await userEvent.click(screen.getByRole("button", { name: /feat\/git-info/ }));
+    expect(await screen.findByText("None yet. A change counts once it is on main.")).toBeInTheDocument();
+    unmount();
+    render(<GitRepoChip status={github} loadMerged={vi.fn().mockRejectedValue(new Error("x"))} />);
+    await userEvent.click(screen.getByRole("button", { name: /feat\/git-info/ }));
+    expect(await screen.findByText("Could not count them.")).toBeInTheDocument();
   });
 
   it("offers no update when both sides have new commits", async () => {

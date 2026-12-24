@@ -11,6 +11,7 @@ import type {
   SandboxActivity,
   GitDiffResponse,
   GitStatusResponse,
+  MergedChangesResponse,
   ConnectionResult,
   ConnectionsApi,
   ConnectionsResponse,
@@ -560,6 +561,17 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
       throw new Error(await parseErrorDetail(resp));
     }
     return (await resp.json()) as GitStatusResponse;
+  }
+
+  async getMergedChanges(): Promise<MergedChangesResponse> {
+    const resp = await this.send(this.url("/workspace/merged-changes"), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as MergedChangesResponse;
   }
 
   async getGitDiff(path?: string, staged = false): Promise<GitDiffResponse> {

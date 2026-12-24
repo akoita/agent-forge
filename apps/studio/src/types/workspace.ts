@@ -54,6 +54,28 @@ export interface GitHeadCommit {
   time: number | null;
 }
 
+/** One change made with Agent Forge that reached the main branch. */
+export interface MergedChange {
+  kind: "session" | "thread";
+  id: string;
+  title: string;
+  /** When it reached the main branch, ISO 8601. */
+  date: string;
+  commit: string;
+}
+
+export interface MergedChangesResponse {
+  count: number;
+  /** The main branch, or empty when the project has none. */
+  branch: string;
+  /** Newest first. */
+  changes: MergedChange[];
+  /** Pull requests that were merged, but whose commit is not on this computer yet. */
+  not_pulled: number;
+  /** Why nothing or not everything could be counted, or empty. */
+  note: string;
+}
+
 export interface GitStatusResponse {
   /** False when the open folder is not inside a git repository. Older bridges omit it. */
   is_repo?: boolean;
@@ -982,6 +1004,7 @@ export interface WorkspaceTransport {
   refreshThreadPullRequests?(): Promise<ThreadsResponse>;
   /** Ask the branch's remote for newer commits, then read the git status. */
   checkGitRemote?(): Promise<GitStatusResponse>;
+  getMergedChanges?(): Promise<MergedChangesResponse>;
   /** Fast-forward your branch from its remote. Threads that wait for it start. */
   pullBranch?(): Promise<ThreadsResponse>;
   /** Turn a plain folder into a git repository with a first commit. */
