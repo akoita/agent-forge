@@ -1039,6 +1039,10 @@ class TestSuperAgentDispatcher:
         event_types = [ev.type for ev in page.events]
         assert event_types[0] == "super.input.received"
         assert "super.ticket.dispatched" in event_types
+        # Clients show that the check runs, which can take many minutes (#903).
+        states = [e.data.get("state") for e in page.events if e.type == "super.ticket.updated"]
+        assert states.index("dispatched") < states.index("verifying")
+        assert states.index("verifying") < states.index("ready_for_review")
         assert "super.ticket.verified" in event_types
         assert "super.ticket.integrated" in event_types
         assert event_types[-1] == "super.run.completed"
