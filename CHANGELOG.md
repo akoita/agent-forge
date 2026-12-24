@@ -5,6 +5,7 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **An agent can no longer pass by weakening its own tests ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** add `--protect-path tests` to `agent-forge run`. A run that adds, edits or deletes a file there ends as `check_tampered`, even when the check passes, and the report lists the files. `--allow-check-changes` permits it when the task calls for new tests. You can also set this for every run under `[verify]`, or from the Python SDK and the MCP server.
 - **Take work from GitHub issues ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** `agent-forge super intake` brings every issue labelled `agent-forge` into the Super-Agent as one ticket each, linked to the issue. Running it again leaves known issues alone, and closing an issue cancels work that has not started. Choose the label with `super_agent.intake_label` or `--label`.
 
 ## [0.24.3] - 2026-12-24
