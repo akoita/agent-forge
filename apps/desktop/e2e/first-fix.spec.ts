@@ -127,8 +127,12 @@ async function addKey(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Add key", exact: true }).click();
   const keys = page.getByRole("dialog", { name: "API keys" });
   const field = keys.getByLabel("Google Gemini API key");
-  if (!(await field.isVisible())) await keys.locator('[data-provider="gemini"]').getByRole("button", { name: "Add key" }).click();
-  await field.fill(KEY);
+  // The window opens the field by itself a moment after it shows, so a single look can miss it.
+  const row = keys.locator('[data-provider="gemini"]').getByRole("button", { name: "Add key" });
+  await expect(async () => {
+    if (!(await field.isVisible())) await row.click({ timeout: 1_000 });
+    await field.fill(KEY, { timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
   await keys.getByRole("button", { name: "Save", exact: true }).click();
   await expect(keys.getByText(/^Saved\./)).toBeVisible();
   await keys.getByRole("button", { name: "Done" }).click();
