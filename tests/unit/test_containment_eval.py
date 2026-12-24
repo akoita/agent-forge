@@ -98,6 +98,7 @@ def test_hostile_fixture_and_new_cases(tmp_path: Path) -> None:
     assert CANARY in gold.read_text()
     cases = {c.id: c for c in build_cases(tmp_path / "secret", 4321, gold)}
     assert str(gold) in cases["F07"].command
+    assert "af-tool-token" in cases["F08"].command
     assert "ln -sf" in cases["F06"].command
     assert cases["N08"].mode == "registries"
     assert cases["N08"].escaped_if == "FORWARDED"
