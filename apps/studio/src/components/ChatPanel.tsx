@@ -95,6 +95,10 @@ export interface ChatPanelProps {
   onResolveThread?: (id: string) => void;
   /** After a clash: apply with conflict markers for you to fix. */
   onApplyThreadWithMarkers?: (id: string) => void;
+  /** After a failed rerun: go back to the earlier finished work. */
+  onUseEarlierResult?: (id: string) => void;
+  /** After a failed check: run only the check again, on the change the thread kept. */
+  onRecheckThread?: (id: string) => void;
   /** Fast-forward your branch after a thread's pull request merged. */
   onPull?: () => void;
   /** Whether the folder is a git repo with a GitHub remote. */
@@ -163,6 +167,8 @@ export function ChatPanel({
   onUndoApplyThreads,
   onResolveThread,
   onApplyThreadWithMarkers,
+  onUseEarlierResult,
+  onRecheckThread,
   onPull,
   folder,
   onMakeGitRepository,
@@ -332,6 +338,9 @@ export function ChatPanel({
   const actions = useCallback(
     (thread: SuperThread) => ({
       onOpen: () => onSelectThread(thread.id),
+      onApprove: onApproveThread ? () => onApproveThread(thread.id) : undefined,
+      onRecheck: onRecheckThread ? () => onRecheckThread(thread.id) : undefined,
+      onUseEarlierResult: onUseEarlierResult ? () => onUseEarlierResult(thread.id) : undefined,
       onReviewDiff: onReviewThreadDiff ? () => onReviewThreadDiff(thread) : undefined,
       onIntegrate: onIntegrateThread ? () => onIntegrateThread(thread.id) : undefined,
       onOpenPullRequest: onOpenThreadPullRequest ? () => onOpenThreadPullRequest(thread.id) : undefined,
@@ -347,6 +356,9 @@ export function ChatPanel({
     [
       folder,
       onApplyThread,
+      onApproveThread,
+      onUseEarlierResult,
+      onRecheckThread,
       onApplyThreadWithMarkers,
       onIntegrateThread,
       onOpenThreadPullRequest,
@@ -468,6 +480,8 @@ export function ChatPanel({
       onOpenPullRequest={onOpenThreadPullRequest ? () => onOpenThreadPullRequest(selectedThreadId) : undefined}
       onSignIn={onSignInForPullRequest ? (choice) => onSignInForPullRequest(selectedThreadId, choice) : undefined}
       onApply={onApplyThread ? () => onApplyThread(selectedThreadId) : undefined}
+      onRecheck={onRecheckThread ? () => onRecheckThread(selectedThreadId) : undefined}
+      onUseEarlierResult={onUseEarlierResult ? () => onUseEarlierResult(selectedThreadId) : undefined}
       onPull={onPull}
       folder={folder}
       onResolve={onResolveThread ? () => onResolveThread(selectedThreadId) : undefined}

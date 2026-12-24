@@ -54,6 +54,28 @@ export interface GitHeadCommit {
   time: number | null;
 }
 
+/** One change made with Agent Forge that reached the main branch. */
+export interface MergedChange {
+  kind: "session" | "thread";
+  id: string;
+  title: string;
+  /** When it reached the main branch, ISO 8601. */
+  date: string;
+  commit: string;
+}
+
+export interface MergedChangesResponse {
+  count: number;
+  /** The main branch, or empty when the project has none. */
+  branch: string;
+  /** Newest first. */
+  changes: MergedChange[];
+  /** Pull requests that were merged, but whose commit is not on this computer yet. */
+  not_pulled: number;
+  /** Why nothing or not everything could be counted, or empty. */
+  note: string;
+}
+
 export interface GitStatusResponse {
   /** False when the open folder is not inside a git repository. Older bridges omit it. */
   is_repo?: boolean;
@@ -72,6 +94,8 @@ export interface GitStatusResponse {
   head?: GitHeadCommit | null;
   remote?: GitRemote | null;
   error?: string;
+  /** Why the remote could not be asked, after a check for newer commits. */
+  check_note?: string;
 }
 
 export interface GitDiffResponse {
@@ -455,6 +479,14 @@ export interface SuperThread {
   error?: ThreadError | null;
   /** The running worker asks to reach these hosts and waits for your answer (ADR-055). */
   host_request?: ThreadHostRequest | null;
+  /** It waits because your branch is behind its remote: update first, or start anyway. */
+  behind?: { branch: string; upstream: string; count: number } | null;
+  /** Its last run failed, and an earlier run's finished work can be used instead. */
+  earlier_result?: boolean;
+  /** Its check failed and its change is kept, so only the check can run again. */
+  can_recheck?: boolean;
+  /** It is queued for the folder's token budget; letting it run starts it now. */
+  waits_for_budget?: boolean;
   tokens?: number;
   cost_usd?: number;
 }
@@ -992,13 +1024,20 @@ export interface WorkspaceTransport {
   /** Apply a thread's change, or some of its files, to your files as uncommitted edits. */
   applyThread?(threadId: string, paths?: string[], markers?: boolean): Promise<ThreadsResponse>;
   resolveThread?(threadId: string): Promise<ThreadsResponse>;
+  /** Go back to the finished work a failed rerun would have replaced. */
+  useEarlierResult?(threadId: string): Promise<ThreadsResponse>;
+  /** Run only the failed check again, on the change the thread kept. */
+  recheckThread?(threadId: string): Promise<ThreadsResponse>;
   /** Apply several finished threads together; `batch` in the answer says how it goes. */
   applyThreads?(threadIds: string[], skipCheck?: boolean): Promise<ThreadsResponse>;
   /** Take the last applied threads out of your files again. */
   undoApplyThreads?(): Promise<ThreadsResponse>;
   /** Check open pull requests on GitHub. */
   refreshThreadPullRequests?(): Promise<ThreadsResponse>;
-  /** Fast-forward your branch from origin. */
+  /** Ask the branch's remote for newer commits, then read the git status. */
+  checkGitRemote?(): Promise<GitStatusResponse>;
+  getMergedChanges?(): Promise<MergedChangesResponse>;
+  /** Fast-forward your branch from its remote. Threads that wait for it start. */
   pullBranch?(): Promise<ThreadsResponse>;
   /** Turn a plain folder into a git repository with a first commit. */
   makeGitRepository?(): Promise<ThreadsResponse>;

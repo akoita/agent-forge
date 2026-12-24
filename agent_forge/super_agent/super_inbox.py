@@ -9,11 +9,13 @@ left out here when they only concern Studio threads.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.orchestration.person_queue import current_person, person_queue
 from agent_forge.orchestration.super_agent import AttentionBudget, InboxItem
 from agent_forge.orchestration.super_agent_dispatcher import SuperAgentDispatcher
+from agent_forge.orchestration.super_agent_kept import discard_kept_work
 from agent_forge.orchestration.super_agent_store import close_settled_inbox_items
 from agent_forge.orchestration.super_agent_work import INPUT_CHECK_KEY
 
@@ -145,7 +147,10 @@ async def resolve_item(
         await dispatcher.integrate_ready_tickets(ticket_ids=item.ticket_ids)
         close_settled_inbox_items(ledger)
         return
-    AttentionBudget().resolve_item(ledger, item_id, decision, resolution_note=note)
+    moved = AttentionBudget().resolve_item(ledger, item_id, decision, resolution_note=note)
+    if decision == "reject":
+        for ticket in moved:
+            await asyncio.to_thread(discard_kept_work, root, ledger, ticket)
     close_settled_inbox_items(ledger)
 
 

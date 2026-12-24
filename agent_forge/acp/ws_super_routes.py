@@ -22,6 +22,7 @@ from agent_forge.orchestration.super_agent_dispatcher import (
     TicketExecutionContext,
     WorkerExecutionResult,
 )
+from agent_forge.orchestration.super_agent_kept import discard_kept_work
 from agent_forge.orchestration.super_agent_store import (
     build_super_router,
     close_settled_inbox_items,
@@ -403,12 +404,13 @@ def _register_super_run_routes(
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=f"Ticket not found: {clean_id}") from exc
         try:
-            await asyncio.to_thread(
+            cancelled = await asyncio.to_thread(
                 ledger.transition_ticket,
                 clean_id,
                 TicketState.CANCELLED,
                 blocked_reason="Cancelled from Studio",
             )
+            await asyncio.to_thread(discard_kept_work, root, ledger, cancelled)
         except InvalidTicketTransitionError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         await asyncio.to_thread(close_settled_inbox_items, ledger)
@@ -717,6 +719,36 @@ def _register_thread_message_routes(
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
         return {"thread": item, **await asyncio.to_thread(threads.snapshot, root)}
+
+
+def _register_kept_work_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    threads: ThreadService,
+) -> None:
+    def _root() -> Path:
+        # A folder that is not a git repository uses its private git copy for threads.
+        return thread_root(workspace.require().root)
+
+    async def _act(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
+        try:
+            item = await call
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return {"thread": item, **await asyncio.to_thread(threads.snapshot, _root())}
+
+    @app.post("/workspace/super/threads/{thread_id}/earlier-result")
+    async def super_thread_earlier_result(request: Request, thread_id: str) -> dict[str, Any]:
+        """Go back to the finished work a failed rerun would have replaced."""
+        auth.authenticate_http(request, require_csrf=True)
+        return await _act(threads.use_earlier_result(_root(), thread_id))
+
+    @app.post("/workspace/super/threads/{thread_id}/recheck")
+    async def super_thread_recheck(request: Request, thread_id: str) -> dict[str, Any]:
+        """Run only the failed check again, on the change the thread kept."""
+        auth.authenticate_http(request, require_csrf=True)
+        return await _act(threads.recheck_thread(_root(), thread_id))
 
 
 def _register_thread_action_routes(

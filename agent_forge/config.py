@@ -318,6 +318,8 @@ class SuperAgentSettings(BaseModel):
     worktree_root: str = ""
     worktree_branch_prefix: str = "agent-forge/super"
     auto_integrate: bool = True
+    check_remote: bool = True
+    """Ask the branch's remote for newer commits before a thread starts."""
     #: What Studio does with a thread's committed branch: ask, merge it, or open a PR.
     on_thread_ready: Literal["ask", "merge", "pull_request"] = "ask"
     #: What a thread's sandbox may reach: nothing, or only the package registries of

@@ -50,6 +50,7 @@ Find the message or the problem, then the fix. Studio's error cards also have bu
 | It says it is done, but it is not | Read **Commands run** in the receipt. Ask it to run your check and fix what fails. |
 | A thread seems stuck | [See whether it still moves](super-agent.md#is-it-slow-or-stuck). |
 | A thread's check did not finish in time | Your work is kept. [What you can do](super-agent.md#set-a-check). For a very slow project, allow more time: put `check_timeout_seconds = 3600` under `[sandbox]` in `~/.agent-forge/config.toml`, then run the thread again. |
+| It fixed something that was already fixed | Your copy of the project was old. Click the branch name in the top bar: Studio looks for newer work and offers **Update**. The Super-Agent asks you before it starts on an old copy. |
 | It cannot install a package | Allow package downloads when it asks. |
 | I lost my own edits after a Rewind | [Take back the Rewind](review-and-undo.md#go-back). |
 

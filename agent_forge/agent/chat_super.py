@@ -61,6 +61,9 @@ USAGE = """Usage:
   /threads <id> say <text>       Send it a follow-up; it runs again
   /threads <id> unsay [<text>]   Remove a message that still waits, or all of them
   /threads <id> run | stop       Let a waiting thread run, or stop one
+  /threads <id> check            Run only its failed check again, on the same change
+  /threads <id> earlier          Go back to its earlier finished work after a failed rerun
+  /threads update                Update your branch; threads that wait for it start
   /threads <id> allow | decline  Answer its request to reach a host"""
 
 _WORKING = frozenset({"queued", "running", "checking"})
@@ -172,6 +175,9 @@ class ChatThreads:
         try:
             if not words:
                 return self._list(await asyncio.to_thread(self.service.list_threads, root))
+            if text.strip().lower() == "update":
+                await self.follow()
+                return await self.service.pull(root)
             thread_id = await self._find(root, words[0])
             action = words[1].lower() if len(words) > 1 else "show"
             note = words[2] if len(words) > 2 else ""
@@ -206,7 +212,9 @@ class ChatThreads:
             "say": lambda: service.message_thread(root, thread_id, note),
             "unsay": lambda: service.withdraw_message(root, thread_id, note),
             "run": lambda: service.approve_thread(root, thread_id),
+            "check": lambda: service.recheck_thread(root, thread_id),
             "stop": lambda: service.cancel_thread(root, thread_id),
+            "earlier": lambda: service.use_earlier_result(root, thread_id),
             "allow": lambda: self._answer_host(root, thread_id, allow=True),
             "decline": lambda: self._answer_host(root, thread_id, allow=False),
         }
@@ -442,6 +450,12 @@ def _next_step(item: dict[str, Any]) -> str:
     command = f"/threads {item['id']}"
     if item.get("host_request"):
         return f"Next: {command} allow, or decline"
+    if item.get("behind"):
+        return f"Next: /threads update, or {command} run to start anyway"
+    if item.get("earlier_result"):
+        return f"Next: {command} earlier, to go back to its finished work, or say <text>"
+    if item.get("can_recheck"):
+        return f"Next: {command} check, to run only the check again, run, to let it fix the change"
     if item["status"] in _LANDABLE:
         return f"Next: {command} diff, apply, merge, pr or say <text>"
     if item["status"] == "needs_you":

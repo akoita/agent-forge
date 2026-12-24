@@ -11,6 +11,7 @@ import type {
   SandboxActivity,
   GitDiffResponse,
   GitStatusResponse,
+  MergedChangesResponse,
   ConnectionResult,
   ConnectionsApi,
   ConnectionsResponse,
@@ -552,6 +553,29 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return (await resp.json()) as GitStatusResponse;
   }
 
+  async checkGitRemote(): Promise<GitStatusResponse> {
+    const resp = await this.send(this.url("/workspace/git/check"), {
+      method: "POST",
+      credentials: "include",
+      headers: this.postHeaders(),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as GitStatusResponse;
+  }
+
+  async getMergedChanges(): Promise<MergedChangesResponse> {
+    const resp = await this.send(this.url("/workspace/merged-changes"), {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as MergedChangesResponse;
+  }
+
   async getGitDiff(path?: string, staged = false): Promise<GitDiffResponse> {
     const params = new URLSearchParams({ staged: String(staged) });
     if (path) {
@@ -979,7 +1003,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   private async threadAction(
     threadId: string,
-    action: "message" | "message/withdraw" | "approve" | "network" | "cancel" | "integrate" | "retry" | "pull-request" | "pull-request/sign-in" | "apply" | "resolve",
+    action: "message" | "message/withdraw" | "approve" | "network" | "cancel" | "integrate" | "retry" | "pull-request" | "pull-request/sign-in" | "apply" | "resolve" | "earlier-result" | "recheck",
     body?: Record<string, unknown>,
   ): Promise<ThreadsResponse> {
     const resp = await this.send(
@@ -1075,6 +1099,14 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   resolveThread(threadId: string): Promise<ThreadsResponse> {
     return this.threadAction(threadId, "resolve");
+  }
+
+  useEarlierResult(threadId: string): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "earlier-result");
+  }
+
+  recheckThread(threadId: string): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "recheck");
   }
 
   applyThreads(threadIds: string[], skipCheck = false): Promise<ThreadsResponse> {

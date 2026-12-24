@@ -185,6 +185,13 @@ body,
   font-size: var(--font-size-xs);
 }
 
+.git-card-merged time {
+  flex: none;
+  width: 84px;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
 .git-card-section {
   padding: var(--space-2) 0;
   border-top: 1px solid var(--border);
@@ -4485,6 +4492,13 @@ button.verification-pill {
 
 .thread-view-body > .thread-committed {
   margin: 0 auto;
+}
+
+/* What a Super-Agent reply cost: one quiet line, not a receipt. */
+.super-turn-cost {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
 }
 
 .thread-view-meta {

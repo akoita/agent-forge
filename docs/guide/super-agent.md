@@ -60,17 +60,47 @@ Choose **Open** on the thread and look under **What it is doing**. It says how l
 
 You can also ask the Super-Agent, which sees the same.
 
+## When a thread is queued
+
+Threads share a token budget. When it is full, a new thread shows **Queued** and starts by itself when another one ends. To start it now, choose **Open**, then **Let it run**.
+
+If you close Agent Forge first, the thread waits. Open it and choose **Let it run**.
+
+## See what it costs
+
+Open a thread to see the tokens it used and its cost, beside its status. The small line under a Super-Agent reply shows what that reply cost, without its threads. Costs are estimates from public prices.
+
 ## When a thread needs you
 
 A thread marked **Needs you** waits for an answer. Its card says why:
 
 | It says | What to do |
 | --- | --- |
-| The check failed | Open it, read **Check output**, and send a message with what to do. You can also ask the Super-Agent to run it again. |
+| The check failed | Its work is kept. **Check again** runs only the check, for example after you started a service it needs. **Try to fix** lets the thread correct its work. See [below](#when-the-check-fails). |
 | It wants to reach a website | **Allow for this run** or **Decline**. The card lists every site in full. Allowing covers this run and the check of its work, nothing else. |
 | Lines clash with yours | **Resolve with the thread**: it redoes its change on top of your files. |
 | **Waits for you**, under **What it is doing** | It changed files that your editor or Agent Forge can run on your computer, such as `.vscode/tasks.json`. Read them, then merge or apply the thread yourself. |
 | It reached a limit | **Continue with more budget** or **Start over**. |
+| Your branch is behind | Other people's newer work is on GitHub, or wherever your project is shared, but not on your computer yet. **Update and start** brings it in first. **Start anyway** works on what you have. One answer covers every thread that waits for it. |
+
+**Update and start** never overwrites your uncommitted changes. If they are in the way, it changes nothing and says which files.
+
+## When the check fails
+
+Choose **Open** on the thread and read **Check output**. Then pick one:
+
+- **The work looks right, and something else was missing**, such as a service that was not running: fix that, then choose **Check again**. It costs nothing, because no model runs.
+- **The work is wrong:** choose **Try to fix**, or send the thread a message with what to do. It continues from the work it already did.
+- **You do not want it:** choose **Cancel**. This deletes the thread's work.
+
+You cannot apply or merge the work until its check passes. You can also ask the Super-Agent, for example "run only the check again".
+
+## If you run a finished thread again
+
+A message to a finished thread runs it again. Its finished work is not lost:
+
+- **You choose Stop:** the thread goes back to the finished work, with the same buttons as before.
+- **The new run fails:** choose **Use earlier result** to go back.
 
 ## See only what waits on you
 

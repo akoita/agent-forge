@@ -31,6 +31,7 @@ from agent_forge.super_agent.shadow_repo import (
     is_private_copy,
     user_folder,
 )
+from agent_forge.super_agent.super_thread_earlier import EARLIER_RESULT_KEY, earlier_result
 from agent_forge.super_agent.super_thread_state import (
     _NOT_GIT_DETAIL,
     _RESOLVE_NOTE,
@@ -469,6 +470,7 @@ class ThreadLandingMixin(_ThreadServiceState):
                 blocked_reason="Resolving against your files.",
                 metadata_update={
                     FOLLOW_UPS_KEY: notes,
+                    **earlier_result(ticket),
                     "resume_from": resolution.marked,
                     "apply_base": resolution.yours,
                 },
@@ -564,6 +566,9 @@ class ThreadLandingMixin(_ThreadServiceState):
         superseded. It is deleted only after the new run produced its own
         branch: a re-run that fails keeps the earlier work.
         """
+        if ticket.state == TicketState.READY_FOR_REVIEW and ticket.metadata.get(EARLIER_RESULT_KEY):
+            # This run committed its own result, so the earlier one is no longer needed.
+            ticket = ledger.update_ticket_metadata(ticket.ticket_id, {EARLIER_RESULT_KEY: {}})
         replaced = str(ticket.metadata.get(REPLACED_BRANCH_KEY) or "")
         if (
             not replaced
@@ -585,6 +590,8 @@ class ThreadLandingMixin(_ThreadServiceState):
     async def pull(self, root: Path) -> str:
         """Fast-forward the user's branch from ``origin``, after a pull request merged.
 
+        Threads that waited for this update start on the updated files.
+
         Raises:
             ThreadError: Git could not fast-forward; the message says why.
         """
@@ -595,5 +602,8 @@ class ThreadLandingMixin(_ThreadServiceState):
                 summary = await asyncio.to_thread(pull_current_branch, root)
             except PullRequestError as exc:
                 raise ThreadError(str(exc)) from exc
+            started = await self._release_held(root)
         self._changed.set()
+        if started:
+            summary += " The waiting thread starts." if started == 1 else " Waiting threads start."
         return summary

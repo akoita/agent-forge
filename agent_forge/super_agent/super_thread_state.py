@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
     from agent_forge.connections.github_sign_in import SignInOffer
+    from agent_forge.git_freshness import BranchFreshness
     from agent_forge.orchestration.super_agent import Ticket, TicketLedger
     from agent_forge.super_agent.super_dispatch import DispatchFn
     from agent_forge.super_agent.thread_pr_text import PullRequestText
@@ -400,6 +401,10 @@ class _ThreadServiceState:
     _slots: asyncio.Semaphore | None
     _recovery_checked: set[str]
     _retried: set[str]
+    _remote_lock: asyncio.Lock
+    _remote_checks: dict[str, tuple[float, BranchFreshness]]
+    _accepted_old: dict[str, tuple[str, str]]
+    _queued_here: set[str]
 
     if TYPE_CHECKING:
 
@@ -445,4 +450,13 @@ class _ThreadServiceState:
             model: str | None,
         ) -> None: ...
 
+        @staticmethod
+        def _close_ticket_inbox(ledger: TicketLedger, ticket_id: str, note: str) -> None: ...
+
         async def _start_waiting(self, root: Path) -> None: ...
+
+        def _is_queued_here(self, ticket: Ticket) -> bool: ...
+
+        async def _release_held(self, root: Path) -> int: ...
+
+        async def _drop_thread_branch(self, root: Path, branch: str) -> None: ...
