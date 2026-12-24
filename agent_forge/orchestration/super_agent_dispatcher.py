@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.orchestration.events import Event, EventBus, EventType
+from agent_forge.orchestration.lanes import ask_person_to_land, needs_person_to_land
 from agent_forge.orchestration.super_agent import (
     _ANSWER_KINDS,
     _READ_ONLY_KINDS,
@@ -62,6 +63,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
+    from agent_forge.orchestration.lanes import LanePolicy
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
 __all__ = [
     "CHECK_COMMAND_KEY",
@@ -136,6 +138,7 @@ class SuperAgentDispatcher:
         worktree_branch_prefix: str = "agent-forge/super",
         allow_worker_remediation: bool = False,
         thread_network: str = "off",
+        lanes: LanePolicy | None = None,
     ) -> None:
         if max_concurrent_workers < 1:
             msg = "max_concurrent_workers must be >= 1"
@@ -160,6 +163,7 @@ class SuperAgentDispatcher:
         self._merge_strategy: Literal["merge", "rebase"] = merge_strategy
         self._target_branch = target_branch
         self._auto_integrate = auto_integrate
+        self.lanes = lanes
         # A callable is read at check time, so a command saved mid-run still applies.
         self._verify_source = verify_command
         self._sandbox_config = sandbox_config
@@ -1012,6 +1016,14 @@ class SuperAgentDispatcher:
             return False
         return all(self.ledger._dependency_satisfied(dep) for dep in ticket.depends_on)
 
+    async def _needs_person(self, ticket: Ticket) -> bool:
+        """Only a person naming the ticket lands a risk lane that needs one (#841)."""
+        if self.lanes is None:
+            return False
+        return await needs_person_to_land(
+            self.lanes, self.ledger, ticket, self.repo_root, self._target_branch
+        )
+
     async def integrate_ready_tickets(
         self,
         *,
@@ -1033,8 +1045,12 @@ class SuperAgentDispatcher:
         async with self._integration_lock:
             ordered = self.ledger.topological_order()
             outcomes: list[TicketDispatchOutcome] = []
+            held: list[Ticket] = []
             for ticket in ordered:
                 if not self._should_integrate(ticket, parent_input_id, chosen):
+                    continue
+                if chosen is None and await self._needs_person(ticket):
+                    held.append(ticket)
                     continue
 
                 run_id = self._ticket_run_ids.get(ticket.ticket_id) or str(
@@ -1167,6 +1183,7 @@ class SuperAgentDispatcher:
                 # work. Keep the branch and the ticket as they are, so the
                 # reviewer can fix the folder and integrate again.
                 outcomes.append(TicketDispatchOutcome(ticket=ticket, integration=int_result))
+            ask_person_to_land(self.attention_budget, self.ledger, held)
         merged_inputs = dict.fromkeys(
             o.ticket.parent_input_id
             for o in outcomes

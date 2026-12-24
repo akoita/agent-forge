@@ -326,6 +326,9 @@ class SuperAgentSettings(BaseModel):
     approval_mode: Literal["auto", "prompt", "deny"] = "prompt"
     #: Issues with this label enter the ticket ledger through `agent-forge super intake` (#840).
     intake_label: str = "agent-forge"
+    #: Route tickets through risk lanes with the built-in rules (#841). A folder's
+    #: `.agent-forge/lanes.toml` turns lanes on by itself.
+    risk_lanes: bool = False
     #: GitHub REST API root the issue intake reads from.
     github_api_url: str = "https://api.github.com"
     swarms_enabled: bool = False

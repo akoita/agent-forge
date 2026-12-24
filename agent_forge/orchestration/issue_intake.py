@@ -335,7 +335,11 @@ async def sync_issues(
             issue_request_text(issue),
             source="issue",
             idempotency_key=issue.key,
-            metadata={ISSUE_METADATA_KEY: {**issue.link(), "labels": list(issue.labels)}},
+            metadata={
+                ISSUE_METADATA_KEY: issue.link(),
+                # Risk lanes route on these (#841).
+                "labels": list(issue.labels),
+            },
             whole=True,
         )
         for ticket in route.tickets:

@@ -94,7 +94,7 @@ class TestSyncIssues:
         }
         project_input = router.ledger.get_input(tickets[0].parent_input_id)
         assert project_input.source == "issue"
-        assert project_input.metadata[ISSUE_METADATA_KEY]["labels"] == [LABEL]
+        assert project_input.metadata["labels"] == [LABEL]
         assert "issue #7" in project_input.raw_text
 
     async def test_unlabelled_issue_never_enters(self, tmp_path: Path) -> None:
