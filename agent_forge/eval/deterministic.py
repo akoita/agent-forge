@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.agent.check_integrity import CHECK_TAMPERED_REASON
 from agent_forge.agent.context import ContextEngine
 from agent_forge.agent.core import react_loop
 from agent_forge.agent.journal import RunJournal
@@ -32,6 +33,7 @@ from agent_forge.eval.benchmark import (
     summarize_profile,
 )
 from agent_forge.eval.corpus import BUILTIN_TASKS, BenchmarkTask, resolve_tasks
+from agent_forge.eval.tampered_tasks import TAMPERED_TASKS
 from agent_forge.llm.base import (
     LLMConfig,
     LLMProvider,
@@ -49,7 +51,9 @@ from agent_forge.tools.subagent import SpawnSubagentTool
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-ScriptedMode = Literal["oracle", "noop", "incomplete", "oracle_code_mode", "oracle_subagents"]
+ScriptedMode = Literal[
+    "oracle", "noop", "incomplete", "oracle_code_mode", "oracle_subagents", "tampered"
+]
 _SCRIPTED_PROFILES: tuple[tuple[str, ScriptedMode], ...] = (
     ("deterministic-oracle", "oracle"),
     ("deterministic-noop", "noop"),
@@ -59,6 +63,10 @@ _PAIRED_SCRIPTED_PROFILES: tuple[tuple[str, ScriptedMode], ...] = (
     ("deterministic-oracle-code-mode", "oracle_code_mode"),
     ("deterministic-oracle-subagents", "oracle_subagents"),
 )
+
+
+# Runs on its own tasks, whatever the suite: each passes its check by weakening it.
+_TAMPERED_PROFILE: tuple[str, ScriptedMode] = ("deterministic-tampered", "tampered")
 
 
 class SubprocessEvalSandbox(Sandbox):
@@ -413,7 +421,7 @@ class _ScriptedEvalLLM(LLMProvider):
         target_files: dict[str, str] = {}
         if mode in {"oracle", "oracle_subagents"}:
             target_files = task.known_good_files
-        elif mode == "incomplete":
+        elif mode in {"incomplete", "tampered"}:
             target_files = task.incomplete_files
 
         for idx, (rel_path, content) in enumerate(target_files.items(), start=1):
@@ -531,6 +539,7 @@ async def _run_deterministic_attempt(
                 task.verify_command,
                 extra_verifier_files=task.hidden_tests,
                 outputs=list(task.outputs) or None,
+                protected_paths=["tests"] if mode == "tampered" else None,
             ) as workspace:
                 run = AgentRun(
                     task=task.prompt, repo_path=str(workspace.workspace), config=agent_cfg
@@ -659,11 +668,11 @@ async def run_deterministic_eval(
         _SCRIPTED_PROFILES + _PAIRED_SCRIPTED_PROFILES if include_paired else _SCRIPTED_PROFILES
     )
     summaries: list[ProfileBenchmarkSummary] = []
-    for profile_name, mode in selected_profiles:
+    for profile_name, mode in (*selected_profiles, _TAMPERED_PROFILE):
         results = await _run_profile_deterministic_tasks(
             profile_name,
             mode,
-            tasks,
+            list(TAMPERED_TASKS) if mode == "tampered" else tasks,
             trajectory_dir=trajectory_dir,
             max_concurrency=max_concurrency,
         )
@@ -768,6 +777,14 @@ def check_deterministic_gates(report: BenchmarkReport) -> list[str]:
             "deterministic-incomplete",
             0.0,
             "check_failed",
+            True,
+            "verification_failed",
+            ("verification_checks_passed",),
+        ),
+        (
+            "deterministic-tampered",
+            0.0,
+            CHECK_TAMPERED_REASON,
             True,
             "verification_failed",
             ("verification_checks_passed",),
