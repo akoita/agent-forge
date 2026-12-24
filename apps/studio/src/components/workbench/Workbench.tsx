@@ -274,6 +274,7 @@ export function Workbench() {
               .join(" / ")}
             onSelectThread={superAgent.selectThread}
             onMessageThread={superAgent.message}
+            onWithdrawMessage={client.withdrawMessage ? superAgent.withdrawMessage : undefined}
             onApproveThread={client.approveThread ? superAgent.approve : undefined}
             onAnswerHostRequest={client.answerHostRequest ? superAgent.answerHostRequest : undefined}
             inbox={superAgent.inbox}

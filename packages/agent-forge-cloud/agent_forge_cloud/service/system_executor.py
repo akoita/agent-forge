@@ -66,7 +66,7 @@ if TYPE_CHECKING:
     WorkspaceSeeder = Callable[[SystemExecutionRecord, Path], Awaitable[None]]
 
 _COMPLETED_STATES = frozenset({TicketState.READY_FOR_REVIEW, TicketState.INTEGRATED})
-_UNCHECKED_REASONS = frozenset({"unverified", "no_verifier", "no_change"})
+_UNCHECKED_REASONS = frozenset({"unverified", "check_timed_out", "no_verifier", "no_change"})
 """Outcomes nothing checked: they never count as verified."""
 _GIT_ENV = {
     "GIT_CONFIG_NOSYSTEM": "1",

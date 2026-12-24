@@ -6,6 +6,12 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Changed
 - **Thread settings are where you need them ([guide](docs/guide/super-agent.md#when-a-thread-could-not-download-something)):** with the Super-Agent chosen, **Thread settings** sits under the prompt box. A thread that stopped without a download it wanted offers **Change thread network** on its card. The words **Thread settings** in a report or a reply open them too. One **Save** at the bottom of the panel now clearly keeps every setting, and says when something is not saved yet.
+- **A project's first full check can finish ([guide](docs/guide/super-agent.md#set-a-check)):** the check of finished work, and any one command of a Super-Agent thread, may now run for 30 minutes instead of 5. Set `check_timeout_seconds` under `[sandbox]` to change it.
+- **Sandboxed commands use half of your computer's CPUs** instead of one, so builds and tests take less time. Set `cpu_limit` under `[sandbox]` to choose a number. The hosted service and remote machines keep one.
+
+### Fixed
+- **A check that runs out of time no longer throws the work away:** the thread's commit was deleted and the whole run started over. The thread now keeps it, marked **Committed, unchecked**, so you can review it or open a pull request. It never merges or applies by itself.
+- **You can take back a message a thread has not received yet ([guide](docs/guide/super-agent.md)):** a waiting message has a **Remove** button, and `/threads <id> unsay` in the terminal. Sending a running thread the message it is already working on no longer makes it run again after it finishes.
 
 ## [0.24.2] - 2026-12-24
 

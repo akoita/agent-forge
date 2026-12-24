@@ -6,6 +6,7 @@ import asyncio
 import os
 import subprocess
 import tempfile
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -33,7 +34,7 @@ from agent_forge.orchestration.super_agent import (
 from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
 from agent_forge.sandbox.factory import create_sandbox, workspace_dir_for
 from agent_forge.sandbox.network_policy import EXACT_HOSTS_MODE, describe_egress
-from agent_forge.sandbox.output_stream import exec_keeping_output
+from agent_forge.sandbox.output_stream import TIMEOUT_EXIT_CODE, exec_keeping_output
 from agent_forge.tools.base import ToolRegistry
 from agent_forge.tools.report_problem import problems_from_run
 from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY, RequestHostAccessTool
@@ -98,17 +99,29 @@ _HOST_ACCESS_NOTE = (
 """Worker note for threads whose user can answer a host request (ADR-055)."""
 
 
+def _long_command_note(seconds: int) -> str:
+    """Worker note on how long one command may run, so a slow build is not cut short."""
+    return (
+        f" A run_shell command here may take up to {seconds} seconds when you pass "
+        "timeout_seconds; without it, it stops after 30. A first full build or test run "
+        "of a project can take many minutes: give it the time in one command, do not "
+        "detach it with nohup or &, and do not start it over because it is slow."
+    )
+
+
 def _worker_scope(
     *,
     is_read_only: bool,
     is_investigation: bool,
     thread_network: str,
     can_request_hosts: bool = False,
+    command_limit_seconds: int = 300,
 ) -> str:
     """Return the prompt scope of a thread's worker for its kind and network."""
     if is_read_only:
         return _READ_ONLY_SCOPE
     scope = _INVESTIGATE_SCOPE if is_investigation else _WORKER_SCOPE
+    scope += _long_command_note(command_limit_seconds)
     if thread_network == "off":
         scope += _OFFLINE_ASK_NOTE if can_request_hosts else _OFFLINE_THREAD_NOTE
     return scope + _HOST_ACCESS_NOTE if can_request_hosts else scope
@@ -170,7 +183,13 @@ NO_VERIFIER_SUMMARY = "Not checked: no verify command is set. Review the diff be
 """Summary for a ticket whose change ran with no verifier or verify command."""
 
 UNVERIFIED_REASON = "unverified"
-#: Ticket metadata: the end of a failed check's output.
+"""``verification_reason`` metadata for a ticket that is ready but was never checked."""
+
+CHECK_TIMED_OUT_REASON = "check_timed_out"
+"""``verification_reason`` for a ticket whose check was stopped at its time limit.
+
+Nothing is known about the change: it is kept for review and never counts as checked."""
+
 CHECK_FAILED_KEY = "check_failed"
 """Ticket metadata key holding the blocked reason a failed check gave a thread.
 
@@ -179,9 +198,10 @@ still equals the ticket's ``blocked_reason``.
 """
 
 CHECK_OUTPUT_KEY = "check_output"
-#: Ticket metadata: problems the worker reported on its last run (#733).
+"""Ticket metadata: the end of a failed check's output."""
+
 REPORTED_PROBLEMS_KEY = "reported_problems"
-"""``verification_reason`` metadata for a ticket that is ready but was never checked."""
+"""Ticket metadata: problems the worker reported on its last run (#733)."""
 
 GRANTED_HOSTS_KEY = "granted_hosts"
 """Worker result metadata: hosts the user allowed for that run (ADR-055).
@@ -287,6 +307,7 @@ def _isolated_sandbox_config(
     read-only, through the egress proxy, with a cache for the downloads.
     *granted_hosts* are the hosts the user allowed for this run; its check
     reaches them too, and nothing else opens (ADR-055).
+    One command may run as long as a check, so a worker can run the full check too.
     """
     cfg = replace(base) if base is not None else SandboxConfig()
     registries = network == "registries"
@@ -296,6 +317,7 @@ def _isolated_sandbox_config(
         mode = "allowlist" if registries else EXACT_HOSTS_MODE
     return replace(
         cfg,
+        timeout_seconds=cfg.check_timeout_cap_seconds,
         network_enabled=False,
         network_mode=mode,
         writable_cache_mounts=registries,
@@ -436,6 +458,7 @@ class SubagentTicketWorker:
             is_investigation=is_investigation,
             thread_network=self._thread_network,
             can_request_hosts=can_request_hosts,
+            command_limit_seconds=child_sb_cfg.timeout_seconds,
         )
         system_prompt = build_system_prompt(
             prompt,
@@ -542,6 +565,33 @@ class SubagentTicketWorker:
             return
 
 
+async def _run_check(sandbox: Sandbox, command: str, limit: int) -> TicketVerificationResult:
+    """Run the check *command* for at most *limit* seconds and say what it proved."""
+    began = time.monotonic()
+    result = await exec_keeping_output(sandbox, command, timeout_seconds=limit)
+    if result.exit_code == 0:
+        reason, summary = "verified", f"Independent check passed: `{command}`"
+    elif result.exit_code == TIMEOUT_EXIT_CODE and time.monotonic() - began >= limit:
+        # The clock decides, not only the status: a command can exit 124 by itself.
+        reason = CHECK_TIMED_OUT_REASON
+        summary = (
+            f"Not checked: `{command}` did not finish in {_duration(limit)} and was stopped. "
+            "Review the diff, or open a pull request and let your CI judge it."
+        )
+    else:
+        reason = "check_failed"
+        summary = f"Independent check failed (exit {result.exit_code}): `{command}`"
+    return TicketVerificationResult(
+        passed=result.exit_code == 0,
+        summary=summary,
+        command=command,
+        exit_code=result.exit_code,
+        stdout=result.stdout,
+        stderr=result.stderr,
+        reason=reason,
+    )
+
+
 async def verify_patch_independently(
     *,
     repo_root: Path,
@@ -643,24 +693,7 @@ async def verify_patch_independently(
             active_sandboxes.add(sandbox)
         await sandbox.start(str(verifier_dir), ver_sb_cfg)
         started = True
-        exec_result = await exec_keeping_output(
-            sandbox, cleaned_cmd, timeout_seconds=ver_sb_cfg.timeout_seconds
-        )
-        passed = exec_result.exit_code == 0
-        summary = (
-            f"Independent check passed: `{cleaned_cmd}`"
-            if passed
-            else f"Independent check failed (exit {exec_result.exit_code}): `{cleaned_cmd}`"
-        )
-        return TicketVerificationResult(
-            passed=passed,
-            summary=summary,
-            command=cleaned_cmd,
-            exit_code=exec_result.exit_code,
-            stdout=exec_result.stdout,
-            stderr=exec_result.stderr,
-            reason="verified" if passed else "check_failed",
-        )
+        return await _run_check(sandbox, cleaned_cmd, ver_sb_cfg.timeout_seconds)
     finally:
         try:
             if sandbox is not None and started:
@@ -671,9 +704,21 @@ async def verify_patch_independently(
             tmp_dir.cleanup()
 
 
+def _duration(seconds: int) -> str:
+    """*seconds* in words: whole minutes when it is that, else seconds."""
+    number, unit = (seconds // 60, "minute") if seconds % 60 == 0 else (seconds, "second")
+    return f"{number} {unit}" if number == 1 else f"{number} {unit}s"
+
+
 def is_unverified(ticket: Ticket) -> bool:
-    """Return True when *ticket* is ready for review but no verifier checked it."""
-    return ticket.metadata.get("verification_reason") == UNVERIFIED_REASON
+    """Return True when *ticket* is ready for review but no check finished on it."""
+    reason = ticket.metadata.get("verification_reason")
+    return reason in (UNVERIFIED_REASON, CHECK_TIMED_OUT_REASON)
+
+
+def check_timed_out(ticket: Ticket) -> bool:
+    """Return True when *ticket*'s own check was stopped at its time limit."""
+    return ticket.metadata.get("verification_reason") == CHECK_TIMED_OUT_REASON
 
 
 _FAILURE_OUTPUT_TAIL = 1500

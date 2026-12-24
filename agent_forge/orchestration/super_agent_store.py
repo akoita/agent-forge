@@ -198,7 +198,7 @@ def serialize_super_state(ledger: TicketLedger, ledger_dir: Path) -> dict[str, A
                 1
                 for item in tickets
                 if item.state == TicketState.READY_FOR_REVIEW
-                and item.metadata.get("verification_reason") == "unverified"
+                and item.metadata.get("verification_reason") in ("unverified", "check_timed_out")
             ),
             "integrated": by_state.get(TicketState.INTEGRATED.value, 0),
             "blocked": by_state.get(TicketState.BLOCKED_ON_HUMAN.value, 0),

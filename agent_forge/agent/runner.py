@@ -30,6 +30,7 @@ from agent_forge.sandbox.devcontainer import (
     resolve_dockerfile_spec,
 )
 from agent_forge.sandbox.factory import workspace_dir_for
+from agent_forge.sandbox.limits import resolve_cpu_limit
 from agent_forge.sandbox.network_policy import describe_egress
 from agent_forge.sandbox.project_toolchains import describe_toolchains, detect_tool_pins
 from agent_forge.sandbox.toolchain import (
@@ -319,9 +320,10 @@ def build_sandbox_config(
         build_target=build_target,
         setup_command=setup_command,
         setup_timeout_seconds=setup_timeout,
-        cpu_limit=cfg.sandbox.cpu_limit,
+        cpu_limit=resolve_cpu_limit(cfg.sandbox.cpu_limit, backend=cfg.sandbox.backend),
         memory_limit=cfg.sandbox.memory_limit,
         timeout_seconds=cfg.sandbox.timeout_seconds,
+        check_timeout_seconds=_check_timeout(cfg.sandbox),
         network_enabled=cfg.sandbox.network_enabled,
         writable_cache_mounts=cfg.sandbox.writable_cache_mounts,
         mount_host_toolchains=mount_host_toolchains,
@@ -333,6 +335,12 @@ def build_sandbox_config(
         env_vars=env_vars,
         **_remote_fields(cfg.sandbox),
     )
+
+
+def _check_timeout(sandbox_settings: Any) -> int:
+    """The configured limit of a check, or 0 for the limit of any other command."""
+    limit = getattr(sandbox_settings, "check_timeout_seconds", 0)
+    return limit if isinstance(limit, int) else 0
 
 
 def _configured_runtime(sandbox_settings: Any) -> str:

@@ -72,6 +72,7 @@ function renderPanel(props: Partial<Parameters<typeof ChatPanel>[0]> = {}) {
   const handlers = {
     onSelectThread: vi.fn(),
     onMessageThread: vi.fn(),
+    onWithdrawMessage: vi.fn(),
     onApproveThread: vi.fn(),
     onAnswerHostRequest: vi.fn(),
     onCancelThread: vi.fn(),
@@ -238,6 +239,24 @@ describe("SuperAgentPanel", () => {
     const view = screen.getByLabelText("Thread Add health route");
     expect(within(view).getByText("Check output")).toBeInTheDocument();
     expect(within(view).getByText("[ERROR] Tests run: 5, Failures: 1")).toBeInTheDocument();
+  });
+
+  it("lets the user take back a message the thread has not received", async () => {
+    const user = userEvent.setup();
+    const running = thread({ status: "running", live: true });
+    const detail: SuperThreadDetail = {
+      ...running,
+      goal: "Fix it.",
+      follow_ups: [],
+      pending_notes: ["Use port 9000", "Run the check again"],
+      verification_summary: "",
+      blocked_reason: "",
+      activity: [],
+      conversation: [],
+    };
+    const handlers = renderPanel({ threads: [running], selectedThreadId: running.id, threadDetail: detail });
+    await user.click(screen.getByRole("button", { name: "Remove waiting message: Run the check again" }));
+    expect(handlers.onWithdrawMessage).toHaveBeenCalledWith(running.id, "Run the check again");
   });
 
   it("lets the user approve a waiting thread and stop a running one", async () => {

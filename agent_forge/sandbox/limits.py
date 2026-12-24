@@ -96,6 +96,26 @@ def launch_env() -> dict[str, str]:
     return {name: os.environ[name] for name in _BUS_VARS if os.environ.get(name)}
 
 
+def resolve_cpu_limit(setting: float | str, *, backend: str = "") -> float:
+    """CPUs a sandbox may use: the setting, or half of this computer's for ``auto``.
+
+    The other half keeps the computer usable. A remote machine is not this
+    computer, and the user may pay for its size, so ``auto`` asks for one there.
+    """
+    if not isinstance(setting, str):
+        return setting
+    if backend == "remote":
+        return 1.0
+    return max(1.0, usable_cpus() / 2)
+
+
+def usable_cpus() -> int:
+    """CPUs this process may run on."""
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0)) or 1
+    return os.cpu_count() or 1
+
+
 def limit_prefix(*, cpu_limit: float, memory_limit: str) -> list[str]:
     """Argv prefix that starts a command under this sandbox's limits."""
     memory = parse_memory(memory_limit)

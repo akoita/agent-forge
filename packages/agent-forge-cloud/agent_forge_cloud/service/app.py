@@ -86,6 +86,20 @@ from agent_forge_cloud.service.sources import RunSourceMixin
 _logger = logging.getLogger(__name__)
 
 
+def _for_shared_host(config: ForgeConfig) -> ForgeConfig:
+    """*config* with one user's share of a host that runs work for many.
+
+    The defaults that suit someone's own computer, half of its CPUs and long
+    checks, would let one run slow the others. A value the operator set stays.
+    """
+    config = config.model_copy(deep=True)
+    if config.sandbox.cpu_limit == "auto":
+        config.sandbox.cpu_limit = 1.0
+    if "check_timeout_seconds" not in config.sandbox.model_fields_set:
+        config.sandbox.check_timeout_seconds = config.sandbox.timeout_seconds
+    return config
+
+
 class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
     """In-process implementation of the versioned hosted run API."""
 
@@ -104,6 +118,7 @@ class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
             # Docker, never the local OS sandbox (ADR-005, ADR-039).
             self._config = self._config.model_copy(deep=True)
             self._config.sandbox.backend = "docker"
+        self._config = _for_shared_host(self._config)
         base_root = service_root or Path(self._config.service.root_dir).expanduser()
         self._instance_id = instance_id
         self._persona_id = persona

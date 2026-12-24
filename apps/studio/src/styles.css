@@ -4638,6 +4638,32 @@ button.verification-pill {
   font-size: 13px;
 }
 
+.thread-waiting {
+  margin-top: 10px;
+}
+
+.thread-waiting ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thread-waiting li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.thread-waiting li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.thread-waiting .super-btn {
+  flex-shrink: 0;
+}
+
 .thread-transcript summary {
   cursor: pointer;
   font-size: 12px;

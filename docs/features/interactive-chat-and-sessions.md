@@ -64,6 +64,7 @@ The [Super-Agent](studio-super-agent.md) splits a request into threads. Each run
 | `/threads <id> diff` | Shows its change. |
 | `/threads <id> apply` | Puts the change in your files, not committed. `merge` merges its branch; `pr` opens a pull request. |
 | `/threads <id> say <text>` | Sends a follow-up, and the thread runs again. |
+| `/threads <id> unsay` | Removes messages that still wait for its current run to end. Add the text to remove only one. |
 | `/threads <id> run` or `stop` | Lets a waiting thread run, or stops one and discards its work. |
 | `/threads <id> allow` or `decline` | Answers its request to reach a host, for that run only. |
 

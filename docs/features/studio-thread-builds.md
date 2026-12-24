@@ -46,7 +46,7 @@ A thread asks for exact hostnames only, at most five at a time, never a wildcard
 
 ## Check each thread with a build
 
-Set **Check each thread with** in the same settings, for example `mvn -q test`. The check runs in a fresh copy of the repository with the same thread network, plus the hosts you allowed for the run it checks. A thread is ready only when it passes.
+Set **Check each thread with** in the same settings, for example `mvn -q test`. The check runs in a fresh copy of the repository with the same thread network, plus the hosts you allowed for the run it checks. A thread whose check fails is not ready. A check that runs longer than 30 minutes is stopped, and [the thread keeps its work, unchecked](studio-super-agent.md#bring-a-threads-work-into-your-checkout).
 
 ## Other build tools
 

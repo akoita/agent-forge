@@ -271,7 +271,8 @@ def null_sandbox_factory(_config: SandboxConfig) -> Sandbox:
 def _thread_line(item: dict[str, Any]) -> str:
     parts = [f"`{item['id']}`", item["status"], item["title"]]
     if item.get("unchecked"):
-        parts.append("unchecked (no check command)")
+        why = "check did not finish in time" if item.get("check_timed_out") else "no check command"
+        parts.append(f"unchecked ({why})")
     for problem in item.get("problems") or []:
         parts.append(f"worker reported a problem: {problem['detail']}")
     if item.get("current_step"):
@@ -496,6 +497,7 @@ class _Actions:
         )
         outcome = {
             "queued": "Queued; the thread gets it when its current attempt ends.",
+            "repeat": "Not sent again: the current attempt already has this instruction.",
             "rerun": "The thread runs again with this instruction.",
             "new_thread": "That thread had ended, so a follow-up thread started.",
             "held": (

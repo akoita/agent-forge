@@ -302,7 +302,7 @@ class _CapSandbox:
     ("timeout_cap", "session_cap", "expected"),
     [
         (300, 300, 300),  # unattended run: sessions end with the command timeout
-        (900, 900, 600),  # still never longer than 10 minutes by default
+        (900, 900, 900),  # a longer limit the user or a thread set applies
         (300, 86_400, 86_400),  # warm sandbox: the dev server lives with the sandbox
     ],
 )

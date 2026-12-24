@@ -983,6 +983,8 @@ interface ThreadViewProps {
   busy: boolean;
   integration?: ThreadIntegration;
   onMessage: (text: string) => Promise<void> | void;
+  /** Take back a message the thread has not received yet. */
+  onWithdrawMessage?: (text: string) => void;
   onApprove?: () => void;
   /** Answer the running worker's request to reach named hosts. */
   onAnswerHostRequest?: (allow: boolean, requestId: string) => void;
@@ -1048,6 +1050,7 @@ export function ThreadView({
   busy,
   integration,
   onMessage,
+  onWithdrawMessage,
   onApprove,
   onAnswerHostRequest,
   onCancel,
@@ -1240,9 +1243,27 @@ export function ThreadView({
             </ul>
           ) : null}
           {thread && thread.pending_notes.length > 0 ? (
-            <p className="super-muted">
-              Waiting to deliver: {thread.pending_notes.join(" · ")}
-            </p>
+            <div className="thread-waiting">
+              <p className="super-muted">Waiting to deliver when this attempt ends. The thread then runs again.</p>
+              <ul>
+                {thread.pending_notes.map((note, idx) => (
+                  <li key={idx}>
+                    <span>{note}</span>
+                    {onWithdrawMessage ? (
+                      <button
+                        type="button"
+                        className="super-btn"
+                        disabled={busy}
+                        aria-label={`Remove waiting message: ${note}`}
+                        onClick={() => onWithdrawMessage(note)}
+                      >
+                        <X size={ICON} /> Remove
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
         </section>
 

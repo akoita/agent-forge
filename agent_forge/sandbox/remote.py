@@ -172,6 +172,11 @@ class RemoteSandbox(Sandbox):
         self.last_sync: SyncReport | None = None
 
     @property
+    def timeout_cap_seconds(self) -> int:
+        """Effective command timeout cap exposed to tools."""
+        return self._config.timeout_seconds
+
+    @property
     def session_duration_cap_seconds(self) -> int:
         """Lifetime cap for background terminal sessions exposed to tools."""
         return self._config.session_duration_cap_seconds

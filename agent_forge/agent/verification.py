@@ -443,7 +443,9 @@ class VerificationWorkspace:
             sandbox = (sandbox_factory or create_sandbox)(verification_config)
             try:
                 await sandbox.start(str(self._verifier), verification_config)
-                check = await sandbox.exec(self._command, timeout_seconds=config.timeout_seconds)
+                check = await sandbox.exec(
+                    self._command, timeout_seconds=config.check_timeout_cap_seconds
+                )
             finally:
                 await sandbox.stop()
             return replace(
