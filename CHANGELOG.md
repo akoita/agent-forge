@@ -35,6 +35,8 @@ All notable changes to Agent Forge are documented in this file.
 - **One chat in two windows ([guide](docs/guide/projects-and-chats.md#one-chat-in-two-windows)):** open the same chat in a second Studio window and both show the same messages, steps and receipt as they happen. One turn runs at a time, and the agent keeps working when you close the window you wrote from while another has the chat open. First step of multiplayer sessions ([RFC-018](docs/rfcs/018-multiplayer-sessions.md)).
 - **See who else is in a chat, and take over ([guide](docs/guide/projects-and-chats.md#one-chat-in-two-windows)):** the top of a chat open elsewhere says how many others are here and who drives. One window's messages are taken at a time; **Take over** moves that to yours, with any approval that was waiting.
 
+- **Invite someone to a chat ([guide](docs/guide/projects-and-chats.md#invite-someone-to-a-chat)):** `agent-forge share --name Ben --role collaborator` prints a single-use link. A viewer reads and may stop a turn; a collaborator also drives and answers approvals once. The terminal, keys, settings and **Always allow** stay with you. Off until you set `enabled = true` under `[multiplayer]` in your own config; `agent-forge share remove` ends someone's access at once.
+
 ## [0.24.5] - 2026-12-24
 
 ### Security

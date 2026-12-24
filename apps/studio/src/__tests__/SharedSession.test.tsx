@@ -37,6 +37,16 @@ function sharedBridge(turnRunning = false) {
     turn: (notice: Omit<TurnNotice, "sessionId">) => turn({ sessionId: "s1", ...notice }),
     takeOver,
     /** The bridge says who is in the chat: this window ("me") and maybe another, and who drives. */
+    /** The bridge names people the owner invited: this window is Cy, a viewer. */
+    invited: () =>
+      presence({
+        sessionId: "s1",
+        driver: "them",
+        participants: [
+          { id: "them", name: "Studio", driving: true, role: "owner" },
+          { id: "me", name: "Cy", driving: false, role: "viewer" },
+        ],
+      }),
     here: (driver: string | null, other = true) =>
       presence({
         sessionId: "s1",
@@ -93,5 +103,39 @@ describe("a session someone else is also in", () => {
     expect(takeOver).toHaveBeenCalledWith("s1");
     act(() => here("me"));
     expect(result.current.presence).toEqual({ others: 1, driving: true, taken: false });
+  });
+
+  it("names the invited people and knows this window only watches", async () => {
+    const { acp, invited } = sharedBridge();
+    const { result } = renderHook(() => useAcpSession({ acp }));
+    await act(() => result.current.startSessionFlow("/repo"));
+    act(() => invited());
+    expect(result.current.presence).toEqual({
+      others: 1,
+      driving: false,
+      taken: true,
+      who: ["Studio (owner)"],
+      role: "viewer",
+    });
+  });
+
+  it("sends nothing from a viewer's window", async () => {
+    const { acp } = sharedBridge();
+    const bridge = acp as unknown as { initialize: () => Promise<unknown>; sendPrompt: unknown };
+    const sendPrompt = vi.fn();
+    bridge.sendPrompt = sendPrompt;
+    bridge.initialize = async () => ({
+      protocolVersion: 1,
+      agentCapabilities: {},
+      _meta: { agentForge: { person: { name: "Cy", role: "viewer" } } },
+    });
+    const { result } = renderHook(() => useAcpSession({ acp }));
+    await act(() => result.current.startSessionFlow("/repo"));
+    expect(result.current.watching).toBe(true);
+
+    await act(() => result.current.submitPrompt("let me in"));
+    expect(sendPrompt).not.toHaveBeenCalled();
+    expect(result.current.timeline).toEqual([]);
+    expect(result.current.agentError).toMatch(/viewer cannot send/);
   });
 });

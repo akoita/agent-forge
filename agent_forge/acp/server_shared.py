@@ -142,8 +142,9 @@ class SharedSessionsMixin(_ServerState):
             self._send_direct,
             after=after,
             from_turn_start=from_turn_start,
-            name=str(self._client_info.get("name") or ""),
+            name=self._identity()["name"],
             peer=self,
+            can_drive=self._allows("drive"),
         )
         if was_driving:
             # Loading a session again on the same connection keeps its seat.
@@ -164,10 +165,11 @@ class SharedSessionsMixin(_ServerState):
 
     async def _announce_presence(self, session_id: str) -> None:
         """Tell every follower who is here and who drives."""
-        people = [
-            {"id": p.connection, "name": p.name, "driving": p.driving}
-            for p in self._hub.participants(session_id)
-        ]
+        people = []
+        for p in self._hub.participants(session_id):
+            peer = self._hub.peer(session_id, p.connection) or self
+            # Read now, so a changed role or a removed person shows at once.
+            people.append({"id": p.connection, "driving": p.driving, **peer._identity()})
         with contextlib.suppress(Exception):
             await self._send_json(
                 make_notification(
@@ -220,7 +222,7 @@ class SharedSessionsMixin(_ServerState):
             if remaining <= 0:
                 raise TimeoutError
             answer: dict[str, Any] = await target._request_client(
-                method, params, session=session, timeout=remaining
+                method, target._options_for_me(params), session=session, timeout=remaining
             )
             if not answer.get(_REROUTED):
                 return answer

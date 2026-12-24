@@ -46,6 +46,15 @@ from agent_forge.acp.terminal import WorkspaceTerminalSession
 from agent_forge.acp.ws_connections import register_connection_routes
 from agent_forge.acp.ws_extensions import register_extension_routes
 from agent_forge.acp.ws_merged import register_merged_changes_route
+from agent_forge.acp.ws_people import (
+    PERSON_COOKIE_PATH,
+    PeopleGate,
+    Revoked,
+    attach_people_middleware,
+    cached_settings,
+    person_payload,
+    register_invite_route,
+)
 from agent_forge.acp.ws_super_routes import (
     _register_folder_routes,
     _register_kept_work_routes,
@@ -70,6 +79,7 @@ from agent_forge.agent.session import SessionStore
 from agent_forge.config import load_config
 from agent_forge.llm.credentials import CredentialStore
 from agent_forge.orchestration.session_hub import SessionHub
+from agent_forge.people import PeopleStore, Person
 from agent_forge.sandbox.image_build import SandboxImageBuilder
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
 from agent_forge.super_agent.super_dispatch import DispatchFn, SuperDispatchRunner
@@ -169,6 +179,8 @@ class _SessionRecord:
     expires_at: float
     csrf_token: str
     browser_id: str = ""
+    # Set for an invited person; empty for the owner (RFC-018).
+    person_id: str = ""
 
 
 class SlidingWindowRateLimiter:
@@ -310,8 +322,12 @@ class ACPTransportAuth:
                 return True
         return False
 
-    def create_session(self, browser_id: str = "") -> tuple[str, str]:
-        """Issue a CSPRNG session token and bound CSRF token for a remembered browser, if any."""
+    def create_session(self, browser_id: str = "", person_id: str = "") -> tuple[str, str]:
+        """Issue a CSPRNG session token and bound CSRF token.
+
+        ``browser_id`` ties it to a remembered browser and ``person_id`` to an
+        invited person; a session with neither is the owner's.
+        """
         self._prune_expired()
         sid = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(24)
@@ -319,6 +335,7 @@ class ACPTransportAuth:
             expires_at=time.monotonic() + self._session_ttl,
             csrf_token=csrf,
             browser_id=browser_id,
+            person_id=person_id,
         )
         return sid, csrf
 
@@ -361,7 +378,8 @@ class ACPTransportAuth:
         browser = self.browsers.renew(browser_token) if self.browsers is not None else None
         if browser is not None:
             return browser, browser.id
-        if session is None:
+        # An invited person's session never becomes the owner's.
+        if session is None or session.person_id:
             return None
         # Renewing a session must not outlive the sign-in it belongs to.
         ended = (
@@ -593,12 +611,20 @@ def _session_response(
     *,
     browser: BrowserSignIn | None = None,
     browser_id: str = "",
+    person: Person | None = None,
 ) -> JSONResponse:
-    """Issue a new browser session: an HttpOnly cookie plus the CSRF token in the body."""
-    sid, csrf = auth.create_session(browser.id if browser is not None else browser_id)
+    """Issue a new browser session: an HttpOnly cookie plus the CSRF token in the body.
+
+    With *person* the session is that invited person's, and never the owner's.
+    """
+    if person is not None:
+        sid, csrf = auth.create_session(person_id=person.id)
+    else:
+        sid, csrf = auth.create_session(browser.id if browser is not None else browser_id)
     resp = JSONResponse(
         {
             "csrfToken": csrf,
+            "person": person_payload(person),
             "expiresIn": auth.session_ttl_seconds,
             "workspaceRoot": str(workspace.root) if workspace.root is not None else None,
             "suggestedWorkspace": str(workspace.suggested_path),
@@ -627,11 +653,30 @@ def _session_response(
     return resp
 
 
+def _resume_as_person(
+    request: Request, auth: ACPTransportAuth, workspace: WorkspaceHolder, gate: PeopleGate
+) -> JSONResponse | None:
+    """Renew an invited person's session as theirs; ``None`` for any other browser."""
+    try:
+        person = gate.resuming(request.cookies)
+    except Revoked:
+        raise HTTPException(status_code=401, detail="No active session") from None
+    if person is None:
+        return None
+    auth.revoke_session(request.cookies.get(auth.cookie_name))
+    return _session_response(auth, workspace, person=person)
+
+
 def _register_auth_and_health_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
     workspace: WorkspaceHolder,
+    gate: PeopleGate,
 ) -> None:
+    register_invite_route(
+        app, gate, lambda person: _session_response(auth, workspace, person=person)
+    )
+
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
@@ -655,6 +700,8 @@ def _register_auth_and_health_routes(
         """
         if auth.has_forbidden_query_token(request.query_params.keys()):
             raise HTTPException(status_code=401, detail="Credentials in URL query are forbidden")
+        if (as_person := _resume_as_person(request, auth, workspace, gate)) is not None:
+            return as_person
         resumed = auth.resume(
             request.cookies.get(auth.cookie_name), request.cookies.get(auth.browser_cookie_name)
         )
@@ -670,6 +717,7 @@ def _register_auth_and_health_routes(
         resp = JSONResponse({"status": "logged_out"}, status_code=200)
         resp.delete_cookie(key=auth.cookie_name, path="/")
         resp.delete_cookie(key=auth.browser_cookie_name, path=_BROWSER_COOKIE_PATH)
+        resp.delete_cookie(key=gate.cookie_name, path=PERSON_COOKIE_PATH)
         return resp
 
 
@@ -1047,6 +1095,23 @@ async def _reject_ws_if_needed(
     return False
 
 
+async def _ws_refused(
+    ws: WebSocket,
+    auth: ACPTransportAuth,
+    limiter: SlidingWindowRateLimiter,
+    gate: PeopleGate,
+    action: str,
+) -> tuple[bool, Person | None]:
+    """Close a socket its caller may not open; else say who the caller is."""
+    if await _reject_ws_if_needed(ws, auth, limiter):
+        return True, None
+    person, code = gate.ws_person(ws, action)
+    if code is not None:
+        await ws.close(code=code)
+        return True, None
+    return False, person
+
+
 async def _pump_terminal_output(ws: WebSocket, term: WorkspaceTerminalSession) -> None:
     while True:
         chunk = await term.read_chunk(timeout=0.05)
@@ -1146,10 +1211,15 @@ def _register_websocket_routes(
     swarm_service: SwarmService,
     acp_servers: set[ACPServer],
     session_hub: SessionHub,
+    gate: PeopleGate,
 ) -> None:
+    async def _refused(ws: WebSocket, action: str) -> tuple[bool, Person | None]:
+        return await _ws_refused(ws, auth, limiter, gate, action)
+
     @app.websocket("/ws/acp")
     async def acp_websocket(ws: WebSocket) -> None:
-        if await _reject_ws_if_needed(ws, auth, limiter):
+        refused, person = await _refused(ws, "view")
+        if refused:
             return
         await ws.accept()
         reader = _WebSocketLineReader(ws)
@@ -1157,6 +1227,8 @@ def _register_websocket_routes(
         acp_server = server_factory()
         acp_server.share_sandbox_pool(sandbox_pool)
         acp_server.share_session_hub(session_hub)
+        acp_server.act_as(gate.lookup_for(person), viewer_can_stop=gate.viewer_can_stop)
+        acp_server.act_as(gate.lookup_for(person), viewer_can_stop=gate.viewer_can_stop)
         acp_server.share_thread_service(thread_service)
         acp_server.share_swarm_service(swarm_service)
         acp_servers.add(acp_server)
@@ -1168,7 +1240,7 @@ def _register_websocket_routes(
 
     @app.websocket("/ws/workspace/watch")
     async def workspace_watch_ws(ws: WebSocket) -> None:
-        if await _reject_ws_if_needed(ws, auth, limiter):
+        if (await _refused(ws, "view"))[0]:
             return
         bridge = _ws_project_bridge(ws, workspace)
         if bridge is None:
@@ -1180,7 +1252,7 @@ def _register_websocket_routes(
 
     @app.websocket("/ws/terminal")
     async def workspace_terminal_ws(ws: WebSocket) -> None:
-        if await _reject_ws_if_needed(ws, auth, limiter):
+        if (await _refused(ws, "terminal"))[0]:
             return
         bridge = _ws_project_bridge(ws, workspace)
         if bridge is None:
@@ -1213,6 +1285,7 @@ def create_acp_ws_app(
     browsers: BrowserSignInStore | None = None,
     cookie_suffix: str = "",
     restore_projects: bool = False,
+    people: PeopleStore | None = None,
 ) -> FastAPI:
     """Create the authenticated FastAPI app hosting ACP WebSocket and workspace routes.
 
@@ -1226,6 +1299,7 @@ def create_acp_ws_app(
     ``browsers`` remembers signed-in browsers across restarts, and ``cookie_suffix``
     keeps the cookies of two bridges on one host apart. ``restore_projects`` opens
     the projects that were open when Studio last stopped, and saves them from then on.
+    ``people`` holds the invites and people of a shared Studio (RFC-018).
     """
     origins = tuple(allowed_origins) if allowed_origins is not None else DEFAULT_ALLOWED_ORIGINS
     auth = ACPTransportAuth(
@@ -1285,6 +1359,9 @@ def create_acp_ws_app(
     # Added first so it runs inside the security middleware, after the origin
     # and rate checks.
     _attach_project_scope_middleware(app, workspace)
+    gate = PeopleGate(auth, people or PeopleStore(), cached_settings(config_loader or load_config))
+    app.state.people_gate = gate
+    attach_people_middleware(app, gate)
     _attach_security_middleware(
         app,
         auth,
@@ -1296,7 +1373,7 @@ def create_acp_ws_app(
         ),
     )
     layouts = LayoutStore()
-    _register_auth_and_health_routes(app, auth, workspace)
+    _register_auth_and_health_routes(app, auth, workspace, gate)
     _register_workspace_select_routes(app, auth, workspace, sandbox_pool, layouts, opened)
     register_shown_route(app, auth, opened)
     _register_workspace_scratch_route(app, auth, workspace, layouts, opened)
@@ -1364,6 +1441,7 @@ def create_acp_ws_app(
         swarm_service,
         acp_servers,
         session_hub,
+        gate,
     )
     return app
 

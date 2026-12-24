@@ -55,3 +55,38 @@ Open the same chat in a second window, or on a second screen, and both show the 
 - To write from another window, select **Take over** there. A turn that is running goes on.
 - A question from the agent, such as an approval, appears in the window that drives. After a take-over it moves to the new one.
 - When the window that drives closes, nobody drives. The next window that sends a message, or selects **Take over**, does.
+
+## Invite someone to a chat
+
+You can let another person watch your chats, or work in them with you, from their own browser. Sharing is off until you turn it on.
+
+**Before you start:** the other person must be able to reach your Studio. On the same computer the address is the one in your browser. From another computer, put an HTTPS proxy or tunnel in front of Studio; an invite does not work over plain HTTP.
+
+1. Add this to `~/.agent-forge/config.toml`, then restart Studio. Set `behind_tls_proxy = true` too when an HTTPS proxy sits in front.
+
+   ```toml
+   [multiplayer]
+   enabled = true
+   ```
+
+2. Make an invite in a terminal. Use `--url` when the person reaches Studio at another address, and start Studio with `--allowed-origin` set to that address.
+
+   ```bash
+   agent-forge share --name Ben --role collaborator
+   ```
+
+3. Send the link it prints over a private channel. It works once, for seven days. Whoever opens it first becomes that person.
+
+The person lands in your newest chat. The top of the chat shows how many others are here; hover it to see their names and roles.
+
+| Role | Can | Cannot |
+| --- | --- | --- |
+| Viewer (the default) | Read the chat, the files and the changes. Stop a running turn | Send a message, take over, answer the agent, change a file |
+| Collaborator | All of that, plus take over, send messages, answer an approval once, accept or reject changes, edit files | Open the terminal, start a chat, use the Super-Agent or its threads, change the access level, keys, connections or settings, choose **Always allow** |
+
+- **They can read every file of your open projects.** Share only what you would show them.
+- A collaborator who drives answers the agent's approvals, so they can let a command run on your computer. Invite as a viewer when in doubt.
+- To see who you let in: `agent-forge share list`. To end someone's access at once: `agent-forge share remove Ben`.
+- To stop a viewer from stopping turns, set `viewer_can_stop = false` under `[multiplayer]`.
+
+If the link shows **This invite is not valid**, it was used, removed or expired: make a new one. If it shows **Sharing is turned off**, do step 1 and restart Studio.

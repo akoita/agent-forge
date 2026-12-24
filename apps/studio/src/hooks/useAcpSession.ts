@@ -31,6 +31,7 @@ import type {
   SessionMergeResult,
   SessionWorktreeInfo,
 } from "../types/acp";
+import { WATCHING_NOTE } from "../types/acp";
 import { AcpRequestError } from "../services/acpClient";
 import { genericAgentError, parseAgentError } from "../utils/agentError";
 import { contextBlocks } from "../utils/mentions";
@@ -144,6 +145,9 @@ export function useAcpSession({
   const [network, setNetwork] = useState<NetworkStatus | null>(null);
   const [agentError, setAgentError] = useState("");
   const [imageInputSupported, setImageInputSupported] = useState(false);
+  /** Signed in through a viewer's invite: this window reads and may stop, nothing more. */
+  const [watching, setWatching] = useState(false);
+  const watchingRef = useRef(false);
   const [modelHealth, setModelHealth] = useState<ModelHealth>({ status: "unknown" });
   const [healthNonce, setHealthNonce] = useState(0);
 
@@ -548,6 +552,9 @@ export function useAcpSession({
         | { image?: unknown }
         | undefined;
       setImageInputSupported(promptCaps?.image === true);
+      const viewer = init?._meta?.agentForge?.person?.role === "viewer";
+      watchingRef.current = viewer;
+      setWatching(viewer);
 
       const listResp = await acp.listSessions(workspaceRoot || undefined);
       setSessions(listed(listResp.sessions));
@@ -664,6 +671,10 @@ export function useAcpSession({
       const trimmed = text.trim();
       const sessionId = activeSessionRef.current;
       if ((!trimmed && images.length === 0 && context.length === 0) || !sessionId) {
+        return null;
+      }
+      if (watchingRef.current) {
+        setAgentError(WATCHING_NOTE);
         return null;
       }
       if (context.length > 0) {
@@ -1126,10 +1137,19 @@ export function useAcpSession({
   const activePresence = activeSessionId ? presences[activeSessionId] : undefined;
   const presence: SessionPresence | null = useMemo(() => {
     if (!activePresence || !connectionId) return null;
-    const others = activePresence.participants.filter((p) => p.id !== connectionId).length;
+    const rest = activePresence.participants.filter((p) => p.id !== connectionId);
+    const others = rest.length;
     if (others === 0) return null;
     const driving = activePresence.driver === connectionId;
-    return { others, driving, taken: Boolean(activePresence.driver) && !driving };
+    const who = rest.filter((p) => p.role).map((p) => (p.name ? `${p.name} (${p.role})` : `${p.role}`));
+    const role = activePresence.participants.find((p) => p.id === connectionId)?.role;
+    return {
+      others,
+      driving,
+      taken: Boolean(activePresence.driver) && !driving,
+      ...(who.length > 0 ? { who } : {}),
+      ...(role ? { role } : {}),
+    };
   }, [activePresence, connectionId]);
   /** Take the open session's seat, so this window's messages are the ones taken. */
   const takeOver = useCallback(async () => {
@@ -1184,6 +1204,7 @@ export function useAcpSession({
     turnNetworkOff,
     promptRunning,
     presence,
+    watching,
     takeOver,
     agentError,
     imageInputSupported,

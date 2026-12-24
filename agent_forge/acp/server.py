@@ -10,7 +10,7 @@ import uuid
 from contextlib import redirect_stdout
 from dataclasses import replace
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from agent_forge.acp.model_check import CHECK_MODEL_METHOD, ModelCheckCache, check_model
 from agent_forge.acp.protocol import (
@@ -46,6 +46,7 @@ from agent_forge.acp.server_conversations import (
     ConversationsMixin,
 )
 from agent_forge.acp.server_naming import SessionNamingMixin
+from agent_forge.acp.server_people import PeopleMixin
 from agent_forge.acp.server_session_tools import SessionToolsMixin
 from agent_forge.acp.server_sessions import SessionLifecycleMixin
 from agent_forge.acp.server_shared import (
@@ -164,6 +165,32 @@ if TYPE_CHECKING:
 #: Report a session's sandbox network, or turn it off (RFC-008).
 NETWORK_METHOD = "_agentforge/network"
 
+#: What an invited person's role must allow for each method (RFC-018). A method
+#: that is not listed needs ``admin``, so a new method starts closed to guests.
+_METHOD_ACTIONS: dict[str, str] = {
+    "initialize": "view",
+    "authenticate": "view",
+    "session/load": "view",
+    "session/list": "view",
+    CHECK_MODEL_METHOD: "view",
+    LIST_METHOD: "view",
+    DIFF_METHOD: "view",
+    STAGED_METHOD: "view",
+    ATTRIBUTION_METHOD: "view",
+    RECEIPTS_METHOD: "view",
+    PLAN_GET_METHOD: "view",
+    "session/cancel": "stop",
+    "session/prompt": "drive",
+    TAKE_OVER_METHOD: "drive",
+    REWIND_METHOD: "drive",
+    ACCEPT_METHOD: "drive",
+    REJECT_METHOD: "drive",
+    CLEAR_ATTRIBUTION_METHOD: "drive",
+    RENAME_METHOD: "drive",
+    PLAN_EDIT_METHOD: "drive",
+    PLAN_COMMENT_METHOD: "drive",
+}
+
 logger = get_logger("acp")
 
 __all__ = [
@@ -180,12 +207,15 @@ __all__ = [
 
 class ACPServer(
     SharedSessionsMixin,
+    PeopleMixin,
     SessionLifecycleMixin,
     SessionToolsMixin,
     ConversationsMixin,
     SessionNamingMixin,
 ):
     """JSON-RPC 2.0 ACP agent server bridged to Agent Forge runs and approvals."""
+
+    _method_actions: ClassVar[dict[str, str]] = _METHOD_ACTIONS
 
     def __init__(
         self,
@@ -699,17 +729,16 @@ class ACPServer(
         info = params.get("clientInfo")
         self._client_info = dict(info) if isinstance(info, dict) else {}
         version = _clamp_protocol_version(params.get("protocolVersion"))
-        await self._send_json(
-            make_response(
-                req_id,
-                {
-                    "protocolVersion": version,
-                    "agentCapabilities": build_agent_capabilities(),
-                    "agentInfo": dict(AGENT_INFO),
-                    "authMethods": [dict(item) for item in self._auth_methods],
-                },
-            )
-        )
+        result: dict[str, Any] = {
+            "protocolVersion": version,
+            "agentCapabilities": build_agent_capabilities(),
+            "agentInfo": dict(AGENT_INFO),
+            "authMethods": [dict(item) for item in self._auth_methods],
+        }
+        if not self._allows("admin"):
+            # An invited person's client learns who it acts for, so it can adapt.
+            result["_meta"] = {"agentForge": {"person": self._identity()}}
+        await self._send_json(make_response(req_id, result))
 
     async def _handle_authenticate(
         self,
@@ -1194,6 +1223,9 @@ class ACPServer(
         except ValueError as exc:
             await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, str(exc)))
             return
+        if role == SUPERVISOR_ROLE and await self._refused("", req_id):
+            # A Super-Agent turn starts background threads: the owner's to run.
+            return
         session.turn_images = images
         session.turn_role = role
         meta = params.get("_meta")
@@ -1234,12 +1266,17 @@ class ACPServer(
 
     async def _dispatch_message(self, msg: dict[str, Any]) -> None:
         if "method" not in msg:
-            self._resolve_client_response(msg)
+            self._resolve_client_response(self._checked_answer(msg))
             return
         method = str(msg.get("method", ""))
         req_id = msg.get("id")
         raw_params = msg.get("params")
         params = raw_params if isinstance(raw_params, dict) else {}
+        if await self._refused(method, req_id):
+            return
+        if method == "session/load" and not self._allows("admin"):
+            # Only the owner chooses the folder and the tools a session uses.
+            params = {k: v for k, v in params.items() if k not in ("cwd", "mcpServers")}
 
         handlers: dict[str, Callable[[int | str | None, dict[str, Any]], Awaitable[None]]] = {
             "initialize": self._handle_initialize,
