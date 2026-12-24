@@ -26,6 +26,7 @@ from agent_forge.visible_text import one_line, quoted_lines
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from agent_forge.agent.frozen_spec import FrozenSpec
     from agent_forge.orchestration.event_stream import RunEventStream, StreamEvent
     from agent_forge.sandbox.base import SandboxConfig
 from agent_forge.cli._console import console, err_console
@@ -97,11 +98,10 @@ def _create_configured_provider(cfg: Any, provider_name: str, api_key: str) -> A
     return create_provider(provider_name, api_key, **kwargs)
 
 
-def _validate_outputs(
-    outputs: tuple[str, ...], verify_command: str | None, queue_backend: str | None
-) -> None:
-    if outputs and verify_command is None:
-        err_console.print("[red]--output needs --verify-command: it checks the outputs.[/red]")
+def _validate_outputs(outputs: tuple[str, ...], has_check: bool, queue_backend: str | None) -> None:
+    if outputs and not has_check:
+        msg = "--output needs --verify-command or --spec: it checks the outputs."
+        err_console.print(f"[red]{msg}[/red]")
         sys.exit(2)
     if outputs and queue_backend is not None:
         err_console.print("[red]--output is not supported in queue mode yet.[/red]")
@@ -140,12 +140,12 @@ def _load_policy_or_exit(repo: str | None) -> Any:
         sys.exit(1)
 
 
-def _validate_protected_paths(paths: tuple[str, ...], verify_command: str | None) -> None:
+def _validate_protected_paths(paths: tuple[str, ...], has_check: bool) -> None:
     """Refuse ``--protect-path`` that would do nothing or cannot match, before the run."""
     from agent_forge.agent.check_integrity import normalize_protected_paths
 
-    if paths and verify_command is None:
-        msg = "--protect-path needs --verify-command: it protects the files that check relies on."
+    if paths and not has_check:
+        msg = "--protect-path needs --verify-command or --spec: it protects what they rely on."
         raise click.UsageError(msg)
     try:
         normalize_protected_paths(paths)
@@ -157,6 +157,26 @@ def _validate_verification_mode(command: str | None, queue_backend: str | None) 
     if command is not None and (queue_backend is not None or not command.strip()):
         msg = "--verify-command requires direct mode and a non-empty command."
         raise click.UsageError(msg)
+
+
+def _load_spec(
+    path: Path | None, digest: str | None, repo: str, queue_backend: str | None
+) -> FrozenSpec | None:
+    """Read ``--spec`` before the run, and refuse one that is not as approved."""
+    from agent_forge.agent.frozen_spec import SpecError, load_frozen_spec
+
+    if path is None:
+        if digest is not None:
+            msg = "--spec-digest needs --spec: it is the digest that spec must have."
+            raise click.UsageError(msg)
+        return None
+    if queue_backend is not None:
+        msg = "--spec is not supported in queue mode yet."
+        raise click.UsageError(msg)
+    try:
+        return load_frozen_spec(path, repo, expected_digest=digest)
+    except SpecError as exc:
+        raise click.UsageError(str(exc)) from exc
 
 
 def _exit_unless_completed(state: str) -> None:
@@ -179,6 +199,7 @@ async def _run_agent(
     instructions: str | None = None,
     event_writer: Any | None = None,
     allow_changes: frozenset[str] = frozenset(),
+    spec: FrozenSpec | None = None,
 ) -> Any:
     """Execute the full agent pipeline (direct mode).
 
@@ -187,8 +208,10 @@ async def _run_agent(
     the caller's own text, added to the system prompt; *event_writer* receives
     the live stream events (``--output-format stream-json``). *allow_changes*
     names the changes in connected services that need no answer in this run.
+    *spec* is an approved change spec whose checks decide the run.
     """
     from agent_forge.agent.contracts import resolve_completion_contract
+    from agent_forge.agent.frozen_spec import describe_spec
     from agent_forge.agent.models import AgentRun
     from agent_forge.agent.runner import (
         APP_INSTRUCTIONS_HEADER,
@@ -207,13 +230,17 @@ async def _run_agent(
     task += describe_outputs(outputs)
     sandbox_config = _build_sandbox_config(cfg, repo_path=repo)
     agent_config = _build_agent_config(cfg, provider_name, profile=profile, repo_path=repo)
+    has_check = verify_command is not None or spec is not None
+    if spec is not None:
+        agent_config.frozen_spec = spec.to_record()
+        task += describe_spec(spec)
     completion_contract = resolve_completion_contract(
         profile=profile,
         contract_mode=contract_mode,
-        has_verifier=verify_command is not None,
+        has_verifier=has_check,
         has_outputs=bool(outputs),
     )
-    if verify_command is not None:
+    if has_check:
         task, completion_contract = _apply_check_rules(
             repo, task, agent_config, completion_contract
         )
@@ -260,12 +287,12 @@ async def _run_agent(
         agent_run = AgentRun(task=task, repo_path=repo, config=agent_config)
         run_holder.append(agent_run)
         ws_kwargs: dict[str, Any] = {"verify_command": verify_command}
-        if outputs:
-            ws_kwargs["outputs"] = outputs
-        if completion_contract is not None:
-            ws_kwargs["completion_contract"] = completion_contract
-        if context_engine is not None:
-            ws_kwargs["context_engine"] = context_engine
+        optional = {
+            "outputs": outputs or None,
+            "completion_contract": completion_contract,
+            "context_engine": context_engine,
+        }
+        ws_kwargs.update({key: value for key, value in optional.items() if value is not None})
         return await _execute_with_workspace(
             agent_run,
             cfg,
@@ -357,11 +384,13 @@ async def _execute_with_workspace(
 
     from agent_forge.agent.budget import CancellationToken
     from agent_forge.agent.checkpoint import save_checkpoint
+    from agent_forge.agent.frozen_spec import FrozenSpec
     from agent_forge.agent.runner import execute_agent_run
     from agent_forge.agent.verification import VerificationWorkspace
     from agent_forge.orchestration.event_stream import JournalEventSink
     from agent_forge.sandbox.factory import create_sandbox
 
+    spec = FrozenSpec.from_record(agent_run.config.frozen_spec)
     sandbox_config = _build_sandbox_config(cfg, repo_path=agent_run.repo_path)
     sandbox = create_sandbox(sandbox_config)
     sink = JournalEventSink(run_id=agent_run.id)
@@ -377,8 +406,9 @@ async def _execute_with_workspace(
             allow_check_changes=agent_run.config.allow_check_changes,
             compare_original_tests=agent_run.config.compare_original_tests,
             test_paths=agent_run.config.test_paths,
+            spec=spec,
         )
-        if verify_command is not None
+        if verify_command is not None or spec is not None
         else nullcontext()
     )
 
@@ -762,6 +792,9 @@ def _add_verification_rows(table: Any, run: Any) -> None:
         table.add_row(label, ", ".join(integrity.touched) or "none")
     if verification.original_tests is not None:
         table.add_row("Original tests", verification.original_tests.summary())
+    if verification.spec is not None:
+        for label, text in verification.spec.summary():
+            table.add_row(label, text)
     if verification.patch:
         table.add_row("Patch", "saved (path below)")
     if verification.artifacts:

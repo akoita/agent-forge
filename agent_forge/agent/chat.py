@@ -19,6 +19,7 @@ from agent_forge.agent.approvals import (
 )
 from agent_forge.agent.chat_access import access_command, chat_gate
 from agent_forge.agent.chat_apply import format_apply_result, parse_apply_args
+from agent_forge.agent.chat_check import check_command
 from agent_forge.agent.chat_cost import cost_report, format_usd, receipt_report
 from agent_forge.agent.chat_help import HELP_TEXT
 from agent_forge.agent.chat_input import read_entry, read_stdin
@@ -1203,6 +1204,7 @@ class ChatSessionRuntime:
             "/compact": lambda: self._handle_compact_command(args),
             "/context": self._handle_context_command,
             "/cost": self._handle_cost_command,
+            "/check": lambda: check_command(self.session, self.cfg, args, self._sandbox_factory),
             "/receipt": lambda: self._handle_receipt_command(args),
             "/diff": lambda: self._handle_diff_command(args),
             "/undo": lambda: self._handle_undo_command(args),
