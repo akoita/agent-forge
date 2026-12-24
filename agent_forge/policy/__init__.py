@@ -1,4 +1,4 @@
-"""Change policy as code (#853): one file for protected paths and the change budget.
+"""Change policy as code (#853): one file for protected paths, the change budget and lanes.
 
 A policy file is TOML, read from ``~/.agent-forge/policy.toml`` and from
 ``.agent-forge/policy.toml`` in the repository. Where both set a limit, the
@@ -19,6 +19,7 @@ from agent_forge.policy.load import (
     apply_change_policy,
     describe_change_budget,
     load_change_policy,
+    read_policy_file,
 )
 from agent_forge.policy.model import ChangeBudget, ChangePolicy, PolicyError
 
@@ -36,4 +37,5 @@ __all__ = [
     "describe_change_budget",
     "diff_stats",
     "load_change_policy",
+    "read_policy_file",
 ]
