@@ -13,6 +13,7 @@ from agent_forge import __version__
 from agent_forge.acp.model_options import model_option_meta
 from agent_forge.acp.session_admin import kept_turn_cards
 from agent_forge.agent.models import RunState
+from agent_forge.agent.open_calls import UNFINISHED_STEP_TEXT
 from agent_forge.agent.permission_levels import DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_INFO
 from agent_forge.agent.run_limits import strip_note
 from agent_forge.config import ForgeConfig, MCPServerSettings
@@ -947,8 +948,6 @@ _CUT_OFF_TEXT = (
     "files it changed before that stay changed. Send a message to continue."
 )
 
-#: Replayed on a step whose turn ended before it reported back.
-UNFINISHED_STEP_TEXT = "Did not finish: the turn ended before this step returned."
 #: Replayed after a turn that ended without an answer, by its stored state.
 _ENDED_EARLY_TEXT = {
     "cancelled": "This turn was stopped before the agent answered.",

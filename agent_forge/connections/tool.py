@@ -36,6 +36,9 @@ class ServiceTool(Tool):
     the user allowed this very tool for the run.
     """
 
+    #: Stop waits a moment for the answer: did the call take effect?
+    stop_grace_seconds = 5.0
+
     is_connection_tool = True
 
     def __init__(

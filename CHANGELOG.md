@@ -5,8 +5,30 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Security
+- **A tool's saved sign-in stays out of the sandbox:** agents run the tools in your home folder's tool folders as before, but the files there that can hold a token, a key or a password are now hidden from them. Settings a tool keeps in the same files, such as Cargo's, are hidden too.
 - **The network proxy of a sandbox reads less into memory and refuses unclear requests:** it passes a large upload on in pieces, keeps a bounded list of hosts, and refuses a request that states its length twice.
 - **A plan step counts as checked only when its check surely ran:** a command that hides the check in a comment or behind `||` no longer counts.
+
+### Added
+- **See when an edited test hides a failure ([guide](docs/features/check-integrity.md#see-whether-the-original-tests-still-pass)):** set `compare_original_tests = true` under `[verify]` in your user config. When a verified run edits or deletes existing tests, the check then runs again with the original versions, and the summary, the receipt and the report name the tests that pass only as edited.
+
+### Changed
+- **`Ctrl+C` in the terminal chat stops the turn and keeps the chat open ([guide](docs/guide/terminal.md#chat)):** it used to close the chat. Press it again to leave.
+
+### Fixed
+- **Copy and paste work in Studio's terminal ([guide](docs/guide/ask-and-steer.md#use-the-terminal-yourself)):** on Windows, `Ctrl+V` pastes and `Ctrl+C` copies the selected text. `Ctrl+Shift+C` now copies on Windows and Linux. `Ctrl+C` with nothing selected still stops the command.
+- **The desktop app has a right-click menu** with **Cut**, **Copy** and **Paste**, and **Paste** in the code editor's own menu works.
+- **Stop ends a running command at once ([guide](docs/guide/first-task.md)):** it used to wait until the command ended, up to 30 minutes. The command and everything it started are killed, and the step keeps what it printed. The same goes for a Super-Agent thread and for the final check.
+- **A Docker sandbox command that reaches its time limit is really ended.** It kept running in the container.
+- **You can send a message after stopping a turn between two steps.** Some providers refused the conversation because a step had no result.
+- **A plan's check that passed now shows as passed:** a command that succeeded but wrote to stderr, as Python's `unittest` does, was marked failed and its step "done without proof".
+- **Super-Agent threads follow all of your provider's settings:** they used its address but ignored the rest, such as `api_mode` and OpenRouter's `data_collection` and `zdr` privacy choices.
+- **Agents take private paths out of a pasted traceback** before they post it. They used to send it again unchanged, and left you to notice the marked paths.
+- **"Allow commands like this" is offered only when it can work.** For joined commands such as `cd app && rm notes.txt` it saved a pattern that never matched.
+- **Agents can commit when your Git name and email are only in your global settings.** `chat`, `run` and Studio's Agent pass those two values to the commit, and nothing else from your Git settings. The hosted service does not. A Python SDK app can turn it on with `create_default_registry(commit_as_host_user=True)`.
+- **Terminal lines about threads read right:** they wait for the end of a reply instead of splitting it, and `/threads <id> allow` confirms the site you allowed.
+- **Receipts say what they leave out:** the list of files covers the agent's file edits, not files that a command changed or deleted.
+- **MCP results that arrive as both text and data** no longer reach the model twice, which cost extra tokens.
 
 ## [0.24.4] - 2026-12-24
 

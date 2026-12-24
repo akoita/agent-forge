@@ -623,8 +623,15 @@ class VerifySettings(BaseModel):
     """Paths or globs a run may not change. Every config source adds to the list."""
     allow_check_changes: bool = False
     """Let runs change protected files. A project file cannot set this."""
+    compare_original_tests: bool = False
+    """Check a passing change again with the original versions of the tests it
+    edits, and report the ones that fail. A project file cannot set this. Off
+    by default: on this repository's own history every report was a false alarm
+    (docs/eval/check-integrity-replay-2026-12.md)."""
+    test_paths: list[str] = Field(default_factory=list)
+    """Paths or globs that hold tests, besides the usual names such as ``tests``."""
 
-    @field_validator("protected_paths")
+    @field_validator("protected_paths", "test_paths")
     @classmethod
     def _validate_protected_paths(cls, value: list[str]) -> list[str]:
         from agent_forge.agent.check_integrity import normalize_protected_paths
@@ -936,7 +943,7 @@ PROJECT_HOST_KEYS: dict[str, frozenset[str] | Literal["*"]] = {
     "service": frozenset(
         {"host", "root_dir", "auth_enabled", "clients_path", "allow_local_path_sources"}
     ),
-    "verify": frozenset({"allow_check_changes"}),
+    "verify": frozenset({"allow_check_changes", "compare_original_tests"}),
     "security": "*",
 }
 _PER_ENTRY_SECTIONS = frozenset({"providers", "model_profiles"})
@@ -1014,12 +1021,12 @@ def _drop_project_host_keys(
         )
 
 
-def _join_protected_paths(layers: list[dict[str, Any]]) -> list[str]:
-    """Every layer's ``verify.protected_paths``, so a repository cannot clear the user's."""
+def _join_verify_paths(layers: list[dict[str, Any]], key: str) -> list[str]:
+    """Every layer's ``verify`` *key* list, so a repository cannot clear the user's."""
     joined: list[str] = []
     for layer in layers:
         section = layer.get("verify")
-        paths = section.get("protected_paths") if isinstance(section, dict) else None
+        paths = section.get(key) if isinstance(section, dict) else None
         for path in paths if isinstance(paths, list) else []:
             if path not in joined:
                 joined.append(path)
@@ -1089,9 +1096,10 @@ def load_config(
     # Layer 1: CLI flags
     cli_data = _flatten_cli_overrides(cli_overrides) if cli_overrides else {}
     merged = _deep_merge(merged, cli_data)
-    protected = _join_protected_paths([user_data, project_data, env_data, cli_data])
-    if protected:
-        merged["verify"]["protected_paths"] = protected
+    for key in ("protected_paths", "test_paths"):
+        joined = _join_verify_paths([user_data, project_data, env_data, cli_data], key)
+        if joined:
+            merged["verify"][key] = joined
 
     config = ForgeConfig(**merged)
     _match_model_to_provider(config, [user_data, project_data, env_data, cli_data])

@@ -170,11 +170,11 @@ async def test_chat_context_and_subagents_apply_commands(tmp_path: Path) -> None
 
 @pytest.mark.asyncio
 async def test_repl_event_formatting_for_code_mode_and_has_error() -> None:
-    from agent_forge.agent.chat import _attach_repl_event_handlers
+    from agent_forge.agent.chat_output import attach_repl_event_handlers
 
     bus = EventBus()
     coord = _FakeCoordinator(statuses=[], deltas=[])
-    await _attach_repl_event_handlers(bus, coord)  # type: ignore[arg-type]
+    await attach_repl_event_handlers(bus, coord)  # type: ignore[arg-type]
 
     await bus.publish(
         Event(

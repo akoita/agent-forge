@@ -47,6 +47,16 @@ def test_home_is_not_readable_but_parents_are_statable() -> None:
     assert '(literal (param "PARENT_0"))' in profile
 
 
+def test_hidden_paths_are_denied_after_the_reads_that_would_allow_them() -> None:
+    profile, params = build_profile(
+        _policy(read_paths=("/Users/a/.cargo",), hidden=("/Users/a/.cargo/credentials.toml",))
+    )
+    assert params["HIDDEN_0"] == "/Users/a/.cargo/credentials.toml"
+    deny = profile.index('(deny file-read*\n    (subpath (param "HIDDEN_0")))')
+    assert deny > profile.index('(subpath (param "READ_0"))')
+    assert "HIDDEN" not in build_profile(_policy())[0]
+
+
 @pytest.mark.parametrize("bad", ["relative/path", "", "/ok\x00bad"])
 def test_paths_must_be_absolute(bad: str) -> None:
     with pytest.raises(ValueError, match="absolute"):

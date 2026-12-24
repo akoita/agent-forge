@@ -3,7 +3,7 @@ import { useId, useState } from "react";
 import type { PlanCheckResult, TurnReceipt } from "../types/acp";
 
 const PLAN_CHECK_LABEL: Record<PlanCheckResult, string> = { met: "Met", failed: "Not met", not_run: "Not run" };
-import { receiptMarkdown, receiptSummary } from "../utils/receipt";
+import { COMMAND_FILES_NOTE, receiptMarkdown, receiptSummary } from "../utils/receipt";
 import { formatDuration } from "../utils/toolSummary";
 
 interface TurnReceiptCardProps {
@@ -126,6 +126,7 @@ export function TurnReceiptCard({ receipt, onOpenLocation, canRewind = false }: 
                     </li>
                   ))}
                 </ul>
+                {receipt.commands.length ? <div className="turn-receipt-label">{COMMAND_FILES_NOTE}</div> : null}
               </div>
             ) : null}
 
