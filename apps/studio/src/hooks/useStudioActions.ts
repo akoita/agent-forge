@@ -55,6 +55,9 @@ export interface StudioActionDeps {
   hasSwarms: boolean;
   /** Open the chat on the newest swarm. */
   showSwarms: () => void;
+  /** The Threads menu has settings to show. */
+  hasThreadSettings: boolean;
+  showThreadSettings: () => void;
   toggleTerminal: () => void;
   toggleVerification: () => void;
   toggleProcesses: () => void;
@@ -170,6 +173,7 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
         enabled: d.theme !== theme,
         run: () => d.setTheme(theme),
       })),
+      { id: "settings.threads", category: "Settings", title: "Thread settings…", enabled: inFolder && d.hasThreadSettings, run: d.showThreadSettings },
       { id: "settings.apiKeys", category: "Settings", title: "API keys…", enabled: d.canManageKeys, run: d.openApiKeys },
       { id: "session.disconnect", category: "Session", title: "Disconnect", enabled: d.connected, run: d.disconnect },
       ...(d.quit ? [{ id: "app.quit", category: "Session", title: "Quit Agent Forge Studio", enabled: true, run: d.quit }] : []),

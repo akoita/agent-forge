@@ -424,6 +424,58 @@ describe("SuperAgentPanel", () => {
     expect(handlers.onSaveSettings).toHaveBeenLastCalledWith(null, "ask", "registries");
   });
 
+  it("opens the network setting from the thread that lacked a download", async () => {
+    const user = userEvent.setup();
+    const failed = thread({ status: "failed", live: false, lacked_network: true });
+    const handlers = renderPanel({ threads: [failed], counts: { failed: 1 } });
+    await user.click(within(screen.getByLabelText("Thread update")).getByRole("button", { name: "Change thread network" }));
+    expect(screen.getByLabelText("No network")).toHaveFocus();
+    expect(screen.getByText(/Kept for this folder/)).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Package registries only"));
+    expect(screen.getByText(/Not saved yet/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(handlers.onSaveSettings).toHaveBeenCalledWith(null, "ask", "registries");
+
+    cleanup();
+    renderPanel({ threads: [{ ...failed, lacked_network: false }] });
+    expect(screen.queryByRole("button", { name: "Change thread network" })).not.toBeInTheDocument();
+  });
+
+  it("opens the settings where a report or a reply names them", async () => {
+    const user = userEvent.setup();
+    const reported = thread({
+      status: "ready",
+      live: false,
+      problems: [{ kind: "environment", detail: "No download. Set Thread network in Thread settings." }],
+    });
+    const reply = { kind: "assistant" as const, id: "a1", text: "Open **Threads > Thread settings**, not `Thread settings`." };
+    renderPanel({ threads: [reported], chat: chat({ timeline: [reply] }) });
+    const note = screen.getByRole("note", { name: "Problems the worker reported" });
+    await user.click(within(note).getByRole("button", { name: "Thread network" }));
+    expect(screen.getByLabelText("No network")).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Close the threads menu" }));
+    const inReply = within(document.querySelector(".safe-markdown") as HTMLElement);
+    await user.click(inReply.getByRole("button", { name: "Thread settings" }));
+    expect(screen.getByLabelText("Check each thread with")).toBeInTheDocument();
+  });
+
+  it("offers the thread settings beside the prompt, for the Super-Agent only", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByRole("button", { name: "Thread settings" }));
+    expect(screen.getByLabelText("Check each thread with")).toBeInTheDocument();
+    cleanup();
+    renderPanel({ chat: chat({ turnRole: "agent" }), threads: [thread()] });
+    expect(screen.queryByRole("button", { name: "Thread settings" })).not.toBeInTheDocument();
+  });
+
+  it("opens the settings once when the action list asks", () => {
+    const onSettingsShown = vi.fn();
+    renderPanel({ settingsAsked: true, onSettingsShown });
+    expect(screen.getByLabelText("Check each thread with")).toBeInTheDocument();
+    expect(onSettingsShown).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps a merged thread's diff one click away", async () => {
     const user = userEvent.setup();
     const merged = thread({

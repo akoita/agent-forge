@@ -19,7 +19,7 @@ The window has three zones, and each control sits beside what it opens:
 - **Help**, above **Settings**, opens the [user guide](../guide/README.md), the keyboard shortcuts, the release notes and a problem report. **About Agent Forge Studio** shows the version that runs, and **Copy details** copies it for a bug report.
 - **Collapse** and **Expand**, above **Help**, switch the activity bar between icons and names. The first button of the top bar (`Ctrl+Shift+B`) hides the whole bar and brings it back. While it is hidden, that button shows how many things need you.
 - **Actions**, the magnifier in the top bar (`Ctrl+Shift+P`), searches everything Studio can do. The **+** after the project tabs opens another folder.
-- **Threads** in the top bar holds everything about threads: the list with its counts, swarms and the thread settings. Its number is what needs you, the same as on the **Chat** button.
+- **Threads** in the top bar holds everything about threads: the list with its counts, swarms and the thread settings. With the Super-Agent chosen, **Thread settings** under the prompt box opens that same panel. Its number is what needs you, the same as on the **Chat** button.
 - One pill beside **Changes** says **Running** while the open chat works, then how the turn was checked. Click it for the log.
 - The status bar shows only what needs a look: problems in open files, running servers and **Processes**. With none of these and no file open, it is not there. A message about your last action leaves after 6 seconds.
 - Verification and Processes open as a tray docked above the status bar, so they never cover the prompt box. An empty tray says what will show there and offers a button that writes the matching prompt.

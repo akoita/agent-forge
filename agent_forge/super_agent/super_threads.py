@@ -78,7 +78,11 @@ from agent_forge.super_agent.super_thread_batch import (
     check_combined,
     passed_its_check,
 )
-from agent_forge.super_agent.super_thread_network import ThreadNetworkMixin, host_request_view
+from agent_forge.super_agent.super_thread_network import (
+    ThreadNetworkMixin,
+    host_request_view,
+    lacked_network,
+)
 from agent_forge.super_agent.super_thread_state import (
     _ACTIVE_STATUSES,
     _BUDGET_WAIT_DETAIL,
@@ -430,6 +434,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             status = "needs_you"
             detail = f"Asks to reach {', '.join(host_request['hosts'])}: {host_request['reason']}"
         reason = str(ticket.metadata.get("verification_reason") or "")
+        problems = list(ticket.metadata.get(REPORTED_PROBLEMS_KEY) or [])
         return {
             "id": ticket.ticket_id,
             "title": ticket.title,
@@ -451,7 +456,16 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             "chat_id": str(ticket.metadata.get(CHAT_ID_KEY) or ""),
             "pr_url": str(ticket.metadata.get("pr_url") or ""),
             # What the worker reported with report_problem on its last run (#733).
-            "problems": list(ticket.metadata.get(REPORTED_PROBLEMS_KEY) or []),
+            "problems": problems,
+            # It went without a download, and the folder's thread network is still off.
+            "lacked_network": not live
+            and lacked_network(
+                rt,
+                status,
+                [ticket.verification_summary or "", *(str(p.get("detail")) for p in problems)],
+            )
+            and self._last_root is not None
+            and self.network(self._last_root) == "off",
             "pr_state": str(
                 ticket.metadata.get("pr_state") or ("open" if ticket.metadata.get("pr_url") else "")
             ),

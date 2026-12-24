@@ -34,16 +34,14 @@ import { contextAsText } from "../utils/mentions";
 import type { ToolCallEntry } from "./ToolCallCard";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import { SafeMarkdown } from "./SafeMarkdown";
+import { TextWithSettingsLinks, ThreadNetworkNote } from "./ThreadSettingsLink";
 import type {
   SuperThread,
   SuperThreadDetail,
   ThreadBatch,
   ThreadError,
-  OnReady,
-  ThreadNetwork,
   ThreadFolder,
   ThreadIntegration,
-  ThreadSettings,
   ThreadStatus,
 } from "../types/workspace";
 
@@ -511,12 +509,14 @@ function ProblemNote({ thread }: { thread: SuperThread }) {
           const short = problemSummary(problem.detail);
           return short === problem.detail ? (
             <span key={idx} className="thread-problem-detail">
-              {problem.detail}
+              <TextWithSettingsLinks text={problem.detail} />
             </span>
           ) : (
             <details key={idx} className="thread-problem-more">
               <summary className="thread-problem-detail">{short}</summary>
-              <span className="thread-problem-detail">{problem.detail}</span>
+              <span className="thread-problem-detail">
+                <TextWithSettingsLinks text={problem.detail} />
+              </span>
             </details>
           );
         })}
@@ -726,6 +726,7 @@ export function ThreadCard({
       </div>
       <CommittedNote thread={thread} />
       <ProblemNote thread={thread} />
+      <ThreadNetworkNote thread={thread} />
       {integration ? (
         <IntegrationNote
           integration={integration}
@@ -1150,6 +1151,7 @@ export function ThreadView({
         ) : null}
         <CommittedNote thread={base} />
         <ProblemNote thread={base} />
+        <ThreadNetworkNote thread={summary ?? base} />
         {integration ? (
           <IntegrationNote
             integration={integration}
@@ -1303,108 +1305,5 @@ export function ThreadView({
         />
       </div>
     </div>
-  );
-}
-
-interface SettingsProps {
-  settings: ThreadSettings | null;
-  modelLabel: string;
-  onSave: (verifyCommand: string | null, onReady: OnReady, network?: ThreadNetwork) => Promise<void> | void;
-  onClose: () => void;
-}
-
-const NETWORK_CHOICES: { value: ThreadNetwork; label: string; hint: string }[] = [
-  {
-    value: "off",
-    label: "No network",
-    hint: "Threads build from what is already on this machine, such as your Maven repository, read-only.",
-  },
-  {
-    value: "registries",
-    label: "Package registries only",
-    hint: "Threads can download dependencies from the package registries of this project, read-only, through the sandbox proxy. Nothing else is reachable.",
-  },
-];
-
-const ON_READY_CHOICES: { value: OnReady; label: string; hint: string }[] = [
-  { value: "ask", label: "Ask me", hint: "Finished threads wait, committed on their branch, until you apply them, merge or open a PR." },
-  { value: "apply", label: "Apply as they finish", hint: "Work that passed its check is added to your files as uncommitted edits, and you can undo it. Unchecked work waits for you." },
-  { value: "merge", label: "Merge into my branch", hint: "A finished thread merges with git, unless your own uncommitted changes overlap it." },
-  { value: "pull_request", label: "Open a pull request", hint: "A finished thread's branch is pushed and a pull request opens. Your checkout is not touched." },
-];
-
-export function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: SettingsProps) {
-  const [value, setValue] = useState(settings?.verify_command ?? settings?.configured_verify_command ?? "");
-  const configured = settings?.configured_verify_command ?? "";
-  const [onReady, setOnReady] = useState<OnReady>(settings?.on_ready ?? "ask");
-  const [network, setNetwork] = useState<ThreadNetwork>(settings?.network ?? "off");
-  return (
-    <form
-      className="thread-settings"
-      aria-label="Thread settings"
-      onSubmit={(ev) => {
-        ev.preventDefault();
-        void onSave(value.trim() === configured ? null : value.trim(), onReady, network);
-        onClose();
-      }}
-    >
-      <label htmlFor="thread-check-command">Check each thread with</label>
-      <div className="thread-settings-row">
-        <input
-          id="thread-check-command"
-          className="super-input"
-          placeholder="Command, for example pytest -q"
-          value={value}
-          onChange={(ev) => setValue(ev.target.value)}
-        />
-        <button type="submit" className="super-btn super-btn-primary">
-          Save
-        </button>
-      </div>
-      <p className="super-muted">
-        {value.trim()
-          ? "A thread is ready only when this passes. It runs in a fresh copy of the repo."
-          : "No check: threads arrive unchecked and you review each diff yourself."}
-        {configured ? ` Config default: ${configured}.` : ""}
-      </p>
-      <fieldset className="thread-settings-choice">
-        <legend>When a thread is done</legend>
-        {ON_READY_CHOICES.map((choice) => (
-          <label key={choice.value} className="thread-settings-toggle">
-            <input
-              type="radio"
-              name="thread-on-ready"
-              value={choice.value}
-              checked={onReady === choice.value}
-              onChange={() => setOnReady(choice.value)}
-            />
-            {choice.label}
-          </label>
-        ))}
-      </fieldset>
-      <p className="super-muted">
-        {ON_READY_CHOICES.find((c) => c.value === onReady)?.hint} Each thread commits its work on its own
-        branch first, without asking. This choice is kept for this folder.
-      </p>
-      <fieldset className="thread-settings-choice">
-        <legend>Thread network</legend>
-        {NETWORK_CHOICES.map((choice) => (
-          <label key={choice.value} className="thread-settings-toggle">
-            <input
-              type="radio"
-              name="thread-network"
-              value={choice.value}
-              checked={network === choice.value}
-              onChange={() => setNetwork(choice.value)}
-            />
-            {choice.label}
-          </label>
-        ))}
-      </fieldset>
-      <p className="super-muted">
-        {NETWORK_CHOICES.find((c) => c.value === network)?.hint} Threads stay sandboxed either way.
-      </p>
-      <p className="super-muted">Threads use this chat's model{modelLabel ? ` (${modelLabel})` : ""}.</p>
-    </form>
   );
 }

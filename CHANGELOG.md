@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Thread settings are where you need them ([guide](docs/guide/super-agent.md#when-a-thread-could-not-download-something)):** with the Super-Agent chosen, **Thread settings** sits under the prompt box. A thread that stopped without a download it wanted offers **Change thread network** on its card. The words **Thread settings** in a report or a reply open them too. One **Save** at the bottom of the panel now clearly keeps every setting, and says when something is not saved yet.
+
 ## [0.24.2] - 2026-12-24
 
 Super-Agent threads now find the tools that work in your terminal, and ask you to allow a site instead of giving up on a download.

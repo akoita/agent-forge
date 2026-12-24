@@ -191,6 +191,8 @@ export interface AgentPanelProps {
   dryRunIntro?: boolean;
   /** What the Agent role does here, when it does not work in a project's folder. */
   agentHint?: string;
+  /** Offers the settings of the Super-Agent's threads beside the prompt box's own. */
+  onOpenThreadSettings?: () => void;
   /** Shown in the header after the session controls, such as a thread summary. */
   headerMiddle?: ReactNode;
   /** Controls at the end of the header, such as a settings button. */
@@ -311,6 +313,7 @@ export function AgentPanel({
   dryRunIntro = true,
   emptyFooter,
   agentHint,
+  onOpenThreadSettings,
   composerPlaceholder,
   renderToolCall,
   timelineFooter,
@@ -720,6 +723,7 @@ export function AgentPanel({
         onCancel={onCancelTurn}
         placeholder={composerPlaceholder}
         agentHint={agentHint}
+        onOpenThreadSettings={onOpenThreadSettings}
         turnRole={turnRole}
         onTurnRoleChange={onTurnRoleChange}
         footer={

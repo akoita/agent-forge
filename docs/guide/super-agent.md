@@ -25,8 +25,8 @@ It costs more than the Agent, because each task has its own worker. This part of
 
 Give the command that proves the work is right, and every thread must pass it:
 
-1. Choose **Threads** in the top bar, then **Thread settings**.
-2. Fill in **Check each thread with**, such as `npm test`, and choose **Save**.
+1. With **Super-Agent** chosen, choose **Thread settings** under the prompt box.
+2. Fill in **Check each thread with**, such as `npm test`, and choose **Save** at the bottom. One **Save** keeps everything in the panel.
 
 Run that command yourself first. If it already fails, every thread that does not fix it fails too.
 
@@ -60,4 +60,12 @@ A thread marked **Needs you** waits for an answer. Its card says why:
 | Lines clash with yours | **Resolve with the thread**: it redoes its change on top of your files. |
 | It reached a limit | **Continue with more budget** or **Start over**. |
 
-If a thread cannot install what the project needs, set **Thread network** to **Package registries only** in **Thread settings**.
+## When a thread could not download something
+
+Threads start without internet. A thread that stopped because of it says so on its card:
+
+1. Choose **Change thread network** on the card. If you do not see it, choose **Thread settings** under the prompt box.
+2. Under **Thread network**, pick **Package registries only**, then **Save**. It opens only the sites your project's packages come from.
+3. Run the thread again: ask the Super-Agent, or open the thread and send it a message.
+
+When a report or the Super-Agent names **Thread settings**, choose those words to open them.
