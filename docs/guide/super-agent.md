@@ -58,8 +58,9 @@ A thread marked **Needs you** waits for an answer. Its card says why:
 | It says | What to do |
 | --- | --- |
 | The check failed | Open it, read **Check output**, and send a message with what to do. You can also ask the Super-Agent to run it again. |
-| It wants to reach a website | **Allow for this run** or **Decline**. Allowing covers this run and the check of its work, nothing else. |
+| It wants to reach a website | **Allow for this run** or **Decline**. The card lists every site in full. Allowing covers this run and the check of its work, nothing else. |
 | Lines clash with yours | **Resolve with the thread**: it redoes its change on top of your files. |
+| **Waits for you**, under **What it is doing** | It changed files that your editor or Agent Forge can run on your computer, such as `.vscode/tasks.json`. Read them, then merge or apply the thread yourself. |
 | It reached a limit | **Continue with more budget** or **Start over**. |
 | Your branch is behind | Other people's newer work is on GitHub, or wherever your project is shared, but not on your computer yet. **Update and start** brings it in first. **Start anyway** works on what you have. One answer covers every thread that waits for it. |
 

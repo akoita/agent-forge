@@ -942,7 +942,7 @@ def _serialize_memory_snapshot(store: RepoMemoryStore) -> dict[str, Any]:
         }
         for item in store.load_entries()
     ]
-    raw = store.path.read_text(encoding="utf-8") if store.path.is_file() else ""
+    raw = store.raw_text()
     return {"path": store.relative_path, "entries": entries, "raw": raw}
 
 
