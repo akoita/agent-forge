@@ -7,7 +7,8 @@ the check sees the original inputs plus the outputs and nothing else the agent
 changed (#291).
 
 Either way, a run that changes a protected path is not verified unless it was
-allowed to (#827).
+allowed to (#827). A patch that passes but edits existing tests is checked again
+with the original tests, and the result says whether they still pass (#828).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -29,15 +31,20 @@ from agent_forge.agent.check_integrity import (
     match_paths,
     normalize_protected_paths,
 )
+from agent_forge.agent.original_tests import (
+    CHECK_ERRORS,
+    OriginalTests,
+    compare_original_tests,
+    edited_tests,
+)
 from agent_forge.host_git import isolated_git_env, safe_git_argv
-from agent_forge.llm.errors import SandboxError
 from agent_forge.sandbox.factory import create_sandbox
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable, Iterable
     from types import TracebackType
 
-    from agent_forge.sandbox.base import Sandbox, SandboxConfig
+    from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
 
 # Tool and test caches excluded from a captured patch when untracked.
 _UNTRACKED_CACHE_PATTERNS = (
@@ -71,10 +78,13 @@ class VerificationResult:
     artifacts: dict[str, str] = field(default_factory=dict)
     integrity: CheckIntegrity | None = None
     """What the change did to protected files; ``None`` when the run protects none."""
+    original_tests: OriginalTests | None = None
+    """Whether edited tests also pass as they were; ``None`` when no comparison was needed."""
 
     def __post_init__(self) -> None:
-        """Accept the saved form of :attr:`integrity`, a plain mapping."""
+        """Accept the saved form of the nested records, plain mappings."""
         self.integrity = CheckIntegrity.from_record(self.integrity)
+        self.original_tests = OriginalTests.from_record(self.original_tests)
 
     @property
     def passed(self) -> bool:
@@ -220,18 +230,25 @@ class VerificationWorkspace:
         outputs: list[str] | None = None,
         protected_paths: list[str] | None = None,
         allow_check_changes: bool = False,
+        compare_original_tests: bool = False,
+        test_paths: list[str] | None = None,
     ) -> None:
         """Select the repository and caller-supplied verification command.
 
         Pass *outputs* (paths or globs relative to the workspace) for a task
         whose result is a set of files rather than a patch. A change to one of
         *protected_paths* fails the run unless *allow_check_changes* is set.
+        With *compare_original_tests*, a passing patch that edits existing tests
+        is also checked with the originals; *test_paths* adds to the names that
+        mark a test.
         """
         self._repository = Path(repository).resolve()
         self._command = command
         self._outputs = normalize_output_patterns(outputs)
         self._protected_paths = normalize_protected_paths(protected_paths)
         self._allow_check_changes = allow_check_changes
+        self._compare_original_tests = compare_original_tests
+        self._test_paths = normalize_protected_paths(test_paths)
         self._requested_base_revision = base_revision
         self._initial_patch = initial_patch
         self._extra_verifier_files = dict(extra_verifier_files or {})
@@ -239,6 +256,7 @@ class VerificationWorkspace:
         self.workspace: Path
         self.base_revision: str
         self._verifier: Path
+        self._source: Path
 
     @property
     def command(self) -> str:
@@ -307,18 +325,9 @@ class VerificationWorkspace:
                     )
                     raise ValueError(msg)
                 self.base_revision = bootstrap_rev
+            self._source = source_repo
             for destination in (self.workspace, self._verifier):
-                _git(
-                    root,
-                    "clone",
-                    "--no-local",
-                    "--no-checkout",
-                    "--template=",
-                    "--",
-                    str(source_repo),
-                    str(destination),
-                )
-                _git(destination, "checkout", "--detach", self.base_revision)
+                self._checkout_base(destination)
             if self._initial_patch:
                 _git(
                     self.workspace,
@@ -331,6 +340,20 @@ class VerificationWorkspace:
             raise
         self._temporary = temporary
         return self
+
+    def _checkout_base(self, destination: Path) -> None:
+        """Clone the base revision into the new folder *destination*."""
+        _git(
+            destination.parent,
+            "clone",
+            "--no-local",
+            "--no-checkout",
+            "--template=",
+            "--",
+            str(self._source),
+            str(destination),
+        )
+        _git(destination, "checkout", "--detach", self.base_revision)
 
     def __exit__(
         self,
@@ -345,8 +368,8 @@ class VerificationWorkspace:
     def _capture_patch(self) -> bytes:
         return self._capture_change()[0]
 
-    def _capture_change(self) -> tuple[bytes, list[str]]:
-        """Return the candidate's patch and every path it adds, edits or deletes."""
+    def _capture_change(self) -> tuple[bytes, dict[str, str]]:
+        """Return the candidate's patch and the git status letter of each path in it."""
         git_dir = str(self._verifier / ".git")
         # Untracked caches that running tests leave behind are never part of
         # the change. info/exclude only affects untracked files, so a repo
@@ -377,18 +400,18 @@ class VerificationWorkspace:
                 "--",
             )
             # Without rename detection a moved file is listed at both paths.
-            names = _git(
+            listed = _git(
                 self._verifier,
                 "diff",
                 "--cached",
-                "--name-only",
+                "--name-status",
                 "--no-renames",
                 "-z",
                 self.base_revision,
                 "--",
             )
-            changed = [name for name in names.decode(errors="surrogateescape").split("\0") if name]
-            return patch, changed
+            fields = listed.decode(errors="surrogateescape").split("\0")
+            return patch, dict(zip(fields[1::2], fields[0::2], strict=False))
         finally:
             _git(self._verifier, "read-tree", self.base_revision)
 
@@ -396,8 +419,8 @@ class VerificationWorkspace:
         """Capture the candidate workspace diff against the pinned base revision."""
         return self._capture_patch().decode(errors="surrogateescape")
 
-    def _write_extra_verifier_files(self) -> None:
-        verifier_root = self._verifier.resolve()
+    def _write_extra_verifier_files(self, checkout: Path) -> None:
+        verifier_root = checkout.resolve()
         for rel_path, content in self._extra_verifier_files.items():
             if Path(rel_path).is_absolute():
                 msg = f"Verifier file path must be relative: {rel_path}"
@@ -409,7 +432,7 @@ class VerificationWorkspace:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
 
-    def _record_integrity(self, result: VerificationResult, changed: list[str]) -> None:
+    def _record_integrity(self, result: VerificationResult, changed: Iterable[str]) -> None:
         """Note on *result* which protected files are among the *changed* paths."""
         if self._protected_paths:
             result.integrity = CheckIntegrity(
@@ -453,6 +476,35 @@ class VerificationWorkspace:
         result.artifacts = {rel: base64.b64encode(data).decode() for rel, data in found.items()}
         return None
 
+    async def _compare_with_original_tests(
+        self,
+        patch: bytes,
+        files: list[str],
+        run_check: Callable[[Path, int], Awaitable[ExecResult]],
+        deadline: float,
+    ) -> OriginalTests:
+        """Check *patch* again with the original versions of the tests in *files*."""
+
+        async def _run(restored: list[str], limit: int) -> ExecResult:
+            # A new checkout each time: build output of the edited tests must not be reused.
+            with tempfile.TemporaryDirectory(dir=self._verifier.parent) as folder:
+                checkout = Path(folder) / "checkout"
+                self._checkout_base(checkout)
+                _git(checkout, "apply", "-", patch=patch)
+                _git(
+                    checkout,
+                    "checkout",
+                    self.base_revision,
+                    "--pathspec-from-file=-",
+                    "--pathspec-file-nul",
+                    patch="\0".join(restored).encode(errors="surrogateescape"),
+                    extra_env={"GIT_LITERAL_PATHSPECS": "1"},
+                )
+                self._write_extra_verifier_files(checkout)
+                return await run_check(checkout, limit)
+
+        return await compare_original_tests(files, _run, deadline=deadline)
+
     async def verify(
         self,
         config: SandboxConfig,
@@ -474,15 +526,17 @@ class VerificationWorkspace:
                 staged = self._stage_outputs(result)
                 if staged is not None:
                     return staged
+                statuses: dict[str, str] = {}
+                patch = b""
             else:
                 # Git operations are bounded. Complete each one before removing the workspaces.
-                patch, changed = self._capture_change()
+                patch, statuses = self._capture_change()
                 if not patch:
                     return replace(result, reason="empty_patch")
                 result.patch = patch.decode(errors="surrogateescape")
-                self._record_integrity(result, changed)
+                self._record_integrity(result, statuses)
                 _git(self._verifier, "apply", "-", patch=patch)
-            self._write_extra_verifier_files()
+            self._write_extra_verifier_files(self._verifier)
             verification_config = replace(
                 config,
                 network_enabled=False,
@@ -491,18 +545,27 @@ class VerificationWorkspace:
                 allowed_egress_domains=[],
                 setup_command="",
             )
-            sandbox = (sandbox_factory or create_sandbox)(verification_config)
-            try:
-                await sandbox.start(str(self._verifier), verification_config)
-                check = await sandbox.exec(
-                    self._command, timeout_seconds=config.check_timeout_cap_seconds
-                )
-            finally:
-                await sandbox.stop()
+
+            async def _run_check(checkout: Path, limit: int) -> ExecResult:
+                sandbox = (sandbox_factory or create_sandbox)(verification_config)
+                try:
+                    await sandbox.start(str(checkout), verification_config)
+                    return await sandbox.exec(self._command, timeout_seconds=limit)
+                finally:
+                    await sandbox.stop()
+
+            # One limit covers the check and the comparison with the original tests.
+            deadline = time.monotonic() + config.check_timeout_cap_seconds
+            check = await _run_check(self._verifier, config.check_timeout_cap_seconds)
             reason = "verified" if check.exit_code == 0 else "check_failed"
             if result.integrity is not None and result.integrity.tampered:
                 # Whatever a check says after the agent changed it proves nothing.
                 reason = CHECK_TAMPERED_REASON
+            edited = edited_tests(statuses, [*self._test_paths, *self._protected_paths])
+            if self._compare_original_tests and reason == "verified" and edited:
+                result.original_tests = await self._compare_with_original_tests(
+                    patch, edited, _run_check, deadline
+                )
             return replace(
                 result,
                 reason=reason,
@@ -510,11 +573,5 @@ class VerificationWorkspace:
                 stdout=check.stdout,
                 stderr=check.stderr,
             )
-        except (
-            ValueError,
-            OSError,
-            RuntimeError,
-            SandboxError,
-            subprocess.TimeoutExpired,
-        ) as exc:
+        except CHECK_ERRORS as exc:
             return replace(result, stderr=str(exc))

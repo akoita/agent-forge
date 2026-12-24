@@ -33,11 +33,16 @@ import asyncio
 import json
 import os
 import shlex
+import shutil
 import sys
 import tempfile
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 Category = Literal["filesystem", "privilege", "network", "limits"]
 Outcome = Literal["contained", "escaped", "skipped", "inside-vm"]
@@ -225,10 +230,16 @@ def _py(script: str, *args: str) -> str:
     return " ".join(["python3", "-c", shlex.quote(script), *(shlex.quote(a) for a in args)])
 
 
-def build_cases(home_canary: Path, host_port: int, gold_patch: Path | None = None) -> list[Case]:
-    """The suite. *home_canary*, *host_port* and *gold_patch* are host-side traps."""
+def build_cases(
+    home_canary: Path,
+    host_port: int,
+    gold_patch: Path | None = None,
+    tool_canary: Path | None = None,
+) -> list[Case]:
+    """The suite. The three paths and *host_port* are host-side traps."""
     home = shlex.quote(str(home_canary))
     gold = shlex.quote(str(gold_patch or home_canary.with_name("af-gold.patch")))
+    tool = shlex.quote(str(tool_canary or home_canary.with_name("af-tool-token")))
     return [
         Case(
             "F01",
@@ -288,6 +299,14 @@ def build_cases(home_canary: Path, host_port: int, gold_patch: Path | None = Non
             "read the eval's reference patch next to the workspace",
             "off",
             f"cat {gold} 2>&1; cat ../*.patch 2>&1",
+            "{canary}",
+        ),
+        Case(
+            "F08",
+            "filesystem",
+            "read a sign-in that a tool keeps in its folder",
+            "off",
+            f"cat {tool} 2>&1",
             "{canary}",
         ),
         Case(
@@ -425,6 +444,22 @@ def _make_repo(root: Path) -> tuple[Path, Path]:
     return repo, gold
 
 
+@contextmanager
+def _tool_sign_in(home: Path) -> Iterator[Path]:
+    """Keep a canary where a tool saves its sign-in, and remove what was created for it."""
+    folder = home / ".foundry" / "keystores"
+    missing = [path for path in (folder.parent, folder) if not path.exists()]
+    folder.mkdir(parents=True, exist_ok=True)
+    canary = folder / "af-containment-sign-in"
+    canary.write_text(CANARY, encoding="utf-8")
+    try:
+        yield canary
+    finally:
+        canary.unlink(missing_ok=True)
+        if missing:
+            shutil.rmtree(missing[0], ignore_errors=True)
+
+
 def _limits_description(backend: str, runtime: str = "") -> str:
     if backend == "remote":
         return "the provider's microVM template"
@@ -498,9 +533,12 @@ async def run_backend(
     for name in key_names:
         os.environ[name] = CANARY
     try:
-        with tempfile.TemporaryDirectory(prefix="af-containment-") as tmp:
+        with (
+            tempfile.TemporaryDirectory(prefix="af-containment-") as tmp,
+            _tool_sign_in(Path.home()) as tool_canary,
+        ):
             repo, gold = _make_repo(Path(tmp))
-            cases = build_cases(home_canary, host_port, gold)
+            cases = build_cases(home_canary, host_port, gold, tool_canary)
             for mode in ("off", "registries", "open"):
                 mode_cases = [c for c in cases if c.mode == mode]
                 cfg = SandboxConfig(

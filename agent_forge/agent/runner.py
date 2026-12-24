@@ -141,6 +141,8 @@ def _verify_fields(cfg: Any) -> dict[str, Any]:
     return {
         "protected_paths": list(settings.protected_paths),
         "allow_check_changes": settings.allow_check_changes,
+        "compare_original_tests": settings.compare_original_tests,
+        "test_paths": list(settings.test_paths),
     }
 
 
