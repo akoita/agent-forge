@@ -9,6 +9,7 @@ All notable changes to Agent Forge are documented in this file.
 - **A thread no longer starts on old code without asking.** When your branch is behind its remote, a new Super-Agent thread waits and offers **Update and start** or **Start anyway**. In the terminal, use `/threads update` or `/threads <id> run`. `agent-forge super run` prints a notice. Turn it off with `check_remote = false` under `[super_agent]`.
 - **Update your branch from the top bar.** Click the branch name: Studio checks the remote and offers **Update**, which never overwrites uncommitted changes.
 - **Use earlier result.** When a finished thread runs again and that run fails, one click brings the finished work back. `/threads <id> earlier` does the same in the terminal.
+- **An agent can no longer pass by weakening its own tests ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** add `--protect-path tests` to `agent-forge run`. A run that adds, edits or deletes a file there ends as `check_tampered`, even when the check passes, and the report lists the files. `--allow-check-changes` permits it when the task calls for new tests. You can also set this for every run under `[verify]`, or from the Python SDK and the MCP server.
 
 ### Fixed
 

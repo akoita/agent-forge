@@ -618,6 +618,22 @@ class SubagentSettings(BaseModel):
     branch_prefix: str = "agent-forge/subagent"
 
 
+class VerifySettings(BaseModel):
+    """What a verified run may do to its own check (#827)."""
+
+    protected_paths: list[str] = Field(default_factory=list)
+    """Paths or globs a run may not change. Every config source adds to the list."""
+    allow_check_changes: bool = False
+    """Let runs change protected files. A project file cannot set this."""
+
+    @field_validator("protected_paths")
+    @classmethod
+    def _validate_protected_paths(cls, value: list[str]) -> list[str]:
+        from agent_forge.agent.check_integrity import normalize_protected_paths
+
+        return normalize_protected_paths(value)
+
+
 class SecuritySettings(BaseModel):
     """Which project config files agent-forge trusts with host-affecting settings.
 
@@ -649,6 +665,7 @@ class ForgeConfig(BaseModel):
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     service: ServiceSettings = Field(default_factory=ServiceSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
+    verify: VerifySettings = Field(default_factory=VerifySettings)
     model_profiles: dict[str, ModelProfileSettings] = Field(default_factory=dict)
     providers: dict[str, ProviderSettings] = Field(default_factory=_default_providers)
 
@@ -713,6 +730,7 @@ _SECTION_MODELS: dict[str, type[BaseModel]] = {
     "logging": LoggingSettings,
     "service": ServiceSettings,
     "security": SecuritySettings,
+    "verify": VerifySettings,
 }
 
 
@@ -920,6 +938,7 @@ PROJECT_HOST_KEYS: dict[str, frozenset[str] | Literal["*"]] = {
     "service": frozenset(
         {"host", "root_dir", "auth_enabled", "clients_path", "allow_local_path_sources"}
     ),
+    "verify": frozenset({"allow_check_changes"}),
     "security": "*",
 }
 _PER_ENTRY_SECTIONS = frozenset({"providers", "model_profiles"})
@@ -997,6 +1016,18 @@ def _drop_project_host_keys(
         )
 
 
+def _join_protected_paths(layers: list[dict[str, Any]]) -> list[str]:
+    """Every layer's ``verify.protected_paths``, so a repository cannot clear the user's."""
+    joined: list[str] = []
+    for layer in layers:
+        section = layer.get("verify")
+        paths = section.get("protected_paths") if isinstance(section, dict) else None
+        for path in paths if isinstance(paths, list) else []:
+            if path not in joined:
+                joined.append(path)
+    return joined
+
+
 def _drop_project_local_servers(project_data: dict[str, Any], path: Path) -> None:
     """A repository cannot let its own servers listen on the user's network (#500)."""
     sandbox = project_data.get("sandbox")
@@ -1060,6 +1091,9 @@ def load_config(
     # Layer 1: CLI flags
     cli_data = _flatten_cli_overrides(cli_overrides) if cli_overrides else {}
     merged = _deep_merge(merged, cli_data)
+    protected = _join_protected_paths([user_data, project_data, env_data, cli_data])
+    if protected:
+        merged["verify"]["protected_paths"] = protected
 
     config = ForgeConfig(**merged)
     _match_model_to_provider(config, [user_data, project_data, env_data, cli_data])
