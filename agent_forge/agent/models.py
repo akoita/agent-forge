@@ -72,6 +72,10 @@ class AgentConfig:
     """Export the run's OpenTelemetry GenAI spans when it ends (#288)."""
     otel_capture_content: bool = False
     """Add model output and tool payloads to exported spans."""
+    protected_paths: list[str] = field(default_factory=list)
+    """Files the run may not change because its check relies on them (#827)."""
+    allow_check_changes: bool = False
+    """Let the run change its protected files; the report lists them either way."""
     web_tools: bool = False
     """Offer ``web_fetch``/``web_search``: set when the profile lists ``web`` (#291)."""
     context_reset_tokens: int = 0
