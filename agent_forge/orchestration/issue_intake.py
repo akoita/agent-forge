@@ -107,7 +107,7 @@ class GitHubIssueSource(IssueSource):
         api_url: str,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self._repo = repo
+        self.repo = repo
         self._token = token
         self._api_url = api_url.rstrip("/")
         self._transport = transport
@@ -124,7 +124,7 @@ class GitHubIssueSource(IssueSource):
         }
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"
-        url = f"{self._api_url}/repos/{self._repo}/issues"
+        url = f"{self._api_url}/repos/{self.repo}/issues"
         issues: list[Issue] = []
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(30.0), headers=headers, transport=self._transport
@@ -146,7 +146,7 @@ class GitHubIssueSource(IssueSource):
                 if not isinstance(items, list):
                     raise IssueIntakeError("GitHub answered with something other than a list.")
                 issues.extend(
-                    _parse_github_issue(self._repo, item)
+                    _parse_github_issue(self.repo, item)
                     for item in items
                     if isinstance(item, dict) and "pull_request" not in item
                 )

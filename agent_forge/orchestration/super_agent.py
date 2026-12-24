@@ -773,6 +773,10 @@ class TicketLedger:
         self._append_record("input", project_input.model_dump(mode="json"), idempotency_key)
         return project_input
 
+    def list_inputs(self) -> list[ProjectInput]:
+        """Return every recorded input, oldest first."""
+        return sorted(self._inputs.values(), key=lambda item: item.created_at)
+
     def find_input(self, idempotency_key: str) -> ProjectInput | None:
         """Return the input recorded with *idempotency_key*, or ``None``."""
         if idempotency_key not in self._seen_keys:

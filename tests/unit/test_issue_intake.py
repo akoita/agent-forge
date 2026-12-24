@@ -240,7 +240,7 @@ class TestGitHubIssueSource:
         git = ["git", "-C", str(tmp_path), "remote", "add", "origin", origin]
         subprocess.run(git, check=True)  # noqa: S603
         source = github_source_for_folder(tmp_path, ForgeConfig())
-        assert source._repo == REPO
+        assert source.repo == REPO
 
         with pytest.raises(IssueIntakeError, match="owner/name"):
             github_source_for_folder(tmp_path, ForgeConfig(), github_repo="nope")

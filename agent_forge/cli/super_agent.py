@@ -346,6 +346,47 @@ def super_intake(
     )
 
 
+@super_group.command("report")
+@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
+@click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option("--github-repo", default=None, help="owner/name (default: the folder's origin).")
+@click.option(
+    "--output-format",
+    default="text",
+    type=click.Choice(["text", "json"], case_sensitive=False),
+)
+def super_report(
+    repo: str,
+    ledger_dir: Path | None,
+    github_repo: str | None,
+    output_format: str,
+) -> None:
+    """Report each intake issue's result on the issue, in one comment kept up to date."""
+    from agent_forge.orchestration.folder_lock import FolderBusyError, holding_folder
+    from agent_forge.orchestration.issue_intake import IssueIntakeError, github_source_for_folder
+    from agent_forge.orchestration.super_agent_store import load_super_ledger
+    from agent_forge.super_agent.issue_report import report_issues
+    from agent_forge.super_agent.thread_pr import IssueComments, PullRequestError
+
+    cfg = load_config()
+    ledger, resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+    try:
+        source = github_source_for_folder(Path(repo).resolve(), cfg, github_repo=github_repo)
+        comments = IssueComments(source.repo, api_url=cfg.super_agent.github_api_url)
+        with holding_folder(resolved_dir):
+            result = asyncio.run(report_issues(ledger, comments, source.repo))
+    except (IssueIntakeError, PullRequestError, FolderBusyError) as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        sys.exit(1)
+    if output_format.lower() == "json":
+        click.echo(json.dumps(result.to_dict(), indent=2))
+        return
+    console.print(
+        f"Reported on {len(result.created)} new and {len(result.updated)} updated issue(s); "
+        f"{len(result.unchanged)} unchanged."
+    )
+
+
 @super_group.command("status")
 @click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
 @click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
