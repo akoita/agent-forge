@@ -129,7 +129,12 @@ def build_super_dispatcher(
         window_seconds=sa.interrupt_window_seconds,
         max_interrupts_per_window=sa.max_interrupts_per_window,
     )
+    from pathlib import Path
+
+    from agent_forge.orchestration.lanes import lane_policy_for
+
     dispatcher = SuperAgentDispatcher(
+        lanes=lane_policy_for(Path(repo_str).resolve(), enabled=sa.risk_lanes),
         repo_path=repo_str,
         ledger=ledger,
         worker_fn=worker_fn,

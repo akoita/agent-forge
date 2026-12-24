@@ -10,9 +10,10 @@ from __future__ import annotations
 import re
 import subprocess
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.private_details import without_private_details
+from agent_forge.connections.github_sign_in import explain_refusal
 from agent_forge.host_git import safe_git_argv
 from agent_forge.tools.create_pr import CreatePRTool
 from agent_forge.tools.git_common import github_token, parse_github_repo
@@ -28,6 +29,18 @@ _PR_URL_RE = re.compile(r"https://github\.com/\S+/pull/\d+")
 
 class PullRequestError(RuntimeError):
     """The pull request could not be opened; the message says why, in plain words."""
+
+
+class GitHubSignInError(PullRequestError):
+    """There is no GitHub sign-in, or GitHub refused the saved one.
+
+    Attributes:
+        repo: The ``owner/name`` the sign-in is for.
+    """
+
+    def __init__(self, message: str, *, repo: str) -> None:
+        super().__init__(message)
+        self.repo = repo
 
 
 @dataclass
@@ -50,6 +63,24 @@ def _git(root: Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
+def github_repo(root: Path) -> str:
+    """The ``owner/name`` of *root*'s ``origin`` on GitHub.
+
+    Raises:
+        PullRequestError: There is no ``origin``, or it is not on GitHub.
+    """
+    try:
+        remote_url = _git(root, "remote", "get-url", "origin")
+    except PullRequestError as exc:
+        raise PullRequestError(
+            "This folder has no 'origin' remote to open a pull request on."
+        ) from exc
+    try:
+        return parse_github_repo(remote_url)
+    except ValueError as exc:
+        raise PullRequestError("Pull requests need an 'origin' remote on GitHub.") from exc
+
+
 async def open_pull_request(root: Path, *, branch: str, title: str, body: str) -> str:
     """Push *branch* to ``origin`` and open a pull request into the current branch.
 
@@ -63,39 +94,40 @@ async def open_pull_request(root: Path, *, branch: str, title: str, body: str) -
         The pull request's URL.
 
     Raises:
-        PullRequestError: No GitHub remote, no token, or GitHub refused it.
+        GitHubSignInError: There is no sign-in, or GitHub refused the saved one.
+        PullRequestError: No GitHub remote, or GitHub refused the pull request.
     """
-    try:
-        remote_url = _git(root, "remote", "get-url", "origin")
-    except PullRequestError as exc:
-        raise PullRequestError(
-            "This folder has no 'origin' remote to open a pull request on."
-        ) from exc
-    try:
-        repo = parse_github_repo(remote_url)
-    except ValueError as exc:
-        raise PullRequestError("Pull requests need an 'origin' remote on GitHub.") from exc
+    repo = github_repo(root)
     base = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
     if base == "HEAD":
         raise PullRequestError(
             "Check out a branch first: the pull request needs one to merge into."
         )
+    if not github_token():  # before the push, so that nothing is half done
+        raise GitHubSignInError("Sign in to GitHub to open this pull request.", repo=repo)
     host = _HostOnly(str(root))
     sandbox: Sandbox = host  # type: ignore[assignment]
     pushed = await GitPushTool().execute(
         {"remote": "origin", "branch": branch, "set_upstream": False}, sandbox
     )
     if pushed.exit_code != 0:
-        raise PullRequestError(f"Could not push {branch}: {pushed.error}")
+        raise _failure(f"Could not push {branch}: {pushed.error}", repo, needs="Contents")
     title = without_private_details(title, project_folder=root)
     body = without_private_details(body, project_folder=root)
     created = await CreatePRTool().execute(
         {"title": title, "body": body, "head": branch, "base": base, "repo": repo}, sandbox
     )
     if created.exit_code != 0:
-        raise PullRequestError(created.error or "GitHub did not open the pull request.")
+        raise _failure(
+            created.error or "GitHub did not open the pull request.", repo, needs="Pull requests"
+        )
     match = _PR_URL_RE.search(created.output)
     return match.group(0) if match else created.output.strip()
+
+
+def _failure(error: str, repo: str, *, needs: str) -> PullRequestError:
+    message, sign_in_helps = explain_refusal(error, repo, needs=needs)
+    return GitHubSignInError(message, repo=repo) if sign_in_helps else PullRequestError(message)
 
 
 def _remote_kind(root: Path) -> str:
@@ -178,6 +210,73 @@ async def pull_request_state(pr_url: str) -> dict[str, str]:
     return {"state": str(data.get("state") or "open"), "merge_commit": ""}
 
 
+class IssueComments:
+    """Reads and writes one issue's comments with the host's GitHub token (#843).
+
+    Args:
+        repo: ``owner/name``.
+        api_url: The REST API root, ``https://api.github.com`` on github.com.
+        transport: An httpx transport, for tests.
+    """
+
+    def __init__(self, repo: str, *, api_url: str, transport: object | None = None) -> None:
+        self._repo = repo
+        self._api_url = api_url.rstrip("/")
+        self._transport = transport
+
+    def _client(self) -> Any:
+        import httpx
+
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        token = github_token()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        return httpx.AsyncClient(timeout=20, headers=headers, transport=self._transport)  # type: ignore[arg-type]
+
+    async def _call(self, method: str, path: str, **kwargs: Any) -> Any:
+        import httpx
+
+        try:
+            async with self._client() as client:
+                resp = await client.request(method, f"{self._api_url}{path}", **kwargs)
+        except httpx.HTTPError as exc:
+            raise PullRequestError(f"Could not reach GitHub: {exc}") from exc
+        if resp.status_code not in {200, 201}:
+            raise PullRequestError(f"GitHub answered {resp.status_code} on {method} {path}.")
+        return resp.json()
+
+    async def find(self, number: int, marker: str) -> int | None:
+        """Return the id of the first comment on issue *number* containing *marker*."""
+        for page in range(1, 11):
+            items = await self._call(
+                "GET",
+                f"/repos/{self._repo}/issues/{number}/comments",
+                params={"per_page": "100", "page": str(page)},
+            )
+            for item in items:
+                if marker in str(item.get("body") or ""):
+                    return int(item["id"])
+            if len(items) < 100:
+                return None
+        return None
+
+    async def create(self, number: int, body: str) -> int:
+        """Post *body* on issue *number* and return the comment id."""
+        data = await self._call(
+            "POST", f"/repos/{self._repo}/issues/{number}/comments", json={"body": body}
+        )
+        return int(data["id"])
+
+    async def update(self, comment_id: int, body: str) -> None:
+        """Replace the text of comment *comment_id*."""
+        await self._call(
+            "PATCH", f"/repos/{self._repo}/issues/comments/{comment_id}", json={"body": body}
+        )
+
+
 def pull_current_branch(root: Path) -> str:
     """Update the checked-out branch from ``origin`` with a fast-forward only.
 
@@ -227,8 +326,11 @@ def pull_current_branch(root: Path) -> str:
 
 
 __all__ = [
+    "GitHubSignInError",
+    "IssueComments",
     "PullRequestError",
     "folder_info",
+    "github_repo",
     "open_pull_request",
     "pull_current_branch",
     "pull_request_state",

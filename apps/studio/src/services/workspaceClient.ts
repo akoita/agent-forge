@@ -14,6 +14,8 @@ import type {
   ConnectionResult,
   ConnectionsApi,
   ConnectionsResponse,
+  GitHubSignInChoice,
+  PullRequestText,
   ExtensionsResponse,
   MemoryResponse,
   SuperAdmissionMode,
@@ -784,6 +786,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     test: (name) => this.postConnection("test", { name }),
     review: (name, seen, reads) => this.postConnection("review", { name, seen, reads }),
     remove: (name) => this.postConnection("remove", { name }),
+    signOut: (name) => this.postConnection("sign-out", { name }),
   };
 
   private async postConnection(action: string, body: object): Promise<ConnectionResult> {
@@ -992,7 +995,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   private async threadAction(
     threadId: string,
-    action: "message" | "message/withdraw" | "approve" | "network" | "cancel" | "integrate" | "retry" | "pull-request" | "apply" | "resolve",
+    action: "message" | "message/withdraw" | "approve" | "network" | "cancel" | "integrate" | "retry" | "pull-request" | "pull-request/sign-in" | "apply" | "resolve",
     body?: Record<string, unknown>,
   ): Promise<ThreadsResponse> {
     const resp = await this.send(
@@ -1062,8 +1065,23 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadAction(threadId, "integrate");
   }
 
-  openThreadPullRequest(threadId: string): Promise<ThreadsResponse> {
-    return this.threadAction(threadId, "pull-request");
+  openThreadPullRequest(threadId: string, text?: PullRequestText): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "pull-request", text && { ...text });
+  }
+
+  async getPullRequestText(threadId: string): Promise<PullRequestText> {
+    const resp = await this.send(
+      this.url(`/workspace/super/threads/${encodeURIComponent(threadId)}/pull-request`),
+      { method: "GET", credentials: "include" },
+    );
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as PullRequestText;
+  }
+
+  signInAndOpenPullRequest(threadId: string, choice: GitHubSignInChoice): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "pull-request/sign-in", choice);
   }
 
   applyThread(threadId: string, paths?: string[], markers?: boolean): Promise<ThreadsResponse> {

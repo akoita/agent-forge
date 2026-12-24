@@ -7,10 +7,46 @@ import re
 import shlex
 from urllib.parse import urlparse
 
-from agent_forge.tools.base import WORKSPACE_ROOT, validate_path
+from agent_forge.auth import github_sign_in_asks, resolve_github_token
+from agent_forge.tools.base import WORKSPACE_ROOT, Tool, validate_path
 
 _BRANCH_NAME_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
 _REVISION_RE = re.compile(r"^[A-Za-z0-9._/@~^:-]+$")
+
+
+class GitHubWriteTool(Tool):
+    """A host tool that writes to GitHub with the user's sign-in.
+
+    A sign-in made through Connections or Open PR promises to ask before each write.
+    With one, a person answers every call, even at Full access.
+    """
+
+    @property
+    def requires_approval(self) -> bool:
+        """Whether this sign-in promises to ask. Other rules may still gate the call."""
+        return github_sign_in_asks()
+
+    @property
+    def approval_mode(self) -> str:
+        """``prompt`` when it promises to ask, so automatic approval never covers it."""
+        return "prompt" if github_sign_in_asks() else "inherit"
+
+    @property
+    def approval_category(self) -> str:
+        """The category of changes in connected services, which is never remembered."""
+        from agent_forge.agent.approvals import CONNECTION_CHANGE_CATEGORY
+
+        return CONNECTION_CHANGE_CATEGORY
+
+    @property
+    def no_approver_reason(self) -> str:
+        """Why the call is refused when nobody can answer."""
+        if not github_sign_in_asks():
+            return ""
+        return (
+            "This GitHub sign-in asks a person before each write. For unattended runs, set "
+            "GITHUB_TOKEN or use 'agent-forge auth login github'."
+        )
 
 
 def resolve_git_path(path: str, root: str = WORKSPACE_ROOT) -> str:
@@ -61,8 +97,6 @@ def quote_pathspec(pathspec: str) -> str:
 
 def github_token() -> str | None:
     """Return a GitHub API token from env vars or the host credential store."""
-    from agent_forge.auth import resolve_github_token
-
     token, _source = resolve_github_token()
     return token
 

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from waiting import polling
 
 from agent_forge.agent.journal import RunJournal
 from agent_forge.config import ForgeConfig, ServiceSettings
@@ -155,7 +156,7 @@ async def test_service_create_run_and_return_report(tmp_path: Path) -> None:
         assert response.status_code == 202
         run_id = response.json()["run_id"]
 
-        for _ in range(40):
+        for _ in polling():
             status_response = await client.get(f"/v1/runs/{run_id}")
             assert status_response.status_code == 200
             if status_response.json()["status"] == "completed":
@@ -917,7 +918,7 @@ async def test_receipt_of_a_finished_run(tmp_path: Path, fails: bool) -> None:
         early = await http.get(f"{url}/receipt")
         assert (early.status_code, early.json()["detail"]) == (409, "run_not_completed")
         finish.set()
-        for _ in range(100):
+        for _ in polling():
             if (await http.get(url)).json()["status"] in {"completed", "failed"}:
                 break
             await asyncio.sleep(0.02)

@@ -6,12 +6,16 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
 from agent_forge import config as _config_mod
 from agent_forge.auth import CredentialStore, resolve_service_token
 from agent_forge.connections.model import Connection, ConnectionSetupError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _FILENAME = "connections.json"
 
@@ -35,6 +39,11 @@ class ConnectionStore:
     def path(self) -> Path:
         """The connections file."""
         return self._path
+
+    @property
+    def credentials(self) -> CredentialStore:
+        """Where the tokens are kept."""
+        return self._credentials
 
     def server_dir(self, name: str) -> Path:
         """An empty private folder for a local server to start in.
@@ -80,7 +89,10 @@ class ConnectionStore:
         self._write({**self.load(), connection.name: connection})
 
     def remove(self, name: str) -> None:
-        """Forget a connection, its token and its browser sign-in."""
+        """Forget a connection, its token and its browser sign-in.
+
+        A service's shared sign-in goes too: GitHub's also opens pull requests.
+        """
         connections = self.load()
         connection = connections.pop(name, None)
         if connection is None:
@@ -88,6 +100,8 @@ class ConnectionStore:
             raise ConnectionSetupError(msg)
         self._write(connections)
         self.forget_sign_in(connection)
+        if connection.catalog and connection.service.credential:
+            self._credentials.delete(connection.service.credential)
 
     def forget_sign_in(self, connection: Connection) -> None:
         """Delete a connection's own token and its browser sign-in.
@@ -130,6 +144,34 @@ class ConnectionStore:
     def set_token(self, name: str, token: str) -> None:
         """Keep *token* for the connection called *name*, and for no other."""
         self._credentials.set(_credential_name(name), token)
+
+    def save_token(self, connection: Connection, token: str) -> Callable[[], None]:
+        """Keep the token the user gave for *connection*, and return a way to undo it.
+
+        A catalog service with a shared credential, such as GitHub, keeps one
+        sign-in for its agents' tools and for everything else that needs it.
+        """
+        own = _credential_name(connection.name)
+        shared = connection.service.credential if connection.catalog else ""
+        before = [(name, self._credentials.get(name)) for name in (own, shared) if name]
+
+        def _undo() -> None:
+            for name, record in before:
+                if record is None:
+                    self._credentials.delete(name)
+                else:
+                    self._credentials.set(
+                        name,
+                        record.token,
+                        username=record.username,
+                        host=record.host,
+                        asks_each_time=record.asks_each_time,
+                    )
+
+        self._credentials.set(shared or own, token, asks_each_time=True)
+        if shared:
+            self._credentials.delete(own)  # an earlier token of its own would win
+        return _undo
 
     def token(self, connection: Connection) -> tuple[str, str]:
         """Return a connection's token and where it came from.

@@ -33,6 +33,7 @@ import asyncio, sys
 from pathlib import Path
 from agent_forge.orchestration import super_agent_store
 from agent_forge.super_agent.super_threads import ThreadService
+sys.path.insert(0, "tests")  # for the helpers the test modules share
 from tests.unit.test_super_threads import _FakeWorkers
 
 async def run(repo):

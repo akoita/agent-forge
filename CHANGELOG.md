@@ -5,12 +5,19 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Take work from GitHub issues ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** `agent-forge super intake` brings every issue labelled `agent-forge` into the Super-Agent as one ticket each, linked to the issue. Running it again leaves known issues alone, and closing an issue cancels work that has not started. Choose the label with `super_agent.intake_label` or `--label`.
+- **Risky changes wait for you ([guide](docs/guide/terminal.md#decide-what-lands-without-you)):** with `super_agent.risk_lanes = true` or a `.agent-forge/lanes.toml`, each Super-Agent ticket goes to a lane: `unattended`, `fast`, `long` or `always-human`. Migrations, sign-in and secrets, billing, dependency files and CI workflows are `always-human`: they start only when you approve them and land only when you do, even when the change touched those files without planning to.
+- **See only what waits on you ([guide](docs/guide/super-agent.md#see-only-what-waits-on-you)):** set `super_agent.person` to your GitHub login, and **Needs you** in Studio and `agent-forge super inbox` list your approvals, reviews and questions first. Work from an issue waits on its assignees, and a risk-lane rule can name owners.
+- **Issues hear back ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** `agent-forge super report` puts one comment on each issue the intake took: where its work stands, each check, the pull request and the risk lane. Later runs edit that comment instead of adding one.
+- **Open PR asks you to sign in to GitHub, then carries on ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** paste a token, or use the GitHub CLI's sign-in if you agree. It works on the thread in Studio and with `/threads <id> pr` in the terminal. One sign-in now serves both **Open PR** and **Connect GitHub**, and a missing permission is named.
 - **One chat in two windows ([guide](docs/guide/projects-and-chats.md#one-chat-in-two-windows)):** open the same chat in a second Studio window and both show the same messages, steps and receipt as they happen. One turn runs at a time, and the agent keeps working when you close the window you wrote from while another has the chat open. First step of multiplayer sessions ([RFC-018](docs/rfcs/018-multiplayer-sessions.md)).
 - **See who else is in a chat, and take over ([guide](docs/guide/projects-and-chats.md#one-chat-in-two-windows)):** the top of a chat open elsewhere says how many others are here and who drives. One window's messages are taken at a time; **Take over** moves that to yours, with any approval that was waiting.
-
 - **Invite someone to a chat ([guide](docs/guide/projects-and-chats.md#invite-someone-to-a-chat)):** `agent-forge share --name Ben --role collaborator` prints a single-use link. A viewer reads and may stop a turn; a collaborator also drives and answers approvals once. The terminal, keys, settings and **Always allow** stay with you. Off until you set `enabled = true` under `[multiplayer]` in your own config; `agent-forge share remove` ends someone's access at once.
-
 - **Approvals in a shared chat ([guide](docs/guide/projects-and-chats.md#invite-someone-to-a-chat)):** an approval goes to everyone who may answer it, and the first answer settles it. `agent-forge share --ceiling review` limits what a person may approve, and a turn they drive runs within that limit. `two_person = ["git_push"]` under `[multiplayer]` makes a kind of approval need two different people. The turn receipt names who approved.
+
+### Changed
+- **A thread's pull request describes the change, not the task ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** what changed, why, how it was checked and what was skipped. You read and edit it before it is posted, with private details already removed.
+- **An agent asks before it opens a pull request**, as it did for a push. With a GitHub sign-in from Connections or **Open PR**, both ask even at **Full access**. Tokens in `GITHUB_TOKEN` or from `agent-forge auth` still follow the approval mode ([configuration](docs/configuration.md)).
 
 ## [0.24.5] - 2026-12-24
 
@@ -60,10 +67,13 @@ This security release tightens what an agent's work can do to your computer. Upd
 - **An agent can no longer pass by weakening its own tests ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** add `--protect-path tests` to `agent-forge run`. A run that adds, edits or deletes a file there ends as `check_tampered`, even when the check passes, and the report lists the files. `--allow-check-changes` permits it when the task calls for new tests. You can also set this for every run under `[verify]`, or from the Python SDK and the MCP server.
 
 ### Fixed
+- **A merged Super-Agent ticket is no longer reported as only ready:** when one ticket passed its check while another was merging, the run's result could say it still waited for review, although it was merged.
+- **A thread or swarm member that ends while Studio reads it no longer shows as failed** for a moment in its own view.
 - **Tools installed with a version manager run in threads ([#903](https://github.com/akoita/agent-forge/issues/903)):** a version manager's command was found, but not the versions you installed with it, so it refused to run.
 - **A host you allow for an offline thread now reaches every tool.** Tools that read their proxy from a settings file still failed after you allowed the download.
 - **A thread shows "Running checks" while its check runs**, instead of its last step.
 - **The settings file a sandbox gets for its network** can only be written inside that sandbox's own folder.
+- **The install guide's Ubuntu and Debian commands work on a new computer ([guide](docs/guide/install.md)):** they refresh the package list first, without which `apt` may not find the sandbox.
 
 ## [0.24.3] - 2026-12-24
 

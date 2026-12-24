@@ -190,6 +190,10 @@ auto_integrate = true
 on_thread_ready = "ask"         # Studio threads: "ask", "merge", or "pull_request"
 thread_network = "off"          # Studio threads' sandbox network: "off" or "registries" (package registries only)
 approval_mode = "prompt"        # "auto", "prompt", or "deny"
+person = ""                      # your login in the per-person queue; empty shows every decision
+risk_lanes = false               # route tickets through risk lanes; .agent-forge/lanes.toml turns them on too
+intake_label = "agent-forge"    # `agent-forge super intake` reads GitHub issues with this label
+github_api_url = "https://api.github.com"  # GitHub REST API root for the issue intake
 swarms_enabled = false          # opt-in agent swarms (experimental, RFC-007); Studio's Swarms chip overrides it per folder
 swarm_default_members = 3       # members in a new swarm plan (1..16)
 swarm_max_members = 8           # largest swarm a plan may ask for (1..16)
@@ -434,6 +438,13 @@ agent-forge auth logout github
 ```
 
 `git_push`, `create_pr`, and HTTP MCP transports (`auth_env`) check environment variables first and fall back to the host credential store.
+
+How you signed in to GitHub decides whether an agent's `git_push` and `create_pr` ask:
+
+| Sign-in | An agent's push or pull request |
+| --- | --- |
+| Connect GitHub, or **Open PR** | Asks every time, at every access level. Refused when nobody can answer |
+| `GITHUB_TOKEN`, `GH_TOKEN`, `agent-forge auth login github` or `auth import-gh` | Follows the approval mode, so `auto` runs it without asking |
 
 ## Interactive Chat & Session Management (`agent-forge chat` / `session`)
 

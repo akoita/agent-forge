@@ -16,7 +16,7 @@ Download the file for your computer from the [latest release](https://github.com
 | --- | --- | --- |
 | Windows 10 or 11 (Intel or AMD) | `.exe` | First [set up WSL](#windows-set-up-wsl-first), then open the file. |
 | Mac with Apple silicon (M1 or newer) | `.dmg` | Open it and drag the app to **Applications**. |
-| Ubuntu or Debian (Intel or AMD) | `.deb` | In a terminal, in the download folder: `sudo apt install ./agent-forge-studio-*.deb` |
+| Ubuntu or Debian (Intel or AMD) | `.deb` | In a terminal, in the download folder: `sudo apt update && sudo apt install ./agent-forge-studio-*.deb` |
 
 Your computer warns you the first time, because the app is not signed with a paid certificate:
 
@@ -41,7 +41,7 @@ The agent runs commands in a sandbox, so they cannot touch the rest of your comp
 | --- | --- |
 | Mac | Nothing. macOS has one built in. |
 | Windows | Open **Ubuntu** from the Start menu and run `sudo apt update && sudo apt install bubblewrap` |
-| Ubuntu or Debian | In a terminal: `sudo apt install bubblewrap` |
+| Ubuntu or Debian | In a terminal: `sudo apt update && sudo apt install bubblewrap` |
 
 On Ubuntu 23.10 or newer, not in WSL, Ubuntu blocks this sandbox until you allow it once. [Follow these steps](../getting-started.md#bubblewrap-fails-on-ubuntu), or install Docker instead.
 

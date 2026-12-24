@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from xml.etree import ElementTree
 
 import pytest
+from waiting import polling
 
 from agent_forge.config import PROJECT_HOST_KEYS, ForgeConfig
 from agent_forge.orchestration.super_agent_work import _isolated_sandbox_config
@@ -105,7 +106,7 @@ def test_studio_setting_is_saved_per_folder_and_reaches_the_dispatch(
 
     async def scenario() -> None:
         await service.start_thread(repo, title="Build", instructions="Run the tests.")
-        for _ in range(200):
+        for _ in polling():
             if requests:
                 break
             await asyncio.sleep(0.01)
