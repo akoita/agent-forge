@@ -220,6 +220,7 @@ test("Studio E2E smoke: auth, Monaco editor, ACP streaming + approval, DiffEdito
   await page.getByRole("button", { name: "Connect" }).click();
 
   await expect(page.getByText("main", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "src", exact: true }).click();
   await page.getByRole("button", { name: /main\.py/i }).click();
   await expect(page.getByTestId("monaco-container")).toBeVisible();
 

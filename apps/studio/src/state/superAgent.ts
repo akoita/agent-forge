@@ -1,6 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAcpSession } from "../hooks/useAcpSession";
-import type { ACPTransport } from "../types/acp";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   PendingDiffItem,
   SuperThread,
@@ -23,8 +21,8 @@ const PR_POLL_MS = 60000;
 
 interface SuperAgentDeps {
   client: WorkspaceTransport;
-  /** The Super-Agent chat's own connection, so its turns never block the Agent's. */
-  acp: ACPTransport;
+  /** A turn is running in the open conversation, so threads may be starting. */
+  promptRunning: boolean;
   notices: Notices;
   reloadWorkspace: () => Promise<void>;
   /** The open folder; threads load and poll only while one is open. */
@@ -35,10 +33,8 @@ interface SuperAgentDeps {
 
 type ThreadAction = (threadId: string) => Promise<ThreadsResponse>;
 
-/** The Super-Agent chat, its worker threads, and the calls that steer them. */
-export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspaceRoot, reviewDiff }: SuperAgentDeps) {
-  const reauthenticate = useMemo(() => client.reauthenticate?.bind(client), [client]);
-  const session = useAcpSession({ acp, onTurnCompleted: reloadWorkspace, role: "supervisor", reauthenticate });
+/** The Super-Agent's worker threads, and the calls that steer them. */
+export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace, workspaceRoot, reviewDiff }: SuperAgentDeps) {
   const [threads, setThreads] = useState<ThreadsResponse | null>(null);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [detail, setDetail] = useState<SuperThreadDetail | null>(null);
@@ -47,19 +43,25 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   const [swarms, setSwarms] = useState<SwarmsResponse | null>(null);
   const [selectedSwarmId, setSelectedSwarmId] = useState<string | null>(null);
   const [swarmDetail, setSwarmDetail] = useState<SwarmDetailResponse | null>(null);
-  const startedFor = useRef<string | null>(null);
   const { setStatus, setError, reportError } = notices;
+
+  // An answer about another folder than the one on screen is dropped.
+  const latest = useRef(client);
+  latest.current = client;
 
   const load = useCallback(async () => {
     if (!client.listThreads) return;
     try {
-      setThreads(await client.listThreads());
+      const next = await client.listThreads();
+      if (latest.current !== client) return;
+      setThreads(next);
     } catch {
       // The list refreshes on its own; a missed poll is not worth a banner.
     }
     if (!client.listSwarms) return;
     try {
-      setSwarms(await client.listSwarms());
+      const next = await client.listSwarms();
+      if (latest.current === client) setSwarms(next);
     } catch {
       // Same as the threads: the next poll tries again.
     }
@@ -162,23 +164,6 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     [client, reportError],
   );
 
-  /** Start, or resume, the Super-Agent conversation for the open folder once. */
-  const { startSessionFlow, setAgentError } = session;
-  const ensureSession = useCallback(() => {
-    if (!workspaceRoot || startedFor.current === workspaceRoot) return;
-    startedFor.current = workspaceRoot;
-    startSessionFlow(workspaceRoot).catch((err: unknown) => {
-      startedFor.current = null;
-      setAgentError(err instanceof Error ? err.message : "Failed to start the Super-Agent.");
-    });
-  }, [setAgentError, startSessionFlow, workspaceRoot]);
-
-  /** Opening the panel: refresh threads and make sure the conversation is there. */
-  const open = useCallback(() => {
-    void load();
-    ensureSession();
-  }, [ensureSession, load]);
-
   /** Run one thread action with the busy flag, then refresh the list and the open thread. */
   const runAction = useCallback(
     async (threadId: string, action: ThreadAction | undefined, done: string) => {
@@ -200,6 +185,19 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
 
   const approve = useCallback(
     (threadId: string) => void runAction(threadId, client.approveThread, "The thread is running"),
+    [client, runAction],
+  );
+  /** Allow or decline a running thread's request to reach named hosts (ADR-055). */
+  const answerHostRequest = useCallback(
+    (threadId: string, allow: boolean, requestId: string) => {
+      const answer = client.answerHostRequest;
+      if (!answer) return;
+      void runAction(
+        threadId,
+        (id) => answer.call(client, id, allow, requestId),
+        allow ? "The thread can reach that host until its run ends" : "The thread will go on without that host",
+      );
+    },
     [client, runAction],
   );
   /** Answer a Needs you item, then refresh the list (#564). */
@@ -378,6 +376,51 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     [client, loadDetail, reloadWorkspace, reportError, setError, setStatus],
   );
 
+  /** Apply several finished threads together. A long check goes on; polling follows it. */
+  const applyAll = useCallback(
+    async (threadIds: string[], skipCheck = false) => {
+      if (!client.applyThreads) return;
+      setBusy(true);
+      setError("");
+      try {
+        setThreads(await client.applyThreads(threadIds, skipCheck));
+      } catch (err) {
+        reportError(err, "The threads could not be applied.");
+        await load();
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, load, reportError, setError],
+  );
+
+  /** Take the last applied threads out of your files; edits made since stay. */
+  const undoApply = useCallback(async () => {
+    if (!client.undoApplyThreads) return;
+    setBusy(true);
+    setError("");
+    try {
+      const next = await client.undoApplyThreads();
+      setThreads(next);
+      setStatus(next.batch?.detail || "Undone");
+    } catch (err) {
+      reportError(err, "Could not undo.");
+    } finally {
+      setBusy(false);
+    }
+  }, [client, reportError, setError, setStatus]);
+
+  // The bridge writes your files when a batch ends or is undone: show them as they are now.
+  const batchStamp = threads?.batch?.stamp ?? 0;
+  const seenStamp = useRef<{ root: string; stamp: number } | null>(null);
+  const loaded = threads !== null;
+  useEffect(() => {
+    if (!loaded) return;
+    const seen = seenStamp.current;
+    seenStamp.current = { root: workspaceRoot, stamp: batchStamp };
+    if (seen && seen.root === workspaceRoot && seen.stamp !== batchStamp) void reloadWorkspace();
+  }, [batchStamp, loaded, reloadWorkspace, workspaceRoot]);
+
   /** Have a thread merge your current files into its work and resolve the clash. */
   const resolve = useCallback(
     async (threadId: string) => {
@@ -445,41 +488,51 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     [client, reportError, setError, setStatus],
   );
 
-  const reviewThreadDiff = useCallback(
-    async (thread: Pick<SuperThread, "id" | "title"> & { status?: SuperThread["status"] }) => {
-      if (!client.getSuperTicketDiff) return;
+  /** Show the changes of one or several threads in the review pane. */
+  const reviewThreadsDiff = useCallback(
+    async (list: (Pick<SuperThread, "id" | "title"> & { status?: SuperThread["status"] })[]) => {
+      const getDiff = client.getSuperTicketDiff?.bind(client);
+      if (!getDiff || list.length === 0) return;
+      const names = list.length === 1 ? list[0].title : `${list.length} threads`;
       setBusy(true);
       try {
-        const resp = await client.getSuperTicketDiff(thread.id);
-        const mapped: PendingDiffItem[] = resp.files.map((file) => ({
-          id: `super:${thread.id}:${file.path}`,
-          toolCallId: thread.id,
-          title: thread.title,
-          path: file.path,
-          oldText: file.oldText,
-          newText: file.newText,
-          // A merged thread's change is already in the branch; it is shown, not applied again.
-          applied: thread.status === "merged",
-        }));
+        const answers = await Promise.all(list.map((thread) => getDiff(thread.id)));
+        const mapped: PendingDiffItem[] = answers.flatMap((resp, index) =>
+          resp.files.map((file) => ({
+            id: `super:${list[index].id}:${file.path}`,
+            toolCallId: list[index].id,
+            title: list[index].title,
+            path: file.path,
+            oldText: file.oldText,
+            newText: file.newText,
+            // A merged thread's change is already in the branch; it is shown, not applied again.
+            applied: list[index].status === "merged",
+          })),
+        );
         if (mapped.length === 0) {
-          setStatus(`No changes found for ${thread.title}`);
+          setStatus(`No changes found for ${names}`);
           return;
         }
         const ids = new Set(mapped.map((m) => m.id));
         setDiffs((prev) => [...prev.filter((item) => !ids.has(item.id)), ...mapped]);
         reviewDiff(mapped[0].id);
       } catch (err) {
-        reportError(err, `Failed to load the diff for ${thread.title}`);
+        reportError(err, `Failed to load the diff for ${names}`);
       } finally {
         setBusy(false);
       }
     },
     [client, reportError, reviewDiff, setStatus],
   );
+  const reviewThreadDiff = useCallback(
+    (thread: Pick<SuperThread, "id" | "title"> & { status?: SuperThread["status"] }) => reviewThreadsDiff([thread]),
+    [reviewThreadsDiff],
+  );
 
   // Keep thread states fresh: fast while a thread or the Super-Agent works, slow otherwise.
   const active =
-    session.promptRunning ||
+    promptRunning ||
+    threads?.batch?.state === "working" ||
     (threads?.threads ?? []).some(
       (t) => t.live || t.status === "running" || t.status === "checking" || t.status === "queued",
     ) ||
@@ -523,7 +576,7 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
   // The open thread follows its list row: refetch its detail whenever the row changes.
   const row = threads?.threads.find((t) => t.id === selectedThreadId);
   const rowStamp = row
-    ? `${row.updated_at}|${row.steps}|${row.status}|${row.current_step}|${row.merge_blocked ?? ""}|${row.pr_url ?? ""}`
+    ? `${row.updated_at}|${row.steps}|${row.status}|${row.current_step}|${row.step_progress ?? ""}|${row.step_output ?? ""}|${row.merge_blocked ?? ""}|${row.pr_url ?? ""}`
     : "";
   useEffect(() => {
     if (selectedThreadId) void loadDetail(selectedThreadId);
@@ -540,7 +593,6 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     else setSwarmDetail(null);
   }, [loadSwarm, selectedSwarmId, swarmStamp]);
 
-  const { reset: resetSession } = session;
   const reset = useCallback(() => {
     setThreads(null);
     setSelectedThreadId(null);
@@ -549,16 +601,13 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     setSwarms(null);
     setSelectedSwarmId(null);
     setSwarmDetail(null);
-    resetSession();
-    startedFor.current = null;
-  }, [resetSession]);
+  }, []);
 
   const counts = threads?.counts ?? {};
   /** Merges that did not happen, or happened with a note, by thread. */
   const integrations: Record<string, ThreadIntegration> = {};
   for (const t of threads?.threads ?? []) if (t.integration) integrations[t.id] = t.integration;
   return {
-    session,
     threads: threads?.threads ?? [],
     counts,
     /** Threads with a worker on them, for the activity bar. */
@@ -587,8 +636,8 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     diffs,
     integrations,
     load,
-    open,
     approve,
+    answerHostRequest,
     resolveInbox,
     fixInbox,
     retry,
@@ -602,6 +651,10 @@ export function useSuperAgent({ client, acp, notices, reloadWorkspace, workspace
     message,
     saveSettings,
     reviewThreadDiff,
+    reviewThreadsDiff,
+    batch: threads?.batch ?? null,
+    applyAll,
+    undoApply,
     reset,
   };
 }

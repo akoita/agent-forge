@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import pathlib
 import shutil
 import subprocess
 import sys
@@ -735,6 +734,74 @@ class TestStudioWithoutWorkspace:
         names = [e["name"] for e in client.get("/workspace/tree").json()["entries"]]
         assert names == ["README.md"]
 
+    def test_a_conversation_without_a_project_gets_its_own_folder(self, tmp_path: Path) -> None:
+        from agent_forge.acp.scratch import scratch_root
+
+        alpha = tmp_path / "alpha"
+        alpha.mkdir()
+        client = TestClient(_make_folderless_app(tmp_path))
+        login = client.post("/auth/session", headers=_auth_headers({"Origin": _TEST_ORIGIN}))
+        csrf = {"X-CSRF-Token": login.json()["csrfToken"]}
+        client.post("/workspace/open", json={"path": str(alpha)}, headers=csrf)
+
+        assert client.post("/workspace/scratch").status_code == 403
+        assert not scratch_root().exists()
+        opened = client.post("/workspace/scratch", headers=csrf)
+        assert opened.status_code == 200
+        root = opened.json()["workspaceRoot"]
+        assert root == str(scratch_root())
+        assert scratch_root().stat().st_mode & 0o077 == 0
+
+        listing = client.get("/workspace/projects").json()
+        assert listing["projects"] == [
+            {"root": str(alpha), "name": "alpha"},
+            {"root": root, "name": "Conversations", "scratch": True},
+        ]
+        # The file list starts closed, and stays as the user leaves it.
+        layout = client.get("/settings/layout").json()["layout"]
+        assert layout["explorerCollapsed"] is True
+        layout["explorerCollapsed"] = False
+        client.post("/settings/layout", json=layout, headers=csrf)
+        client.post("/workspace/scratch", headers=csrf)
+        assert client.get("/settings/layout").json()["layout"]["explorerCollapsed"] is False
+        # The folder picker starts from the launch folder, not from in there.
+        assert client.get("/workspace/browse").json()["path"] == str(tmp_path.resolve())
+
+        # Each conversation's folder is served by itself, and saves the shared layout.
+        from agent_forge.acp.scratch import create_folder
+
+        for name in ("sess_a", "sess_b"):
+            (create_folder(name) / f"{name}.txt").write_text("x", encoding="utf-8")
+        here = {"X-Agent-Forge-Project": f"{root}/sess_a"}
+        tree = client.get("/workspace/tree", headers=here).json()["entries"]
+        assert [e["name"] for e in tree] == ["sess_a.txt"]
+        saved = client.get("/settings/layout", headers=here).json()["layout"]
+        assert saved["explorerCollapsed"] is False
+        client.post("/settings/layout", json=saved, headers={**csrf, **here})
+        elsewhere = {"X-Agent-Forge-Project": f"{root}/sess_a/../.."}
+        assert client.get("/workspace/tree", headers=elsewhere).status_code == 409
+        assert len(client.get("/workspace/projects").json()["projects"]) == 2
+
+        # Closed, it is not offered as a recent project.
+        closed = client.post("/workspace/projects/close", json={"path": root}, headers=csrf)
+        assert [p["root"] for p in closed.json()["projects"]] == [str(alpha)]
+        assert closed.json()["recent"] == []
+        assert client.get("/workspace/tree", headers=here).status_code == 409
+
+    def test_scratch_folder_stays_out_of_the_key_folder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from agent_forge.acp.scratch import scratch_root
+        from agent_forge.sandbox.base import validate_ro_bind_path
+
+        monkeypatch.delenv("AGENT_FORGE_STUDIO_CONVERSATIONS_DIR")
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+        assert scratch_root() == tmp_path.resolve() / "agent-forge" / "conversations"
+        monkeypatch.setenv("XDG_DATA_HOME", "relative")
+        assert not scratch_root().is_relative_to(tmp_path)
+        assert "relative" not in scratch_root().parts
+        assert validate_ro_bind_path(str(scratch_root()))
+
     def test_several_projects_stay_open_and_requests_pick_one(self, tmp_path: Path) -> None:
         alpha = tmp_path / "alpha"
         beta = tmp_path / "beta"
@@ -881,39 +948,61 @@ class TestStudioAutoConnect:
         evil = client.post("/auth/session/resume", headers={"Origin": "https://evil.example.com"})
         assert evil.status_code == 403
 
-    def test_cli_studio_opens_a_private_redirect_with_the_token_in_the_fragment(
+    def test_cli_studio_opens_an_http_link_with_a_single_use_token(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # A snap or Flatpak browser cannot read a private file under /tmp, so
+        # Studio opens a plain http link whose token works once (first-run fix).
         called: dict[str, Any] = {}
         fake_uvicorn = types.ModuleType("uvicorn")
-
-        def _fake_run(app: Any, *, host: str, port: int) -> None:
-            called["app"] = app
-            opened = pathlib.Path(called["opened"].removeprefix("file://"))
-            called["page"] = opened.read_text(encoding="utf-8")
-            called["mode"] = opened.stat().st_mode & 0o777
-            called["file"] = opened
-
-        fake_uvicorn.run = _fake_run  # type: ignore[attr-defined]
+        fake_uvicorn.run = lambda app, **_kw: called.setdefault("app", app)  # type: ignore[attr-defined]
         monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
-        monkeypatch.setattr("webbrowser.open", lambda url: called.setdefault("opened", url))
+        monkeypatch.setattr("webbrowser.open", lambda url: bool(called.setdefault("opened", url)))
         monkeypatch.delenv("AGENT_FORGE_ACP_TOKEN", raising=False)
         monkeypatch.chdir(tmp_path)
 
         with patch("agent_forge.cli.runs.load_config", return_value=ForgeConfig()):
             result = CliRunner().invoke(main, ["studio", "--no-rebuild-ui"])
         assert result.exit_code == 0, result.output
-        assert called["opened"].startswith("file://")
-        assert "#token=" not in called["opened"]
-        assert "http://127.0.0.1:8765/#token=" in called["page"]
-        assert called["mode"] == 0o600
-        assert not called["file"].exists()
+        assert called["opened"].startswith("http://127.0.0.1:8765/#token=")
+        launch = called["opened"].split("#token=")[1]
+        printed = result.output.split("#token=")[1].split()[0]
+        # The printed link carries the real token; the opened one does not.
+        assert launch != printed
+        assert "No browser opened" not in result.output
 
-        token = called["page"].split("#token=")[1].split('"')[0]
-        # The generated token is shown once, since nothing else reveals it.
-        assert token in result.output
-        login = TestClient(called["app"]).post(
-            "/auth/session",
-            headers={"Authorization": f"Bearer {token}", "Origin": "http://127.0.0.1:8765"},
-        )
-        assert login.status_code == 200
+        client = TestClient(called["app"])
+        headers = {"Authorization": f"Bearer {launch}", "Origin": "http://127.0.0.1:8765"}
+        assert client.post("/auth/session", headers=headers).status_code == 200
+        # Used once, the launch token is dead.
+        assert client.post("/auth/session", headers=headers).status_code == 401
+        real = {"Authorization": f"Bearer {printed}", "Origin": "http://127.0.0.1:8765"}
+        assert client.post("/auth/session", headers=real).status_code == 200
+
+    def test_cli_studio_says_so_when_no_browser_opens(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake_uvicorn = types.ModuleType("uvicorn")
+        fake_uvicorn.run = lambda *_a, **_kw: None  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
+        monkeypatch.setattr("webbrowser.open", lambda _url: False)
+        monkeypatch.delenv("AGENT_FORGE_ACP_TOKEN", raising=False)
+        monkeypatch.chdir(tmp_path)
+
+        with patch("agent_forge.cli.runs.load_config", return_value=ForgeConfig()):
+            result = CliRunner().invoke(main, ["studio", "--no-rebuild-ui"])
+        assert result.exit_code == 0, result.output
+        assert "No browser opened. Open the connect link above" in " ".join(result.output.split())
+
+    def test_launch_token_expires(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from agent_forge.acp.ws_transport import ACPTransportAuth
+
+        auth = ACPTransportAuth(bearer_token="real")  # noqa: S106
+        auth.add_launch_token("once", ttl_seconds=5)
+        clock = [1000.0]
+        monkeypatch.setattr("agent_forge.acp.ws_transport.time.monotonic", lambda: clock[0])
+        auth.add_launch_token("later", ttl_seconds=5)
+        clock[0] += 6
+        assert not auth.consume_launch_token("Bearer later")
+        assert not auth.consume_launch_token("Basic once")
+        assert not auth.consume_launch_token(None)

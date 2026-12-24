@@ -32,7 +32,7 @@ const models: SessionConfigOption[] = [
     currentValue: "gemini-4-neon",
     options: [
       { value: "gemini-4-neon", name: "gemini-4-neon" },
-      { value: "gemini-4-hydrogen", name: "gemini-4-hydrogen" },
+      { value: "gemini-helium", name: "gemini-helium" },
     ],
   },
 ];
@@ -68,8 +68,8 @@ describe("error card", () => {
       />,
     );
     await user.click(screen.getByRole("button", { name: "Choose another model" }));
-    await user.selectOptions(screen.getByLabelText(/Model for the next turn/), "gemini-4-hydrogen");
-    expect(onChangeConfig).toHaveBeenCalledWith("model", "gemini-4-hydrogen");
+    await user.selectOptions(screen.getByLabelText(/Model for the next turn/), "gemini-helium");
+    expect(onChangeConfig).toHaveBeenCalledWith("model", "gemini-helium");
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalled();
   });

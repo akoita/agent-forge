@@ -21,7 +21,7 @@ const modelOption: SessionConfigOption = {
   currentValue: "claude-haiku-5-5",
   options: [
     { value: "claude-haiku-5-5", name: "claude-haiku-5-5" },
-    { value: "claude-sonnet-5-5", name: "claude-sonnet-5-5" },
+    { value: "claude-sonnet-5-6", name: "claude-sonnet-5-6" },
   ],
 };
 
@@ -153,6 +153,7 @@ describe("PromptComposer", () => {
         { kind: "symbol", label: "Pet.adopt", path: "src/models/pet.py", line: 7, detail: "def adopt(self)" },
         { kind: "folder", label: "src/", path: "src" },
       ],
+      "agent",
     );
     expect(screen.queryByRole("list", { name: "Attached context" })).not.toBeInTheDocument();
   });
@@ -275,8 +276,9 @@ describe("PromptComposer", () => {
         onCancel={() => {}}
       />,
     );
-    await user.selectOptions(screen.getByLabelText("Model"), "claude-sonnet-5-5");
-    expect(onChangeConfig).toHaveBeenCalledWith("model", "claude-sonnet-5-5");
+    await user.click(screen.getByRole("button", { name: /^Model:/ }));
+    await user.click(screen.getByRole("option", { name: /claude-sonnet-5-6/ }));
+    expect(onChangeConfig).toHaveBeenCalledWith("model", "claude-sonnet-5-6");
     act(() => ref.current?.setDraft("Run the tests"));
     expect(screen.getByLabelText("Agent prompt")).toHaveValue("Run the tests");
     expect(screen.getByLabelText("Agent prompt")).toHaveFocus();
@@ -323,7 +325,7 @@ describe("PromptComposer settings chips", () => {
         onCancel={() => {}}
       />,
     );
-    expect(screen.getByLabelText("Model").closest("label")).toHaveAttribute(
+    expect(screen.getByRole("button", { name: /^Model:/ })).toHaveAttribute(
       "title",
       "Model: claude-haiku-5-5 · anthropic (Active session model)",
     );
@@ -367,7 +369,7 @@ describe("PromptComposer settings chips", () => {
     const effort = screen.getByLabelText("Effort").closest("label");
     expect(effort).toHaveClass("composer-chip-named");
     expect(effort).toHaveTextContent(/^Effort/);
-    expect(screen.getByLabelText("Model").closest("label")).not.toHaveClass("composer-chip-named");
+    expect(screen.getByRole("button", { name: /^Model:/ })).not.toHaveClass("composer-chip-named");
     // Mode offers Code Mode, so the Execution chip would only repeat it.
     expect(screen.queryByLabelText("Execution")).not.toBeInTheDocument();
   });

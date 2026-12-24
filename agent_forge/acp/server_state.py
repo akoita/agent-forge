@@ -16,21 +16,13 @@ from agent_forge.acp.protocol import (
     EFFORT_LEVELS,
     LEGACY_MODE_IDS,
 )
-from agent_forge.acp.session_plan import (
-    PLAN_MODE_ID,
-    apply_agent_update,
-    load_plan,
-    save_plan,
-)
+from agent_forge.acp.session_plan import PLAN_MODE_ID
 from agent_forge.acp.session_worktrees import (
     WORKTREE_KEY,
     SessionWorktree,
 )
 from agent_forge.acp.staging import STAGED_DIR_KEY
-from agent_forge.acp.supervisor import (
-    AGENT_ROLE,
-    SUPERVISOR_ROLE,
-)
+from agent_forge.agent.access import shell_command
 from agent_forge.agent.approvals import (
     ApprovalGate,
     ApprovalRequest,
@@ -47,6 +39,11 @@ from agent_forge.agent.session import DevSession, SessionStore, SessionSummary
 from agent_forge.config import ForgeConfig, MCPServerSettings
 from agent_forge.observability import get_logger
 from agent_forge.orchestration.events import EventBus
+from agent_forge.super_agent.supervisor import (
+    AGENT_ROLE,
+    SUPERVISOR_ROLE,
+)
+from agent_forge.super_agent.turn import super_agent_approval_mode
 from agent_forge.tools.base import WORKSPACE_ROOT, Tool, ToolResult, validate_path
 from agent_forge.tools.sandbox_permission import (
     is_session_grantable,
@@ -55,16 +52,15 @@ from agent_forge.workspace_root import sandbox_root
 
 if TYPE_CHECKING:
     from agent_forge.acp.model_check import ModelCheckCache
-    from agent_forge.acp.server import ACPServer
     from agent_forge.acp.session_checkpoints import (
         SessionCheckpoints,
     )
-    from agent_forge.acp.super_swarms import SwarmService
-    from agent_forge.acp.super_threads import ThreadService
     from agent_forge.agent.context import ContextEngine
     from agent_forge.llm.base import ImageContent
     from agent_forge.sandbox.base import Sandbox
     from agent_forge.sandbox.warm import WarmSandboxPool
+    from agent_forge.super_agent.super_swarms import SwarmService
+    from agent_forge.super_agent.super_threads import ThreadService
 
 logger = get_logger("acp")
 
@@ -161,6 +157,39 @@ class ACPSession:
     """1-based number of the turn in flight, for its checkpoints."""
     role: str = AGENT_ROLE
     """``agent`` for a coding chat, ``supervisor`` for the Super-Agent chat that runs threads."""
+    turn_role: str = ""
+    """Who takes the turn in flight (RFC-011); empty between turns."""
+    supervisor_categories: set[str] = field(default_factory=set)
+    """Categories the user always allows for the Super-Agent, apart from the Agent's."""
+
+    @property
+    def acting_role(self) -> str:
+        """The role whose tools and limits apply now: the turn's, else the session's."""
+        return self.turn_role or self.role
+
+    @property
+    def read_only(self) -> bool:
+        """Whether the mode promises that nothing changes (Ask and Plan)."""
+        return self.mode_id in _READ_ONLY_MODES
+
+    @property
+    def acting_approval_mode(self) -> str:
+        """The approval mode of the acting role; "" leaves it to the server's default."""
+        if self.approval_mode == "deny" or self.read_only:
+            return "deny"
+        if self.acting_role == SUPERVISOR_ROLE:
+            return super_agent_approval_mode(self.approval_mode)
+        if self.role == SUPERVISOR_ROLE:
+            # The session keeps the supervisor's "prompt"; an Agent turn follows its level.
+            return LEVEL_APPROVAL_MODE[self.permission_level]
+        return self.approval_mode
+
+    @property
+    def acting_categories(self) -> set[str]:
+        """The "always allow" answers of the acting role; one role's never cover the other."""
+        if self.acting_role == SUPERVISOR_ROLE:
+            return self.supervisor_categories
+        return self.allowed_categories
 
     def __post_init__(self) -> None:
         if self.dev_session is None:
@@ -203,25 +232,6 @@ RunExecutor = Callable[
     [ACPSession, str, ForgeConfig, AgentConfig, EventBus, ApprovalGate, CancellationToken],
     Awaitable[AgentRun],
 ]
-
-
-class _SessionPlanBoard:
-    """The ``update_plan`` tool's view of one session's plan document (#346)."""
-
-    def __init__(self, server: ACPServer, session: ACPSession) -> None:
-        self._server = server
-        self._session = session
-
-    async def update_from_agent(self, steps: list[dict[str, Any]]) -> str:
-        dev = self._session.dev_session
-        if dev is None:
-            return "No session to keep a plan in."
-        plan = load_plan(dev)
-        text = apply_agent_update(plan, steps)
-        save_plan(dev, plan)
-        self._server.persist_session(self._session)
-        await self._server.send_plan(self._session, plan)
-        return text
 
 
 class _ClientBufferReadFileTool(Tool):
@@ -308,7 +318,7 @@ def _permission_options(request: ApprovalRequest) -> list[dict[str, str]]:
         options.append(
             {"optionId": "allow_always", "name": "Always allow category", "kind": "allow_always"}
         )
-    if _shell_command(request):
+    if shell_command(request):
         options.append(
             {
                 "optionId": ALLOW_PATTERN_OPTION,
@@ -318,13 +328,6 @@ def _permission_options(request: ApprovalRequest) -> list[dict[str, str]]:
         )
     options.append({"optionId": "reject_once", "name": "Reject", "kind": "reject_once"})
     return options
-
-
-def _shell_command(request: ApprovalRequest) -> str:
-    if request.tool_name not in ("run_shell", "shell_start"):
-        return ""
-    command = request.arguments.get("command")
-    return command if isinstance(command, str) else ""
 
 
 def _clamp_protocol_version(raw_version: Any) -> int:
@@ -415,6 +418,7 @@ def _map_session_summary(summary: SessionSummary) -> dict[str, Any]:
             "outcome": summary.last_outcome,
             "forkedFrom": summary.forked_from or None,
             "worktreeBranch": summary.worktree_branch or None,
+            "archived": summary.archived,
         },
     }
 
@@ -494,3 +498,8 @@ class _ServerState:
         def _session_modes_and_config(self, session: ACPSession) -> dict[str, Any]: ...
 
         def _session_folders(self, cwd: str) -> set[str]: ...
+
+        def _stored_session(self, raw_id: Any) -> Any: ...
+
+        @property
+        def thread_service(self) -> ThreadService: ...

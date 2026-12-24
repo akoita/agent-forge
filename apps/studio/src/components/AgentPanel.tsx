@@ -1,5 +1,7 @@
-import { memo, useCallback, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { useFollowBottom } from "../hooks/useFollowBottom";
+import { useHeaderSlot } from "../state/headerSlot";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import type {
   ACPConnectionState,
@@ -13,12 +15,14 @@ import type {
   RewindScope,
   SessionConfigOption,
   SessionInfo,
+  SessionRole,
   UsageReport,
 } from "../types/acp";
 import type { SandboxImageClient, TreeEntry } from "../types/workspace";
 import { ApprovalDialog } from "./ApprovalDialog";
 import { NetworkStatusLine } from "./NetworkStatusLine";
-import { RunMeter } from "./RunMeter";
+import { ProofTrail } from "./ProofTrail";
+import { RunMeter, meterMatters } from "./RunMeter";
 import { TurnReceiptCard } from "./TurnReceiptCard";
 import { ForkMenu, RewindMenu } from "./RewindMenu";
 import { ErrorCard } from "./ErrorCard";
@@ -26,10 +30,11 @@ import { ModelHealthNotice } from "./ModelHealthNotice";
 import { ContextIcon, PromptComposer, type ComposerHandle, type MentionProvider } from "./PromptComposer";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { ActivityGroup, ThoughtLine, type ActivityStep } from "./ActivityGroup";
+import { AGENT_ROLES, TurnRoleChip } from "./TurnRole";
 import { ToolCallCard, type ToolCallEntry } from "./ToolCallCard";
 import { CopyButton } from "./CopyButton";
 import { ResizeHandle } from "./ResizeHandle";
-import { conversationMarkdown } from "../utils/conversation";
+import { turnMarks } from "../utils/turns";
 import { imageDataUrl, type PromptImage } from "../utils/promptImages";
 
 export interface StarterPrompt {
@@ -44,6 +49,17 @@ const STARTER_PROMPTS: StarterPrompt[] = [
   { label: "Start the dev server", text: "Start this project's dev server in the background and tell me its port." },
   { label: "Find a bug", text: "Look for a likely bug in this codebase, show me where, and propose a fix." },
 ];
+
+/** The same, for a conversation without a project. */
+export const SCRATCH_STARTERS: StarterPrompt[] = [
+  { label: "Explain an idea", text: "Explain how public-key encryption works to someone new to it." },
+  { label: "Write a small script", text: "Write a small script that renames photos by the date they were taken." },
+  { label: "Plan something new", text: "Help me plan a new project. Ask me what you need to know first." },
+  { label: "Compare two options", text: "Compare two ways to store an app's data, and tell me when to pick each." },
+];
+export const SCRATCH_INTRO =
+  "Ask anything below. You don't need a project: files the agent makes stay in a private folder.";
+export const SCRATCH_AGENT_HINT = "With you, in a private folder. You see each step and can undo the turn.";
 
 type TimelineRow =
   | { kind: "entry"; entry: TimelineEntry }
@@ -135,7 +151,7 @@ export interface AgentPanelProps {
   onSelectSession: (sessionId: string) => void;
   onNewSession: () => void;
   onChangeConfig: (configId: string, value: string) => void;
-  onSendPrompt: (text: string, images: PromptImage[], context?: PromptContext[]) => void;
+  onSendPrompt: (text: string, images: PromptImage[], context?: PromptContext[], role?: SessionRole) => void;
   onCancelTurn: () => void;
   onRespondPermission: (requestId: number, optionId: string, pattern?: string) => void;
   onOpenLocation: (path: string, line: number | null) => void;
@@ -150,6 +166,8 @@ export interface AgentPanelProps {
   /** Set when the selected provider has no API key; the prompt box then offers "Add key". */
   missingKey?: { provider: string; label: string; envVar: string } | null;
   onAddKey?: (provider: string) => void;
+  /** Providers without an API key; the model picker marks their models. */
+  keylessProviders?: ReadonlySet<string>;
   /** Builds a missing bundled sandbox image from an error card. */
   sandboxImages?: SandboxImageClient;
   /** Whether the session's model answered a minimal request. */
@@ -161,14 +179,18 @@ export interface AgentPanelProps {
   onRewindTurn?: (turn: number, scope: RewindScope) => void;
   /** Start a new session from a turn; absent when the bridge cannot fork. */
   onForkTurn?: (turn: number, code: boolean) => void;
-  /** Header title; the Super-Agent reuses this panel with its own. */
-  title?: string;
-  ariaLabel?: string;
-  /** Who answers in the timeline. */
-  assistantLabel?: string;
+  /** Who takes the next message; with `onTurnRoleChange`, the prompt box offers the switch. */
+  turnRole?: SessionRole;
+  onTurnRoleChange?: (role: SessionRole) => void;
   starterPrompts?: StarterPrompt[];
   /** First line of the empty conversation. */
   emptyIntro?: string;
+  /** Shown under the starters, such as a way to open a project. */
+  emptyFooter?: ReactNode;
+  /** Offer the dry run under the starters; off where there is no file for it to read. */
+  dryRunIntro?: boolean;
+  /** What the Agent role does here, when it does not work in a project's folder. */
+  agentHint?: string;
   /** Shown in the header after the session controls, such as a thread summary. */
   headerMiddle?: ReactNode;
   /** Controls at the end of the header, such as a settings button. */
@@ -184,8 +206,6 @@ export interface AgentPanelProps {
   onSideWidthChange?: (width: number) => void;
   className?: string;
   composerPlaceholder?: string;
-  /** Hide the session picker, the usage meter and turn receipts. */
-  minimalChrome?: boolean;
   /** Render a tool call as its own row, for example as a card; return null for the default. */
   renderToolCall?: (entry: ToolCallEntry) => ReactNode | null;
   /** Shown after the conversation, above the prompt box. */
@@ -267,6 +287,7 @@ export function AgentPanel({
   mentions,
   missingKey = null,
   onAddKey,
+  keylessProviders,
   sandboxImages,
   draftStore,
   composerRef,
@@ -275,9 +296,8 @@ export function AgentPanel({
   onDryRun,
   onRewindTurn,
   onForkTurn,
-  title = "Agent",
-  ariaLabel = "ACP Agent Panel",
-  assistantLabel = "Agent",
+  turnRole = "agent",
+  onTurnRoleChange,
   starterPrompts = STARTER_PROMPTS,
   emptyIntro = "What should the agent do? Type below, or start from one of these:",
   headerMiddle,
@@ -288,8 +308,10 @@ export function AgentPanel({
   sideWidth,
   onSideWidthChange,
   className,
+  dryRunIntro = true,
+  emptyFooter,
+  agentHint,
   composerPlaceholder,
-  minimalChrome = false,
   renderToolCall,
   timelineFooter,
   planSlot,
@@ -304,18 +326,66 @@ export function AgentPanel({
     return null;
   }, [timeline]);
   const onTimelineScroll = useFollowBottom(timelineRef, timeline, `${activeSessionId ?? ""}:${lastPromptId ?? ""}`);
+  const waiting = pendingPermission !== null;
+  const marks = useMemo(
+    () => turnMarks(timeline, { running: promptRunning, waiting }),
+    [timeline, promptRunning, waiting],
+  );
+  // One turn needs no map of the conversation.
+  const trailShown = marks.length > 1;
+  const [readingTurn, setReadingTurn] = useState<number | null>(null);
+  // A jump near the end cannot bring its turn to the top: the turn picked still counts as the one read.
+  const jumping = useRef(false);
+  const updateReadingTurn = useCallback(() => {
+    if (jumping.current) return;
+    const box = timelineRef.current;
+    if (!box) return;
+    const heads = Array.from(box.querySelectorAll<HTMLElement>("[data-turn]"));
+    const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 8;
+    // The turn whose prompt last passed the top of the view.
+    const line = box.getBoundingClientRect().top + 48;
+    const read = atEnd ? heads.at(-1) : heads.filter((el) => el.getBoundingClientRect().top <= line).at(-1);
+    setReadingTurn(Number((read ?? heads[0])?.dataset.turn) || null);
+  }, []);
+  useEffect(() => {
+    if (trailShown) updateReadingTurn();
+  }, [trailShown, marks.length, updateReadingTurn]);
+  const jumpToTurn = useCallback((turn: number) => {
+    const head = timelineRef.current?.querySelector<HTMLElement>(`[data-turn="${turn}"]`);
+    jumping.current = true;
+    head?.scrollIntoView?.({ block: "start" });
+    setReadingTurn(turn);
+    // The scroll event comes with the next frame.
+    setTimeout(() => {
+      jumping.current = false;
+    }, 100);
+  }, []);
   const composer = composerRef ?? localComposerRef;
   const composerEnabled = connected && Boolean(activeSessionId);
   const currentProvider = configOptions.find((opt) => opt.id === "provider")?.currentValue ?? "";
-  // Turn number of each user message and receipt, for rewinding.
-  const turnOf = useMemo(() => {
-    const map = new Map<string, number>();
+  // The "Add key" notice above the prompt box shows whenever the model has no key.
+  const keyNoticeShown = Boolean(missingKey && onAddKey);
+  // Turn number of each user message and receipt, for rewinding, and who took each entry's turn.
+  const { turnOf, roleOf, firstHandover, lastHandover } = useMemo(() => {
+    const turns = new Map<string, number>();
+    const roles = new Map<string, SessionRole>();
     let turn = 0;
+    let role: SessionRole = "agent";
+    let first = 0;
+    let last = 0;
     for (const entry of timeline) {
-      if (entry.kind === "user") turn += 1;
-      if (entry.kind === "user" || entry.kind === "receipt") map.set(entry.id, turn);
+      if (entry.kind === "user") {
+        turn += 1;
+        role = entry.role ?? "agent";
+        if (role === "supervisor") {
+          first ||= turn;
+          last = turn;
+        }
+      }
+      if (entry.kind === "user" || entry.kind === "receipt") turns.set(entry.id, turn);
+      roles.set(entry.id, role);
     }
-    return map;
+    return { turnOf: turns, roleOf: roles, firstHandover: first, lastHandover: last };
   }, [timeline]);
   const history = useMemo(
     () =>
@@ -332,95 +402,66 @@ export function AgentPanel({
     [timeline, promptRunning, renderToolCall],
   );
   const openFile = useCallback((path: string) => onOpenLocation(path, null), [onOpenLocation]);
+  const headerSlot = useHeaderSlot();
 
   function seedPrompt(text: string): void {
     const handle = typeof composer === "object" && composer !== null ? composer.current : null;
     handle?.setDraft(text);
   }
 
+  const header = (
+    <div className="agent-panel-header" role="group" aria-label="Chat controls">
+      <div className="agent-session-bar">
+        <label htmlFor="acp-session-select" className="sr-only">
+          ACP Session
+        </label>
+        <select
+          id="acp-session-select"
+          className="agent-select"
+          value={activeSessionId ?? ""}
+          disabled={!connected || promptRunning}
+          onChange={(ev) => onSelectSession(ev.target.value)}
+        >
+          {!activeSessionId ? <option value="">No active session</option> : null}
+          {activeSessionId && !sessions.some((s) => s.sessionId === activeSessionId) ? (
+            <option value={activeSessionId}>{activeSessionId}</option>
+          ) : null}
+          {sessions.map((sess) => (
+            <option key={sess.sessionId} value={sess.sessionId}>
+              {sess.title || sess.sessionId}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={!connected || promptRunning}
+          title={promptRunning ? "Wait for the current reply to finish" : "New conversation. Threads keep running."}
+          onClick={onNewSession}
+        >
+          New
+        </button>
+      </div>
+      {headerMiddle}
+      {/* The top bar's status pill says when a turn runs; this one is only about the connection. */}
+      {connectionState === "connected" ? null : (
+        <span className={`agent-conn-pill state-${connectionState}`}>{connectionState}</span>
+      )}
+      {headerExtra}
+    </div>
+  );
+
   return (
     <aside
       className={className ? `studio-agent-slot ${className}` : "studio-agent-slot"}
-      aria-label={ariaLabel}
+      aria-label="Chat"
     >
-      <div className="agent-panel-header">
-        <span className="agent-panel-title">{title}</span>
-        {minimalChrome ? (
-          <button
-            type="button"
-            className="btn-secondary agent-new-chat"
-            disabled={!connected || promptRunning}
-            title={
-              promptRunning
-                ? "Wait for the current reply to finish"
-                : "Start a fresh conversation. Your threads keep running and stay under All threads."
-            }
-            onClick={onNewSession}
-          >
-            New chat
-          </button>
-        ) : (
-        <div className="agent-session-bar">
-          <label htmlFor="acp-session-select" className="sr-only">
-            ACP Session
-          </label>
-          <select
-            id="acp-session-select"
-            className="agent-select"
-            value={activeSessionId ?? ""}
-            disabled={!connected || promptRunning}
-            onChange={(ev) => onSelectSession(ev.target.value)}
-          >
-            {!activeSessionId ? <option value="">No active session</option> : null}
-            {activeSessionId && !sessions.some((s) => s.sessionId === activeSessionId) ? (
-              <option value={activeSessionId}>{activeSessionId}</option>
-            ) : null}
-            {sessions.map((sess) => (
-              <option key={sess.sessionId} value={sess.sessionId}>
-                {sess.title || sess.sessionId}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={!connected || promptRunning}
-            onClick={onNewSession}
-          >
-            New
-          </button>
-        </div>
-        )}
-        {headerMiddle}
-        {timeline.some((entry) => entry.kind === "user" || entry.kind === "assistant") ? (
-          <CopyButton
-            text={() => conversationMarkdown(timeline, assistantLabel)}
-            label="Copy the whole conversation as Markdown"
-            className="btn-secondary agent-copy-chat"
-          >
-            Copy chat
-          </CopyButton>
-        ) : null}
-        {minimalChrome && connectionState === "connected" && !promptRunning ? null : (
-          <span className={`agent-conn-pill state-${connectionState}`}>
-            {promptRunning ? "running" : connectionState}
-          </span>
-        )}
-        {headerExtra}
-      </div>
+      {headerSlot ? createPortal(header, headerSlot) : header}
 
       {topSlot}
 
       {bodyOverride ?? (
       <SplitBody side={sidePanel} width={sideWidth} onWidthChange={onSideWidthChange}>
-
-      {minimalChrome ? null : (
-        <RunMeter
-          report={usage}
-          running={promptRunning}
-          onSwitchModel={(model) => onChangeConfig("model", model)}
-        />
-      )}
 
       {agentError ? (
         <div className="agent-error-banner" role="alert">
@@ -448,194 +489,202 @@ export function AgentPanel({
         </div>
       ) : null}
 
-      <div className="agent-timeline" ref={timelineRef} onScroll={onTimelineScroll}>
-        {timeline.length === 0 ? (
-          <div className="empty-hint">
-            {composerEnabled ? (
-              <div className="starter-prompts">
-                <ModelHealthNotice
-                  health={
-                    // The "Add key" notice above the prompt box already says this.
-                    missingKey && modelHealth.status === "error" && modelHealth.error.code === "missing_key"
-                      ? { status: "unknown" }
-                      : modelHealth
-                  }
-                  onAddKey={onAddKey ? () => onAddKey(currentProvider) : undefined}
-                  configOptions={configOptions}
-                  onChangeConfig={onChangeConfig}
-                  onRecheck={onRecheckModel}
-                  onNewSession={onNewSession}
-                  onDryRun={onDryRun}
-                />
-                <p>{emptyIntro}</p>
-                <div className="starter-grid">
-                  {starterPrompts.map((starter) => (
-                    <button
-                      key={starter.label}
-                      type="button"
-                      className="starter-card"
-                      onClick={() => seedPrompt(starter.text)}
-                    >
-                      <span className="starter-label">{starter.label}</span>
-                      <span className="starter-text">{starter.text}</span>
-                    </button>
-                  ))}
-                </div>
-                {onDryRun && modelHealth.status !== "error" ? (
-                  <p className="model-health-dry">
-                    New here?{" "}
-                    <button type="button" className="link-button" onClick={onDryRun}>
-                      Try a dry run
-                    </button>
-                    : a scripted model lists this folder, reads a file and runs one command. No key,
-                    no cost, nothing changed.
-                  </p>
-                ) : null}
-              </div>
-            ) : connected ? (
-              "Starting a session..."
-            ) : (
-              "Connect to the ACP bridge to start a coding session."
-            )}
-          </div>
-        ) : (
-          rows.map((row) => {
-            if (row.kind === "group") {
-              return (
-                <div key={row.id} className="timeline-item">
-                  <ActivityGroup
-                    steps={row.steps}
-                    live={row.live}
-                    onOpenLocation={onOpenLocation}
-                    onReviewDiff={onReviewDiff}
+      <div className={`agent-conversation${trailShown ? " has-trail" : ""}`}>
+        {trailShown ? <ProofTrail marks={marks} current={readingTurn} onJump={jumpToTurn} /> : null}
+        <div
+          className="agent-timeline"
+          ref={timelineRef}
+          onScroll={() => {
+            onTimelineScroll();
+            if (trailShown) updateReadingTurn();
+          }}
+        >
+          {timeline.length === 0 ? (
+            <div className="empty-hint">
+              {composerEnabled ? (
+                <div className="starter-prompts">
+                  <ModelHealthNotice
+                    health={
+                      // The "Add key" notice above the prompt box already says this.
+                      keyNoticeShown && modelHealth.status === "error" && modelHealth.error.code === "missing_key"
+                        ? { status: "unknown" }
+                        : modelHealth
+                    }
+                    onAddKey={onAddKey ? () => onAddKey(currentProvider) : undefined}
+                    configOptions={configOptions}
+                    onChangeConfig={onChangeConfig}
+                    onRecheck={onRecheckModel}
+                    onNewSession={onNewSession}
+                    onDryRun={onDryRun}
                   />
+                  <p>{emptyIntro}</p>
+                  <div className="starter-grid">
+                    {starterPrompts.map((starter) => (
+                      <button
+                        key={starter.label}
+                        type="button"
+                        className="starter-card"
+                        onClick={() => seedPrompt(starter.text)}
+                      >
+                        <span className="starter-label">{starter.label}</span>
+                        <span className="starter-text">{starter.text}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {emptyFooter}
+                  {/* Without a key the dry run is the way to try Studio, so it stays offered (#711). */}
+                  {onDryRun && dryRunIntro && (modelHealth.status !== "error" || keyNoticeShown) ? (
+                    <p className="model-health-dry">
+                      New here?{" "}
+                      <button type="button" className="link-button" onClick={onDryRun}>
+                        Try a dry run
+                      </button>
+                      : a scripted model lists this folder, reads a file and runs one command. No key,
+                      no cost, nothing changed.
+                    </p>
+                  ) : null}
                 </div>
-              );
-            }
-            const entry = row.entry;
-            if (entry.kind === "user") {
-              return (
-                <div key={entry.id} className="timeline-item timeline-msg timeline-user">
-                  <div className="timeline-role">
-                    <span className="timeline-role-name">You</span>
-                    {entry.text ? (
-                      <CopyButton text={entry.text} label="Copy message" className="timeline-copy" />
+              ) : connected ? (
+                "Starting a session..."
+              ) : (
+                "Connect to the ACP bridge to start a coding session."
+              )}
+            </div>
+          ) : (
+            rows.map((row) => {
+              if (row.kind === "group") {
+                return (
+                  <div key={row.id} className="timeline-item">
+                    <ActivityGroup
+                      steps={row.steps}
+                      live={row.live}
+                      onOpenLocation={onOpenLocation}
+                      onReviewDiff={onReviewDiff}
+                    />
+                  </div>
+                );
+              }
+              const entry = row.entry;
+              if (entry.kind === "user") {
+                return (
+                  <div key={entry.id} className="timeline-item timeline-msg timeline-user" data-turn={turnOf.get(entry.id)}>
+                    <div className="timeline-role">
+                      <span className="timeline-role-name">You</span>
+                      {firstHandover > 0 ? <TurnRoleChip role={entry.role ?? "agent"} /> : null}
+                      {entry.text ? (
+                        <CopyButton text={entry.text} label="Copy message" className="timeline-copy" />
+                      ) : null}
+                      {onRewindTurn && turnOf.get(entry.id) ? (
+                        <RewindMenu
+                          turn={turnOf.get(entry.id)!}
+                          disabled={promptRunning}
+                          keepsThreads={turnOf.get(entry.id)! <= lastHandover}
+                          onRewind={onRewindTurn}
+                        />
+                      ) : null}
+                      {onForkTurn && turnOf.get(entry.id) ? (
+                        <ForkMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onFork={onForkTurn} />
+                      ) : null}
+                    </div>
+                    {entry.images && entry.images.length > 0 ? (
+                      <div className="timeline-images">
+                        {entry.images.map((img, idx) => (
+                          <img
+                            key={`${entry.id}-img-${idx}`}
+                            className="timeline-image"
+                            src={imageDataUrl(img)}
+                            alt={`Attached image ${idx + 1}`}
+                          />
+                        ))}
+                      </div>
                     ) : null}
-                    {onRewindTurn && turnOf.get(entry.id) ? (
-                      <RewindMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onRewind={onRewindTurn} />
-                    ) : null}
-                    {onForkTurn && turnOf.get(entry.id) ? (
-                      <ForkMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onFork={onForkTurn} />
+                    {entry.text ? <div className="timeline-plain">{entry.text}</div> : null}
+                    {entry.context && entry.context.length > 0 ? (
+                      <ul className="timeline-context" aria-label="Attached context">
+                        {entry.context.map((ctx, idx) => (
+                          <li key={`${entry.id}-ctx-${idx}`} className="context-chip is-static">
+                            <ContextIcon kind={ctx.kind} />
+                            <span className="context-chip-label">{ctx.label}</span>
+                          </li>
+                        ))}
+                      </ul>
                     ) : null}
                   </div>
-                  {entry.images && entry.images.length > 0 ? (
-                    <div className="timeline-images">
-                      {entry.images.map((img, idx) => (
-                        <img
-                          key={`${entry.id}-img-${idx}`}
-                          className="timeline-image"
-                          src={imageDataUrl(img)}
-                          alt={`Attached image ${idx + 1}`}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-                  {entry.text ? <div className="timeline-plain">{entry.text}</div> : null}
-                  {entry.context && entry.context.length > 0 ? (
-                    <ul className="timeline-context" aria-label="Attached context">
-                      {entry.context.map((ctx, idx) => (
-                        <li key={`${entry.id}-ctx-${idx}`} className="context-chip is-static">
-                          <ContextIcon kind={ctx.kind} />
-                          <span className="context-chip-label">{ctx.label}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              );
-            }
-            if (entry.kind === "assistant") {
-              return (
-                <AssistantMessage
-                  key={entry.id}
-                  text={entry.text}
-                  label={assistantLabel}
-                  onOpenFile={openFile}
-                />
-              );
-            }
-            if (entry.kind === "thought") {
-              return (
-                <div key={entry.id} className="timeline-item">
-                  <ThoughtLine text={entry.text} />
-                </div>
-              );
-            }
-            if (entry.kind === "error") {
-              return (
-                <div key={entry.id} className="timeline-item">
-                  <ErrorCard
-                    error={entry.error}
-                    configOptions={configOptions}
-                    onRetry={
-                      entry.prompt && !promptRunning && composerEnabled
-                        ? () => onSendPrompt(entry.prompt, [])
-                        : undefined
-                    }
-                    onNewSession={onNewSession}
-                    onChangeConfig={onChangeConfig}
-                    onAddKey={onAddKey ? () => onAddKey(currentProvider) : undefined}
-                    sandboxImages={sandboxImages}
+                );
+              }
+              if (entry.kind === "assistant") {
+                return (
+                  <AssistantMessage
+                    key={entry.id}
+                    text={entry.text}
+                    label={AGENT_ROLES[roleOf.get(entry.id) ?? "agent"].label}
+                    onOpenFile={openFile}
                   />
-                </div>
-              );
-            }
-            if (entry.kind === "receipt") {
-              if (minimalChrome) return null;
-              return (
-                <div key={entry.id} className="timeline-item" data-receipt-turn={turnOf.get(entry.id)}>
-                  <TurnReceiptCard
-                    receipt={entry.receipt}
-                    onOpenLocation={onOpenLocation}
-                    rewind={
-                      turnOf.get(entry.id) && (onRewindTurn || onForkTurn) ? (
-                        <>
-                          {onRewindTurn ? (
-                            <RewindMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onRewind={onRewindTurn} />
-                          ) : null}
-                          {onForkTurn ? (
-                            <ForkMenu turn={turnOf.get(entry.id)!} disabled={promptRunning} onFork={onForkTurn} />
-                          ) : null}
-                        </>
-                      ) : null
-                    }
-                  />
-                </div>
-              );
-            }
-            const custom = renderToolCall?.(entry);
-            if (custom) {
+                );
+              }
+              if (entry.kind === "thought") {
+                return (
+                  <div key={entry.id} className="timeline-item">
+                    <ThoughtLine text={entry.text} />
+                  </div>
+                );
+              }
+              if (entry.kind === "error") {
+                return (
+                  <div key={entry.id} className="timeline-item">
+                    <ErrorCard
+                      error={entry.error}
+                      configOptions={configOptions}
+                      onRetry={
+                        entry.prompt && !promptRunning && composerEnabled
+                          ? () => onSendPrompt(entry.prompt, [], undefined, roleOf.get(entry.id))
+                          : undefined
+                      }
+                      onNewSession={onNewSession}
+                      onChangeConfig={onChangeConfig}
+                      onAddKey={onAddKey ? () => onAddKey(currentProvider) : undefined}
+                      sandboxImages={sandboxImages}
+                    />
+                  </div>
+                );
+              }
+              if (entry.kind === "receipt") {
+                // Threads carry their own proof on their cards.
+                if (roleOf.get(entry.id) === "supervisor") return null;
+                return (
+                  <div key={entry.id} className="timeline-item" data-receipt-turn={turnOf.get(entry.id)}>
+                    <TurnReceiptCard
+                      receipt={entry.receipt}
+                      onOpenLocation={onOpenLocation}
+                      canRewind={Boolean(onRewindTurn && turnOf.get(entry.id))}
+                    />
+                  </div>
+                );
+              }
+              const custom = renderToolCall?.(entry);
+              if (custom) {
+                return (
+                  <div key={entry.id} className="timeline-item">
+                    {custom}
+                  </div>
+                );
+              }
               return (
                 <div key={entry.id} className="timeline-item">
-                  {custom}
+                  <ToolCallCard entry={entry} onOpenLocation={onOpenLocation} onReviewDiff={onReviewDiff} />
                 </div>
               );
-            }
-            return (
-              <div key={entry.id} className="timeline-item">
-                <ToolCallCard entry={entry} onOpenLocation={onOpenLocation} onReviewDiff={onReviewDiff} />
-              </div>
-            );
-          })
-        )}
-        {timelineFooter}
-        {pendingPermission ? (
-          <ApprovalDialog
-            request={pendingPermission}
-            queueLength={pendingPermissionCount}
-            onRespond={onRespondPermission}
-          />
-        ) : null}
+            })
+          )}
+          {timelineFooter}
+          {pendingPermission ? (
+            <ApprovalDialog
+              request={pendingPermission}
+              queueLength={pendingPermissionCount}
+              onRespond={onRespondPermission}
+            />
+          ) : null}
+        </div>
       </div>
 
       {missingKey && onAddKey ? (
@@ -660,6 +709,7 @@ export function AgentPanel({
         availableCommands={availableCommands}
         configOptions={configOptions}
         modelHealth={modelHealth}
+        keylessProviders={keylessProviders}
         imageInputSupported={imageInputSupported}
         files={files}
         mentions={mentions}
@@ -669,6 +719,18 @@ export function AgentPanel({
         onSend={onSendPrompt}
         onCancel={onCancelTurn}
         placeholder={composerPlaceholder}
+        agentHint={agentHint}
+        turnRole={turnRole}
+        onTurnRoleChange={onTurnRoleChange}
+        footer={
+          usage && meterMatters(usage, promptRunning) ? (
+            <RunMeter
+              report={usage}
+              running={promptRunning}
+              onSwitchModel={(model) => onChangeConfig("model", model)}
+            />
+          ) : undefined
+        }
       />
       </SplitBody>
       )}

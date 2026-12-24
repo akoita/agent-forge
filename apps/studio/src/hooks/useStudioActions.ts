@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import { nextTheme, THEME_LABELS, THEME_PREFERENCES, type ThemePreference } from "../theme/theme";
+import type { SessionRole } from "../types/acp";
 import type { StudioAction } from "../utils/actions";
+import { LINKS } from "../utils/links";
 
 /** What the registry needs from the app: state flags and the handlers actions call. */
 export interface StudioActionDeps {
@@ -16,8 +18,14 @@ export interface StudioActionDeps {
   canListProcesses: boolean;
   openPalette: () => void;
   openShortcuts: () => void;
+  openAbout: () => void;
+  openLink: (url: string) => void;
+  /** Quit the desktop app; absent in a browser. */
+  quit?: () => void;
   openQuickOpen: () => void;
   openFolder: () => void;
+  canStartScratch: boolean;
+  startScratch: () => void;
   saveActive: () => void;
   closeActiveTab: () => void;
   toggleMarkdownView: () => void;
@@ -35,13 +43,17 @@ export interface StudioActionDeps {
   setTheme: (theme: ThemePreference) => void;
   /** Whether the activity bar shows labels, for the action's title. */
   activityExpanded: boolean;
+  activityHidden: boolean;
+  toggleActivityBar: () => void;
   toggleActivityLabels: () => void;
   toggleMemory: () => void;
   toggleExtensions: () => void;
-  toggleSuperAgent: () => void;
+  /** Who takes the next message, for the action's title. */
+  turnRole: SessionRole;
+  switchAgent: () => void;
   /** Swarms are on and the folder has at least one. */
   hasSwarms: boolean;
-  /** Open the Super-Agent on the newest swarm. */
+  /** Open the chat on the newest swarm. */
   showSwarms: () => void;
   toggleTerminal: () => void;
   toggleVerification: () => void;
@@ -53,6 +65,8 @@ export interface StudioActionDeps {
   openApiKeys: () => void;
   newConversation: () => void;
   stopTurn: () => void;
+  hasMessages: boolean;
+  copyConversation: () => void;
   dryRun: () => void;
   /** The session is in Plan mode, for the action's title. */
   planMode: boolean;
@@ -69,19 +83,35 @@ export interface StudioActionDeps {
  */
 export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
   const d = deps;
+  // Every view works on the open folder. A bridge that cannot open one always has its own.
+  const inFolder = d.connected && (d.hasFolder || !d.canOpenFolder);
   return useMemo<StudioAction[]>(
     () => [
       { id: "palette.open", category: "View", title: "Show all actions", keys: { mod: true, shift: true, key: "p" }, enabled: true, run: d.openPalette },
       { id: "help.shortcuts", category: "Help", title: "Keyboard shortcuts", enabled: true, run: d.openShortcuts },
+      { id: "help.guide", category: "Help", title: "User guide", enabled: true, run: () => d.openLink(LINKS.guide) },
+      { id: "help.news", category: "Help", title: "What's new", enabled: true, run: () => d.openLink(LINKS.releases) },
+      { id: "help.report", category: "Help", title: "Report a problem", enabled: true, run: () => d.openLink(LINKS.report) },
+      { id: "help.about", category: "Help", title: "About Agent Forge Studio", enabled: true, run: d.openAbout },
       { id: "file.quickOpen", category: "File", title: "Go to file…", keys: { mod: true, key: "p" }, enabled: d.connected && d.hasFolder, run: d.openQuickOpen },
       { id: "file.openFolder", category: "File", title: "Open folder…", enabled: d.connected && d.canOpenFolder, run: d.openFolder },
       { id: "file.save", category: "File", title: "Save file", keys: { mod: true, key: "s" }, enabled: d.connected && d.hasActiveTab, run: d.saveActive },
       { id: "file.close", category: "File", title: "Close file", enabled: d.hasActiveTab, run: d.closeActiveTab },
       { id: "file.markdownView", category: "File", title: "Toggle Markdown preview", keys: { mod: true, shift: true, key: "v" }, enabled: d.activeIsMarkdown, run: d.toggleMarkdownView },
       { id: "file.refresh", category: "File", title: "Refresh files", enabled: d.connected && d.hasFolder, run: d.refresh },
-      { id: "agent.focus", category: "Agent", title: "Focus prompt box", keys: { mod: true, key: "l" }, enabled: d.connected, run: d.focusPrompt },
+      { id: "agent.focus", category: "Agent", title: "Focus prompt box", keys: { mod: true, key: "l" }, enabled: inFolder, run: d.focusPrompt },
       { id: "agent.new", category: "Agent", title: "New conversation", enabled: d.connected && d.hasFolder && !d.promptRunning, run: d.newConversation },
+      { id: "agent.newScratch", category: "Agent", title: "New conversation without a project", enabled: d.connected && d.canStartScratch, run: d.startScratch },
+      {
+        id: "agent.switch",
+        category: "Agent",
+        title: d.turnRole === "supervisor" ? "Switch to the Agent" : "Switch to the Super-Agent",
+        keys: { mod: true, shift: true, key: "a" },
+        enabled: d.hasSession,
+        run: d.switchAgent,
+      },
       { id: "agent.stop", category: "Agent", title: "Stop the running turn", enabled: d.promptRunning, run: d.stopTurn },
+      { id: "agent.copy", category: "Agent", title: "Copy chat as Markdown", enabled: d.hasMessages, run: d.copyConversation },
       {
         id: "agent.planMode",
         category: "Agent",
@@ -94,29 +124,36 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       { id: "agent.checkModel", category: "Agent", title: "Check the model again", enabled: d.hasSession, run: d.recheckModel },
       { id: "agent.reviewDiffs", category: "Agent", title: "Review the agent's changes", enabled: d.hasDiffs, run: d.reviewDiffs },
       { id: "agent.clearLineMarks", category: "Agent", title: "Clear the agent's line marks", enabled: d.canClearAgentLines, run: d.clearAgentLines },
-      { id: "agent.verify", category: "Agent", title: "Show verification", enabled: d.connected, run: d.toggleVerification },
-      { id: "view.agent", category: "View", title: "Show or hide the agent", enabled: d.connected, run: d.toggleAgent },
-      { id: "view.sessions", category: "View", title: "Show or hide sessions", keys: { mod: true, shift: true, key: "s" }, enabled: d.connected, run: d.toggleSessions },
-      { id: "view.explorer", category: "View", title: "Show or hide files", keys: { mod: true, key: "b" }, enabled: true, run: d.toggleExplorer },
+      { id: "agent.verify", category: "Agent", title: "Show verification", enabled: inFolder, run: d.toggleVerification },
+      { id: "view.agent", category: "View", title: "Show or hide the chat", enabled: inFolder, run: d.toggleAgent },
+      { id: "view.sessions", category: "View", title: "Show or hide sessions", keys: { mod: true, shift: true, key: "s" }, enabled: inFolder, run: d.toggleSessions },
+      { id: "view.explorer", category: "View", title: "Show or hide files", keys: { mod: true, key: "b" }, enabled: inFolder || !d.connected, run: d.toggleExplorer },
       {
         id: "view.focus",
         category: "View",
         title: d.focus === "agent" ? "Focus the editor" : "Focus the agent",
         keys: { mod: true, shift: true, key: "e" },
-        enabled: d.connected,
+        enabled: inFolder,
         run: d.toggleFocus,
       },
-      { id: "view.terminal", category: "View", title: "Show or hide the terminal", keys: { mod: true, key: "`" }, enabled: d.connected, run: d.toggleTerminal },
+      { id: "view.terminal", category: "View", title: "Show or hide the terminal", keys: { mod: true, key: "`" }, enabled: inFolder, run: d.toggleTerminal },
       { id: "view.processes", category: "View", title: "Show running processes", enabled: d.connected && d.canListProcesses, run: d.toggleProcesses },
-      { id: "view.memory", category: "View", title: "Show or hide memory", enabled: d.connected, run: d.toggleMemory },
-      { id: "view.extensions", category: "View", title: "Show skills, plugins and hooks", enabled: d.connected, run: d.toggleExtensions },
-      { id: "view.superAgent", category: "View", title: "Show or hide Super-Agent", enabled: d.connected, run: d.toggleSuperAgent },
+      { id: "view.memory", category: "View", title: "Show or hide memory", enabled: inFolder, run: d.toggleMemory },
+      { id: "view.extensions", category: "View", title: "Show skills, plugins, hooks and connections", enabled: inFolder, run: d.toggleExtensions },
       { id: "view.swarms", category: "View", title: "Show swarms", enabled: d.connected && d.hasSwarms, run: d.showSwarms },
+      {
+        id: "view.activityBar",
+        category: "View",
+        title: d.activityHidden ? "Show the side bar" : "Hide the side bar",
+        keys: { mod: true, shift: true, key: "b" },
+        enabled: d.connected,
+        run: d.toggleActivityBar,
+      },
       {
         id: "view.activityLabels",
         category: "View",
-        title: d.activityExpanded ? "Hide activity bar labels" : "Show activity bar labels",
-        enabled: true,
+        title: d.activityExpanded ? "Collapse the side bar to icons" : "Expand the side bar",
+        enabled: d.connected && !d.activityHidden,
         run: d.toggleActivityLabels,
       },
       {
@@ -135,6 +172,7 @@ export function useStudioActions(deps: StudioActionDeps): StudioAction[] {
       })),
       { id: "settings.apiKeys", category: "Settings", title: "API keys…", enabled: d.canManageKeys, run: d.openApiKeys },
       { id: "session.disconnect", category: "Session", title: "Disconnect", enabled: d.connected, run: d.disconnect },
+      ...(d.quit ? [{ id: "app.quit", category: "Session", title: "Quit Agent Forge Studio", enabled: true, run: d.quit }] : []),
     ],
     // Every field is a flag or a handler; list them so the registry tracks them.
     // eslint-disable-next-line react-hooks/exhaustive-deps

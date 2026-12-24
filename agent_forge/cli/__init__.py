@@ -22,6 +22,7 @@ _COMMANDS: dict[str, str] = {
     "cancel": "agent_forge.cli.runs:cancel",
     "chat": "agent_forge.cli.chat:chat",
     "config": "agent_forge.cli.workspace:config",
+    "connections": "agent_forge.cli.connections:connections",
     "doctor": "agent_forge.cli.workspace:doctor",
     "events": "agent_forge.cli.runs:events",
     "extensions": "agent_forge.cli.workspace:extensions",
@@ -69,7 +70,7 @@ _LEGACY_NAMES: dict[str, str] = {
     "_ensure_run_or_stream_exists": "run_support",
     "_ensure_studio_ui_built": "studio",
     "_execute_with_workspace": "run_support",
-    "_exit_on_verification_failure": "run_support",
+    "_exit_unless_completed": "run_support",
     "_follow_event_stream": "run_support",
     "_format_stream_event_text": "run_support",
     "_grade_model_fix": "models",
@@ -99,7 +100,6 @@ _LEGACY_NAMES: dict[str, str] = {
     "_tool_call_counts": "run_support",
     "_validate_fix_options": "models",
     "_validate_verification_mode": "run_support",
-    "_write_studio_redirect_file": "studio",
     "acp_serve": "acp",
     "auth": "auth",
     "auth_import_gh": "auth",
@@ -168,6 +168,9 @@ _OPTIONAL_COMMANDS: dict[str, str] = {
 }
 
 
+_RELEASES_URL = "https://github.com/akoita/agent-forge/releases"
+
+
 def _plugin_commands() -> dict[str, str]:
     """``name -> "module:attribute"`` for commands registered by installed packages."""
     return {ep.name: ep.value for ep in entry_points(group=COMMAND_ENTRY_POINT_GROUP)}
@@ -185,8 +188,10 @@ def _missing_package_command(name: str, package: str) -> click.Command:
     def _missing() -> None:
         click.echo(
             f"`agent-forge {name}` is part of the optional {package} package, "
-            f"which is not installed. It is not on PyPI yet; from an Agent Forge "
-            f"checkout, install it with: pip install -e packages/{package}",
+            f"which is not installed. It is not on PyPI yet. From an Agent Forge "
+            f"checkout, run: pip install -e packages/{package}\n"
+            f"With a release wheel, install the {package.replace('-', '_')} wheel of the "
+            f"same version: {_RELEASES_URL}",
             err=True,
         )
         raise SystemExit(1)

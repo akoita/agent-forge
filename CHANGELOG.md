@@ -4,6 +4,188 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **A user guide ([read it](docs/guide/README.md)):** install Studio, do a first task, review and undo changes, decide what the agent may do, hand work to the Super-Agent and use the terminal, in plain words and with pictures. **Help → User guide** in Studio and the desktop app opens it.
+- **See whether a thread is slow or stuck ([guide](docs/guide/super-agent.md#is-it-slow-or-stuck)):** while a command runs, the thread shows how long it has run, when it stops by itself, what it downloaded and its last lines of output. It says so when nothing has come for a minute. Terminal chat shows the same with `/threads <id>`.
+
+### Changed
+- **A thread's check reaches the sites you allowed for that run ([guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run)):** before, a check that needed the same download failed after the thread's own run had passed. Other threads and later runs still start without them.
+
+### Fixed
+- **The Super-Agent knows what you allowed:** asked about a thread, it now sees which sites you allowed or declined, and whether the running command still moves.
+- **A command stopped at its time limit keeps its output:** the agent sees what it printed until then, instead of only that it timed out.
+- **Downloads no longer wait on a site that does not answer:** the sandbox proxy gives up after 30 seconds, tries a site's other addresses, and notices a connection whose other end is gone.
+- **Steps shown in the wrong turn in Studio:** from the second message of a chat on, a step or a Super-Agent thread's card could replace one in an earlier turn. Each now shows where it happened.
+
+## [0.24.0] - 2026-12-23
+
+You can now connect GitHub, any MCP server or a command-line tool from Studio's new **Connections** screen, and private details are checked before an agent sends anything. Terminal chat gains access levels, plans, rewind, receipts and the Super-Agent, shared with Studio. The hosted service adds receipts and conversations with approvals, which are off by default.
+
+**On the desktop app 0.23.0 or 0.23.1?** Click the update button in the top bar. The old version runs this update, so you may still see a lost-connection message and have to open your projects again. Later updates keep them open. From 0.22.0 or older, download and run the installer by hand.
+
+### Added
+- **Conversations with approvals on the hosted service ([guide](docs/hosted-service.md#8-hold-a-conversation-with-approvals)):** `/v1/conversations` keeps one folder and history over several messages, and waits for a person before a destructive action. An answer covers one exact action and never opens the network. Off until you set `allow_conversations` for a client.
+- **Receipts everywhere ([guide](docs/hosted-service.md#5-exercise-the-api)):** see what a run changed, ran, verified and cost, taken from its journal. Use `/receipt` in terminal chat, `agent-forge status <run-id> --receipt`, or `GET /v1/runs/{run_id}/receipt` on the hosted service. Studio already shows it after each turn.
+- **The Super-Agent in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#hand-work-to-the-super-agent)):** `/super <request>` hands a message to the Super-Agent, which works through threads in separate copies of your folder. `/threads` lists them, shows a diff, applies, merges or opens a pull request. Studio shows the same threads.
+- **Access levels in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#choose-what-runs-without-asking)):** `/access` and `chat --access` pick the same four levels as Studio, saved with the session. When asked, you can also always allow that kind of action or commands like it.
+- **Plans in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#plan-first)):** `/plan <request>` has the agent write a plan without changing anything. Comment on a step with `/plan comment`, then `/plan go` carries it out and shows which checks passed. It is the plan Studio shows for the same session.
+- **Rewind in terminal chat ([guide](docs/features/interactive-chat-and-sessions.md#go-back)):** `/rewind` lists the turns, and `/rewind 3` goes back to before turn 3: files, conversation or both. `/rewind undo` brings the files back. Terminal and Studio share one history, so you can rewind in either.
+- **Connect services from Studio (#807, [guide](docs/features/connections.md)):** **Extensions → Connections** connects, checks, reviews and removes GitHub or any MCP server. It shows the same connections as `agent-forge connections`. A change shows as readable text with **Send** and **Don't send**.
+- **Connect a command-line tool such as `gh` ([guide](docs/features/connections.md#connect-a-command-line-tool)):** agents run it on your computer with the sign-in it already has. The commands you list run at once. Every other command shows in full and asks.
+- **Private details stay out of what agents send ([guide](docs/features/connections.md#private-details-stay-out)):** before an agent sends text to a service, a command-line tool or a pull request, Agent Forge checks it for home folders, account and computer names, and secrets. The agent must rewrite it first. Anything that remains is marked in the request you approve, and your saved keys never leave.
+
+### Changed
+- **Studio opens again what was open ([guide](docs/features/studio-projects.md#after-a-reload-or-a-restart), [ADR-065](docs/adr/065-studio-reopens-what-was-open.md)):** after an update or any restart, the same projects come back, each on the conversation you had on screen. `--workspace` still opens only that folder.
+- **Every agent now follows the same published guidelines ([guide](docs/features/agent-guidelines.md)):** the system prompt says how to work with you, report honestly, leave your name, paths and keys out of what it posts, and take care before it deletes or publishes. They apply in new conversations, in the CLI, Studio, the SDK and hosted runs.
+- **`/undo` survives a restart:** it now works after you leave and resume a chat, and on turns made in Studio. It needs `git` installed, but the folder does not have to be a repository.
+
+### Fixed
+- **An update no longer looks like a lost connection:** while the desktop app installs one, a calm message says that Studio opens again by itself. A failed or slow install still shows its real error.
+- **Status messages no longer cover Settings** at the bottom left.
+- **Threads shown as stopped while they run ([guide](docs/features/studio-super-agent.md#studio-recovers-on-its-own)):** a second Studio on the same folder said a running thread had stopped, and a message to it started it twice. It now shows as running, and only the program that runs it can change it. `agent-forge super` follows the same rule.
+- **A finished swarm no longer shows as failed:** if Studio read a swarm at the moment it ended, the swarm was marked as stopped and its candidates were lost.
+- **Status marks in terminal chat show again:** `[ok]`, `[err]`, `[approved]` and `[allowed]` were dropped from the lines under a turn.
+- **A terminal chat opened in Studio no longer starts at Full access:** it gets Studio's own default, unless you picked a level in the terminal.
+
+## [0.23.1] - 2026-12-23
+
+Sessions now name themselves from what you ask, and Studio gains Help, About and Quit. Agents can use GitHub and other services you connect from the terminal, and ask before every change. Terminal chat now runs your hooks and shares its model choice, skills and error explanations with Studio.
+
+**On the desktop app 0.23.0?** Click the update button in the top bar. From 0.22.0 or older, download and run the installer by hand.
+
+### Added
+- **Connect GitHub and other services (#807, [guide](docs/features/connections.md), [ADR-064](docs/adr/064-connections-are-core-and-changes-always-ask.md)):** `agent-forge connections add github`, or any MCP server, gives it to `run`, `chat` and both Studio agents. Reads you accept run. Every change shows its full content and asks, even at **Full access**. With nobody there, changes are refused unless you name one with `run --allow-change`.
+- **Claude replies that stop early now continue where they stopped ([guide](docs/configuration-recipes.md#claude-replies-that-stop-early)):** a long reply or file write that reaches the output cap goes on in a second request instead of starting again. Each continuation is billed and stays within the run's token, cost and time limits. Set `resume_cut_off_replies = false` to turn it off.
+- **Help, About and Quit in Studio ([guide](docs/features/studio-layout.md)):** a **Help** menu above **Settings** opens the guide, the keyboard shortcuts, the release notes and a problem report. **About Agent Forge Studio** shows the version that runs. In the desktop app, **Settings → Quit** closes it, and asks first when an agent is running or work is unsaved.
+- **Sessions are named from their content, in Studio and in `agent-forge chat` ([guide](docs/features/studio-sessions.md#session-names)):** a new session takes its prompt's first line as soon as you send it, then a short name such as "Fix login redirect loop". One small request to your provider's cheapest configured model writes it. A name you typed is never replaced. Set `name_sessions = false` to turn the request off.
+
+### Changed
+- **`ApprovalGate(read_only=True)` in the Python API:** a new optional setting that refuses every tool not marked read-only.
+- **Skills by name in terminal chat:** `/<skill> <request>` now works in `agent-forge chat`, as it does in Studio.
+- **The last model you picked is shared:** a new `agent-forge chat` starts with the model last picked in Studio or with `/model`, and the reverse. Flags still override it, and `chat --message` keeps the config's model.
+- **Clear errors in terminal chat:** a failed turn says what happened and what to do, as Studio's error card does.
+
+### Fixed
+- **Plan and Ask modes in Studio are now really read-only ([guide](docs/features/studio-plans.md#limits)):** the agent could still edit files and run most shell commands in these modes, although they promised not to. Both are now refused until you leave the mode.
+- **OpenAI models filling in optional tool arguments:** they now leave out what they do not need. Before, a tool with many options received made-up values.
+- **`agent-forge chat --approval-mode prompt`:** a call that needed approval failed with an error. It now asks.
+- **Cost and time limits in the hosted service:** runs started through `/v1/runs` now stop at the server's `[agent] max_cost_usd` and `max_duration_seconds`. Before, both were ignored.
+- **Your hooks now run in `agent-forge chat`.** Before, terminal chat ignored every lifecycle hook, including one set to block a command. `run` and Studio were not affected.
+- **The same settings everywhere:** OpenTelemetry export now works in terminal chat and Studio, and Studio's cost limit uses your custom model prices.
+- **Terminal chat stays open** when a turn cannot start, for example when the sandbox is down.
+- **One "Running" in Studio's top bar ([guide](docs/features/studio-turn-timeline.md#checking-a-failed-command)):** a working chat showed the same status twice. One pill now says **Running**, then becomes the check result. It also shows when you switch to a chat that is still working.
+- **Claude streams that fail midway:** an error sent in the middle of a reply is now reported. Before, the partial reply counted as finished.
+
+## [0.23.0] - 2026-12-23
+
+Studio can now update itself, and you can start a conversation without a project. The model picker is grouped by company and adds Claude 5.6, Gemini Helium, DeepSeek, Kimi and Mistral models.
+
+**Coming from 0.22.0?** That version has no update button, so download and run this installer by hand. Later versions come from the button in the top bar.
+
+### Fixed
+- **Switching to another company's model in a conversation:** Claude and OpenAI models no longer receive reasoning that another vendor's model wrote, which their APIs refuse.
+- **Studio before a folder is open ([guide](docs/features/studio-layout.md)):** if Studio cannot start a conversation, only the welcome page shows, and the chat and panels wait for a folder. Before, **Files** said the folder was empty, and the chat stayed on "Starting a session…".
+
+### Added
+- **Conversations without a project ([guide](docs/features/studio-projects.md#conversations-without-a-project), [ADR-061](docs/adr/061-conversations-without-a-project.md)):** with no folder open, Studio starts on a prompt box, ready to type in. With a project open, choose **Start without a project** in the **Open a folder** dialog. Each conversation works in its own private folder, apart from your projects and from the others. **Move to a project** copies its files into a folder you pick and carries on there. Your open projects stay open.
+- **Archive and delete sessions ([guide](docs/features/studio-sessions.md)):** each row in **Sessions** has a menu. **Archive** puts a session away and **Restore** brings it back. **Delete** asks first, then removes its messages, undo history and run logs.
+- **The desktop app updates on one click (#799, [guide](docs/features/studio-desktop.md#update-it), [ADR-062](docs/adr/062-desktop-app-updates-on-one-click.md)):** a button in the top bar offers each new version, with its release notes beside it. The app checks the download against the published checksum, and restarts only when no agent is running and nothing is unsaved. Version 0.22.0 has no such button, so install this one by hand.
+- **DeepSeek, Kimi and Mistral models ([guide](docs/configuration-recipes.md#deepseek-kimi-and-mistral)):** the new providers `deepseek`, `moonshot` and `mistral` serve DeepSeek V4.1 Flash and V4 Pro, Kimi K3.1 Pro, and Mistral 5 Nano. They are in the model pickers with prices, and Studio's **API Keys** saves and tests their keys. Reasoning carries over between tool calls.
+- **Claude Sonnet 5.6 and Opus 5.6 ([guide](docs/configuration-recipes.md#claude-sonnet-56-and-opus-56)):** both are in the model pickers, with prices and the `anthropic-sonnet56` and `anthropic-opus56` profiles. Runs keep going when compaction or an agent switch changes the history these models check, and so do runs on Fable 5.2. Output that misses its schema is an error, never a partial answer.
+- **Gemini Helium (`gemini-helium`):** it is the new default Gemini model and works on a free-tier key.
+- **Apply every finished thread in one step (#791, [guide](docs/features/studio-land-threads.md#apply-all), [ADR-060](docs/adr/060-apply-finished-threads-together.md)):** without a GitHub remote, one line under the threads offers **Review** and **Apply all**. The threads are combined and checked once before your files change, and one **Undo** takes the batch back. A thread that clashes resolves it itself and comes back. **Apply as they finish** is an optional folder setting.
+
+### Changed
+- **Pick a model by company ([guide](docs/features/studio-agent-workflow.md#writing-a-prompt)):** the model chip opens a list grouped by the company that made each model, cheapest first, with prices and a filter. It names the route when a gateway such as OpenRouter serves a model, and marks the models that still need an API key.
+- **Older models leave the pickers, defaults and profiles:** Sonnet 5.6 and Opus 5.6 replace Sonnet 5.5 and Opus 5.5, and Gemini Helium replaces Gemini 4 Hydrogen. The profiles `anthropic-sonnet55`, `anthropic-opus55` and `gemini-4-hydrogen` are gone; use `anthropic-sonnet56`, `anthropic-opus56` and `gemini-helium`. A model you last picked in Studio moves to its replacement. A model named in your own settings still runs.
+- **Quieter thread cards:** applying or merging a single thread moved into the card's menu, and the **Merge waits** note is gone. A folder without git now lists what its private copy leaves out.
+- **Cached input counts as a tenth of a token in token budgets (#788, [measurements](docs/eval/token-budget-2026-12.md#follow-up-cached-input-counts-at-a-tenth)):** the budget stopped cheap runs early, because every step reads the conversation back from the provider's cache. Runs can now last longer before `max_tokens_per_run` ends them; set `max_cost_usd` to cap spend. Reported token totals and costs are unchanged. `TokenUsage.budget_tokens` in the SDK gives the weighted count.
+
+## [0.22.0] - 2026-12-22
+
+Studio is now an app you install: one file for Windows, macOS, Debian or Ubuntu, with Agent Forge inside. Windows also needs WSL 2. Studio itself has fewer bars, and the side bar can be hidden.
+
+### Added
+- **Installers for the desktop app ([guide](docs/features/studio-desktop.md), [ADR-059](docs/adr/059-desktop-installers-ship-agent-forge.md)):** each release has a file for Windows, for Debian and Ubuntu, and for macOS on Apple silicon. The app brings its own Agent Forge and Python, and on Windows it sets them up in WSL at the first start. The installers are not signed, so your system warns once.
+
+### Changed
+- **One Threads button, and one line above an open thread ([guide](docs/features/studio-layout.md)):** the thread list, swarms and thread settings share one menu in the top bar. An open thread shows its state and actions on one line under its tab, without a second Close, and an answered thread no longer offers **Cancel**. The check result moved beside **Changes**, so the bottom bar is gone unless something needs it.
+- **Hide or collapse the side bar ([guide](docs/features/studio-layout.md)):** **Collapse** on the bar keeps only icons, and the first button of the top bar (`Ctrl+Shift+B`) hides it. Studio remembers both, and shows what needs you on that button while the bar is hidden.
+- **The desktop window's title bar is Studio's top bar ([guide](docs/features/studio-desktop.md)):** on Windows and Linux, the separate title and menu bars are gone. Tap **Alt** for the menu.
+
+### Fixed
+- **The desktop window no longer stays blank on Windows ([guide](docs/features/studio-desktop.md)):** it opened the page before Windows could reach the port Studio opened in WSL. It now waits, and shows the error when a page cannot load.
+- **The count of threads that need you agrees everywhere ([guide](docs/features/studio-super-agent.md)):** the line about earlier chats counted answers you had already been given. It now names what each thread waits for.
+- **Two Studio windows on one folder no longer clash ([guide](docs/features/studio-rewind.md)):** both could write the checkpoint store at once and show "agentforge-index.lock: File exists".
+
+## [0.21.0] - 2026-12-22
+
+Studio now runs from the release itself: the wheel ships the interface, the Agent and the Super-Agent share one chat, and a browser stays signed in. This release also publishes benchmark results on two vendors' models.
+
+### Added
+- **One chat for the Agent and the Super-Agent ([guide](docs/features/studio-super-agent.md), [ADR-058](docs/adr/058-one-chat-with-a-role-per-turn.md)):** a switch in the prompt box, or `Ctrl+Shift+A`, picks who takes your next message. The conversation, your draft and open panels stay in place, and both agents see the same history. Each turn gets its own agent's tools and approvals, and landing a thread's work always asks once the Agent has taken a turn. Older Super-Agent chats open from the same session list. ACP clients choose with `_meta.agentForge.role` on each prompt.
+- **Public benchmark results on two vendors' models (#279, #280, [report](docs/eval/public-benchmarks-2026-12.md)):** gpt-6-luna passed 6 of 15 Terminal-Bench 2.0 tasks and 24 of 50 SWE-bench Pro tasks, next to 8 of 15 and 27 of 43 for Claude Haiku 5.5. More than half of gpt-6-luna's SWE-bench Pro runs stopped at the token budget.
+- **The proof trail in Studio ([guide](docs/features/studio-proof-trail.md)):** a strip beside the Agent conversation marks what each turn proved (verified, failed, unchecked, no changes) and jumps to it.
+- **Studio in its own desktop window (#240, [guide](docs/features/studio-desktop.md), [ADR-057](docs/adr/057-electron-desktop-window.md)):** `apps/desktop/` starts `agent-forge studio`, signs in and stops it on quit. Run it from source for now; Windows and macOS are untested. `agent-forge studio --ready-json` serves such host programs.
+- **Threads ask to reach a named host (#730, [guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run), [ADR-055](docs/adr/055-thread-host-requests.md)):** a Super-Agent worker or investigate thread calls `request_host_access` with exact hostnames and a reason. Studio shows the request on the thread with **Allow for this run** and **Decline**. An allowed host joins only that thread's sandbox until the run ends; no answer within 10 minutes is a decline. `ApprovalGate` takes `callback_categories` and has `can_ask()`, so only that request reaches Studio.
+
+- **Studio stays signed in (#764, [guide](docs/features/acp-and-studio.md#staying-signed-in), [ADR-056](docs/adr/056-remembered-studio-browsers.md)):** sign in once per browser, and restarts, updates and reloads reconnect without the link. On a loopback address it has no time limit. **Disconnect** forgets the browser; `agent-forge studio --no-remember-browser` signs every browser out.
+
+### Changed
+- **One thin top bar in Studio ([guide](docs/features/studio-layout.md)):** the open chat's controls moved into the top bar, so the conversation starts right under it. Each column has one header at most, **Save** and **Revert** show only with unsaved edits, and errors float instead of adding a bar.
+- **One place for each control in Studio ([guide](docs/features/studio-layout.md)):** the activity bar picks a chat and one side panel, **Changes** and **Terminal** toggle at the top right, and the theme, API keys, shortcuts and **Disconnect** sit in **Settings**. The status bar shows only what needs a look, and a receipt with nothing to read is one line.
+- **`agent-forge run` and `resume` exit 1 unless the run completed (#767, [guide](docs/features/headless-automation.md)):** a failed, paused, cancelled or timed-out run exited 0 without `--verify-command`, so a script could not tell. The documented contract was already non-zero.
+- **Threads delete files in their own worktree without asking (#754, [guide](docs/features/studio-super-agent.md)):** `rm`, `git clean` and discarding changes no longer fail with "No interactive approver available" in Super-Agent threads. Your files change only when you merge the reviewed diff, the rule **Auto** uses when checkpoints can undo a change. `ApprovalGate` takes `allowed_categories`.
+- **No retry into a broken environment (#755, [guide](docs/features/studio-super-agent.md)):** when a Super-Agent worker reported an `environment` problem with `report_problem`, a failed check goes straight to you instead of a second full-cost attempt that would fail the same way. The block reason says why it was not retried. Workers return their reported problems in `WorkerExecutionResult.metadata["reported_problems"]`.
+
+### Fixed
+- **The Studio terminal signs in again by itself:** opened after its sign-in expired, it failed with "Terminal WebSocket error". It now renews the sign-in and retries once, then offers **Reconnect**.
+- **A signed-out Studio tab says so and stops polling (#764):** a tab the bridge no longer knew kept asking for threads and swarms every minute and got 401 each time. It now shows how to sign in, and reconnects when you sign in from any tab. A reload that interrupted a renewal could also lose the sign-in; it no longer does.
+- **Old threads no longer read as the new chat's problems (#741, [guide](docs/features/studio-super-agent.md)):** each thread keeps the chat that started it (`chat_id`). A new chat's update folds waiting threads from earlier chats under one line with **Show them**; they stay in **All threads**.
+- **Read-only threads end Answered (#770):** research, review and investigate threads no longer say **Committed** or offer Apply, Merge or Open PR. Their tokens and cost are now recorded.
+- **Problem reports show one line first (#770):** a long report shows its first sentence, with **Show details** for the full text.
+- **SWE-bench Pro score corrected to 27 of 43 (#773, [report](docs/eval/public-benchmarks-2026-12.md)):** the Harbor adapter's `isolate_git_history` did not restore hidden Git objects on Alpine images, so the verifier failed 7 of the 50 tasks whatever the agent did. The adapter now restores them on every image and stops the trial with an error if any original ref is unreadable.
+- **A JVM a build tool starts finds the sandbox home (#769, [guide](docs/features/studio-thread-builds.md)):** the bwrap sandbox mounts a copy of `/etc/passwd` whose current user lives in the sandbox `$HOME`. Quarkus tests, which run in a JVM that surefire starts without Maven's options, read the host home and missed the proxy settings and the cache view.
+- **The thread queue no longer stalls (#769):** stopping or cancelling a thread starts queued ones, and threads that this Studio does not run, such as leftovers from before a restart or another Studio's, no longer hold its token budget.
+- **Super-Agent threads no longer flash a wrong status (#768):** a thread could show "Needs you" while it started on its own, or "Stopped when Studio closed" as its run ended, when the page read the saved state and the live state a moment apart.
+- **A provider chosen alone gets its own model (#767, [reference](docs/configuration.md)):** `--provider openai` without `--model` kept another provider's model and failed on the first call. It now uses that provider's economy model, or its `default_model`.
+- **Studio works from the release wheel (#736, [guide](docs/getting-started.md#install-a-release-instead-of-a-checkout)):** the wheel and sdist ship the built UI, so `agent-forge studio` no longer answers 404 on every page. The release workflow builds the UI and loads it from the built wheel before publishing. An install without the UI says so and exits. The hint for a missing `agent-forge-cloud` also names its release wheel.
+- **A missing sandbox prints its reason, not a traceback (#728, [guide](docs/features/headless-automation.md)):** `run`, `resume` and scripted chat turns show the install hint and exit 1. `--output-format json` and `stream-json` return it as an `error` object.
+- **Install hints keep their extra and name an inactive environment (#736, [guide](docs/getting-started.md)):** the hint for `studio`, `acp --transport ws` and `mcp serve` printed `pip install 'agent-forge'`, because Rich read `[service]` as a style tag. In a terminal without the virtual environment, the message now gives the `source .venv/bin/activate` line first.
+- **An open Studio tab no longer fails after an hour (#764):** the session ended an hour after the last sign-in or reload, and every action then failed until a new link was opened. The tab now renews it and repeats the action.
+- **Host requests show on the thread card, and an allowed host's name-resolution error is explained (#762, [guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run)):** a thread asking to reach a host showed "Starting" on its card; it now shows the hosts and the reason. The grant result and the proxied-network prompt tell the model the sandbox has no direct route, so an unknown-host error means a program, or a child process, ignores `HTTPS_PROXY`.
+
+### Security
+- **App previews no longer receive Studio's cookies (#764, [ADR-056](docs/adr/056-remembered-studio-browsers.md)):** browsers send a cookie to every port of its host, so a previewed app on `127.0.0.1` got Studio's session cookie. The preview relay now drops it from each request.
+- **Chained commands classify as their riskiest part (#754):** `rm x && git push --force` now asks as a force push, not as a file deletion that the **Auto** access level allows by rule. Irreversible shell patterns are checked first.
+- **Sandbox proxy password masked in output (#753, [guide](docs/configuration-recipes.md)):** command and tool output masks the per-run egress proxy password (plain, in proxy URLs and base64 in `Proxy-Authorization`) before the model, the saved transcript or Studio sees it. A worker that printed a generated Maven `settings.xml` had stored it in its run. `Sandbox.secret_values()` lists a sandbox's own credentials; every backend's `exec` result is masked.
+
+## [0.20.0] - 2026-12-21
+
+This release fixes what a first run on Windows (WSL) and Ubuntu, and a new developer's walkthrough of the app and system frameworks, tripped over.
+
+### Added
+- **`agent-forge system init --provider/--model` (#717, [guide](docs/system-spec.md#quick-start-cli)):** pick the model every agent in the starter file uses, for example `--provider anthropic --model claude-haiku-5-5`. An unknown provider is refused.
+- **Investigate threads for the Super-Agent (#726, [guide](docs/features/studio-super-agent.md)):** `start_thread` offers the `investigate` kind, which runs commands such as tests or a network check in a throwaway copy and keeps no changes. `research` and `review` threads say they have no shell instead of inventing workarounds, and the thread view marks them read-only. Thread sandboxes keep the thread network setting.
+
+### Changed
+- **`edit_file` refuses an ambiguous match (#722):** when `old_text` occurs more than once, the call fails, changes nothing and lists the matching lines, instead of editing the first match. Set `replace_all` to change every occurrence. `apply_patch` already worked this way.
+
+### Fixed
+- **Studio first run on WSL and snap browsers (#724, [guide](docs/getting-started.md)):** Studio opens the browser on an `http` link with a single-use launch token instead of a private `/tmp` file that snap, Flatpak and WSL browsers cannot read, and says so when no browser opens. A Windows Node.js seen from WSL counts as missing in Studio and `agent-forge doctor` instead of hanging, and `.gitattributes` keeps shell scripts LF on Windows clones.
+- **Python apps keep their own log output (#717, [guide](docs/features/agentic-apps.md#ship-it)):** an `Agent` no longer configures the root logger at INFO. Apps see Agent Forge's warnings and errors only, under the `agent_forge` logger, and the run summary box appears only at INFO. `AGENT_FORGE_LOGGING_LEVEL` raises the level.
+- **App and system docs name every install step (#717):** `agent-forge system` needs `pip install -e packages/agent-forge-cloud`, and `examples/apps/web_endpoint.py` names its install command instead of failing with a traceback.
+
+## [0.19.0] - 2026-12-20
+
+### Added
+- **Software Factory probe facts (#699, [guide](plugins/software_factory/README.md#read-facts-from-a-probe-command)):** a fact can come from a command that prints one JSON value. With `--run-probes` the pilot runs it in the sandbox, network off, at the base revision and with the patch, so a code-only change in behaviour reopens the dependent decision. Without the flag no command runs and the decision stays open. A blind-review trial found no catch that review missed, so the extension stays a documented experiment ([result](plugins/software_factory/README.md)).
+
+### Fixed
+- **OpenAI answers no longer show twice (#709):** a streamed Responses API turn repeated the whole answer from `response.completed`, in Studio and in stored history.
+- **HTTP 403 is not called a bad key (#710, [guide](docs/features/studio-setup.md#setting-api-keys)):** the key check and run errors quote the provider and name the refusal `request_refused`; a key that answers 403 is still saved.
+- **Studio walkthrough polish (#711-#714):** the dry run stays offered when the model has no key, the message copy button no longer covers text, reopening a chat restores the Verify pill, and Merge waits says when a thread only carries your own uncommitted edits.
+
 ## [0.18.0] - 2026-12-16
 
 ### Added

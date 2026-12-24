@@ -11,9 +11,9 @@ from starlette.testclient import TestClient
 from agent_forge.acp.protocol import ACP_AVAILABLE_COMMANDS, build_available_commands_update
 from agent_forge.acp.server import ACPServer
 from agent_forge.acp.session_skills import expand_skill_command, skill_commands
-from agent_forge.acp.supervisor import SUPERVISOR_ROLE
 from agent_forge.agent.session import SessionStore
 from agent_forge.config import ForgeConfig
+from agent_forge.super_agent.supervisor import SUPERVISOR_ROLE
 from tests.unit.test_acp_ws_transport import _auth_headers, _make_app
 
 if TYPE_CHECKING:

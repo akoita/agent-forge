@@ -5,12 +5,15 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import click
 
+from agent_forge.agent.access import AccessState, load_access, save_access
 from agent_forge.cli._console import console, err_console
+from agent_forge.cli.access_prompt import terminal_asker, terminal_wait_asker
 from agent_forge.cli.headless import (
     MACHINE_FORMATS,
     STREAM_JSON,
@@ -26,6 +29,7 @@ from agent_forge.cli.run_support import (
     _require_provider_key,
 )
 from agent_forge.config import load_config
+from agent_forge.model_preference import remembered_model
 
 # ---------------------------------------------------------------------------
 # chat & session (ADE interactive terminal sessions)
@@ -95,6 +99,7 @@ def _create_chat_runtime(
     approval_gate: Any,
     idle_timeout: float,
     max_cost: float | None = None,
+    use_saved_access: bool = True,
 ) -> Any:
     from agent_forge.agent.chat import ChatSessionRuntime
 
@@ -106,6 +111,9 @@ def _create_chat_runtime(
         approval_gate=approval_gate,
         idle_timeout_seconds=idle_timeout,
         max_session_cost_usd=max_cost,
+        ask_access=terminal_asker(),
+        use_saved_access=use_saved_access,
+        ask_to_wait=terminal_wait_asker(),
     )
 
 
@@ -117,6 +125,7 @@ def _run_one_turn(runtime: Any, prompt: str, output_format: str) -> None:
         run_chat_turn(runtime, prompt, event_writer=writer),
         diagnostics=sys.stderr if machine else sys.stdout,
         event_writer=writer,
+        json_errors=machine,
     )
     if writer is not None:
         writer.write_result(summary)
@@ -130,6 +139,11 @@ def _run_one_turn(runtime: Any, prompt: str, output_format: str) -> None:
         )
     if summary["state"] != "completed":
         sys.exit(1)
+
+
+def _print_status(line: str) -> None:
+    # Not markup: Rich would read a mark such as "[ok]" as a style and drop it.
+    console.print(line, style="dim", markup=False, highlight=False, soft_wrap=True)
 
 
 @click.command("chat")
@@ -181,6 +195,12 @@ def _run_one_turn(runtime: Any, prompt: str, output_format: str) -> None:
     default=None,
     type=click.Choice(["auto", "prompt", "deny"], case_sensitive=False),
     help="Approval policy for destructive host/tool operations.",
+)
+@click.option(
+    "--access",
+    default=None,
+    type=click.Choice(["review", "boundary", "auto", "full"], case_sensitive=False),
+    help="Access level: what the agent may do without asking, as in Studio.",
 )
 @click.option(
     "--sandbox-backend",
@@ -245,6 +265,7 @@ def chat(
     base_url: str | None,
     model_profile: str | None,
     approval_mode: str | None,
+    access: str | None,
     sandbox_backend: str | None,
     sandbox_image: str | None,
     toolchain: str | None,
@@ -272,6 +293,9 @@ def chat(
     if not one_turn and output_format != "text":
         raise click.UsageError("--output-format needs --message or --message-file.")
 
+    if access and approval_mode:
+        raise click.UsageError("Use --access or --approval-mode, not both.")
+
     cfg = load_config(
         cli_overrides=_build_cli_overrides(
             model=model,
@@ -287,6 +311,11 @@ def chat(
         )
     )
     _apply_model_profile(cfg, model_profile)
+    if not one_turn and not (resume or provider or model or model_profile):
+        # Start where the user left off, in Studio or here. A script keeps the config's model.
+        picked = remembered_model(cfg.providers)
+        if picked is not None:
+            cfg.agent.default_provider, cfg.agent.default_model = picked
 
     store = SessionStore(base_dir=sessions_dir)
     dev_session = _load_or_create_chat_session(
@@ -299,6 +328,9 @@ def chat(
         model=model,
         model_profile=model_profile,
     )
+    if access:
+        kept = load_access(dev_session) or AccessState(access)
+        save_access(dev_session, replace(kept, level=access.lower()))
     active_provider = dev_session.provider
     if base_url is not None and active_provider in cfg.providers:
         cfg.providers[active_provider].base_url = base_url.strip()
@@ -311,6 +343,8 @@ def chat(
         approval_gate=_build_approval_gate(cfg.agent.approval_mode),
         idle_timeout=idle_timeout,
         max_cost=max_cost,
+        # An --approval-mode given now wins over a level picked earlier, here or in Studio.
+        use_saved_access=approval_mode is None,
     )
     if prompt is not None:
         _run_one_turn(runtime, prompt, output_format)
@@ -320,15 +354,12 @@ def chat(
         sys.stdout.write(chunk)
         sys.stdout.flush()
 
-    def _emit_status_line(line: str) -> None:
-        console.print(f"[dim]{line}[/dim]")
-
     asyncio.run(
         run_chat_repl(
             runtime,
             output_fn=click.echo,
             stream_fn=_write_stream_chunk if stream else None,
-            status_fn=_emit_status_line,
+            status_fn=_print_status,
             history_path=history_file,
             stream_tokens=stream,
         )

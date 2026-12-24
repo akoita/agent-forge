@@ -7,7 +7,7 @@ Run any Studio action by name, and find what happened in your conversations, wit
 - **Ctrl+Shift+P** (**⌘⇧P** on macOS) opens the command palette. It lists every action Studio has: files, the agent, views, settings and the session.
 - Type to filter. Disabled actions are hidden, such as **Save file** with no file open.
 - With a query, the palette also searches this conversation's prompts, the commands the agent ran, the files it read or edited, and your other conversations.
-- **Help: Keyboard shortcuts** lists every bound key, from the same registry.
+- **Help: Keyboard shortcuts** lists every bound key, from the same registry. It is also in the **Help** menu.
 
 ## Where it runs
 

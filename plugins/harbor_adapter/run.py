@@ -21,6 +21,12 @@ from agent_forge.agent.runner import run_agent_task
 from agent_forge.config import load_config
 from agent_forge.llm.base import LLMProvider, LLMResponse, TokenUsage, ToolCall
 from agent_forge.observability.cost import _estimate_cost, pricing_override_from_per_million
+from plugins.harbor_adapter.budget import Reservation, SpendLedger
+from plugins.harbor_adapter.git_history import (
+    HiddenHistory,
+    hide_git_history,
+    restore_git_objects,
+)
 from plugins.harbor_adapter.sandbox import HarborEnvironmentSandbox
 
 if TYPE_CHECKING:
@@ -45,7 +51,7 @@ class HarborRunSettings:
 
     Attributes:
         model_name: An Agent Forge model profile from ``agent-forge.toml`` (for
-            example ``gemini-4-hydrogen``), or :data:`ORACLE_MODEL`.
+            example ``gemini-helium``), or :data:`ORACLE_MODEL`.
         max_iterations: ReAct turn budget.
         max_tokens: Token budget for the run.
         max_cost_usd: Optional spend cap for the run.
@@ -54,6 +60,11 @@ class HarborRunSettings:
         network_enabled: Whether the task container allows network access.
             Only used to describe the sandbox to the model.
         environment_type: Harbor environment type, recorded in the result.
+        spend_ledger: Optional ledger file shared by every trial of a budget.
+            Requires ``max_cost_usd`` and ``spend_cap_usd`` for live models.
+        spend_cap_usd: Total cap for every trial on ``spend_ledger``.
+        isolate_git_history: Hide Git commits that ``HEAD`` cannot reach while
+            the agent runs, and restore their objects for the verifier.
     """
 
     model_name: str
@@ -64,6 +75,9 @@ class HarborRunSettings:
     command_timeout_seconds: int = 600
     network_enabled: bool = False
     environment_type: str = "unknown"
+    spend_ledger: str | None = None
+    spend_cap_usd: float | None = None
+    isolate_git_history: bool = False
 
     @property
     def is_oracle(self) -> bool:
@@ -263,13 +277,59 @@ def build_metadata(
             "workdir": workdir,
             "network_enabled": settings.network_enabled,
             "command_timeout_seconds": settings.command_timeout_seconds,
+            "isolate_git_history": settings.isolate_git_history,
         },
         "budget": {
             "max_iterations": settings.max_iterations,
             "max_tokens": settings.max_tokens,
             "max_cost_usd": settings.max_cost_usd,
             "max_duration_seconds": settings.max_duration_seconds,
+            "spend_cap_usd": settings.spend_cap_usd if settings.spend_ledger else None,
         },
+    }
+
+
+async def _upload_oracle_solution(
+    environment: HarborEnvironmentLike, oracle_solution_dir: Path | None
+) -> None:
+    if oracle_solution_dir is None or not (oracle_solution_dir / "solve.sh").is_file():
+        msg = "The deterministic oracle needs oracle_task_dir with solution/solve.sh."
+        raise ValueError(msg)
+    await environment.exec(f"mkdir -p {ORACLE_SOLUTION_DIR}", timeout_sec=30)
+    for path in sorted(oracle_solution_dir.rglob("*")):
+        if path.is_file():
+            rel = path.relative_to(oracle_solution_dir).as_posix()
+            target = f"{ORACLE_SOLUTION_DIR}/{rel}"
+            parent = shlex.quote(Path(target).parent.as_posix())
+            await environment.exec(f"mkdir -p {parent}", timeout_sec=30)
+            await environment.upload_file(path, target)
+
+
+def _reserve_budget(
+    settings: HarborRunSettings, *, live: bool
+) -> tuple[SpendLedger | None, Reservation | None]:
+    """Reserve this trial's cap on the shared ledger and lower the cap to the grant."""
+    if not live or not settings.spend_ledger:
+        return None, None
+    if settings.spend_cap_usd is None or settings.max_cost_usd is None:
+        msg = "A spend ledger needs both spend_cap_usd and max_cost_usd."
+        raise ValueError(msg)
+    ledger = SpendLedger(settings.spend_ledger, settings.spend_cap_usd)
+    reservation = ledger.reserve(settings.max_cost_usd, label=settings.model_name)
+    settings.max_cost_usd = reservation.granted_usd
+    return ledger, reservation
+
+
+async def _hide_history(
+    settings: HarborRunSettings, environment: HarborEnvironmentLike, host_dir: Path
+) -> tuple[HiddenHistory | None, dict[str, Any]]:
+    if not settings.isolate_git_history:
+        return None, {}
+    hidden = await hide_git_history(environment, host_dir)
+    return hidden, {
+        "repository": hidden.repo_root if hidden else None,
+        "commits_before": hidden.commits_before if hidden else None,
+        "commits_visible": hidden.commits_after if hidden else None,
     }
 
 
@@ -308,20 +368,12 @@ async def run_in_environment(
     profile_name: str | None = None
     api_key = ""
     if settings.is_oracle:
-        if oracle_solution_dir is None or not (oracle_solution_dir / "solve.sh").is_file():
-            msg = "The deterministic oracle needs oracle_task_dir with solution/solve.sh."
-            raise ValueError(msg)
-        await environment.exec(f"mkdir -p {ORACLE_SOLUTION_DIR}", timeout_sec=30)
-        for path in sorted(oracle_solution_dir.rglob("*")):
-            if path.is_file():
-                rel = path.relative_to(oracle_solution_dir).as_posix()
-                target = f"{ORACLE_SOLUTION_DIR}/{rel}"
-                parent = shlex.quote(Path(target).parent.as_posix())
-                await environment.exec(f"mkdir -p {parent}", timeout_sec=30)
-                await environment.upload_file(path, target)
+        await _upload_oracle_solution(environment, oracle_solution_dir)
     else:
         profile_name = settings.model_name
         profile, api_key = _resolve_live_profile(cfg, profile_name)
+
+    ledger, reservation = _reserve_budget(settings, live=profile is not None)
 
     agent_cfg = _agent_config(settings, profile, cfg)
     sandbox = HarborEnvironmentSandbox(environment)
@@ -343,20 +395,30 @@ async def run_in_environment(
 
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="af-harbor-repo-") as host_repo:
-        run = await run_agent_task(
-            instruction,
-            host_repo,
-            cfg,
-            agent_cfg,
-            agent_cfg.provider,
-            api_key,
-            discover_extensions=False,
-            tools_factory=_tools_factory,
-            sandbox_factory=_sandbox_factory,
-            provider_factory=_provider_factory,
+        hidden, git_meta = await _hide_history(
+            settings, environment, Path(host_repo) / "git-backup"
         )
+        try:
+            # If the run raises, an open reservation keeps counting its full grant.
+            run = await run_agent_task(
+                instruction,
+                host_repo,
+                cfg,
+                agent_cfg,
+                agent_cfg.provider,
+                api_key,
+                discover_extensions=False,
+                tools_factory=_tools_factory,
+                sandbox_factory=_sandbox_factory,
+                provider_factory=_provider_factory,
+            )
+        finally:
+            if hidden is not None:
+                await restore_git_objects(environment, hidden)
     usage = run.total_tokens
     cost = 0.0 if profile is None else estimate_profile_cost(usage, profile)
+    if ledger is not None and reservation is not None:
+        ledger.settle(reservation, cost)
     result = HarborRunResult(
         run_state=run.state.value,
         iterations=run.iterations,
@@ -366,9 +428,12 @@ async def run_in_environment(
         cost_usd=cost,
         duration_seconds=round(time.monotonic() - started, 3),
         error=run.error,
-        metadata=build_metadata(
-            settings, agent_cfg, profile_name=profile_name, workdir=sandbox.workdir
-        ),
+        metadata={
+            **build_metadata(
+                settings, agent_cfg, profile_name=profile_name, workdir=sandbox.workdir
+            ),
+            **({"git_history": git_meta} if git_meta else {}),
+        },
         trajectory=_trajectory(run),
     )
     if logs_dir is not None:

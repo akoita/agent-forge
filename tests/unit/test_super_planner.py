@@ -250,7 +250,7 @@ class TestBuildDefaultPlanner:
         monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
         cfg = ForgeConfig.model_validate(
             {
-                "agent": {"default_provider": "anthropic", "default_model": "claude-sonnet-5-5"},
+                "agent": {"default_provider": "anthropic", "default_model": "claude-sonnet-5-6"},
                 "super_agent": {"planner_model": "claude-haiku-5-5"},
             }
         )

@@ -10,6 +10,7 @@ function report(overrides: Partial<UsageReport["usage"]> = {}, cheaper = true): 
     runId: "r",
     usage: {
       totalTokens: 2820,
+      budgetTokens: 2820,
       promptTokens: 2700,
       completionTokens: 120,
       costUsd: 0.25,
@@ -20,7 +21,7 @@ function report(overrides: Partial<UsageReport["usage"]> = {}, cheaper = true): 
       maxTokens: 100_000,
       maxCostUsd: 1,
       maxDurationSeconds: null,
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       ...overrides,
     },
     cheaperModels: cheaper ? [{ value: "claude-haiku-5-5", name: "claude-haiku-5-5 (fast)" }] : [],
@@ -44,7 +45,7 @@ describe("run meter", () => {
     const onSwitchModel = vi.fn();
     render(<RunMeter report={report({ costUsd: 0.82 })} running={false} onSwitchModel={onSwitchModel} />);
     expect(screen.getByRole("status")).toHaveTextContent(
-      "This turn used 82% of its cost budget on claude-sonnet-5-5.",
+      "This turn used 82% of its cost budget on claude-sonnet-5-6.",
     );
     await user.click(screen.getByRole("button", { name: "Use claude-haiku-5-5 (fast) next" }));
     expect(onSwitchModel).toHaveBeenCalledWith("claude-haiku-5-5");
@@ -52,10 +53,32 @@ describe("run meter", () => {
 
   it("warns without an offer when no cheaper model is configured", () => {
     render(
-      <RunMeter report={report({ totalTokens: 95_000 }, false)} running={false} onSwitchModel={vi.fn()} />,
+      <RunMeter report={report({ totalTokens: 95_000, budgetTokens: 95_000 }, false)} running={false} onSwitchModel={vi.fn()} />,
     );
     expect(screen.getByRole("status")).toHaveTextContent("95% of its token budget");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("measures the token limit with cached tokens at their budget weight", () => {
+    const { rerender } = render(
+      <RunMeter
+        report={report({ totalTokens: 95_000, budgetTokens: 14_000 })}
+        running={false}
+        onSwitchModel={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Turn usage")).toHaveTextContent("tokens 14k / 100k");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    // Without a limit, the meter shows every token of the turn.
+    rerender(
+      <RunMeter
+        report={report({ totalTokens: 95_000, budgetTokens: 14_000, maxTokens: null })}
+        running={false}
+        onSwitchModel={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Turn usage")).toHaveTextContent("tokens 95k");
   });
 
   it("stays hidden until the agent reports usage", () => {

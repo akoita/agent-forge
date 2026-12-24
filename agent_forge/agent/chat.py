@@ -2,78 +2,95 @@
 
 from __future__ import annotations
 
-import asyncio
 import inspect
 import shlex
 import shutil
 import subprocess
 import sys
 import time
-from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.agent.approvals import ApprovalDecision, ApprovalGate, ApprovalRequest
-from agent_forge.agent.chat_cost import cost_report, format_usd
+from agent_forge.agent.access import AccessAnswer, load_access
+from agent_forge.agent.approvals import (
+    CONNECTION_CHANGE_CATEGORY,
+    ApprovalDecision,
+    ApprovalGate,
+    ApprovalRequest,
+)
+from agent_forge.agent.chat_access import access_command, chat_gate
+from agent_forge.agent.chat_apply import format_apply_result, parse_apply_args
+from agent_forge.agent.chat_cost import cost_report, format_usd, receipt_report
+from agent_forge.agent.chat_help import HELP_TEXT
+from agent_forge.agent.chat_input import read_entry, read_stdin
+from agent_forge.agent.chat_plan import plan_command, render_for_user
+from agent_forge.agent.chat_rewind import rewind_command, undo_command
+from agent_forge.agent.chat_status import (
+    format_tool_call_status,
+    format_tool_result_status,
+    truncate_value,
+)
 from agent_forge.agent.context import ContextAssembly, ContextEngine, estimate_messages_tokens
 from agent_forge.agent.models import AgentConfig, AgentRun
+from agent_forge.agent.prompt_history import PromptHistory
 from agent_forge.agent.runner import (
     _attach_mcp_tools,
     _create_provider_from_config,
-    _max_output_tokens,
     _prepare_agent_run_for_task,
-    _refusal_fallback,
     _sync_context_engine_window,
     attach_skill_tool,
     attach_subagent_tool,
+    build_agent_config,
     build_sandbox_config,
     execute_agent_run,
 )
-from agent_forge.agent.workspace_undo import (
-    TurnWorkspaceSnapshot,
-    build_turn_snapshot,
-    capture_workspace_state,
-    render_workspace_diff,
-    restore_turn_snapshot,
+from agent_forge.agent.session_plan import (
+    SessionPlanBoard,
+    begin_plan_turn,
+    finish_plan_turn,
+    load_plan,
 )
+from agent_forge.agent.session_title import (
+    SessionTitler,
+    TitleWriter,
+    title_from_prompt,
+    write_title,
+)
+from agent_forge.agent.workspace_diff import render_workspace_diff
 from agent_forge.config import USER_CONFIG_DIR
+from agent_forge.error_catalog import describe_error
 from agent_forge.host_git import safe_git_argv
-from agent_forge.observability.cost import build_pricing_overrides
+from agent_forge.model_preference import remember_model
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.worktree import WorktreeManager, is_git_repo
+from agent_forge.super_agent.turn_roles import (
+    AGENT_ROLE,
+    AGENT_SHARED_CHAT_NOTE,
+    has_supervisor_prompt,
+    keep_turn_role,
+)
+from agent_forge.tools.update_plan import UpdatePlanTool
+from agent_forge.workspace_history import WorkspaceHistory
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from typing import Literal
 
+    from agent_forge.agent.chat_super import ChatThreads
+    from agent_forge.agent.journal import JournalEntry
     from agent_forge.agent.session import DevSession, SessionStore, SessionSummary
     from agent_forge.config import ForgeConfig
+    from agent_forge.connections import ConnectionSession
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.worktree import IntegrationResult
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
+    from agent_forge.super_agent.super_dispatch import DispatchFn
     from agent_forge.tools.base import ToolRegistry
 
 
-_HELP_TEXT = """Available slash commands:
-  /compact [keep_recent]  Compact older conversation turns while keeping working set
-  /cost                   Show what this session spent, per turn and in total
-  /context                Show token usage, mode flags, active files, and warm sandbox status
-  /diff [--stat]          Show uncommitted workspace changes in the active repository
-  /undo [--force]         Revert the last turn's workspace edits (checks for external edits)
-  /subagents              List committed subagent worker branches ready for integration
-  /apply <branch> [--strategy merge|rebase]
-                          Integrate a committed subagent worker branch into HEAD
-  /sessions [--all] [N]   List saved sessions for this repo (or all repos)
-  /resume <id|latest>     Switch to another saved session in-place
-  /memory [add|remove|clear]
-                          Inspect or update persistent repo memory (.agent-forge/memory.md)
-  /model [spec]           Show or switch active model (model, provider/model, or profile)
-  /skills                 List the Agent Skills found for this repository
-  /skill <name> [request] Load a skill's instructions and run [request] with them
-  /clear [--sandbox]      Reset conversation history and optionally restart the warm sandbox
-  /help                   Show this help message
-  /exit, /quit            Save session state, stop the warm sandbox, and exit"""
+#: How long leaving the chat waits for a session name still being written.
+_NAMING_GRACE_SECONDS = 5.0
 
 
 @dataclass
@@ -91,6 +108,15 @@ def _extract_reply(run: AgentRun) -> str:
         if msg.role.value == "assistant" and msg.content:
             return msg.content
     return ""
+
+
+def _journal_entries(run_id: str) -> list[JournalEntry]:
+    from agent_forge.agent.journal import RunJournal
+
+    try:
+        return RunJournal(run_id).load()
+    except (OSError, ValueError):
+        return []
 
 
 def _resolve_default_api_key(cfg: ForgeConfig, provider_name: str) -> str:
@@ -113,40 +139,19 @@ def _agent_config_from_runtime(
     approval_mode: str,
     profile: Any | None = None,
 ) -> AgentConfig:
-    provider = session.provider or cfg.agent.default_provider
-    model = session.model or cfg.agent.default_model
-    raw_effort = getattr(profile, "reasoning_effort", None) or getattr(
-        cfg.agent, "reasoning_effort", None
+    built: AgentConfig = build_agent_config(
+        cfg,
+        session.provider or cfg.agent.default_provider,
+        profile=profile,
+        repo_path=session.repo_path,
+        interactive=True,
     )
-    raw_mode = getattr(cfg.agent, "thinking_mode", None)
-    raw_budget = getattr(cfg.agent, "thinking_budget_tokens", None)
-    raw_level = getattr(cfg.agent, "thinking_level", None)
-    raw_exec = getattr(cfg.agent, "execution_mode", None)
-    raw_diag = getattr(cfg.agent, "post_edit_diagnostics", False)
-    return AgentConfig(
-        model=model,
-        provider=provider,
-        max_iterations=cfg.agent.max_iterations,
-        max_tokens_per_run=cfg.agent.max_tokens_per_run,
-        max_output_tokens=_max_output_tokens(cfg.agent),
-        refusal_fallback=_refusal_fallback(cfg.agent),
-        usage_notes=False,  # a person is watching; no per-step countdown
-        temperature=cfg.agent.temperature,
-        profile_id=profile.id if profile is not None else session.profile_id,
+    return replace(
+        built,
+        model=session.model or cfg.agent.default_model,
+        profile_id=built.profile_id or session.profile_id,
         approval_mode=approval_mode,
-        execution_mode=raw_exec if isinstance(raw_exec, str) else "tool_calling",
-        post_edit_diagnostics=bool(raw_diag) if isinstance(raw_diag, bool) else False,
-        max_cost_usd=cfg.agent.max_cost_usd,
-        max_duration_seconds=cfg.agent.max_duration_seconds,
-        budget_action=cfg.agent.budget_action,
-        context_enabled=cfg.context.enabled,
-        pricing_overrides=build_pricing_overrides(cfg),
-        reasoning_effort=raw_effort if isinstance(raw_effort, str) else None,
-        thinking_mode=raw_mode if isinstance(raw_mode, str) else None,
-        thinking_budget_tokens=(
-            raw_budget if isinstance(raw_budget, int) and not isinstance(raw_budget, bool) else None
-        ),
-        thinking_level=raw_level if isinstance(raw_level, str) else None,
+        reasoning_effort=getattr(profile, "reasoning_effort", None) or built.reasoning_effort,
     )
 
 
@@ -171,6 +176,11 @@ class ChatSessionRuntime:
         react_loop_fn: Any = None,
         api_key_resolver: Callable[[ForgeConfig, str], str] | None = None,
         max_session_cost_usd: float | None = None,
+        title_writer: TitleWriter | None = None,
+        ask_access: Callable[[ApprovalRequest], Awaitable[AccessAnswer]] | None = None,
+        use_saved_access: bool = True,
+        ask_to_wait: Callable[[int], Awaitable[bool]] | None = None,
+        thread_dispatch: DispatchFn | None = None,
     ) -> None:
         self.cfg = cfg.model_copy(deep=True)
         self.max_session_cost_usd = max_session_cost_usd
@@ -188,6 +198,12 @@ class ChatSessionRuntime:
         self._react_loop_fn = react_loop_fn
         self._api_key_resolver = api_key_resolver or _resolve_default_api_key
 
+        # A caller's own provider writes no titles unless the caller adds a writer.
+        self._titler = SessionTitler(
+            self._session_named,
+            writer=title_writer or (write_title if provider_factory is None else None),
+        )
+
         self.cfg.agent.default_provider = self.session.provider
         self.cfg.agent.default_model = self.session.model
 
@@ -196,7 +212,17 @@ class ChatSessionRuntime:
         self._last_activity_at: float | None = None
         self._tools: ToolRegistry | None = None
         self._mcp_manager: Any = None
-        self._undo_stack: list[TurnWorkspaceSnapshot] = []
+        self._connections: ConnectionSession | None = None
+        self._history = WorkspaceHistory()
+        # How the interface asks at an access level, and where it prints what one allowed.
+        self.ask_access = ask_access
+        self.notify: Callable[[str], None] | None = None
+        self._use_saved_access = use_saved_access
+        # Asks whether to wait for that many running threads when the chat ends.
+        self.ask_to_wait = ask_to_wait
+        self._thread_dispatch = thread_dispatch
+        self._threads: dict[str, ChatThreads] = {}
+        self.access = load_access(session) if use_saved_access else None
 
         self.context_engine: ContextEngine = self.session.build_context_engine()
         agent_cfg = _agent_config_from_runtime(
@@ -212,6 +238,9 @@ class ChatSessionRuntime:
         if self.max_session_cost_usd is None:
             return None
         return max(0.0, self.max_session_cost_usd - self.session.total_cost_usd)
+
+    async def _session_named(self, session: DevSession) -> None:
+        self.session_store.save(session)
 
     @property
     def sandbox(self) -> Sandbox | None:
@@ -237,6 +266,11 @@ class ChatSessionRuntime:
         else:
             tools = self._tools_factory()
         attach_skill_tool(self.cfg, tools, self.session.repo_path)
+        from agent_forge.connections import ConnectionOptions, attach_connections
+
+        self._connections = await attach_connections(
+            self.cfg, tools, ConnectionOptions(), self.session.repo_path
+        )
         self._mcp_manager = await _attach_mcp_tools(self.cfg, tools, self.session.repo_path)
         self._tools = tools
         return tools
@@ -294,9 +328,15 @@ class ChatSessionRuntime:
     async def close(self) -> None:
         """Persist session state and tear down warm sandbox and MCP connections."""
         try:
+            for threads in self._threads.values():
+                await threads.aclose()
+            await self._titler.close(wait_seconds=_NAMING_GRACE_SECONDS)
             await self.close_sandbox()
         finally:
             try:
+                if self._connections is not None:
+                    await self._connections.close()
+                    self._connections = None
                 if self._mcp_manager is not None:
                     await self._mcp_manager.close()
                     self._mcp_manager = None
@@ -313,15 +353,23 @@ class ChatSessionRuntime:
         verify_command: str | None = None,
         on_sandbox_started: Callable[[Sandbox], None] | None = None,
         stream_tokens: bool = False,
+        plan_mode: bool = False,
     ) -> AgentRun:
-        """Execute a single conversational turn using the warm session sandbox."""
+        """Execute a single conversational turn using the warm session sandbox.
+
+        With *plan_mode* the agent only reads and writes the session's plan.
+        """
         tools = await self._ensure_tools()
+        tools.register(
+            UpdatePlanTool(SessionPlanBoard(self.session, self._plan_changed)), replace=True
+        )
+        gate = self._turn_gate(plan_mode)
         sandbox, sandbox_cfg = await self._ensure_sandbox()
 
         agent_cfg = _agent_config_from_runtime(
             self.cfg,
             self.session,
-            approval_mode=self.approval_mode,
+            approval_mode=self.access.approval_mode if self.access else self.approval_mode,
             profile=self.profile,
         )
         _sync_context_engine_window(self.context_engine, self.cfg, agent_cfg)
@@ -343,13 +391,15 @@ class ChatSessionRuntime:
             llm_factory=lambda: self._build_llm(agent_cfg.provider),
             sandbox_factory=self._sandbox_factory,
             event_bus=event_bus,
-            approval_gate=self.approval_gate,
+            approval_gate=gate,
             cancellation_token=cancellation_token,
             react_loop_fn=self._react_loop_fn,
         )
 
+        switched = has_supervisor_prompt(self.session)
+        task, _ = begin_plan_turn(self.session, prompt, plan_mode=plan_mode)
         agent_run = _prepare_agent_run_for_task(
-            prompt,
+            task,
             self.session.repo_path,
             tools,
             sandbox_cfg,
@@ -360,41 +410,81 @@ class ChatSessionRuntime:
             report_schema=None,
             discover_extensions=True,
             dev_session=self.session,
+            renew_prompt=switched,
+            instructions=AGENT_SHARED_CHAT_NOTE if switched else None,
+            connections_note=self._connections.note if self._connections else "",
         )
         run_holder.append(agent_run)
-        repo_dir = Path(self.session.repo_path)
-        before_state = capture_workspace_state(repo_dir)
+        title_from_prompt(self.session, prompt)
+        self._titler.start(self.session, self.cfg, agent_cfg.provider, agent_cfg.model, prompt)
+        turn_number = len(self.session.turns) + 1
+        event_bus = event_bus or EventBus()
+        await self._start_history(turn_number, prompt, event_bus)
         llm = self._build_llm(agent_cfg.provider)
-        result_run = await execute_agent_run(
-            agent_run,
-            sandbox_cfg,
-            llm,
-            tools,
-            sandbox,
-            repo_path=self.session.repo_path,
-            event_bus=event_bus,
-            approval_gate=self.approval_gate,
-            cancellation_token=cancellation_token,
-            verify_command=verify_command,
-            context_engine=self.context_engine,
-            on_sandbox_started=on_sandbox_started,
-            react_loop_fn=self._react_loop_fn,
-            manage_sandbox=False,
-            stream_tokens=stream_tokens,
-        )
-        after_state = capture_workspace_state(repo_dir)
-        turn_idx = len(self.session.turns)
-        snapshot = build_turn_snapshot(turn_idx, before_state, after_state)
-        if snapshot is not None:
-            self._undo_stack.append(snapshot)
+        try:
+            result_run = await execute_agent_run(
+                agent_run,
+                sandbox_cfg,
+                llm,
+                tools,
+                sandbox,
+                repo_path=self.session.repo_path,
+                event_bus=event_bus,
+                approval_gate=gate,
+                cancellation_token=cancellation_token,
+                verify_command=verify_command,
+                context_engine=self.context_engine,
+                on_sandbox_started=on_sandbox_started,
+                react_loop_fn=self._react_loop_fn,
+                manage_sandbox=False,
+                stream_tokens=stream_tokens,
+            )
+        finally:
+            await self._history.end_turn(self.session.id, self.session.repo_path, turn_number)
         self.session.record_turn(
             prompt=prompt,
             run=result_run,
             context_engine=self.context_engine,
         )
+        keep_turn_role(self.session, AGENT_ROLE)
+        finish_plan_turn(self.session, _journal_entries(result_run.id), turn_number)
         self.session_store.save(self.session)
+        self._titler.start(self.session, self.cfg, agent_cfg.provider, agent_cfg.model)
         self._last_activity_at = self._clock()
         return result_run
+
+    def _turn_gate(self, plan_mode: bool) -> Any:
+        if plan_mode:
+            return ApprovalGate(mode="deny", read_only=True)
+        if self.access is None:
+            return self.approval_gate
+        return chat_gate(
+            self.session,
+            self.access,
+            self.ask_access,
+            reversible=self._history.store_for(self.session.repo_path) is not None,
+            notify=self.notify,
+            save=lambda: self.session_store.save(self.session),
+        )
+
+    async def _plan_changed(self, _plan: dict[str, Any]) -> None:
+        self.session_store.save(self.session)
+
+    async def _start_history(self, turn: int, prompt: str, event_bus: EventBus) -> None:
+        """Checkpoint the folder now, and after each tool call of the turn."""
+        session_id, folder = self.session.id, self.session.repo_path
+
+        async def _on_tool(event: Event) -> None:
+            await self._history.after_tool(
+                session_id,
+                folder,
+                turn,
+                str(event.data.get("tool_name", "") or ""),
+                str(event.data.get("tool_call_id", "") or ""),
+            )
+
+        await self._history.before_turn(session_id, folder, turn, prompt)
+        await event_bus.subscribe(EventType.TOOL_COMPLETED, _on_tool)
 
     def compact(self, *, keep_recent_turns: int | None = None) -> ContextAssembly:
         """Deterministically run two-stage compaction on the stored session history."""
@@ -404,9 +494,8 @@ class ChatSessionRuntime:
             approval_mode=self.approval_mode,
             profile=self.profile,
         )
-        task_label = self.session.title or (
-            self.session.turns[0].prompt if self.session.turns else ""
-        )
+        turns = self.session.turns
+        task_label = turns[0].prompt if turns else self.session.title
         run_view = AgentRun(
             task=task_label,
             repo_path=self.session.repo_path,
@@ -505,16 +594,8 @@ class ChatSessionRuntime:
         self.session.total_tokens.total_tokens = 0
         self.session.total_tokens.cached_prompt_tokens = 0
         self.session.total_tokens.reasoning_tokens = 0
-        self._undo_stack.clear()
 
-        self.context_engine = self.session.build_context_engine()
-        agent_cfg = _agent_config_from_runtime(
-            self.cfg,
-            self.session,
-            approval_mode=self.approval_mode,
-            profile=self.profile,
-        )
-        _sync_context_engine_window(self.context_engine, self.cfg, agent_cfg)
+        self._reset_context_engine()
         self.session.capture_context_engine(self.context_engine)
         self.session_store.save(self.session)
         if reset_sandbox:
@@ -595,49 +676,6 @@ class ChatSessionRuntime:
         """Inspect uncommitted Git changes in the active session workspace."""
         return render_workspace_diff(Path(self.session.repo_path), stat_only=stat_only)
 
-    def undo_last_turn(self, *, force: bool = False) -> dict[str, Any]:
-        """Revert workspace edits from the latest turn that modified files."""
-        if not self._undo_stack:
-            return {
-                "reverted": False,
-                "reason": "empty",
-                "output": "Nothing to undo in this session.",
-            }
-        snapshot = self._undo_stack[-1]
-        restored, removed, conflicts = restore_turn_snapshot(
-            Path(self.session.repo_path),
-            snapshot,
-            force=force,
-        )
-        if conflicts:
-            return {
-                "reverted": False,
-                "reason": "conflict",
-                "conflicts": conflicts,
-                "output": (
-                    "Undo blocked: modified since last turn: "
-                    + ", ".join(conflicts)
-                    + ". Re-run with /undo --force to overwrite."
-                ),
-            }
-        self._undo_stack.pop()
-        self.session.capture_context_engine(self.context_engine)
-        self.session_store.save(self.session)
-        parts = []
-        if restored:
-            parts.append(f"restored {', '.join(restored)}")
-        if removed:
-            parts.append(f"removed {', '.join(removed)}")
-        summary = "; ".join(parts) or "no file changes"
-        return {
-            "reverted": True,
-            "turn_index": snapshot.turn_index,
-            "restored": restored,
-            "removed": removed,
-            "remaining_undo_steps": len(self._undo_stack),
-            "output": f"Undid turn {snapshot.turn_index + 1} workspace changes ({summary}).",
-        }
-
     def list_stored_sessions(
         self,
         *,
@@ -655,6 +693,7 @@ class ChatSessionRuntime:
             msg = "Session identifier or 'latest' is required"
             raise ValueError(msg)
 
+        await self._titler.close()
         self.session.capture_context_engine(self.context_engine)
         self.session_store.save(self.session)
 
@@ -670,17 +709,10 @@ class ChatSessionRuntime:
             await self.close_sandbox()
 
         self.session = loaded
+        self.access = load_access(loaded) if self._use_saved_access else None
         self.cfg.agent.default_provider = loaded.provider
         self.cfg.agent.default_model = loaded.model
-        self._undo_stack.clear()
-        self.context_engine = loaded.build_context_engine()
-        agent_cfg = _agent_config_from_runtime(
-            self.cfg,
-            self.session,
-            approval_mode=self.approval_mode,
-            profile=self.profile,
-        )
-        _sync_context_engine_window(self.context_engine, self.cfg, agent_cfg)
+        self._reset_context_engine()
         return loaded
 
     async def _handle_model_command(self, args: list[str]) -> SlashCommandResult:
@@ -694,6 +726,7 @@ class ChatSessionRuntime:
             provider, model = self.switch_model(args[0])
         except ValueError as exc:
             return SlashCommandResult(handled=True, output=f"Model switch failed: {exc}")
+        remember_model(provider, model)
         return SlashCommandResult(
             handled=True,
             output=f"Switched model to {provider}/{model}",
@@ -706,9 +739,107 @@ class ChatSessionRuntime:
         return SlashCommandResult(handled=True, output=str(result["output"]), payload=result)
 
     async def _handle_undo_command(self, args: list[str]) -> SlashCommandResult:
-        force = "--force" in args
-        result = self.undo_last_turn(force=force)
-        return SlashCommandResult(handled=True, output=str(result["output"]), payload=result)
+        output, payload = await undo_command(self._history, self.session, force="--force" in args)
+        self.session_store.save(self.session)
+        return SlashCommandResult(handled=True, output=output, payload=payload)
+
+    async def _handle_rewind_command(self, args: list[str]) -> SlashCommandResult:
+        output, result = await rewind_command(self._history, self.session, args)
+        if result is None:
+            return SlashCommandResult(handled=True, output=output, payload={"rewound": False})
+        if result.turns_kept is not None:
+            self._reset_context_engine()
+        self.session_store.save(self.session)
+        return SlashCommandResult(
+            handled=True,
+            output=output,
+            payload={
+                "rewound": True,
+                "scope": result.scope,
+                "restored": result.restored,
+                "removed": result.deleted,
+                "turns_kept": result.turns_kept,
+            },
+        )
+
+    async def _handle_access_command(self, args: list[str]) -> SlashCommandResult:
+        output, self.access = access_command(self.session, self.access, args)
+        self.session_store.save(self.session)
+        return SlashCommandResult(handled=True, output=output)
+
+    async def _handle_plan_command(self, text: str) -> SlashCommandResult:
+        output, payload = plan_command(self.session, text)
+        self.session_store.save(self.session)
+        return SlashCommandResult(handled=True, output=output, payload=payload)
+
+    async def _handle_super_command(self, text: str) -> SlashCommandResult:
+        if not text.strip():
+            return SlashCommandResult(handled=True, output="Usage: /super <request>")
+        return SlashCommandResult(
+            handled=True, payload={"prompt": text.strip(), "super_agent": True}
+        )
+
+    async def _handle_threads_command(self, text: str) -> SlashCommandResult:
+        return SlashCommandResult(handled=True, output=await self._chat_threads().command(text))
+
+    def _chat_threads(self) -> ChatThreads:
+        """The threads of the session's folder. Loaded on first use: most chats start none."""
+        from agent_forge.agent.chat_super import ChatThreads
+
+        folder = self.session.repo_path
+        if folder not in self._threads:
+            self._threads[folder] = ChatThreads(
+                folder,
+                self.cfg,
+                say=lambda line: self.notify(line) if self.notify else None,
+                dispatch_fn=self._thread_dispatch,
+            )
+        return self._threads[folder]
+
+    async def leave_threads(self) -> None:
+        """Before the chat ends, wait for threads still running or let them stop."""
+        for threads in self._threads.values():
+            await threads.leave(self.ask_to_wait, self.ask_access)
+
+    async def run_super_turn(
+        self, prompt: str, *, event_bus: EventBus | None = None, cancellation_token: Any = None
+    ) -> AgentRun:
+        """Have the Super-Agent take one turn of this conversation (RFC-013)."""
+        from agent_forge.agent.chat_super import super_turn
+
+        session, factory = self.session, self._provider_factory
+        provider = session.provider or self.cfg.agent.default_provider
+        title_from_prompt(session, prompt)
+        self._titler.start(session, self.cfg, provider, session.model, prompt)
+        run = await super_turn(
+            prompt,
+            session,
+            self.cfg,
+            self._chat_threads(),
+            api_key=self._api_key_resolver(self.cfg, provider),
+            provider_factory=(lambda name, key: factory(self.cfg, name, key)) if factory else None,
+            access=self.access,
+            approval_mode=self.approval_mode,
+            ask=self.ask_access,
+            save=lambda: self.session_store.save(session),
+            budget_left=self.session_budget_left(),
+            event_bus=event_bus or EventBus(),
+            cancellation_token=cancellation_token,
+        )
+        self.session_store.save(session)
+        self._titler.start(session, self.cfg, provider, session.model)
+        return run
+
+    def _reset_context_engine(self) -> None:
+        """Rebuild the context engine after the conversation was cut or replaced."""
+        self.context_engine = self.session.build_context_engine()
+        agent_cfg = _agent_config_from_runtime(
+            self.cfg,
+            self.session,
+            approval_mode=self.approval_mode,
+            profile=self.profile,
+        )
+        _sync_context_engine_window(self.context_engine, self.cfg, agent_cfg)
 
     def _subagent_branch_prefix(self) -> str:
         sub_cfg = getattr(self.cfg, "subagents", None)
@@ -809,7 +940,7 @@ class ChatSessionRuntime:
         )
 
     async def _handle_apply_command(self, args: list[str]) -> SlashCommandResult:
-        branch, strategy, usage_err = _parse_apply_args(args)
+        branch, strategy, usage_err = parse_apply_args(args)
         if usage_err is not None or branch is None:
             return SlashCommandResult(
                 handled=True,
@@ -818,7 +949,7 @@ class ChatSessionRuntime:
         res = await self.apply_subagent_branch(branch, strategy=strategy)
         return SlashCommandResult(
             handled=True,
-            output=_format_apply_result(res),
+            output=format_apply_result(res),
             payload={
                 "branch": res.branch,
                 "target_branch": res.target_branch,
@@ -966,7 +1097,7 @@ class ChatSessionRuntime:
         return SlashCommandResult(handled=True, output="\n".join(lines))
 
     async def _handle_skill_command(self, args: list[str]) -> SlashCommandResult:
-        from agent_forge.tools.activate_skill import ActivateSkillTool
+        from agent_forge.skills.commands import SkillLoadError, skill_task
 
         if not args:
             return SlashCommandResult(handled=True, output="Usage: /skill <name> [request]")
@@ -976,13 +1107,10 @@ class ChatSessionRuntime:
             return SlashCommandResult(
                 handled=True, output=f"Unknown skill: {args[0]}. Type /skills to list them."
             )
-        loaded = await ActivateSkillTool(catalog, self.session.repo_path).render_activation(
-            skill, None
-        )
-        if loaded.error:
-            return SlashCommandResult(handled=True, output=loaded.error)
-        request = " ".join(args[1:]).strip() or f"Apply the {skill.name} skill to this repository."
-        prompt = f"{loaded.output}\n\nFollow the skill above for this request:\n{request}"
+        try:
+            prompt = await skill_task(catalog, skill, self.session.repo_path, " ".join(args[1:]))
+        except SkillLoadError as exc:
+            return SlashCommandResult(handled=True, output=str(exc))
         return SlashCommandResult(
             handled=True,
             output=f"Loaded skill {skill.name}.",
@@ -996,6 +1124,9 @@ class ChatSessionRuntime:
             left_usd=self.session_budget_left(),
         )
         return SlashCommandResult(handled=True, output=output, payload=payload)
+
+    async def _handle_receipt_command(self, args: list[str]) -> SlashCommandResult:
+        return SlashCommandResult(True, receipt_report(self.session, self.cfg, args))
 
     async def handle_slash_command(self, line: str) -> SlashCommandResult:
         """Dispatch a ``/...`` slash command locally without invoking the model."""
@@ -1025,14 +1156,20 @@ class ChatSessionRuntime:
                 output=f"Cleared conversation history{suffix}.",
             )
         if cmd == "/help":
-            return SlashCommandResult(handled=True, output=_HELP_TEXT)
+            return SlashCommandResult(handled=True, output=HELP_TEXT)
 
         handlers: dict[str, Callable[[], Awaitable[SlashCommandResult]]] = {
             "/compact": lambda: self._handle_compact_command(args),
             "/context": self._handle_context_command,
             "/cost": self._handle_cost_command,
+            "/receipt": lambda: self._handle_receipt_command(args),
             "/diff": lambda: self._handle_diff_command(args),
             "/undo": lambda: self._handle_undo_command(args),
+            "/rewind": lambda: self._handle_rewind_command(args),
+            "/access": lambda: self._handle_access_command(args),
+            "/plan": lambda: self._handle_plan_command(stripped[len("/plan") :]),
+            "/super": lambda: self._handle_super_command(stripped[len("/super") :]),
+            "/threads": lambda: self._handle_threads_command(stripped[len("/threads") :]),
             "/subagents": self._handle_subagents_command,
             "/apply": lambda: self._handle_apply_command(args),
             "/sessions": lambda: self._handle_sessions_command(args),
@@ -1045,6 +1182,16 @@ class ChatSessionRuntime:
         handler = handlers.get(cmd)
         if handler is not None:
             return await handler()
+        from agent_forge.skills.commands import expand_skill_command
+
+        prompt = await expand_skill_command(self.cfg, self.session.repo_path, stripped)
+        if prompt is not None:
+            name = stripped[1:].split(None, 1)[0]
+            return SlashCommandResult(
+                handled=True,
+                output=f"Loaded skill {name}.",
+                payload={"prompt": prompt, "skill": name},
+            )
         return SlashCommandResult(
             handled=True,
             output=f"Unknown command: {cmd}. Type /help for available commands.",
@@ -1066,6 +1213,8 @@ class _ReplOutputCoordinator:
         self.status_fn = status_fn
         self.in_stream_line = False
         self.streamed_any = False
+        #: The prompt on screen while the person may be typing.
+        self.prompt = ""
 
     def reset_turn(self) -> None:
         self.in_stream_line = False
@@ -1085,8 +1234,12 @@ class _ReplOutputCoordinator:
 
     def emit_status(self, line: str) -> None:
         self.finish_stream_line()
-        if self.status_fn is not None and line:
-            self.status_fn(line)
+        if self.status_fn is None or not line:
+            return
+        # A thread can report while the prompt waits: keep off its line, then show it again.
+        self.status_fn(f"\n{line}" if self.prompt else line)
+        if self.prompt and self.stream_fn is not None:
+            self.stream_fn(self.prompt)
 
     def emit_output(self, line: str) -> None:
         self.finish_stream_line()
@@ -1107,135 +1260,14 @@ class _CoordinatorApprovalGate:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
 
-    async def evaluate(self, request: ApprovalRequest) -> ApprovalDecision:
+    async def evaluate(
+        self, tool_name: str, arguments: dict[str, Any], *, tool: Any = None
+    ) -> tuple[ApprovalRequest | None, ApprovalDecision | None]:
         self._coordinator.finish_stream_line()
-        result: ApprovalDecision = await self._inner.evaluate(request)
+        result: tuple[ApprovalRequest | None, ApprovalDecision | None] = await self._inner.evaluate(
+            tool_name, arguments, tool=tool
+        )
         return result
-
-
-class _PromptHistory:
-    """Manage persistent line-based REPL prompt history with optional readline integration."""
-
-    def __init__(
-        self,
-        history_path: Path | None,
-        *,
-        use_readline: bool,
-        max_entries: int = 1000,
-    ) -> None:
-        self._path = history_path
-        self._use_readline = use_readline
-        self._max_entries = max_entries
-        self._entries: list[str] = []
-
-    def load(self) -> None:
-        if self._path is not None and self._path.is_file():
-            with suppress(OSError):
-                raw_lines = self._path.read_text(encoding="utf-8").splitlines()
-                self._entries = [line for line in raw_lines if line.strip()][-self._max_entries :]
-        if self._use_readline:
-            try:
-                import readline
-
-                readline.set_history_length(self._max_entries)
-                for item in self._entries:
-                    readline.add_history(item)
-            except Exception:  # noqa: BLE001
-                self._use_readline = False
-
-    def record(self, entry: str) -> None:
-        cleaned = entry.strip()
-        if not cleaned:
-            return
-        single_line = " ".join(cleaned.splitlines())
-        if not self._entries or self._entries[-1] != single_line:
-            self._entries.append(single_line)
-            if len(self._entries) > self._max_entries:
-                self._entries = self._entries[-self._max_entries :]
-        if self._use_readline:
-            with suppress(Exception):
-                import readline
-
-                readline.add_history(single_line)
-
-    def save(self) -> None:
-        if self._path is None:
-            return
-        with suppress(OSError):
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            content = "\n".join(self._entries) + ("\n" if self._entries else "")
-            self._path.write_text(content, encoding="utf-8")
-
-
-def _truncate_value(value: Any, *, max_len: int = 56) -> str:
-    text = str(value).replace("\n", "\\n")
-    return text[: max_len - 3] + "..." if len(text) > max_len else text
-
-
-def _parse_apply_args(
-    args: list[str],
-) -> tuple[str | None, Literal["merge", "rebase"], str | None]:
-    usage = "Usage: /apply <branch> [--strategy merge|rebase]"
-    branch: str | None = None
-    strategy: Literal["merge", "rebase"] = "merge"
-    idx = 0
-    while idx < len(args):
-        tok = args[idx]
-        if tok == "--strategy":
-            if idx + 1 >= len(args):
-                return None, strategy, usage
-            raw_strat = args[idx + 1].strip().lower()
-            if raw_strat not in {"merge", "rebase"}:
-                return None, strategy, f"Invalid strategy '{raw_strat}'. {usage}"
-            strategy = "rebase" if raw_strat == "rebase" else "merge"
-            idx += 2
-            continue
-        if tok == "--rebase":
-            strategy = "rebase"
-            idx += 1
-            continue
-        if tok.startswith("-"):
-            return None, strategy, f"Unknown flag '{tok}'. {usage}"
-        if branch is not None:
-            return None, strategy, usage
-        branch = tok
-        idx += 1
-    if branch is None:
-        return None, strategy, usage
-    return branch, strategy, None
-
-
-def _format_apply_result(res: IntegrationResult) -> str:
-    if res.status == "merged":
-        rev = res.merged_revision[:8] if res.merged_revision else "HEAD"
-        return f"Applied '{res.branch}' onto '{res.target_branch}' via {res.strategy} ({rev})."
-    if res.status == "no_changes":
-        return f"No unmerged changes on '{res.branch}'; cleaned up branch."
-    if res.status == "conflict":
-        files = ", ".join(res.conflicted_files) if res.conflicted_files else "unknown files"
-        return f"Apply conflict on '{res.branch}' ({files}); integration aborted cleanly."
-    return f"Apply failed for '{res.branch}': {res.detail or res.status}"
-
-
-def _format_tool_call_status(data: dict[str, Any]) -> str:
-    tool_name = str(data.get("tool_name", "tool"))
-    prefix = "[code-mode] " if data.get("code_mode") else ""
-    args = data.get("arguments")
-    if isinstance(args, dict) and args:
-        first_k, first_v = next(iter(args.items()))
-        return f"  -> {prefix}{tool_name}({first_k}={_truncate_value(first_v)})"
-    return f"  -> {prefix}{tool_name}()"
-
-
-def _format_tool_result_status(data: dict[str, Any]) -> str:
-    tool_name = str(data.get("tool_name", "tool"))
-    prefix = "[code-mode] " if data.get("code_mode") else ""
-    exit_code = int(data.get("exit_code", 0) or 0)
-    duration_ms = int(data.get("duration_ms", 0) or 0)
-    has_err = bool(data.get("has_error")) or exit_code != 0
-    if not has_err:
-        return f"  [ok] {prefix}{tool_name} ({duration_ms}ms)"
-    return f"  [err] {prefix}{tool_name} (exit {exit_code}, {duration_ms}ms)"
 
 
 async def _attach_repl_event_handlers(
@@ -1246,10 +1278,10 @@ async def _attach_repl_event_handlers(
         coordinator.emit_delta(str(event.data.get("delta", "")))
 
     async def _on_tool_called(event: Event) -> None:
-        coordinator.emit_status(_format_tool_call_status(event.data))
+        coordinator.emit_status(format_tool_call_status(event.data))
 
     async def _on_tool_completed(event: Event) -> None:
-        coordinator.emit_status(_format_tool_result_status(event.data))
+        coordinator.emit_status(format_tool_result_status(event.data))
 
     async def _on_approval_requested(event: Event) -> None:
         tool_name = str(event.data.get("tool_name", "tool"))
@@ -1271,7 +1303,7 @@ async def _attach_repl_event_handlers(
     async def _on_subagent_started(event: Event) -> None:
         sid = str(event.data.get("subagent_id", "sub"))
         mode = str(event.data.get("mode", "research"))
-        task = _truncate_value(event.data.get("task", ""), max_len=48)
+        task = truncate_value(event.data.get("task", ""), max_len=48)
         coordinator.emit_status(f"  [subagent {sid} started ({mode})] {task}")
 
     async def _on_subagent_completed(event: Event) -> None:
@@ -1289,72 +1321,6 @@ async def _attach_repl_event_handlers(
     await event_bus.subscribe(EventType.SUBAGENT_COMPLETED, _on_subagent_completed)
 
 
-async def _read_repl_line(
-    prompt_text: str,
-    input_fn: Callable[[str], str | Awaitable[str]],
-) -> str | None:
-    try:
-        raw = input_fn(prompt_text)
-        if inspect.isawaitable(raw):
-            return str(await raw)
-        return str(raw)
-    except (EOFError, KeyboardInterrupt):
-        return None
-
-
-async def _read_triple_quoted_block(
-    first_body: str,
-    continuation_prompt: str,
-    input_fn: Callable[[str], str | Awaitable[str]],
-) -> str:
-    if '"""' in first_body:
-        return first_body.split('"""', 1)[0]
-    block_lines = [first_body] if first_body else []
-    while True:
-        nxt = await _read_repl_line(continuation_prompt, input_fn)
-        if nxt is None:
-            break
-        if '"""' in nxt:
-            before = nxt.split('"""', 1)[0]
-            if before:
-                block_lines.append(before)
-            break
-        block_lines.append(nxt)
-    return "\n".join(block_lines)
-
-
-async def _read_repl_entry(
-    prompt_text: str,
-    input_fn: Callable[[str], str | Awaitable[str]],
-    *,
-    continuation_prompt: str = "... ",
-) -> str | None:
-    first = await _read_repl_line(prompt_text, input_fn)
-    if first is None:
-        return None
-
-    stripped_leading = first.lstrip()
-    if stripped_leading.startswith('"""'):
-        return await _read_triple_quoted_block(stripped_leading[3:], continuation_prompt, input_fn)
-
-    if not first.endswith("\\"):
-        return first
-
-    parts = [first[:-1]]
-    while True:
-        nxt = await _read_repl_line(continuation_prompt, input_fn)
-        if nxt is None:
-            break
-        parts.append(nxt[:-1] if nxt.endswith("\\") else nxt)
-        if not nxt.endswith("\\"):
-            break
-    return "\n".join(parts)
-
-
-async def _default_stdin_reader(prompt_text: str) -> str:
-    return await asyncio.to_thread(input, prompt_text)
-
-
 def _default_stream_writer(chunk: str) -> None:
     sys.stdout.write(chunk)
     sys.stdout.flush()
@@ -1366,6 +1332,17 @@ def _resolve_turn_approval_gate(
     confirm_fn: Callable[[ApprovalRequest], bool | Awaitable[bool]] | None,
 ) -> tuple[bool, Any]:
     existing = runtime.approval_gate
+    ask = runtime.ask_access
+    if ask is not None or confirm_fn is not None:
+
+        async def _ask(request: ApprovalRequest) -> AccessAnswer:
+            coordinator.finish_stream_line()
+            if ask is not None:
+                return await ask(request)
+            answer = confirm_fn(request) if confirm_fn is not None else False
+            return AccessAnswer(bool(await answer if inspect.isawaitable(answer) else answer))
+
+        runtime.ask_access = _ask
     if confirm_fn is not None:
 
         async def _confirm_callback(request: ApprovalRequest) -> bool:
@@ -1378,10 +1355,17 @@ def _resolve_turn_approval_gate(
         mode = getattr(existing, "mode", None) or runtime.approval_mode
         runtime.approval_gate = ApprovalGate(mode=str(mode), callback=_confirm_callback)
         return True, existing
-    if existing is not None and getattr(existing, "mode", "") == "prompt":
+    # Under automatic approval, a change in a connected service still asks.
+    if existing is not None and existing.can_ask(CONNECTION_CHANGE_CATEGORY):
         runtime.approval_gate = _CoordinatorApprovalGate(existing, coordinator)
         return True, existing
     return False, existing
+
+
+def _explain_failure(state: str, message: str, error_type: str = "") -> str:
+    """What went wrong and what to do, from the catalog Studio's error card uses."""
+    info = describe_error(message, error_type=error_type)
+    return f"[{state}] {info.as_terminal_text(message)}"
 
 
 async def _run_repl_turn(
@@ -1390,6 +1374,8 @@ async def _run_repl_turn(
     coordinator: _ReplOutputCoordinator,
     *,
     stream_tokens: bool,
+    plan_mode: bool = False,
+    super_agent: bool = False,
 ) -> None:
     coordinator.reset_turn()
     left = runtime.session_budget_left()
@@ -1401,21 +1387,34 @@ async def _run_repl_turn(
         )
         return
     turn_bus = EventBus()
+    plan_before = load_plan(runtime.session)
     await _attach_repl_event_handlers(turn_bus, coordinator)
-    result_run = await runtime.run_turn(
-        prompt,
-        event_bus=turn_bus,
-        stream_tokens=stream_tokens and coordinator.stream_fn is not None,
-    )
+    try:
+        if super_agent:
+            result_run = await runtime.run_super_turn(prompt, event_bus=turn_bus)
+        else:
+            result_run = await runtime.run_turn(
+                prompt,
+                event_bus=turn_bus,
+                stream_tokens=stream_tokens and coordinator.stream_fn is not None,
+                plan_mode=plan_mode,
+            )
+    except Exception as exc:  # noqa: BLE001 - a failed turn must not end the conversation
+        coordinator.finish_stream_line()
+        coordinator.emit_output(_explain_failure("failed", str(exc), type(exc).__name__))
+        return
     coordinator.finish_stream_line()
     reply = _extract_reply(result_run)
     if reply:
         if not coordinator.streamed_any:
             coordinator.emit_output(reply)
     elif result_run.error:
-        coordinator.emit_output(f"[{result_run.state.value}] {result_run.error}")
+        coordinator.emit_output(_explain_failure(result_run.state.value, result_run.error))
     else:
         coordinator.emit_output(f"[{result_run.state.value}]")
+    plan = load_plan(runtime.session)
+    if plan_mode or plan != plan_before:
+        coordinator.emit_output(render_for_user(plan))
     turns = runtime.session.turns
     if turns:
         coordinator.emit_status(
@@ -1437,7 +1436,7 @@ async def run_chat_repl(
     prompt_text: str = "you> ",
 ) -> DevSession:
     """Run an interactive terminal loop over *runtime* until ``/exit`` or EOF."""
-    reader = input_fn if input_fn is not None else _default_stdin_reader
+    reader = input_fn if input_fn is not None else read_stdin
     writer = output_fn or print
     effective_stream_fn = (
         _default_stream_writer if (stream_fn is None and output_fn is None) else stream_fn
@@ -1449,9 +1448,10 @@ async def run_chat_repl(
         if history_path is not None
         else (USER_CONFIG_DIR / "chat_history" if input_fn is None else None)
     )
-    history = _PromptHistory(resolved_history, use_readline=(input_fn is None))
+    history = PromptHistory(resolved_history, use_readline=(input_fn is None))
     history.load()
 
+    runtime.notify = coordinator.emit_status
     gate_swapped, original_gate = _resolve_turn_approval_gate(runtime, coordinator, confirm_fn)
     writer(
         f"Session {runtime.session.id} ({runtime.session.provider}/{runtime.session.model}) "
@@ -1459,7 +1459,9 @@ async def run_chat_repl(
     )
     try:
         while True:
-            entry = await _read_repl_entry(prompt_text, reader)
+            coordinator.prompt = prompt_text
+            entry = await read_entry(prompt_text, reader)
+            coordinator.prompt = ""
             if entry is None:
                 break
             stripped = entry.strip()
@@ -1475,10 +1477,16 @@ async def run_chat_repl(
                 skill_prompt = cmd_res.payload.get("prompt")
                 if isinstance(skill_prompt, str) and skill_prompt:
                     await _run_repl_turn(
-                        runtime, skill_prompt, coordinator, stream_tokens=stream_tokens
+                        runtime,
+                        skill_prompt,
+                        coordinator,
+                        stream_tokens=stream_tokens,
+                        plan_mode=bool(cmd_res.payload.get("plan_mode")),
+                        super_agent=bool(cmd_res.payload.get("super_agent")),
                     )
                 continue
             await _run_repl_turn(runtime, stripped, coordinator, stream_tokens=stream_tokens)
+        await runtime.leave_threads()
     finally:
         history.save()
         if gate_swapped:

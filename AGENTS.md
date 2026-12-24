@@ -31,6 +31,10 @@ decisions. Follow the [reference maintenance guide](docs/strategy.md#maintain-th
 2. **Boundary check green** — `python scripts/check_boundaries.py` passes.
 3. **ADR** — architecture-affecting decisions get an ADR in `docs/adr/`.
 4. **Docs in the same branch** — behavior changes ship with their doc updates.
+5. **User guide in the same PR** — a change people can see in Studio, the
+   desktop app or the terminal updates [`docs/guide/`](docs/guide/README.md),
+   for readers new to the project ([how](docs/engineering/update-user-guide.md)).
+   `scripts/check_user_guide.py` fails in CI otherwise.
 
 ---
 
@@ -141,6 +145,21 @@ positive, add `# boundary-ok` on that line.
 
 ## 5. Architecture conventions
 
+**Features in the core, interfaces thin** ([ADR-063](docs/adr/063-features-in-the-core-interfaces-stay-thin.md))
+
+The interfaces are the terminal (`agent_forge.cli`), Studio and editors
+(`agent_forge.acp`, `apps/`), the Python SDK and the hosted REST API.
+
+1. **Write a feature once, in the core,** then call it from each interface.
+2. **Put in an interface only what is specific to it:** input, display,
+   protocol, sign-in, layout. Never a rule, a default or a decision.
+3. **Never copy logic from one interface to another.** Move it to the core
+   first. `scripts/check_boundaries.py` fails when the core or another
+   interface imports `agent_forge.cli` or `agent_forge.acp`.
+4. **Build run settings with `build_agent_config`,** never `AgentConfig(...)`
+   by hand in an interface.
+5. **State in the PR which interfaces get the feature,** and why any does not.
+
 **Python**
 
 - **Python 3.11+** — modern syntax: `X | Y` unions, `match`, `tomllib`.
@@ -198,12 +217,13 @@ Runners: `make test-unit`, `make test-integration`, `make test` (all + coverage)
 - Run `make check` before opening a PR (`make lint`,
   `scripts/check_boundaries.py`, `scripts/check_module_size.py`,
   `scripts/check_release.py`,
-  `scripts/docs_check.py`, `scripts/check_readme.py`, and `make test-unit`).
+  `scripts/docs_check.py`, `scripts/check_readme.py`,
+  `scripts/check_user_guide.py`, and `make test-unit`).
 - **Keep `README.md` a short visitor page** (under 150 lines, checked in CI):
   a pitch, a minimal quick start, and links. Put how-to steps in
   `docs/getting-started.md` or `docs/features/`, not the README.
 - Run `make format` (`ruff format`) to auto-format.
-- Runtime pins: Python `3.13` (`.python-version`) and Node `22` (`.nvmrc` for `apps/studio/`).
+- Runtime pins: Python `3.13` (`.python-version`) and Node `22` (`.nvmrc` for `apps/studio/` and `apps/desktop/`).
 - All public functions and methods have **type hints**.
 - Use **Google-style docstrings** for public APIs.
 - Follow [Conventional Commits](https://www.conventionalcommits.org/) for
@@ -215,6 +235,7 @@ Runners: `make test-unit`, `make test-integration`, `make test` (all + coverage)
 | --- | --- |
 | Adding a built-in tool or LLM provider | [docs/engineering/add-tool-or-provider.md](docs/engineering/add-tool-or-provider.md) |
 | Adding a domain extension or profile | [docs/engineering/add-extension-or-profile.md](docs/engineering/add-extension-or-profile.md) |
+| Changing something users see in Studio or the terminal | [docs/engineering/update-user-guide.md](docs/engineering/update-user-guide.md) |
 | Branching, verifying, and shipping a PR | [docs/engineering/verify-and-ship-change.md](docs/engineering/verify-and-ship-change.md) |
 | Finding documentation or updating features | [docs/README.md](docs/README.md) · [docs/features/README.md](docs/features/README.md) |
 | Cutting a tagged release | [RELEASING.md](RELEASING.md) |

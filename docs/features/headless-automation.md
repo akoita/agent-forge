@@ -24,7 +24,7 @@ git diff main | agent-forge run --task - --repo . \
   --output-format stream-json
 ```
 
-The command exits `0` when the run completes and verification passes, and non-zero otherwise. Logs and summaries go to stderr, so stdout holds JSON only.
+The command exits `0` when the run completes and verification passes. A failed, paused, cancelled or timed-out run exits `1`, with or without a verify command. Logs and summaries go to stderr, so stdout holds JSON only.
 
 | Need | Option |
 | --- | --- |
@@ -62,6 +62,8 @@ With `--output-format stream-json`, each line is one JSON object with a `kind` a
 | `usage` | After each model call | `total_tokens`, `cost_usd` (run totals) |
 | `result` | Last | The same object as `--output-format json` |
 | `error` | Last, when the run stops before a result (for example, the sandbox cannot start) | `message`; the detail is on stderr and the exit code is non-zero |
+
+With `--output-format json`, a sandbox that cannot start also prints one `{"kind": "error", "message": "..."}` object to stdout, and the command exits 1.
 
 Treat unknown `kind` values and unknown fields as additions and skip them. To gate a job, read the last line:
 

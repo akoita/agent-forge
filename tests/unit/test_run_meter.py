@@ -51,7 +51,7 @@ async def test_meter_values_match_the_run_journal(tmp_path: Path) -> None:
         LLMResponse(
             content="Done.",
             tool_calls=[],
-            usage=TokenUsage(1500, 40, 1540),
+            usage=TokenUsage(1500, 40, 1540, cached_prompt_tokens=1000),
             finish_reason="stop",
             model="claude-haiku-5-5",
         ),
@@ -73,6 +73,8 @@ async def test_meter_values_match_the_run_journal(tmp_path: Path) -> None:
     assert last["prompt_tokens"] == sum(u["prompt_tokens"] for u in usage) == 2700
     assert last["completion_tokens"] == sum(u["completion_tokens"] for u in usage) == 120
     assert last["total_tokens"] == sum(u["total_tokens"] for u in usage) == 2820
+    # 1,000 cached prompt tokens count as 100 against the budget.
+    assert last["budget_tokens"] == 2820 - 1000 + 100
     assert last["llm_calls"] == len(usage) == 2
     # The context fill is the latest prompt, not the running total.
     assert last["context_tokens"] == 1500
@@ -105,10 +107,10 @@ def test_cheaper_models_are_priced_below_the_current_one() -> None:
     config = ForgeConfig()
     config.model_profiles = {
         "fast": ModelProfileSettings(provider="anthropic", model="claude-haiku-5-5"),
-        "deep": ModelProfileSettings(provider="anthropic", model="claude-opus-5-5"),
+        "deep": ModelProfileSettings(provider="anthropic", model="claude-opus-5-6"),
         "local": ModelProfileSettings(provider="openai", model="my-unpriced-model"),
     }
-    cheaper = cheaper_model_options("claude-sonnet-5-5", "anthropic", config)
+    cheaper = cheaper_model_options("claude-sonnet-5-6", "anthropic", config)
     # Haiku only: Gemini is cheaper too, but a model switch keeps the provider.
     assert [option["value"] for option in cheaper] == ["claude-haiku-5-5"]
     assert cheaper_model_options("claude-haiku-5-5", "anthropic", config) == []
@@ -126,4 +128,4 @@ def test_anthropic_prompt_tokens_count_cached_tokens() -> None:
     assert usage.total_tokens == 10_169
     # Sonnet 5.5: 1,119 uncached at $2/M, 9,000 cache reads at $0.10/M, 50 out at $10/M.
     expected = 1_119 * 2e-6 + 9_000 * 1e-7 + 50 * 1e-5
-    assert _estimate_cost(usage, "claude-sonnet-5-5") == pytest.approx(expected)
+    assert _estimate_cost(usage, "claude-sonnet-5-6") == pytest.approx(expected)

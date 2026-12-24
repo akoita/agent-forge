@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.sandbox.egress_proxy import validate_egress_domain
+from agent_forge.sandbox.network_policy import EXACT_HOSTS_MODE
 from agent_forge.tools.base import Tool, ToolResult
 
 if TYPE_CHECKING:
@@ -31,10 +32,15 @@ def is_session_grantable(category: str) -> bool:
     Only registry access can be granted for the session. Allowlist and open
     requests name different hosts each time, so each one needs its own answer.
     """
-    from agent_forge.agent.approvals import PROTECTED_WRITE_CATEGORY
+    from agent_forge.agent.approvals import (
+        CONNECTION_CHANGE_CATEGORY,
+        LANDING_CATEGORY,
+        PROTECTED_WRITE_CATEGORY,
+    )
 
-    if category == PROTECTED_WRITE_CATEGORY:
-        # Each write to hooks or editor settings needs its own answer.
+    if category in (PROTECTED_WRITE_CATEGORY, LANDING_CATEGORY, CONNECTION_CHANGE_CATEGORY):
+        # Each write to hooks or editor settings, each landing, and each change in a
+        # connected service needs its own answer.
         return False
     return category == network_category("registries") or not category.startswith(_CATEGORY_PREFIX)
 
@@ -180,3 +186,141 @@ def _allow_local_servers(sandbox: Sandbox) -> ToolResult:
         output="Servers may now listen on any port. Retry the command that failed.",
         exit_code=0,
     )
+
+
+HOST_ACCESS_TOOL = "request_host_access"
+HOST_ACCESS_CATEGORY = f"{_CATEGORY_PREFIX}host"
+"""Approval category of a thread's request to reach named hosts (ADR-055)."""
+
+_MAX_THREAD_HOSTS = 5
+
+
+def validate_thread_host(raw: str) -> str:
+    """Normalize one host a thread asks for: an exact public hostname.
+
+    Raises:
+        ValueError: The host is empty, a wildcard, an IP literal, localhost,
+            or carries a scheme, port or path.
+    """
+    host = validate_egress_domain(raw)
+    if host.startswith("*."):
+        msg = f"Ask for exact hostnames, not wildcards: '{raw}'"
+        raise ValueError(msg)
+    return host
+
+
+class RequestHostAccessTool(Tool):
+    """Let a Super-Agent thread ask the user to reach named hosts for this run (ADR-055).
+
+    Narrower than :class:`RequestSandboxPermissionTool`: it can only add exact
+    hostnames, never open the network, and every request needs its own answer.
+    Hosts the user allowed earlier in the run stay allowed; the grant ends when
+    the thread's sandbox stops. Create one instance per run: it remembers the
+    hosts granted to that run's sandbox.
+    """
+
+    #: Always ask a person, whatever the thread's approval mode.
+    approval_mode = "prompt"
+
+    def __init__(self) -> None:
+        self._granted: list[str] = []
+        #: The sandbox's network before the first grant, which later grants keep.
+        self._base_mode: str | None = None
+
+    @property
+    def granted_hosts(self) -> tuple[str, ...]:
+        """Hosts the user allowed in this run, in the order granted."""
+        return tuple(self._granted)
+
+    @property
+    def name(self) -> str:
+        return HOST_ACCESS_TOOL
+
+    @property
+    def description(self) -> str:
+        return (
+            "Ask the user to let this thread's sandbox reach specific public hosts, when a "
+            "command fails because the host is blocked or the network is off (for example "
+            "an API or a file download). Name exact hostnames such as upload.wikimedia.org, "
+            "at most 5, and say in one sentence why. The user approves or declines; a grant "
+            "lasts until this thread's run ends. After approval, retry the command. After a "
+            "decline, do not ask again for the same host: report what you could not check."
+        )
+
+    @property
+    def parameters(self) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "hosts": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Exact hostnames, without scheme, port or path.",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "One sentence the user sees: what you need and why.",
+                },
+            },
+            "required": ["hosts", "reason"],
+        }
+
+    @property
+    def requires_approval(self) -> bool:
+        return True
+
+    @property
+    def approval_category(self) -> str:
+        return HOST_ACCESS_CATEGORY
+
+    def approval_summary(self, arguments: dict[str, Any]) -> str:
+        hosts = ", ".join(_hosts(arguments)[:_MAX_THREAD_HOSTS]) or "(no host named)"
+        reason = str(arguments.get("reason", "")).strip()
+        return f"Let this thread reach {hosts} until its run ends. {reason}".strip()
+
+    async def execute(self, arguments: dict[str, Any], sandbox: Sandbox) -> ToolResult:
+        """Add the hosts to the sandbox's allowlist; the user has already approved."""
+        raw = _hosts(arguments)
+        if not raw:
+            return ToolResult(output="", error="Name at least one host", exit_code=1)
+        if len(raw) > _MAX_THREAD_HOSTS:
+            return ToolResult(
+                output="", error=f"Ask for at most {_MAX_THREAD_HOSTS} hosts", exit_code=1
+            )
+        try:
+            hosts = [validate_thread_host(host) for host in raw]
+        except ValueError as exc:
+            return ToolResult(output="", error=str(exc), exit_code=1)
+        if not getattr(sandbox, "supports_network_modes", False):
+            return ToolResult(
+                output="",
+                error="This sandbox cannot change its network while running.",
+                exit_code=1,
+            )
+        if self._base_mode is None:
+            self._base_mode = str(getattr(sandbox, "network_mode", "off") or "off")
+        if self._base_mode == "open":
+            return ToolResult(
+                output="This sandbox already reaches any public host; retry the command.",
+                exit_code=0,
+            )
+        # From no network, allow exactly these hosts; from registries, keep the registries.
+        mode = EXACT_HOSTS_MODE if self._base_mode == "off" else "allowlist"
+        wanted = list(dict.fromkeys([*self._granted, *hosts]))
+        try:
+            policy = await sandbox.set_network_mode(mode, extra_domains=wanted)
+        except (ValueError, NotImplementedError, RuntimeError) as exc:
+            return ToolResult(output="", error=str(exc), exit_code=1)
+        self._granted = wanted
+        reach = policy.describe() if policy is not None else "off"
+        return ToolResult(
+            output=(
+                f"Allowed until this run ends: {', '.join(hosts)}. The sandbox now reaches "
+                f"{reach}. New commands reach them only through the proxy in HTTPS_PROXY; "
+                "retry the command that failed. The sandbox has no direct route and usually "
+                "no DNS, so an unknown-host or connection error now means the program, or a "
+                "child process it started, ignores HTTPS_PROXY: give it the proxy in its own "
+                "settings, taking the host, port, user and password from HTTPS_PROXY."
+            ),
+            exit_code=0,
+        )

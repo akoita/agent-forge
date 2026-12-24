@@ -1,0 +1,514 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
+import type {
+  InboxEntry,
+  OnReady,
+  SuperSwarm,
+  SuperThread,
+  SuperThreadDetail,
+  SwarmCandidate,
+  SwarmDetailResponse,
+  ThreadBatch,
+  ThreadFolder,
+  ThreadIntegration,
+  ThreadNetwork,
+  ThreadSettings,
+  ThreadStatus,
+} from "../types/workspace";
+import { AgentPanel, type AgentPanelProps, type StarterPrompt } from "./AgentPanel";
+import { NeedsYou } from "./NeedsYou";
+import {
+  cardsAfterReply,
+  statusLook,
+  ThreadCard,
+  ThreadList,
+  ThreadSettingsPanel,
+  ThreadsMenu,
+  ThreadsToggle,
+  ThreadUpdate,
+  ThreadView,
+  threadIdOf,
+  type ThreadComposerProps,
+  type ThreadsTab,
+} from "./SuperAgentPanel";
+import { SwarmCard, SwarmsPanel, SwarmView, swarmIdOf } from "./SwarmCard";
+import type { ToolCallEntry } from "./ToolCallCard";
+
+/** Starting points for an empty conversation with the Super-Agent. */
+const SUPER_STARTERS: StarterPrompt[] = [
+  {
+    label: "Split a feature into threads",
+    text: "Add a /health endpoint with a test, and document it in the README. Use separate threads.",
+  },
+  {
+    label: "Fix failing tests",
+    text: "Run the tests in a thread, then start one thread per failing area to fix it.",
+  },
+  {
+    label: "Review the codebase",
+    text: "Start a review thread that lists the three riskiest parts of this codebase.",
+  },
+  { label: "What is going on?", text: "Give me a status of every thread and what needs me." },
+];
+
+export interface ChatPanelProps {
+  /** The conversation, rendered with the Agent panel. */
+  chat: AgentPanelProps;
+  threads: SuperThread[];
+  counts: Partial<Record<ThreadStatus, number>>;
+  settings: ThreadSettings | null;
+  selectedThreadId: string | null;
+  threadDetail: SuperThreadDetail | null;
+  /** Width of the open-thread pane beside the chat, percent; saved with the layout. */
+  threadPaneWidth?: number;
+  onThreadPaneWidthChange?: (width: number) => void;
+  busy: boolean;
+  /** Integrate calls that did not merge, or merged with a note, by thread id. */
+  integrations?: Record<string, ThreadIntegration>;
+  modelLabel: string;
+  onSelectThread: (id: string | null) => void;
+  onMessageThread: (id: string, text: string) => Promise<void> | void;
+  onApproveThread?: (id: string) => void;
+  /** Allow or decline a running thread's request to reach named hosts. */
+  onAnswerHostRequest?: (id: string, allow: boolean, requestId: string) => void;
+  /** Decisions the Super-Agent waits on that no thread card asks for (#564). */
+  inbox?: InboxEntry[];
+  onAnswerInbox?: (itemId: string, decision: "approve" | "reject", done: string) => void;
+  onFixInbox?: (itemId: string) => void;
+  onRetryThread?: (id: string, model?: string, fresh?: boolean) => void;
+  onCancelThread?: (id: string) => void;
+  onIntegrateThread?: (id: string) => void;
+  onOpenThreadPullRequest?: (id: string) => void;
+  /** Apply a thread's change to your files as uncommitted edits. */
+  onApplyThread?: (id: string) => void;
+  /** The last threads applied together, for its progress and Undo. */
+  batch?: ThreadBatch | null;
+  /** Apply several finished threads to your files together. */
+  onApplyThreads?: (ids: string[], skipCheck?: boolean) => void;
+  onReviewThreads?: (threads: SuperThread[]) => void;
+  onUndoApplyThreads?: () => void;
+  /** After a clash: the thread merges your files in and resolves it. */
+  onResolveThread?: (id: string) => void;
+  /** After a clash: apply with conflict markers for you to fix. */
+  onApplyThreadWithMarkers?: (id: string) => void;
+  /** Fast-forward your branch after a thread's pull request merged. */
+  onPull?: () => void;
+  /** Whether the folder is a git repo with a GitHub remote. */
+  folder?: ThreadFolder | null;
+  /** Turn a plain folder into a git repository with a first commit. */
+  onMakeGitRepository?: () => void;
+  onReviewThreadDiff?: (thread: SuperThread) => void;
+  onSaveSettings?: (
+    verifyCommand: string | null,
+    onReady: OnReady,
+    network?: ThreadNetwork,
+  ) => Promise<void> | void;
+  /** Swarms of the folder (RFC-007), empty when swarms are off. */
+  swarms?: SuperSwarm[];
+  /** Whether swarms are on in this folder. */
+  swarmsEnabled?: boolean;
+  /** Turn swarms on or off for this folder; absent when the bridge has no swarms. */
+  onSetSwarmsEnabled?: (enabled: boolean) => void;
+  selectedSwarmId?: string | null;
+  swarmDetail?: SwarmDetailResponse | null;
+  onSelectSwarm?: (id: string | null) => void;
+  onChooseSwarmMember?: (swarmId: string, threadId: string) => void;
+  onIntegrateSwarm?: (swarmId: string) => void;
+  onCancelSwarm?: (swarmId: string) => void;
+  /** A member's unified patch, for the compare view. */
+  loadSwarmPatch?: (threadId: string) => Promise<string>;
+}
+
+/**
+ * The chat: one conversation where each prompt goes to the Agent, in your
+ * folder, or to the Super-Agent, whose threads show as cards under it and open
+ * beside it (ADR-058).
+ */
+export function ChatPanel({
+  chat,
+  threads,
+  counts,
+  settings,
+  selectedThreadId,
+  threadDetail,
+  busy,
+  integrations = {},
+  modelLabel,
+  onSelectThread,
+  onMessageThread,
+  onApproveThread,
+  onAnswerHostRequest,
+  threadPaneWidth,
+  onThreadPaneWidthChange,
+  inbox = [],
+  onAnswerInbox,
+  onFixInbox,
+  onRetryThread,
+  onCancelThread,
+  onIntegrateThread,
+  onOpenThreadPullRequest,
+  onApplyThread,
+  batch,
+  onApplyThreads,
+  onReviewThreads,
+  onUndoApplyThreads,
+  onResolveThread,
+  onApplyThreadWithMarkers,
+  onPull,
+  folder,
+  onMakeGitRepository,
+  onReviewThreadDiff,
+  onSaveSettings,
+  swarms = [],
+  swarmsEnabled = false,
+  onSetSwarmsEnabled,
+  selectedSwarmId = null,
+  swarmDetail = null,
+  onSelectSwarm,
+  onChooseSwarmMember,
+  onIntegrateSwarm,
+  onCancelSwarm,
+  loadSwarmPatch,
+}: ChatPanelProps) {
+  const [menuTab, setMenuTab] = useState<ThreadsTab | null>(null);
+  // Threads open as tabs beside the chat, so several stay one click away.
+  const [openIds, setOpenIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!selectedThreadId) return;
+    setOpenIds((prev) => (prev.includes(selectedThreadId) ? prev : [...prev, selectedThreadId]));
+  }, [selectedThreadId]);
+  const closeTab = useCallback(
+    (id: string) => {
+      const index = openIds.indexOf(id);
+      const rest = openIds.filter((other) => other !== id);
+      setOpenIds(rest);
+      if (id === selectedThreadId) onSelectThread(rest[Math.min(index, rest.length - 1)] ?? null);
+    },
+    [onSelectThread, openIds, selectedThreadId],
+  );
+  const threadComposer: ThreadComposerProps = {
+    configOptions: chat.configOptions,
+    onChangeConfig: chat.onChangeConfig,
+    modelHealth: chat.modelHealth,
+    keylessProviders: chat.keylessProviders,
+    files: chat.files,
+    mentions: chat.mentions,
+    draftStore: chat.draftStore,
+  };
+  const selected = threads.find((t) => t.id === selectedThreadId) ?? null;
+  const detail = threadDetail && threadDetail.id === selectedThreadId ? threadDetail : null;
+  const modelOption = chat.configOptions.find((opt) => opt.id === "model");
+
+  const turnRole = chat.turnRole ?? "agent";
+  const supervising = turnRole === "supervisor";
+  /** The Super-Agent has a part in this conversation, or is about to. */
+  const supervised = useMemo(
+    () => supervising || chat.timeline.some((entry) => entry.kind === "user" && entry.role === "supervisor"),
+    [chat.timeline, supervising],
+  );
+
+  // One thread control in the top bar; the list, the swarms and the settings share the menu it opens.
+  const showSwarms = Boolean(onSelectSwarm) && ((supervised && Boolean(onSetSwarmsEnabled)) || swarms.length > 0);
+  const menuParts: Partial<Record<ThreadsTab, ReactNode>> = {
+    threads:
+      threads.length > 0 ? (
+        <ThreadList threads={threads} selectedId={selectedThreadId} onSelect={(id) => onSelectThread(id)} />
+      ) : undefined,
+    swarms:
+      showSwarms && onSelectSwarm ? (
+        <SwarmsPanel
+          swarms={swarms}
+          enabled={swarmsEnabled}
+          selectedId={selectedSwarmId}
+          onSelect={(id) => onSelectSwarm(id === selectedSwarmId ? null : id)}
+          onSetEnabled={onSetSwarmsEnabled}
+        />
+      ) : undefined,
+    settings:
+      onSaveSettings && (supervised || threads.length > 0) ? (
+        <ThreadSettingsPanel
+          settings={settings}
+          modelLabel={modelLabel}
+          onSave={onSaveSettings}
+          onClose={() => setMenuTab(null)}
+        />
+      ) : undefined,
+  };
+  const firstPart = (["threads", "swarms", "settings"] as const).find((part) => menuParts[part]);
+  const openPart = menuTab && (menuParts[menuTab] ? menuTab : (firstPart ?? null));
+  const headerMiddle = firstPart ? (
+    <ThreadsToggle
+      total={threads.length}
+      waiting={(counts.needs_you ?? 0) + inbox.length}
+      working={(counts.running ?? 0) + (counts.checking ?? 0)}
+      open={openPart !== null}
+      onToggle={() => setMenuTab(openPart ? null : firstPart)}
+    />
+  ) : null;
+
+  const topSlot = (
+    <>
+      {supervising && folder && !folder.git ? (
+        <div className="folder-not-git" role="note">
+          {folder.too_big ? (
+            <p>
+              <strong>This folder has too many files to copy for threads.</strong> Make it a git repository so
+              threads can work here, or open a smaller folder.
+            </p>
+          ) : (
+            <p>
+              <strong>This folder is not a git repository.</strong> Threads work on a private copy kept
+              outside it. Bring their work in with <em>Apply</em>.
+              {folder.skipped_count ? (
+                <span className="folder-skipped" title={(folder.skipped ?? []).join("\n")}>
+                  {` Not in the copy: ${(folder.skipped ?? []).slice(0, 3).join(", ")}`}
+                  {folder.skipped_count > 3 ? ` and ${folder.skipped_count - 3} more` : ""}.
+                </span>
+              ) : null}
+            </p>
+          )}
+          {onMakeGitRepository ? (
+            <button
+              type="button"
+              className={folder.too_big ? "super-btn super-btn-primary" : "super-btn"}
+              title="Run git init and commit the folder's files, so Merge and pull requests work too."
+              onClick={onMakeGitRepository}
+            >
+              Make it a git repository
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {openPart ? (
+        <ThreadsMenu
+          tab={openPart}
+          onTab={setMenuTab}
+          onClose={() => setMenuTab(null)}
+          counts={counts}
+          unchecked={threads.filter((t) => t.status === "ready" && t.unchecked).length}
+          parts={menuParts}
+          swarmsEnabled={swarmsEnabled}
+        />
+      ) : null}
+      {onAnswerInbox ? (
+        <NeedsYou
+          items={inbox}
+          busy={busy}
+          onAnswer={onAnswerInbox}
+          onFix={onFixInbox}
+          onOpenThread={(id) => onSelectThread(id)}
+        />
+      ) : null}
+    </>
+  );
+
+  const actions = useCallback(
+    (thread: SuperThread) => ({
+      onOpen: () => onSelectThread(thread.id),
+      onReviewDiff: onReviewThreadDiff ? () => onReviewThreadDiff(thread) : undefined,
+      onIntegrate: onIntegrateThread ? () => onIntegrateThread(thread.id) : undefined,
+      onOpenPullRequest: onOpenThreadPullRequest ? () => onOpenThreadPullRequest(thread.id) : undefined,
+      onApply: onApplyThread ? () => onApplyThread(thread.id) : undefined,
+      onPull,
+      folder,
+      onResolve: onResolveThread ? () => onResolveThread(thread.id) : undefined,
+      onApplyMarked: onApplyThreadWithMarkers ? () => onApplyThreadWithMarkers(thread.id) : undefined,
+    }),
+    [
+      folder,
+      onApplyThread,
+      onApplyThreadWithMarkers,
+      onIntegrateThread,
+      onOpenThreadPullRequest,
+      onPull,
+      onResolveThread,
+      onReviewThreadDiff,
+      onSelectThread,
+    ],
+  );
+  const byId = useMemo(() => new Map(threads.map((t) => [t.id, t])), [threads]);
+  const swarmsById = useMemo(() => new Map(swarms.map((s) => [s.id, s])), [swarms]);
+
+  // A started thread or swarm shows as a live card where the Super-Agent started it.
+  const renderToolCall = useCallback(
+    (entry: ToolCallEntry): ReactNode | null => {
+      if (entry.title === "start_swarm") {
+        const swarm = swarmsById.get(swarmIdOf(entry));
+        if (!swarm) return null;
+        return (
+          <SwarmCard
+            swarm={swarm}
+            busy={busy}
+            onOpen={() => onSelectSwarm?.(swarm.id)}
+            onOpenThread={(id) => onSelectThread(id)}
+            onCancel={onCancelSwarm ? () => onCancelSwarm(swarm.id) : undefined}
+          />
+        );
+      }
+      if (entry.title !== "start_thread") return null;
+      const thread = byId.get(threadIdOf(entry));
+      if (!thread) return null;
+      return (
+        <ThreadCard
+          thread={thread}
+          busy={busy}
+          integration={integrations[thread.id]}
+          {...actions(thread)}
+        />
+      );
+    },
+    [actions, busy, byId, integrations, onCancelSwarm, onSelectSwarm, onSelectThread, swarmsById],
+  );
+
+  const shownInline = useMemo(
+    () =>
+      new Set(
+        chat.timeline
+          .filter((entry): entry is ToolCallEntry => entry.kind === "tool" && entry.title === "start_thread")
+          .map(threadIdOf)
+          .filter((id) => byId.has(id)),
+      ),
+    [byId, chat.timeline],
+  );
+  // The Super-Agent's reply reads first, then the cards of what it started (#459).
+  const timeline = useMemo(
+    () =>
+      cardsAfterReply(
+        chat.timeline,
+        (entry) => entry.title === "start_thread" || entry.title === "start_swarm",
+      ),
+    [chat.timeline],
+  );
+
+  const timelineFooter = chat.promptRunning || !supervised ? null : (
+    <ThreadUpdate
+      threads={threads}
+      chatId={chat.activeSessionId}
+      shownInline={shownInline}
+      busy={busy}
+      integrations={integrations}
+      actions={actions}
+      folder={folder}
+      batch={batch}
+      onApplyAll={onApplyThreads}
+      onReviewAll={onReviewThreads}
+      onUndoApply={onUndoApplyThreads}
+    />
+  );
+
+  const selectedSwarm = selectedSwarmId ? (swarmsById.get(selectedSwarmId) ?? null) : null;
+  const swarmView = selectedSwarmId ? (
+    <SwarmView
+      detail={swarmDetail && swarmDetail.swarm.id === selectedSwarmId ? swarmDetail : null}
+      summary={selectedSwarm}
+      busy={busy}
+      onBack={() => onSelectSwarm?.(null)}
+      onChoose={onChooseSwarmMember ? (tid) => onChooseSwarmMember(selectedSwarmId, tid) : undefined}
+      onIntegrate={onIntegrateSwarm ? () => onIntegrateSwarm(selectedSwarmId) : undefined}
+      onCancel={onCancelSwarm ? () => onCancelSwarm(selectedSwarmId) : undefined}
+      onOpenThread={(id) => onSelectThread(id)}
+      onReviewDiff={
+        onReviewThreadDiff
+          ? (c: SwarmCandidate) => onReviewThreadDiff({ ...(byId.get(c.thread_id) as SuperThread), id: c.thread_id, title: c.title })
+          : undefined
+      }
+      loadPatch={loadSwarmPatch}
+    />
+  ) : undefined;
+
+  const threadView = selectedThreadId ? (
+    <ThreadView
+      key={selectedThreadId}
+      thread={detail}
+      summary={selected}
+      busy={busy}
+      integration={integrations[selectedThreadId]}
+      composer={threadComposer}
+      onMessage={(text) => onMessageThread(selectedThreadId, text)}
+      onApprove={onApproveThread ? () => onApproveThread(selectedThreadId) : undefined}
+      onAnswerHostRequest={
+        onAnswerHostRequest
+          ? (allow, requestId) => onAnswerHostRequest(selectedThreadId, allow, requestId)
+          : undefined
+      }
+      onCancel={onCancelThread ? () => onCancelThread(selectedThreadId) : undefined}
+      onIntegrate={onIntegrateThread ? () => onIntegrateThread(selectedThreadId) : undefined}
+      onOpenPullRequest={onOpenThreadPullRequest ? () => onOpenThreadPullRequest(selectedThreadId) : undefined}
+      onApply={onApplyThread ? () => onApplyThread(selectedThreadId) : undefined}
+      onPull={onPull}
+      folder={folder}
+      onResolve={onResolveThread ? () => onResolveThread(selectedThreadId) : undefined}
+      onApplyMarked={
+        onApplyThreadWithMarkers ? () => onApplyThreadWithMarkers(selectedThreadId) : undefined
+      }
+      onReviewDiff={
+        onReviewThreadDiff && selected ? () => onReviewThreadDiff(selected) : undefined
+      }
+      onRetry={onRetryThread ? (model, fresh) => onRetryThread(selectedThreadId, model, fresh) : undefined}
+      models={modelOption?.options}
+      currentModel={modelOption?.currentValue ?? ""}
+    />
+  ) : null;
+  const threadPanel =
+    swarmView || openIds.length === 0 ? undefined : (
+      <div className="thread-tabs-pane">
+        <div className="thread-tabs" role="tablist" aria-label="Open threads">
+          {openIds.map((id) => {
+            const t = byId.get(id);
+            const title = t?.title ?? "Thread";
+            const look = t ? statusLook(t.status, t.unchecked, t.no_change, t.landed, t.needs_pull) : null;
+            const active = id === selectedThreadId;
+            return (
+              <div key={id} className={active ? "thread-tab thread-tab-active" : "thread-tab"}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className="thread-tab-label"
+                  title={look ? `${title} · ${look.label}` : title}
+                  onClick={() => onSelectThread(id)}
+                >
+                  {look ? <span className={`thread-tab-icon tone-${look.tone}`}>{look.icon}</span> : null}
+                  <span>{title}</span>
+                </button>
+                <button
+                  type="button"
+                  className="thread-tab-close"
+                  aria-label={`Close thread ${title}`}
+                  onClick={() => closeTab(id)}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        {threadView ?? <p className="thread-empty">Pick a thread tab, or open one from All threads.</p>}
+      </div>
+    );
+
+  return (
+    <AgentPanel
+      {...chat}
+      timeline={timeline}
+      className="super-panel super-slot"
+      {...(supervising
+        ? {
+            starterPrompts: SUPER_STARTERS,
+            emptyIntro:
+              "Give the Super-Agent a goal. It splits the work into threads that run in parallel in their own copies, and follows them for you.",
+            composerPlaceholder: "Give the Super-Agent a goal, ask for a status, or steer a thread",
+            onDryRun: undefined,
+          }
+        : {})}
+      headerMiddle={headerMiddle}
+      topSlot={topSlot}
+      bodyOverride={swarmView}
+      sidePanel={threadPanel}
+      sideWidth={threadPaneWidth}
+      onSideWidthChange={onThreadPaneWidthChange}
+      renderToolCall={renderToolCall}
+      timelineFooter={timelineFooter}
+    />
+  );
+}

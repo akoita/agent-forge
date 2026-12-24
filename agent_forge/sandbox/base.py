@@ -6,18 +6,19 @@ plus SandboxConfig and SandboxState.
 
 from __future__ import annotations
 
+import functools
 import ipaddress
 import os
 import re
 import tempfile
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from agent_forge.sandbox.network_policy import EgressPolicy
     from agent_forge.sandbox.ports import PortStream
@@ -413,7 +414,7 @@ class SandboxConfig:
     setup_timeout_seconds: int = 300
     workspace_path: str = "/workspace"
     cpu_limit: float = 1.0
-    memory_limit: str = "512m"
+    memory_limit: str = "2g"
     timeout_seconds: int = 300
     network_enabled: bool = False
     writable_cache_mounts: bool = False
@@ -455,8 +456,45 @@ class ExecResult:
     stderr: str
 
 
+SECRET_MASK = "***REDACTED***"  # noqa: S105 — the mask, not a secret
+
+
+def mask_secrets(text: str, secrets: Iterable[str]) -> str:
+    """Replace each of *secrets* in *text* with :data:`SECRET_MASK`."""
+    for secret in secrets:
+        if secret and secret in text:
+            text = text.replace(secret, SECRET_MASK)
+    return text
+
+
 class Sandbox(ABC):
     """Abstract base class for sandbox execution environments."""
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """Mask the sandbox's own credentials in every ``exec`` result (#753).
+
+        Checks, diagnostics and tools all read command output; masking it here
+        covers each of them, whichever backend runs the command.
+        """
+        super().__init_subclass__(**kwargs)
+        raw = cls.__dict__.get("exec")
+        if raw is None or getattr(raw, "_masks_secrets", False):
+            return
+
+        @functools.wraps(raw)
+        async def exec_masked(self: Sandbox, command: str, **options: Any) -> ExecResult:
+            result: ExecResult = await raw(self, command, **options)
+            secrets = self.secret_values()
+            if not secrets:
+                return result
+            return replace(
+                result,
+                stdout=mask_secrets(result.stdout, secrets),
+                stderr=mask_secrets(result.stderr, secrets),
+            )
+
+        exec_masked._masks_secrets = True  # type: ignore[attr-defined]
+        cls.exec = exec_masked  # type: ignore[method-assign]
 
     @abstractmethod
     async def start(self, repo_path: str, config: SandboxConfig | None = None) -> None:
@@ -522,6 +560,17 @@ class Sandbox(ABC):
     async def is_alive(self) -> bool:
         """Check if the sandbox is still running."""
         ...
+
+    def secret_values(self) -> tuple[str, ...]:
+        """Credentials this sandbox hands its processes, such as the egress proxy's.
+
+        Tool output is masked with :func:`mask_secrets` before the model, the
+        transcript or a client sees it, so a process that prints its
+        environment or a generated settings file does not leak them (#753).
+        """
+        proxy = getattr(self, "_egress_proxy", None)
+        values = getattr(proxy, "secret_values", ())
+        return tuple(v for v in values if isinstance(v, str) and v)
 
     @property
     def host_workspace_path(self) -> str | None:
@@ -626,6 +675,15 @@ class Sandbox(ABC):
         """Where commands run, for clients to show: ``backend`` and a ``label``."""
         name = type(self).__name__.removesuffix("Sandbox").lower()
         return {"backend": name, "label": name}
+
+    def network_activity(self) -> dict[str, float] | None:
+        """Whether network data still moves: ``None`` when no egress proxy sees it.
+
+        Keys: ``received_bytes``, ``open_connections`` and, once data moved,
+        ``idle_seconds`` since the last of it.
+        """
+        activity = getattr(getattr(self, "_egress_proxy", None), "activity", None)
+        return activity() if callable(activity) else None
 
     def network_status(self) -> dict[str, object]:
         """Network mode, reachable hosts and request counts, for clients to show."""

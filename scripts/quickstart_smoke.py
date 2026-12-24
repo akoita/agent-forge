@@ -108,8 +108,8 @@ def main() -> int:
         "AGENT_FORGE_AGENT_DEFAULT_MODEL": "quickstart-stub",
         "AGENT_FORGE_PROVIDERS_OPENAI_COMPATIBLE_BASE_URL": f"http://127.0.0.1:{STUB_PORT}/v1",
     }
-    for name in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
-        env.pop(name, None)
+    for name in [name for name in env if name.endswith("_API_KEY")]:
+        env.pop(name)
     stub = subprocess.Popen(  # noqa: S603 — fixed argv
         [
             sys.executable,

@@ -9,8 +9,8 @@ flowchart LR
     A[All milestone issues closed] --> B[Release PR: version bump + CHANGELOG section]
     B -->|CI green, merged| C[Close the milestone]
     C --> D[milestone-release.yml: check milestone, tag main vX.Y.Z]
-    D -->|workflow_dispatch on the tag| E[release.yml: validate, integration, build]
-    E --> F[GitHub Release: CHANGELOG notes, both wheels, sdists, SHA256SUMS.txt]
+    D -->|workflow_dispatch on the tag| E[release.yml: validate, integration, desktop installers, build]
+    E --> F[GitHub Release: CHANGELOG notes, both wheels, sdists, desktop installers, SHA256SUMS.txt]
 ```
 
 - `.github/workflows/milestone-release.yml` runs when a milestone closes. It refuses a milestone with open issues or a version on `main` that is already tagged.
@@ -63,7 +63,7 @@ gh run list --repo akoita/agent-forge --workflow release.yml --limit 3
 gh release view v<X.Y.Z> --repo akoita/agent-forge
 ```
 
-Expected: both runs succeed, the wheel smoke test prints `<X.Y.Z>`, and the release has the `agent_forge` and `agent_forge_cloud` `.whl` and `.tar.gz` files and `SHA256SUMS.txt`.
+Expected: both runs succeed, the wheel smoke test prints `<X.Y.Z>`, the Studio smoke test loads the UI from the wheel, and the release has the `agent_forge` and `agent_forge_cloud` `.whl` and `.tar.gz` files, the desktop app as `.deb`, `.dmg` and `.exe`, and `SHA256SUMS.txt`.
 
 ## When it fails
 

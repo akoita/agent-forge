@@ -5,9 +5,11 @@ Find, rename and fork your agent sessions, run several at once on their own git 
 ## What it does
 
 - **Sessions** in the activity bar (`Ctrl/Cmd+Shift+S`) opens a list of the folder's sessions beside the agent, newest first.
-- Opening or reloading Studio reopens the folder's newest session. Studio starts a new session only when the folder has none; **New** starts one any time.
+- Opening or reloading Studio reopens the folder's newest session that is not archived. Studio starts a new session only when there is none; **New** starts one any time.
 - Each row shows the title, a status, the number of turns and the last activity, such as `Verified · 3 turns · 5 min ago`.
 - **Search** filters by title. **Rename** (double-click, `F2` or the pencil) saves the new title on the bridge.
+- **Archive** (in **More**, `…`) moves a session under **Archived** at the end of the list; **Restore** brings it back. **Delete** asks first, then removes its messages, undo history and run logs. Your project's files stay.
+- **Move to a project** is for [conversations without a project](studio-projects.md#conversations-without-a-project).
 - **Fork** on a turn starts a new session that keeps that turn and the ones before it. A forked row shows a fork icon; hover it to see where it came from.
 - **Parallel sessions:** switch sessions while a turn runs; it keeps streaming and its row shows **Working**. **New session in its own worktree** (the branch-plus button) gives a session its own branch, so it can edit the repository beside the others. See [Sessions on their own worktree](#sessions-on-their-own-worktree).
 - **Compare** (the arrows on a row) puts that session's turn receipts beside the open session's, for the same prompt: check result, files and lines changed, commands, cost, time and tokens.
@@ -23,9 +25,29 @@ Find, rename and fork your agent sessions, run several at once on their own git 
 | Stopped | You stopped the latest turn. |
 | New | No turn yet. |
 
+## Session names
+
+A session is named from what you ask, so you can find it later. Rename it any time; Studio never replaces a name you typed.
+
+| When | Name |
+| --- | --- |
+| You send the first prompt | The prompt's first line |
+| A few seconds later | 3 to 6 words on the task, in your language, such as `Fix login redirect loop` |
+| The prompt says too little, such as `hi` | The first line stays until the reply or a later prompt says more |
+
+- **What is sent:** the start of the first prompt, of the latest turn and of its reply, to the provider the session already uses.
+- **Model and cost:** the provider's cheapest configured model, about 300 input tokens and one short answer. The provider bills it, and the session's cost does not include it.
+- **If the request fails:** the session keeps the prompt's first line, and Studio tries again when the turn ends or at the next one.
+- **Older sessions:** one still named after its first prompt gets a short name the next time you prompt it.
+- **Turn it off:** set `name_sessions = false` under `[agent]`. Sessions then keep the prompt's first line.
+
+`agent-forge chat` names its sessions the same way, with the same code: `agent_forge/agent/session_title.py`. Studio and the terminal only save and show the result. Sessions made with the Python SDK keep the prompt's first line.
+
+Other ACP clients get the name through the standard [`session_info_update`](https://agentclientprotocol.com/rfds/session-info-update) notification.
+
 ## Where it runs
 
-Agent Forge Studio, on every execution target. The bridge records each turn's outcome in the session file and lists it in `session/list` under `_meta.outcome`. Rename and fork are Agent Forge ACP extensions, so other ACP clients see no extra traffic.
+Agent Forge Studio, on every execution target. The bridge records each turn's outcome in the session file and lists it in `session/list` under `_meta.outcome`. Rename, fork, archive, delete and move are Agent Forge ACP extensions, so other ACP clients see no extra traffic.
 
 ```mermaid
 sequenceDiagram
@@ -43,7 +65,7 @@ sequenceDiagram
 
 1. Select **Sessions** in the activity bar.
 2. Select a session to open it. Switching waits until the running turn ends.
-3. To fork, hover a prompt in the timeline, or a turn receipt, and select **Fork**:
+3. To fork, hover a prompt in the timeline and select **Fork**:
    - **Fork with files** puts the folder back to the end of that turn, then opens the new session.
    - **Fork conversation only** leaves the folder as it is.
 4. The status bar reports the result, for example `Forked turn 2 into “Fork of Add tests”, 3 files put back to that turn`.
@@ -77,6 +99,9 @@ A merge waits, and changes nothing, when you have staged changes or uncommitted 
 | `Turn N has no saved files, so only its conversation can be forked` | The turn ran before checkpoints were on. Fork the conversation only. |
 | `This session works in a staged copy…` | Accept or discard the staged changes in **Changes**, or fork the conversation only. |
 | `Stop the turn before forking` | Wait for the turn to end, or press `Esc`. |
+| `Stop the turn first` | Wait for the turn to end, or press `Esc`, then move or delete. |
+| `This session has its own worktree. Merge it before deleting the session.` | Select **Merge into your branch**, then delete. |
+| `Super-Agent threads have finished work here. Apply or dismiss it first` | Apply or dismiss those threads, then move the conversation. |
 | The bell is greyed out | The browser blocks notifications for Studio. Allow them in the site settings. |
 | `A session in its own worktree needs a git repository with at least one commit.` | Run `git init` and commit once, or start a normal session. |
 | `Your uncommitted changes to app.py overlap this change. Commit them first.` | Commit or undo your edits to those files, then select **Merge** again. |
@@ -88,11 +113,14 @@ A merge waits, and changes nothing, when you have staged changes or uncommitted 
 | --- | --- | --- |
 | `_agentforge/session/rename` | `{sessionId, title}` (1 to 120 characters) | `{sessionId, title}` |
 | `_agentforge/session/fork` | `{sessionId, turn, code: true \| false}` | `{sessionId, title, turnsKept, code: "restored" \| "unchanged" \| "kept", restored, deleted, undoCheckpointId}` |
+| `_agentforge/session/archive` | `{sessionId, archived: true \| false}` | `{sessionId, archived}` |
+| `_agentforge/session/delete` | `{sessionId}` | `{sessionId}` |
+| `_agentforge/session/move` | `{sessionId, path}` (an existing folder) | `{sessionId, cwd, files}` |
 | `session/new` with `_meta.agentForge.worktree: true` | `{cwd, …}` | `_meta.agentForge.worktree: {branch, path}` |
 | `_agentforge/session/merge` | `{sessionId}` | `{status: "merged" \| "no_changes" \| "dirty" \| "conflict" \| "error", branch, targetBranch, detail, files, revision}` |
 | `_agentforge/session/receipts` | `{sessionId}` | `{sessionId, turns: [{turn, prompt, receipt}]}` (the newest 30 receipts are kept) |
 
-`session/list` entries carry `_meta.outcome` (`verified`, `failed`, `done`, `stopped` or empty), `_meta.forkedFrom` and `_meta.worktreeBranch`.
+`session/list` entries carry `_meta.outcome` (`verified`, `failed`, `done`, `stopped` or empty), `_meta.forkedFrom`, `_meta.worktreeBranch` and `_meta.archived`. `session/new` and `session/load` answer with `_meta.cwd`, the folder the session works in.
 
 ## Related
 

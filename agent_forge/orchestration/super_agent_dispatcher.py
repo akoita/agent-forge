@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any, Literal
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.orchestration.super_agent import (
+    _ANSWER_KINDS,
+    _READ_ONLY_KINDS,
     START_SNAPSHOT_KEY,
     AttentionBudget,
     Ticket,
@@ -19,15 +21,16 @@ from agent_forge.orchestration.super_agent import (
 )
 from agent_forge.orchestration.super_agent_store import keep_ticket_change
 from agent_forge.orchestration.super_agent_work import (
-    _ANSWER_KINDS,
     _MAX_WORKER_ANSWER,
-    _READ_ONLY_KINDS,
     CHECK_COMMAND_KEY,
+    CHECK_OUTPUT_KEY,
     FOLLOW_UPS_KEY,
+    GRANTED_HOSTS_KEY,
     INPUT_CHECK_KEY,
     NO_CHANGE_SUMMARY,
     NO_VERIFIER_SUMMARY,
     PART_UNCHECKED_SUMMARY,
+    REPORTED_PROBLEMS_KEY,
     UNVERIFIED_REASON,
     USAGE_COMPLETION_TOKENS_KEY,
     USAGE_COST_KEY,
@@ -45,11 +48,13 @@ from agent_forge.orchestration.super_agent_work import (
     _failure_detail,
     _git_sync,
     _review_bundle_summary,
+    check_output_tail,
     is_unverified,
     verify_patch_independently,
     worker_session_id,
 )
 from agent_forge.orchestration.worktree import IntegrationResult, WorktreeManager
+from agent_forge.tools.report_problem import has_environment_problem
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -81,6 +86,26 @@ __all__ = [
 ]
 
 
+def _retry_skip_note(worker_result: WorkerExecutionResult) -> str:
+    """Why a failed check is not retried, or ``""`` when a retry may help.
+
+    A retry runs in the same environment, so when the worker reported that the
+    environment is broken it would fail the same way at full cost (#755).
+    """
+    if has_environment_problem(worker_result.metadata.get(REPORTED_PROBLEMS_KEY) or []):
+        return (
+            " Not retried: the worker reported a problem with its environment,"
+            " which a retry would hit again."
+        )
+    return ""
+
+
+def _granted_hosts(result: WorkerExecutionResult) -> tuple[str, ...]:
+    """Hosts the user allowed for the run that gave *result*; its check reaches them too."""
+    hosts = result.metadata.get(GRANTED_HOSTS_KEY)
+    return tuple(str(host) for host in hosts) if isinstance(hosts, list | tuple) else ()
+
+
 class SuperAgentDispatcher:
     """Coordinate parallel worktree workers, independent verification, and ordered integration."""
 
@@ -102,7 +127,7 @@ class SuperAgentDispatcher:
         merge_strategy: Literal["merge", "rebase"] = "merge",
         target_branch: str | None = None,
         auto_integrate: bool = True,
-        verify_command: str = "",
+        verify_command: str | Callable[[], str] = "",
         sandbox_config: SandboxConfig | None = None,
         sandbox_factory: Callable[[SandboxConfig], Sandbox] | None = None,
         worktree_root: str | Path | None = None,
@@ -133,7 +158,8 @@ class SuperAgentDispatcher:
         self._merge_strategy: Literal["merge", "rebase"] = merge_strategy
         self._target_branch = target_branch
         self._auto_integrate = auto_integrate
-        self._verify_command = verify_command
+        # A callable is read at check time, so a command saved mid-run still applies.
+        self._verify_source = verify_command
         self._sandbox_config = sandbox_config
         self._thread_network = thread_network
         self._sandbox_factory = sandbox_factory
@@ -343,6 +369,8 @@ class SuperAgentDispatcher:
         self, ticket: Ticket, worker_res: WorkerExecutionResult, summary: str
     ) -> TicketDispatchOutcome:
         """End a ticket whose result is an answer: ready with the answer, or failed."""
+        # Its tokens and cost count like any worker's (petstore run 3).
+        self._record_worker_usage(ticket.ticket_id, worker_res)
         if not worker_res.success:
             failed = self.ledger.transition_ticket(
                 ticket.ticket_id,
@@ -552,7 +580,9 @@ class SuperAgentDispatcher:
                     reason="empty_patch",
                 )
             else:
-                verification = await self._verify_candidate(verifying, finalized, run_id)
+                verification = await self._verify_candidate(
+                    verifying, finalized, run_id, granted_hosts=_granted_hosts(worker_result)
+                )
 
             last_verification = verification
             if verification.reason == "no_verifier":
@@ -590,7 +620,9 @@ class SuperAgentDispatcher:
 
             await self.worktree_manager.remove(run_id, delete_branch=True)
             ticket = verifying
-            if attempt_idx < self._max_verification_retries:
+            retries_left = attempt_idx < self._max_verification_retries
+            skip_note = _retry_skip_note(worker_result)
+            if retries_left and not skip_note:
                 prior_feedback = "\n".join(
                     part
                     for part in (verification.summary, verification.stderr, verification.stdout)
@@ -599,6 +631,7 @@ class SuperAgentDispatcher:
                 continue
 
             reason_msg = f"Verification failed after {attempt} attempt(s): {verification.summary}"
+            reason_msg += skip_note if retries_left else ""
             blocked = await self._escalate_to_human(
                 verifying,
                 kind="approval",
@@ -607,7 +640,11 @@ class SuperAgentDispatcher:
                 summary=f"{verifying.title}: verification failed",
                 detail=_failure_detail(verification),
                 verification_summary=verification.summary,
-                metadata_update={"verification_reason": verification.reason},
+                # The card shows why the check failed, not only its exit code.
+                metadata_update={
+                    "verification_reason": verification.reason,
+                    CHECK_OUTPUT_KEY: check_output_tail(verification),
+                },
             )
             return TicketDispatchOutcome(
                 ticket=blocked,
@@ -655,6 +692,12 @@ class SuperAgentDispatcher:
             ticket=ready, worker_result=worker_result, verification=verification
         )
 
+    @property
+    def _verify_command(self) -> str:
+        """The folder's verify command as it is now."""
+        source = self._verify_source
+        return (source() if callable(source) else source) or ""
+
     def _ticket_check(self, ticket: Ticket) -> tuple[TicketVerifierFn | None, str]:
         """The verifier and command that check *ticket*'s own change.
 
@@ -666,7 +709,12 @@ class SuperAgentDispatcher:
         return self._verifier_fn, self._verify_command
 
     async def _verify_candidate(
-        self, verifying: Ticket, finalized: Any, run_id: str
+        self,
+        verifying: Ticket,
+        finalized: Any,
+        run_id: str,
+        *,
+        granted_hosts: tuple[str, ...] = (),
     ) -> TicketVerificationResult:
         """Verify a non-empty candidate patch on a clean checkout, failing closed on errors."""
         verifier_fn, command = self._ticket_check(verifying)
@@ -684,6 +732,7 @@ class SuperAgentDispatcher:
                 verify_command=command,
                 sandbox_config=self._sandbox_config,
                 thread_network=self._thread_network,
+                granted_hosts=granted_hosts,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
             )
@@ -742,6 +791,7 @@ class SuperAgentDispatcher:
                 verify_command=command,
                 sandbox_config=self._sandbox_config,
                 thread_network=self._thread_network,
+                granted_hosts=_granted_hosts(worker_result),
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
                 allow_empty=True,
@@ -888,6 +938,7 @@ class SuperAgentDispatcher:
                 verify_command=self._verify_command,
                 sandbox_config=self._sandbox_config,
                 thread_network=self._thread_network,
+                granted_hosts=_granted_hosts(worker_res),
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
             )
