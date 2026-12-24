@@ -4,6 +4,14 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **`Ctrl+C` in the terminal chat stops the turn and keeps the chat open ([guide](docs/guide/terminal.md#chat)):** it used to close the chat. Press it again to leave.
+
+### Fixed
+- **Stop ends a running command at once ([guide](docs/guide/first-task.md)):** it used to wait until the command ended, up to 30 minutes. The command and everything it started are killed, and the step keeps what it printed. The same goes for a Super-Agent thread and for the final check.
+- **A Docker sandbox command that reaches its time limit is really ended.** It kept running in the container.
+- **You can send a message after stopping a turn between two steps.** Some providers refused the conversation because a step had no result.
+
 ## [0.24.4] - 2026-12-24
 
 This security release tightens what an agent's work can do to your computer. Update every installed version.
@@ -22,13 +30,7 @@ This security release tightens what an agent's work can do to your computer. Upd
 ### Added
 - **An agent can no longer pass by weakening its own tests ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** add `--protect-path tests` to `agent-forge run`. A run that adds, edits or deletes a file there ends as `check_tampered`, even when the check passes, and the report lists the files. `--allow-check-changes` permits it when the task calls for new tests. You can also set this for every run under `[verify]`, or from the Python SDK and the MCP server.
 
-### Changed
-- **`Ctrl+C` in the terminal chat stops the turn and keeps the chat open ([guide](docs/guide/terminal.md#chat)):** it used to close the chat. Press it again to leave.
-
 ### Fixed
-- **Stop ends a running command at once ([guide](docs/guide/first-task.md)):** it used to wait until the command ended, up to 30 minutes. The command and everything it started are killed, and the step keeps what it printed. The same goes for a Super-Agent thread and for the final check.
-- **A Docker sandbox command that reaches its time limit is really ended.** It kept running in the container.
-- **You can send a message after stopping a turn between two steps.** Some providers refused the conversation because a step had no result.
 - **Tools installed with a version manager run in threads ([#903](https://github.com/akoita/agent-forge/issues/903)):** a version manager's command was found, but not the versions you installed with it, so it refused to run.
 - **A host you allow for an offline thread now reaches every tool.** Tools that read their proxy from a settings file still failed after you allowed the download.
 - **A thread shows "Running checks" while its check runs**, instead of its last step.
