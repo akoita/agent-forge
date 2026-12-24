@@ -10,6 +10,7 @@ import difflib
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.agent.check_integrity import CheckIntegrity
 from agent_forge.llm.base import TokenUsage
 from agent_forge.observability.cost import _estimate_cost
 from agent_forge.tools.report_problem import problems_from_journal
@@ -191,6 +192,9 @@ def build_turn_receipt(
                 "exit_code": data.get("exit_code"),
                 "reason": data.get("reason") or "",
             }
+            integrity = CheckIntegrity.from_record(data.get("integrity"))
+            if integrity is not None and integrity.touched:
+                verification["protected_changes"] = integrity.touched
         elif entry.kind == "state_transition":
             state = str(data.get("to_state") or state)
 
@@ -258,6 +262,9 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
         reason = f" ({check['reason']})" if check["reason"] else ""
         verdict = "passed" if check["passed"] else "failed"
         lines.append(f"- {_code(check['command'] or 'verify')}: {verdict}{reason}")
+        if check.get("protected_changes"):
+            changed = ", ".join(_code(path) for path in check["protected_changes"])
+            lines.append(f"- Protected files changed: {changed}")
     else:
         lines.append("No independent check ran.")
     if receipt["problems"]:

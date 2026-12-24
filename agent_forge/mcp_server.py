@@ -21,6 +21,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.agent.check_integrity import normalize_protected_paths
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -90,6 +92,7 @@ class RunRegistry:
         verify_command: str,
         revision: str = "",
         max_cost_usd: float | None = None,
+        protected_paths: list[str] | None = None,
     ) -> dict[str, Any]:
         """Validate the request and start the run in the background."""
         if not task.strip():
@@ -98,6 +101,10 @@ class RunRegistry:
             raise ServeError("verify_command is required: this server only starts verified runs")
         if max_cost_usd is not None and max_cost_usd <= 0:
             raise ServeError("max_cost_usd must be positive")
+        try:
+            protected = normalize_protected_paths(protected_paths)
+        except ValueError as exc:
+            raise ServeError(str(exc)) from exc
         path = self._check_repo(repo)
         handle = uuid.uuid4().hex
         run = _Run(
@@ -108,12 +115,14 @@ class RunRegistry:
             options["max_cost_usd"] = max_cost_usd
         agent = self._agent_factory(options)
         run.job = asyncio.create_task(
-            self._execute(run, agent, verify_command), name=f"mcp-serve-{handle}"
+            self._execute(run, agent, verify_command, protected), name=f"mcp-serve-{handle}"
         )
         self._runs[handle] = run
         return {"run_id": handle, "status": "queued" if self._slots.locked() else "running"}
 
-    async def _execute(self, run: _Run, agent: Agent, verify_command: str) -> RunResult:
+    async def _execute(
+        self, run: _Run, agent: Agent, verify_command: str, protected_paths: list[str]
+    ) -> RunResult:
         async with self._slots:
             try:
                 result = await agent.run(
@@ -121,6 +130,7 @@ class RunRegistry:
                     repo=run.repo,
                     verify_command=verify_command,
                     base_revision=run.revision or None,
+                    protected_paths=protected_paths,
                 )
             except asyncio.CancelledError:
                 run.cancelled = True
@@ -238,6 +248,7 @@ def build_server(registry: RunRegistry) -> Any:
         verify_command: str,
         revision: str = "",
         max_cost_usd: float | None = None,
+        protected_paths: list[str] | None = None,
     ) -> dict[str, Any]:
         """Start a coding task on a Git repository and verify it with a command.
 
@@ -250,6 +261,8 @@ def build_server(registry: RunRegistry) -> Any:
             verify_command: Shell command that must pass on a clean checkout with the patch.
             revision: Commit, branch or tag to start from.
             max_cost_usd: Spend cap for this run, at most the server's own cap.
+            protected_paths: Files, folders or globs the check relies on, such as "tests". If the
+                agent changes one, the run fails with check_tampered and the report lists it.
         """
         return registry.start(
             repo=repo,
@@ -257,6 +270,7 @@ def build_server(registry: RunRegistry) -> Any:
             verify_command=verify_command,
             revision=revision,
             max_cost_usd=max_cost_usd,
+            protected_paths=protected_paths,
         )
 
     @server.tool()
