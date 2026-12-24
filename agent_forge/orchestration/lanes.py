@@ -424,6 +424,25 @@ async def needs_person_to_land(
     return choice.lane.landing == "person"
 
 
+async def hold_for_person(dispatcher: Any, ticket: Ticket, held: list[Ticket]) -> bool:
+    """Add *ticket* to *held* and return True when its lane needs a person to land it.
+
+    *dispatcher* supplies ``lanes``, ``ledger``, ``repo_root`` and ``_target_branch``.
+    """
+    if dispatcher.lanes is None:
+        return False
+    needs = await needs_person_to_land(
+        dispatcher.lanes,
+        dispatcher.ledger,
+        ticket,
+        dispatcher.repo_root,
+        dispatcher._target_branch,
+    )
+    if needs:
+        held.append(ticket)
+    return needs
+
+
 def ask_person_to_land(
     attention: AttentionBudget, ledger: TicketLedger, held: Sequence[Ticket]
 ) -> None:
@@ -464,6 +483,7 @@ __all__ = [
     "ask_person_to_land",
     "changed_paths",
     "glob_matches",
+    "hold_for_person",
     "lane_policy_for",
     "needs_person_to_land",
     "ticket_labels",

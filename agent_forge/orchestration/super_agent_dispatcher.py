@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.orchestration.events import Event, EventBus, EventType
-from agent_forge.orchestration.lanes import ask_person_to_land, needs_person_to_land
+from agent_forge.orchestration.lanes import ask_person_to_land, hold_for_person
 from agent_forge.orchestration.super_agent import (
     _ANSWER_KINDS,
     _READ_ONLY_KINDS,
@@ -1016,14 +1016,6 @@ class SuperAgentDispatcher:
             return False
         return all(self.ledger._dependency_satisfied(dep) for dep in ticket.depends_on)
 
-    async def _needs_person(self, ticket: Ticket) -> bool:
-        """Only a person naming the ticket lands a risk lane that needs one (#841)."""
-        if self.lanes is None:
-            return False
-        return await needs_person_to_land(
-            self.lanes, self.ledger, ticket, self.repo_root, self._target_branch
-        )
-
     async def integrate_ready_tickets(
         self,
         *,
@@ -1052,10 +1044,10 @@ class SuperAgentDispatcher:
             for ticket in ordered:
                 if ticket.ticket_id in in_flight:
                     continue
-                if not self._should_integrate(ticket, parent_input_id, chosen):
-                    continue
-                if chosen is None and await self._needs_person(ticket):
-                    held.append(ticket)
+                # Only a person naming the ticket lands a lane that needs one (#841).
+                if not self._should_integrate(ticket, parent_input_id, chosen) or (
+                    chosen is None and await hold_for_person(self, ticket, held)
+                ):
                     continue
 
                 run_id = self._ticket_run_ids.get(ticket.ticket_id) or str(
