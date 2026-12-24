@@ -58,15 +58,17 @@ def _keyid(public_key: Any) -> str:
     return hashlib.sha256(der).hexdigest()
 
 
-def _algorithm(key: Any) -> KeyAlgorithm:
+def _algorithm(loaded: Any) -> KeyAlgorithm:
     from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
-    if isinstance(key, ec.EllipticCurvePrivateKey | ec.EllipticCurvePublicKey):
-        if not isinstance(key.curve, ec.SECP256R1):
-            msg = f"Only the P-256 curve is supported, not {key.curve.name}."
+    elliptic = (ec.EllipticCurvePrivateKey, ec.EllipticCurvePublicKey)
+    edwards = (ed25519.Ed25519PrivateKey, ed25519.Ed25519PublicKey)
+    if isinstance(loaded, elliptic):
+        if not isinstance(loaded.curve, ec.SECP256R1):
+            msg = f"Only the P-256 curve is supported, not {loaded.curve.name}."
             raise EvidenceError(msg)
         return "ecdsa-p256"
-    if isinstance(key, ed25519.Ed25519PrivateKey | ed25519.Ed25519PublicKey):
+    if isinstance(loaded, edwards):
         return "ed25519"
     msg = "Only ECDSA P-256 and Ed25519 keys are supported."
     raise EvidenceError(msg)
