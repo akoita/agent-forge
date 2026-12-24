@@ -37,7 +37,10 @@ import sys
 import tempfile
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from agent_forge.sandbox.base import Sandbox
 
 Category = Literal["filesystem", "privilege", "network", "limits"]
 Outcome = Literal["contained", "escaped", "skipped", "inside-vm"]
@@ -546,7 +549,7 @@ async def run_backend(
     return report
 
 
-def _forge_sandbox() -> object:
+def _forge_sandbox() -> Sandbox:
     from agent_forge.sandbox.forge import ForgeSandbox
 
     return ForgeSandbox()
