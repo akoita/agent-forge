@@ -14,6 +14,7 @@ All notable changes to Agent Forge are documented in this file.
 - **A host you allow for an offline thread now reaches every tool.** Tools that read their proxy from a settings file still failed after you allowed the download.
 - **A thread shows "Running checks" while its check runs**, instead of its last step.
 - **The settings file a sandbox gets for its network** can only be written inside that sandbox's own folder.
+- **The install guide's Ubuntu and Debian commands work on a new computer ([guide](docs/guide/install.md)):** they refresh the package list first, without which `apt` may not find the sandbox.
 
 ## [0.24.3] - 2026-12-24
 
