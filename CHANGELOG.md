@@ -4,6 +4,10 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Security
+- **The network proxy of a sandbox reads less into memory and refuses unclear requests:** it passes a large upload on in pieces, keeps a bounded list of hosts, and refuses a request that states its length twice.
+- **A plan step counts as checked only when its check surely ran:** a command that hides the check in a comment or behind `||` no longer counts.
+
 ## [0.24.4] - 2026-12-24
 
 This security release tightens what an agent's work can do to your computer. Update every installed version.
@@ -13,8 +17,6 @@ This security release tightens what an agent's work can do to your computer. Upd
 **Using the command line or the SDK?** Install the new wheel from this release.
 
 ### Security
-- **The network proxy of a sandbox reads less into memory and refuses unclear requests:** it passes a large upload on in pieces, keeps a bounded list of hosts, and refuses a request that states its length twice.
-- **A plan step counts as checked only when its check surely ran:** a command that hides the check in a comment or behind `||` no longer counts.
 - **Work that your editor or Agent Forge could run waits for you ([guide](docs/guide/super-agent.md#when-a-thread-needs-you)):** a thread that changes `.vscode`, `.idea`, or this project's hooks or plugins no longer merges or applies by itself, and the Super-Agent cannot land it. Read the change, then choose **Merge** or **Apply** yourself. An agent's edit of project hooks or plugins now asks you first, as editor settings already did.
 - **Agent Forge stays inside your project when it writes your files:** applying a thread's work, rewinding, reviewing changes and saving from the editor no longer follow a link that leads out of the project. An `AGENTS.md` that is a link to a file outside the project is not read ([guide](docs/guide/ask-and-steer.md)); copy the file into the project instead.
 - **You see the whole of what you approve:** invisible and control characters in an agent's command, file name or reason are now shown as codes in Studio and the terminal, as they already were for connected services. `agent-forge run` also prints the command it asks about.
