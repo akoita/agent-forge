@@ -27,6 +27,7 @@ A repository's own `agent-forge.toml` is read from a folder you may have just cl
 | `verify` | `allow_check_changes`, `compare_original_tests` |
 | `plugins` | the whole section: plugin servers and hooks run on your machine |
 | `security` | the whole section |
+| `evidence` | the whole section: it chooses the key that signs your run reports |
 
 A value equal to the one your user config or the defaults already give is dropped without a warning. Hooks keep their own opt-in, `hooks.allow_project`.
 
@@ -144,6 +145,12 @@ timeout_seconds = 30
 [telemetry]                     # OpenTelemetry GenAI spans (features/opentelemetry.md, ADR-043)
 otel_enabled = false            # export each run's trace over OTLP/HTTP; needs pip install "agent-forge[otel]"
 capture_content = false         # add model output and tool payloads to spans (may hold secrets)
+
+[evidence]                      # signed run reports (features/signed-evidence.md, ADR-067); user config only
+signing = "off"                 # "key" or "keyless"; needs pip install "agent-forge[evidence]"
+signing_key = ""                # PEM private key for "key" (agent-forge evidence keygen makes one)
+key_password_env = "AGENT_FORGE_EVIDENCE_KEY_PASSWORD"  # variable holding the key's password, if any
+keyless_staging = false         # sign against Sigstore's staging instance (tests only)
 ```
 
 ### Subagents and Super-Agent
@@ -178,6 +185,7 @@ default_ticket_max_iterations = 12
 default_ticket_max_tokens = 480000
 thread_max_tokens = 1600000        # Studio threads: per-run token budget (agent-forge's own limit)
 thread_max_iterations = 40        # Studio threads: per-run step limit
+check_remote = true                # ask the branch's remote for newer commits before a thread starts
 ledger_dir = ""
 verify_command = ""
 max_verification_retries = 1
@@ -189,6 +197,10 @@ auto_integrate = true
 on_thread_ready = "ask"         # Studio threads: "ask", "merge", or "pull_request"
 thread_network = "off"          # Studio threads' sandbox network: "off" or "registries" (package registries only)
 approval_mode = "prompt"        # "auto", "prompt", or "deny"
+person = ""                      # your login in the per-person queue; empty shows every decision
+risk_lanes = false               # route tickets through risk lanes; .agent-forge/lanes.toml turns them on too
+intake_label = "agent-forge"    # `agent-forge super intake` reads GitHub issues with this label
+github_api_url = "https://api.github.com"  # GitHub REST API root for the issue intake
 swarms_enabled = false          # opt-in agent swarms (experimental, RFC-007); Studio's Swarms chip overrides it per folder
 swarm_default_members = 3       # members in a new swarm plan (1..16)
 swarm_max_members = 8           # largest swarm a plan may ask for (1..16)
@@ -417,6 +429,13 @@ agent-forge auth logout github
 ```
 
 `git_push`, `create_pr`, and HTTP MCP transports (`auth_env`) check environment variables first and fall back to the host credential store.
+
+How you signed in to GitHub decides whether an agent's `git_push` and `create_pr` ask:
+
+| Sign-in | An agent's push or pull request |
+| --- | --- |
+| Connect GitHub, or **Open PR** | Asks every time, at every access level. Refused when nobody can answer |
+| `GITHUB_TOKEN`, `GH_TOKEN`, `agent-forge auth login github` or `auth import-gh` | Follows the approval mode, so `auto` runs it without asking |
 
 ## Interactive Chat & Session Management (`agent-forge chat` / `session`)
 

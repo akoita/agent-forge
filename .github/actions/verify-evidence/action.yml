@@ -1,0 +1,77 @@
+name: Verify Agent Forge evidence
+description: >-
+  Check a signed Agent Forge run report offline with forge-verify: the
+  signature, the patch and outputs, and optionally that the run's check passed.
+  Fails the step unless the evidence verifies.
+
+inputs:
+  evidence:
+    description: Path to the signed report (.intoto.jsonl or .sigstore.json).
+    required: true
+  public-key:
+    description: Trusted public key PEM, for a key-signed envelope.
+    required: false
+    default: ""
+  certificate-oidc-issuer:
+    description: Keyless bundles. The OIDC issuer that must have signed.
+    required: false
+    default: ""
+  certificate-identity-regexp:
+    description: Keyless bundles. A pattern the signer's identity must match.
+    required: false
+    default: ""
+  subject-file:
+    description: A file, such as change.patch, that must match a signed subject.
+    required: false
+    default: ""
+  require-passed:
+    description: Fail unless the run's check ended verified.
+    required: false
+    default: "true"
+
+outputs:
+  result:
+    description: Path to the JSON result.
+    value: ${{ steps.verify.outputs.result }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: ${{ github.action_path }}/../../../tools/forge-verify/go.mod
+        cache: false
+
+    - name: Build forge-verify from this action's revision
+      shell: bash
+      working-directory: ${{ github.action_path }}/../../../tools/forge-verify
+      env:
+        CGO_ENABLED: "0"
+      run: go build -trimpath -o "$RUNNER_TEMP/forge-verify" .
+
+    - name: Verify
+      id: verify
+      shell: bash
+      env:
+        EVIDENCE: ${{ inputs.evidence }}
+        PUBLIC_KEY: ${{ inputs.public-key }}
+        ISSUER: ${{ inputs.certificate-oidc-issuer }}
+        IDENTITY_REGEXP: ${{ inputs.certificate-identity-regexp }}
+        SUBJECT_FILE: ${{ inputs.subject-file }}
+        REQUIRE_PASSED: ${{ inputs.require-passed }}
+      run: |
+        args=()
+        [ -n "$PUBLIC_KEY" ] && args+=(--key "$PUBLIC_KEY")
+        [ -n "$ISSUER" ] && args+=(--certificate-oidc-issuer "$ISSUER")
+        [ -n "$IDENTITY_REGEXP" ] && args+=(--certificate-identity-regexp "$IDENTITY_REGEXP")
+        [ -n "$SUBJECT_FILE" ] && args+=(--subject-file "$SUBJECT_FILE")
+        [ "$REQUIRE_PASSED" = "true" ] && args+=(--require-passed)
+        result="$RUNNER_TEMP/forge-verify-result.json"
+        echo "result=$result" >> "$GITHUB_OUTPUT"
+        set +e
+        "$RUNNER_TEMP/forge-verify" "${args[@]}" "$EVIDENCE" > "$result"
+        code=$?
+        set -e
+        cat "$result"
+        exit "$code"

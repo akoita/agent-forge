@@ -4,8 +4,31 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Take work from GitHub issues ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** `agent-forge super intake` brings every issue labelled `agent-forge` into the Super-Agent as one ticket each, linked to the issue. Running it again leaves known issues alone, and closing an issue cancels work that has not started. Choose the label with `super_agent.intake_label` or `--label`.
+- **Risky changes wait for you ([guide](docs/guide/terminal.md#decide-what-lands-without-you)):** with `super_agent.risk_lanes = true` or a `.agent-forge/lanes.toml`, each Super-Agent ticket goes to a lane: `unattended`, `fast`, `long` or `always-human`. Migrations, sign-in and secrets, billing, dependency files and CI workflows are `always-human`: they start only when you approve them and land only when you do, even when the change touched those files without planning to.
+- **See only what waits on you ([guide](docs/guide/super-agent.md#see-only-what-waits-on-you)):** set `super_agent.person` to your GitHub login, and **Needs you** in Studio and `agent-forge super inbox` list your approvals, reviews and questions first. Work from an issue waits on its assignees, and a risk-lane rule can name owners.
+- **Issues hear back ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** `agent-forge super report` puts one comment on each issue the intake took: where its work stands, each check, the pull request and the risk lane. Later runs edit that comment instead of adding one.
+- **Open PR asks you to sign in to GitHub, then carries on ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** paste a token, or use the GitHub CLI's sign-in if you agree. It works on the thread in Studio and with `/threads <id> pr` in the terminal. One sign-in now serves both **Open PR** and **Connect GitHub**, and a missing permission is named.
+- **A thread no longer starts on old code without asking.** When your branch is behind its remote, a new Super-Agent thread waits and offers **Update and start** or **Start anyway**. In the terminal, use `/threads update` or `/threads <id> run`. `agent-forge super run` prints a notice. Turn it off with `check_remote = false` under `[super_agent]`.
+- **Update your branch from the top bar.** Click the branch name: Studio checks the remote and offers **Update**, which never overwrites uncommitted changes.
+- **See what the Super-Agent costs ([guide](docs/guide/super-agent.md#see-what-it-costs)):** an open thread shows its tokens and cost, also after a restart, and each Super-Agent reply that used a tool shows its own.
+- **See how many changes you kept ([guide](docs/guide/review-and-undo.md#see-what-you-kept)):** click the branch name in Studio, or run `agent-forge merged`, to count and list the changes made with Agent Forge that reached your main branch. The count stays on your computer.
+- **Use earlier result.** When a finished thread runs again and that run fails, one click brings the finished work back. `/threads <id> earlier` does the same in the terminal.
+
 ### Changed
+
 - **A conversation keeps its finished steps when Agent Forge is killed or crashes ([guide](docs/guide/ask-and-steer.md#while-it-works)):** it used to keep only your message. Studio and the terminal chat now show each finished step, and your next message continues from them. A Super-Agent thread also keeps its files: message it or retry it, and the new run continues from there.
+- **A thread's pull request describes the change, not the task ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** what changed, why, how it was checked and what was skipped. You read and edit it before it is posted, with private details already removed.
+- **An agent asks before it opens a pull request**, as it did for a push. With a GitHub sign-in from Connections or **Open PR**, both ask even at **Full access**. Tokens in `GITHUB_TOKEN` or from `agent-forge auth` still follow the approval mode ([configuration](docs/configuration.md)).
+
+### Fixed
+
+- **A failed check no longer throws a thread's work away ([guide](docs/guide/super-agent.md#when-the-check-fails)):** the thread keeps its change, which cannot land until its check passes. **Check again** runs only the check, with no model call. **Try to fix**, or a message, continues from the change. In the terminal, use `/threads <id> check`.
+- **Queued threads ([guide](docs/guide/super-agent.md#when-a-thread-is-queued)):** a queued thread now offers **Let it run**, as its card says. Asked to start one, the Super-Agent starts it, with your approval, instead of cancelling it and creating another. After a restart, a thread that was queued waits for you and no longer starts by surprise.
+- Agents are told that the sandbox's temporary folder may be emptied after each command, so they keep logs elsewhere.
+- Stopping a thread that ran again no longer hides its earlier finished work: **Open PR**, **Apply** and **Merge** stay available.
 
 ## [0.24.5] - 2026-12-24
 
@@ -53,6 +76,9 @@ This security release tightens what an agent's work can do to your computer. Upd
 
 ### Added
 - **An agent can no longer pass by weakening its own tests ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** add `--protect-path tests` to `agent-forge run`. A run that adds, edits or deletes a file there ends as `check_tampered`, even when the check passes, and the report lists the files. `--allow-check-changes` permits it when the task calls for new tests. You can also set this for every run under `[verify]`, or from the Python SDK and the MCP server.
+- **Signed run reports ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge evidence sign` signs a verified run's report as an in-toto statement in a DSSE envelope, with a local key (`agent-forge evidence keygen`) or keylessly through Sigstore in CI. Set `signing` under `[evidence]` to sign every run saved with `--report-file`. Needs `pip install 'agent-forge[evidence]'`. See [signed run evidence](docs/features/signed-evidence.md).
+- **Check a signed run report offline ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge verify-evidence` checks the signature, that the patch and outputs match, and with `--require-passed` that the check passed. It exits 0, 1 or 2 and prints JSON with `--format json`. `forge-verify` does the same as one Go binary for CI, keyless Sigstore bundles included.
+- **A GitHub Action to check signed evidence in CI:** `akoita/agent-forge/.github/actions/verify-evidence` fails a job unless a signed run report verifies. Releases now include `forge-verify` binaries for Linux, macOS and Windows. See [signed run evidence](docs/features/signed-evidence.md#in-ci-without-python).
 
 ### Fixed
 - **A merged Super-Agent ticket is no longer reported as only ready:** when one ticket passed its check while another was merging, the run's result could say it still waited for review, although it was merged.

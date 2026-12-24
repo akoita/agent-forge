@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.acp.git_repo import (
@@ -13,6 +14,7 @@ from agent_forge.acp.git_repo import (
     remote_links,
 )
 from agent_forge.contained_files import read_file, write_file
+from agent_forge.git_freshness import check_branch
 from agent_forge.git_remote import describe_remote
 from agent_forge.host_git import UnsafeGitDirError, safe_git_argv
 from agent_forge.workspace_files import PayloadTooLargeError, WorkspaceFiles
@@ -303,6 +305,15 @@ class WorkspaceBridge(WorkspaceFiles):
             "remote": remote,
             "entries": entries,
         }
+
+    async def check_remote(self) -> dict[str, Any]:
+        """Ask the branch's remote for newer commits, then return :meth:`git_status`.
+
+        ``check_note`` says why the remote could not be asked, or is empty.
+        """
+        found = await asyncio.to_thread(check_branch, self._root)
+        note = replace(found, behind=0).sentence() if found.problem else ""
+        return {**await self.git_status(), "check_note": note}
 
     async def git_diff(
         self, rel_path: str | None = None, *, staged: bool = False

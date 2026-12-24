@@ -295,6 +295,12 @@ class TestWorkspaceCompanionAPI:
         assert status_resp.status_code == 200
         assert any(item["path"] == "src/app.py" for item in status_resp.json()["entries"])
 
+        # The check answers with the same status, plus why the remote was not asked.
+        check_resp = client.post("/workspace/git/check", headers=headers)
+        assert check_resp.status_code == 200
+        assert check_resp.json()["entries"] == status_resp.json()["entries"]
+        assert isinstance(check_resp.json()["check_note"], str)
+
         diff_resp = client.get(
             "/workspace/git/diff",
             params={"path": "src/app.py"},

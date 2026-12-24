@@ -17,6 +17,7 @@ import httpx
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 
+from agent_forge.auth import sign_out
 from agent_forge.connections import (
     Connection,
     ConnectionSetupError,
@@ -149,6 +150,14 @@ class ConnectionRoutes:
             "available": available,
         }
 
+    def sign_out(self, service_id: str) -> dict[str, Any]:
+        """Delete the saved sign-in of a catalog service that is not connected."""
+        store = self._store()
+        credential = connections.from_catalog(service_id).service.credential
+        if credential:
+            sign_out(credential, store.credentials)
+        return {}
+
     async def add(self, body: AddConnection, project: Path | None) -> dict[str, Any]:
         """Connect a service, or start its browser sign-in and return the page to open."""
         store = self._store()
@@ -244,7 +253,7 @@ class ConnectionRoutes:
         if not body.token.strip():
             msg = "The token is empty."
             raise ConnectionSetupError(msg)
-        store.set_token(body.name, body.token.strip())
+        store.save_token(connection, body.token.strip())
         return await self.test(body.name, project)
 
     async def test(self, name: str, project: Path | None) -> dict[str, Any]:
@@ -352,6 +361,11 @@ def register_connection_routes(
     async def remove_connection(request: Request, body: ConnectionName) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         return await _answer(routes.remove(body.name))
+
+    @app.post("/settings/connections/sign-out")
+    async def sign_out_service(request: Request, body: ConnectionName) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        return await _answer(asyncio.to_thread(routes.sign_out, body.name))
 
 
 def _register_sign_in_routes(

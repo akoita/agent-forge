@@ -1,0 +1,69 @@
+name: Signed evidence end to end
+
+# Signs a run report keylessly with this workflow's GitHub identity, through
+# Sigstore's public instance, then checks it with the verify-evidence action.
+# Each run adds an entry to Sigstore's public transparency log, so it runs
+# only when the evidence code changes.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "agent_forge/evidence/**"
+      - "tools/forge-verify/**"
+      - ".github/actions/verify-evidence/**"
+      - ".github/workflows/evidence-e2e.yml"
+  push:
+    branches: [main]
+    paths:
+      - "agent_forge/evidence/**"
+      - "tools/forge-verify/**"
+      - ".github/actions/verify-evidence/**"
+      - ".github/workflows/evidence-e2e.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  keyless:
+    name: Keyless sign and verify
+    # A fork's pull request gets no identity token.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # the OIDC token that Sigstore binds the signature to
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Sign a report keylessly
+        run: |
+          pip install -e ".[evidence]"
+          agent-forge evidence sign tests/fixtures/evidence/reports/patch-run.json \
+            --keyless --output "$RUNNER_TEMP/run.sigstore.json"
+
+      - name: Verify it with the verify-evidence action
+        # The toolkit baseline check does not know the `$/` form yet.
+        uses: ./.github/actions/verify-evidence # zizmor: ignore[self-repository]
+        with:
+          evidence: ${{ runner.temp }}/run.sigstore.json
+          certificate-oidc-issuer: https://token.actions.githubusercontent.com
+          certificate-identity-regexp: ^https://github\.com/akoita/agent-forge/\.github/workflows/evidence-e2e\.yml@
+          subject-file: tests/fixtures/evidence/files/change.patch
+
+      - name: A wrong identity is refused
+        run: |
+          set +e
+          (cd tools/forge-verify && go run . --require-passed \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity-regexp '^https://github\.com/someone-else/' \
+            "$RUNNER_TEMP/run.sigstore.json")
+          code=$?
+          set -e
+          test "$code" -eq 1

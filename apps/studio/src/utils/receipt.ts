@@ -95,6 +95,13 @@ export function formatReceiptCost(usd: number): string {
   return usd >= 1 ? `$${usd.toFixed(2)}` : `$${usd.toFixed(usd >= 0.01 ? 3 : 4)}`;
 }
 
+/** What the Super-Agent's own turn cost, without its threads. */
+export function superTurnCost(receipt: TurnReceipt): string {
+  // A model without a known price has no cost to show, so say what it used instead.
+  const spent = receipt.costUsd > 0 ? formatReceiptCost(receipt.costUsd) : plural(receipt.tokens.total, "token");
+  return `This reply: ${spent} · ${formatDuration(receipt.durationSeconds * 1000)}`;
+}
+
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }

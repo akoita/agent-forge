@@ -26,34 +26,29 @@ flowchart LR
   S -->|start_thread| W[Working]
   W --> C[Checking]
   C -->|check passes or none set| R[Committed on its branch]
-  C -->|check fails| N[Needs you]
+  C -->|check fails| N[Needs you, work kept]
+  N -->|Check again| C
   C -->|check runs out of time| U[Committed, unchecked]
-  N -->|Let it run or a message| W
+  N -->|Let it run, Try to fix or a message| W
   R -->|Merge, or policy merge| M[Merged]
   R -->|Open PR, or policy pull_request| P[Pull request open]
   M -->|Review diff any time| M
 ```
 
 1. Ask for a change, for example `Add subtract() to calc.py with a test, and a multiply() too`. The Super-Agent starts one thread per independent change.
-   Each thread reserves its token budget (`super_agent.thread_max_tokens`) while it may run, out of the folder's total (`super_agent.max_total_tokens`). A thread that does not fit shows **Queued** and starts on its own when a running thread ends; **Let it run** starts it at once.
-2. Follow each thread on its card in the chat. The card shows the title, a live status, the step the worker is on and the elapsed time. When threads finish, an update at the end of the chat says what is committed, merged, or waits for you. Threads that an earlier chat started stay out of it: one line says how many of them need you, wait to be merged or failed, and **Show them** opens their cards. The **Chat** button on the activity bar pulses while threads work and shows how many need you.
-3. Open any thread at any time from its card, or from **Threads** in the top bar, which also shows live status counts. It opens as a tab beside the chat, so you can talk to the Super-Agent and to several threads in parallel. Drag the divider between the chat and the thread to resize them; double-click it to reset. Studio remembers the width for each folder. You see its live steps, the worker's report, the full conversation and its instructions. While a command runs, the thread shows how long it has run, when it stops by itself, how much it downloaded and the last lines it printed. When nothing was printed or received for a minute, it says that the command may be stuck. `/threads <id>` in terminal chat shows the same. Close a tab with its **×**; **New** starts a fresh conversation, and threads keep running.
-4. In a thread, use its own message box, marked **To this thread only**, to steer it. It is the same box as the Agent's, with `@` context and the model chip. A message to a running thread waits until its current attempt ends, and then the thread runs again with it. Until then, **Remove** beside it takes it back. Sending the running attempt's newest message again does nothing, so a double send cannot restart finished work. A message to a finished thread, even one already applied or merged, runs that same thread again from your current files with your note, so follow-ups on one subject stay in one thread. A failed or cancelled thread continues in a new thread. If Agent Forge stopped while the thread ran, the new one starts from its files and its finished steps.
+   Each thread reserves its token budget (`super_agent.thread_max_tokens`) while it may run, out of the folder's total (`super_agent.max_total_tokens`). A thread that does not fit shows **Queued** and starts on its own when a running thread ends; **Let it run** starts it at once, above that total. You can also ask the Super-Agent, which asks you to approve. A thread still queued when Agent Forge closes waits for **Let it run** after a restart.
+2. Follow each thread on its card in the chat. Under each Super-Agent reply that used a tool, one line shows what the reply itself cost. The card shows the title, a live status, the step the worker is on and the elapsed time. When threads finish, an update at the end of the chat says what is committed, merged, or waits for you. Threads that an earlier chat started stay out of it: one line says how many of them need you, wait to be merged or failed, and **Show them** opens their cards. The **Chat** button on the activity bar pulses while threads work and shows how many need you.
+3. Open any thread at any time from its card, or from **Threads** in the top bar, which also shows live status counts. It opens as a tab beside the chat, so you can talk to the Super-Agent and to several threads in parallel. Drag the divider between the chat and the thread to resize them; double-click it to reset. Studio remembers the width for each folder. You see its live steps, the tokens and cost of all its runs, the worker's report, the full conversation and its instructions. While a command runs, the thread shows how long it has run, when it stops by itself, how much it downloaded and the last lines it printed. When nothing was printed or received for a minute, it says that the command may be stuck. `/threads <id>` in terminal chat shows the same. Close a tab with its **×**; **New** starts a fresh conversation, and threads keep running.
+4. In a thread, use its own message box, marked **To this thread only**, to steer it. It is the same box as the Agent's, with `@` context and the model chip. A message to a running thread waits until its current attempt ends, and then the thread runs again with it. Until then, **Remove** beside it takes it back. Sending the running attempt's newest message again does nothing, so a double send cannot restart finished work. A message to a finished thread, even one already applied or merged, runs that same thread again from your current files with your note, so follow-ups on one subject stay in one thread. A failed or cancelled thread continues in a new thread, from the work it kept, if any. If Agent Forge stopped while the thread ran, the new one starts from its files and its finished steps.
 5. Use **Review diff** to see what a thread changed, before or after it merged. The diff survives the merge: Studio keeps the change under `refs/agent-forge/tickets/<id>/` before it deletes the thread's branch.
 
-   Studio deletes a thread's local branch once nothing on it is left to land: after **Merge**, after the whole change is applied, and once its pull request merges on GitHub. A message that re-runs a finished thread deletes the earlier run's branch only when the re-run commits its own; a re-run that fails keeps it. Only branches under `super_agent.worktree_branch_prefix` (default `agent-forge/super`) are touched, and remote branches never.
+   Studio deletes a thread's local branch once nothing on it is left to land: after **Merge**, after the whole change is applied, and once its pull request merges on GitHub. A message that re-runs a finished thread deletes the earlier run's branch only when the re-run commits its own. When you stop the re-run, the thread goes back to the earlier work, with **Open PR**, **Apply** and **Merge** as before. When the re-run fails, **Use earlier result** does the same. Only branches under `super_agent.worktree_branch_prefix` (default `agent-forge/super`) are touched, and remote branches never.
 6. Use **Stop** on a running thread, or **Let it run** on one that waits for your approval.
 7. To copy, hover a message and use its copy icon, or run **Copy chat as Markdown** from **Actions** for the whole conversation. In a thread, the worker's report has a copy icon and **Full worker conversation** has **Copy**.
 
 ## Where a thread starts
 
-While finished threads wait for you (the default) or are applied as they finish, a thread starts from your files as they are now, uncommitted edits included. Earlier threads' work that you applied is in its copy, so it never works from stale code.
-
-- Studio records your files as a commit on top of `HEAD` with a temporary index. Your files, index and stash are not touched.
-- **Review diff** and **Apply all** show and apply only the thread's own change.
-- **Merge** and **Open PR** first move the thread's change onto your last commit, so they never carry your uncommitted edits. If the change needs those edits, Studio says so: apply it instead, or commit your edits and try again.
-- With the **merge** or **pull_request** policy, threads land on their own, so they start from your last commit as before.
-- Research and review threads read your folder directly.
+A thread starts from your files as they are now, uncommitted edits included. When your branch is behind its remote, it asks you first: **Update and start** or **Start anyway**. See [Where a Super-Agent thread starts](studio-thread-start.md).
 
 ## What each thread kind can do
 
@@ -81,13 +76,15 @@ When you name a test or build command in the chat, for example "run mvn test in 
 
 A thread may delete files, run `git clean` or discard changes in its own worktree without asking, because your files change only when you merge its reviewed diff. This is the rule the **Auto** access level uses when checkpoints can undo a change. Force pushes, `git reset --hard` and branch deletions are still refused, also when chained after an allowed command.
 
-When a worker reports a problem, such as a check it could not run with the network off, the card and the thread show its first sentence in an amber note, with **Show details** for the rest. The update at the end of the chat says how many workers reported one. A failed check is normally retried once with the check's output. When the worker reported a problem with its environment, the thread waits for you instead, because a retry would fail the same way at full cost.
+When a worker reports a problem, such as a check it could not run with the network off, the card and the thread show its first sentence in an amber note, with **Show details** for the rest. The update at the end of the chat says how many workers reported one. A failed check is normally retried once, from the same change, with the check's output. When the worker reported a problem with its environment, the thread waits for you instead, because a retry would fail the same way at full cost.
 
 **Thread settings** holds what all threads of the folder share: the check command, what happens when a thread is done, and the thread network. It opens from under the prompt box, from **Threads** in the top bar, from **Actions**, and wherever a report or a reply names it. One **Save** at the bottom keeps them all. A check command you save applies to threads already running, when they reach their check. When a check fails, the thread shows the end of its output under **Check output**. It also names the model threads use. The settings are kept for the folder. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`. A check command set for the folder wins over one the Super-Agent passes for a thread, and the Super-Agent is told so. With none at all, changes arrive marked **Committed, unchecked**.
 
 **A check may run for 30 minutes**, so a project's first full build and tests can finish. The worker may run one command as long. Each check starts in a new sandbox without the worker's build output or downloads, because a worker could plant results there that make a bad change pass. A check stopped at the limit proves nothing: the thread keeps its commit, ends **Committed, unchecked**, and never merges or applies by itself. **Open PR** lets your CI judge it. To change the limit, set `check_timeout_seconds` under `[sandbox]` in `~/.agent-forge/config.toml`; the next run uses it ([ADR-066](../adr/066-checks-get-time-and-a-timeout-keeps-the-work.md)).
 
-The Super-Agent cannot let a thread that waits for your approval run; only you can, with **Let it run**. A thread whose check failed was already allowed to run, so the Super-Agent runs it again when you ask.
+**A failed check keeps the thread's work** on its branch, but it cannot merge, apply or open a pull request ([ADR-069](../adr/069-a-failed-check-keeps-the-work.md)). **Check again** runs only the check on that commit, with no model call. **Try to fix**, or a message, sends the worker back to the same change with the check's output. **Cancel** deletes the branch.
+
+The Super-Agent cannot let a thread that waits for your approval run; only you can, with **Let it run**. A thread whose check failed was already allowed to run, so when you ask, the Super-Agent reruns its check (`rerun_check`) or sends it a message.
 
 ## Needs you
 
