@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.approvals import ApprovalGate
+from agent_forge.agent.budget import stop_on_cancel
 from agent_forge.agent.core import react_loop
 from agent_forge.agent.models import AgentConfig, RunState
 from agent_forge.agent.prompts import build_system_prompt
@@ -511,16 +512,20 @@ class SubagentTicketWorker:
             await sandbox.start(str(ctx.worktree_path), child_sb_cfg)
             started = True
             self._active_sandboxes.add(sandbox)
-            await self._react_loop_fn(
-                run,
-                llm,
-                child_tools,
-                sandbox,
-                event_bus=self._event_bus,
-                emit_lifecycle=False,
-                approval_gate=ApprovalGate(mode="auto") if is_read_only else ctx.approval_gate,
-                base_revision=ctx.base_revision,
-                raise_on_cancel=True,
+            await stop_on_cancel(
+                lambda token: self._react_loop_fn(
+                    run,
+                    llm,
+                    child_tools,
+                    sandbox,
+                    event_bus=self._event_bus,
+                    emit_lifecycle=False,
+                    approval_gate=ApprovalGate(mode="auto") if is_read_only else ctx.approval_gate,
+                    base_revision=ctx.base_revision,
+                    cancellation_token=token,
+                    raise_on_cancel=True,
+                ),
+                "The thread was stopped",
             )
             session.record_turn(prompt=prompt, run=run)
             success = run.state == RunState.COMPLETED

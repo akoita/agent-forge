@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -164,21 +164,29 @@ class CancellationToken:
         return self._reason
 
 
+#: How long a cancelled step may take to clean up before it is left behind.
+_SETTLE_SECONDS = 10.0
+
+
 class StopRequested(Exception):  # noqa: N818 - a signal, not an error
     """Raised by :func:`await_unless_stopped` when the token asked the run to stop."""
 
 
-async def await_unless_stopped(awaitable: Awaitable[_T], token: CancellationToken | None) -> _T:
-    """Await ``awaitable``, abandoning it as soon as ``token`` requests a stop.
+async def await_unless_stopped(
+    awaitable: Awaitable[_T], token: CancellationToken | None, *, grace_seconds: float = 0.0
+) -> _T:
+    """Await ``awaitable``, ending it as soon as ``token`` requests a stop.
 
-    Cooperative checks between loop steps cannot interrupt a step that waits on
-    the network: a hung model call would keep Stop pending until its timeout.
-    Use this only for steps that are safe to abandon midway, such as a model
-    call, which changes nothing outside the process.
+    Cooperative checks between loop steps cannot interrupt a step that waits: a
+    hung model call or a long build would keep Stop pending until it ends by
+    itself. The step is cancelled and gets a moment to clean up, so a sandbox
+    command has killed its processes when this returns.
 
     Args:
         awaitable: The step to run.
         token: The run's cancellation token, or ``None`` to just await.
+        grace_seconds: How long the step may still finish by itself after a stop,
+            for a step that is worse half done, such as writing a file.
 
     Returns:
         The step's result.
@@ -192,30 +200,70 @@ async def await_unless_stopped(awaitable: Awaitable[_T], token: CancellationToke
         if asyncio.iscoroutine(awaitable):
             awaitable.close()
         raise StopRequested(token.reason)
-    loop = asyncio.get_running_loop()
     task = asyncio.ensure_future(awaitable)
+    try:
+        await _until_done_or_stopped(task, token)
+        if not task.done() and grace_seconds > 0:
+            await asyncio.wait({task}, timeout=grace_seconds)
+    except asyncio.CancelledError:
+        await _cancel_and_settle(task)
+        raise
+    if task.done():
+        return task.result()
+    await _cancel_and_settle(task)
+    raise StopRequested(token.reason)
+
+
+async def _until_done_or_stopped(task: asyncio.Future[Any], token: CancellationToken) -> None:
+    """Return when *task* is done or *token* requests a stop, whichever comes first."""
+    loop = asyncio.get_running_loop()
     stopped = loop.create_future()
 
-    def on_stop() -> None:
-        def settle() -> None:
-            if not stopped.done():
-                stopped.set_result(None)
+    def settle() -> None:
+        if not stopped.done():
+            stopped.set_result(None)
 
+    def on_stop() -> None:
         loop.call_soon_threadsafe(settle)
 
     remove = token.add_listener(on_stop)
     try:
         await asyncio.wait({task, stopped}, return_when=asyncio.FIRST_COMPLETED)
-    except asyncio.CancelledError:
-        task.cancel()
-        raise
     finally:
         remove()
-        if not stopped.done():
-            stopped.cancel()
-    if task.done():
-        return task.result()
+        stopped.cancel()
+
+
+async def _cancel_and_settle(task: asyncio.Future[Any]) -> None:
+    """Cancel *task* and wait, for a bounded time, until its cleanup is done."""
     task.cancel()
-    with contextlib.suppress(asyncio.CancelledError, Exception):
-        await task
-    raise StopRequested(token.reason)
+    await asyncio.wait({task}, timeout=_SETTLE_SECONDS)
+    if task.done() and not task.cancelled():
+        task.exception()  # read it, or asyncio reports it as never retrieved
+
+
+async def stop_on_cancel(run: Callable[[CancellationToken], Awaitable[_T]], reason: str) -> _T:
+    """Run ``run(token)``; when the caller is cancelled, stop it through the token.
+
+    A plain task cancel cuts a run wherever it stands. Through the token it ends
+    as it does for Stop in a chat: the running command is killed and its output
+    so far is recorded.
+
+    Raises:
+        asyncio.CancelledError: The caller was cancelled, once the run has ended.
+    """
+    token = CancellationToken()
+    task = asyncio.ensure_future(run(token))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        if not task.done():
+            token.cancel(reason)
+            try:
+                await asyncio.wait({task}, timeout=_SETTLE_SECONDS)
+            finally:
+                if not task.done():
+                    await _cancel_and_settle(task)
+        if not task.cancelled():
+            task.exception()
+        raise

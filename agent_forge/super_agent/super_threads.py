@@ -554,7 +554,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         ``include_tickets`` also lists tickets planned outside the supervisor.
         """
         # Runs on a worker thread, so a run can end between the two reads.
-        was_live = frozenset(tid for tid, rt in list(self._runtime.items()) if rt.live)
+        was_live = self.live_ids()
         ledger = self._load(root)
         tickets = [t for t in ledger.list_tickets() if include_tickets or self._is_thread(t)]
         elsewhere = runs_elsewhere(root)
@@ -731,6 +731,8 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
 
     def detail(self, root: Path, ticket_id: str) -> dict[str, Any]:
         """Return one thread with its goal, steps, and worker conversation."""
+        # Runs on a worker thread, so a run can end between the two reads.
+        was_live = self.live_ids()
         ledger = self._load(root)
         ticket = self._get(ledger, ticket_id)
         elsewhere = runs_elsewhere(root)
@@ -738,7 +740,9 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             ticket = self._recover_finished_work(root, ledger, ticket)
         rt = self._runtime.get(ticket.ticket_id)
         return {
-            **self._with_merge_check(root, self._summary(ticket, elsewhere=elsewhere)),
+            **self._with_merge_check(
+                root, self._summary(ticket, was_live=was_live, elsewhere=elsewhere)
+            ),
             "goal": ticket.goal,
             "follow_ups": list(ticket.metadata.get(FOLLOW_UPS_KEY) or []),
             "pending_notes": list(rt.pending_notes) if rt is not None else [],
@@ -1233,9 +1237,17 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         """Load the ticket ledger of *root*, as the thread views read it."""
         return self._load(root)
 
-    def summary(self, ticket: Ticket) -> dict[str, Any]:
-        """Return the thread summary of *ticket*."""
-        return self._summary(ticket)
+    def summary(self, ticket: Ticket, *, was_live: frozenset[str] = frozenset()) -> dict[str, Any]:
+        """Return the thread summary of *ticket*.
+
+        Pass the :meth:`live_ids` taken before *ticket* was read, so a run that
+        ended since then does not make the thread look abandoned.
+        """
+        return self._summary(ticket, was_live=was_live)
+
+    def live_ids(self) -> frozenset[str]:
+        """Threads that run, merge or are about to run in this server now."""
+        return frozenset(tid for tid, rt in list(self._runtime.items()) if rt.live)
 
     def usage(self, ticket_id: str) -> tuple[int, float]:
         """Tokens and dollars a thread's workers used while this server ran."""

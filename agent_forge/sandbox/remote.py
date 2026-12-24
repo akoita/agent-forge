@@ -16,6 +16,7 @@ through :func:`~agent_forge.sandbox.base.sanitize_sandbox_env`.
 
 from __future__ import annotations
 
+import asyncio
 import math
 import shlex
 from dataclasses import replace
@@ -34,9 +35,10 @@ from agent_forge.sandbox.base import (
     sanitize_sandbox_env,
 )
 from agent_forge.sandbox.egress_proxy import validate_egress_domain
+from agent_forge.sandbox.exec_kill import EXEC_ID_VAR, kill_script, new_exec_id
 from agent_forge.sandbox.limits import parse_memory
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
-from agent_forge.sandbox.output_stream import current_sink
+from agent_forge.sandbox.output_stream import TIMEOUT_EXIT_CODE, current_sink
 from agent_forge.sandbox.remote_provider import (
     RemoteEgress,
     RemoteMachine,
@@ -68,6 +70,7 @@ _BUILTIN_PROVIDERS: Final[dict[str, str]] = {
 _UPLOAD_PATH: Final = "/tmp/agent-forge-workspace-in.tgz"  # noqa: S108 - path on the remote machine
 _DOWNLOAD_PATH: Final = "/tmp/agent-forge-workspace-out.tgz"  # noqa: S108 - path on the remote machine
 _TRANSFER_TIMEOUT_SECONDS: Final = 600
+_END_EXEC_SECONDS: Final = 5
 
 
 def remote_provider_names() -> list[str]:
@@ -401,12 +404,28 @@ class RemoteSandbox(Sandbox):
     async def exec(self, command: str, *, timeout_seconds: int = 30) -> ExecResult:
         """Run *command* on the machine in the workspace."""
         machine = self._require_machine()
-        return await machine.run(
-            command,
-            timeout_seconds=timeout_seconds,
-            cwd=self._config.workspace_path,
-            on_output=current_sink(),
-        )
+        exec_id = new_exec_id()
+        try:
+            result = await machine.run(
+                command,
+                timeout_seconds=timeout_seconds,
+                env={EXEC_ID_VAR: exec_id},
+                cwd=self._config.workspace_path,
+                on_output=current_sink(),
+            )
+        except asyncio.CancelledError:
+            await self._end_exec(machine, exec_id)
+            raise
+        if result.exit_code == TIMEOUT_EXIT_CODE:
+            await self._end_exec(machine, exec_id)
+        return result
+
+    async def _end_exec(self, machine: RemoteMachine, exec_id: str) -> None:
+        """Kill what a stopped command left running: providers only close its stream."""
+        try:
+            await machine.run(kill_script(exec_id), timeout_seconds=_END_EXEC_SECONDS)
+        except Exception as exc:  # noqa: BLE001 — the stop must reach the caller either way
+            logger.warning("sandbox_exec_kill_failed", error=str(exc))
 
     async def read_file(self, path: str) -> str:
         """Read a file from the machine."""

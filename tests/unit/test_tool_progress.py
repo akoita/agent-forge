@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from waiting import polling
 
 from agent_forge.agent import tool_execution as core
 from agent_forge.agent import tool_progress
@@ -191,7 +192,7 @@ async def test_the_proxy_reports_whether_data_still_arrives() -> None:
         assert activity["open_connections"] == 1
         assert activity["idle_seconds"] < 5
         writer.close()
-        for _ in range(100):
+        for _ in polling():
             if proxy.activity()["open_connections"] == 0:
                 break
             await asyncio.sleep(0.01)

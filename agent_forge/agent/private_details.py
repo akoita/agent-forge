@@ -278,8 +278,9 @@ def screen_outgoing(
     advice = "Write paths relative to the project, and use neutral names and placeholder values."
     if person_sees_it:
         advice += (
-            " Only if the user asked for this exact text, or it is needed and not private, "
-            "make the same call again: the user then sees each detail marked and decides."
+            " A traceback, log or command the user pasted is no exception: shorten its paths "
+            "too. Send the same text again only if the user said to keep these exact details: "
+            "they then see each one marked and decide."
         )
     return _not_sent(f"It contains {'; '.join(named)}. {advice}")
 

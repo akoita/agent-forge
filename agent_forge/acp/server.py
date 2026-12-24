@@ -293,7 +293,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             else:
                 from agent_forge.tools import create_default_registry
 
-                registry = create_default_registry()
+                registry = create_default_registry(commit_as_host_user=True)
             if not registry.has("request_sandbox_permission"):
                 registry.register(RequestSandboxPermissionTool())
             if self.client_supports_fs_read() and registry.has("read_file"):
@@ -408,7 +408,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
             else:
                 from agent_forge.tools import create_default_registry
 
-                registry = create_default_registry()
+                registry = create_default_registry(commit_as_host_user=True)
             assert session.dev_session is not None  # noqa: S101
             board = SessionPlanBoard(session.dev_session, _changed)
             registry.register(UpdatePlanTool(board), replace=True)
@@ -736,8 +736,8 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, Se
                 "mode": mode,
                 "privateDetails": to_client(request.private_details),
             }
-            if command:
-                policy["suggestedPattern"] = suggest_command_pattern(command)
+            if pattern := suggest_command_pattern(command):
+                policy["suggestedPattern"] = pattern
             params = {
                 "sessionId": session.session_id,
                 "toolCall": {

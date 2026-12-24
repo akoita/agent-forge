@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from waiting import polling
 
 from agent_forge.sandbox.base import SandboxConfig
 from agent_forge.sandbox.bwrap import _USER_TOOLCHAIN_SUBDIRS, BwrapSandbox
@@ -95,6 +96,33 @@ class TestBwrapHardening:
         assert set(result.stdout.split()) <= allowed
 
     @pytest.mark.asyncio
+    async def test_a_tools_saved_sign_in_is_hidden_and_its_programs_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home, repo = tmp_path / "home", tmp_path / "repo"
+        repo.mkdir()
+        cargo, keys = home / ".cargo", home / ".foundry" / "keystores"
+        (cargo / "bin").mkdir(parents=True)
+        keys.mkdir(parents=True)
+        (cargo / "credentials.toml").write_text("af-token")
+        (keys / "wallet").write_text("af-token")
+        tool = cargo / "bin" / "tool"
+        tool.write_text("#!/bin/sh\necho works\n")
+        tool.chmod(0o755)
+        monkeypatch.setattr("pathlib.Path.home", classmethod(lambda _cls: home))
+        box = BwrapSandbox()
+        await box.start(str(repo), SandboxConfig(backend="bwrap"))
+        try:
+            shown = await box.exec(f"{tool}; cat {cargo}/credentials.toml; ls {keys}")
+            found = await box.exec(f"grep -rl af-token {home} /tmp /cache 2>/dev/null")
+        finally:
+            await box.stop()
+        assert shown.exit_code == 0, shown.stderr
+        assert shown.stdout.split() == ["works"]
+        assert found.stdout == ""
+        assert (cargo / "credentials.toml").read_text() == "af-token"
+
+    @pytest.mark.asyncio
     async def test_ordinary_work_still_runs(self, sandbox: BwrapSandbox) -> None:
         result = await sandbox.exec(
             _py(
@@ -152,7 +180,7 @@ class TestBwrapNetwork:
         await sandbox.start_session(
             "python3 -m http.server 8765 --bind 127.0.0.1", pty=False, wait_seconds=1.5
         )
-        for _ in range(20):
+        for _ in polling():
             if 8765 in await sandbox.listening_ports():
                 break
             await asyncio.sleep(0.25)

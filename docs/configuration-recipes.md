@@ -266,7 +266,7 @@ What the bwrap sandbox enforces for every command:
 
 | Control | How |
 | --- | --- |
-| Filesystem | read-only root, writable workspace and `/tmp`, home not mounted, host toolchains read-only, protected paths read-only |
+| Filesystem | read-only root, writable workspace and `/tmp`, home not mounted, host toolchains read-only with their sign-in files hidden, protected paths read-only |
 | Network | one network namespace per sandbox with only loopback; the egress proxy listens inside it and is the only way out |
 | Privileges | own user, PID, IPC and UTS namespaces; all capabilities dropped; no nested user namespaces (`--disable-userns`) |
 | System calls | seccomp filter (`agent_forge/sandbox/seccomp.py`): no namespace creation, mounts, kernel keyring, BPF, perf events, modules or reboot |
@@ -280,7 +280,7 @@ What the Seatbelt sandbox enforces on macOS, with a profile generated per comman
 | Control | How |
 | --- | --- |
 | Workspace path | the project's real path, because macOS cannot remount it at `/workspace`; the agent's prompt names that path |
-| Filesystem | reads limited to system paths, toolchain folders, the project and a per-session temp folder; home not readable; writes only to the project and the temp folder; protected paths read-only, and `.git/hooks` and `.git/config` cannot be created |
+| Filesystem | reads limited to system paths, toolchain folders without their sign-in files, the project and a per-session temp folder; home not readable; writes only to the project and the temp folder; protected paths read-only, and `.git/hooks` and `.git/config` cannot be created |
 | Network | none, or only the egress proxy's loopback port, so every network mode goes through the proxy |
 | Listening | off, except on `published_ports` or after you allow local servers |
 | Limits | `ulimit -u` allows 256 new processes per command and core dumps are off; a watchdog sums the memory footprint of each command's process tree every 50 ms and kills the tree over `memory_limit` (exit 137), because macOS ignores `RLIMIT_AS` |

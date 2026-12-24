@@ -16,6 +16,9 @@ if TYPE_CHECKING:
 class WriteFileTool(Tool):
     """Create or overwrite a file at the given path with the provided content."""
 
+    #: Stop lets the write finish: half a file is worse than a short wait.
+    stop_grace_seconds = 10.0
+
     @property
     def name(self) -> str:
         return "write_file"
