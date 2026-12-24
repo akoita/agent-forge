@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from waiting import polling
 
 from agent_forge.sandbox.base import SandboxConfig
 from agent_forge.sandbox.bwrap import _USER_TOOLCHAIN_SUBDIRS, BwrapSandbox
@@ -152,7 +153,7 @@ class TestBwrapNetwork:
         await sandbox.start_session(
             "python3 -m http.server 8765 --bind 127.0.0.1", pty=False, wait_seconds=1.5
         )
-        for _ in range(20):
+        for _ in polling():
             if 8765 in await sandbox.listening_ports():
                 break
             await asyncio.sleep(0.25)

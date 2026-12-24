@@ -9,6 +9,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from waiting import polling
 
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.config import ForgeConfig, SuperAgentSettings
@@ -190,7 +191,7 @@ def _members(*titles: str) -> list[dict[str, Any]]:
 
 
 async def _until(swarms: SwarmService, repo: Path, sid: str, *states: str) -> dict[str, Any]:
-    for _ in range(500):
+    for _ in polling():
         item = swarms.detail(repo, sid)
         if item["state"] in states:
             return item
@@ -449,7 +450,7 @@ def test_cancel_stops_members_and_removes_their_branches(repo: Path) -> None:
             repo, title="T", goal="G", pattern="best_of_n", members=_members("A", "B")
         )["id"]
         await swarms.approve(repo, sid)
-        for _ in range(500):
+        for _ in polling():
             item = swarms.detail(repo, sid)
             if item["counts"].get("ready") == 1:
                 break

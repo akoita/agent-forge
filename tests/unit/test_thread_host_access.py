@@ -36,6 +36,8 @@ if TYPE_CHECKING:
     from agent_forge.super_agent.super_dispatch import DispatchRequest, DispatchResult
 
 # The thread service tests share their git repo fixture and helpers.
+from waiting import polling
+
 from tests.unit.test_super_threads import _init_repo
 
 
@@ -236,7 +238,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 async def _wait_for_request(service: ThreadService, repo: Path, tid: str) -> dict[str, Any]:
-    for _ in range(500):
+    for _ in polling():
         item = next(t for t in service.list_threads(repo) if t["id"] == tid)
         if item.get("host_request"):
             return item

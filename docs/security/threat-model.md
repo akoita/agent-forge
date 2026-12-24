@@ -28,7 +28,7 @@ flowchart LR
 
 Separated from runtime execution:
 
-- **CI (`ci.yml`, `release.yml`, `milestone-release.yml`, `release-drafter.yml`):** Untrusted PR code runs in `pull_request` jobs (`permissions: contents: read`) with external actions pinned to commit SHAs and `persist-credentials: false` on every checkout; only the release job and `milestone-release.yml` hold `contents: write`. `milestone-release.yml` runs only on a milestone `closed` event or `workflow_dispatch`, checks out `main`, and passes the milestone number through an environment variable. `release-drafter.yml` uses `pull_request_target` for the autolabeler but never checks out PR code. CI's `workflow-security` job runs `zizmor` on every PR.
+- **CI (`ci.yml`, `release.yml`, `milestone-release.yml`, `release-drafter.yml`):** Untrusted PR code runs in `pull_request` jobs (`permissions: contents: read`) with external actions pinned to commit SHAs and `persist-credentials: false` on every checkout; only the release job and `milestone-release.yml` hold `contents: write`. `milestone-release.yml` runs only on a milestone `closed` event or `workflow_dispatch`, checks out `main`, and passes the milestone number through an environment variable. `release-drafter.yml` labels pull requests from this repository's own branches on `pull_request` and never checks out PR code. CI's `workflow-security` job runs `zizmor` on every PR.
 - **Extension plugins:** Installed Python distributions (`agent_forge.tools`, `agent_forge.extensions`) execute with full host Python privileges at import time.
 
 ## Assets and entry points

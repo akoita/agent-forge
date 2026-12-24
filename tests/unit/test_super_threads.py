@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
+from waiting import polling
 
 from agent_forge.acp.server import ACPServer
 from agent_forge.acp.server_state import _requested_role
@@ -233,7 +234,7 @@ def test_message_to_running_thread_is_queued_then_applied(repo: Path) -> None:
         workers = _FakeWorkers(hold=True)
         service = ThreadService(dispatch_fn=workers)
         item = await service.start_thread(repo, title="T", instructions="Do it.")
-        for _ in range(100):
+        for _ in polling():
             if service.list_threads(repo)[0]["status"] == "running":
                 break
             await asyncio.sleep(0.01)
@@ -242,7 +243,7 @@ def test_message_to_running_thread_is_queued_then_applied(repo: Path) -> None:
         result = await service.message_thread(repo, item["id"], "Use port 9000.")
         assert result["outcome"] == "queued"
         workers.gate.set()
-        for _ in range(200):
+        for _ in polling():
             if len(workers.calls) == 2 and service.list_threads(repo)[0]["status"] == "ready":
                 break
             await asyncio.sleep(0.01)
@@ -253,7 +254,7 @@ def test_message_to_running_thread_is_queued_then_applied(repo: Path) -> None:
 
 
 async def _running(service: ThreadService, repo: Path) -> None:
-    for _ in range(200):
+    for _ in polling():
         if service.list_threads(repo)[0]["status"] == "running":
             return
         await asyncio.sleep(0.01)
@@ -523,7 +524,7 @@ def test_thread_routes_drive_a_thread(repo: Path, monkeypatch: pytest.MonkeyPatc
         item = client.portal.call(_start) if hasattr(client, "portal") else None
         assert item is not None
         tid = item["id"]
-        for _ in range(200):
+        for _ in polling():
             if client.get("/workspace/super/threads").json()["threads"][0]["status"] == "ready":
                 break
             time.sleep(0.01)
@@ -1338,7 +1339,7 @@ def test_check_command_saved_while_a_thread_runs_applies_to_it(repo: Path) -> No
         workers = _FakeWorkers(hold=True)
         service = ThreadService(dispatch_fn=workers)
         item = await service.start_thread(repo, title="T", instructions="Do it.")
-        for _ in range(200):
+        for _ in polling():
             if workers.calls:
                 break
             await asyncio.sleep(0.01)

@@ -7,6 +7,7 @@ import threading
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from waiting import polling
 
 from agent_forge.sandbox.docker import _build_hint
 from agent_forge.sandbox.image_build import (
@@ -80,7 +81,7 @@ def test_progress_tracks_steps_and_errors() -> None:
 
 
 async def _wait_until(builder: SandboxImageBuilder, image: str, state: str) -> dict[str, Any]:
-    for _ in range(200):
+    for _ in polling():
         status = builder.status(image)
         if status["state"] == state:
             return status
@@ -239,7 +240,7 @@ def test_freshness_compares_the_dockerfile_label() -> None:
 
 async def _finish(builder: SandboxImageBuilder, image: str) -> dict[str, Any]:
     builder.start(image)
-    for _ in range(200):
+    for _ in polling():
         status = builder.status(image)
         if status["state"] != "building":
             return status

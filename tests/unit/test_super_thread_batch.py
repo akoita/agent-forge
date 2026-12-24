@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
+from waiting import polling
 
 from agent_forge.acp import ACPServer
 from agent_forge.acp.ws_transport import create_acp_ws_app
@@ -109,7 +110,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 async def _settle(service: ThreadService, root: Path) -> list[dict[str, Any]]:
-    for _ in range(500):
+    for _ in polling():
         threads = service.list_threads(root)
         if threads and not any(t["live"] for t in threads):
             return sorted(threads, key=lambda t: t["created_at"])
@@ -119,7 +120,7 @@ async def _settle(service: ThreadService, root: Path) -> list[dict[str, Any]]:
 
 async def _until(condition: Callable[[], bool]) -> None:
     """Wait for what the service does on its own after a run ends."""
-    for _ in range(1000):
+    for _ in polling():
         if condition():
             return
         await asyncio.sleep(0.01)
@@ -187,7 +188,9 @@ async def test_a_failed_check_writes_nothing_until_the_user_insists(repo: Path) 
     assert not batch["can_undo"]
     assert {t["status"] for t in service.list_threads(repo)} == {"ready"}
 
+    # It answers after a moment even when a busy machine has not finished the batch.
     await service.start_batch(repo, ids, skip_check=True)
+    await _until(lambda: (service.batch_view(repo) or {})["state"] != "working")
     assert (repo / "a.txt").read_text() == _text(l1="one", l9="nine")
 
 
