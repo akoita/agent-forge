@@ -3185,6 +3185,7 @@ async def test_deterministic_eval_paired_code_mode_and_subagents_smoke() -> None
         "deterministic-oracle",
         "deterministic-noop",
         "deterministic-incomplete",
+        "deterministic-tampered",
         "deterministic-oracle-code-mode",
         "deterministic-oracle-subagents",
     }
