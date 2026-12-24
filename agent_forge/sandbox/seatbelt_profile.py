@@ -112,6 +112,8 @@ class SeatbeltPolicy:
             removed or replaced; what they contain stays writable (``.git``).
         read_paths: Extra read-only folders (toolchains, a linked worktree's
             git dir, user ``extra_ro_binds``).
+        hidden: Absolute paths inside ``read_paths`` that stay unreadable, such
+            as a tool's saved sign-in.
         proxy_port: Loopback port of the egress proxy, or ``None`` for no network.
         allow_loopback_listen: Let servers listen on any port. Seatbelt cannot
             tell loopback from other interfaces here: a server that binds
@@ -126,6 +128,7 @@ class SeatbeltPolicy:
     protected: tuple[str, ...] = ()
     pinned: tuple[str, ...] = ()
     read_paths: tuple[str, ...] = ()
+    hidden: tuple[str, ...] = ()
     proxy_port: int | None = None
     allow_loopback_listen: bool = False
     listen_ports: tuple[int, ...] = ()
@@ -138,6 +141,7 @@ class SeatbeltPolicy:
             *self.protected,
             *self.pinned,
             *self.read_paths,
+            *self.hidden,
         ):
             _require_absolute(path)
         if self.proxy_port is not None and not 0 < self.proxy_port < 65536:
@@ -153,6 +157,16 @@ def _require_absolute(path: str) -> None:
     if not path or not Path(path).is_absolute() or "\x00" in path:
         msg = f"Seatbelt paths must be absolute: {path!r}"
         raise ValueError(msg)
+
+
+def _subpaths(params: dict[str, str], prefix: str, paths: tuple[str, ...]) -> list[str]:
+    """Add *paths* to *params* and return the SBPL terms that match them."""
+    refs: list[str] = []
+    for index, path in enumerate(paths):
+        key = f"{prefix}_{index}"
+        params[key] = path
+        refs.append(f'(subpath (param "{key}"))')
+    return refs
 
 
 def build_profile(policy: SeatbeltPolicy) -> tuple[str, dict[str, str]]:
@@ -171,15 +185,8 @@ def build_profile(policy: SeatbeltPolicy) -> tuple[str, dict[str, str]]:
         + ")"
     )
 
-    read_refs: list[str] = []
-    for index, path in enumerate(policy.system_read_paths):
-        key = f"SYS_{index}"
-        params[key] = path
-        read_refs.append(f'(subpath (param "{key}"))')
-    for index, path in enumerate(policy.read_paths):
-        key = f"READ_{index}"
-        params[key] = path
-        read_refs.append(f'(subpath (param "{key}"))')
+    read_refs = _subpaths(params, "SYS", policy.system_read_paths)
+    read_refs += _subpaths(params, "READ", policy.read_paths)
     read_refs.append('(subpath (param "WORKSPACE"))')
     read_refs.append('(subpath (param "TMPDIR"))')
     lines.append(
@@ -187,6 +194,15 @@ def build_profile(policy: SeatbeltPolicy) -> tuple[str, dict[str, str]]:
         + "\n    ".join(read_refs)
         + ")"
     )
+
+    hidden_refs = _subpaths(params, "HIDDEN", policy.hidden)
+    if hidden_refs:
+        # The last rule that matches wins, so this must follow the reads above.
+        lines.append(
+            "; Never readable: sign-in files inside tool folders.\n(deny file-read*\n    "
+            + "\n    ".join(hidden_refs)
+            + ")"
+        )
 
     protected_refs: list[str] = []
     for index, path in enumerate(policy.protected):

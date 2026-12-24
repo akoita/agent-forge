@@ -24,7 +24,7 @@ A repository's own `agent-forge.toml` is read from a folder you may have just cl
 | `agent` | `approval_mode`, `system_prompt_path` |
 | `web` | `search_provider`, `search_url`, `search_api_key_env` |
 | `logging`, `queue`, `super_agent`, `skills`, `service` | `log_file`; `backend`, `redis_url`, `worktree_root`; `approval_mode`, `ledger_dir`, `worktree_root`; `extra_dirs`; `host`, `root_dir`, `auth_enabled`, `clients_path`, `allow_local_path_sources` |
-| `verify` | `allow_check_changes` |
+| `verify` | `allow_check_changes`, `compare_original_tests` |
 | `plugins` | the whole section: plugin servers and hooks run on your machine |
 | `security` | the whole section |
 
@@ -207,6 +207,8 @@ decision_min_confidence = 0.6   # below this, the configured LLM answers instead
 [verify]                        # see features/check-integrity.md
 protected_paths = []            # e.g. ["tests", "conftest.py"]: a run that changes one is not verified
 allow_check_changes = false     # let runs change them; user config only
+compare_original_tests = false  # recheck with the original versions of edited tests; user config only
+test_paths = []                 # what else counts as a test, besides usual names such as tests/ and *_test.*
 ```
 
 Lists from your user config, the project file, the environment and `--protect-path` are added together.

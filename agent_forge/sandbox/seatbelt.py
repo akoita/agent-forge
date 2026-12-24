@@ -75,6 +75,7 @@ from agent_forge.sandbox.memory_watchdog import (
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.output_stream import current_sink
 from agent_forge.sandbox.ports import PortStream, TcpPortStream, pump
+from agent_forge.sandbox.private_files import private_files_in
 from agent_forge.sandbox.seatbelt_profile import SANDBOX_EXEC, SeatbeltPolicy, sandbox_exec_argv
 from agent_forge.sandbox.sessions import LocalPtySessionManager, SessionLimits, SessionSnapshot
 
@@ -346,12 +347,14 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
                     protected.append(str(repo / rel))
         marker = pinned_git_marker(self._repo_path)
         proxy = self._egress_proxy
+        read_paths = self._read_paths()
         return SeatbeltPolicy(
             workspace=self._repo_path,
             temp_dir=self._temp_dir,
             protected=tuple(protected),
             pinned=(marker[0],) if marker is not None else (),
-            read_paths=tuple(self._read_paths()),
+            read_paths=tuple(read_paths),
+            hidden=tuple(str(path) for path in private_files_in(read_paths)),
             proxy_port=proxy.bound_port if proxy is not None else None,
             allow_loopback_listen=self._config.allow_local_servers,
             listen_ports=tuple(

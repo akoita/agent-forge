@@ -1076,6 +1076,9 @@ async def _finish_run(
                 "integrity": asdict(run.verification.integrity)
                 if run.verification.integrity is not None
                 else None,
+                "original_tests": asdict(run.verification.original_tests)
+                if run.verification.original_tests is not None
+                else None,
             },
             iteration=run.iterations,
         )

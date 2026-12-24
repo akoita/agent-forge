@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Final
 
 from agent_forge.observability import get_logger
 from agent_forge.sandbox.jvm_env import MAVEN_HOST_REPOSITORY
+from agent_forge.sandbox.private_files import private_files
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -113,13 +114,15 @@ def build_cache_view(
     copy_max_bytes: int = COPY_MAX_BYTES,
     copy_budget: int = COPY_BUDGET_BYTES,
     max_depth: int | None = None,
+    leave_out: frozenset[Path] = frozenset(),
 ) -> bool:
     """Recreate *source*'s folders under *target*, linking large files and copying small ones.
 
     A file of at most *copy_max_bytes* is copied, while the copies total at most
     *copy_budget* bytes, so tools can rewrite it in place. Every other file is a
     symlink into *source*. Symlinked folders inside *source* are not followed.
-    With *max_depth*, a folder that many levels down is a symlink too. *target*
+    With *max_depth*, a folder that many levels down is a symlink too. The files
+    of *leave_out* are not shown. *target*
     must not exist yet.
 
     Returns:
@@ -135,6 +138,8 @@ def build_cache_view(
             leaf = max_depth is not None and len(rel.parts) + 1 >= max_depth
             out.mkdir(parents=True, exist_ok=True)
             for name in files:
+                if folder / name in leave_out:
+                    continue
                 copy_budget -= _place_file(folder / name, out / name, copy_max_bytes, copy_budget)
             for name in dirs:
                 if leaf or (folder / name).is_symlink():
@@ -206,6 +211,7 @@ def _link(
 ) -> frozenset[str]:
     home = host_home or Path.home()
     linked: set[str] = set()
+    private = private_files(home)
     for rel in entries:
         source = home / rel
         try:
@@ -213,7 +219,11 @@ def _link(
         except OSError:
             resolved = None
         if resolved is not None and build_cache_view(
-            resolved, sandbox_home / rel, max_files=max_files, max_depth=max_depth
+            resolved,
+            sandbox_home / rel,
+            max_files=max_files,
+            max_depth=max_depth,
+            leave_out=private,
         ):
             linked.add(rel)
     return frozenset(linked)
