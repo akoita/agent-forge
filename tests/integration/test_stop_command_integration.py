@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import docker
 import pytest
 from docker.errors import DockerException
+from waiting import polling
 
 from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.core import react_loop
@@ -66,7 +67,7 @@ async def _sleepers(sandbox: Sandbox) -> list[str]:
 
 
 async def _until_running(sandbox: Sandbox) -> None:
-    for _ in range(100):
+    for _ in polling():
         if len(set(await _sleepers(sandbox))) == 4:
             return
         await asyncio.sleep(0.1)
@@ -117,7 +118,7 @@ async def test_a_command_at_its_time_limit_leaves_no_process(sandbox: Sandbox) -
 async def test_stop_leaves_other_commands_alone(sandbox: Sandbox) -> None:
     server = await sandbox.start_session("sleep 98761", pty=False)
     running = asyncio.create_task(sandbox.exec("sleep 98762", timeout_seconds=600))
-    for _ in range(100):
+    for _ in polling():
         if len(await _sleepers(sandbox)) == 2:
             break
         await asyncio.sleep(0.1)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import subprocess
 import tempfile
@@ -15,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.agent.budget import stop_on_cancel
 from agent_forge.agent.core import react_loop
+from agent_forge.agent.cut_turn import begin_turn, end_turn
 from agent_forge.agent.models import AgentConfig, RunState
 from agent_forge.agent.prompts import build_system_prompt
 from agent_forge.agent.session import DevSession, SessionStore
@@ -511,6 +513,11 @@ class SubagentTicketWorker:
         run = session.prepare_next_run(prompt, config=child_cfg, run_id=run_id)
         sandbox = self._sandbox_factory(child_sb_cfg)
         llm = self._llm_factory()
+        if self._session_store is not None:
+            # Killed mid-run, the thread still shows the steps it finished (#901).
+            begin_turn(session, prompt, run_id=run_id)
+            with contextlib.suppress(OSError):
+                self._session_store.save(session)
         started = False
         try:
             await sandbox.start(str(ctx.worktree_path), child_sb_cfg)
@@ -569,6 +576,7 @@ class SubagentTicketWorker:
         try:
             if not session.turns:
                 session.record_turn(prompt=prompt, run=run)
+            end_turn(session)
             self._session_store.save(session)
         except Exception:  # noqa: BLE001 — a lost transcript must not fail the ticket
             return

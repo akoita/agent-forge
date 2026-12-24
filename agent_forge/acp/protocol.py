@@ -12,6 +12,7 @@ from urllib.parse import unquote
 from agent_forge import __version__
 from agent_forge.acp.model_options import model_option_meta
 from agent_forge.acp.session_admin import kept_turn_cards
+from agent_forge.agent.cut_turn import CUT_OFF_STATE, PENDING_TURN_KEY
 from agent_forge.agent.models import RunState
 from agent_forge.agent.open_calls import UNFINISHED_STEP_TEXT
 from agent_forge.agent.permission_levels import DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_INFO
@@ -941,11 +942,9 @@ def _map_thought_or_terminal_event(
     return []
 
 
-#: Session metadata key for the turn in flight, saved before the run starts.
-PENDING_TURN_KEY = "pending_turn"
-_CUT_OFF_TEXT = (
-    "This turn was cut off when Agent Forge Studio stopped. Its steps were not saved; "
-    "files it changed before that stay changed. Send a message to continue."
+_RUNNING_ELSEWHERE_TEXT = (
+    "This turn is still running in another Agent Forge window. "
+    "Open this conversation again when it ends to see its steps."
 )
 
 #: Replayed after a turn that ended without an answer, by its stored state.
@@ -954,6 +953,10 @@ _ENDED_EARLY_TEXT = {
     "paused": "This turn paused before the agent answered. Send a message to continue.",
     "failed": "This turn failed before the agent answered.",
 }
+_CUT_OFF_TEXT = (
+    "This turn was cut off when Agent Forge stopped. Its finished steps are kept, and "
+    "files it changed stay changed. Send a message to continue."
+)
 
 
 def _replay_turn_tool_updates(
@@ -1038,7 +1041,7 @@ def build_replay_updates(
     Args:
         dev_session: The stored session.
         live_turn: A turn of this session is running now, so a saved pending
-            turn is that turn and not one cut off by a crash.
+            turn is that turn and not one another program runs.
     """
     updates: list[dict[str, Any]] = []
     session_role = str(dev_session.metadata.get("role") or AGENT_ROLE)
@@ -1082,6 +1085,16 @@ def build_replay_updates(
                     },
                 )
             )
+        if turn.state == CUT_OFF_STATE:
+            updates.append(
+                _update_payload(
+                    dev_session.id,
+                    {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": _CUT_OFF_TEXT},
+                    },
+                )
+            )
         if cards:
             # The turn's receipt and error card, as its prompt reply carried them (#561).
             updates.append(
@@ -1102,11 +1115,11 @@ def build_replay_updates(
         }
         if pending.get("role", session_role) != session_role:
             prompt["_meta"] = {"agentForge": {"role": pending["role"]}}
-        cut_off = {
+        running = {
             "sessionUpdate": "agent_message_chunk",
-            "content": {"type": "text", "text": _CUT_OFF_TEXT},
+            "content": {"type": "text", "text": _RUNNING_ELSEWHERE_TEXT},
         }
-        updates.extend(_update_payload(dev_session.id, u) for u in (prompt, cut_off))
+        updates.extend(_update_payload(dev_session.id, u) for u in (prompt, running))
     return updates
 
 

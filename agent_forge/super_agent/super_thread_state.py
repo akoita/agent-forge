@@ -10,6 +10,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.agent.open_calls import describe_tool_call as describe_tool_call
+from agent_forge.agent.open_calls import shorten
 from agent_forge.agent.tool_progress import describe_progress, format_duration
 from agent_forge.error_catalog import strip_cli_advice
 from agent_forge.host_git import safe_git_argv
@@ -37,6 +39,7 @@ if TYPE_CHECKING:
     PullRequestOpener = Callable[..., Awaitable[str]]
 
 _logger = logging.getLogger(__name__)
+_short = shorten
 
 
 ThreadStatus = Literal[
@@ -128,11 +131,10 @@ _WORK_LOST_DETAIL = "Its earlier work is no longer in the repository. Choose Let
 
 _ACTIVE_STATUSES = frozenset({"queued", "running", "checking"})
 _MAX_ACTIVITY = 200
-_MAX_ARG_CHARS = 90
 _SLOW_STEP_S = 10.0
 """A step without its own progress says how long it has run from here on."""
 _THREAD_SOURCE_TAG = "super_thread"
-_STALE_DETAIL = "Stopped when Agent Forge closed. Send it a message to run it again."
+_STALE_DETAIL = "Stopped when Agent Forge closed. Send it a message to continue."
 
 
 class ThreadError(Exception):
@@ -266,19 +268,6 @@ class _ThreadRuntime:
         self.activity.append(_ActivityItem(at=time.time(), kind=kind, text=text))
 
 
-def _short(value: Any, limit: int = _MAX_ARG_CHARS) -> str:
-    text = " ".join(str(value).split())
-    return text if len(text) <= limit else text[: limit - 1] + "…"
-
-
-def describe_tool_call(name: str, arguments: dict[str, Any]) -> str:
-    """Render one worker tool call as a short, readable step."""
-    for key in ("command", "path", "pattern", "query", "url", "name"):
-        if arguments.get(key):
-            return f"{name} {_short(arguments[key])}"
-    return name
-
-
 OnReady = Literal["ask", "apply", "merge", "pull_request"]
 _ON_READY_VALUES: tuple[str, ...] = ("ask", "apply", "merge", "pull_request")
 _SETTINGS_FILE = "studio-thread-settings.json"
@@ -409,6 +398,8 @@ class _ThreadServiceState:
     if TYPE_CHECKING:
 
         def _config(self) -> ForgeConfig | None: ...
+
+        def _worker_messages(self, ticket: Ticket) -> list[Any]: ...
 
         def _rt(self, ticket_id: str) -> _ThreadRuntime: ...
 

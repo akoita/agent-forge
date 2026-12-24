@@ -23,9 +23,9 @@ from agent_forge.orchestration.super_agent_store import (
     keep_ticket_change,
     ticket_diff_revisions,
 )
-from agent_forge.orchestration.worktree import WorktreeManager
 from agent_forge.sandbox.base import protected_workspace_path
 from agent_forge.super_agent.checkout_snapshot import SnapshotError, rebase_onto_head
+from agent_forge.super_agent.cut_threads import thread_worktrees
 from agent_forge.super_agent.ownership import acts_on_threads, runs_elsewhere
 from agent_forge.super_agent.shadow_repo import (
     is_private_copy,
@@ -66,9 +66,6 @@ if TYPE_CHECKING:
 
 
 _logger = logging.getLogger(__name__)
-
-# The default thread branch prefix, when no config is loaded.
-_THREAD_PREFIX = "agent-forge/super"
 
 
 class ThreadLandingMixin(_ThreadServiceState):
@@ -545,13 +542,7 @@ class ThreadLandingMixin(_ThreadServiceState):
         prefix are touched, so the user's own branches are never deleted, and
         nothing is pushed or deleted on a remote.
         """
-        cfg = self._config()
-        prefix = cfg.super_agent.worktree_branch_prefix if cfg is not None else _THREAD_PREFIX
-        manager = WorktreeManager(
-            root,
-            worktrees_root=(cfg.super_agent.worktree_root or None) if cfg is not None else None,
-            branch_prefix=prefix,
-        )
+        manager = thread_worktrees(root, self._config())
         try:
             await manager.remove_branch(branch)
         except Exception as exc:  # noqa: BLE001 — cleanup is best effort, logged

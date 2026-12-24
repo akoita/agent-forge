@@ -22,6 +22,13 @@ from agent_forge.orchestration.super_agent_kept import kept_work, usable_kept_wo
 from agent_forge.orchestration.super_agent_store import (
     close_settled_inbox_items,
 )
+from agent_forge.super_agent.cut_threads import (
+    CUT_OFF_KEY,
+    PARTIAL_COMMIT_KEY,
+    continue_note,
+    keep_cut_work,
+    kept_start,
+)
 from agent_forge.super_agent.ownership import acts_on_threads
 from agent_forge.super_agent.super_thread_earlier import ThreadEarlierMixin, earlier_result
 from agent_forge.super_agent.super_thread_recheck import (
@@ -98,10 +105,8 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
         notes = [*list(ticket.metadata.get(FOLLOW_UPS_KEY) or []), note]
 
         live = rt.task is not None and not rt.task.done()
-        if not live and ticket.state in (TicketState.DISPATCHED, TicketState.VERIFYING):
-            ticket = ledger.transition_ticket(
-                ticket.ticket_id, TicketState.FAILED, blocked_reason=_STALE_DETAIL
-            )
+        if not live:
+            ticket = await self._settle_cut_run(root, ledger, ticket)
         if live:
             return self._queue_message(ticket, note)
 
@@ -134,6 +139,15 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
             self._launch(root, ticket.ticket_id, ticket.parent_input_id, None, None)
         self._changed.set()
         return {**self._summary(ledger.get_ticket(ticket.ticket_id)), "outcome": "rerun"}
+
+    async def _settle_cut_run(self, root: Path, ledger: TicketLedger, ticket: Ticket) -> Ticket:
+        """End a run that a killed or closed program left open, keeping its work."""
+        if ticket.state not in (TicketState.DISPATCHED, TicketState.VERIFYING):
+            return ticket
+        kept = await keep_cut_work(root, self._config(), ticket)
+        return ledger.transition_ticket(
+            ticket.ticket_id, TicketState.FAILED, blocked_reason=_STALE_DETAIL, **kept
+        )
 
     def _save_for_later(
         self, ledger: TicketLedger, ticket: Ticket, note: str, *, by_user: bool
@@ -236,9 +250,9 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
     ) -> dict[str, Any]:
         """Run a failed or cancelled thread again, as a new thread with the same instructions.
 
-        A thread that a per-run limit stopped, or that kept a change whose check
-        failed, continues from that work with a fresh budget, unless *fresh*
-        asks to start over.
+        A thread that a per-run limit stopped, that was cut off when Agent Forge
+        stopped, or that kept a change whose check failed, continues from that
+        work with a fresh budget, unless *fresh* asks to start over.
 
         Args:
             root: The workspace folder.
@@ -253,6 +267,9 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
         """
         ledger = await asyncio.to_thread(self._load, root)
         ticket = self._get(ledger, ticket_id)
+        rt = self._runtime.get(ticket.ticket_id)
+        if rt is None or not rt.live:
+            ticket = await self._settle_cut_run(root, ledger, ticket)
         if ticket.state not in (TicketState.FAILED, TicketState.CANCELLED):
             raise ThreadError("Only a failed or cancelled thread can be retried.")
         provider: str | None = None
@@ -262,12 +279,16 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
             if not providers:
                 raise ThreadError(f"The model {model} is not set up in this Studio.")
             provider = providers[0]
-        partial = str(ticket.metadata.get("partial_commit") or "")
+        partial = str(ticket.metadata.get(PARTIAL_COMMIT_KEY) or "")
+        cut_off = bool(ticket.metadata.get(CUT_OFF_KEY)) and not fresh
         resume = bool(ticket.metadata.get("stopped_on_limit")) and not fresh
         kept = None if fresh else await asyncio.to_thread(usable_kept_work, root, ticket)
         instructions = ticket.goal
         metadata: dict[str, Any] = {"retry_of": ticket.ticket_id}
-        if resume and partial:
+        if cut_off:
+            instructions = f"{ticket.goal}\n\n{self._continue_note(ticket)}"
+            metadata.update(kept_start(ticket))
+        elif resume and partial:
             metadata["resume_from"] = partial
             instructions = (
                 f"{ticket.goal}\n\n{_RESUME_NOTE.format(reason=ticket.blocked_reason or 'a limit')}"
@@ -291,13 +312,19 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
         self._rt(ticket.ticket_id).add(
             "state",
             "Continued as a new thread from its work so far"
-            if (resume and partial) or kept is not None
+            if ((cut_off or resume) and partial) or kept is not None
             else "Retried as a new thread",
         )
         return {**again, "outcome": "new_thread", "continues": ticket.ticket_id}
 
+    def _continue_note(self, ticket: Ticket) -> str:
+        return continue_note(ticket, self._worker_messages(ticket))
+
     async def _continue_ended(self, root: Path, ticket: Ticket, note: str) -> dict[str, Any]:
-        """Start a follow-up thread for an ended *ticket*, carrying its goal as context."""
+        """Start a follow-up thread for an ended *ticket*, carrying its goal as context.
+
+        When the thread was cut off, the new one starts from its files and steps.
+        """
         context = (
             f"Earlier thread '{ticket.title}' ({ticket.ticket_id}) had this goal:\n{ticket.goal}"
         )
@@ -307,6 +334,9 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMi
             context += "\nIts changes are already merged."
         kept = await asyncio.to_thread(usable_kept_work, root, ticket)
         start, kept_note = continue_from(kept, ticket)
+        if ticket.metadata.get(CUT_OFF_KEY):
+            context += f"\n{self._continue_note(ticket)}"
+            start = {**start, **kept_start(ticket)}
         title = ticket.title if ticket.title.endswith(_FOLLOW_UP) else ticket.title + _FOLLOW_UP
         follow = await self.start_thread(
             root,

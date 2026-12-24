@@ -32,6 +32,7 @@ from agent_forge.agent.chat_plan import plan_command, render_for_user
 from agent_forge.agent.chat_rewind import rewind_command, undo_command
 from agent_forge.agent.chat_stop import STOPPED_TEXT, ctrl_c_stops_the_turn
 from agent_forge.agent.context import ContextAssembly, ContextEngine, estimate_messages_tokens
+from agent_forge.agent.cut_turn import cut_turn_text, turn_in_flight
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.prompt_history import PromptHistory
 from agent_forge.agent.runner import (
@@ -67,6 +68,7 @@ from agent_forge.orchestration.worktree import WorktreeManager, is_git_repo
 from agent_forge.super_agent.turn_roles import (
     AGENT_ROLE,
     AGENT_SHARED_CHAT_NOTE,
+    SUPERVISOR_ROLE,
     has_supervisor_prompt,
     keep_turn_role,
 )
@@ -75,6 +77,7 @@ from agent_forge.workspace_history import WorkspaceHistory
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+    from contextlib import AbstractContextManager
     from typing import Literal
 
     from agent_forge.agent.chat_super import ChatThreads, PullRequestAsker
@@ -361,6 +364,33 @@ class ChatSessionRuntime:
 
         With *plan_mode* the agent only reads and writes the session's plan.
         """
+        with self._keeping_steps(prompt, AGENT_ROLE):
+            return await self._run_turn(
+                prompt,
+                event_bus=event_bus,
+                cancellation_token=cancellation_token,
+                verify_command=verify_command,
+                on_sandbox_started=on_sandbox_started,
+                stream_tokens=stream_tokens,
+                plan_mode=plan_mode,
+            )
+
+    def _keeping_steps(self, prompt: str, role: str) -> AbstractContextManager[None]:
+        """Keep the turn's finished steps, should this program be killed before it ends."""
+        session = self.session
+        return turn_in_flight(session, prompt, lambda: self.session_store.save(session), role=role)
+
+    async def _run_turn(
+        self,
+        prompt: str,
+        *,
+        event_bus: EventBus | None,
+        cancellation_token: Any,
+        verify_command: str | None,
+        on_sandbox_started: Callable[[Sandbox], None] | None,
+        stream_tokens: bool,
+        plan_mode: bool,
+    ) -> AgentRun:
         tools = await self._ensure_tools()
         tools.register(
             UpdatePlanTool(SessionPlanBoard(self.session, self._plan_changed)), replace=True
@@ -808,6 +838,12 @@ class ChatSessionRuntime:
         self, prompt: str, *, event_bus: EventBus | None = None, cancellation_token: Any = None
     ) -> AgentRun:
         """Have the Super-Agent take one turn of this conversation (RFC-013)."""
+        with self._keeping_steps(prompt, SUPERVISOR_ROLE):
+            return await self._run_super_turn(prompt, event_bus, cancellation_token)
+
+    async def _run_super_turn(
+        self, prompt: str, event_bus: EventBus | None, cancellation_token: Any
+    ) -> AgentRun:
         from agent_forge.agent.chat_super import super_turn
 
         session, factory = self.session, self._provider_factory
@@ -1006,11 +1042,13 @@ class ChatSessionRuntime:
             switched = await self.switch_session(args[0])
         except (FileNotFoundError, ValueError) as exc:
             return SlashCommandResult(handled=True, output=f"Resume failed: {exc}")
+        cut = cut_turn_text(switched)
         return SlashCommandResult(
             handled=True,
             output=(
                 f"Resumed session {switched.id} "
                 f"({len(switched.turns)} turns, {switched.provider}/{switched.model})."
+                + (f"\n{cut}" if cut else "")
             ),
             payload={
                 "session_id": switched.id,
@@ -1338,6 +1376,8 @@ async def run_chat_repl(
         f"Session {runtime.session.id} ({runtime.session.provider}/{runtime.session.model}) "
         f"in {runtime.session.repo_path}. Type /help for commands."
     )
+    if cut := cut_turn_text(runtime.session):
+        writer(cut)
     try:
         while True:
             coordinator.prompt = prompt_text

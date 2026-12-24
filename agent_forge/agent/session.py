@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_forge.agent.context import ContextEngine, ContextPolicy
+from agent_forge.agent.cut_turn import PENDING_TURN_KEY, pending_run_id, recover_cut_turn
 from agent_forge.agent.models import AgentConfig, AgentRun, ToolInvocation
 from agent_forge.agent.open_calls import close_open_calls
 from agent_forge.agent.persistence import (
@@ -210,6 +211,7 @@ class DevSession:
     ) -> AgentRun:
         """Build an :class:`AgentRun` seeded with this session's prior conversation state."""
         self._close_open_calls()
+        run_id = run_id or pending_run_id(self) or None
         run_kwargs: dict[str, Any] = {
             "task": prompt,
             "repo_path": self.repo_path,
@@ -357,6 +359,7 @@ class DevSession:
         metadata = copy.deepcopy(self.metadata)
         metadata["forked_from"] = {"session_id": self.id, "turn": keep}
         metadata.pop("last_outcome", None)
+        metadata.pop(PENDING_TURN_KEY, None)
         metadata.pop("archived", None)
         metadata.pop("title_source", None)  # the fork's name says where it came from
         child = DevSession(
@@ -484,7 +487,11 @@ class SessionStore:
         return session_dir
 
     def load(self, session_id: str) -> DevSession:
-        """Restore a :class:`DevSession` from disk."""
+        """Restore a :class:`DevSession` from disk.
+
+        A turn that a killed program left in flight comes back with its finished
+        steps (see :mod:`agent_forge.agent.cut_turn`).
+        """
         session_dir = self._session_dir(session_id)
         meta_path = session_dir / "session.json"
         if not meta_path.is_file():
@@ -517,7 +524,7 @@ class SessionStore:
         turns = [
             SessionTurn.from_dict(item) for item in meta.get("turns", []) if isinstance(item, dict)
         ]
-        return DevSession(
+        session = DevSession(
             repo_path=str(meta["repo_path"]),
             id=str(meta["id"]),
             title=str(meta.get("title", "")),
@@ -537,6 +544,8 @@ class SessionStore:
             updated_at=datetime.fromisoformat(str(meta["updated_at"])),
             metadata=dict(meta.get("metadata") or {}),
         )
+        recover_cut_turn(session)
+        return session
 
     def list_sessions(
         self,
