@@ -134,10 +134,12 @@ async function addKey(page: Page): Promise<void> {
   await keys.getByRole("button", { name: "Done" }).click();
 }
 
-async function openFolder(page: Page, folder: string): Promise<void> {
+async function openFolder(page: Page, home: string, folder: string): Promise<void> {
   await page.getByRole("button", { name: "Open folder", exact: true }).first().click();
   const picker = page.getByRole("dialog", { name: "Open a folder" });
-  await picker.getByText(`${folder}/`, { exact: true }).click();
+  // On macOS the picker starts in the real home folder, whatever HOME says, so the path is typed.
+  if (home) await picker.getByLabel("Folder path").fill(path.join(home, folder));
+  else await picker.getByText(`${folder}/`, { exact: true }).click();
   await expect(picker.getByLabel("Folder path")).toHaveValue(new RegExp(`/${folder}$`));
   await picker.getByRole("button", { name: "Open", exact: true }).click();
   await expect(picker).toBeHidden();
@@ -206,7 +208,7 @@ test("a newcomer gets from the published release to a first verified fix", async
     });
     await timed("Prepare the sandbox", prepareSandbox);
     await timed("Add a key", () => addKey(page!));
-    await timed("Open a folder", () => openFolder(page!, "health-check"));
+    await timed("Open a folder", () => openFolder(page!, home, "health-check"));
     await timed("Ask for a fix and see its tests pass", () => askForFix(page!));
 
     // The receipt is Studio's word. This is the project's.
