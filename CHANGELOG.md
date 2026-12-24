@@ -4,6 +4,8 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.24.5] - 2026-12-24
+
 ### Security
 - **The Linux sandbox checks its folders before each command starts:** a command runs only when every folder the sandbox shows is the one Agent Forge asked for. Otherwise the sandbox stops and the command reports exit code 125. Needs no setup.
 - **A tool's saved sign-in stays out of the sandbox:** agents run the tools in your home folder's tool folders as before, but the files there that can hold a token, a key or a password are now hidden from them. Settings a tool keeps in the same files, such as Cargo's, are hidden too.
