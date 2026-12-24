@@ -95,6 +95,12 @@ export function useStudioCommands(store: StudioStore) {
       const newest = superAgent.swarms[0];
       if (newest) superAgent.selectSwarm(newest.id);
     },
+    hasThreadSettings:
+      Boolean(client.updateThreadSettings) && (agent.turnRole === "supervisor" || superAgent.threads.length > 0),
+    showThreadSettings: () => {
+      set({ agent: true });
+      superAgent.setSettingsAsked(true);
+    },
     toggleTerminal: () => dispatch({ type: "toggle", view: "terminal" }),
     toggleVerification: () => dispatch({ type: "toggleTray", tray: "verification" }),
     toggleProcesses: () => dispatch({ type: "toggleTray", tray: "processes" }),

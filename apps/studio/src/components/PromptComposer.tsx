@@ -28,6 +28,7 @@ import {
 } from "react";
 import type { AvailableCommand, ContextKind, ModelHealth, PromptContext, SessionConfigOption, SessionRole } from "../types/acp";
 import { ModelPicker } from "./ModelPicker";
+import { ThreadSettingsChip } from "./ThreadSettingsLink";
 import { AGENT_ROLES, TurnRoleChip, TurnRoleSwitch } from "./TurnRole";
 import type { TreeEntry } from "../types/workspace";
 import { contextKey, mentionDetail, rankMentions, type WorkspaceSymbol } from "../utils/mentions";
@@ -118,6 +119,8 @@ export interface PromptComposerProps {
   turnRole?: SessionRole;
   /** Offers the Agent / Super-Agent switch in the toolbar. */
   onTurnRoleChange?: (role: SessionRole) => void;
+  /** Offers the settings of the Super-Agent's threads in the place of the access chip, which is about your folder. */
+  onOpenThreadSettings?: () => void;
   /** Replaces the Agent's hint, when it does not work in a project's folder. */
   agentHint?: string;
   onCancel: () => void;
@@ -210,6 +213,7 @@ export function PromptComposer({
   turnRole = "agent",
   onTurnRoleChange,
   agentHint,
+  onOpenThreadSettings,
   placeholder = "Ask Agent Forge to change, run or explain something",
   inputLabel = "Agent prompt",
   inputId = "agent-prompt-input",
@@ -738,6 +742,7 @@ export function PromptComposer({
                 </select>
               </label>
             ))}
+            {onOpenThreadSettings ? <ThreadSettingsChip onOpen={onOpenThreadSettings} /> : null}
             {hiddenChips > 0 || showAllChips ? (
               <button
                 type="button"

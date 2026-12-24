@@ -1,8 +1,9 @@
-import { memo } from "react";
+import { memo, useContext } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { classifyMarkdownUrl } from "../utils/markdownLinks";
 import { CodeBlock } from "./MarkdownPreview";
+import { linkThreadSettings, OpenThreadSettings, ThreadSettingsLink, threadSettingsPart } from "./ThreadSettingsLink";
 
 interface SafeMarkdownProps {
   text: string;
@@ -11,6 +12,7 @@ interface SafeMarkdownProps {
 }
 
 const REMARK_PLUGINS = [remarkGfm];
+const REMARK_PLUGINS_WITH_SETTINGS = [remarkGfm, linkThreadSettings];
 
 /**
  * Render an agent message as GitHub Flavored Markdown: tables, nested lists,
@@ -18,12 +20,15 @@ const REMARK_PLUGINS = [remarkGfm];
  *
  * Raw HTML is dropped, never injected. Only http(s) and mailto links leave
  * Studio; workspace-relative links open the file; anything else renders as
- * plain text. Images are never fetched, so a message cannot track the reader.
+ * plain text. In the chat, the name of the thread settings opens them. Images are never fetched, so a message cannot track the reader.
  */
 export const SafeMarkdown = memo(function SafeMarkdown({ text, onOpenFile }: SafeMarkdownProps) {
+  const canOpenSettings = useContext(OpenThreadSettings) !== null;
   const components: Components = {
     pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
     a: ({ href, children }) => {
+      const setting = canOpenSettings ? threadSettingsPart(href) : null;
+      if (setting) return <ThreadSettingsLink part={setting.part}>{children}</ThreadSettingsLink>;
       const target = classifyMarkdownUrl("", href ?? "");
       if (target.kind === "external") {
         return (
@@ -55,7 +60,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ text, onOpenFile }: Saf
 
   return (
     <div className="safe-markdown markdown-body">
-      <Markdown remarkPlugins={REMARK_PLUGINS} components={components} skipHtml>
+      <Markdown remarkPlugins={canOpenSettings ? REMARK_PLUGINS_WITH_SETTINGS : REMARK_PLUGINS} components={components} skipHtml>
         {text}
       </Markdown>
     </div>

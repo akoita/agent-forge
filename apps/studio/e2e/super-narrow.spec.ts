@@ -48,7 +48,7 @@ test("the Super-Agent fits a 1024x768 window with threads, a thread open and set
   // Settings and an open thread together never push the page past the window.
   await toggle.click();
   await expect(panel.getByTitle("1 unchecked")).toBeVisible();
-  await panel.getByRole("button", { name: "Thread settings" }).click();
+  await panel.getByRole("group", { name: "Threads menu" }).getByRole("button", { name: "Thread settings" }).click();
   const size = await page.evaluate(() => ({
     width: document.documentElement.scrollWidth,
     height: document.documentElement.scrollHeight,

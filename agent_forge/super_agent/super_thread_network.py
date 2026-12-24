@@ -18,7 +18,7 @@ from agent_forge.super_agent.super_thread_state import ThreadError, _short, _Thr
 from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Iterable
     from pathlib import Path
 
     from agent_forge.agent.approvals import ApprovalRequest
@@ -79,6 +79,7 @@ class ThreadNetworkMixin(_ThreadServiceState):
             rt.host_request = None
             rt.host_answer = None
             self._changed.set()
+        rt.host_refused = rt.host_refused or not allowed
         return allowed
 
     async def answer_host_request(
@@ -114,6 +115,32 @@ class ThreadNetworkMixin(_ThreadServiceState):
             answer.set_result(allow)
         self._changed.set()
         return self._summary(ticket)
+
+
+_SETTLED = frozenset({"needs_you", "failed", "ready", "answered"})
+"""Statuses of a thread that ended its run and may run again."""
+
+_SETTING_NAME = "thread network"
+"""What a worker calls the setting when it reports a missing download, lowercase."""
+
+
+def lacked_network(rt: Any, status: str, reports: Iterable[str]) -> bool:
+    """Whether a thread that stopped went without a download it wanted.
+
+    Args:
+        rt: The thread's live state, or ``None`` after a restart.
+        status: The status its card shows.
+        reports: What the worker reported and why the thread stopped.
+
+    Returns:
+        ``True`` when a host it asked for was refused, or its report names the
+        Thread network setting.
+    """
+    if status not in _SETTLED:
+        return False
+    if rt is not None and rt.host_refused:
+        return True
+    return any(_SETTING_NAME in report.lower() for report in reports)
 
 
 def host_request_view(rt: Any) -> dict[str, Any] | None:

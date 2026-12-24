@@ -174,6 +174,8 @@ class _ThreadRuntime:
     #: Hosts the user allowed, and those they declined, since this attempt started.
     allowed_hosts: list[str] = field(default_factory=list)
     declined_hosts: list[str] = field(default_factory=list)
+    #: A host request of this attempt was declined, or nobody answered it in time.
+    host_refused: bool = False
 
     @property
     def live(self) -> bool:
@@ -221,6 +223,7 @@ class _ThreadRuntime:
     def new_attempt(self) -> None:
         """Forget what the last attempt was allowed: its sandbox is gone."""
         self.allowed_hosts, self.declined_hosts = [], []
+        self.host_refused = False
 
     def add(self, kind: Literal["step", "state", "error", "blocked"], text: str) -> None:
         last = self.activity[-1] if self.activity else None

@@ -39,6 +39,7 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [detail, setDetail] = useState<SuperThreadDetail | null>(null);
   const [busy, setBusy] = useState(false);
+  const [settingsAsked, setSettingsAsked] = useState(false);
   const [diffs, setDiffs] = useState<PendingDiffItem[]>([]);
   const [swarms, setSwarms] = useState<SwarmsResponse | null>(null);
   const [selectedSwarmId, setSelectedSwarmId] = useState<string | null>(null);
@@ -650,6 +651,9 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     makeGitRepository,
     message,
     saveSettings,
+    /** The action list asked for the thread settings, and the chat has not shown them yet. */
+    settingsAsked,
+    setSettingsAsked,
     reviewThreadDiff,
     reviewThreadsDiff,
     batch: threads?.batch ?? null,

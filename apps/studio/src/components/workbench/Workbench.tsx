@@ -312,6 +312,8 @@ export function Workbench() {
               client.makeGitRepository ? () => void superAgent.makeGitRepository() : undefined
             }
             onReviewThreadDiff={client.getSuperTicketDiff ? (thread) => void superAgent.reviewThreadDiff(thread) : undefined}
+            settingsAsked={superAgent.settingsAsked}
+            onSettingsShown={() => superAgent.setSettingsAsked(false)}
             onSaveSettings={client.updateThreadSettings ? superAgent.saveSettings : undefined}
             swarms={superAgent.swarms}
             swarmsEnabled={superAgent.swarmsEnabled}

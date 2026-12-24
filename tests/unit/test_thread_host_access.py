@@ -19,6 +19,7 @@ from agent_forge.orchestration.super_agent_work import (
     _worker_scope,
 )
 from agent_forge.sandbox.network_policy import EgressPolicy
+from agent_forge.super_agent.super_thread_network import lacked_network
 from agent_forge.super_agent.super_threads import ThreadError, ThreadService
 from agent_forge.super_agent.supervisor import _Actions
 from agent_forge.tools.sandbox_permission import (
@@ -265,6 +266,10 @@ def test_thread_shows_the_request_and_passes_the_users_answer(repo: Path, allow:
         assert after["host_request"] is None
         texts = [a["text"] for a in service.detail(repo, tid)["activity"]]
         assert any(("allowed" if allow else "declined") in t for t in texts)
+        # Without the host, the card offers the setting until the folder has a network.
+        assert after["lacked_network"] is not allow
+        service.update_settings(repo, verify_command=None, network="registries")
+        assert not service.list_threads(repo)[0]["lacked_network"]
         with pytest.raises(ThreadError):
             await service.answer_host_request(repo, tid, allow=True)
 
@@ -281,6 +286,7 @@ def test_unanswered_request_is_declined_after_the_timeout(repo: Path) -> None:
         assert worker.answers == [False, False]
         texts = [a["text"] for a in service.detail(repo, item["id"])["activity"]]
         assert any("No answer in time" in t for t in texts)
+        assert service.list_threads(repo)[0]["lacked_network"]
 
     asyncio.run(scenario())
 
@@ -323,6 +329,14 @@ def test_only_the_runs_own_check_gets_the_hosts_allowed_for_it() -> None:
     assert (closed.network_mode, closed.allowed_egress_domains) == ("off", [])
     granted = WorkerExecutionResult(True, metadata={GRANTED_HOSTS_KEY: ["a.example.com"]})
     assert _granted_hosts(granted) == ("a.example.com",)
+
+
+def test_a_report_that_names_the_setting_offers_it_only_once_the_thread_stopped() -> None:
+    report = ["Could not install. Pick Package registries only under Thread network."]
+    assert lacked_network(None, "ready", report)
+    assert not lacked_network(None, "running", report)
+    assert not lacked_network(None, "merged", report)
+    assert not lacked_network(None, "failed", ["2 tests failed"])
 
 
 def test_offline_thread_that_can_ask_is_told_to_ask_not_to_give_up() -> None:

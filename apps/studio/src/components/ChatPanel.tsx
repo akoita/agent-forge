@@ -22,7 +22,6 @@ import {
   statusLook,
   ThreadCard,
   ThreadList,
-  ThreadSettingsPanel,
   ThreadsMenu,
   ThreadsToggle,
   ThreadUpdate,
@@ -32,6 +31,8 @@ import {
   type ThreadsTab,
 } from "./SuperAgentPanel";
 import { SwarmCard, SwarmsPanel, SwarmView, swarmIdOf } from "./SwarmCard";
+import { OpenThreadSettings, type ThreadSettingsPart } from "./ThreadSettingsLink";
+import { ThreadSettingsPanel } from "./ThreadSettingsPanel";
 import type { ToolCallEntry } from "./ToolCallCard";
 
 /** Starting points for an empty conversation with the Super-Agent. */
@@ -98,6 +99,9 @@ export interface ChatPanelProps {
   /** Turn a plain folder into a git repository with a first commit. */
   onMakeGitRepository?: () => void;
   onReviewThreadDiff?: (thread: SuperThread) => void;
+  /** The thread settings were asked for from outside the chat, such as the action list. */
+  settingsAsked?: boolean;
+  onSettingsShown?: () => void;
   onSaveSettings?: (
     verifyCommand: string | null,
     onReady: OnReady,
@@ -159,6 +163,8 @@ export function ChatPanel({
   onMakeGitRepository,
   onReviewThreadDiff,
   onSaveSettings,
+  settingsAsked = false,
+  onSettingsShown,
   swarms = [],
   swarmsEnabled = false,
   onSetSwarmsEnabled,
@@ -171,6 +177,21 @@ export function ChatPanel({
   loadSwarmPatch,
 }: ChatPanelProps) {
   const [menuTab, setMenuTab] = useState<ThreadsTab | null>(null);
+  // The part of the settings a link asked for, until the menu shows something else.
+  const [settingsPart, setSettingsPart] = useState<{ part?: ThreadSettingsPart } | null>(null);
+  const showMenu = useCallback((tab: ThreadsTab | null) => {
+    setSettingsPart(null);
+    setMenuTab(tab);
+  }, []);
+  const openSettings = useCallback((part?: ThreadSettingsPart) => {
+    setSettingsPart({ part });
+    setMenuTab("settings");
+  }, []);
+  useEffect(() => {
+    if (!settingsAsked) return;
+    openSettings();
+    onSettingsShown?.();
+  }, [onSettingsShown, openSettings, settingsAsked]);
   // Threads open as tabs beside the chat, so several stay one click away.
   const [openIds, setOpenIds] = useState<string[]>([]);
   useEffect(() => {
@@ -230,7 +251,8 @@ export function ChatPanel({
           settings={settings}
           modelLabel={modelLabel}
           onSave={onSaveSettings}
-          onClose={() => setMenuTab(null)}
+          onClose={() => showMenu(null)}
+          show={settingsPart}
         />
       ) : undefined,
   };
@@ -242,7 +264,7 @@ export function ChatPanel({
       waiting={(counts.needs_you ?? 0) + inbox.length}
       working={(counts.running ?? 0) + (counts.checking ?? 0)}
       open={openPart !== null}
-      onToggle={() => setMenuTab(openPart ? null : firstPart)}
+      onToggle={() => showMenu(openPart ? null : firstPart)}
     />
   ) : null;
 
@@ -282,8 +304,8 @@ export function ChatPanel({
       {openPart ? (
         <ThreadsMenu
           tab={openPart}
-          onTab={setMenuTab}
-          onClose={() => setMenuTab(null)}
+          onTab={showMenu}
+          onClose={() => showMenu(null)}
           counts={counts}
           unchecked={threads.filter((t) => t.status === "ready" && t.unchecked).length}
           parts={menuParts}
@@ -488,6 +510,7 @@ export function ChatPanel({
     );
 
   return (
+    <OpenThreadSettings.Provider value={menuParts.settings ? openSettings : null}>
     <AgentPanel
       {...chat}
       timeline={timeline}
@@ -509,6 +532,8 @@ export function ChatPanel({
       onSideWidthChange={onThreadPaneWidthChange}
       renderToolCall={renderToolCall}
       timelineFooter={timelineFooter}
+      onOpenThreadSettings={supervising && menuParts.settings ? () => openSettings() : undefined}
     />
+    </OpenThreadSettings.Provider>
   );
 }

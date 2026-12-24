@@ -55,8 +55,8 @@ _INVESTIGATE_SCOPE = (
 _OFFLINE_THREAD_NOTE = (
     " Your sandbox has no network. When a build or check cannot run because a dependency "
     "or plugin is not in the host's caches, do not retry it offline: say in your report "
-    "that the user can pick Package registries only under Thread network in the "
-    "Super-Agent's Thread settings, then ask for a rerun."
+    "that the user can pick Package registries only under Thread network, in Threads > "
+    "Thread settings at the top of Studio, then ask for a rerun."
 )
 """Worker note for threads with the network off whose user cannot be asked (ADR-052)."""
 
@@ -67,7 +67,7 @@ _OFFLINE_ASK_NOTE = (
     "it downloads from, then retry. A host can redirect a download to another one: when a "
     "result names a refused host, ask for that one too. Only after a decline, say in your "
     "report what you could not check, and that the user can also pick Package registries "
-    "only under Thread network in the Super-Agent's Thread settings."
+    "only under Thread network, in Threads > Thread settings at the top of Studio."
 )
 """Worker note for threads with the network off that can ask the user (ADR-055)."""
 

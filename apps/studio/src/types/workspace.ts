@@ -410,6 +410,8 @@ export interface SuperThread {
   detail: string;
   /** Problems the worker reported on its last run, such as a check it could not run. */
   problems?: { kind: string; detail: string }[];
+  /** It stopped without a download it wanted, and the folder's thread network is off. */
+  lacked_network?: boolean;
   /** What the worker is doing now, while it runs. */
   current_step: string;
   /** How long that step has run and whether it still moves, in words. */
