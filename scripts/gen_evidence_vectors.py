@@ -222,11 +222,18 @@ def build_cases(k: dict[str, PrivateKey], r: dict[str, dict[str, Any]]) -> list[
         description="Signed by a key the verifier does not trust.",
     )
     add(
-        "wrong-keyid-hint",
+        "wrong-keyid",
         {**good, "signatures": [{**good["signatures"][0], "keyid": "not-the-key"}]},
+        "no_valid_signature",
+        keys=["other", "ecdsa"],
+        description="A signature is checked only against the key its keyid names.",
+    )
+    add(
+        "empty-keyid",
+        {**good, "signatures": [{**good["signatures"][0], "keyid": ""}]},
         "verified",
         keys=["other", "ecdsa"],
-        description="A wrong keyid hint does not hide a valid signature.",
+        description="A signature without a keyid is checked against every trusted key.",
     )
     tampered_report = copy.deepcopy(patch_stmt)
     tampered_report["predicate"]["run_report"]["state"] = "completed-and-approved"

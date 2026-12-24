@@ -16,7 +16,7 @@ A signed report is an [in-toto Statement v1](https://github.com/in-toto/attestat
 | --- | --- |
 | `payloadType` | `application/vnd.in-toto+json` |
 | `payload` | The statement as JSON with sorted keys, no spaces and ASCII escapes, base64 with padding |
-| `signatures[].keyid` | Lowercase hex SHA-256 of the signer's DER SubjectPublicKeyInfo. A hint only: verifiers try every trusted key |
+| `signatures[].keyid` | Lowercase hex SHA-256 of the signer's DER SubjectPublicKeyInfo. When set, the signature is checked only against the key with that id; when empty, against every trusted key |
 | `signatures[].sig` | ECDSA P-256 over SHA-256 (DER), or Ed25519, over the DSSE pre-authentication encoding |
 
 A key-signed envelope is saved as one JSON line, `<report>.intoto.jsonl`. A keyless one is inside a [Sigstore bundle](https://docs.sigstore.dev/about/bundle/), `<report>.sigstore.json`.

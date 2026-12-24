@@ -105,7 +105,19 @@
       "envelope": "envelopes/untrusted-key.intoto.jsonl"
     },
     {
-      "name": "wrong-keyid-hint",
+      "name": "wrong-keyid",
+      "keys": [
+        "keys/other.pub",
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "no_valid_signature",
+      "description": "A signature is checked only against the key its keyid names.",
+      "envelope": "envelopes/wrong-keyid.intoto.jsonl"
+    },
+    {
+      "name": "empty-keyid",
       "keys": [
         "keys/other.pub",
         "keys/ecdsa.pub"
@@ -113,8 +125,8 @@
       "subject_files": [],
       "require_passed": false,
       "expected_reason": "verified",
-      "description": "A wrong keyid hint does not hide a valid signature.",
-      "envelope": "envelopes/wrong-keyid-hint.intoto.jsonl"
+      "description": "A signature without a keyid is checked against every trusted key.",
+      "envelope": "envelopes/empty-keyid.intoto.jsonl"
     },
     {
       "name": "tampered-payload",

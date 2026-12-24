@@ -120,12 +120,17 @@ def sign(payload: bytes, signer: Signer, payload_type: str = PAYLOAD_TYPE) -> En
 def verified_keyids(envelope: Envelope, keys: list[PublicKey]) -> list[str]:
     """Return the key ids of *keys* that produced a valid signature on *envelope*.
 
-    Every signature is tried against every key, so a wrong or missing ``keyid``
-    hint never hides a valid signature.
+    A signature with a ``keyid`` is checked only against the key with that id,
+    as go-securesystemslib and securesystemslib do; one without is checked
+    against every key.
     """
     message = pae(envelope.payload_type, envelope.payload)
     found: list[str] = []
     for key in keys:
-        if any(key.verify(s.sig, message) for s in envelope.signatures):
+        if any(
+            key.verify(s.sig, message)
+            for s in envelope.signatures
+            if not s.keyid or s.keyid == key.keyid
+        ):
             found.append(key.keyid)
     return found
