@@ -4,12 +4,19 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-24
+
+A Super-Agent thread now shows whether its command is slow or stuck, and a silent download no longer hangs without a word. Studio also gains a user guide, opened from **Help**.
+
+**On the desktop app 0.23.0 or later?** Click the update button in the top bar. From 0.24.0, your open projects come back by themselves; from 0.23.0 or 0.23.1, you may have to open them again. From 0.22.0 or older, download and run the installer by hand.
+
 ### Added
 - **A user guide ([read it](docs/guide/README.md)):** install Studio, do a first task, review and undo changes, decide what the agent may do, hand work to the Super-Agent and use the terminal, in plain words and with pictures. **Help → User guide** in Studio and the desktop app opens it.
 - **See whether a thread is slow or stuck ([guide](docs/guide/super-agent.md#is-it-slow-or-stuck)):** while a command runs, the thread shows how long it has run, when it stops by itself, what it downloaded and its last lines of output. It says so when nothing has come for a minute. Terminal chat shows the same with `/threads <id>`.
 
 ### Changed
 - **A thread's check reaches the sites you allowed for that run ([guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run)):** before, a check that needed the same download failed after the thread's own run had passed. Other threads and later runs still start without them.
+- **Newer libraries in the desktop app:** its installers now carry cryptography 50.0.0, urllib3 2.8.0, certifi 2026.10.18 and anyio 4.14.2.
 
 ### Fixed
 - **The Super-Agent knows what you allowed:** asked about a thread, it now sees which sites you allowed or declined, and whether the running command still moves.
