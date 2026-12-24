@@ -276,6 +276,76 @@ def super_run(
         sys.exit(1)
 
 
+@super_group.command("intake")
+@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
+@click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+@click.option(
+    "--label", default=None, help="Issue label to read (default: super_agent.intake_label)."
+)
+@click.option("--github-repo", default=None, help="owner/name (default: the folder's origin).")
+@click.option(
+    "--admission-mode",
+    type=click.Choice(["guarded", "strict", "auto"], case_sensitive=False),
+    default=None,
+)
+@click.option(
+    "--output-format",
+    default="text",
+    type=click.Choice(["text", "json"], case_sensitive=False),
+)
+def super_intake(
+    repo: str,
+    ledger_dir: Path | None,
+    label: str | None,
+    github_repo: str | None,
+    admission_mode: str | None,
+    output_format: str,
+) -> None:
+    """Bring labelled GitHub issues into the ticket ledger, once each.
+
+    Closing an issue cancels its tickets that have not started. Run it again at
+    any time: issues already in the ledger are left alone.
+    """
+    from agent_forge.orchestration.folder_lock import FolderBusyError, holding_folder
+    from agent_forge.orchestration.issue_intake import (
+        IssueIntakeError,
+        github_source_for_folder,
+        sync_issues,
+    )
+    from agent_forge.orchestration.super_agent_store import build_super_router, load_super_ledger
+
+    cfg = load_config()
+    ledger, resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+    router = build_super_router(
+        repo,
+        ledger,
+        config=cfg,
+        admission_mode=admission_mode.lower() if admission_mode else None,  # type: ignore[arg-type]
+    )
+    wanted = label or cfg.super_agent.intake_label
+    try:
+        source = github_source_for_folder(Path(repo).resolve(), cfg, github_repo=github_repo)
+        with holding_folder(resolved_dir):
+            result = asyncio.run(sync_issues(router, source, label=wanted))
+    except (IssueIntakeError, FolderBusyError, ValueError) as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        sys.exit(1)
+    if output_format.lower() == "json":
+        click.echo(json.dumps(result.to_dict(), indent=2))
+        return
+    for item in result.created:
+        console.print(
+            f"Issue #{item['number']}: {len(item['ticket_ids'])} ticket(s), "
+            f"{len(item['admitted_ids'])} admitted, {len(item['blocked_ids'])} waiting on you."
+        )
+    if result.cancelled_ticket_ids:
+        console.print(f"Cancelled {len(result.cancelled_ticket_ids)} ticket(s) of closed issues.")
+    console.print(
+        f"[bold]Label '{wanted}':[/bold] {len(result.created)} new, "
+        f"{len(result.already_known)} already in the ledger."
+    )
+
+
 @super_group.command("status")
 @click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
 @click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)

@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Take work from GitHub issues ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** `agent-forge super intake` brings every issue labelled `agent-forge` into the Super-Agent as one ticket each, linked to the issue. Running it again leaves known issues alone, and closing an issue cancels work that has not started. Choose the label with `super_agent.intake_label` or `--label`.
+
 ### Security
 - **The network proxy of a sandbox reads less into memory and refuses unclear requests:** it passes a large upload on in pieces, keeps a bounded list of hosts, and refuses a request that states its length twice.
 - **A plan step counts as checked only when its check surely ran:** a command that hides the check in a comment or behind `||` no longer counts.

@@ -179,13 +179,17 @@ class TicketBudget(BaseModel):
     max_duration_seconds: float | None = Field(default=None, gt=0.0)
 
 
+InputSource = Literal["cli", "acp", "studio", "webhook", "api", "issue"]
+"""Where a project input came from. ``issue``: a labelled issue read by the intake (#840)."""
+
+
 class ProjectInput(BaseModel):
     """Normalized incoming project request entering the Super-Agent router."""
 
     model_config = ConfigDict(extra="forbid")
 
     input_id: str = Field(default_factory=lambda: f"inp-{uuid.uuid4().hex[:12]}")
-    source: Literal["cli", "acp", "studio", "webhook", "api"] = "cli"
+    source: InputSource = "cli"
     raw_text: str = Field(min_length=1)
     repo_path: str = Field(min_length=1)
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
@@ -611,6 +615,33 @@ async def heuristic_repartition(
     return drafts
 
 
+def whole_draft(
+    project_input: ProjectInput,
+    context: ProjectContextSnapshot,
+    *,
+    default_max_iterations: int = DEFAULT_TICKET_STEPS,
+    default_max_tokens: int = DEFAULT_TICKET_TOKENS,
+) -> TicketDraft:
+    """Return one draft for the whole input: its first line as title, all of it as goal.
+
+    Used when an input is one unit of work, such as an issue, and no model split it:
+    the heuristic split would turn its headings and acceptance criteria into tickets.
+    """
+    text = project_input.raw_text.strip()
+    kind, risk, external = _infer_kind_and_risk(text)
+    first_line = text.splitlines()[0].strip()
+    memory_note = context.memory_entries[-1].text if context.memory_entries else ""
+    return TicketDraft(
+        title=first_line[:72].rstrip() + ("..." if len(first_line) > 72 else ""),
+        goal=f"{text}\n\n[Memory context] {memory_note}" if memory_note else text,
+        kind=kind,
+        scope_globs=_extract_scope_globs(text, context),
+        risk_level=risk,
+        requires_external_action=external,
+        budget=TicketBudget(max_iterations=default_max_iterations, max_tokens=default_max_tokens),
+    )
+
+
 class TicketLedger:
     """Durable append-only JSONL ledger with atomic snapshots and DAG queries."""
 
@@ -738,6 +769,15 @@ class TicketLedger:
         self._inputs[project_input.input_id] = project_input
         self._append_record("input", project_input.model_dump(mode="json"), idempotency_key)
         return project_input
+
+    def find_input(self, idempotency_key: str) -> ProjectInput | None:
+        """Return the input recorded with *idempotency_key*, or ``None``."""
+        if idempotency_key not in self._seen_keys:
+            return None
+        for existing in self._inputs.values():
+            if existing.metadata.get("idempotency_key") == idempotency_key:
+                return existing
+        return None
 
     def update_input_metadata(self, input_id: str, metadata_update: dict[str, Any]) -> ProjectInput:
         """Merge *metadata_update* into a recorded input's metadata and journal it."""
@@ -1175,8 +1215,13 @@ class SuperAgentRouter:
         self,
         project_input: ProjectInput,
         context: ProjectContextSnapshot,
+        *,
+        whole: bool = False,
     ) -> tuple[list[TicketDraft], dict[str, Any]]:
         """Return the drafts and a planner record to journal on the input.
+
+        With *whole*, only a model may split the input: any other split becomes
+        one ticket for the whole text, and the record says so under ``kept_whole``.
 
         A planner that exposes ``take_record()`` (the LLM planner) supplies its
         own record, with the request, raw response, usage and cost. With a verify
@@ -1184,6 +1229,16 @@ class SuperAgentRouter:
         ticket (see :func:`~agent_forge.orchestration.super_planner.split_needs_one_ticket`).
         """
         drafts, record = await self._planner_drafts(project_input, context)
+        if whole and record.get("planner") != "llm" and len(drafts) != 1:
+            record["kept_whole"] = len(drafts)
+            drafts = [
+                whole_draft(
+                    project_input,
+                    context,
+                    default_max_iterations=self._default_ticket_max_iterations,
+                    default_max_tokens=self._default_ticket_max_tokens,
+                )
+            ]
         if self._verify_command.strip():
             from agent_forge.orchestration.super_planner import (
                 SPLIT_MERGED_KEY,
@@ -1251,11 +1306,20 @@ class SuperAgentRouter:
         self,
         raw_text: str,
         *,
-        source: Literal["cli", "acp", "studio", "webhook", "api"] = "cli",
+        source: InputSource = "cli",
         idempotency_key: str | None = None,
         metadata: dict[str, Any] | None = None,
+        whole: bool = False,
     ) -> RouteResult:
-        """Normalize incoming input, repartition into DAG tickets, and apply admission policy."""
+        """Normalize incoming input, repartition into DAG tickets, and apply admission policy.
+
+        Args:
+            raw_text: The request.
+            source: Where it came from.
+            idempotency_key: Routes the same key only once.
+            metadata: Stored on the input.
+            whole: The input is one unit of work: only a model planner may split it.
+        """
         cleaned = raw_text.strip()
         if not cleaned:
             raise ValueError("Project input raw_text must not be empty")
@@ -1298,7 +1362,7 @@ class SuperAgentRouter:
         )
 
         context = await asyncio.to_thread(capture_project_context, self.repo_path)
-        drafts, plan_record = await self._plan_drafts(project_input, context)
+        drafts, plan_record = await self._plan_drafts(project_input, context, whole=whole)
         plan_record["drafts"] = [d.model_dump(mode="json") for d in drafts]
         project_input = self.ledger.update_input_metadata(
             project_input.input_id, {"planner": plan_record}
@@ -1385,6 +1449,7 @@ __all__ = [
     "AdmissionPolicy",
     "AttentionBudget",
     "InboxItem",
+    "InputSource",
     "InvalidTicketTransitionError",
     "ProjectContextSnapshot",
     "ProjectInput",
@@ -1404,4 +1469,5 @@ __all__ = [
     "looks_like_question",
     "scopes_overlap",
     "serialize_overlapping_scopes",
+    "whole_draft",
 ]
