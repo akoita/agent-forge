@@ -61,6 +61,7 @@ This security release tightens what an agent's work can do to your computer. Upd
 
 ### Added
 - **An agent can no longer pass by weakening its own tests ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** add `--protect-path tests` to `agent-forge run`. A run that adds, edits or deletes a file there ends as `check_tampered`, even when the check passes, and the report lists the files. `--allow-check-changes` permits it when the task calls for new tests. You can also set this for every run under `[verify]`, or from the Python SDK and the MCP server.
+- **Signed run reports ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge evidence sign` signs a verified run's report as an in-toto statement in a DSSE envelope, with a local key (`agent-forge evidence keygen`) or keylessly through Sigstore in CI. Set `signing` under `[evidence]` to sign every run saved with `--report-file`. Needs `pip install 'agent-forge[evidence]'`. See [signed run evidence](docs/features/signed-evidence.md).
 
 ### Fixed
 - **A merged Super-Agent ticket is no longer reported as only ready:** when one ticket passed its check while another was merging, the run's result could say it still waited for review, although it was merged.
