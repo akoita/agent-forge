@@ -24,7 +24,7 @@ cargo fmt --check && cargo clippy --release --all-targets -- -D warnings
 | --- | --- |
 | `exec --spec-fd N --seccomp-fd M [--status-fd S]` | Runs the spec's command. Exits with its code, `128 + N` for a signal, `125` when setup failed. |
 | `holder --control-fd N` | Owns the user and network namespace; same protocol as `agent_forge/sandbox/bwrap_netns.py`. |
-| `check` | Prints one JSON line: user namespaces, `mount_setattr`, Landlock ABI. Exits 1 when the sandbox cannot run. |
+| `check` | Prints one JSON line: user namespaces, the handle-based mount calls (`mount_setattr`), Landlock ABI. Exits 1 when the sandbox cannot run. |
 | `version` | Prints the binary and launch-spec versions. |
 
 ## Code map
@@ -33,9 +33,11 @@ cargo fmt --check && cargo clippy --release --all-targets -- -D warnings
 | --- | --- |
 | `src/spec.rs` | Parses and validates the launch spec; refuses unknown fields. |
 | `src/exec.rs` | Process tree and setup order. |
-| `src/root.rs` | Builds the root file system, the same mounts as bwrap. |
+| `src/root.rs` | Builds the root file system, the same mounts as bwrap, from handles. |
 | `src/caps.rs`, `src/seccomp.rs`, `src/landlock.rs` | Privilege drop, the core's seccomp program, the write rules. |
 | `src/holder.rs`, `src/net.rs` | The namespace holder and loopback. |
 | `src/check.rs` | The self-test. |
 
 Keep the setup order in `src/exec.rs` as RFC-016 states it: the order is the security argument.
+
+Mount from handles only. `src/root.rs` opens each host object once, reads its type from that handle, and mounts from it; it looks up each mount point with the new root as the root directory. Never add a mount that passes a path the command could have changed to `mount(2)`. The launcher needs Linux 5.12 or later for these calls, and `check` says when they are missing.

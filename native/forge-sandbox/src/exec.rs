@@ -8,6 +8,7 @@
 //!     └── PID 2: drops every privilege, loads seccomp, execs the command
 //! ```
 
+use crate::landlock::Writable;
 use crate::root;
 use crate::spec::{LaunchSpec, Namespace};
 use crate::sys::{self, Result};
@@ -53,12 +54,10 @@ fn outer(launch: Launch) -> Result<i32> {
     if spec.die_with_parent {
         die_with_parent()?;
     }
-    let mounts = root::resolve_sources(spec)?;
     // The terminal the command writes to, for /dev/console (as bwrap does).
     let console = sys::ttyname(1);
     if let Some(pid) = spec.namespace_holder_pid {
-        sys::setns_pid(pid, "user", libc::CLONE_NEWUSER)?;
-        sys::setns_pid(pid, "net", libc::CLONE_NEWNET)?;
+        sys::setns_pid(pid, libc::CLONE_NEWUSER | libc::CLONE_NEWNET)?;
     }
     let (uid, gid) = sys::uid_gid();
     sys::unshare(libc::CLONE_NEWUSER, "user namespace")?;
@@ -86,7 +85,7 @@ fn outer(launch: Launch) -> Result<i32> {
 
     let pid1 = sys::fork()?;
     if pid1 == 0 {
-        sandbox_init(&launch, &mounts, console.as_deref(), uid, gid);
+        sandbox_init(&launch, console.as_deref(), uid, gid);
     }
     if let Some(fd) = launch.status_fd {
         // PID 1 and the command report from here on; the caller sees EOF once they did.
@@ -110,13 +109,7 @@ fn die_with_parent() -> Result<()> {
 }
 
 /// PID 1 of the sandbox. Builds the root, starts the command, reaps orphans.
-fn sandbox_init(
-    launch: &Launch,
-    mounts: &[crate::spec::Mount],
-    console: Option<&str>,
-    uid: libc::uid_t,
-    gid: libc::gid_t,
-) -> ! {
+fn sandbox_init(launch: &Launch, console: Option<&str>, uid: libc::uid_t, gid: libc::gid_t) -> ! {
     let status_fd = launch.status_fd;
     let spec = &launch.spec;
     let setup = || -> Result<libc::pid_t> {
@@ -127,19 +120,22 @@ fn sandbox_init(
                 "PDEATHSIG",
             )?;
         }
+        // Every host object is opened here, once, before the root changes.
+        let sources = root::open_sources(&spec.mounts, console)?;
         if spec.disable_nested_userns {
             // Allow exactly one more user namespace below this one, then use
             // it: the command can create none (bwrap's --disable-userns).
             sys::write_file("/proc/sys/user/max_user_namespaces", "1")?;
         }
-        root::build(mounts, spec.remount_root_ro, console)?;
+        let writable = root::build(&spec.mounts, &sources, spec.remount_root_ro)?;
+        drop(sources);
         if spec.disable_nested_userns {
             sys::unshare(libc::CLONE_NEWUSER, "nested user namespace")?;
             sys::map_self(uid, gid)?;
         }
         let pid2 = sys::fork()?;
         if pid2 == 0 {
-            match exec_command(launch) {
+            match exec_command(launch, &writable) {
                 Ok(never) => match never {},
                 Err(message) => fail(status_fd, &message),
             }
@@ -147,6 +143,7 @@ fn sandbox_init(
         if let Some(fd) = status_fd {
             unsafe { libc::close(fd) };
         }
+        drop(writable);
         crate::caps::drop_all()?;
         sys::prctl(libc::PR_SET_DUMPABLE, 0, "DUMPABLE")?;
         Ok(pid2)
@@ -176,7 +173,7 @@ fn reap_until(pid2: libc::pid_t) -> ! {
 enum Never {}
 
 /// PID 2: lose every privilege, then become the command.
-fn exec_command(launch: &Launch) -> Result<Never> {
+fn exec_command(launch: &Launch, writable: &[Writable]) -> Result<Never> {
     let spec = &launch.spec;
     if spec.new_session {
         sys::check(unsafe { libc::setsid() }, || "setsid".into())?;
@@ -197,8 +194,7 @@ fn exec_command(launch: &Launch) -> Result<Never> {
         .collect::<Result<_>>()?;
     let program = find_program(&spec.argv[0], spec.env.get("PATH").map(String::as_str))?;
 
-    let writable = crate::landlock::writable_paths(&spec.mounts);
-    crate::landlock::restrict_writes(&writable)?;
+    crate::landlock::restrict_writes(writable)?;
     crate::seccomp::load(&launch.seccomp)?;
     report(launch.status_fd, "{\"ready\":true}");
     if let Some(fd) = launch.status_fd {

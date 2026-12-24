@@ -5,8 +5,8 @@
 //! mount were ever wrong. Reads and execution are not restricted. On a kernel
 //! without Landlock the sandbox runs with the mounts alone, as bubblewrap does.
 
-use crate::spec::{Mount, MountKind};
 use crate::sys::{self, Result};
+use std::os::fd::{AsRawFd, OwnedFd};
 
 const CREATE_RULESET_VERSION: u32 = 1 << 0;
 const RULE_PATH_BENEATH: libc::c_int = 1;
@@ -78,17 +78,15 @@ fn handled(abi: i32) -> u64 {
     rights
 }
 
-/// The sandbox paths beneath which writes stay allowed.
-pub fn writable_paths(mounts: &[Mount]) -> Vec<&str> {
-    mounts
-        .iter()
-        .filter(|m| m.kind != MountKind::RoBind)
-        .map(|m| m.dest.as_str())
-        .collect()
+/// A mount the command may write to: a handle on its root, taken while the
+/// root was built, so no path is looked up again here.
+pub struct Writable {
+    pub fd: OwnedFd,
+    pub is_dir: bool,
 }
 
 /// Restrict writes to *writable*. Needs NO_NEW_PRIVS; call after the root is built.
-pub fn restrict_writes(writable: &[&str]) -> Result<Applied> {
+pub fn restrict_writes(writable: &[Writable]) -> Result<Applied> {
     let Some(abi) = abi() else {
         return Ok(Applied::Unsupported);
     };
@@ -106,8 +104,8 @@ pub fn restrict_writes(writable: &[&str]) -> Result<Applied> {
     } as libc::c_int;
     sys::check(ruleset, || "landlock_create_ruleset".into())?;
     let result = (|| {
-        for path in writable {
-            add_rule(ruleset, path, rights)?;
+        for mount in writable {
+            add_rule(ruleset, mount, rights)?;
         }
         let rc = unsafe { libc::syscall(libc::SYS_landlock_restrict_self, ruleset, 0u32) };
         sys::check(rc as libc::c_int, || "landlock_restrict_self".into())?;
@@ -117,18 +115,15 @@ pub fn restrict_writes(writable: &[&str]) -> Result<Applied> {
     result
 }
 
-fn add_rule(ruleset: libc::c_int, path: &str, rights: u64) -> Result<()> {
-    let c = sys::cstr(path)?;
-    let fd = unsafe { libc::open(c.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
-    if fd < 0 {
-        // A writable mount the command cannot reach needs no rule.
-        return Ok(());
-    }
-    let is_dir = std::fs::metadata(path).map(|m| m.is_dir()).unwrap_or(false);
-    let allowed = if is_dir { rights } else { rights & FILE_RIGHTS };
+fn add_rule(ruleset: libc::c_int, mount: &Writable, rights: u64) -> Result<()> {
+    let allowed = if mount.is_dir {
+        rights
+    } else {
+        rights & FILE_RIGHTS
+    };
     let attr = PathBeneathAttr {
         allowed_access: allowed,
-        parent_fd: fd,
+        parent_fd: mount.fd.as_raw_fd(),
     };
     let rc = unsafe {
         libc::syscall(
@@ -139,41 +134,15 @@ fn add_rule(ruleset: libc::c_int, path: &str, rights: u64) -> Result<()> {
             0u32,
         )
     };
-    unsafe { libc::close(fd) };
-    sys::check(rc as libc::c_int, || format!("landlock rule for {path}"))?;
+    sys::check(rc as libc::c_int, || {
+        "landlock rule for a writable mount".into()
+    })?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn read_only_binds_get_no_write_rule() {
-        let mounts = vec![
-            Mount {
-                kind: MountKind::Tmpfs,
-                dest: "/tmp".into(),
-                source: None,
-            },
-            Mount {
-                kind: MountKind::RoBind,
-                dest: "/usr".into(),
-                source: Some("/usr".into()),
-            },
-            Mount {
-                kind: MountKind::Bind,
-                dest: "/workspace".into(),
-                source: Some("/r".into()),
-            },
-            Mount {
-                kind: MountKind::Dev,
-                dest: "/dev".into(),
-                source: None,
-            },
-        ];
-        assert_eq!(writable_paths(&mounts), vec!["/tmp", "/workspace", "/dev"]);
-    }
 
     #[test]
     fn newer_abis_handle_more_rights() {

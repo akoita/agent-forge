@@ -44,6 +44,16 @@ pub fn run() -> Report {
     }
 }
 
+/// The handle-based mount calls the root is built with: a new file system,
+/// a detached copy of a mount, its flags, and attaching it.
+fn handle_mounts() -> Result<(), String> {
+    let fs = sys::new_fs("tmpfs", &[("mode", Some("0755"))], sys::MOUNT_ATTR_NOSUID)?;
+    sys::move_mount(&fs, &sys::open_path("/tmp", libc::O_DIRECTORY)?, "/tmp")?;
+    let copy = sys::open_tree(&fs, "/tmp")?;
+    sys::mount_setattr(&copy, sys::MOUNT_ATTR_RDONLY, true, "/tmp")?;
+    sys::move_mount(&copy, &fs, "/tmp")
+}
+
 fn probe_in_child() -> (Result<(), String>, Result<(), String>) {
     let mut fds = [0; 2];
     if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } < 0 {
@@ -59,8 +69,7 @@ fn probe_in_child() -> (Result<(), String>, Result<(), String>) {
             .and_then(|()| sys::unshare(libc::CLONE_NEWNS, "mount namespace"));
         let setattr = match &userns {
             Ok(()) => sys::mount(None, "/", None, libc::MS_REC | libc::MS_PRIVATE, None)
-                .and_then(|()| sys::mount(Some("tmpfs"), "/tmp", Some("tmpfs"), 0, None))
-                .and_then(|()| sys::mount_setattr("/tmp", sys::MOUNT_ATTR_RDONLY, true)),
+                .and_then(|()| handle_mounts()),
             Err(_) => Err("needs a user namespace".into()),
         };
         let line = serde_json::json!([userns.err(), setattr.err()]).to_string();

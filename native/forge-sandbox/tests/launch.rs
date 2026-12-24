@@ -188,3 +188,107 @@ fn an_empty_seccomp_program_is_refused() {
     assert_eq!(out.status.code(), Some(125));
     assert!(text(&out.stderr).contains("seccomp program is empty"));
 }
+
+/// A fresh folder for one test, removed when the value drops.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("forge-sandbox-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Scratch(dir.canonicalize().unwrap())
+    }
+
+    fn path(&self, rel: &str) -> String {
+        self.0.join(rel).to_str().unwrap().to_owned()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn add_mount(spec: &mut Value, mount: Value) {
+    spec["mounts"].as_array_mut().unwrap().push(mount);
+}
+
+#[test]
+fn binds_the_source_it_opened() {
+    if !supported() {
+        return;
+    }
+    let scratch = Scratch::new("source");
+    std::fs::create_dir_all(scratch.path("work/kept")).unwrap();
+    std::fs::write(scratch.path("work/kept/name"), "inside\n").unwrap();
+    std::fs::create_dir_all(scratch.path("other")).unwrap();
+    std::fs::write(scratch.path("other/name"), "elsewhere\n").unwrap();
+    std::os::unix::fs::symlink(scratch.path("other"), scratch.path("work/link")).unwrap();
+
+    // While launches run, the folder and the link keep trading names.
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let trader = {
+        let stop = stop.clone();
+        let a = std::ffi::CString::new(scratch.path("work/kept")).unwrap();
+        let b = std::ffi::CString::new(scratch.path("work/link")).unwrap();
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                unsafe {
+                    libc::renameat2(
+                        libc::AT_FDCWD,
+                        a.as_ptr(),
+                        libc::AT_FDCWD,
+                        b.as_ptr(),
+                        libc::RENAME_EXCHANGE,
+                    );
+                }
+            }
+        })
+    };
+
+    let mut spec = base_spec("cat /w/kept/name 2>/dev/null; true");
+    add_mount(
+        &mut spec,
+        json!({"kind": "bind", "source": scratch.path("work"), "dest": "/w"}),
+    );
+    add_mount(
+        &mut spec,
+        json!({"kind": "ro_bind", "source": scratch.path("work/kept"), "dest": "/w/kept"}),
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..400 {
+        seen.insert(text(&run(&spec).stdout));
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    trader.join().unwrap();
+    assert!(
+        seen.iter().all(|out| !out.contains("elsewhere")),
+        "{seen:?}"
+    );
+    assert!(seen.iter().any(|out| out.contains("inside")), "{seen:?}");
+}
+
+#[test]
+fn mount_points_resolve_inside_the_new_root() {
+    if !supported() {
+        return;
+    }
+    let scratch = Scratch::new("dest");
+    std::fs::create_dir_all(scratch.path("work")).unwrap();
+    std::fs::create_dir_all(scratch.path("other")).unwrap();
+    // From /newroot/w, this climbs to the host root kept at /oldroot.
+    let climb = format!("../../oldroot{}", scratch.path("other"));
+    std::os::unix::fs::symlink(climb, scratch.path("work/link")).unwrap();
+
+    let mut spec = base_spec("echo ran");
+    add_mount(
+        &mut spec,
+        json!({"kind": "bind", "source": scratch.path("work"), "dest": "/w"}),
+    );
+    add_mount(&mut spec, json!({"kind": "tmpfs", "dest": "/w/link/made"}));
+    let out = run(&spec);
+    assert_eq!(out.status.code(), Some(125), "{}", text(&out.stdout));
+    assert!(!std::path::Path::new(&scratch.path("other/made")).exists());
+}
