@@ -26,6 +26,7 @@ A repository's own `agent-forge.toml` is read from a folder you may have just cl
 | `logging`, `queue`, `super_agent`, `skills`, `service` | `log_file`; `backend`, `redis_url`, `worktree_root`; `approval_mode`, `ledger_dir`, `worktree_root`; `extra_dirs`; `host`, `root_dir`, `auth_enabled`, `clients_path`, `allow_local_path_sources` |
 | `plugins` | the whole section: plugin servers and hooks run on your machine |
 | `security` | the whole section |
+| `evidence` | the whole section: it chooses the key that signs your run reports |
 
 A value equal to the one your user config or the defaults already give is dropped without a warning. Hooks keep their own opt-in, `hooks.allow_project`.
 
@@ -143,6 +144,12 @@ timeout_seconds = 30
 [telemetry]                     # OpenTelemetry GenAI spans (features/opentelemetry.md, ADR-043)
 otel_enabled = false            # export each run's trace over OTLP/HTTP; needs pip install "agent-forge[otel]"
 capture_content = false         # add model output and tool payloads to spans (may hold secrets)
+
+[evidence]                      # signed run reports (features/signed-evidence.md, ADR-067); user config only
+signing = "off"                 # "key" or "keyless"; needs pip install "agent-forge[evidence]"
+signing_key = ""                # PEM private key for "key" (agent-forge evidence keygen makes one)
+key_password_env = "AGENT_FORGE_EVIDENCE_KEY_PASSWORD"  # variable holding the key's password, if any
+keyless_staging = false         # sign against Sigstore's staging instance (tests only)
 ```
 
 ### Subagents and Super-Agent

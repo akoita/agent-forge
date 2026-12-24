@@ -13,6 +13,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 import click
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -832,14 +833,54 @@ def _emit_run_output(
     report_file: Path | None,
     profile: Any | None = None,
     event_writer: Any | None = None,
+    evidence: Any | None = None,
 ) -> None:
-    """Emit either rich text or machine-readable JSON for a run."""
+    """Emit either rich text or machine-readable JSON for a run.
+
+    With ``evidence`` signing on and a ``report_file``, the report is also
+    signed next to it (#850). A signing failure exits 1 after the output.
+    """
     payload = _run_output_payload(run, profile=profile)
+    signing_error: str | None = None
 
     if report_file is not None:
         report_file.parent.mkdir(parents=True, exist_ok=True)
         report_file.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        signing_error = _sign_report_file(payload, report_file, evidence)
+    try:
+        _print_run_output(run, payload, output_format=output_format, event_writer=event_writer)
+    finally:
+        if signing_error is not None:
+            err_console.print(f"[red]The run report was not signed:[/red] {escape(signing_error)}")
+            sys.exit(1)
 
+
+def _sign_report_file(payload: dict[str, object], report_file: Path, evidence: Any) -> str | None:
+    """Sign the saved report when evidence signing is on; return an error message or None."""
+    if evidence is None or getattr(evidence, "signing", "off") == "off":
+        return None
+    from agent_forge.evidence.signing import sign_report_payload
+    from agent_forge.evidence.statement import EvidenceError
+
+    if "verification" not in payload:
+        err_console.print(
+            "Evidence signing is on, but this run had no --verify-command; "
+            "the report stays unsigned."
+        )
+        return None
+    try:
+        signed = sign_report_payload(payload, report_file, evidence)
+    except EvidenceError as exc:
+        return str(exc)
+    if signed is not None:
+        err_console.print(f"Signed report ({signed.mode}): {signed.path}", soft_wrap=True)
+    return None
+
+
+def _print_run_output(
+    run: Any, payload: dict[str, object], *, output_format: str, event_writer: Any | None
+) -> None:
+    """Write the run's result as a stream event, JSON or the rich summary."""
     if event_writer is not None:
         event_writer.write_result(payload)
         return

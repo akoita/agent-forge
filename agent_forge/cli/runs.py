@@ -466,6 +466,7 @@ def run(
             report_file=report_file,
             profile=resolved_profile,
             event_writer=event_writer,
+            evidence=cfg.evidence,
         )
         _exit_unless_completed(result.state.value)
 
@@ -715,7 +716,11 @@ def resume(
     )
 
     _emit_run_output(
-        result, output_format=output_format, report_file=report_file, event_writer=event_writer
+        result,
+        output_format=output_format,
+        report_file=report_file,
+        event_writer=event_writer,
+        evidence=cfg.evidence,
     )
     _exit_unless_completed(result.state.value)
 

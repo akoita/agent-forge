@@ -1,0 +1,252 @@
+{
+  "schema_version": "agent-forge-evidence-vectors-v1",
+  "cases": [
+    {
+      "name": "patch-ecdsa",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "verified",
+      "description": "A patch run signed with ECDSA P-256.",
+      "envelope": "envelopes/patch-ecdsa.intoto.jsonl"
+    },
+    {
+      "name": "patch-ed25519",
+      "keys": [
+        "keys/ed25519.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "verified",
+      "description": "A patch run signed with Ed25519; the signature is deterministic.",
+      "envelope": "envelopes/patch-ed25519.intoto.jsonl"
+    },
+    {
+      "name": "outputs-ecdsa",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "verified",
+      "description": "A run whose result is files: one subject per declared output.",
+      "envelope": "envelopes/outputs-ecdsa.intoto.jsonl"
+    },
+    {
+      "name": "future-fields",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "verified",
+      "description": "Report fields the verifier does not know (check strength) still verify.",
+      "envelope": "envelopes/future-fields.intoto.jsonl"
+    },
+    {
+      "name": "failed-run",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "verified",
+      "description": "A failed check is still valid evidence.",
+      "envelope": "envelopes/failed-run.intoto.jsonl"
+    },
+    {
+      "name": "failed-run-require-passed",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": true,
+      "expected_reason": "check_not_passed",
+      "description": "With require_passed, a failed check fails verification.",
+      "envelope": "envelopes/failed-run-require-passed.intoto.jsonl"
+    },
+    {
+      "name": "subject-file-match",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [
+        "files/change.patch"
+      ],
+      "require_passed": false,
+      "expected_reason": "verified",
+      "description": "The patch file on disk matches the signed subject.",
+      "envelope": "envelopes/subject-file-match.intoto.jsonl"
+    },
+    {
+      "name": "subject-file-mismatch",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [
+        "files/other.patch"
+      ],
+      "require_passed": false,
+      "expected_reason": "subject_file_mismatch",
+      "description": "A file that is not a signed subject fails.",
+      "envelope": "envelopes/subject-file-mismatch.intoto.jsonl"
+    },
+    {
+      "name": "untrusted-key",
+      "keys": [
+        "keys/other.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "no_valid_signature",
+      "description": "Signed by a key the verifier does not trust.",
+      "envelope": "envelopes/untrusted-key.intoto.jsonl"
+    },
+    {
+      "name": "wrong-keyid-hint",
+      "keys": [
+        "keys/other.pub",
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "verified",
+      "description": "A wrong keyid hint does not hide a valid signature.",
+      "envelope": "envelopes/wrong-keyid-hint.intoto.jsonl"
+    },
+    {
+      "name": "tampered-payload",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "no_valid_signature",
+      "description": "The statement was edited after signing.",
+      "envelope": "envelopes/tampered-payload.intoto.jsonl"
+    },
+    {
+      "name": "tampered-signature",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "no_valid_signature",
+      "description": "One bit of the signature was flipped.",
+      "envelope": "envelopes/tampered-signature.intoto.jsonl"
+    },
+    {
+      "name": "one-good-signature",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "verified",
+      "description": "One invalid and one valid signature: the valid one is enough.",
+      "envelope": "envelopes/one-good-signature.intoto.jsonl"
+    },
+    {
+      "name": "not-json",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "malformed_envelope",
+      "description": "Not JSON.",
+      "envelope": "envelopes/not-json.intoto.jsonl"
+    },
+    {
+      "name": "bad-base64",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "malformed_envelope",
+      "description": "The payload is not base64.",
+      "envelope": "envelopes/bad-base64.intoto.jsonl"
+    },
+    {
+      "name": "wrong-payload-type",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "wrong_payload_type",
+      "description": "Correctly signed, but the payload type is not in-toto.",
+      "envelope": "envelopes/wrong-payload-type.intoto.jsonl"
+    },
+    {
+      "name": "payload-not-json",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "malformed_statement",
+      "description": "Correctly signed, but the payload is not JSON.",
+      "envelope": "envelopes/payload-not-json.intoto.jsonl"
+    },
+    {
+      "name": "wrong-statement-type",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "wrong_statement_type",
+      "description": "An in-toto v0.1 statement.",
+      "envelope": "envelopes/wrong-statement-type.intoto.jsonl"
+    },
+    {
+      "name": "wrong-predicate-type",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "wrong_predicate_type",
+      "description": "A statement of another kind.",
+      "envelope": "envelopes/wrong-predicate-type.intoto.jsonl"
+    },
+    {
+      "name": "subject-digest-mismatch",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "subject_mismatch",
+      "description": "The signed subject digest is not the digest of the report's patch.",
+      "envelope": "envelopes/subject-digest-mismatch.intoto.jsonl"
+    },
+    {
+      "name": "extra-subject",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "subject_mismatch",
+      "description": "A subject the report does not name.",
+      "envelope": "envelopes/extra-subject.intoto.jsonl"
+    },
+    {
+      "name": "missing-run-report",
+      "keys": [
+        "keys/ecdsa.pub"
+      ],
+      "subject_files": [],
+      "require_passed": false,
+      "expected_reason": "malformed_statement",
+      "description": "The predicate has no run_report.",
+      "envelope": "envelopes/missing-run-report.intoto.jsonl"
+    }
+  ]
+}

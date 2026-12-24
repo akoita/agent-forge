@@ -627,6 +627,22 @@ class SecuritySettings(BaseModel):
     :data:`PROJECT_HOST_KEYS` (hooks still need ``hooks.allow_project``)."""
 
 
+class EvidenceSettings(BaseModel):
+    """Signed run reports (#850): an in-toto statement in a DSSE envelope.
+
+    Off by default; unsigned reports are unchanged. Needs the ``evidence`` extra.
+    """
+
+    signing: Literal["off", "key", "keyless"] = "off"
+    """``key`` signs with ``signing_key``; ``keyless`` signs through Sigstore."""
+    signing_key: str = ""
+    """Path to a PKCS#8 PEM private key (ECDSA P-256 or Ed25519)."""
+    key_password_env: str = "AGENT_FORGE_EVIDENCE_KEY_PASSWORD"  # noqa: S105 - a variable name
+    """Environment variable holding the private key's password, if it has one."""
+    keyless_staging: bool = False
+    """Use Sigstore's staging instance instead of production, for tests."""
+
+
 class ForgeConfig(BaseModel):
     """Top-level configuration composing all sections."""
 
@@ -647,6 +663,7 @@ class ForgeConfig(BaseModel):
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     service: ServiceSettings = Field(default_factory=ServiceSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
+    evidence: EvidenceSettings = Field(default_factory=EvidenceSettings)
     model_profiles: dict[str, ModelProfileSettings] = Field(default_factory=dict)
     providers: dict[str, ProviderSettings] = Field(default_factory=_default_providers)
 
@@ -711,6 +728,7 @@ _SECTION_MODELS: dict[str, type[BaseModel]] = {
     "logging": LoggingSettings,
     "service": ServiceSettings,
     "security": SecuritySettings,
+    "evidence": EvidenceSettings,
 }
 
 
@@ -919,6 +937,7 @@ PROJECT_HOST_KEYS: dict[str, frozenset[str] | Literal["*"]] = {
         {"host", "root_dir", "auth_enabled", "clients_path", "allow_local_path_sources"}
     ),
     "security": "*",
+    "evidence": "*",
 }
 _PER_ENTRY_SECTIONS = frozenset({"providers", "model_profiles"})
 

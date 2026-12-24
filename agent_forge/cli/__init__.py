@@ -25,6 +25,7 @@ _COMMANDS: dict[str, str] = {
     "connections": "agent_forge.cli.connections:connections",
     "doctor": "agent_forge.cli.workspace:doctor",
     "events": "agent_forge.cli.runs:events",
+    "evidence": "agent_forge.cli.evidence:evidence_group",
     "extensions": "agent_forge.cli.workspace:extensions",
     "hooks": "agent_forge.cli.standards:hooks_group",
     "init-extension": "agent_forge.cli.workspace:init_extension",

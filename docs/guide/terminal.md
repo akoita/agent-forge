@@ -57,6 +57,14 @@ In the summary, **Verification** says `verified` when the check passed. The last
 
 Use the check that fits your project, such as `npm test`. To use `run` in a script or CI, see [headless automation](../features/headless-automation.md).
 
+To prove who produced a result, sign the run's report. Make a key once with `agent-forge evidence keygen ~/.agent-forge/evidence`, then sign a saved report:
+
+```bash
+agent-forge evidence sign out/run.json --key ~/.agent-forge/evidence.key
+```
+
+This writes `out/run.json.intoto.jsonl` next to the report. To sign every run, see [signed run evidence](../features/signed-evidence.md).
+
 ## Open Studio from the terminal
 
 ```bash
