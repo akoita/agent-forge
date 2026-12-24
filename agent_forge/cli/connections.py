@@ -219,8 +219,8 @@ def connections_add(
     if (command or program) and not yes:
         _confirm_program(connection)
     try:
-        _sign_in(connection, store, token_stdin=token_stdin, reuse=True)
-        opened = asyncio.run(connect(connection, store, repo))
+        token = _sign_in(connection, store, token_stdin=token_stdin, reuse=True)
+        opened = asyncio.run(connect(connection, store, repo, token=token))
         if program:
             connection = connection if reads else _ask_reads(connection)
         elif connection.custom is not None:
@@ -264,7 +264,8 @@ def _parse_limits(values: tuple[str, ...]) -> dict[str, str]:
 
 def _sign_in(
     connection: Connection, store: ConnectionStore, *, token_stdin: bool, reuse: bool
-) -> None:
+) -> str:
+    """Sign in, and return the token the user gave, for the caller to keep."""
     from agent_forge.connections.service import sign_in_with_browser
 
     service = connection.service
@@ -283,20 +284,17 @@ def _sign_in(
             raise ConnectionSetupError(msg) from exc
     elif service.auth == "token":
         if token_stdin:
-            store.set_token(connection.name, _nonempty(sys.stdin.read()))
-            return
+            return _nonempty(sys.stdin.read())
         token, source = store.token(connection) if reuse else ("", "")
         if token:
             from agent_forge.auth import mask_token
 
             console.print(f"Using the token from {source} ({mask_token(token)}).")
-            return
+            return ""
         if service.token_help:
             click.echo(service.token_help)
-        store.set_token(
-            connection.name,
-            _nonempty(click.prompt(f"Token for {connection.title}", hide_input=True)),
-        )
+        return _nonempty(click.prompt(f"Token for {connection.title}", hide_input=True))
+    return ""
 
 
 def _nonempty(token: str) -> str:
@@ -440,7 +438,9 @@ def connections_sign_in(name: str, token_stdin: bool) -> None:
         connection = store.get(name)
         if connection.service.auth == "none":
             _fail(f"{name} needs no sign-in.")
-        _sign_in(connection, store, token_stdin=token_stdin, reuse=False)
+        token = _sign_in(connection, store, token_stdin=token_stdin, reuse=False)
+        if token:
+            store.save_token(connection, token)
     except ConnectionSetupError as exc:
         _fail(exc)
     console.print("[green]Signed in.[/green]")

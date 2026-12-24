@@ -23,7 +23,7 @@ from agent_forge.connections import ConnectionOptions
 from agent_forge.orchestration.super_agent_store import load_ticket_diff_files
 from agent_forge.super_agent.shadow_repo import thread_root
 from agent_forge.super_agent.super_dispatch import run_admitted_tickets
-from agent_forge.super_agent.super_thread_state import ThreadError
+from agent_forge.super_agent.super_thread_state import ThreadError, ThreadSignInError
 from agent_forge.super_agent.super_threads import ThreadService
 from agent_forge.super_agent.turn import run_super_agent_turn, super_agent_approval_mode
 from agent_forge.super_agent.turn_roles import (
@@ -44,10 +44,13 @@ if TYPE_CHECKING:
     from agent_forge.agent.models import AgentRun
     from agent_forge.agent.session import DevSession
     from agent_forge.config import ForgeConfig
+    from agent_forge.connections.github_sign_in import SignInOffer, SignInSource
     from agent_forge.orchestration.events import EventBus
     from agent_forge.super_agent.super_dispatch import DispatchFn, DispatchRequest, DispatchResult
 
     Ask = Callable[[ApprovalRequest], Awaitable[AccessAnswer]]
+    #: Asks how to sign in to GitHub: the way and a pasted token, or ``None`` for no.
+    AskSignIn = Callable[[SignInOffer], Awaitable[tuple[SignInSource, str] | None]]
 
 USAGE = """Usage:
   /threads                       List the Super-Agent's threads
@@ -74,6 +77,7 @@ class ChatThreads:
         cfg: The chat's configuration; workers use it too.
         say: Prints one status line.
         dispatch_fn: Runs workers. Tests pass a fake.
+        ask_sign_in: Asks how to sign in to GitHub. ``None`` when nobody can answer.
     """
 
     def __init__(
@@ -83,7 +87,9 @@ class ChatThreads:
         *,
         say: Callable[[str], None],
         dispatch_fn: DispatchFn | None = None,
+        ask_sign_in: AskSignIn | None = None,
     ) -> None:
+        self._ask_sign_in = ask_sign_in
         self._folder = Path(folder)
         self._cfg = cfg
         self._say = say
@@ -182,7 +188,7 @@ class ChatThreads:
         actions: dict[str, Callable[[], Awaitable[dict[str, Any]]]] = {
             "apply": lambda: service.apply_thread(root, thread_id),
             "merge": lambda: service.integrate_thread(root, thread_id),
-            "pr": lambda: service.open_thread_pr(root, thread_id),
+            "pr": lambda: self._open_pr(root, thread_id),
             "say": lambda: service.message_thread(root, thread_id, note),
             "unsay": lambda: service.withdraw_message(root, thread_id, note),
             "run": lambda: service.approve_thread(root, thread_id),
@@ -200,6 +206,23 @@ class ChatThreads:
         if action == "pr":
             return f"Pull request: {item['pr_url']}"
         return f"[thread {item['id']}] {_headline(item)}"
+
+    async def _open_pr(self, root: Path, thread_id: str) -> dict[str, Any]:
+        try:
+            return await self.service.open_thread_pr(root, thread_id)
+        except ThreadSignInError as exc:
+            if self._ask_sign_in is None:
+                raise ThreadError(
+                    f"{exc} Run 'agent-forge auth login github', then try again."
+                ) from exc
+            self._say(str(exc))
+            answer = await self._ask_sign_in(exc.offer)
+            if answer is None:
+                raise ThreadError("No pull request: you are not signed in to GitHub.") from exc
+            source, token = answer
+            return await self.service.sign_in_and_open_pr(
+                root, thread_id, source=source, token=token
+            )
 
     async def _answer_host(self, root: Path, thread_id: str, *, allow: bool) -> dict[str, Any]:
         seen = self._seen_requests.get(thread_id)

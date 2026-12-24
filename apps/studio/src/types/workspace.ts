@@ -246,6 +246,8 @@ export interface ConnectionsApi {
   /** Accept the tools the user saw; `reads` run without asking. */
   review(name: string, seen: Record<string, string>, reads: string[]): Promise<ConnectionResult>;
   remove(name: string): Promise<ConnectionResult>;
+  /** Forget the saved sign-in of a service that is not connected. */
+  signOut(name: string): Promise<ConnectionResult>;
 }
 
 export interface MemoryResponse {
@@ -523,12 +525,26 @@ export type ThreadNetwork = "off" | "registries";
 export interface ThreadIntegration {
   /**
    * `dirty`: your uncommitted changes block the merge. `conflict`: Apply found your
-   * edits on the same lines. `error`: the merge or pull request failed.
+   * edits on the same lines. `error`: the merge or pull request failed. `sign_in`:
+   * the pull request needs a GitHub sign-in first.
    */
-  status: "dirty" | "conflict" | "error";
+  status: "dirty" | "conflict" | "error" | "sign_in";
   detail: string;
   files: string[];
+  sign_in?: GitHubSignInOffer;
 }
+
+/** The ways to sign in to GitHub for a pull request. */
+export interface GitHubSignInOffer {
+  repo: string;
+  /** GitHub's page to create a token, with the permissions filled in. */
+  token_url: string;
+  token_help: string;
+  /** The GitHub CLI on this computer is signed in, so its sign-in can be used. */
+  gh: boolean;
+}
+
+export type GitHubSignInChoice = { source: "gh" } | { source: "token"; token: string };
 
 /** Where a swarm is in its lifecycle (RFC-007). */
 export type SwarmState =
@@ -957,6 +973,8 @@ export interface WorkspaceTransport {
   integrateThread?(threadId: string): Promise<ThreadsResponse>;
   /** Push the thread's branch and open a pull request into the current branch. */
   openThreadPullRequest?(threadId: string): Promise<ThreadsResponse>;
+  /** Sign in to GitHub the way the user chose, then open the pull request. */
+  signInAndOpenPullRequest?(threadId: string, choice: GitHubSignInChoice): Promise<ThreadsResponse>;
   /** Apply a thread's change, or some of its files, to your files as uncommitted edits. */
   applyThread?(threadId: string, paths?: string[], markers?: boolean): Promise<ThreadsResponse>;
   resolveThread?(threadId: string): Promise<ThreadsResponse>;

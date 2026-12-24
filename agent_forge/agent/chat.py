@@ -77,7 +77,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from typing import Literal
 
-    from agent_forge.agent.chat_super import ChatThreads
+    from agent_forge.agent.chat_super import AskSignIn, ChatThreads
     from agent_forge.agent.journal import JournalEntry
     from agent_forge.agent.session import DevSession, SessionStore, SessionSummary
     from agent_forge.config import ForgeConfig
@@ -180,6 +180,7 @@ class ChatSessionRuntime:
         ask_access: Callable[[ApprovalRequest], Awaitable[AccessAnswer]] | None = None,
         use_saved_access: bool = True,
         ask_to_wait: Callable[[int], Awaitable[bool]] | None = None,
+        ask_sign_in: AskSignIn | None = None,
         thread_dispatch: DispatchFn | None = None,
     ) -> None:
         self.cfg = cfg.model_copy(deep=True)
@@ -220,6 +221,7 @@ class ChatSessionRuntime:
         self._use_saved_access = use_saved_access
         # Asks whether to wait for that many running threads when the chat ends.
         self.ask_to_wait = ask_to_wait
+        self._ask_sign_in = ask_sign_in
         self._thread_dispatch = thread_dispatch
         self._threads: dict[str, ChatThreads] = {}
         self.access = load_access(session) if use_saved_access else None
@@ -793,6 +795,7 @@ class ChatSessionRuntime:
                 self.cfg,
                 say=lambda line: self.notify(line) if self.notify else None,
                 dispatch_fn=self._thread_dispatch,
+                ask_sign_in=self._ask_sign_in,
             )
         return self._threads[folder]
 

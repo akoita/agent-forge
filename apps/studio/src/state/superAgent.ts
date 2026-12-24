@@ -7,6 +7,7 @@ import type {
   SwarmsResponse,
   OnReady,
   ThreadNetwork,
+  GitHubSignInChoice,
   ThreadIntegration,
   ThreadsResponse,
   WorkspaceTransport,
@@ -356,6 +357,26 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     [client, load, loadDetail, setError, setStatus],
   );
 
+  /** Sign in to GitHub, then open the pull request. Rejects with the reason, for the form to show. */
+  const signInAndOpenPullRequest = useCallback(
+    async (threadId: string, choice: GitHubSignInChoice) => {
+      if (!client.signInAndOpenPullRequest) return;
+      setBusy(true);
+      setError("");
+      try {
+        setThreads(await client.signInAndOpenPullRequest(threadId, choice));
+        setStatus("Pull request opened");
+      } catch (err) {
+        await load();
+        throw err;
+      } finally {
+        await loadDetail(threadId);
+        setBusy(false);
+      }
+    },
+    [client, load, loadDetail, setError, setStatus],
+  );
+
   /** Bring a thread's change into your files as uncommitted edits, merged with yours. */
   const apply = useCallback(
     async (threadId: string, paths?: string[], markers?: boolean) => {
@@ -660,6 +681,7 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     cancel,
     integrate,
     openPullRequest,
+    signInAndOpenPullRequest,
     apply,
     resolve,
     pull,

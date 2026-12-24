@@ -91,6 +91,14 @@ class ThreadNetworkBody(BaseModel):
     request_id: str = Field(default="", max_length=64)
 
 
+class ThreadSignInBody(BaseModel):
+    """How the user chose to sign in to GitHub before the pull request opens."""
+
+    # Not constrained: a validation error would echo the token back.
+    source: str = "token"
+    token: str = ""
+
+
 class ThreadRetryBody(BaseModel):
     """Options for retrying a failed thread."""
 
@@ -707,6 +715,8 @@ def _register_thread_action_routes(
     workspace: WorkspaceHolder,
     threads: ThreadService,
 ) -> None:
+    _register_thread_sign_in_route(app, auth, workspace, threads)
+
     def _root() -> Path:
         # A folder that is not a git repository uses its private git copy for threads.
         return thread_root(workspace.require().root)
@@ -753,6 +763,31 @@ def _register_thread_action_routes(
     async def super_thread_pull_request(request: Request, thread_id: str) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
         return await _act(threads.open_thread_pr(_root(), thread_id))
+
+
+def _register_thread_sign_in_route(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    threads: ThreadService,
+) -> None:
+    @app.post("/workspace/super/threads/{thread_id}/pull-request/sign-in")
+    async def super_thread_sign_in(
+        request: Request, thread_id: str, body: ThreadSignInBody
+    ) -> dict[str, Any]:
+        """Sign in to GitHub the way the user chose, then open the pull request."""
+        auth.authenticate_http(request, require_csrf=True)
+        if body.source not in ("token", "gh"):
+            raise HTTPException(status_code=400, detail="Choose a token or the GitHub CLI.")
+        source: Literal["token", "gh"] = "gh" if body.source == "gh" else "token"
+        root = thread_root(workspace.require().root)
+        try:
+            item = await threads.sign_in_and_open_pr(
+                root, thread_id, source=source, token=body.token
+            )
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return {"thread": item, **await asyncio.to_thread(threads.snapshot, root)}
 
 
 def _register_workspace_super_routes(

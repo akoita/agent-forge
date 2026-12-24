@@ -14,6 +14,7 @@ import type {
   ConnectionResult,
   ConnectionsApi,
   ConnectionsResponse,
+  GitHubSignInChoice,
   ExtensionsResponse,
   MemoryResponse,
   SuperAdmissionMode,
@@ -768,6 +769,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     test: (name) => this.postConnection("test", { name }),
     review: (name, seen, reads) => this.postConnection("review", { name, seen, reads }),
     remove: (name) => this.postConnection("remove", { name }),
+    signOut: (name) => this.postConnection("sign-out", { name }),
   };
 
   private async postConnection(action: string, body: object): Promise<ConnectionResult> {
@@ -976,7 +978,7 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   private async threadAction(
     threadId: string,
-    action: "message" | "message/withdraw" | "approve" | "network" | "cancel" | "integrate" | "retry" | "pull-request" | "apply" | "resolve",
+    action: "message" | "message/withdraw" | "approve" | "network" | "cancel" | "integrate" | "retry" | "pull-request" | "pull-request/sign-in" | "apply" | "resolve",
     body?: Record<string, unknown>,
   ): Promise<ThreadsResponse> {
     const resp = await this.send(
@@ -1048,6 +1050,10 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
 
   openThreadPullRequest(threadId: string): Promise<ThreadsResponse> {
     return this.threadAction(threadId, "pull-request");
+  }
+
+  signInAndOpenPullRequest(threadId: string, choice: GitHubSignInChoice): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "pull-request/sign-in", choice);
   }
 
   applyThread(threadId: string, paths?: string[], markers?: boolean): Promise<ThreadsResponse> {

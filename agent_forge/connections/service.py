@@ -104,20 +104,28 @@ async def connect(
     if connection.name in store.load():
         msg = f"'{connection.name}' is already connected."
         raise ConnectionSetupError(msg)
+    undo = store.save_token(connection, token.strip()) if token.strip() else None
     try:
-        if token.strip():
-            store.set_token(connection.name, token.strip())
         opened = await check(connection, store, project_dir)
     except BaseException:
-        store.forget_sign_in(connection)
+        _forget_failed(connection, store, undo)
         raise
     with suppress(Exception):  # the tools are already read; a messy goodbye changes nothing
         await opened.close()
     if opened.error:
-        store.forget_sign_in(connection)
+        _forget_failed(connection, store, undo)
         msg = f"Could not connect: {opened.error}"
         raise ConnectionSetupError(msg)
     return opened
+
+
+def _forget_failed(
+    connection: Connection, store: ConnectionStore, undo: Callable[[], None] | None
+) -> None:
+    if undo is not None:
+        undo()  # a sign-in that already worked elsewhere stays as it was
+    else:
+        store.forget_sign_in(connection)
 
 
 def suggested_reads(tools: Iterable[CheckedTool]) -> list[str]:

@@ -89,7 +89,7 @@ function linked(text: string): ReactNode[] {
   return text.split(/(https:\/\/[^\s]+)/).map((part, idx) =>
     part.startsWith("https://") ? (
       <a key={idx} href={part} target="_blank" rel="noopener noreferrer">
-        {part.replace("https://", "")}
+        {part.replace("https://", "").replace(/\?.*/, "")}
       </a>
     ) : (
       part
@@ -618,7 +618,10 @@ export function ConnectionsTab({ api, connected }: ConnectionsTabProps) {
               ) : removing === item.name ? (
                 <div className="extension-actions" role="group" aria-label={`Remove ${item.title}?`}>
                   <span className="extension-meta">
-                    {item.kind === "program" ? "Remove it? The program stays." : "Remove it and its sign-in?"}
+                    {item.kind === "program" ? "Remove it? The program stays."
+                      : item.name === "github"
+                        ? "Remove it and sign out? Open PR will ask you to sign in again."
+                        : "Remove it and its sign-in?"}
                   </span>
                   <button type="button" className="btn-quiet" onClick={() => setRemoving("")}>
                     Keep
@@ -694,6 +697,15 @@ export function ConnectionsTab({ api, connected }: ConnectionsTabProps) {
                 <button type="button" className="composer-link" onClick={() => setTokenFor(item.name)}>
                   Use another
                 </button>
+                {item.tokenFrom === "store" ? (
+                  <button
+                    type="button"
+                    className="composer-link"
+                    onClick={() => void run(item.name, item.name, () => api.signOut(item.name))}
+                  >
+                    Sign out
+                  </button>
+                ) : null}
               </div>
             ) : null}
             {signInNotice(item.name)}

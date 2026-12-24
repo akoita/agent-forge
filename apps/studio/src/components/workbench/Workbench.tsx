@@ -294,6 +294,7 @@ export function Workbench() {
             onOpenThreadPullRequest={
               client.openThreadPullRequest ? (id) => void superAgent.openPullRequest(id) : undefined
             }
+            onSignInForPullRequest={client.signInAndOpenPullRequest ? superAgent.signInAndOpenPullRequest : undefined}
             onApplyThread={client.applyThread ? (id) => void superAgent.apply(id) : undefined}
             batch={superAgent.batch}
             onApplyThreads={

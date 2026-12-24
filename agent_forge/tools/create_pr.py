@@ -9,8 +9,14 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from agent_forge.tools.base import Tool, ToolResult
-from agent_forge.tools.git_common import github_token, parse_github_repo, validate_ref_name
+from agent_forge.auth import github_sign_in_asks
+from agent_forge.tools.base import ToolResult
+from agent_forge.tools.git_common import (
+    GitHubWriteTool,
+    github_token,
+    parse_github_repo,
+    validate_ref_name,
+)
 from agent_forge.workspace_root import sandbox_root
 
 if TYPE_CHECKING:
@@ -19,7 +25,7 @@ if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
 
 
-class CreatePRTool(Tool):
+class CreatePRTool(GitHubWriteTool):
     """Create a GitHub pull request via the REST API."""
 
     @property
@@ -34,6 +40,21 @@ class CreatePRTool(Tool):
     def sends_text_outside(self) -> bool:
         """The title and body go to GitHub."""
         return True
+
+    @property
+    def requires_approval(self) -> bool:
+        """A pull request is posted in the user's name, so it is gated like a push."""
+        return True
+
+    @property
+    def approval_category(self) -> str:
+        """The strict category when the sign-in promises to ask, else its own."""
+        return super().approval_category if github_sign_in_asks() else "pull_request"
+
+    def approval_summary(self, arguments: dict[str, Any]) -> str:
+        """What the person is asked."""
+        del arguments
+        return "Open a pull request on GitHub: create_pr"
 
     @property
     def parameters(self) -> dict[str, Any]:

@@ -202,6 +202,7 @@ def tools(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         calls["create_args"] = args
         return calls["create"]
 
+    monkeypatch.setenv("GITHUB_TOKEN", "tok-env")
     monkeypatch.setattr(thread_pr.GitPushTool, "execute", _push)
     monkeypatch.setattr(thread_pr.CreatePRTool, "execute", _create)
     return calls

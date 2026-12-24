@@ -13,7 +13,11 @@ import click
 
 from agent_forge.agent.access import AccessState, load_access, save_access
 from agent_forge.cli._console import console, err_console
-from agent_forge.cli.access_prompt import terminal_asker, terminal_wait_asker
+from agent_forge.cli.access_prompt import (
+    terminal_asker,
+    terminal_sign_in_asker,
+    terminal_wait_asker,
+)
 from agent_forge.cli.headless import (
     MACHINE_FORMATS,
     STREAM_JSON,
@@ -114,6 +118,7 @@ def _create_chat_runtime(
         ask_access=terminal_asker(),
         use_saved_access=use_saved_access,
         ask_to_wait=terminal_wait_asker(),
+        ask_sign_in=terminal_sign_in_asker(),
     )
 
 

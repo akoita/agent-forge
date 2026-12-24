@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
+    from agent_forge.connections.github_sign_in import SignInOffer
     from agent_forge.orchestration.super_agent import Ticket, TicketLedger
     from agent_forge.super_agent.super_dispatch import DispatchFn
 
@@ -129,6 +130,14 @@ class ThreadError(Exception):
     def __init__(self, message: str, *, status_code: int = 409) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+class ThreadSignInError(ThreadError):
+    """A pull request waits for the user to sign in to GitHub in one of the offered ways."""
+
+    def __init__(self, message: str, offer: SignInOffer) -> None:
+        super().__init__(message)
+        self.offer = offer
 
 
 @dataclass

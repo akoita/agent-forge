@@ -8,7 +8,7 @@ A committed thread lands in one of three ways. Studio picks the first button for
 
 | Button | What it does | Your checkout | First when |
 | --- | --- | --- | --- |
-| **Open PR** | Pushes the branch to `origin` and opens a GitHub pull request into your current branch. Needs a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN`, or `agent-forge auth login github`). | Not touched until you **Pull**. | `origin` is on GitHub |
+| **Open PR** | Pushes the branch to `origin` and opens a GitHub pull request into your current branch. Without a [GitHub sign-in](#sign-in-to-github), it asks for one first. | Not touched until you **Pull**. | `origin` is on GitHub |
 | **Apply all** | Adds every finished thread to your files as uncommitted edits, merged line by line with your own edits. | Changed files are updated; nothing is staged or committed. | No GitHub remote |
 | **Merge** | Merges the branch into your current branch with `git merge`. | Files the thread changed are updated; your other edits stay. | Never first; always offered in a git folder |
 
@@ -52,6 +52,26 @@ Threads start by themselves but your files change only on your click, or by that
   - **Resolve with the thread** runs the thread again from its own work, with your current version of each clashing file merged in and conflict markers where lines clash. The thread resolves them in its worktree and commits. Your files and index are not touched. When the thread is ready again, applying it merges cleanly.
   - **Apply with conflict markers** writes the change into your files, with `<<<<<<< your files` and `>>>>>>> thread` markers around the clashing lines. Fix them, then commit. A file that one side added or removed still blocks this; resolve it with the thread instead.
 - **Merge.** Studio never stashes or rewrites your uncommitted changes. When they would block a merge, because they overlap the thread's files or some are staged, **Merge with git** is disabled in the card's menu, with the reason. Apply still works. When the overlapping files match the thread's copy exactly, the thread started from those uncommitted edits: commit them and the merge brings in only the thread's own work.
+
+## Sign in to GitHub
+
+**Open PR** uses the first of these it finds: `GITHUB_TOKEN`, `GH_TOKEN`, then the sign-in saved on your computer. [Connect GitHub](connections.md#connect-github) saves the same one.
+
+```mermaid
+flowchart TD
+  O[Open PR] --> S{Signed in?}
+  S -->|yes| P[Push the branch, open the pull request]
+  S -->|no| A[Ask on the thread. Nothing is pushed]
+  A -->|"token, or the GitHub CLI's sign-in"| C{GitHub accepts it, and it can push?}
+  C -->|yes| P
+  C -->|no| R[Say why. An earlier sign-in stays]
+  P -->|a permission is missing| N[Name it, and ask again]
+```
+
+- **Token.** The link opens GitHub's form with **Contents** and **Pull requests** set to read and write. Pick the repository there.
+- **GitHub CLI.** Studio offers it when `gh` is signed in. It copies the token only after you choose it.
+- **Terminal.** In `agent-forge chat`, `/threads <id> pr` asks the same questions.
+- **Agents.** With this sign-in, an agent's `git_push` and `create_pr` ask you each time, even at **Full access**, and are refused when nobody can answer.
 
 ## Folders that are not git repositories
 

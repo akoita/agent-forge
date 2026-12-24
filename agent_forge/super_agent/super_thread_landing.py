@@ -6,6 +6,8 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.connections import ConnectionSetupError
+from agent_forge.connections.github_sign_in import SignInSource, sign_in, sign_in_offer
 from agent_forge.orchestration.super_agent import (
     START_SNAPSHOT_KEY,
     TicketState,
@@ -34,6 +36,7 @@ from agent_forge.super_agent.super_thread_state import (
     _STATUS_BY_STATE,
     REPLACED_BRANCH_KEY,
     ThreadError,
+    ThreadSignInError,
     _files_phrase,
     _git_out,
     _merge_blocked_detail,
@@ -41,7 +44,9 @@ from agent_forge.super_agent.super_thread_state import (
 )
 from agent_forge.super_agent.thread_apply import ApplyError, apply_change, prepare_resolution
 from agent_forge.super_agent.thread_pr import (
+    GitHubSignInError,
     PullRequestError,
+    github_repo,
     pull_current_branch,
 )
 
@@ -155,6 +160,17 @@ class ThreadLandingMixin(_ThreadServiceState):
             )
             try:
                 url = await self._open_pr(root, branch=ticket.branch, title=ticket.title, body=body)
+            except GitHubSignInError as exc:
+                offer = await asyncio.to_thread(sign_in_offer, exc.repo)
+                rt.integration = {
+                    "status": "sign_in",
+                    "detail": str(exc),
+                    "files": [],
+                    "sign_in": offer.as_dict(),
+                }
+                rt.add("blocked", f"No pull request: {exc}")
+                self._changed.set()
+                raise ThreadSignInError(str(exc), offer) from exc
             except PullRequestError as exc:
                 rt.integration = {"status": "error", "detail": str(exc), "files": []}
                 rt.add("blocked", f"No pull request: {exc}")
@@ -165,6 +181,23 @@ class ThreadLandingMixin(_ThreadServiceState):
             rt.add("state", f"Opened a pull request: {url}")
             self._changed.set()
             return self._summary(ledger.get_ticket(ticket.ticket_id))
+
+    async def sign_in_and_open_pr(
+        self, root: Path, ticket_id: str, *, source: SignInSource, token: str = ""
+    ) -> dict[str, Any]:
+        """Sign in to GitHub the way the user chose, then open the thread's pull request.
+
+        Only a person may choose: no agent tool calls this.
+
+        Raises:
+            ThreadError: The sign-in cannot be used, or the pull request could not be opened.
+        """
+        try:
+            repo = await asyncio.to_thread(github_repo, root)
+            await sign_in(repo, source=source, token=token)
+        except (ConnectionSetupError, PullRequestError) as exc:
+            raise ThreadError(str(exc), status_code=400) from exc
+        return await self.open_thread_pr(root, ticket_id)
 
     @acts_on_threads
     async def apply_thread(

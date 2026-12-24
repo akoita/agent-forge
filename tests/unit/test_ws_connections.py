@@ -65,7 +65,15 @@ def _rules(connection: dict[str, Any]) -> dict[str, str]:
 
 
 def test_routes_need_a_session_and_csrf(studio: Studio) -> None:
-    for action in ("add", "sign-in", "sign-in/finish", "sign-in/cancel", "test", "remove"):
+    for action in (
+        "add",
+        "sign-in",
+        "sign-in/finish",
+        "sign-in/cancel",
+        "test",
+        "remove",
+        "sign-out",
+    ):
         assert studio.client.post(f"{URL}/{action}", json={"name": "x"}).status_code == 403
     studio.client.cookies.clear()
     assert studio.client.get(URL).status_code == 401
