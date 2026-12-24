@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import os
 import shutil
 import tempfile
 from abc import ABC, abstractmethod
@@ -223,11 +224,13 @@ class Agent:
         self.config = cfg
         from agent_forge.observability.logger import setup_logging
 
-        # A no-op when the host (or the CLI) already configured logging.
+        # A no-op when the CLI already configured logging. Inside an app, only
+        # warnings show unless the developer asked for a level.
         setup_logging(
-            level=cfg.logging.level,
+            level=_sdk_log_level(cfg, explicit_config=config is not None),
             log_file=cfg.logging.log_file,
             console_format=cfg.logging.format,
+            library=True,
         )
         self._api_key = api_key
         self._hooks = list(hooks or [])
@@ -548,6 +551,21 @@ class Agent:
                 keep_workspace=keep_workspace,
             )
         )
+
+
+def _sdk_log_level(cfg: ForgeConfig, *, explicit_config: bool) -> str:
+    """The log level for an app that embeds the SDK.
+
+    As with interactive CLI commands, apps show warnings and errors only, so
+    the agent does not flood the host program's output. Set
+    ``AGENT_FORGE_LOGGING_LEVEL``, or pass a ``config`` whose ``logging.level``
+    was set, to choose another level.
+    """
+    if os.environ.get("AGENT_FORGE_LOGGING_LEVEL"):
+        return cfg.logging.level
+    if explicit_config and "level" in cfg.logging.model_fields_set:
+        return cfg.logging.level
+    return "WARNING"
 
 
 def _apply_settings(

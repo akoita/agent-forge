@@ -302,6 +302,30 @@ class TestAnthropicErrors:
 
     @respx.mock
     @pytest.mark.asyncio
+    async def test_forbidden_is_not_called_a_bad_key(self) -> None:
+        """A 403 quotes the provider instead of blaming the key (#710)."""
+        respx.post(_MESSAGES_URL).respond(
+            403,
+            json={
+                "error": {
+                    "type": "permission_error",
+                    "message": "Access restricted by network policy.",
+                }
+            },
+        )
+
+        provider = AnthropicProvider(api_key="good-key")
+        messages = [Message(role=Role.USER, content="Hello")]
+
+        with pytest.raises(LLMAuthError) as exc:
+            await provider.complete(messages, config=LLMConfig(model=_MODEL))
+        assert "refused the request (HTTP 403): Access restricted by network policy" in str(
+            exc.value
+        )
+        assert "authentication failed" not in str(exc.value)
+
+    @respx.mock
+    @pytest.mark.asyncio
     async def test_rate_limit_exhausts_retries(self) -> None:
         respx.post(_MESSAGES_URL).respond(
             429,
@@ -704,6 +728,18 @@ class TestCurrentModelBehaviour:
             ("claude-sonnet-5-5", {"type": "between_tools"}),
             # Opus 5.5 always thinks; it still sends its progress notes.
             ("claude-opus-5-5", {"type": "adaptive", "display": "updates"}),
+            # The 5.6 models reject ``disabled`` and ``between_tools`` alike.
+            *(
+                (
+                    model,
+                    {
+                        "type": "adaptive",
+                        "display": "updates",
+                        "block_binding": {"prefix_mismatch_behavior": "drop_block"},
+                    },
+                )
+                for model in ("claude-sonnet-5-6", "claude-opus-5-6")
+            ),
             ("claude-haiku-5-5", {"type": "disabled"}),
         ):
             await provider.complete(
@@ -722,6 +758,8 @@ class TestCurrentModelBehaviour:
             ("claude-sonnet-5-5", True),
             ("claude-opus-5-5", True),
             ("claude-fable-5-2", True),
+            ("claude-sonnet-5-6", True),
+            ("claude-opus-5-6", True),
             ("claude-haiku-5-5", False),
         ):
             await provider.complete(
@@ -730,9 +768,8 @@ class TestCurrentModelBehaviour:
             request = route.calls.last.request
             body = json.loads(request.content)
             assert (body.get("thinking", {}).get("display") == "updates") is wants, model
-            assert (
-                request.headers.get("anthropic-beta") == "thinking-display-updates-2026-08-18"
-            ) is wants
+            betas = request.headers.get("anthropic-beta", "").split(",")
+            assert ("thinking-display-updates-2026-08-18" in betas) is wants
 
         gateway = AnthropicProvider(api_key="k", base_url="https://gateway.example/v1")
         respx.post("https://gateway.example/v1/messages").respond(200, json=_text_response("ok"))
@@ -740,6 +777,73 @@ class TestCurrentModelBehaviour:
             [Message(role=Role.USER, content="hi")], config=LLMConfig(model="claude-sonnet-5-5")
         )
         assert "anthropic-beta" not in respx.calls.last.request.headers
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_history_bound_models_drop_stale_thinking_instead_of_failing(self) -> None:
+        route = respx.post(_MESSAGES_URL).respond(200, json=_text_response("ok"))
+        provider = AnthropicProvider(api_key="test-key")
+        for model, bound in (
+            ("claude-sonnet-5-6", True),
+            ("claude-opus-5-6", True),
+            ("claude-fable-5-2", True),
+            ("claude-sonnet-5-5", False),
+            ("claude-opus-5-5", False),
+            ("claude-haiku-5-5", False),
+        ):
+            await provider.complete(
+                [Message(role=Role.USER, content="hi")], config=LLMConfig(model=model)
+            )
+            request = route.calls.last.request
+            thinking = json.loads(request.content).get("thinking", {})
+            assert ("block_binding" in thinking) is bound, model
+            betas = request.headers.get("anthropic-beta", "").split(",")
+            assert ("thinking-binding-controls-2026-08-01" in betas) is bound, model
+
+        gateway = AnthropicProvider(api_key="k", base_url="https://gateway.example/v1")
+        respx.post("https://gateway.example/v1/messages").respond(200, json=_text_response("ok"))
+        await gateway.complete(
+            [Message(role=Role.USER, content="hi")], config=LLMConfig(model="claude-opus-5-6")
+        )
+        request = respx.calls.last.request
+        assert "anthropic-beta" not in request.headers
+        assert "thinking" not in json.loads(request.content)
+
+    @respx.mock
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("max_tokens", [1_000, 32_000])  # plain and streamed
+    async def test_output_that_misses_its_schema_is_an_error(self, max_tokens: int) -> None:
+        reason = "schema_enforcement_failed"
+        if max_tokens > 16_000:
+            events = [
+                {"type": "message_start", "message": {"id": "m", "usage": {"input_tokens": 1}}},
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {"type": "text", "text": ""},
+                },
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "text_delta", "text": '{"a": '},
+                },
+                {"type": "message_delta", "delta": {"stop_reason": reason}, "usage": {}},
+            ]
+            text = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+            respx.post(_MESSAGES_URL).respond(200, text=text)
+        else:
+            body = {**_text_response('{"a": '), "stop_reason": reason}
+            respx.post(_MESSAGES_URL).respond(200, json=body)
+        provider = AnthropicProvider(api_key="test-key")
+        with pytest.raises(LLMResponseError, match=reason):
+            await provider.complete(
+                [Message(role=Role.USER, content="hi")],
+                config=LLMConfig(
+                    model="claude-sonnet-5-6",
+                    max_tokens=max_tokens,
+                    response_schema={"type": "object"},
+                ),
+            )
 
     @respx.mock
     @pytest.mark.asyncio

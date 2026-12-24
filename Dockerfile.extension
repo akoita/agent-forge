@@ -20,7 +20,7 @@ ARG EXTENSIONS=""
 
 WORKDIR /app
 
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml hatch_build.py README.md LICENSE ./
 COPY agent-forge.toml ./agent-forge.toml
 COPY agent_forge ./agent_forge
 COPY packages/agent-forge-cloud ./packages/agent-forge-cloud

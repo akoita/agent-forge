@@ -118,8 +118,9 @@ class UsageMeter:
     cost_usd: float = 0.0
 
     def add(self, result: WorkerExecutionResult) -> None:
-        """Count one worker result."""
-        self.tokens += max(0, result.tokens_used)
+        """Count one worker result, with the weights its own budget used."""
+        used = result.metadata.get("budget_tokens", result.tokens_used)
+        self.tokens += max(0, int(used))
         self.cost_usd += float(result.metadata.get("cost_usd") or 0.0)
 
     def exhausted(self, next_tokens: int = 0) -> str:

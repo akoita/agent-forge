@@ -19,10 +19,18 @@ export function useFollowBottom(
 ): () => void {
   const following = useRef(true);
   const lastJumpKey = useRef(jumpKey);
+  const lastWidth = useRef(0);
 
   const onScroll = useCallback(() => {
     const el = ref.current;
     if (!el) return;
+    // A panel opening beside the box rewraps its text, and the browser scrolls
+    // to compensate: that is not the reader leaving the bottom.
+    if (following.current && el.clientWidth !== lastWidth.current) {
+      lastWidth.current = el.clientWidth;
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
     following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX;
   }, [ref]);
 
@@ -50,6 +58,8 @@ export function useFollowBottom(
   useEffect(() => {
     const el = ref.current;
     if (!el || !observer.current) return;
+    lastWidth.current = el.clientWidth;
+    observer.current.observe(el);
     for (const child of Array.from(el.children)) observer.current.observe(child);
   }, [ref, content]);
 

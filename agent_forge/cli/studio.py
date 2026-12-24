@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -18,18 +16,40 @@ if TYPE_CHECKING:
     from rich.console import Console
 
 from agent_forge.cli._console import console, err_console
+from agent_forge.cli._extras import missing_extra_message
 from agent_forge.cli.acp import _build_acp_server_factory
 from agent_forge.cli.run_support import _build_cli_overrides
 
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _REPO_STUDIO_APP = Path(__file__).resolve().parents[2] / "apps" / "studio"
+
+#: The built UI inside an installed wheel (``hatch_build.py`` puts it there).
+_PACKAGED_STUDIO_DIST = Path(__file__).resolve().parents[1] / "studio_dist"
 
 
 def _resolve_studio_dist_dir(explicit: Path | None) -> Path | None:
     if explicit is not None:
         resolved = explicit.expanduser().resolve()
         return resolved if (resolved / "index.html").is_file() else None
-    repo_dist = _REPO_STUDIO_APP / "dist"
-    return repo_dist if (repo_dist / "index.html").is_file() else None
+    for dist in (_REPO_STUDIO_APP / "dist", _PACKAGED_STUDIO_DIST):
+        if (dist / "index.html").is_file():
+            return dist
+    return None
+
+
+def _require_studio_ui(dist: Path | None) -> None:
+    """Exit when an installed package has no UI to serve; every page would be a 404.
+
+    A repo checkout may run without a built UI, for the Vite dev server.
+    """
+    if dist is not None or (_REPO_STUDIO_APP / "package.json").is_file():
+        return
+    err_console.print(
+        "[red]This Agent Forge install has no Studio UI.[/red]\n"
+        "Install a newer release wheel, which includes it, run Studio from a "
+        "checkout, or pass --studio-dist with a built UI folder."
+    )
+    sys.exit(1)
 
 
 _STUDIO_SOURCE_INPUTS = ("src", "index.html", "package.json", "package-lock.json")
@@ -68,11 +88,14 @@ def _ensure_studio_ui_built(app_root: Path, out: Console) -> None:
     if (dist / "index.html").is_file() and not _studio_ui_is_stale(dist):
         return
     command = f"cd {app_root} && npm ci && npm run build"
-    npm = shutil.which("npm")
-    if npm is None:
+    from agent_forge.doctor import WINDOWS_NODE_HINT, find_node_tools
+
+    node, npm, windows_only = find_node_tools()
+    if node is None or npm is None:
+        install = WINDOWS_NODE_HINT if windows_only else "Install Node.js 22 or newer."
         out.print(
             "[bold yellow]Studio UI is missing or older than its source[/bold yellow], "
-            f"and npm is not installed. Install Node 22, then run:\n  {command}"
+            f"and npm is not installed. {install} Then run:\n  {command}"
         )
         return
     installed = app_root / "node_modules" / ".package-lock.json"
@@ -83,7 +106,12 @@ def _ensure_studio_ui_built(app_root: Path, out: Console) -> None:
     ):
         steps.append([npm, "ci", "--no-audit", "--no-fund"])  # boundary-ok: npm flag
     steps.append([npm, "run", "build"])
-    out.print("Studio UI is missing or older than its source; rebuilding it (npm run build)...")
+    if (dist / "index.html").is_file():
+        out.print("Studio UI is older than its source; rebuilding it (npm run build)...")
+    else:
+        out.print(
+            "Building the Studio UI for its first start (npm ci, npm run build, about a minute)..."
+        )
     for step in steps:
         result = subprocess.run(  # noqa: S603 — fixed npm argv, no shell
             step, cwd=app_root, capture_output=True, text=True, check=False
@@ -114,13 +142,35 @@ def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) 
     return tuple(origins)
 
 
+def _check_host_mode(ready_json: bool, host: str, port: int) -> None:
+    if ready_json and host not in _LOOPBACK_HOSTS:
+        raise click.UsageError("--ready-json needs a loopback --host, such as 127.0.0.1.")
+    if port == 0 and not ready_json:
+        raise click.UsageError("--port 0 needs --ready-json, which reports the chosen port.")
+
+
+def _resolve_workspace(workspace: Path | None) -> Path | None:
+    """Return the folder to open at start, or exit when it does not exist."""
+    if workspace is None:
+        return None
+    resolved = workspace.expanduser().resolve()
+    if not resolved.is_dir():
+        err_console.print(
+            f"[red]Workspace folder not found: {resolved}[/red]\n"
+            "Create it first, or run `agent-forge studio` without --workspace "
+            "and open or create a folder from Studio."
+        )
+        sys.exit(2)
+    return resolved
+
+
 @click.command("studio")
 @click.option(
     "--workspace",
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
     help=(
-        "Folder to open at start. Omit it to start with no folder open and pick or "
+        "Folder to open at start, and nothing else. Omit it to open what was open last, or pick or "
         "create one in Studio."
     ),
 )
@@ -151,7 +201,7 @@ def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) 
     "--studio-dist",
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
-    help="Optional built Studio dist/ directory (defaults to apps/studio/dist if present).",
+    help="Built Studio UI folder (default: apps/studio/dist, or the UI in the wheel).",
 )
 @click.option(
     "--rebuild-ui/--no-rebuild-ui",
@@ -172,6 +222,24 @@ def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) 
     multiple=True,
     help="Additional allowed browser Origin header(s).",
 )
+@click.option(
+    "--remember-browser/--no-remember-browser",
+    default=True,
+    show_default=True,
+    help=(
+        "Keep a browser signed in across Studio restarts, on a loopback --host only. "
+        "--no-remember-browser also signs out every remembered browser."
+    ),
+)
+@click.option(
+    "--ready-json",
+    is_flag=True,
+    help=(
+        "For a host program such as the desktop app: print one JSON line with the connect "
+        "URL when Studio listens, and stop when stdin closes. Loopback only. Opens and "
+        "remembers no browser, and --port 0 picks a free port."
+    ),
+)
 def studio_launch(
     workspace: Path | None,
     host: str,
@@ -185,36 +253,27 @@ def studio_launch(
     rebuild_ui: bool,
     open_browser: bool,
     allowed_origins: tuple[str, ...],
+    remember_browser: bool,
+    ready_json: bool,
 ) -> None:
     """Launch Agent Forge Studio and its authenticated ACP/workspace bridge locally.
 
-    Without --workspace, Studio starts with no folder open. After you connect, it
-    shows a folder picker that starts in the current directory and can create a
-    new folder.
+    Without --workspace, Studio opens the projects and conversations that were open
+    when it last stopped. With none, it starts on an empty conversation.
     """
     import secrets
     import webbrowser
 
-    resolved_workspace: Path | None = None
-    if workspace is not None:
-        resolved_workspace = workspace.expanduser().resolve()
-        if not resolved_workspace.is_dir():
-            err_console.print(
-                f"[red]Workspace folder not found: {resolved_workspace}[/red]\n"
-                "Create it first, or run `agent-forge studio` without --workspace "
-                "and open or create a folder from Studio."
-            )
-            sys.exit(2)
-
+    _check_host_mode(ready_json, host, port)
+    resolved_workspace = _resolve_workspace(workspace)
     try:
         import uvicorn
 
+        from agent_forge.acp.browser_signin import BrowserSignInStore
         from agent_forge.acp.ws_transport import create_acp_ws_app
+        from agent_forge.cli.studio_host import bind_studio_socket, serve_for_host
     except ImportError as exc:
-        err_console.print(
-            "[red]Agent Forge Studio bridge requires optional dependencies.[/red]\n"
-            f"Install them with: pip install 'agent-forge[service]' ({exc})"
-        )
+        err_console.print(missing_extra_message("Agent Forge Studio", "service", exc))
         sys.exit(1)
 
     cfg = load_config(
@@ -236,9 +295,24 @@ def studio_launch(
     )
     env_token = os.environ.get(auth_token_env, "").strip()
     bearer_token = env_token or secrets.token_urlsafe(32)
+    # The browser opens on a single-use token, never the real one: a launcher's
+    # command line is readable by other local users, and a sandboxed browser
+    # (snap, Flatpak, WSL) cannot open a private file under /tmp.
+    launch_token = secrets.token_urlsafe(32)
+    browsers: BrowserSignInStore | None = BrowserSignInStore(bridge_token=env_token)
+    if not remember_browser and browsers is not None:
+        browsers.clear()
+    if not remember_browser or ready_json or host not in _LOOPBACK_HOSTS:
+        # A host program gets a connect URL at each start and needs no lasting cookie.
+        # Studio speaks plain HTTP: a lasting cookie must not cross a network.
+        browsers = None
     if studio_dist is None and rebuild_ui:
         _ensure_studio_ui_built(_REPO_STUDIO_APP, console)
     resolved_dist = _resolve_studio_dist_dir(studio_dist)
+    _require_studio_ui(resolved_dist)
+    host_socket = bind_studio_socket(host, port) if ready_json else None
+    if host_socket is not None:
+        port = host_socket.getsockname()[1]
     origins = _build_studio_allowed_origins(host, port, allowed_origins)
     app = create_acp_ws_app(
         workspace_root=resolved_workspace,
@@ -250,8 +324,16 @@ def studio_launch(
         browse_start=Path.cwd(),
         sandbox_idle_timeout_seconds=cfg.sandbox.session_idle_timeout_seconds,
         config_loader=lambda: cfg,
+        launch_token=launch_token,
+        browsers=browsers,
+        cookie_suffix=f"_{port}",
+        # A named folder is an explicit choice: open that one and nothing else.
+        restore_projects=resolved_workspace is None,
     )
-    url = f"http://{host}:{port}"
+    url = f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
+    if host_socket is not None:
+        serve_for_host(app, host_socket, url=url, bearer_token=bearer_token)
+        return
     # The token rides in the URL fragment, which browsers never send to a server.
     # Studio reads it once, connects, and removes it from the address bar.
     connect_url = f"{url}/#token={bearer_token}"
@@ -264,35 +346,9 @@ def studio_launch(
     if not env_token:
         # A token generated for this launch only; showing it is how the user connects.
         console.print(f"Connect link (valid until Studio stops): {connect_url}")
-    redirect_file: Path | None = None
-    if open_browser:
-        redirect_file = _write_studio_redirect_file(connect_url)
-        webbrowser.open(redirect_file.as_uri())
-    try:
-        uvicorn.run(app, host=host, port=port)
-    finally:
-        if redirect_file is not None:
-            redirect_file.unlink(missing_ok=True)
-
-
-def _write_studio_redirect_file(connect_url: str) -> Path:
-    """Write a private local page that forwards the browser to ``connect_url``.
-
-    Opening this file instead of the URL keeps the token out of the browser
-    launcher's command line, where other local users could read it.
-    """
-    import html
-    import tempfile
-
-    fd, raw_path = tempfile.mkstemp(prefix="agent-forge-studio-", suffix=".html")
-    path = Path(raw_path)
-    os.chmod(path, 0o600)
-    target = json.dumps(connect_url)
-    page = (
-        "<!doctype html><meta charset='utf-8'><title>Opening Agent Forge Studio</title>"
-        f"<script>location.replace({target});</script>"
-        f"<p><a href='{html.escape(connect_url, quote=True)}'>Open Agent Forge Studio</a></p>"
-    )
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(page)
-    return path
+        if browsers is not None:
+            console.print("A browser that already signed in reconnects without the link.")
+    if open_browser and not webbrowser.open(f"{url}/#token={launch_token}"):
+        hint = "the connect link above" if not env_token else f"{url} and enter ${auth_token_env}"
+        console.print(f"No browser opened. Open {hint} in your browser.")
+    uvicorn.run(app, host=host, port=port)

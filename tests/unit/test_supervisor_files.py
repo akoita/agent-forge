@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from agent_forge.acp.supervisor_files import (
+from agent_forge.super_agent.supervisor_files import (
     WorkspaceListDirectoryTool,
     WorkspaceReadFileTool,
     WorkspaceSearchCodeTool,

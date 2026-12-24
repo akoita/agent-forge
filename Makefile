@@ -71,6 +71,7 @@ check:                     ## Run full local quality gate (lint, boundaries, mod
 	python3 scripts/check_release.py
 	python3 scripts/docs_check.py
 	python3 scripts/check_readme.py
+	python3 scripts/check_user_guide.py
 	$(MAKE) test-unit
 
 run:                       ## Run a demo task

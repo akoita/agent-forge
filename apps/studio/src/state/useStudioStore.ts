@@ -17,12 +17,15 @@ import { useChanges } from "./changes";
 import { useMentions } from "./mentions";
 import { useInlineEdit } from "./inlineEdit";
 import { actionPrompt, targetContext, type AgentActionId, type EditorTarget } from "../utils/inlineEdit";
+import { useFolderClient, useFollowConversation } from "./conversationFolder";
 import { useAutoConnect, useConnection } from "./connection";
 import { useEditorTabs } from "./editorTabs";
+import { useUnsavedCheck } from "./desktopUpdates";
 import { useMemoryStore } from "./memory";
 import { useNotices } from "./notices";
 import { useProviderKeys } from "./providerKeys";
 import { useSandboxActivity } from "./sandboxActivity";
+import { useSignInState } from "./signIn";
 import { useSuperAgent } from "./superAgent";
 import { useViews } from "./views";
 import { useWorkspaceTree } from "./workspaceTree";
@@ -38,8 +41,6 @@ const CODE_MODE = "code";
 export interface StudioStoreOptions {
   client: WorkspaceTransport;
   acpClient: ACPTransport;
-  /** The Super-Agent chat's connection. */
-  superAcpClient: ACPTransport;
   diagnostics: EditorDiagnostic[];
   /** The multi-project shell, when Studio can keep several projects open. */
   host?: ProjectHost;
@@ -52,15 +53,17 @@ export interface StudioStoreOptions {
  * hook; this only connects them where one needs another.
  */
 export function useStudioStore({
-  client,
+  client: projectClient,
   acpClient,
-  superAcpClient,
   diagnostics,
   host,
   active = true,
 }: StudioStoreOptions) {
   /** This store's project, or "" for the launcher that signs in and opens the first one. */
-  const project = client.getProject?.() ?? "";
+  const project = projectClient.getProject?.() ?? "";
+  const { client, folder, setFolder } = useFolderClient(projectClient);
+  /** This view holds the conversations that belong to no project. */
+  const scratch = Boolean(project) && Boolean(host?.projects.find((p) => p.root === project)?.scratch);
   const notices = useNotices();
   const [views, viewDispatch] = useViews();
   const composerRef = useRef<ComposerHandle>(null);
@@ -69,7 +72,12 @@ export function useStudioStore({
   const editor = useEditorTabs(client, notices);
   const conn = useConnection(client);
   const tree = useWorkspaceTree(client, editor.syncFromDisk, conn.connected && Boolean(conn.workspaceRoot));
-  const [layout, updateLayout] = useStudioLayout(client, conn.workspaceRoot, conn.connected, active);
+  const [layout, updateLayout] = useStudioLayout(
+    projectClient,
+    scratch ? project : conn.workspaceRoot,
+    conn.connected,
+    active,
+  );
   const theme = useTheme(layout.theme ?? "system", active);
 
   const reauthenticate = useMemo(() => client.reauthenticate?.bind(client), [client]);
@@ -110,11 +118,17 @@ export function useStudioStore({
   const memory = useMemoryStore(client, notices, tree.loadWorkspace);
   const superAgent = useSuperAgent({
     client,
-    acp: superAcpClient,
+    promptRunning: agent.promptRunning,
     notices,
     reloadWorkspace: tree.loadWorkspace,
     workspaceRoot: conn.connected ? conn.workspaceRoot : "",
     reviewDiff,
+  });
+  useSignInState({
+    client: projectClient,
+    conn,
+    notices,
+    resumeChats: agent.resumeConnection,
   });
   const sandbox = useSandboxActivity({
     client,
@@ -123,7 +137,7 @@ export function useStudioStore({
     previewOpen: views.previewOpen,
     setPreviewOpen,
   });
-  const keys = useProviderKeys(client);
+  const keys = useProviderKeys(projectClient);
   const changes = useChanges({
     acp: acpClient,
     sessionId: agent.activeSessionId,
@@ -210,20 +224,98 @@ export function useStudioStore({
     void submitPrompt(DRY_RUN_PROMPT, [], { dryRun: true });
   }, [submitPrompt, viewDispatch]);
 
+  /** Save unsaved edits before the folder they belong to leaves the screen. */
+  const saveDirtyTabs = useCallback(async () => {
+    for (const tab of editor.tabs) {
+      if (!tab.dirty) continue;
+      try {
+        await client.writeFile(tab.path, tab.content);
+        editor.dispatch({ type: "saved", path: tab.path, content: tab.content });
+      } catch (err) {
+        notices.reportError(err, `Failed to save ${tab.path}`);
+        throw err;
+      }
+    }
+  }, [client, editor, notices]);
+
+  const deletedFolderRef = useRef("");
+  useFollowConversation({
+    scratch,
+    activeFolder: agent.activeFolder,
+    folder,
+    enter: (next) => {
+      if (folder && folder !== deletedFolderRef.current) void saveDirtyTabs().catch(() => undefined);
+      editor.dispatch({ type: "reset" });
+      superAgent.reset();
+      memory.reset();
+      mentions.resetSymbols();
+      tree.reset();
+      viewDispatch({
+        type: "set",
+        patch: { reviewingDiff: false, activeDiffId: null, changes: false, previewOpen: false },
+      });
+      setFolder(next);
+      conn.setWorkspaceRoot(next);
+    },
+    load: () => {
+      void tree.loadWorkspace().catch((err) => notices.reportError(err, "Failed to load the conversation's files."));
+      void memory.load();
+      void superAgent.load();
+    },
+  });
+
+  // How many "start without a project" requests this view has answered; null until it has a conversation.
+  const scratchStarts = host?.scratchStarts ?? 0;
+  const scratchStartsRef = useRef(scratchStarts);
+  scratchStartsRef.current = scratchStarts;
+  const [scratchHandled, setScratchHandled] = useState<number | null>(null);
+
+  // The bridge keeps what is on screen, so a reload or a restart opens it again.
+  const lastSessionRef = useRef<string | undefined>(undefined);
+  lastSessionRef.current = host?.projects.find((p) => p.root === project)?.session;
+  const online = conn.connected && agent.connectionState === "connected";
+  useEffect(() => {
+    if (!project || !online || !agent.activeSessionId) return;
+    // An older bridge has no such route: a restart then opens nothing by itself.
+    void projectClient.projectShown?.(agent.activeSessionId, active).catch(() => undefined);
+  }, [active, agent.activeSessionId, online, project, projectClient]);
+
   /** Once the folder's files are loaded: open the agent and start a conversation there. */
   const enterFolder = useCallback(
     async (root: string) => {
       viewDispatch({ type: "set", patch: { agent: true } });
-      void memory.load();
-      void superAgent.load();
+      if (!scratch) {
+        void memory.load();
+        void superAgent.load();
+      }
       try {
-        await agent.startSessionFlow(root);
+        const starts = scratchStartsRef.current;
+        await agent.startSessionFlow(root, { fresh: scratch && starts > 0, session: lastSessionRef.current });
+        setScratchHandled(starts);
+        if (scratch) requestAnimationFrame(() => composerRef.current?.focus());
       } catch (err) {
         agent.setAgentError(err instanceof Error ? err.message : "Failed to connect ACP session.");
       }
     },
-    [agent, memory, superAgent, viewDispatch],
+    [agent, memory, scratch, superAgent, viewDispatch],
   );
+
+  /** Start a conversation without a project. Errors reach the caller. */
+  const startScratch = useCallback(async () => {
+    if (!host?.startScratch) return;
+    await host.startScratch();
+    viewDispatch({ type: "set", patch: { folderPicker: false } });
+  }, [host, viewDispatch]);
+
+  // Asked again while the scratch view is open: start another conversation,
+  // unless the one on screen is still empty.
+  const { createNewSession, timeline } = agent;
+  useEffect(() => {
+    if (!scratch || scratchHandled === null || scratchHandled === scratchStarts) return;
+    setScratchHandled(scratchStarts);
+    viewDispatch({ type: "set", patch: { agent: true } });
+    if (timeline.length > 0) void createNewSession();
+  }, [createNewSession, scratch, scratchHandled, scratchStarts, timeline.length, viewDispatch]);
 
   const finishConnect = useCallback(
     async (authenticate: () => Promise<boolean>) => {
@@ -235,18 +327,35 @@ export function useStudioStore({
           return;
         }
         if (host && !project) {
-          // The launcher only signs in. Open projects get a view each; with none
-          // open, the welcome screen suggests a folder without blocking the UI.
-          conn.setConnected(true);
+          // The launcher only signs in. Open projects get a view each. With none
+          // open, Studio starts a conversation that needs no project, so there is
+          // a prompt box to type in at once.
           const listed = await host.refresh();
           if (listed.projects.length > 0) return;
+          if (host.startScratch) {
+            try {
+              await host.startScratch();
+              return;
+            } catch (err) {
+              notices.reportError(err, "Failed to start a conversation.");
+            }
+          }
+          // Otherwise the welcome screen suggests a folder without blocking the UI.
+          conn.setConnected(true);
           void keys.load();
           notices.setStatus("Connected. Open a folder to start.");
           return;
         }
+        void keys.load();
+        if (scratch) {
+          // Files, memory and threads load once a conversation, and so its folder, is on screen.
+          conn.setConnected(true);
+          notices.setStatus("");
+          await enterFolder(project);
+          return;
+        }
         const root = client.getWorkspaceRoot?.() ?? "";
         conn.setWorkspaceRoot(root);
-        void keys.load();
         if (!root && client.openWorkspace) {
           // Studio started without a folder: the welcome screen suggests one,
           // and the rest of the UI stays usable until the user picks it.
@@ -256,7 +365,7 @@ export function useStudioStore({
         }
         await tree.loadWorkspace();
         conn.setConnected(true);
-        notices.setStatus("Connected");
+        notices.setStatus("");
         await enterFolder(root);
       } catch (err) {
         notices.reportError(err, "Failed to connect.");
@@ -265,18 +374,18 @@ export function useStudioStore({
         conn.setConnecting(false);
       }
     },
-    [client, conn, enterFolder, host, keys, notices, project, tree, viewDispatch],
+    [client, conn, enterFolder, host, keys, notices, project, scratch, tree, viewDispatch],
   );
 
   const connectWithToken = useCallback(
     (token: string) =>
       finishConnect(async () => {
-        await client.connectWithToken(token);
+        await projectClient.connectWithToken(token);
         return true;
       }),
-    [client, finishConnect],
+    [finishConnect, projectClient],
   );
-  useAutoConnect(client, connectWithToken, finishConnect);
+  useAutoConnect(projectClient, connectWithToken, finishConnect);
 
   /** Forget everything tied to the open folder. */
   const clearFolderState = useCallback(() => {
@@ -296,7 +405,10 @@ export function useStudioStore({
       if (host) {
         // Other projects stay open; the shell adds this one and shows it.
         try {
-          await host.open(path, create);
+          const root = await host.open(path, create);
+          // The conversation Studio opened by itself steps aside if nothing was written in it.
+          const unused = agent.timeline.length === 0 && ![...draftStore.values()].some((text) => text.trim());
+          if (scratch && unused && root !== project) await host.close(project);
           viewDispatch({ type: "set", patch: { folderPicker: false } });
         } finally {
           conn.setOpeningWorkspace(false);
@@ -317,8 +429,53 @@ export function useStudioStore({
         conn.setOpeningWorkspace(false);
       }
     },
-    [clearFolderState, client, conn, enterFolder, host, notices, tree, viewDispatch],
+    [agent, clearFolderState, client, conn, draftStore, enterFolder, host, notices, project, scratch, tree, viewDispatch],
   );
+
+  /** Delete a session; its own folder, and unsaved edits in it, go with it. */
+  const deleteSession = useCallback(
+    async (sessionId: string) => {
+      const info = agent.sessions.find((item) => item.sessionId === sessionId);
+      if (scratch && sessionId === agent.activeSessionId) deletedFolderRef.current = folder;
+      if (await agent.deleteSession(sessionId)) notices.setStatus(`Deleted “${info?.title || "Untitled session"}”`);
+      else deletedFolderRef.current = "";
+    },
+    [agent, folder, notices, scratch],
+  );
+
+  /** Carry on the picked conversation in the project at `path`. Errors reach the dialog. */
+  const moveSession = useCallback(
+    async (path: string, create: boolean) => {
+      const sessionId = views.movingSession;
+      if (!sessionId || !host) return;
+      conn.setOpeningWorkspace(true);
+      try {
+        if (sessionId === agent.activeSessionId) await saveDirtyTabs();
+        const target = create ? ((await projectClient.openWorkspace?.(path, true)) ?? path) : path;
+        const moved = await agent.moveSession(sessionId, target).catch(async (err: unknown) => {
+          // The folder was only opened to be created: leave no tab behind.
+          if (create) await projectClient.closeProject?.(target).catch(() => undefined);
+          throw err;
+        });
+        viewDispatch({ type: "set", patch: { folderPicker: false, movingSession: null } });
+        await host.openSession(moved.cwd, sessionId);
+      } finally {
+        conn.setOpeningWorkspace(false);
+      }
+    },
+    [agent, conn, host, projectClient, saveDirtyTabs, viewDispatch, views.movingSession],
+  );
+
+  // A conversation that moved into this project: show it once the view has its own.
+  const request = host?.sessionRequest ?? null;
+  const [requestHandled, setRequestHandled] = useState(0);
+  const { openSession } = agent;
+  useEffect(() => {
+    if (!request || request.root !== project || request.id === requestHandled || !agent.activeSessionId) return;
+    setRequestHandled(request.id);
+    viewDispatch({ type: "set", patch: { agent: true } });
+    void openSession(request.sessionId);
+  }, [agent.activeSessionId, openSession, project, request, requestHandled, viewDispatch]);
 
   const disconnect = useCallback(async () => {
     agent.reset();
@@ -421,6 +578,10 @@ export function useStudioStore({
     if (!status || status.source !== null) return null;
     return { provider: status.provider, label: providerLabel(status.provider), envVar: status.envVar };
   }, [keys.providers, workerProvider]);
+  const keylessProviders = useMemo(
+    () => new Set(keys.providers.filter((p) => p.source === null).map((p) => p.provider)),
+    [keys.providers],
+  );
   const openApiKeys = useCallback(
     (provider?: string) => viewDispatch({ type: "set", patch: { apiKeys: { open: true, provider } } }),
     [viewDispatch],
@@ -442,6 +603,13 @@ export function useStudioStore({
     },
     [viewDispatch],
   );
+
+  /** Hand the next message to the other agent; the draft, panels and scroll stay as they are. */
+  const { turnRole, setTurnRole } = agent;
+  const switchAgent = useCallback(() => {
+    setTurnRole(turnRole === "supervisor" ? "agent" : "supervisor");
+    focusPrompt();
+  }, [focusPrompt, setTurnRole, turnRole]);
 
   const rewindTurn = useCallback(
     async (turn: number, scope: RewindScope) => {
@@ -538,6 +706,13 @@ export function useStudioStore({
           ? null
           : "failed";
   const proofCommand = verificationRun?.command ?? "";
+  const { dirtyPaths } = editor;
+  useUnsavedCheck(
+    useCallback(
+      () => dirtyPaths.size > 0 || [...draftStore.values()].some((draft) => draft.trim() !== ""),
+      [dirtyPaths, draftStore],
+    ),
+  );
   const toReview = changes.enabled ? changes.files.length : 0;
   const sessionTitle = agent.activeSessionId ? activeSessionTitle : "";
   useEffect(() => {
@@ -592,12 +767,18 @@ export function useStudioStore({
     verificationRun,
     allDiffs,
     missingKey,
+    keylessProviders,
     runDryRun,
     planMode,
     togglePlanMode,
     runPlan,
     connectWithToken,
     openWorkspace,
+    scratch,
+    startScratch: host?.startScratch ? startScratch : undefined,
+    deleteSession,
+    moveSession,
+    canMove: scratch && agent.canMove && Boolean(host),
     disconnect,
     refresh,
     showFile,
@@ -608,6 +789,7 @@ export function useStudioStore({
     openApiKeys,
     closeApiKeys,
     focusPrompt,
+    switchAgent,
     setDraft,
     rewindTurn,
     forkTurn,

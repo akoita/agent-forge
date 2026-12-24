@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { useStudio } from "../../state/StudioContext";
+import { AboutDialog } from "../AboutDialog";
 import { ApiKeysDialog } from "../ApiKeysDialog";
 import { CommandPalette, ShortcutsView } from "../CommandPalette";
 import { DiagnosticsBar } from "../DiagnosticsBar";
@@ -56,11 +57,6 @@ export function StudioFooter() {
         dirty={activeTab?.dirty ?? false}
         diagnostics={store.diagnostics}
         statusMessage={store.notices.statusMessage}
-        verification={agent.verification}
-        verificationOpen={views.verification}
-        onOpenVerification={() => viewDispatch({ type: "toggleTray", tray: "verification" })}
-        terminalOpen={views.terminal}
-        onToggleTerminal={() => viewDispatch({ type: "toggle", view: "terminal" })}
         previewPorts={sandbox.ports}
         onOpenPreview={client.forwardPreviewPort ? (p) => void sandbox.openPreview(p) : undefined}
         runningProcesses={sandbox.runningCount}
@@ -79,9 +75,9 @@ export function StudioFooter() {
 /** Dialogs and pickers drawn over the workbench. */
 export function StudioDialogs({ history, onPickHistory }: { history: HistoryItem[]; onPickHistory: (item: HistoryItem) => void }) {
   const { store, actions } = useStudio();
-  const { views, viewDispatch, conn, keys, tree, client } = store;
+  const { views, viewDispatch, agent, conn, keys, tree, client } = store;
   const close = useCallback(
-    (view: "palette" | "shortcuts" | "quickOpen" | "folderPicker") =>
+    (view: "palette" | "shortcuts" | "about" | "quickOpen") =>
       viewDispatch({ type: "set", patch: { [view]: false } }),
     [viewDispatch],
   );
@@ -97,12 +93,19 @@ export function StudioDialogs({ history, onPickHistory }: { history: HistoryItem
     <>
       <WorkspacePicker
         open={conn.connected && views.folderPicker}
-        initialPath={client.getSuggestedWorkspace?.() || conn.workspaceRoot}
-        currentRoot={conn.workspaceRoot}
+        // "" lets the bridge choose: a scratch folder is no place to look for projects.
+        initialPath={store.scratch ? "" : client.getSuggestedWorkspace?.() || conn.workspaceRoot}
+        currentRoot={store.scratch ? "" : conn.workspaceRoot}
         busy={conn.openingWorkspace}
         browse={browse}
-        onOpenFolder={store.openWorkspace}
-        onCancel={() => close("folderPicker")}
+        moving={
+          views.movingSession
+            ? agent.sessions.find((info) => info.sessionId === views.movingSession)?.title || "Untitled session"
+            : undefined
+        }
+        onOpenFolder={views.movingSession ? store.moveSession : store.openWorkspace}
+        onStartScratch={views.movingSession ? undefined : store.startScratch}
+        onCancel={() => viewDispatch({ type: "set", patch: { folderPicker: false, movingSession: null } })}
       />
       <ApiKeysDialog
         open={conn.connected && views.apiKeys.open}
@@ -122,6 +125,7 @@ export function StudioDialogs({ history, onPickHistory }: { history: HistoryItem
         onPickHistory={onPickHistory}
       />
       <ShortcutsView open={views.shortcuts} actions={actions} onClose={() => close("shortcuts")} />
+      {views.about ? <AboutDialog onClose={() => close("about")} /> : null}
       <QuickOpenModal
         open={views.quickOpen}
         entries={tree.entries}

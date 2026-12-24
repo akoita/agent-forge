@@ -6,6 +6,8 @@ import { buildFileTree, formatGitBadge, type FileTreeNode } from "../utils/fuzzy
 interface FileExplorerProps {
   /** Width in px; the sidebar's CSS width applies when absent. */
   width?: number;
+  /** Kept mounted while another side panel is open, so opened folders stay open. */
+  hidden?: boolean;
   entries: TreeEntry[];
   activePath: string | null;
   dirtyPaths: ReadonlySet<string>;
@@ -19,13 +21,18 @@ interface TreeBranchProps {
   activePath: string | null;
   dirtyPaths: ReadonlySet<string>;
   gitStatusMap: ReadonlyMap<string, GitStatusEntry>;
-  collapsedDirs: ReadonlySet<string>;
+  isOpen: (path: string) => boolean;
   onToggleDir: (path: string) => void;
   onSelectFile: (path: string) => void;
 }
 
 const CONFIG_FILE = /\.(toml|json|ya?ml|ini|cfg|lock|env)$|^\.|^(Makefile|Dockerfile)$/i;
 const TEXT_FILE = /\.(md|mdx|txt|rst)$/i;
+
+/** True when *dirPath* is a folder that contains *filePath*. */
+export function containsPath(dirPath: string, filePath: string | null): boolean {
+  return filePath !== null && filePath.startsWith(`${dirPath}/`);
+}
 
 /** A file's icon by kind: prose, configuration, or anything else. */
 function fileIcon(name: string): LucideIcon {
@@ -40,7 +47,7 @@ function TreeBranch({
   activePath,
   dirtyPaths,
   gitStatusMap,
-  collapsedDirs,
+  isOpen,
   onToggleDir,
   onSelectFile,
 }: TreeBranchProps) {
@@ -48,7 +55,7 @@ function TreeBranch({
   const paddingLeft = 8 + depth * 14;
 
   if (entry.kind === "directory") {
-    const isCollapsed = collapsedDirs.has(entry.path);
+    const isCollapsed = !isOpen(entry.path);
     return (
       <div className="tree-branch">
         <button
@@ -77,7 +84,7 @@ function TreeBranch({
                 activePath={activePath}
                 dirtyPaths={dirtyPaths}
                 gitStatusMap={gitStatusMap}
-                collapsedDirs={collapsedDirs}
+                isOpen={isOpen}
                 onToggleDir={onToggleDir}
                 onSelectFile={onSelectFile}
               />
@@ -123,32 +130,34 @@ export function FileExplorer({
   gitStatusMap,
   onSelectFile,
   width,
+  hidden = false,
 }: FileExplorerProps) {
-  const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(() => new Set());
+  // Folders start closed, so a large project (build output, dependencies)
+  // loads as a short list. The open file's folders open by themselves until
+  // the user toggles them.
+  const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const tree = useMemo(() => buildFileTree(entries), [entries]);
 
+  function isOpen(dirPath: string): boolean {
+    return toggled.get(dirPath) ?? containsPath(dirPath, activePath);
+  }
+
   function handleToggleDir(dirPath: string): void {
-    setCollapsedDirs((prev) => {
-      const next = new Set(prev);
-      if (next.has(dirPath)) {
-        next.delete(dirPath);
-      } else {
-        next.add(dirPath);
-      }
-      return next;
-    });
+    const open = isOpen(dirPath);
+    setToggled((prev) => new Map(prev).set(dirPath, !open));
   }
 
   return (
     <aside
       className="studio-sidebar"
+      hidden={hidden}
       aria-label="Workspace Explorer"
       style={width ? { width: `${width}px` } : undefined}
     >
-      <div className="panel-header">Explorer</div>
+      <div className="panel-header">Files</div>
       <div className="tree-container" role="tree">
         {tree.length === 0 ? (
-          <div className="empty-hint">No workspace files loaded.</div>
+          <div className="empty-hint">This folder has no files yet. Files you or the agent add show up here.</div>
         ) : (
           tree.map((node) => (
             <TreeBranch
@@ -158,7 +167,7 @@ export function FileExplorer({
               activePath={activePath}
               dirtyPaths={dirtyPaths}
               gitStatusMap={gitStatusMap}
-              collapsedDirs={collapsedDirs}
+              isOpen={isOpen}
               onToggleDir={handleToggleDir}
               onSelectFile={onSelectFile}
             />

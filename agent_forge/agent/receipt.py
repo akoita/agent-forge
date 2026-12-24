@@ -17,6 +17,7 @@ from agent_forge.workspace_root import relative_to_root
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
+    from pathlib import Path
 
     from agent_forge.agent.journal import JournalEntry
 
@@ -206,6 +207,76 @@ def build_turn_receipt(
         "problems": problems_from_journal(entries_list),
         "model_fallback": _model_fallback(entries_list),
     }
+
+
+def run_receipt(
+    run_id: str,
+    *,
+    pricing_overrides: Mapping[str, Mapping[str, float]] | None = None,
+    workspace_root: str | None = None,
+    base_dir: Path | None = None,
+) -> dict[str, Any] | None:
+    """The receipt of a recorded run, or ``None`` when it left no journal.
+
+    Args:
+        run_id: The run.
+        pricing_overrides: As for :func:`build_turn_receipt`.
+        workspace_root: As for :func:`build_turn_receipt`.
+        base_dir: The folder that holds the runs, when it is not the default one.
+    """
+    from agent_forge.agent.journal import RunJournal
+
+    try:
+        entries = RunJournal(run_id, base_dir=base_dir).load()
+    except (OSError, ValueError):
+        return None
+    if not entries:
+        return None
+    return build_turn_receipt(
+        entries, pricing_overrides=pricing_overrides, workspace_root=workspace_root
+    )
+
+
+def receipt_markdown(receipt: Mapping[str, Any]) -> str:
+    """*receipt* as Markdown, ready for a pull request description."""
+    lines = ["## Changes", ""]
+    if receipt["files"]:
+        lines += ["| File | Added | Removed |", "| --- | ---: | ---: |"]
+        for item in receipt["files"]:
+            lines.append(f"| {_code(item['path'])} | +{item['added']} | -{item['removed']} |")
+    else:
+        lines.append("No file changes.")
+    if receipt["commands"]:
+        lines += ["", "## Commands run", ""]
+        for item in receipt["commands"]:
+            status = "passed" if item["exit_code"] == 0 else f"exit {item['exit_code']}"
+            seconds = item["duration_ms"] / 1000
+            lines.append(f"- {_code(item['command'])}: {status}, {seconds:.1f} s")
+    lines += ["", "## Verification", ""]
+    check = receipt["verification"]
+    if check:
+        reason = f" ({check['reason']})" if check["reason"] else ""
+        verdict = "passed" if check["passed"] else "failed"
+        lines.append(f"- {_code(check['command'] or 'verify')}: {verdict}{reason}")
+    else:
+        lines.append("No independent check ran.")
+    if receipt["problems"]:
+        lines += ["", "## Problems reported", ""]
+        lines += [f"- {item['kind']}: {item['detail']}" for item in receipt["problems"]]
+    calls = receipt["tool_calls"]
+    lines += [
+        "",
+        f"Agent Forge run: {calls} tool call{'' if calls == 1 else 's'}, "
+        f"{receipt['tokens']['total']:,} tokens, ${receipt['cost_usd']:.4f}, "
+        f"{receipt['duration_seconds']:.1f} s.",
+    ]
+    return "\n".join(lines)
+
+
+def _code(text: str) -> str:
+    # One line, and no backtick or bar that would end the code span or table cell.
+    flat = " ".join(text.split()).replace("`", "'").replace("|", "\\|")
+    return f"`{flat}`"
 
 
 def _model_fallback(entries: list[JournalEntry]) -> dict[str, str] | None:

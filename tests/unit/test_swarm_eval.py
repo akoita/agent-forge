@@ -11,8 +11,6 @@ from typing import Any
 
 import pytest
 
-from agent_forge.acp.super_swarms import SwarmService
-from agent_forge.acp.super_threads import ThreadService
 from agent_forge.eval.corpus import BenchmarkTask, resolve_tasks
 from agent_forge.eval.swarm_eval import (
     SPLIT_TASKS,
@@ -24,6 +22,8 @@ from agent_forge.eval.swarm_eval import (
     summarize,
     wilson,
 )
+from agent_forge.super_agent.super_swarms import SwarmService
+from agent_forge.super_agent.super_threads import ThreadService
 from tests.unit.test_super_swarms import _config
 
 

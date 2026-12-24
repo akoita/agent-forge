@@ -4,9 +4,9 @@ import type { ToolCallEntry } from "../components/ToolCallCard";
 export const UNFINISHED_STEP_NOTE = "Did not finish: the turn ended before this step returned.";
 /** Shown when the page lost its connection to the bridge. */
 export const CONNECTION_LOST_NOTE = "Lost the connection to Agent Forge Studio. Reconnecting…";
-/** Shown when the bridge came back with a different token. */
+/** Shown when the bridge no longer knows this browser. */
 export const BRIDGE_RESTARTED_NOTE =
-  "Agent Forge Studio restarted with a new token. Open the link it printed in the terminal, or paste its token above.";
+  "This browser is no longer signed in to Agent Forge Studio. Open the link it printed in the terminal, or paste its token above.";
 
 /**
  * Mark steps that are still running as failed with a note.

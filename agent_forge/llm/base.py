@@ -12,9 +12,10 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.llm.capabilities import ProviderCapabilities
+from agent_forge.token_budget import weighted_tokens
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
 
 
 class Role(Enum):
@@ -55,6 +56,11 @@ class TokenUsage:
     cached_prompt_tokens: int = 0
     reasoning_tokens: int = 0
     reported_cost_usd: float | None = None
+
+    @property
+    def budget_tokens(self) -> int:
+        """Tokens to count against a token budget: cached prompt tokens weigh a tenth."""
+        return weighted_tokens(self.total_tokens, self.cached_prompt_tokens)
 
     def __add__(self, other: TokenUsage) -> TokenUsage:
         """Combine two TokenUsage instances."""
@@ -142,13 +148,18 @@ class LLMResponse:
     It is shown to the person and never added to the recorded reply; the
     reasoning block that carries it is kept in ``reasoning_blocks``.
     """
+    context_tokens: int | None = None
+    """Prompt size of the last request, when several requests produced this reply.
+
+    ``usage`` then adds up all of them. None: ``usage.prompt_tokens`` is the size.
+    """
 
 
 @dataclass
 class LLMConfig:
     """Configuration for a single LLM request."""
 
-    model: str = "gemini-4-hydrogen"
+    model: str = "gemini-helium"
     temperature: float = 0.0
     max_tokens: int = 4096
     top_p: float = 1.0
@@ -163,6 +174,12 @@ class LLMConfig:
     thinking_mode: str | None = None
     thinking_budget_tokens: int | None = None
     thinking_level: str | None = None
+    allow_resume: Callable[[TokenUsage], bool] | None = None
+    """Asked, with the usage so far, before each request that continues a cut-off reply.
+
+    Each such request is billed. None: a cut-off reply is returned as it is.
+    Adapters whose API cannot continue a reply ignore this.
+    """
 
 
 class LLMProvider(ABC):

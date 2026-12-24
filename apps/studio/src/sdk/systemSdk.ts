@@ -227,7 +227,7 @@ export class SystemBuilder {
       profile_id: options?.profile_id ?? null,
       model: options?.model ?? {
         provider: "gemini",
-        model: "gemini-4-hydrogen",
+        model: "gemini-helium",
         temperature: 0.0,
         fallback_models: [],
       },
@@ -346,7 +346,7 @@ export function singleAgentSystem(
         options?.instructions ?? "Complete bounded repository changes and verify locally.",
       model: {
         provider: options?.provider ?? "gemini",
-        model: options?.model ?? "gemini-4-hydrogen",
+        model: options?.model ?? "gemini-helium",
         temperature: 0.0,
         fallback_models: [],
       },

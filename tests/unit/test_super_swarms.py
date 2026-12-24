@@ -10,13 +10,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_forge.acp.super_swarms import SwarmError, SwarmService
-from agent_forge.acp.super_threads import ThreadService
-from agent_forge.acp.supervisor import (
-    NullSandbox,
-    build_supervisor_prompt,
-    create_supervisor_registry,
-)
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.config import ForgeConfig, SuperAgentSettings
 from agent_forge.orchestration.events import Event, EventBus, EventType
@@ -29,11 +22,18 @@ from agent_forge.orchestration.super_swarm import (
     SwarmState,
 )
 from agent_forge.orchestration.worktree import WorktreeManager
+from agent_forge.super_agent.super_swarms import SwarmError, SwarmService
+from agent_forge.super_agent.super_threads import ThreadService
+from agent_forge.super_agent.supervisor import (
+    NullSandbox,
+    build_supervisor_prompt,
+    create_supervisor_registry,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult
+    from agent_forge.super_agent.super_dispatch import DispatchRequest, DispatchResult
 
 _PREFIX = "agent-forge/super"
 
@@ -490,7 +490,7 @@ def test_running_swarm_from_a_stopped_server_is_marked_failed(repo: Path) -> Non
     _threads, swarms = _services(_Members(repo))
     item = swarms.detail(repo, swarm.swarm_id)
     assert item["state"] == "failed"
-    assert item["detail"] == "Stopped when Studio closed."
+    assert item["detail"] == "Stopped when Agent Forge closed."
 
 
 def test_remove_branch_only_touches_its_own_prefix(repo: Path) -> None:
@@ -772,6 +772,37 @@ def test_cancel_swarm_tool_stops_a_running_swarm(repo: Path) -> None:
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("read", ["detail", "list_swarms"])
+def test_reading_a_swarm_as_it_ends_does_not_fail_it(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    """A read that loaded the running swarm just before it ended must not mark it stopped."""
+
+    async def scenario() -> None:
+        workers = _Members(repo, hold={"A", "B"})
+        _, swarms = _services(workers)
+        sid = swarms.create(
+            repo, title="T", goal="G", pattern="best_of_n", members=_members("A", "B")
+        )["id"]
+        await swarms.approve(repo, sid)
+        before_the_end = swarms._load(repo)
+        assert before_the_end.get_swarm(sid).state.value == "running"
+        workers.gate.set()
+        async with asyncio.timeout(30):
+            while swarms._load(repo).get_swarm(sid).state.value == "running":
+                await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)
+
+        fresh = swarms._load
+        loads = [before_the_end]
+        monkeypatch.setattr(swarms, "_load", lambda root: loads.pop() if loads else fresh(root))
+        seen = swarms.detail(repo, sid) if read == "detail" else swarms.list_swarms(repo)[0]
+        assert seen["state"] == "selecting"
+        assert fresh(repo).get_swarm(sid).state.value == "selecting"
+
+    asyncio.run(scenario())
+
+
 # -- HTTP routes ------------------------------------------------------------
 
 
@@ -784,7 +815,9 @@ def test_swarm_routes_list_compare_choose_and_merge(
     from agent_forge.acp.ws_transport import create_acp_ws_app
 
     monkeypatch.setenv("AGENT_FORGE_ACP_TOKEN", "test-token")
-    monkeypatch.setattr("agent_forge.acp.super_swarms.build_judge_policy", lambda _cfg: None)
+    monkeypatch.setattr(
+        "agent_forge.super_agent.super_swarms.build_judge_policy", lambda _cfg: None
+    )
     workers = _Members(repo, edits={"A": "VALUE = 2\n", "B": "VALUE = 3\n"})
     config = _config()
     app = create_acp_ws_app(

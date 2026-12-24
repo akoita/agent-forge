@@ -6,17 +6,18 @@ import asyncio
 import json
 import os
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from agent_forge.acp import ACPServer, ACPSession
-from agent_forge.acp import checkpoints as cp_module
-from agent_forge.acp.checkpoints import CheckpointStore, git_available
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.session import SessionStore
 from agent_forge.llm.base import Message, Role
 from agent_forge.orchestration.events import Event, EventType
+from agent_forge.workspace_history import store as cp_module
+from agent_forge.workspace_history.store import CheckpointStore, git_available
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -40,6 +41,41 @@ def _tree(folder: Path) -> dict[str, tuple[bytes, int]]:
 
 
 class TestCheckpointStore:
+    def test_patch_since_applies_to_the_start(self, tmp_path: Path) -> None:
+        """The patch holds edits, binary files and deletions, and git can apply it."""
+        ws, copy = tmp_path / "ws", tmp_path / "copy"
+        for folder in (ws, copy):
+            folder.mkdir()
+            (folder / "edit.txt").write_text("one\n")
+            (folder / "gone.txt").write_text("bye\n")
+        store = CheckpointStore(ws, tmp_path / "store")
+        start = store.snapshot("s", turn=0, kind="turn")
+        assert start is not None
+        assert store.patch_since(start.id) == ""
+        (ws / "edit.txt").write_text("two\n")
+        (ws / "image.bin").write_bytes(bytes(range(256)))
+        (ws / "gone.txt").unlink()
+        subprocess.run(
+            ["git", "apply", "-"],  # noqa: S607
+            cwd=copy,
+            input=store.patch_since(start.id).encode(),
+            check=True,
+        )
+        assert _tree(copy) == _tree(ws)
+
+    def test_two_windows_on_one_folder_take_turns(self, tmp_path: Path) -> None:
+        """Each window has its own store object over the same git index."""
+        ws = tmp_path / "ws"
+        ws.mkdir()
+        for n in range(20):
+            (ws / f"f{n}.txt").write_text("x" * 1000)
+        stores = [CheckpointStore(ws, tmp_path / "store") for _ in range(6)]
+        with ThreadPoolExecutor(len(stores)) as pool:
+            taken = list(
+                pool.map(lambda i: stores[i].snapshot(f"s{i}", turn=1, kind="turn"), range(6))
+            )
+        assert all(taken)
+
     def test_restore_is_byte_for_byte(self, tmp_path: Path) -> None:
         ws = tmp_path / "ws"
         (ws / "src").mkdir(parents=True)

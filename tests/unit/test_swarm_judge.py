@@ -8,9 +8,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_forge.acp.super_swarms import SwarmError
-from agent_forge.acp.supervisor import NullSandbox, create_supervisor_registry
-from agent_forge.acp.swarm_judge import JudgeCandidate, build_judge_policy, run_tournament
 from agent_forge.config import ForgeConfig, ProviderSettings, SuperAgentSettings
 from agent_forge.llm.credentials import ResolvedKey
 from agent_forge.orchestration.decisions import (
@@ -21,6 +18,9 @@ from agent_forge.orchestration.decisions import (
     LLMDecisionPolicy,
     unanswered,
 )
+from agent_forge.super_agent.super_swarms import SwarmError
+from agent_forge.super_agent.supervisor import NullSandbox, create_supervisor_registry
+from agent_forge.super_agent.swarm_judge import JudgeCandidate, build_judge_policy, run_tournament
 from tests.unit.test_super_swarms import (
     _init_repo,
     _Members,
@@ -173,7 +173,7 @@ def test_judge_reads_summaries_and_a_cut_diff_not_transcripts() -> None:
 def test_judge_policy_uses_the_decision_model_with_the_llm_as_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("agent_forge.acp.swarm_judge.remembered_model", lambda _p: None)
+    monkeypatch.setattr("agent_forge.super_agent.swarm_judge.remembered_model", lambda _p: None)
     monkeypatch.setenv("TEST_LLM_KEY", "k1")
     monkeypatch.setenv("TEST_OR_KEY", "k2")
     cfg = ForgeConfig(

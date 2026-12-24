@@ -35,7 +35,7 @@ class ModelConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     provider: str = Field(default="gemini", min_length=1, max_length=64)
-    model: str = Field(default="gemini-4-hydrogen", min_length=1, max_length=128)
+    model: str = Field(default="gemini-helium", min_length=1, max_length=128)
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     reasoning_effort: str | None = None
     fallback_models: list[str] = Field(default_factory=list)

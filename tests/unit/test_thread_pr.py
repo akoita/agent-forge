@@ -14,8 +14,8 @@ import httpx
 import pytest
 import respx
 
-from agent_forge.acp import thread_pr
-from agent_forge.acp.thread_pr import (
+from agent_forge.super_agent import thread_pr
+from agent_forge.super_agent.thread_pr import (
     PullRequestError,
     folder_info,
     open_pull_request,
@@ -222,6 +222,14 @@ async def test_open_pull_request_pushes_then_opens_into_the_current_branch(
         "base": "develop",
         "repo": "acme/app",
     }
+
+
+async def test_open_pull_request_leaves_out_where_the_project_is(
+    github_repo: Path, tools: dict[str, Any]
+) -> None:
+    body = f"Fixes {github_repo}/a.txt, seen in /home/zelda/log.txt"
+    await open_pull_request(github_repo, branch="thread/t1", title="T", body=body)
+    assert tools["create_args"]["body"] == "Fixes ./a.txt, seen in ~/log.txt"
 
 
 async def test_open_pull_request_without_a_url_in_the_output(

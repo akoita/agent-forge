@@ -31,6 +31,11 @@ class CreatePRTool(Tool):
         return "Create a GitHub pull request for the current repository via the GitHub API"
 
     @property
+    def sends_text_outside(self) -> bool:
+        """The title and body go to GitHub."""
+        return True
+
+    @property
     def parameters(self) -> dict[str, Any]:
         return {
             "type": "object",

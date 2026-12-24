@@ -1,4 +1,4 @@
-"""Studio-aware error messages with recovery actions (#328)."""
+"""Error messages with recovery actions (#328)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 
-from agent_forge.acp.error_catalog import describe_error, strip_cli_advice
 from agent_forge.acp.protocol import map_stream_event_to_acp_updates
+from agent_forge.error_catalog import describe_error, strip_cli_advice
 from agent_forge.llm.errors import retries_exhausted_message
 from agent_forge.orchestration.event_stream import StreamEvent
 
@@ -68,6 +68,14 @@ def _quota_message() -> str:
             "LLMAuthError",
             "invalid_key",
             ["add_key", "switch_provider"],
+        ),
+        (
+            "Anthropic refused the request (HTTP 403): Access restricted by network policy. "
+            "The key may still be valid: a network policy, region or key permission can "
+            "cause this. Check ANTHROPIC_API_KEY and where the request comes from.",
+            "LLMAuthError",
+            "request_refused",
+            ["switch_provider", "add_key"],
         ),
         (
             "Missing API key environment variable 'GEMINI_API_KEY' for 'gemini'",
@@ -165,7 +173,7 @@ def test_known_errors_get_a_title_cause_and_actions(
 def test_keys_are_named_in_the_cause() -> None:
     info = describe_error("Anthropic authentication failed (HTTP 401). Check ANTHROPIC_API_KEY.")
     assert "ANTHROPIC_API_KEY" in info.cause
-    assert "Replace the key in Studio" in info.cause
+    assert "Replace the key" in info.cause
 
 
 def test_strip_cli_advice_keeps_the_provider_explanation() -> None:
@@ -271,7 +279,7 @@ def test_unknown_sandbox_failure_shows_dockers_reason() -> None:
 
 
 def test_out_of_date_bundled_image_offers_the_build() -> None:
-    from agent_forge.acp.error_catalog import describe_error
+    from agent_forge.error_catalog import describe_error
 
     info = describe_error(
         "Sandbox image 'agent-forge-sandbox:go' is out of date: it was built from an older "

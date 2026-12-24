@@ -4,7 +4,24 @@ An offline pilot that tells a release owner which decisions a change reopens, wh
 
 Run it as a command, or call the library: `load_inputs(Path(...))` validates an input file (raising `InputError`), `evaluate_impact(...)` scopes decisions and approvals, and `evaluate_checks(...)` matches saved evidence.
 
+The Software Factory continues as decision records prepared by a portable skill ([ADR-054](../../docs/adr/054-software-factory-decision-records-as-portable-skills.md), [feature page](../../docs/features/software-factory.md)). This evaluator is the earlier experiment.
+
 **Status: stopped after v1.** Replayed over 234 changes of this repository, the evaluator surfaced no review that normal PR review missed, which meets the stop rule of ADR-053. See the [dogfood report](../../docs/eval/software-factory-dogfood-2026-12.md). The code stays as a documented experiment, and `dogfood/` reproduces the result.
+
+A small follow-up trial ([#699](https://github.com/akoita/agent-forge/issues/699)) adds [probe facts](#read-facts-from-a-probe-command), which see a change in behaviour that leaves every file value untouched. It adds no gate, signing or UI.
+
+**Probe trial result: stopped (2026-12-16).** One reviewer reviewed eight changes to a real TypeScript project blind, in two rounds, before seeing the pilot's report. Five changes hid a change in behaviour and three were controls.
+
+| Detector | Hidden changes found (of 5) | False alerts (of 3 controls) |
+| --- | --- | --- |
+| Blind review | 5 | 0 |
+| Pilot with three probes | 3 | 0 |
+
+- The pilot flagged nothing the reviewer had missed. Both of its misses fell outside every probe.
+- The project's own unit tests already failed on the three hidden changes of the first round. A probe on a decision that already has a test repeats that test.
+- Review took 38 minutes. Writing the decisions, probes and changes took about 75.
+
+The stop rule of ADR-053 is met again. Limits: one reviewer who knew a change might be hidden, and a well-tested project. Tracking: ABO-109.
 
 ## Run the pilot command
 
@@ -92,7 +109,7 @@ The price change reopens the budget decision for the budget owner, keeps the dat
 | `1` | A decision is open, or a check is blocked or not evaluated. |
 | `2` | The input or report file is missing or invalid. The error goes to stderr and nothing to stdout. |
 
-Omit `--report` when there is no saved run: the check is then blocked as `missing`. `--repo PATH` names the Git repository for sourced facts (default: the current directory). The command never calls a model, never runs a command taken from a report, and never writes approvals. A CI step can use the exit code ([#683](https://github.com/akoita/agent-forge/issues/683)).
+Omit `--report` when there is no saved run: the check is then blocked as `missing`. `--repo PATH` names the Git repository for sourced facts (default: the current directory). The command never calls a model, never runs a command taken from a report, and never writes approvals. It runs a command only for a [probe fact](#read-facts-from-a-probe-command), only with `--run-probes`, and only in the sandbox. A CI step can use the exit code ([#683](https://github.com/akoita/agent-forge/issues/683)).
 
 ## Input contract
 
@@ -101,10 +118,11 @@ Omit `--report` when there is no saved run: the check is then blocked as `missin
 | `schema_version` | Required literal `software-factory-input-v0`. |
 | `baseline`, `proposed` | Fact maps. A fact may appear on one side only, when it is added or removed. Values are strings, integers, booleans, or null. Consumers should compare values by both type and value. The synthetic example represents price in integer microdollars and retention in integer days. |
 | `requirements` | Each record has an `id` and a `description`. |
-| `decisions` | Each record has an `id`, `requirement_ids`, `fact_ids`, `check_ids`, and a `reviewer_role`. References are unique and resolve within the file. Fact IDs resolve against `baseline`, `proposed` or `fact_sources`. |
+| `decisions` | Each record has an `id`, `requirement_ids`, `fact_ids`, `check_ids`, and a `reviewer_role`. References are unique and resolve within the file. Fact IDs resolve against `baseline`, `proposed`, `fact_sources` or `fact_probes`. |
 | `checks` | Each record has an `id` and the approved `command`. Commands are stored as data. |
 | `prior_approvals` | Each record has an `id`, `decision_id`, `reviewer_role`, and `reviewed_inputs`. The role matches the decision and the reviewed inputs cover exactly its fact IDs. Values describe what the reviewer saw and can differ from current facts. |
 | `candidate` | The expected `base_revision` (full lowercase 40- or 64-character Git object ID), submitted `patch` (inline diff string), and selected `check_id`. The three expectations come from the input records independently of any saved evidence. Use `candidate.patch_bytes` for byte comparison. |
+| `fact_probes` | Optional. Each record has an `id` (the fact ID) and a `command`. See [Read facts from a probe command](#read-facts-from-a-probe-command). |
 | `fact_sources` | Optional. Each record has an `id` (the fact ID), a repository-relative `path`, and an RFC 6901 JSON `pointer`. See [Read facts from the repository](#read-facts-from-the-repository). |
 
 IDs start with a lowercase letter and use lowercase letters, digits, hyphens, or underscores. Record IDs are unique within their collection. The loader rejects duplicate JSON keys, unsupported versions, unknown fields, invalid references, and malformed records. Loading inputs does not check whether the Git revision exists or the patch applies; reading sourced facts does. Fixtures use invented revisions and terms.
@@ -130,6 +148,49 @@ Hand-written facts can disagree with the patch. Give a fact a source instead, an
 | The file or pointer exists on neither side | `unavailable`, decision reason `source_unavailable`. |
 | The patch does not apply, the file is not valid JSON or TOML, or the value has another type | `unavailable`, decision reason `source_unavailable`. |
 | The repository is not a Git repository or lacks the base revision | Exit code `2`. |
+
+## Read facts from a probe command
+
+A file value cannot show a change in behaviour. Code can send data somewhere else while every setting stays the same. A probe fact asks the code directly:
+
+```json
+"fact_probes": [
+  {"id": "document_destination", "command": "python helper/probe.py"}
+]
+```
+
+The command prints one JSON value: a string, integer, boolean or null. Run the pilot with `--run-probes`:
+
+```sh
+python -m plugins.software_factory --inputs CASE.json --repo PATH --run-probes
+```
+
+```mermaid
+flowchart LR
+  Repo["Repository"] --> Base["Copy: base revision"]
+  Repo --> Proposed["Copy: base revision + patch"]
+  Base --> RunA["Sandbox, network off:\nrun the probe"]
+  Proposed --> RunB["Sandbox, network off:\nrun the probe"]
+  RunA --> Old["old value"]
+  RunB --> New["new value"]
+  Old --> Impact["Impact evaluator"]
+  New --> Impact
+```
+
+- Each probe runs twice, in two temporary copies of the repository: the base revision, and the base revision with `candidate.patch` applied. The repository's working tree is never changed.
+- Each copy also receives the repository's untracked files, such as installed dependencies or the probe script itself. Tracked files always come from Git, never from the working tree. Untracked files are copied, so keep secrets out of the repository folder.
+- The command runs in the Agent Forge sandbox with the network off and no environment variables passed in. The backend follows the usual `auto` choice, and nothing ever runs unsandboxed. `--probe-timeout SECONDS` bounds each run (default 120).
+- A probed fact must not also appear in `baseline`, `proposed` or `fact_sources`.
+- The report gains a `probes` list. Each entry binds the value to its `command`, the `base_revision` and the `patch_sha256` of the candidate patch, and says whether it `ran`.
+
+| Situation | Result |
+| --- | --- |
+| `--run-probes` is not given | `unavailable`, decision reason `source_unavailable`. No command runs. |
+| The probe exits non-zero, times out or the sandbox cannot start | `unavailable`, decision reason `source_unavailable`. |
+| The output is not one JSON value, has another type or is over 4096 bytes | `unavailable`, decision reason `source_unavailable`. |
+| The patch does not apply | `unavailable`, decision reason `source_unavailable`. |
+
+A probe is as deterministic as its command. Write it to call the code with fixed, synthetic input and no clock, network or random value.
 
 ## Evaluate decision impact
 
@@ -176,4 +237,4 @@ Run from the repository root with the development dependencies installed. `make 
 python -m pytest -q plugins/software_factory/tests
 ```
 
-The tests use the [price-only](fixtures/price-only.json), [retention-only](fixtures/retention-only.json), and [unrelated](fixtures/unrelated.json) cases, plus variants for combined changes, sourced facts read from a temporary Git repository, a revert, a stale approval, and added or removed facts. `tests/test_cli.py` runs the command above on each acceptance case twice and checks the output is byte-identical. Each case has a matching saved report (`fixtures/<case>.run.json`). The unrelated candidate also pairs with successful reports for a [different base revision](fixtures/wrong-revision.run.json), a [different patch](fixtures/wrong-patch.run.json) and a [different command](fixtures/wrong-command.run.json).
+The tests use the [price-only](fixtures/price-only.json), [retention-only](fixtures/retention-only.json), and [unrelated](fixtures/unrelated.json) cases, plus variants for combined changes, sourced facts read from a temporary Git repository, probe facts for a code-only change and a control change (`tests/test_probes.py`), a revert, a stale approval, and added or removed facts. `tests/test_cli.py` runs the command above on each acceptance case twice and checks the output is byte-identical. Each case has a matching saved report (`fixtures/<case>.run.json`). The unrelated candidate also pairs with successful reports for a [different base revision](fixtures/wrong-revision.run.json), a [different patch](fixtures/wrong-patch.run.json) and a [different command](fixtures/wrong-command.run.json).

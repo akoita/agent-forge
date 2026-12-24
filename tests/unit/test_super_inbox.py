@@ -7,14 +7,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from agent_forge.acp.super_inbox import (
-    InboxError,
-    failed_check_command,
-    find_item,
-    fix_thread_request,
-    inbox_view,
-    resolve_item,
-)
 from agent_forge.orchestration.super_agent import (
     AttentionBudget,
     ProjectInput,
@@ -23,6 +15,14 @@ from agent_forge.orchestration.super_agent import (
     TicketState,
 )
 from agent_forge.orchestration.super_agent_store import close_settled_inbox_items
+from agent_forge.super_agent.super_inbox import (
+    InboxError,
+    failed_check_command,
+    find_item,
+    fix_thread_request,
+    inbox_view,
+    resolve_item,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING
 import pytest
 
 from agent_forge.acp.git_repo import (
-    describe_remote,
     parse_branch_header,
     parse_remote_urls,
     pick_remote,
     remote_links,
 )
 from agent_forge.acp.workspace import WorkspaceBridge
+from agent_forge.git_remote import describe_remote
 
 if TYPE_CHECKING:
     from pathlib import Path

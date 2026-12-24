@@ -6,7 +6,7 @@ Run several Super-Agent threads on one goal under one cost and time cap, and int
 
 A swarm runs several threads on one goal and ends in one integration ([RFC-007](../rfcs/007-agent-swarms.md)). Swarms are off by default. Turn them on in one of two ways:
 
-- **In Studio, for one folder:** open the Super-Agent, click the **Swarms** chip in its header, then **Turn on swarms**. Studio remembers the choice for that folder, and it wins over the config. The chip also lists the folder's swarms.
+- **In Studio, for one folder:** switch to the **Super-Agent**, open **Threads → Swarms** in the top bar, then **Turn on swarms**. Studio remembers the choice for that folder, and it wins over the config. The same place lists the folder's swarms.
 - **For every folder:** set `super_agent.swarms_enabled = true` in `agent-forge.toml`.
 
 The change applies from your next message to the Super-Agent.
@@ -107,7 +107,7 @@ A started swarm shows as one card in the Super-Agent chat, with every member's m
 - **Best-of-N:** **Compare** opens the ready members side by side: check result, change size, the worker's note, the patch, and a **Judge's pick** badge with its confidence and reason. Choose one, then **Merge**; Studio discards the others.
 - **Split:** the view shows each part's order, whether it is on the swarm branch, the whole-goal check, and **Merge all parts**.
 - **Review and hypothesis:** the view lists each claim or hypothesis with its verdict and evidence, and **Start a fix thread**.
-- **Stop swarm** cancels a swarm at any point. **Show swarms** in the command palette opens the newest swarm, and the **Swarms** row above the chat lists them all.
+- **Stop swarm** cancels a swarm at any point. **Show swarms** in the command palette opens the newest swarm, and **Threads → Swarms** lists them all.
 
 | Swarm HTTP route | Purpose |
 | --- | --- |

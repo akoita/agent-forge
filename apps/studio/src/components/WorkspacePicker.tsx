@@ -1,4 +1,4 @@
-import { ArrowUp, Folder, FolderOpen, FolderPlus } from "lucide-react";
+import { ArrowUp, Folder, FolderOpen, FolderPlus, MessageSquare } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { DialogHeader } from "./DialogHeader";
 import type { FolderListing } from "../types/workspace";
@@ -10,8 +10,12 @@ interface WorkspacePickerProps {
   /** Path of the workspace open now, or "" when none is open. */
   currentRoot: string;
   busy: boolean;
+  /** Title of the conversation to move into the folder; absent when the dialog opens a folder. */
+  moving?: string;
   browse: (path: string) => Promise<FolderListing>;
   onOpenFolder: (path: string, create: boolean) => Promise<void>;
+  /** Start a conversation that needs no folder. */
+  onStartScratch?: () => Promise<void>;
   /** Close without changing folder, even while no folder is open. */
   onCancel: () => void;
 }
@@ -24,8 +28,10 @@ export function WorkspacePicker({
   initialPath,
   currentRoot,
   busy,
+  moving,
   browse,
   onOpenFolder,
+  onStartScratch,
   onCancel,
 }: WorkspacePickerProps) {
   const [pathInput, setPathInput] = useState(initialPath);
@@ -81,6 +87,15 @@ export function WorkspacePicker({
     }
   }
 
+  async function startScratch(): Promise<void> {
+    setError("");
+    try {
+      await onStartScratch?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start a conversation.");
+    }
+  }
+
   function handleOpenSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const target = pathInput.trim();
@@ -116,7 +131,7 @@ export function WorkspacePicker({
       >
         <DialogHeader
           titleId="workspace-picker-title"
-          title="Open a folder"
+          title={moving ? "Move to a project" : "Open a folder"}
           icon={FolderOpen}
           onClose={onCancel}
           closeLabel="Close folder picker"
@@ -157,7 +172,12 @@ export function WorkspacePicker({
 
         <div className="dialog-body">
           <p className="dialog-hint">
-            {currentRoot ? (
+            {moving ? (
+              <>
+                Pick the project where “{moving}” carries on. Its files are copied there and never replace one of
+                yours.
+              </>
+            ) : currentRoot ? (
               <>
                 Open now: <code>{currentRoot}</code>
               </>
@@ -228,16 +248,29 @@ export function WorkspacePicker({
                 disabled={busy || !newFolderName.trim()}
               >
                 <FolderPlus size={14} aria-hidden="true" />
-                Create and open
+                {moving ? "Create and move" : "Create and open"}
               </button>
             </div>
           </form>
         </div>
 
         <footer className="dialog-footer">
-          <span className="dialog-footer-meta" title={browsing}>
-            {browsing}
-          </span>
+          {onStartScratch ? (
+            <button
+              type="button"
+              className="btn-secondary btn-with-icon"
+              disabled={busy}
+              title="Start a conversation that belongs to no project"
+              onClick={() => void startScratch()}
+            >
+              <MessageSquare size={14} aria-hidden="true" />
+              Start without a project
+            </button>
+          ) : (
+            <span className="dialog-footer-meta" title={browsing}>
+              {browsing}
+            </span>
+          )}
           <div className="dialog-footer-actions">
             <button type="button" className="btn-secondary" onClick={onCancel}>
               Cancel
@@ -248,7 +281,7 @@ export function WorkspacePicker({
               className="btn-primary"
               disabled={busy || !pathInput.trim()}
             >
-              {busy ? "Opening..." : "Open"}
+              {moving ? (busy ? "Moving..." : "Move here") : busy ? "Opening..." : "Open"}
             </button>
           </div>
         </footer>

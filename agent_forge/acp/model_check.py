@@ -11,7 +11,7 @@ import time
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.acp.error_catalog import describe_error
+from agent_forge.error_catalog import describe_error
 from agent_forge.llm.base import LLMConfig, Message, Role
 
 if TYPE_CHECKING:

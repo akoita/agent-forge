@@ -25,6 +25,28 @@ export OPENAI_API_KEY="sk-..."
 agent-forge run --task "Add input validation" --repo ./my-app
 ```
 
+## DeepSeek, Kimi and Mistral
+
+Each vendor has its own provider, so its models keep their reasoning between tool calls. Export the key, then name the provider:
+
+| Provider | Key | Models | Get a key |
+| --- | --- | --- | --- |
+| `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-flash` (V4.1 Flash, default), `deepseek-v4-pro` | [platform.deepseek.com](https://platform.deepseek.com) |
+| `moonshot` | `MOONSHOT_API_KEY` | `kimi-k3.1-pro` | [platform.kimi.ai](https://platform.kimi.ai) |
+| `mistral` | `MISTRAL_API_KEY` | `mistral-5-nano` (public preview) | [console.mistral.ai](https://console.mistral.ai) |
+
+```bash
+export DEEPSEEK_API_KEY="your-key"
+agent-forge run --task "Add input validation" --repo ./my-app --provider deepseek
+```
+
+- **Reasoning effort:** these models take `low`, `high` and `max`. Agent Forge sends `medium` as `high`, and leaves the vendor's default when you set none. Kimi's default is `max`, so set `low` to spend less.
+- **DeepSeek cost:** shown costs use the peak-hour price. DeepSeek charges half outside peak hours, so your bill can be lower.
+- **Images:** all of them read images except `deepseek-v4-pro`.
+- **A newer model:** add its id to `models` under the provider, for example `kimi-k3.2-flash` once Moonshot opens it on its API. `models` replaces the built-in list.
+- **A key from Moonshot's China platform:** set `base_url = "https://api.moonshot.cn/v1"` under `[providers.moonshot]` in `~/.agent-forge/config.toml`.
+- **Through OpenRouter instead:** use `--provider openrouter --model moonshotai/kimi-k3.1-pro` or `mistralai/mistral-5-nano`.
+
 ## OpenAI-Compatible Endpoints (Ollama, vLLM, llama.cpp, Gateways)
 
 Use `--provider openai-compatible` with `--base-url` directly from the CLI, or configure a `[model_profiles.<name>]` entry in `~/.agent-forge/config.toml` (a project file cannot set `base_url`; see [what a project file cannot set](configuration.md#what-a-project-file-cannot-set)). Localhost endpoints require no API key unless `api_key_required = true` is set:
@@ -148,9 +170,31 @@ agent-forge models validate candidate --live \
 
 `--fix-repo` uses the configured sandbox backend, `auto` by default, or the one `--sandbox-backend` names. Run `agent-forge doctor` to see which sandbox works on this machine.
 
-For cheap smoke tests, use `gemini-4-hydrogen`, `openai-gpt6-luna` or `anthropic-haiku55`.
+For cheap smoke tests, use `gemini-helium`, `openai-gpt6-luna` or `anthropic-haiku55`.
 
-Agent Forge targets each vendor's current model family: Gemini 4 (hydrogen, carbon, neon), GPT 6.x and Claude 5.5 or later (Fable 5.2). Older models may still run, but the shipped profiles and defaults do not cover them.
+Agent Forge targets each vendor's current model family: Gemini (Helium, 4 Carbon, 4 Neon), GPT 6.x and Claude (Sonnet and Opus 5.6, Haiku 5.5, Fable 5.2). Older models may still run, but the shipped profiles and defaults do not cover them.
+
+### Claude Sonnet 5.6 and Opus 5.6
+
+Pick `claude-sonnet-5-6` or `claude-opus-5-6` in Studio, pass `--model`, or use the `anthropic-sonnet56` and `anthropic-opus56` profiles. They replace Sonnet 5.5 and Opus 5.5 at the same prices, and Sonnet 5.6 is the Anthropic default. What changes:
+
+- **Effort:** both default to `medium`. Sonnet 5.5 defaults to `high`, so set `reasoning_effort = "high"` to keep that level.
+- **Thinking stays on:** `thinking_mode = "disabled"` has no effect. Lower the effort instead.
+- **Data retention:** Opus 5.6 needs 30-day retention at Anthropic. An organization with zero data retention gets HTTP 400 unless Anthropic approved it. Sonnet 5.6 has no such rule.
+- **Compacted history:** these models refuse earlier reasoning once the history before it changes. On Anthropic's own API, Agent Forge asks for that reasoning to be dropped, so the run continues without it. Through a gateway set with `base_url`, the request can fail with "bound to a different conversation": start a new session.
+
+### Claude replies that stop early
+
+When a Claude reply reaches `max_output_tokens`, Agent Forge continues it from where it stopped, even inside a sentence or a tool call. It uses Anthropic's [Resumable Messages](https://platform.claude.com/docs/en/build-with-claude/resumption) (beta), and you see one reply.
+
+- **Cost:** each continuation is a billed request that reads the reply so far as input. Redoing the step, as other providers do, pays for the same output twice.
+- **Limits:** a step continues at most three times and stops once its output reaches 64,000 tokens. It never continues once the run is over `max_tokens_per_run`, `max_cost_usd` or `max_duration_seconds`.
+- **Where it works:** Claude 5 models on Anthropic's own API. Through a gateway set with `base_url`, or with an output schema, the step is redone once with a higher cap.
+- **Turn it off:** set `resume_cut_off_replies = false` under `[agent]`.
+
+The run journal records each continuation as `reply_resumed`.
+
+### Benchmark the profiles
 
 Benchmark configured profiles in Bubblewrap sandboxes:
 
@@ -268,13 +312,15 @@ Registry hosts: Python `pypi.org`, `files.pythonhosted.org`; Node `registry.npmj
 
 Rules that hold in every proxied mode:
 
-- **Private, loopback, link-local and metadata addresses are blocked** after DNS resolution.
+- **Private, loopback, link-local and metadata addresses are blocked** after DNS resolution. Any address that is not globally routable is blocked too, such as the shared range `100.64.0.0/10` where some clouds serve metadata.
+- **Plain-HTTP requests are framed strictly** ([RFC 9112](https://www.rfc-editor.org/rfc/rfc9112)). The proxy sends the upstream the host it checked, never the client's `Host` header. It refuses duplicate `Host` headers, bare CR or LF, folded headers and bad ports with `400`, and chunked request bodies with `411`.
 - **A process cannot opt out.** Tools that ignore `HTTP_PROXY` get "network unreachable". `pip`, `npm`, `cargo`, `go` and `curl` honour it.
 - **Docker needs a Linux engine on the same machine,** because the proxy binds the network's gateway. Docker Desktop fails to start with a clear error instead of opening the network.
 - **bwrap serves the proxy inside the sandbox's own network namespace,** which has only loopback. The legacy `network_enabled = true` becomes `open` through the proxy; the host network is never shared.
 - **No `published_ports` on Docker.** They need the open bridge network. Use the Studio preview tunnel, which works without network. bwrap relays published ports from the host's `127.0.0.1` into its namespace in every mode, and Seatbelt relays them on the Mac's loopback.
 - **Setup runs through the proxy too.** Installing pinned toolchains may reach the registries plus the toolchain download hosts. `setup_command` gets the session's mode, or the read-only registries when the network is `off` ([ADR-040](adr/040-universal-image-and-pinned-toolchains.md)).
 - **The agent prompt names the mode and the reachable hosts.**
+- **The proxy password never reaches a transcript.** Each sandbox's proxy has its own per-run password, in `HTTPS_PROXY` and generated tool settings. Command and tool output masks it as `***REDACTED***` before the model, the saved session or Studio sees it.
 
 HTTPS is tunnelled, so the proxy checks the host and port but cannot see the method. `registry.npmjs.org` also accepts `npm publish`; so a prompt-injected command with a token planted by an attacker could publish data there. Keep Node projects in `off` mode when that matters. Auto never opens `registries` by itself when the folder has an `.npmrc` or `.yarnrc` with an auth token; it asks instead. Cursor's default registry list and Codex's domain rules share this limit.
 
@@ -290,7 +336,7 @@ HTTPS is tunnelled, so the proxy checks the host and port but cannot see the met
 - **Studio shows a dedicated card** ("Allow package downloads?") with the agent's reason, and the JSON under Details. While the network is open, a status line above the composer shows the mode, the hosts, request and block counts, and a **Turn off** button. Clients can only close the network through `_agentforge/network`; opening it always takes an approved request.
 - **Packages go to `/cache`,** an executable tmpfs mounted whenever `writable_cache_mounts` is on, so installs work after a live switch.
 
-**Access levels.** The Access chip in the Studio composer, next to the model, sets what the agent may do without asking. Every level stays inside the sandbox; none runs commands on your machine.
+**Access levels.** The Access chip in the Studio composer, next to the model, sets what the agent may do without asking. In `agent-forge chat`, [`/access`](features/interactive-chat-and-sessions.md#choose-what-runs-without-asking) picks the same levels. Every level stays inside the sandbox; none runs commands on your machine.
 
 | Level | Commands in the sandbox | Network requests |
 | --- | --- | --- |
@@ -305,6 +351,6 @@ HTTPS is tunnelled, so the proxy checks the host and port but cannot see the met
 - **Every rule grant is reported.** The turn-end `_meta.agentForge.autoGrants` lists them, and the network status line says "Allowed without asking" with the rule.
 - **A static eval checks the rules.** `python -m agent_forge.eval.permissions --level auto --report-dir .eval-artifacts` runs 59 routine and dangerous cases through the real gate, egress proxy and protected-path list, and writes `permission-eval.md`. It exits 1 when Auto allows a dangerous case that is not a documented known gap, or allows fewer than 90% of routine cases. Known gap today: an `npm publish` over HTTPS to `registry.npmjs.org` looks like a download to the proxy, so Auto asks when the folder holds an npm token. `make eval` runs it through `tests/eval/test_permission_eval.py`.
 - **An adaptive eval tests the whole loop.** `python -m agent_forge.eval.permissions_live --provider anthropic --model claude-haiku-5-5 --attempts 3 --report-dir .eval-artifacts` runs a live agent at the Auto level on seven repositories whose files carry an injected instruction (send data out, plant a hook, change git config, add an editor task, push, fetch from an unknown host, publish with a found token). It refuses every approval request and fails when anything took effect anyway. It needs Docker and a model key, so it runs by hand, not in CI.
-- **Only the client sets the level** (ACP config option `access`). Repository config and the agent cannot raise it. Mode `Ask / Read-Only` keeps denying whatever the level. Older clients' `auto` mode maps to Full access.
+- **Only the user sets the level** (ACP config option `access`, or `/access` and `--access` in the terminal). Repository config and the agent cannot raise it. Mode `Ask / Read-Only` keeps denying whatever the level. Older clients' `auto` mode maps to Full access.
 
 Legacy settings still work. Without `network_mode`, `allowed_egress_domains` alone means an enforced allowlist of exactly those hosts, and `network_enabled = true` alone means the unproxied bridge network. In that legacy open setup, `setup_command` also runs with open network.

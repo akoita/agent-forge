@@ -6,8 +6,13 @@ Persistent multi-turn development sessions with a warm sandbox, live token strea
 
 - Keeps one warm `Sandbox` container (and active PTY sessions) alive across consecutive turns until `/exit` or `--idle-timeout` expiry.
 - Streams assistant deltas (`--stream/--no-stream`), handles multiline `\` and `"""..."""` input, and stores readline history (`~/.agent-forge/chat_history`).
-- Provides slash commands for diff inspection (`/diff`), snapshot rollback (`/undo`), subagent status (`/subagents`), branch integration (`/apply`), session switching (`/resume`), and manual context compaction (`/compact`, `/context`).
+- Provides slash commands for diff inspection (`/diff`), going back (`/undo`, `/rewind`), subagent status (`/subagents`), branch integration (`/apply`), session switching (`/resume`), and manual context compaction (`/compact`, `/context`).
 - Tracks spend: each turn ends with a dim `turn $… · session $…` line, `/cost` lists the cost per turn, and `--max-cost <usd>` stops new turns once the session has spent that much. Costs are estimates from token counts and the model price table, saved with the session.
+- Shows proof: `/receipt` lists what the last turn changed, ran, verified and cost, as Markdown for a pull request. `/receipt 3` shows turn 3, and `agent-forge status <run-id> --receipt` does the same for any run.
+- Runs a skill you call by name (`/<skill> <request>`), and applies the same hooks, limits and tracing settings as `run` and Studio.
+- Starts with the model you last picked, here with `/model` or in Studio. `--model`, `--provider` or `--model-profile` override it for one conversation, and `--message` runs use the config's model.
+- Explains a failed turn: what happened, what to do, and the original message. The conversation stays open.
+- Names each session from its content, as [Studio does](studio-sessions.md#session-names), so `/sessions` and `agent-forge session list` show the task. The naming request is not counted in `--max-cost`.
 - Stores durable repo learnings in `.agent-forge/memory.md` and injects them into prompts via `ContextEngine`.
 
 ## Where it runs
@@ -35,12 +40,76 @@ agent-forge memory add "Run make test-unit before pushing" --category testing --
 agent-forge memory list --repo .
 ```
 
+### Plan first
+
+| Command | What it does |
+| --- | --- |
+| `/plan <request>` | The agent reads the code and writes a plan. File edits and shell commands are refused. |
+| `/plan` | Shows the steps, their checks and results, and comments the agent has not read. |
+| `/plan comment 2 <text>` | Leaves a note that the agent reads before it starts step 2. |
+| `/plan go` | Carries out the plan. The result shows which checks passed and any step marked done without proof. |
+| `/plan clear` | Removes the plan. |
+
+The plan is saved with the session, so Studio shows it too. See [how checks count](studio-plans.md#how-it-works).
+
+### Hand work to the Super-Agent
+
+The [Super-Agent](studio-super-agent.md) splits a request into threads. Each runs in its own copy of the folder while you keep chatting, and your files change only when you land one.
+
+| Command | What it does |
+| --- | --- |
+| `/super <request>` | The Super-Agent takes this message, in the same conversation. |
+| `/threads` | Lists the threads. A line is also printed when one finishes or needs you. |
+| `/threads <id>` | Shows its result, check, files and last messages. The first characters of an id are enough. |
+| `/threads <id> diff` | Shows its change. |
+| `/threads <id> apply` | Puts the change in your files, not committed. `merge` merges its branch; `pr` opens a pull request. |
+| `/threads <id> say <text>` | Sends a follow-up, and the thread runs again. |
+| `/threads <id> run` or `stop` | Lets a waiting thread run, or stops one and discards its work. |
+| `/threads <id> allow` or `decline` | Answers its request to reach a host, for that run only. |
+
+- **Landing asks:** once the Agent has taken a turn, the Super-Agent needs your yes each time it lands work, at every access level. Your own `/threads` commands do not ask again.
+- **Leaving:** with threads still running, `/exit` asks whether to wait or stop them. With nobody at the terminal it waits, and declines host requests.
+- **Shared with Studio:** both list the same threads. While one program runs them, the other can only read them.
+- **Cost:** threads have [their own token budget](studio-super-agent.md#what-it-does), outside `--max-cost`.
+
+### Choose what runs without asking
+
+| Command | What it does |
+| --- | --- |
+| `/access` | Shows the levels, the one in use, and what you always allow in this session. |
+| `/access boundary` | Picks a level: `review`, `boundary`, `auto` or `full`. |
+| `agent-forge chat --access auto` | Starts the chat at a level. |
+
+They are [Studio's access levels](../configuration-recipes.md#network-modes), saved with the session, so both interfaces follow the same choice. Every level stays in the sandbox.
+
+When the agent needs you, answer `y` or `n`. `a` always allows that kind of action in this session, and `p` allows commands like the one shown. A change in a [connected service](connections.md) asks every time. What a level allowed without asking is printed as `[allowed]`.
+
+- **No level picked:** `--approval-mode` or the config file decides, as before.
+- **`--approval-mode` given:** it wins over a level saved in the session. It cannot be combined with `--access`.
+- **Nobody at the terminal:** a call that would ask is refused.
+
+### Go back
+
+The folder is checkpointed before each turn and after each tool call that changed files.
+
+| Command | What it does |
+| --- | --- |
+| `/undo` | Takes back the files of the last turn that changed any. The conversation stays. |
+| `/rewind` | Lists the turns with their numbers. |
+| `/rewind 3` | Goes back to before turn 3: files and conversation. Prints the prompt so you can edit it. |
+| `/rewind 3 --code` or `--conversation` | Goes back for the files only, or the conversation only. |
+| `/rewind undo` | Brings back the files that the last `/undo` or `/rewind` replaced. Cut turns do not return. |
+
+`/undo` touches only that turn's files, and stops if you changed one of them since; `/undo --force` overwrites it. `/rewind` restores every captured file, your own later edits included. Your Git branches and index are never touched.
+
+Studio uses the same history, so a turn made in one can be taken back in the other. See [checkpoints in Studio](studio-rewind.md) for what is captured.
+
 With `--message`, `chat` runs one turn and exits; see [Headless automation](headless-automation.md#hold-a-conversation-from-a-script).
 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_controls.py tests/unit/test_chat_cost.py tests/unit/test_repo_memory.py -v
+pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_controls.py tests/unit/test_workspace_history.py tests/unit/test_chat_plan.py tests/unit/test_chat_access.py tests/unit/test_chat_super.py tests/unit/test_chat_cost.py tests/unit/test_chat_session_title.py tests/unit/test_repo_memory.py -v
 ```
 
 ## Surfaces
@@ -53,8 +122,9 @@ pytest tests/unit/test_cli_chat_and_session.py tests/unit/test_chat_workspace_co
 
 ## Limits
 
-- `/undo` relies on pre/post-turn workspace snapshots and refuses rollback when conflicting external edits are detected unless `--force` is passed.
+- `/undo` and `/rewind` need `git` on the machine, though the folder need not be a repository. Ignored files and files over 10 MB are not captured, and checkpoints last 14 days.
 - `--max-cost` checks the cap before each turn and caps the turn at what is left, so one turn can end slightly over it.
+- [Swarms](super-agent-swarms.md) need Studio, where you approve them. A Super-Agent turn has no checkpoint, so `/rewind` cannot go back to just before it.
 - Switching repositories during `/resume` starts a new sandbox for the target repository.
 
 ## Related

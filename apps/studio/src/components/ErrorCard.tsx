@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { AgentErrorInfo, SessionConfigOption } from "../types/acp";
 import type { SandboxImageClient, SandboxImageStatus } from "../types/workspace";
 import { CheckCircle2 } from "lucide-react";
+import { GroupedOptions } from "./ModelPicker";
 import { SandboxImageBuild } from "./SandboxImageBuild";
 
 interface ErrorCardProps {
@@ -127,11 +128,7 @@ export function ErrorCard({
               setPicker(null);
             }}
           >
-            {pickerOption.options.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.name}
-              </option>
-            ))}
+            <GroupedOptions options={pickerOption.options} />
           </select>
         </label>
       ) : null}

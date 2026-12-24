@@ -2,8 +2,11 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useStudioActions } from "../hooks/useStudioActions";
 import { DEFAULT_LAYOUT } from "../types/workspace";
 import { actionForEvent, collectHistory, type HistoryItem, type StudioAction } from "../utils/actions";
+import { conversationMarkdown } from "../utils/conversation";
+import { openLink } from "../utils/links";
+import { desktopQuit } from "./desktopUpdates";
 import type { StudioStore } from "./useStudioStore";
-import type { ViewState } from "./views";
+import { sidePanelOpen, type ViewState } from "./views";
 
 /** Editor width in focus mode, and the most the agent-first layout returns to. */
 export const EDITOR_WIDTH_MAX = 70;
@@ -43,8 +46,14 @@ export function useStudioCommands(store: StudioStore) {
     canListProcesses: Boolean(client.listSandboxActivity),
     openPalette: () => set({ palette: true }),
     openShortcuts: () => set({ shortcuts: true }),
+    openAbout: () => set({ about: true }),
+    openLink,
+    quit: desktopQuit(),
     openQuickOpen: () => set({ quickOpen: true }),
     openFolder: () => set({ folderPicker: true }),
+    canStartScratch: Boolean(store.startScratch),
+    startScratch: () =>
+      void store.startScratch?.().catch((err) => store.notices.reportError(err, "Failed to start a conversation.")),
     saveActive: () => void store.saveActive(),
     closeActiveTab: () => {
       if (editor.activePath) editor.dispatch({ type: "close", path: editor.activePath });
@@ -56,28 +65,33 @@ export function useStudioCommands(store: StudioStore) {
     toggleAgent: () => dispatch({ type: "toggle", view: "agent" }),
     toggleSessions: () =>
       dispatch({ type: "set", patch: views.sessions ? { sessions: false } : { sessions: true, agent: true } }),
-    toggleExplorer: () => updateLayout({ explorerCollapsed: !layout.explorerCollapsed }),
+    toggleExplorer: () => {
+      // The file tree shares its slot with the other side panels: from one of them, go to the files.
+      if (sidePanelOpen(views)) {
+        set({ sessions: false, memory: false, extensions: false });
+        updateLayout({ explorerCollapsed: false });
+      } else {
+        updateLayout({ explorerCollapsed: !layout.explorerCollapsed });
+      }
+    },
     toggleFocus,
     focus: layout.focus ?? DEFAULT_LAYOUT.focus,
     theme: layout.theme ?? DEFAULT_LAYOUT.theme,
     setTheme: (theme) => updateLayout({ theme }),
     activityExpanded: layout.activityExpanded ?? DEFAULT_LAYOUT.activityExpanded,
+    activityHidden: layout.activityHidden ?? false,
+    toggleActivityBar: () => updateLayout({ activityHidden: !layout.activityHidden }),
     toggleActivityLabels: () => updateLayout({ activityExpanded: !layout.activityExpanded }),
     toggleMemory: () => {
       if (!views.memory) void memory.load();
       dispatch({ type: "toggle", view: "memory" });
     },
     toggleExtensions: () => dispatch({ type: "toggle", view: "extensions" }),
-    toggleSuperAgent: () => {
-      if (!views.superAgent) superAgent.open();
-      dispatch({ type: "toggle", view: "superAgent" });
-    },
+    turnRole: agent.turnRole,
+    switchAgent: store.switchAgent,
     hasSwarms: superAgent.swarms.length > 0,
     showSwarms: () => {
-      if (!views.superAgent) {
-        superAgent.open();
-        dispatch({ type: "set", patch: { superAgent: true } });
-      }
+      set({ agent: true });
       const newest = superAgent.swarms[0];
       if (newest) superAgent.selectSwarm(newest.id);
     },
@@ -95,6 +109,12 @@ export function useStudioCommands(store: StudioStore) {
     openApiKeys: () => store.openApiKeys(),
     newConversation: () => void agent.createNewSession(),
     stopTurn: agent.cancelTurn,
+    hasMessages: agent.timeline.some((entry) => entry.kind === "user" || entry.kind === "assistant"),
+    copyConversation: () =>
+      void navigator.clipboard
+        .writeText(conversationMarkdown(agent.timeline))
+        .then(() => store.notices.setStatus("Conversation copied"))
+        .catch(() => store.notices.setStatus("The browser did not allow copying")),
     dryRun: store.runDryRun,
     planMode: store.planMode,
     togglePlanMode: store.togglePlanMode,

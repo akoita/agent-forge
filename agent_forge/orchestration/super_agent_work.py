@@ -23,16 +23,20 @@ from agent_forge.agent.subagent import (
     build_read_only_registry,
     build_worker_registry,
 )
-from agent_forge.host_git import safe_git_argv
+from agent_forge.host_git import isolated_git_env, safe_git_argv
 from agent_forge.orchestration.super_agent import (
+    _READ_ONLY_KINDS,
     InboxItem,
     Ticket,
     TicketKind,
 )
 from agent_forge.sandbox.base import SandboxConfig, sanitize_sandbox_env
 from agent_forge.sandbox.factory import create_sandbox, workspace_dir_for
-from agent_forge.sandbox.network_policy import describe_egress
+from agent_forge.sandbox.network_policy import EXACT_HOSTS_MODE, describe_egress
+from agent_forge.sandbox.output_stream import exec_keeping_output
 from agent_forge.tools.base import ToolRegistry
+from agent_forge.tools.report_problem import problems_from_run
+from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY, RequestHostAccessTool
 
 if TYPE_CHECKING:
     from agent_forge.llm.base import LLMProvider
@@ -40,10 +44,6 @@ if TYPE_CHECKING:
     from agent_forge.orchestration.worktree import IntegrationResult
     from agent_forge.sandbox.base import Sandbox
 
-
-_READ_ONLY_KINDS = frozenset({TicketKind.RESEARCH, TicketKind.REVIEW})
-_ANSWER_KINDS = _READ_ONLY_KINDS | {TicketKind.INVESTIGATE}
-"""Kinds whose result is an answer, never a change to merge."""
 
 _INVESTIGATE_SCOPE = (
     "You are a Super-Agent investigator in a throwaway copy of the repository. Gather "
@@ -71,16 +71,36 @@ _WORKER_SCOPE = (
 
 _READ_ONLY_SCOPE = (
     "You are a read-only Super-Agent research worker. Gather factual evidence and return "
-    "a concise summary without modifying workspace files."
+    "a concise summary without modifying workspace files. You have no shell: this thread "
+    "kind only reads files. When the goal asks you to run commands, answer what the files "
+    "can tell you, then say plainly that a read-only thread cannot run commands and that "
+    "the Super-Agent can rerun this goal as an investigate thread, which runs them in a "
+    "throwaway copy. Never present results of commands you did not run."
 )
 
 
-def _worker_scope(*, is_read_only: bool, is_investigation: bool, thread_network: str) -> str:
+_HOST_ACCESS_NOTE = (
+    " When a command needs a specific public host that the sandbox blocks, such as an API "
+    "or a file download, call request_host_access with the exact hostnames and why; the "
+    "user approves or declines, and a grant lasts until this run ends."
+)
+"""Worker note for threads whose user can answer a host request (ADR-055)."""
+
+
+def _worker_scope(
+    *,
+    is_read_only: bool,
+    is_investigation: bool,
+    thread_network: str,
+    can_request_hosts: bool = False,
+) -> str:
     """Return the prompt scope of a thread's worker for its kind and network."""
     if is_read_only:
         return _READ_ONLY_SCOPE
     scope = _INVESTIGATE_SCOPE if is_investigation else _WORKER_SCOPE
-    return scope + _OFFLINE_THREAD_NOTE if thread_network == "off" else scope
+    if thread_network == "off":
+        scope += _OFFLINE_THREAD_NOTE
+    return scope + _HOST_ACCESS_NOTE if can_request_hosts else scope
 
 
 FOLLOW_UPS_KEY = "follow_ups"
@@ -139,7 +159,16 @@ NO_VERIFIER_SUMMARY = "Not checked: no verify command is set. Review the diff be
 """Summary for a ticket whose change ran with no verifier or verify command."""
 
 UNVERIFIED_REASON = "unverified"
+#: Ticket metadata: the end of a failed check's output.
+CHECK_OUTPUT_KEY = "check_output"
+#: Ticket metadata: problems the worker reported on its last run (#733).
+REPORTED_PROBLEMS_KEY = "reported_problems"
 """``verification_reason`` metadata for a ticket that is ready but was never checked."""
+
+GRANTED_HOSTS_KEY = "granted_hosts"
+"""Worker result metadata: hosts the user allowed for that run (ADR-055).
+
+Its own check reaches them too. Never kept on the ticket, so a later run asks again."""
 
 CHECK_COMMAND_KEY = "check_command"
 """Ticket metadata that replaces the folder's verify command for this ticket's own check.
@@ -209,15 +238,6 @@ TicketVerifierFn = Callable[["Ticket", "Path", str, str], Awaitable[TicketVerifi
 ConflictRemediatorFn = Callable[[TicketExecutionContext], Awaitable[WorkerExecutionResult]]
 
 
-def _git_sanitized_env() -> dict[str, str]:
-    return {
-        "PATH": os.environ.get("PATH", os.defpath),
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_TERMINAL_PROMPT": "0",
-    }
-
-
 def _git_sync(
     cwd: Path,
     *args: str,
@@ -228,7 +248,7 @@ def _git_sync(
         safe_git_argv(cwd, "-c", f"core.hooksPath={os.devnull}", *args),
         cwd=cwd,
         input=input_bytes,
-        env=_git_sanitized_env(),
+        env=isolated_git_env(),
         capture_output=True,
         timeout=timeout,
         check=False,
@@ -239,22 +259,30 @@ THREAD_NETWORK_MODES: tuple[str, ...] = ("off", "registries")
 """What a ticket's sandbox may reach: nothing, or the package registries only."""
 
 
-def _isolated_sandbox_config(base: SandboxConfig | None, network: str = "off") -> SandboxConfig:
+def _isolated_sandbox_config(
+    base: SandboxConfig | None, network: str = "off", granted_hosts: Sequence[str] = ()
+) -> SandboxConfig:
     """Sandbox settings for a ticket's worker or check.
 
     The session's own network settings never carry over. *network* is ``off``
     or ``registries``: the package registries of the project's ecosystems,
     read-only, through the egress proxy, with a cache for the downloads.
+    *granted_hosts* are the hosts the user allowed for this run; its check
+    reaches them too, and nothing else opens (ADR-055).
     """
     cfg = replace(base) if base is not None else SandboxConfig()
     registries = network == "registries"
+    mode = "registries" if registries else "off"
+    if granted_hosts:
+        # The same modes the grant gave the worker (RequestHostAccessTool).
+        mode = "allowlist" if registries else EXACT_HOSTS_MODE
     return replace(
         cfg,
         network_enabled=False,
-        network_mode="registries" if registries else "off",
+        network_mode=mode,
         writable_cache_mounts=registries,
         published_ports=[],
-        allowed_egress_domains=[],
+        allowed_egress_domains=list(granted_hosts),
         setup_command="",
         env_vars=sanitize_sandbox_env(dict(cfg.env_vars)),
     )
@@ -377,12 +405,19 @@ class SubagentTicketWorker:
             child_tools = _without_git_writes(
                 build_worker_registry(self._parent_tools, allow_nested_subagents=False)
             )
+        # A thread may ask for named hosts only when someone can answer (ADR-055).
+        # A fresh tool per run keeps one run's grants out of every other run.
+        can_request_hosts = not is_read_only and ctx.approval_gate.can_ask(HOST_ACCESS_CATEGORY)
+        host_access = RequestHostAccessTool()
+        if can_request_hosts:
+            child_tools.register(host_access, replace=True)
         child_sb_cfg = _isolated_sandbox_config(self._sandbox_config, self._thread_network)
         prompt = _format_ticket_prompt(ctx)
         scope_text = _worker_scope(
             is_read_only=is_read_only,
             is_investigation=is_investigation,
             thread_network=self._thread_network,
+            can_request_hosts=can_request_hosts,
         )
         system_prompt = build_system_prompt(
             prompt,
@@ -459,9 +494,13 @@ class SubagentTicketWorker:
                 # A token, cost, time or step limit stopped a healthy run: its work is kept.
                 metadata={
                     "stopped_on_limit": run.state in (RunState.TIMEOUT, RunState.PAUSED),
+                    "budget_tokens": run.total_tokens.budget_tokens,
                     "prompt_tokens": run.total_tokens.prompt_tokens,
                     "completion_tokens": run.total_tokens.completion_tokens,
                     "cost_usd": _run_cost_usd(child_cfg.model, run.total_tokens),
+                    # A broken environment fails a retry the same way (#755).
+                    REPORTED_PROBLEMS_KEY: problems_from_run(run),
+                    GRANTED_HOSTS_KEY: list(host_access.granted_hosts),
                 },
             )
         finally:
@@ -498,6 +537,7 @@ async def verify_patch_independently(
     active_sandboxes: set[Sandbox] | None = None,
     allow_empty: bool = False,
     thread_network: str = "off",
+    granted_hosts: Sequence[str] = (),
 ) -> TicketVerificationResult:
     """Apply *patch* to a clean detached checkout at *base_revision* and verify independently.
 
@@ -579,13 +619,15 @@ async def verify_patch_independently(
                 reason="no_verifier",
             )
 
-        ver_sb_cfg = _isolated_sandbox_config(sandbox_config, thread_network)
+        ver_sb_cfg = _isolated_sandbox_config(sandbox_config, thread_network, granted_hosts)
         sandbox = (sandbox_factory or create_sandbox)(ver_sb_cfg)
         if active_sandboxes is not None:
             active_sandboxes.add(sandbox)
         await sandbox.start(str(verifier_dir), ver_sb_cfg)
         started = True
-        exec_result = await sandbox.exec(cleaned_cmd, timeout_seconds=ver_sb_cfg.timeout_seconds)
+        exec_result = await exec_keeping_output(
+            sandbox, cleaned_cmd, timeout_seconds=ver_sb_cfg.timeout_seconds
+        )
         passed = exec_result.exit_code == 0
         summary = (
             f"Independent check passed: `{cleaned_cmd}`"
@@ -619,13 +661,16 @@ def is_unverified(ticket: Ticket) -> bool:
 _FAILURE_OUTPUT_TAIL = 1500
 
 
+def check_output_tail(verification: TicketVerificationResult) -> str:
+    """The end of the check's output, which usually names what failed, or ``""``."""
+    output = "\n".join(part.strip() for part in (verification.stdout, verification.stderr) if part)
+    return output.strip()[-_FAILURE_OUTPUT_TAIL:]
+
+
 def _failure_detail(verification: TicketVerificationResult) -> str:
     """Summary plus the end of the check output, which usually names what failed."""
-    output = "\n".join(part.strip() for part in (verification.stdout, verification.stderr) if part)
-    if not output.strip():
-        return verification.summary
-    tail = output.strip()[-_FAILURE_OUTPUT_TAIL:]
-    return f"{verification.summary}\n\n{tail}"
+    tail = check_output_tail(verification)
+    return f"{verification.summary}\n\n{tail}" if tail else verification.summary
 
 
 def _review_bundle_summary(ready_tickets: Sequence[Ticket]) -> str:
