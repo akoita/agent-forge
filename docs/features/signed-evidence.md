@@ -75,7 +75,7 @@ Or set `signing = "keyless"` under `[evidence]`. The identity token comes from `
 
 ### Check a signature with standard tooling
 
-Until `agent-forge verify-evidence` lands (#852), any DSSE library checks the envelope. The key id is the SHA-256 of the public key's DER, which is what `go-securesystemslib` computes. With Python's `securesystemslib`, pass that key id to `SSlibKey.from_crypto(..., keyid=...)`.
+Until `agent-forge verify-evidence` lands (#852), any DSSE library checks the envelope. The key id is the hex SHA-256 of the public key's DER. Give your library's key that id, for example `SSlibKey.from_crypto(public_key, keyid=...)` in Python's `securesystemslib`, or a `dsse.Verifier` whose `KeyID()` returns it in `go-securesystemslib`.
 
 ## How to test it
 
