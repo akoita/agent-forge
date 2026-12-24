@@ -145,6 +145,10 @@ class PeopleGate:
         """The owner's choice on whether a viewer may stop a turn."""
         return self.settings().viewer_can_stop
 
+    def two_person(self) -> frozenset[str]:
+        """The approval categories the owner wants two different people for."""
+        return frozenset(self.settings().two_person)
+
     def allows(self, person: Person | None, action: str) -> bool:
         """Return True when *person* may do *action* under the owner's settings."""
         if person is None:

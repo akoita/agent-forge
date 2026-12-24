@@ -445,13 +445,15 @@ export function useAcpSession({
     const unsubPresence =
       acp.onPresence?.((notice) => {
         setPresences((all) => ({ ...all, [notice.sessionId]: notice }));
-        // A question waiting here moved with the seat: the new driver answers it.
-        setConnectionId((me) => {
-          if (notice.driver && me && notice.driver !== me) {
-            setPermissionQueue((prev) => prev.filter((item) => item.sessionId !== notice.sessionId));
-          }
-          return me;
-        });
+      }) ?? (() => {});
+    // Someone else answered a question that also waits here, or it ran out.
+    const unsubApproval =
+      acp.onApprovalSettled?.((notice) => {
+        setPermissionQueue((prev) =>
+          prev.filter(
+            (item) => item.sessionId !== notice.sessionId || item.toolCall.toolCallId !== notice.toolCallId,
+          ),
+        );
       }) ?? (() => {});
     const unsubConn = acp.onConnectionChange((state) => {
       setConnectionState(state);
@@ -479,6 +481,7 @@ export function useAcpSession({
       unsubUsage();
       unsubTurn();
       unsubPresence();
+      unsubApproval();
       unsubConn();
     };
   }, [acp, applySessionUpdate, nextId, setSessionRunning, updateTimeline]);

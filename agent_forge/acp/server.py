@@ -41,6 +41,7 @@ from agent_forge.acp.protocol import (
     map_run_state_to_stop_reason,
     map_stream_event_to_acp_updates,
 )
+from agent_forge.acp.server_approvals import SharedApprovalsMixin
 from agent_forge.acp.server_conversations import (
     ARCHIVE_METHOD,
     DELETE_METHOD,
@@ -208,6 +209,7 @@ __all__ = [
 
 class ACPServer(
     SharedSessionsMixin,
+    SharedApprovalsMixin,
     PeopleMixin,
     SessionLifecycleMixin,
     SessionToolsMixin,
@@ -555,7 +557,7 @@ class ACPServer(
 
         provider = session.provider or self._default_session_provider()
         model = session.model or self._default_session_model()
-        approval_mode = session.acting_approval_mode or self._approval_mode
+        approval_mode = self._turn_mode(session)
         execution_mode = session.execution_mode or cfg.agent.execution_mode
         built: AgentConfig = build_agent_config(
             cfg,
@@ -630,6 +632,7 @@ class ACPServer(
             # What the access level allowed without asking during this turn.
             meta["autoGrants"] = list(session.auto_grants)
             session.auto_grants.clear()
+        self._report_approvals(session, meta)
         protected = changed_protected_paths(
             session.protected_snapshot, snapshot_protected_paths(session.work_dir)
         )
@@ -761,7 +764,7 @@ class ACPServer(
         await self._send_json(make_response(req_id, {}))
 
     def _make_permission_gate(self, session: ACPSession) -> ApprovalGate:
-        mode = session.acting_approval_mode or self._approval_mode
+        mode = self._turn_mode(session)
         # Read now: an answer that comes late still counts for the role that asked.
         allowed = session.acting_categories
         patterns = (
@@ -794,10 +797,10 @@ class ACPServer(
                 "_meta": {"agentForge": {"policy": policy}},
             }
             try:
-                resp = await self._ask_driver(
-                    "session/request_permission",
+                resp = await self._ask_people(
                     params,
                     session=session,
+                    request=request,
                     timeout=self._permission_timeout_seconds,
                 )
             except (TimeoutError, asyncio.CancelledError):
@@ -810,7 +813,7 @@ class ACPServer(
 
         return access_gate(
             _ask,
-            level=lambda: session.permission_level,
+            level=lambda: self._turn_level(session),
             work_dir=session.work_dir,
             reversible=self._checkpoints.store_for(session.work_dir) is not None,
             categories=allowed,
@@ -1232,6 +1235,7 @@ class ACPServer(
             # A Super-Agent turn starts background threads: the owner's to run.
             return
         session.turn_images = images
+        session.turn_person = getattr(self._answerer(), "id", "")
         session.turn_role = role
         meta = params.get("_meta")
         agent_meta = meta.get("agentForge") if isinstance(meta, dict) else None

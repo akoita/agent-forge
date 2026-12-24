@@ -85,9 +85,14 @@ class _Client:
 
         return await asyncio.wait_for(_wait(), timeout=5)
 
-    def answer(self, question: dict[str, Any], option: str) -> None:
+    def answer(self, question: dict[str, Any], option: str, digest: str | None = "") -> None:
+        """Answer a question; repeat its digest unless told another one, or ``None`` for none."""
         self._answered.add(question["id"])
-        outcome = {"outcome": "selected", "optionId": option}
+        outcome: dict[str, Any] = {"outcome": "selected", "optionId": option}
+        if digest == "":
+            digest = question["params"]["_meta"]["agentForge"]["approval"]["digest"]
+        if digest is not None:
+            outcome["_meta"] = {"agentForge": {"digest": digest}}
         frame = {"jsonrpc": "2.0", "id": question["id"], "result": {"outcome": outcome}}
         self._lines.put_nowait((json.dumps(frame) + "\n").encode())
 
@@ -121,6 +126,10 @@ class _Client:
             text = (update.get("content") or {}).get("text", "")
             out.append((seq, f"{update.get('sessionUpdate')}:{text}"))
         return out
+
+
+#: What the scripted model asks for when its command is "push": a call that leaves the workspace.
+PUSH: tuple[str, dict[str, Any]] = ("git_push", {"remote": "origin", "branch": "main"})
 
 
 class _Bridge:
@@ -159,7 +168,8 @@ class _Bridge:
         await say("first ")
         self.started.set()
         if self.command:
-            _, decision = await gate.evaluate("run_shell", {"command": self.command})
+            call = PUSH if self.command == "push" else ("run_shell", {"command": self.command})
+            _, decision = await gate.evaluate(*call)
             self.allowed.append(bool(decision and decision.approved))
         while not self.go_on.is_set() and not token.is_cancelled:
             await asyncio.sleep(0.01)
@@ -408,7 +418,9 @@ async def test_nobody_drives_after_the_driver_leaves_until_a_prompt_takes_the_se
     await cy.close()
 
 
-async def test_a_take_over_moves_the_waiting_approval_to_the_new_driver(tmp_path: Path) -> None:
+async def test_an_approval_goes_to_every_window_and_the_first_answer_settles_it(
+    tmp_path: Path,
+) -> None:
     bridge = _Bridge(tmp_path)
     bridge.approval_mode = "prompt"
     bridge.command = "rm -f tmp.txt"
@@ -417,17 +429,18 @@ async def test_a_take_over_moves_the_waiting_approval_to_the_new_driver(tmp_path
 
     first = ana.send("session/prompt", _prompt(session_id, "clean up"))
     asked = await ana.request("session/request_permission")
-    assert not any(m.get("method") == "session/request_permission" for m in ben.received)
-
-    await ben.call("_agentforge/session/take_over", {"sessionId": session_id})
+    # Both windows are the owner's, so both get the question, also after a take-over.
     again = await ben.request("session/request_permission")
     assert again["params"]["toolCall"]["rawInput"] == asked["params"]["toolCall"]["rawInput"]
-    # The old driver's late answer counts for nothing; the new driver's decides.
-    ana.answer(asked, "reject_once")
+    await ben.call("_agentforge/session/take_over", {"sessionId": session_id})
     ben.answer(again, "allow_once")
 
     done = await ana.reply(first)
-    await ana.close()
-    await ben.close()
     assert done["result"]["stopReason"] == "end_turn"
     assert bridge.allowed == [True]
+    # The first answer settled it: the other window is told, and a late answer changes nothing.
+    settled = [m for m in ana.received if m.get("method") == "_agentforge/session/approval"]
+    assert settled[-1]["params"]["outcome"] == "approved"
+    ana.answer(asked, "reject_once")
+    await ana.close()
+    await ben.close()

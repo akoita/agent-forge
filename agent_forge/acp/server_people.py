@@ -111,6 +111,11 @@ class PeopleMixin(_ServerState):
             ALLOW_PATTERN_OPTION,
         ):
             once = {key: value for key, value in outcome.items() if key != "_meta"}
+            meta = outcome.get("_meta")
+            extension = meta.get("agentForge") if isinstance(meta, dict) else None
+            if isinstance(extension, dict) and "digest" in extension:
+                # Keep what names the action; drop the rest, such as a command pattern.
+                once["_meta"] = {"agentForge": {"digest": extension["digest"]}}
             return {**msg, "result": {**result, "outcome": {**once, "optionId": "allow_once"}}}
         return msg
 

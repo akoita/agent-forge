@@ -178,6 +178,9 @@ async def test_a_removed_person_is_refused_and_their_waiting_answer_counts_for_n
 
     guest.person = None  # the owner removes Ben while the question waits
     ben.answer(asked, "allow_once")
+    await asyncio.sleep(0.1)
+    assert bridge.allowed == []  # Ben's answer settled nothing
+    owner.answer(await owner.request("session/request_permission"), "reject_once")
     await ben.reply(turn)
     assert bridge.allowed == [False]
     refused = await ben.call("session/load", {"sessionId": session_id})
@@ -214,6 +217,145 @@ async def test_a_guest_client_is_told_who_it_acts_for_and_the_owner_sees_no_chan
     assert "_meta" not in (await owner.call("initialize", {"protocolVersion": 1}))["result"]
     await cy.close()
     await owner.close()
+
+
+async def _ask_for(
+    tmp_path: Path, command: str, guest: _Guest, *, two_person: frozenset[str] = frozenset()
+) -> tuple[_Bridge, _Client, _Client, int]:
+    """The owner prompts, the scripted model asks to run *command*, and a guest is here."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    bridge = _Bridge(tmp_path)
+    bridge.approval_mode = "prompt"
+    bridge.command = command
+    bridge.go_on.set()
+    owner, other, session_id = await _shared(bridge, tmp_path, guest)
+    for client in (owner, other):
+        client.server.require_two_people(lambda: two_person)
+    turn = owner.send("session/prompt", _prompt(session_id, "do it"))
+    return bridge, owner, other, turn
+
+
+async def test_an_approval_reaches_a_collaborator_who_is_not_driving(tmp_path: Path) -> None:
+    bridge, owner, ben, turn = await _ask_for(
+        tmp_path, "rm -f tmp.txt", _Guest("Ben", "collaborator")
+    )
+    asked = await ben.request("session/request_permission")
+    assert asked["params"]["_meta"]["agentForge"]["approval"]["needs"] == 1
+    ben.answer(asked, "allow_once")
+    done = await owner.reply(turn)
+    assert bridge.allowed == [True]
+    # The receipt names who answered.
+    approvals = done["result"]["_meta"]["agentForge"]["approvals"]
+    assert [(a["name"], a["role"], a["decision"]) for a in approvals] == [
+        ("Ben", "collaborator", "approved")
+    ]
+    assert approvals[0]["digest"] == asked["params"]["_meta"]["agentForge"]["approval"]["digest"]
+    await owner.close()
+    await ben.close()
+
+
+@pytest.mark.parametrize("digest", [None, "0" * 64])
+async def test_an_answer_without_the_right_digest_changes_nothing(
+    tmp_path: Path, digest: str | None
+) -> None:
+    bridge, owner, ben, turn = await _ask_for(
+        tmp_path, "rm -f tmp.txt", _Guest("Ben", "collaborator")
+    )
+    ben.answer(await ben.request("session/request_permission"), "allow_once", digest=digest)
+    await asyncio.sleep(0.1)
+    assert bridge.allowed == []
+    owner.answer(await owner.request("session/request_permission"), "reject_once")
+    done = await owner.reply(turn)
+    assert bridge.allowed == [False]
+    ignored = [a["ignored"] for a in done["result"]["_meta"]["agentForge"]["approvals"]]
+    assert ignored == ["wrong_digest", ""]
+    await owner.close()
+    await ben.close()
+
+
+async def test_a_viewer_and_a_person_below_the_ceiling_are_not_asked(tmp_path: Path) -> None:
+    low = _Guest("Ben", "collaborator")
+    assert low.person is not None
+    low.person = Person(id="ben", name="Ben", role="collaborator", ceiling="review")
+    # A push reaches outside the workspace: a ceiling of "review" does not cover it.
+    bridge, owner, ben, turn = await _ask_for(tmp_path, "push", low)
+    cy = _join(bridge, _Guest("Cy", "viewer"))
+    await cy.call("session/load", {"sessionId": next(iter(bridge.hub.states))})
+    owner.answer(await owner.request("session/request_permission"), "allow_once")
+    await owner.reply(turn)
+    assert bridge.allowed == [True]
+    for client in (ben, cy):
+        assert not any(m.get("method") == "session/request_permission" for m in client.received)
+    await owner.close()
+    await ben.close()
+    await cy.close()
+
+
+async def test_a_two_person_category_needs_two_people_other_than_the_one_who_asked(
+    tmp_path: Path,
+) -> None:
+    pushes = frozenset({"git_push"})
+    bridge, owner, ben, turn = await _ask_for(
+        tmp_path, "push", _Guest("Ben", "collaborator"), two_person=pushes
+    )
+    # The owner asked, so only Ben can answer: one person cannot settle it.
+    done = await owner.reply(turn)
+    assert bridge.allowed == [False]
+    assert done["result"]["_meta"]["agentForge"]["approvals"][0]["decision"] == "nobody_to_ask"
+    assert not any(m.get("method") == "session/request_permission" for m in owner.received)
+    await owner.close()
+    await ben.close()
+
+    # With Dee here too, the request has two people to go to.
+    (tmp_path / "three").mkdir()
+    bridge = _Bridge(tmp_path / "three")
+    bridge.approval_mode = "prompt"
+    bridge.command = "push"
+    bridge.go_on.set()
+    owner, ben, session_id = await _shared(
+        bridge, tmp_path / "three", _Guest("Ben", "collaborator")
+    )
+    dee = _join(bridge, _Guest("Dee", "collaborator"))
+    await dee.call("session/load", {"sessionId": session_id})
+    for client in (owner, ben, dee):
+        client.server.require_two_people(lambda: pushes)
+    turn = owner.send("session/prompt", _prompt(session_id, "push it"))
+    first = await ben.request("session/request_permission")
+    assert first["params"]["_meta"]["agentForge"]["approval"]["needs"] == 2
+    ben.answer(first, "allow_once")
+    await asyncio.sleep(0.1)
+    assert bridge.allowed == []  # one approval is not enough
+    dee.answer(await dee.request("session/request_permission"), "allow_once")
+    done = await owner.reply(turn)
+    assert bridge.allowed == [True]
+    names = [a["name"] for a in done["result"]["_meta"]["agentForge"]["approvals"]]
+    assert names == ["Ben", "Dee"]
+    await owner.close()
+    await ben.close()
+    await dee.close()
+
+
+async def test_a_turn_runs_within_the_drivers_ceiling(tmp_path: Path) -> None:
+    bridge = _Bridge(tmp_path)
+    bridge.approval_mode = "auto"  # the owner's own turns ask nothing
+    bridge.command = "rm -f tmp.txt"
+    bridge.go_on.set()
+    guest = _Guest("Ben", "collaborator")
+    owner, ben, session_id = await _shared(bridge, tmp_path, guest)
+    bridge.hub.states[session_id].permission_level = "full"
+
+    await owner.call("session/prompt", _prompt(session_id, "mine"))
+    assert bridge.allowed == [True]
+    assert not any(m.get("method") == "session/request_permission" for m in owner.received)
+
+    # Ben's ceiling is "boundary": with Ben driving, the same command asks.
+    await ben.call("_agentforge/session/take_over", {"sessionId": session_id})
+    turn = ben.send("session/prompt", _prompt(session_id, "ben's"))
+    ben.answer(await ben.request("session/request_permission"), "reject_once")
+    await ben.reply(turn)
+    assert bridge.allowed == [True, False]
+    await owner.close()
+    await ben.close()
 
 
 def test_every_method_a_guest_may_call_is_listed_and_the_rest_need_the_owner() -> None:

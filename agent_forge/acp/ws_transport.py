@@ -1220,6 +1220,7 @@ def _register_websocket_routes(
         acp_server.share_sandbox_pool(sandbox_pool)
         acp_server.share_session_hub(session_hub)
         acp_server.act_as(gate.lookup_for(person), viewer_can_stop=gate.viewer_can_stop)
+        acp_server.require_two_people(gate.two_person)
         acp_server.act_as(gate.lookup_for(person), viewer_can_stop=gate.viewer_can_stop)
         acp_server.share_thread_service(thread_service)
         acp_server.share_swarm_service(swarm_service)

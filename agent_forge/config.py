@@ -660,6 +660,8 @@ class MultiplayerSettings(BaseModel):
     viewer_can_stop: bool = True
     #: A proxy in front of Studio ends TLS, so people may sign in from other computers.
     behind_tls_proxy: bool = False
+    #: Approval categories that need two different people, neither the one who asked.
+    two_person: list[str] = Field(default_factory=list)
 
 
 class ForgeConfig(BaseModel):

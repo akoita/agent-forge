@@ -289,6 +289,44 @@ describe("WebSocketACPClient JSON-RPC 2.0 contract", () => {
     ]);
   });
 
+  it("repeats a shared approval's digest in the answer and reports when it is settled", async () => {
+    const { client, getSocket } = createHarness();
+    const asked = vi.fn();
+    const settled = vi.fn();
+    client.onPermissionRequest(asked);
+    client.onApprovalSettled(settled);
+    const connPromise = client.connect();
+    const sock = getSocket();
+    sock.emitOpen();
+    await connPromise;
+
+    sock.emitMessage({
+      jsonrpc: "2.0",
+      id: 7,
+      method: "session/request_permission",
+      params: {
+        sessionId: "s1",
+        toolCall: { toolCallId: "perm_1", title: "git_push", kind: "execute", rawInput: {} },
+        options: [{ optionId: "allow_once", name: "Allow once", kind: "allow_once" }],
+        _meta: { agentForge: { approval: { digest: "abc123", needs: 2 } } },
+      },
+    });
+    expect(asked.mock.calls[0][0].approvalsNeeded).toBe(2);
+    client.respondToPermission(7, { outcome: "selected", optionId: "allow_once" });
+    expect(JSON.parse(sock.sent[0]).result.outcome).toEqual({
+      outcome: "selected",
+      optionId: "allow_once",
+      _meta: { agentForge: { digest: "abc123" } },
+    });
+
+    sock.emitMessage({
+      jsonrpc: "2.0",
+      method: "_agentforge/session/approval",
+      params: { sessionId: "s1", toolCallId: "perm_1", outcome: "approved", by: [{ name: "Ben", role: "collaborator" }] },
+    });
+    expect(settled).toHaveBeenCalledWith(expect.objectContaining({ toolCallId: "perm_1", outcome: "approved" }));
+  });
+
   it("handles bidirectional session/request_permission and fs/read_text_file server requests", async () => {
     const { client, getSocket } = createHarness();
     const permSpy = vi.fn();

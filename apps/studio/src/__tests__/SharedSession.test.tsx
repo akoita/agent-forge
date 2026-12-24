@@ -1,13 +1,23 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { useAcpSession } from "../hooks/useAcpSession";
-import type { ACPTransport, PresenceNotice, SessionInfo, SessionUpdate, TurnNotice } from "../types/acp";
+import type {
+  ACPTransport,
+  ApprovalSettled,
+  PermissionRequest,
+  PresenceNotice,
+  SessionInfo,
+  SessionUpdate,
+  TurnNotice,
+} from "../types/acp";
 
 /** A bridge another window or teammate is also connected to. */
 function sharedBridge(turnRunning = false) {
   let push: (sessionId: string, update: SessionUpdate) => void = () => {};
   let turn: (notice: TurnNotice) => void = () => {};
   let presence: (notice: PresenceNotice) => void = () => {};
+  let ask: (request: PermissionRequest) => void = () => {};
+  let settle: (notice: ApprovalSettled) => void = () => {};
   const takeOver = vi.fn(async () => ({ driver: "me" }));
   const off = () => {};
   const session: SessionInfo = { sessionId: "s1", cwd: "/repo", title: "s1", _meta: { role: "agent", turnCount: 1 } };
@@ -28,7 +38,8 @@ function sharedBridge(turnRunning = false) {
     onTurn: (fn: typeof turn) => ((turn = fn), off),
     onPresence: (fn: typeof presence) => ((presence = fn), off),
     takeOver,
-    onPermissionRequest: () => off,
+    onPermissionRequest: (fn: typeof ask) => ((ask = fn), off),
+    onApprovalSettled: (fn: typeof settle) => ((settle = fn), off),
     onConnectionChange: () => off,
   };
   return {
@@ -37,6 +48,9 @@ function sharedBridge(turnRunning = false) {
     turn: (notice: Omit<TurnNotice, "sessionId">) => turn({ sessionId: "s1", ...notice }),
     takeOver,
     /** The bridge says who is in the chat: this window ("me") and maybe another, and who drives. */
+    ask: (toolCallId: string) =>
+      ask({ requestId: 1, sessionId: "s1", toolCall: { toolCallId, title: "run_shell", kind: "execute" }, options: [] }),
+    settle: (toolCallId: string) => settle({ sessionId: "s1", toolCallId, outcome: "approved", by: [] }),
     /** The bridge names people the owner invited: this window is Cy, a viewer. */
     invited: () =>
       presence({
@@ -137,5 +151,17 @@ describe("a session someone else is also in", () => {
     expect(sendPrompt).not.toHaveBeenCalled();
     expect(result.current.timeline).toEqual([]);
     expect(result.current.agentError).toMatch(/viewer cannot send/);
+  });
+
+  it("drops an approval card that someone else answered", async () => {
+    const { acp, ask, settle } = sharedBridge();
+    const { result } = renderHook(() => useAcpSession({ acp }));
+    await act(() => result.current.startSessionFlow("/repo"));
+    act(() => ask("perm_1"));
+    expect(result.current.pendingPermission?.toolCall.toolCallId).toBe("perm_1");
+    act(() => settle("another_card"));
+    expect(result.current.pendingPermission).not.toBeNull();
+    act(() => settle("perm_1"));
+    expect(result.current.pendingPermission).toBeNull();
   });
 });

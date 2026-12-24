@@ -206,6 +206,7 @@ export interface SessionPromptResult {
       error?: unknown;
       network?: unknown;
       autoGrants?: unknown;
+      approvals?: unknown;
       protectedChanges?: unknown;
       sandbox?: unknown;
     };
@@ -233,6 +234,8 @@ export interface TurnReceipt {
   problems?: { kind: string; detail: string }[];
   /** The model declined a request and the turn moved to the refusal fallback model. */
   modelFallback?: { from: string; to: string };
+  /** Who answered the turn's approvals in a shared chat, and how. */
+  approvals?: { name: string; role: string; decision: string; category: string }[];
 }
 
 /** Whether a plan step's check passed in a turn: it must have run to count. */
@@ -604,7 +607,19 @@ export interface PermissionRequest {
   options: PermissionOption[];
   /** Why the approval gate asked, when the agent says (Agent Forge `_meta`). */
   policy?: PermissionPolicy;
+  /** How many different people must approve; 2 for a category the owner listed. */
+  approvalsNeeded?: number;
 }
+
+/** An approval card needs no answer any more: someone answered, or it ran out. */
+export interface ApprovalSettled {
+  sessionId: string;
+  toolCallId: string;
+  outcome: string;
+  by: { name: string; role: string }[];
+}
+export const APPROVAL_NOTIFICATION = "_agentforge/session/approval";
+export type ACPApprovalListener = (notice: ApprovalSettled) => void;
 
 /** The approval rule an Agent Forge gate evaluated for a request. */
 export interface PermissionPolicy {
@@ -731,6 +746,7 @@ export interface ACPTransport {
   onTurn?(listener: ACPTurnListener): () => void;
   /** Hear who follows a session and who drives it. */
   onPresence?(listener: ACPPresenceListener): () => void;
+  onApprovalSettled?(listener: ACPApprovalListener): () => void;
   /** Make this connection the session's driver. */
   takeOver?(sessionId: string): Promise<{ driver: string }>;
   onPermissionRequest(listener: ACPPermissionListener): () => void;

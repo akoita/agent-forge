@@ -53,7 +53,7 @@ Open the same chat in a second window, or on a second screen, and both show the 
 - The agent keeps working when you close the window you wrote from, as long as another window has the chat open. It stops when the last one closes.
 - One window drives: the first that opened the chat. Its messages are the ones the agent takes. The top of the chat says **1 other here · you drive** or **someone else drives**.
 - To write from another window, select **Take over** there. A turn that is running goes on.
-- A question from the agent, such as an approval, appears in the window that drives. After a take-over it moves to the new one.
+- A question from the agent, such as an approval, appears in every window that may answer it. The first answer settles it, and the card leaves the other windows.
 - When the window that drives closes, nobody drives. The next window that sends a message, or selects **Take over**, does.
 
 ## Invite someone to a chat
@@ -86,6 +86,9 @@ The person lands in your newest chat. The top of the chat shows how many others 
 
 - **They can read every file of your open projects.** Share only what you would show them.
 - A collaborator who drives answers the agent's approvals, so they can let a command run on your computer. Invite as a viewer when in doubt.
+- **Each person has a limit.** `--ceiling review` lets a collaborator approve only steps that stay inside the project folder; `boundary` (the default), `auto` and `full` let them answer every approval. A turn they drive runs at the chat's access level or their limit, whichever is more careful.
+- **An approval goes to everyone whose limit covers it**, you included. The first answer settles it, and the turn receipt names who gave it.
+- **Some approvals can need two people.** List their kinds under `two_person` in `[multiplayer]`, for example `two_person = ["git_push"]`. Then two different people must approve, neither of them the one who sent the message, and one refusal stops it. With too few people in the chat, the action is refused.
 - To see who you let in: `agent-forge share list`. To end someone's access at once: `agent-forge share remove Ben`.
 - To stop a viewer from stopping turns, set `viewer_can_stop = false` under `[multiplayer]`.
 
