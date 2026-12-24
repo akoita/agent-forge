@@ -45,6 +45,7 @@ If the change touches a protected file, the run ends as `check_tampered` and exi
 | CLI | `--protect-path PATH`, repeatable, with `--verify-command` or `--spec` |
 | Every run of a project or user | `protected_paths` under `[verify]` in `agent-forge.toml` or `~/.agent-forge/config.toml`, or in a [change policy](change-policy.md) file |
 | Python SDK | `agent.run(..., protected_paths=["tests"])` |
+| [Super-Agent threads](studio-super-agent.md) | `[verify]` in `~/.agent-forge/config.toml`. Such a thread keeps its work, waits for you and cannot land. |
 | MCP server | `protected_paths` of `start_verified_run` |
 | Hosted service | The operator's `[verify]` settings, for coding tasks |
 
@@ -111,7 +112,8 @@ flowchart LR
 - Nothing is protected until you name it. A pattern that matches no file is not reported, so check the spelling.
 - Protected paths see that a file changed, not whether the change weakened it.
 - The original tests cannot show a new file, or changed test runner settings, that turn tests off. Protect those paths.
-- Neither guard covers the checks of Super-Agent threads in Studio.
+- Neither guard covers the check of several threads applied together, or the whole-goal check of a swarm. Each thread was checked alone before.
+- In a thread with an approved spec, a frozen check file goes back to its approved version before the check. An edit to one is reported by the spec, not by these guards.
 - With `--output`, only the declared outputs are compared with protected paths, and the original tests are not run.
 
 ## How to test it
