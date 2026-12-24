@@ -1,9 +1,9 @@
 # RFC 018 — Multiplayer Sessions: One Session, One Queue, Several People
 
-**Status:** Draft · 2026-12-24 · Milestone [45](https://github.com/akoita/agent-forge/milestone/45), Epic [#872](https://github.com/akoita/agent-forge/issues/872)
+**Status:** Accepted · 2026-12-24 · Milestone [45](https://github.com/akoita/agent-forge/milestone/45), Epic [#872](https://github.com/akoita/agent-forge/issues/872)
 **Related:** [RFC-008](008-sandbox-permissions-for-coding-sessions.md) (access levels), [RFC-014](014-hosted-conversations-with-approvals.md) (approvals bound to a digest), RFC-015 (Software Factory v2, [PR 825](https://github.com/akoita/agent-forge/pull/825)), [#842](https://github.com/akoita/agent-forge/issues/842) (one queue per person), [#849](https://github.com/akoita/agent-forge/issues/849) (signed evidence), [ADR-063](../adr/063-features-in-the-core-interfaces-stay-thin.md) (thin interfaces), [threat model](../security/threat-model.md)
 
-**Reader:** the maintainer deciding whether to build Milestone 45, and the contributor who builds it.
+**Reader:** the contributor who builds Milestone 45.
 
 **Recommendation:** add a **session hub** to the core. It owns each live session once per bridge, gives every event a server sequence number, and lets several signed-in people attach to the same session. Exactly one person drives at a time; anyone with the right role can take over or stop. Each pending approval goes to the people whose role and access ceiling cover it, and is recorded with who answered. The team queue is #842's per-person queue, with identity from sign-in instead of a setting, and with assignment.
 
@@ -74,7 +74,7 @@ stateDiagram-v2
 | See presence | Everyone | Each participant's name, role, number of open tabs, last activity, and who drives |
 | Send a prompt | The driver only | Others get `not_driver` and a take-over button |
 | Take over | Owner, collaborator | The driver changes at once; the old driver is told. A running turn continues; its next approvals use the new driver's ceiling |
-| Stop | Every participant (see question 3) | Cancels the turn as `session/cancel` does today, logged with the person |
+| Stop | Every participant (see decision 3) | Cancels the turn as `session/cancel` does today, logged with the person |
 
 The first person to open a session drives. When the driver leaves, the session stays idle with no driver until someone takes over; it never picks one silently.
 
@@ -92,7 +92,7 @@ The first person to open a session drives. When the driver leaves, the session s
 | Single use, with an expiry | Consumed once; refused after `permission_timeout_seconds` |
 | The right person | The answer's person id comes from sign-in, never from the message. Out-of-ceiling answers are refused |
 | Two-person categories | A category in `multiplayer.two_person` needs two different people; the driver who sent the prompt cannot be one of them |
-| Standing permission | "Always allow" in a shared session is owner-only (see question 5). Each remembered rule records who added it |
+| Standing permission | "Always allow" in a shared session is owner-only (see decision 5). Each remembered rule records who added it |
 | Everything is recorded | Each request and answer, with person, role, digest and time, goes in the session log and the turn receipt |
 
 **Where it is enforced.** Every Studio route maps to one core action (`prompt`, `answer`, `write_file`, `terminal`, `forward_port`, `settings`). The core function `authorize(person, action, session)` decides; the bridge only calls it ([ADR-063](../adr/063-features-in-the-core-interfaces-stay-thin.md)). The terminal WebSocket is owner-only in a shared session, because it is a shell on the host.
@@ -159,15 +159,15 @@ To roll back, set `multiplayer.enabled = false`. Sessions keep working for one p
 | Two people answer the same approval | First valid answer wins; the second gets `already_answered` |
 | `ACPServer` grows past the module-size limit | The hub and `authorize` live in new core modules; `check_module_size.py` still applies |
 
-## Open questions
+## Decisions on the open questions
 
-Each has a recommendation; the maintainer decides.
+The maintainer accepted the RFC with each recommendation below on 2026-12-24.
 
-1. **Where does multiplayer run first?** *Recommended:* the Studio bridge, run on a shared machine behind TLS. The hosted service follows from the same core if teams ask.
-2. **How do people sign in?** *Recommended:* single-use invite links in this milestone. Sign-in with GitHub can come later, behind the same person record.
-3. **Can a viewer stop a turn?** *Recommended:* yes. Stopping is the safe action, and the log names who did it. The owner can turn it off per session.
-4. **What happens to a running turn on take-over?** *Recommended:* it continues. The new driver's ceiling applies to its next approvals, and either person can stop it.
-5. **Who can say "always allow" in a shared session?** *Recommended:* the owner only. Collaborators answer one action at a time.
-6. **Which categories need two people by default?** *Recommended:* none. The owner lists them in `multiplayer.two_person`; the end-to-end test uses one.
-7. **Should a non-driver's prompt wait as a suggestion?** *Recommended:* no, in this milestone. It is refused with a take-over button. A suggestion box can follow if the trial asks for it.
-8. **Who runs the stop-rule trial?** It needs a second person. *Recommended:* one outside contributor for a one-hour trial. If none can join by the end of the milestone, record the stop rule as not evaluated and keep `multiplayer.enabled` off by default.
+1. **Where does multiplayer run first?** *Decided:* the Studio bridge, run on a shared machine behind TLS. The hosted service follows from the same core if teams ask.
+2. **How do people sign in?** *Decided:* single-use invite links in this milestone. Sign-in with GitHub can come later, behind the same person record.
+3. **Can a viewer stop a turn?** *Decided:* yes. Stopping is the safe action, and the log names who did it. The owner can turn it off per session.
+4. **What happens to a running turn on take-over?** *Decided:* it continues. The new driver's ceiling applies to its next approvals, and either person can stop it.
+5. **Who can say "always allow" in a shared session?** *Decided:* the owner only. Collaborators answer one action at a time.
+6. **Which categories need two people by default?** *Decided:* none. The owner lists them in `multiplayer.two_person`; the end-to-end test uses one.
+7. **Should a non-driver's prompt wait as a suggestion?** *Decided:* no, in this milestone. It is refused with a take-over button. A suggestion box can follow if the trial asks for it.
+8. **Who runs the stop-rule trial?** It needs a second person. *Decided:* one outside contributor for a one-hour trial. If none can join by the end of the milestone, record the stop rule as not evaluated and keep `multiplayer.enabled` off by default.
