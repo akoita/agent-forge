@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_forge.agent.check_integrity import CHECK_TAMPERED_REASON
 from agent_forge.agent.context import ContextEngine, ContextPolicy
 from agent_forge.agent.core import react_loop
 from agent_forge.agent.journal import (
@@ -803,6 +804,7 @@ def build_completed_result(
     patch_applied = verification is not None and verification.reason in (
         "verified",
         "check_failed",
+        CHECK_TAMPERED_REASON,
     )
     tool_calls = len(run.tool_invocations)
     tool_errors = sum(1 for inv in run.tool_invocations if inv.result.exit_code != 0)
