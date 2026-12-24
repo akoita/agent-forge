@@ -35,6 +35,7 @@ from agent_forge.cli.run_support import (
     _run_agent,
     _run_agent_queued,
     _validate_outputs,
+    _validate_protected_paths,
     _validate_verification_mode,
 )
 from agent_forge.config import USER_CONFIG_DIR, load_config
@@ -86,6 +87,21 @@ def _allowed_changes(values: tuple[str, ...]) -> frozenset[str]:
         "A file the task must produce, relative to --repo (repeatable; globs allowed). "
         "The result is these files instead of a patch; needs --verify-command."
     ),
+)
+@click.option(
+    "--protect-path",
+    multiple=True,
+    metavar="PATH",
+    help=(
+        "A file, folder or glob the check relies on, such as tests (repeatable). "
+        "Changing it fails the run with check_tampered; needs --verify-command."
+    ),
+)
+@click.option(
+    "--allow-check-changes",
+    is_flag=True,
+    default=False,
+    help="Let this run change protected files. The report still lists them.",
 )
 @click.option("--model", default=None, help="LLM model to use")
 @click.option("--model-profile", help="Use a named provider and model from configuration.")
@@ -333,6 +349,8 @@ def run(
     profiles_dir: Path | None,
     verify_command: str | None,
     outputs: tuple[str, ...],
+    protect_path: tuple[str, ...],
+    allow_check_changes: bool,
     model_profile: str | None,
     reasoning_effort: str | None,
     thinking_mode: str | None,
@@ -349,6 +367,7 @@ def run(
 ) -> None:
     """Run an agent task on a repository."""
     allowed_changes = _allowed_changes(allow_change)
+    _validate_protected_paths(protect_path, verify_command)
     task, instructions = read_task_and_instructions(
         task, task_file, instructions, instructions_file
     )
@@ -405,6 +424,8 @@ def run(
             done_condition=done_condition,
             judge=judge,
             context_reset_tokens=context_reset_tokens,
+            protect_path=protect_path,
+            allow_check_changes=allow_check_changes,
         )
     )
 

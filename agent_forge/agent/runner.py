@@ -126,8 +126,22 @@ def build_agent_config(
             getattr(getattr(cfg, "telemetry", None), "capture_content", False)
         ),
         web_tools="web" in (getattr(profile, "capabilities", None) or []),
+        **_verify_fields(cfg),
         **long_run,
     )
+
+
+def _verify_fields(cfg: Any) -> dict[str, Any]:
+    """The ``[verify]`` settings of a run, guarding mocked configs."""
+    from agent_forge.config import VerifySettings
+
+    settings = getattr(cfg, "verify", None)
+    if not isinstance(settings, VerifySettings):
+        return {}
+    return {
+        "protected_paths": list(settings.protected_paths),
+        "allow_check_changes": settings.allow_check_changes,
+    }
 
 
 def _max_output_tokens(agent: Any) -> int:
