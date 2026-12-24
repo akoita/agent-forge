@@ -55,6 +55,8 @@ agent-forge run --repo . \
 
 In the summary, **Verification** says `verified` when the check passed. The last line gives the `git apply` command that puts the change in your files.
 
+An agent can also pass by weakening a test. To rule that out, add `--protect-path tests` with the name of your tests folder. If the agent changes a file there, **Verification** says `check_tampered` and lists it. When the task really needs new tests, add `--allow-check-changes` and review the listed files yourself ([more](../features/check-integrity.md)).
+
 Use the check that fits your project, such as `npm test`. To use `run` in a script or CI, see [headless automation](../features/headless-automation.md).
 
 To prove who produced a result, sign the run's report. Make a key once with `agent-forge evidence keygen ~/.agent-forge/evidence`, then sign a saved report:
