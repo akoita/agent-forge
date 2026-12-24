@@ -91,16 +91,16 @@ flowchart LR
 
 ## Setup order
 
-The order is the security argument; each step depends on the one before.
+The order is the security argument; each step depends on the one before. The handle-based mount calls in steps 5 and 6 need Linux 5.12 or later.
 
 1. Read and validate the spec and seccomp program. Refuse unknown fields and relative paths.
 2. `setns` into the holder's user, then network, namespace.
 3. `unshare` the new user, mount, PID, IPC, UTS and cgroup namespaces. Map the caller's uid and gid to themselves; deny `setgroups`.
 4. Fork. The child is PID 1 of the new PID namespace.
-5. Mark `/` private, build the new root on a tmpfs, apply the mounts in order, then `pivot_root` and detach the old root.
-6. Make read-only binds read-only recursively (`mount_setattr` with `AT_RECURSIVE`), keeping flags the kernel locked (`nosuid`, `nodev`, `noexec`). Remount the root read-only.
+5. Open every bind source, once, while the host root is still in place. Read its type from that handle. A source inside a writable bind of the same spec is opened from that bind's handle and may not leave it.
+6. Mark `/` private and build the new root on a tmpfs. Apply the mounts in order, each from its handle: look the mount point up with the new root as the root directory, copy the source's mount (`open_tree`), restrict the copy while it is detached (`mount_setattr` with `AT_RECURSIVE`: never set-uid, read-only for read-only binds, flags the kernel locked kept), then attach it (`move_mount`). Remount the root read-only, `pivot_root` and detach the old root.
 7. Disable nested user namespaces.
-8. Fork the command (PID 2), then in it: `setsid`, `chdir`, drop every capability from the bounding, ambient, inheritable, permitted and effective sets, set `no_new_privs`, apply Landlock, load seccomp last, write the ready line, `execve`.
+8. Fork the command (PID 2), then in it: `setsid`, `chdir`, drop every capability from the bounding, ambient, inheritable, permitted and effective sets, set `no_new_privs`, apply Landlock from the mount handles, load seccomp last, write the ready line, `execve`.
 
 ## Packaging and fallback
 
@@ -116,7 +116,7 @@ The order is the security argument; each step depends on the one before.
 
 The Rust path may become the default only when it holds every guarantee bubblewrap holds today.
 
-| Guarantee | Rust mechanism | Proven by |
+| Guarantee | Rust mechanism | Checked by |
 | --- | --- | --- |
 | Read-only root, writable workspace, home not mounted | Mounts from the spec, recursive read-only | Containment F01, F03; differential tests |
 | Protected paths read-only | Read-only binds over the workspace | Containment F04, F05 |
@@ -124,11 +124,14 @@ The Rust path may become the default only when it holds every guarantee bubblewr
 | No nested namespaces, mounts, keyring or BPF | Same seccomp bytes, capabilities dropped, nested user namespaces off | Containment P01 to P03 |
 | Network only through the egress proxy | Holder namespace with loopback only | Containment N01 to N08 |
 | Same limits | Same limit prefix in phase 1 | Containment L01, L02 |
+| Each mount shows the object the spec named, at the place it named | Mounts made from handles (step 5 and 6) | The launcher's end-to-end tests |
 | A second layer behind the mounts | Landlock write rules | Unit tests per kernel ABI; new containment case for a deliberately wrong mount |
 
 ## Verification
 
-1. **Differential harness** ([#879](https://github.com/akoita/agent-forge/issues/879)). The same command runs under both launchers in fresh sandboxes. The harness compares exit code, normalised output, files written in the workspace and around it, proxy requests, and limits hit. It first runs bubblewrap against itself to prove the observations are stable, then both paths. A test plants a difference in one path and asserts the harness reports it.
+The checks below are evidence for the cases they run, on the machines they run on. They do not prove equal containment: a behaviour no case exercises is a gap, and each gap found adds a case.
+
+1. **Differential harness** ([#879](https://github.com/akoita/agent-forge/issues/879)). The same command runs under both launchers in fresh sandboxes. The harness compares exit code, normalised output, files written in the workspace and around it, proxy requests, and limits hit. It first runs bubblewrap against itself to show the observations are stable, then both paths. A test plants a difference in one path and asserts the harness reports it.
 2. **Containment suite on both paths** ([#883](https://github.com/akoita/agent-forge/issues/883)). Every case must be contained by both.
 3. **Startup time.** Median and p95 of `exec("true")` on both paths, on the same machine.
 4. **Spec parser fuzzing.** The JSON parser and path checks run under `cargo fuzz` in CI's nightly job.
