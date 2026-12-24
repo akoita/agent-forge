@@ -4,6 +4,8 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-24
+
 ### Added
 - **Signed run reports ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge evidence sign` signs a verified run's report as an in-toto statement in a DSSE envelope, with a local key (`agent-forge evidence keygen`) or keylessly through Sigstore in CI. Set `signing` under `[evidence]` to sign every run saved with `--report-file`. Needs `pip install 'agent-forge[evidence]'`. See [signed run evidence](docs/features/signed-evidence.md).
 - **Check a signed run report offline ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge verify-evidence` checks the signature, that the patch and outputs match, and with `--require-passed` that the check passed. It exits 0, 1 or 2 and prints JSON with `--format json`. `forge-verify` does the same as one Go binary for CI, keyless Sigstore bundles included.
@@ -19,6 +21,11 @@ All notable changes to Agent Forge are documented in this file.
 - **See what the Super-Agent costs ([guide](docs/guide/super-agent.md#see-what-it-costs)):** an open thread shows its tokens and cost, also after a restart, and each Super-Agent reply that used a tool shows its own.
 - **See how many changes you kept ([guide](docs/guide/review-and-undo.md#see-what-you-kept)):** click the branch name in Studio, or run `agent-forge merged`, to count and list the changes made with Agent Forge that reached your main branch. The count stays on your computer.
 - **Use earlier result.** When a finished thread runs again and that run fails, one click brings the finished work back. `/threads <id> earlier` does the same in the terminal.
+
+### Security
+
+- **The default Linux sandbox and the Docker sandbox no longer start in a folder on a disk that ignores upper and lower case ([what to do](docs/guide/troubleshooting.md#sandbox)).** Examples are a Windows drive under `/mnt/c` and a default macOS volume used with Docker. The sandbox cannot keep a project's protected files read-only there. Move the project to a disk that keeps the two apart, such as your Linux home folder. If an agent already worked in a project on such a disk, read its `.git/config` and `.git/hooks` once.
+- Protected paths are recognised the same way on every kind of disk. Agent Forge's own `git diff`, `show` and `log` no longer run external diff or text conversion programs.
 
 ### Changed
 

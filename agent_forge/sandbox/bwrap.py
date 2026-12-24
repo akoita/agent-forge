@@ -30,6 +30,7 @@ from agent_forge.sandbox.base import (
     parse_published_ports,
     pinned_git_marker,
     protected_workspace_paths,
+    refuse_disk_that_ignores_case,
     sanitize_sandbox_env,
     validate_ro_bind_path,
 )
@@ -290,6 +291,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             msg = "Sandbox is already running"
             raise RuntimeError(msg)
 
+        refuse_disk_that_ignores_case(repo_path)
         if platform.system() != "Linux":
             msg = "bubblewrap sandbox is only available on Linux"
             raise SandboxStartupError(msg)
