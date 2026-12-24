@@ -1069,6 +1069,7 @@ async def _finish_run(
                 "stderr": run.verification.stderr,
                 "kind": run.verification.kind,
                 "artifacts": run.verification.artifact_manifest(),
+                "protected_changes": list(run.verification.protected_changes),
             },
             iteration=run.iterations,
         )

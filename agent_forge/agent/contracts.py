@@ -179,11 +179,16 @@ class PatchAppliesCleanlyClause(ContractClause):
                 detail="Patch applied cleanly in isolated checkout.",
             )
         reason = ver.reason if ver is not None else "empty_patch"
-        detail = (
-            "No patch to apply."
-            if reason == "empty_patch"
-            else f"Patch application or verification setup failed ({reason})."
-        )
+        if reason == "empty_patch":
+            detail = "No patch to apply."
+        elif reason == "check_tampered" and ver is not None:
+            detail = (
+                "The patch changes protected check files: "
+                + ", ".join(ver.protected_changes)
+                + ". Undo those changes and fix the code under test instead."
+            )
+        else:
+            detail = f"Patch application or verification setup failed ({reason})."
         return ClauseResult(
             clause_id=self.clause_id,
             description=self.description,

@@ -103,6 +103,10 @@ search_api_key_env = "BRAVE_SEARCH_API_KEY"  # variable that holds the search ke
 max_fetch_bytes = 1000000       # larger responses are cut
 timeout_seconds = 20.0
 
+[verify]                        # how the check of a finished run treats the check's own files
+protected_paths = []            # e.g. ["tests/", "*conftest.py"]: a result that changes one fails with check_tampered
+allow_protected_edits = false   # true: check such a result anyway and only list the files
+
 [queue]
 backend = "memory"              # "memory" or "redis"
 redis_url = "redis://localhost:6379/0"
@@ -352,6 +356,7 @@ agent-forge run \
   --output-format text \
   --report-file ./artifacts/run-result.json \
   --output out/summary.json \
+  --protected-path tests/ \
   --queue memory \
   --redis-url redis://localhost:6379/0 \
   --max-concurrent-runs 4

@@ -24,7 +24,7 @@ from agent_forge.agent.core import react_loop
 from agent_forge.agent.journal import RunJournal
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.runner import run_agent_task
-from agent_forge.agent.verification import VerificationWorkspace
+from agent_forge.agent.verification import VerificationWorkspace, protection_settings
 from agent_forge.llm.factory import create_provider, provider_names
 from agent_forge.observability.cost import build_pricing_overrides
 from agent_forge.sandbox.factory import create_sandbox
@@ -258,7 +258,9 @@ class RunExecutionMixin(_HostedRunState):
 
         task_ref = record.request.task
         workspace_cm: Any = (
-            VerificationWorkspace(task.repo_path, task_ref.verify_command)
+            VerificationWorkspace(
+                task.repo_path, task_ref.verify_command, **protection_settings(self._config)
+            )
             if task_ref is not None
             else contextlib.nullcontext()
         )

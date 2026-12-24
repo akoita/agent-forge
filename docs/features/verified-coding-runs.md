@@ -38,7 +38,9 @@ agent-forge list
 
 A run with `--verify-command` works on a copy and leaves your repository unchanged. The summary prints the patch path and the `git apply` command to apply it.
 
-The JSON report (`agent-forge-run-result-v1`) carries the check's evidence under `verification`: `base_revision`, the inline `patch`, `command`, `reason` and `exit_code`. For a patch run, `verification.patch_sha256` is the SHA-256 of the exact bytes written to `change.patch`, line endings included, so a consumer can identify the checked change without comparing whole patches. A digest is not a signature: it does not prove who produced the report.
+The JSON report (`agent-forge-run-result-v1`) carries the check's evidence under `verification`: `base_revision`, the inline `patch`, `command`, `reason`, `exit_code` and `protected_changes`. For a patch run, `verification.patch_sha256` is the SHA-256 of the exact bytes written to `change.patch`, line endings included, so a consumer can identify the checked change without comparing whole patches. A digest is not a signature: it does not prove who produced the report.
+
+A run can also fail with `check_tampered` when the agent changes the check's own files. See [Check integrity](check-integrity.md).
 
 The patch leaves out untracked test and tool caches, such as `__pycache__/`, `*.pyc` and `.pytest_cache/`, even when the repository has no `.gitignore`.
 
@@ -107,6 +109,7 @@ A failed judge or check sends its reasons back to the agent while remediation at
 ```bash
 pytest tests/unit/test_agent_core.py tests/unit/test_verified_completion.py tests/unit/test_durable_journal.py -v
 pytest tests/unit/test_artifact_tasks.py tests/unit/test_web_tools.py tests/unit/test_long_run.py -v
+
 make eval
 ```
 

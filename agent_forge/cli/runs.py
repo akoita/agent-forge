@@ -22,6 +22,7 @@ from agent_forge.cli.headless import (
 )
 from agent_forge.cli.run_support import (
     _apply_model_profile,
+    _apply_protected_paths,
     _apply_resume_budget_overrides,
     _build_cli_overrides,
     _config_for_resume,
@@ -86,6 +87,22 @@ def _allowed_changes(values: tuple[str, ...]) -> frozenset[str]:
         "A file the task must produce, relative to --repo (repeatable; globs allowed). "
         "The result is these files instead of a patch; needs --verify-command."
     ),
+)
+@click.option(
+    "--protected-path",
+    "protected_paths",
+    multiple=True,
+    help=(
+        "A check file the agent must not change, relative to --repo (repeatable; globs "
+        "allowed, a trailing / covers a folder). A result that changes one fails with "
+        "check_tampered. Adds to [verify] protected_paths."
+    ),
+)
+@click.option(
+    "--allow-protected-edits",
+    is_flag=True,
+    default=False,
+    help="Verify a result that changes protected files anyway; the report still lists them.",
 )
 @click.option("--model", default=None, help="LLM model to use")
 @click.option("--model-profile", help="Use a named provider and model from configuration.")
@@ -333,6 +350,8 @@ def run(
     profiles_dir: Path | None,
     verify_command: str | None,
     outputs: tuple[str, ...],
+    protected_paths: tuple[str, ...],
+    allow_protected_edits: bool,
     model_profile: str | None,
     reasoning_effort: str | None,
     thinking_mode: str | None,
@@ -418,6 +437,7 @@ def run(
 
     _validate_verification_mode(verify_command, queue_backend)
     _validate_outputs(outputs, verify_command, queue_backend)
+    _apply_protected_paths(cfg, protected_paths, allow_protected_edits, verify_command)
 
     if queue_backend is not None:
         if output_format in MACHINE_FORMATS or report_file is not None:

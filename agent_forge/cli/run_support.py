@@ -105,6 +105,30 @@ def _validate_outputs(
         sys.exit(2)
 
 
+def _apply_protected_paths(
+    cfg: Any,
+    protected_paths: tuple[str, ...],
+    allow_protected_edits: bool,
+    verify_command: str | None,
+) -> None:
+    """Add ``--protected-path`` and ``--allow-protected-edits`` to ``[verify]``."""
+    if (protected_paths or allow_protected_edits) and verify_command is None:
+        msg = "--protected-path and --allow-protected-edits need --verify-command."
+        raise click.UsageError(msg)
+    from agent_forge.agent.verification import protection_settings
+
+    try:
+        settings = protection_settings(
+            cfg,
+            protected_paths=protected_paths,
+            allow_protected_edits=True if allow_protected_edits else None,
+        )
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
+    cfg.verify.protected_paths = settings["protected_paths"]
+    cfg.verify.allow_protected_edits = settings["allow_protected_edits"]
+
+
 def _validate_verification_mode(command: str | None, queue_backend: str | None) -> None:
     if command is not None and (queue_backend is not None or not command.strip()):
         msg = "--verify-command requires direct mode and a non-empty command."
@@ -306,7 +330,7 @@ async def _execute_with_workspace(
     from agent_forge.agent.budget import CancellationToken
     from agent_forge.agent.checkpoint import save_checkpoint
     from agent_forge.agent.runner import execute_agent_run
-    from agent_forge.agent.verification import VerificationWorkspace
+    from agent_forge.agent.verification import VerificationWorkspace, protection_settings
     from agent_forge.orchestration.event_stream import JournalEventSink
     from agent_forge.sandbox.factory import create_sandbox
 
@@ -321,6 +345,7 @@ async def _execute_with_workspace(
             base_revision=base_revision,
             initial_patch=initial_patch,
             outputs=outputs,
+            **protection_settings(cfg),
         )
         if verify_command is not None
         else nullcontext()

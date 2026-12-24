@@ -509,6 +509,9 @@ def _apply_recovered_artifacts(
             ),
             stdout=str(latest_verification.get("stdout", "")),
             stderr=str(latest_verification.get("stderr", "")),
+            protected_changes=[
+                str(path) for path in latest_verification.get("protected_changes") or ()
+            ],
         )
     if run.contract_evaluation is None and latest_contract is not None:
         run.contract_evaluation = ContractEvaluation.model_validate(latest_contract)

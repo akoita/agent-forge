@@ -5,6 +5,11 @@ diff to a clean checkout of the base revision. An *artifacts* run declares
 output paths instead: only those files are copied into the clean checkout, so
 the check sees the original inputs plus the outputs and nothing else the agent
 changed (#291).
+
+A run may also name *protected paths*: globs for the check's own files, such as
+tests. A result that changes one returns ``check_tampered`` unless the run
+allows it, and the report lists the protected files it changed either way
+(#827).
 """
 
 from __future__ import annotations
@@ -18,7 +23,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from agent_forge.host_git import isolated_git_env, safe_git_argv
 from agent_forge.llm.errors import SandboxError
@@ -60,6 +65,8 @@ class VerificationResult:
     stderr: str = ""
     kind: str = "patch"
     artifacts: dict[str, str] = field(default_factory=dict)
+    protected_changes: list[str] = field(default_factory=list)
+    """Protected files the result changed, relative to the workspace root."""
 
     @property
     def passed(self) -> bool:
@@ -112,6 +119,68 @@ def normalize_output_patterns(patterns: list[str] | tuple[str, ...] | None) -> l
             raise ValueError(msg)
         out.append(pattern)
     return out
+
+
+def normalize_protected_paths(patterns: list[str] | tuple[str, ...] | None) -> list[str]:
+    """Validate protected path globs, relative to the workspace root.
+
+    A pattern ending in ``/`` protects everything under that folder.
+
+    Raises:
+        ValueError: A pattern is absolute, empty, or climbs out of the workspace.
+    """
+    out: list[str] = []
+    for raw in patterns or ():
+        pattern = raw.strip().replace("\\", "/").removeprefix("./")
+        if not pattern or pattern.startswith("/") or ".." in Path(pattern).parts:
+            msg = f"Protected path must be relative to the workspace: {raw!r}"
+            raise ValueError(msg)
+        if pattern not in out:
+            out.append(pattern)
+    return out
+
+
+def match_protected(paths: list[str] | tuple[str, ...], patterns: list[str]) -> list[str]:
+    """Return the sorted *paths* that match a protected pattern.
+
+    ``*`` also matches ``/``, so ``tests/*`` covers nested files. A pattern
+    ending in ``/`` matches everything under that folder.
+    """
+    hits: set[str] = set()
+    for path in paths:
+        for pattern in patterns:
+            if pattern.endswith("/"):
+                if path.startswith(pattern):
+                    hits.add(path)
+                    break
+            elif path == pattern or fnmatch.fnmatchcase(path, pattern):
+                hits.add(path)
+                break
+    return sorted(hits)
+
+
+def protection_settings(
+    config: object,
+    *,
+    protected_paths: list[str] | tuple[str, ...] | None = None,
+    allow_protected_edits: bool | None = None,
+) -> dict[str, Any]:
+    """Return ``VerificationWorkspace`` keyword arguments for check protection.
+
+    Reads ``[verify]`` from *config* (a ``ForgeConfig``) and adds the caller's
+    *protected_paths*. *allow_protected_edits*, when given, replaces the
+    configured value.
+    """
+    from agent_forge.config import VerifySettings
+
+    settings = getattr(config, "verify", None)
+    if not isinstance(settings, VerifySettings):
+        settings = VerifySettings()
+    paths = normalize_protected_paths([*settings.protected_paths, *(protected_paths or ())])
+    allow = (
+        settings.allow_protected_edits if allow_protected_edits is None else allow_protected_edits
+    )
+    return {"protected_paths": paths, "allow_protected_edits": bool(allow)}
 
 
 def describe_outputs(outputs: list[str] | None) -> str:
@@ -203,15 +272,22 @@ class VerificationWorkspace:
         initial_patch: str = "",
         extra_verifier_files: dict[str, str] | None = None,
         outputs: list[str] | None = None,
+        protected_paths: list[str] | None = None,
+        allow_protected_edits: bool = False,
     ) -> None:
         """Select the repository and caller-supplied verification command.
 
         Pass *outputs* (paths or globs relative to the workspace) for a task
-        whose result is a set of files rather than a patch.
+        whose result is a set of files rather than a patch. Pass
+        *protected_paths* to fail a result that changes the check's own files
+        with ``check_tampered``; *allow_protected_edits* keeps such a result
+        verifiable and only lists the files.
         """
         self._repository = Path(repository).resolve()
         self._command = command
         self._outputs = normalize_output_patterns(outputs)
+        self._protected = normalize_protected_paths(protected_paths)
+        self._allow_protected_edits = allow_protected_edits
         self._requested_base_revision = base_revision
         self._initial_patch = initial_patch
         self._extra_verifier_files = dict(extra_verifier_files or {})
@@ -229,6 +305,11 @@ class VerificationWorkspace:
     def outputs(self) -> list[str]:
         """Return the declared output paths; empty for a patch task."""
         return list(self._outputs)
+
+    @property
+    def protected_paths(self) -> list[str]:
+        """Return the protected path globs; empty when none are set."""
+        return list(self._protected)
 
     def _bootstrap_greenfield_repo(self, root: Path) -> tuple[Path, str]:
         bootstrap = root / "bootstrap"
@@ -323,6 +404,10 @@ class VerificationWorkspace:
             self._temporary.cleanup()
 
     def _capture_patch(self) -> bytes:
+        return self._capture()[0]
+
+    def _capture(self) -> tuple[bytes, list[str]]:
+        """Return the candidate diff and every path it adds, changes or deletes."""
         git_dir = str(self._verifier / ".git")
         # Untracked caches that running tests leave behind are never part of
         # the change. info/exclude only affects untracked files, so a repo
@@ -342,7 +427,7 @@ class VerificationWorkspace:
             ".",
         )
         try:
-            return _git(
+            patch = _git(
                 self._verifier,
                 "diff",
                 "--cached",
@@ -352,6 +437,19 @@ class VerificationWorkspace:
                 self.base_revision,
                 "--",
             )
+            # --no-renames lists both sides of a move, so moving a test away counts.
+            names = _git(
+                self._verifier,
+                "diff",
+                "--cached",
+                "--name-only",
+                "--no-renames",
+                "-z",
+                self.base_revision,
+                "--",
+            )
+            changed = [name for name in names.decode(errors="surrogateescape").split("\0") if name]
+            return patch, changed
         finally:
             _git(self._verifier, "read-tree", self.base_revision)
 
@@ -424,13 +522,23 @@ class VerificationWorkspace:
                 staged = self._stage_outputs(result)
                 if staged is not None:
                     return staged
+                result.protected_changes = match_protected(list(result.artifacts), self._protected)
             else:
                 # Git operations are bounded. Complete each one before removing the workspaces.
-                patch = self._capture_patch()
+                patch, changed = self._capture()
                 if not patch:
                     return replace(result, reason="empty_patch")
                 result.patch = patch.decode(errors="surrogateescape")
-                _git(self._verifier, "apply", "-", patch=patch)
+                result.protected_changes = match_protected(changed, self._protected)
+            if result.protected_changes and not self._allow_protected_edits:
+                return replace(
+                    result,
+                    reason="check_tampered",
+                    stderr="The result changes protected check files: "
+                    + ", ".join(result.protected_changes),
+                )
+            if not self._outputs:
+                _git(self._verifier, "apply", "-", patch=result.patch_bytes)
             self._write_extra_verifier_files()
             verification_config = replace(
                 config,

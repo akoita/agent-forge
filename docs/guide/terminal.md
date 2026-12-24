@@ -57,6 +57,26 @@ In the summary, **Verification** says `verified` when the check passed. The last
 
 Use the check that fits your project, such as `npm test`. To use `run` in a script or CI, see [headless automation](../features/headless-automation.md).
 
+### Keep the agent away from your tests
+
+An agent can make a check pass by weakening it: deleting an assertion, skipping a test or changing an expected value. Name the files your check relies on with `--protected-path`:
+
+```bash
+agent-forge run --repo . \
+  --task "Make the health check return 200 with status ok" \
+  --verify-command "python3 -m unittest" \
+  --protected-path tests/
+```
+
+If the change touches a protected file, **Verification** says `check_tampered` and lists the files, and the run fails. A path ending in `/` covers the whole folder, new files included. To keep protecting the same files, set them once in `agent-forge.toml`:
+
+```toml
+[verify]
+protected_paths = ["tests/", "conftest.py"]
+```
+
+When the task really is to change a test, add `--allow-protected-edits`. The run is then checked as usual, and the report still lists the protected files it changed.
+
 ## Open Studio from the terminal
 
 ```bash

@@ -97,6 +97,8 @@ class RunResult:
             ``None`` when the run ended without one.
         workspace: The folder the run worked on: *repo*, or the scratch
             folder (removed after the run unless kept).
+        protected_changes: Protected check files the result changed. With any,
+            the run fails with ``check_tampered`` unless edits were allowed.
     """
 
     run_id: str
@@ -111,6 +113,7 @@ class RunResult:
     artifacts: dict[str, bytes] = field(default_factory=dict, repr=False)
     output: Any = None
     workspace: str = ""
+    protected_changes: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -142,6 +145,7 @@ class RunResult:
             artifacts=verification.artifact_bytes() if verification is not None else {},
             output=output,
             workspace=workspace,
+            protected_changes=list(verification.protected_changes) if verification else [],
         )
 
 
@@ -274,6 +278,8 @@ class Agent:
         output_type: Any = None,
         files: Mapping[str, str | bytes] | None = None,
         keep_workspace: bool = False,
+        protected_paths: list[str] | None = None,
+        allow_protected_edits: bool | None = None,
     ) -> RunResult:
         """Run *task* on the repository at *repo* and return its result.
 
@@ -308,6 +314,12 @@ class Agent:
                 before the run starts.
             keep_workspace: Keep the scratch folder; ``RunResult.workspace``
                 gives its path.
+            protected_paths: Globs, relative to *repo*, for the check's own
+                files. Added to ``[verify] protected_paths``. A result that
+                changes one fails with ``check_tampered``. Requires
+                *verify_command*.
+            allow_protected_edits: Verify such a result anyway; replaces
+                ``[verify] allow_protected_edits`` when given.
 
         Raises:
             ValueError: *outputs* is given without *verify_command*, a path
@@ -331,6 +343,8 @@ class Agent:
                 output_type=output_type,
                 scratch=scratch is not None,
                 stream_text=self._stream_text,
+                protected_paths=protected_paths,
+                allow_protected_edits=allow_protected_edits,
             )
         finally:
             if scratch is not None and not keep_workspace:
@@ -349,9 +363,15 @@ class Agent:
         scratch: bool,
         stream_text: bool = False,
         dev_session: Any = None,
+        protected_paths: list[str] | None = None,
+        allow_protected_edits: bool | None = None,
     ) -> RunResult:
         from agent_forge.agent.runner import build_agent_config, run_agent_task
-        from agent_forge.agent.verification import VerificationWorkspace, describe_outputs
+        from agent_forge.agent.verification import (
+            VerificationWorkspace,
+            describe_outputs,
+            protection_settings,
+        )
 
         agent_config = build_agent_config(
             self.config, self.provider, profile=self.profile, repo_path=repo_path
@@ -362,6 +382,9 @@ class Agent:
             agent_config.usage_notes = False  # a conversation, not a countdown
         if outputs and verify_command is None:
             msg = "outputs need a verify_command: the outputs are what it checks"
+            raise ValueError(msg)
+        if (protected_paths or allow_protected_edits is not None) and verify_command is None:
+            msg = "protected_paths need a verify_command: they protect its files"
             raise ValueError(msg)
         task += describe_outputs(outputs)
         extra_tools: list[Tool] = []
@@ -386,7 +409,15 @@ class Agent:
             task += describe_result_request()
         workspace_cm: Any = (
             VerificationWorkspace(
-                repo_path, verify_command, base_revision=base_revision, outputs=outputs
+                repo_path,
+                verify_command,
+                base_revision=base_revision,
+                outputs=outputs,
+                **protection_settings(
+                    self.config,
+                    protected_paths=protected_paths,
+                    allow_protected_edits=allow_protected_edits,
+                ),
             )
             if verify_command is not None
             else contextlib.nullcontext()
@@ -537,6 +568,8 @@ class Agent:
         output_type: Any = None,
         files: Mapping[str, str | bytes] | None = None,
         keep_workspace: bool = False,
+        protected_paths: list[str] | None = None,
+        allow_protected_edits: bool | None = None,
     ) -> RunResult:
         """Blocking form of :meth:`run`, for scripts without an event loop."""
         return asyncio.run(
@@ -549,6 +582,8 @@ class Agent:
                 output_type=output_type,
                 files=files,
                 keep_workspace=keep_workspace,
+                protected_paths=protected_paths,
+                allow_protected_edits=allow_protected_edits,
             )
         )
 
@@ -645,6 +680,7 @@ def run(
     model: str | None = None,
     outputs: list[str] | None = None,
     output_type: Any = None,
+    protected_paths: list[str] | None = None,
     **agent_options: Any,
 ) -> RunResult:
     """Run one task with a one-off :class:`Agent` and block until it ends.
@@ -657,11 +693,17 @@ def run(
         model: Model id.
         outputs: Files the task must produce, checked instead of a patch.
         output_type: Type of the structured result to return in ``output``.
+        protected_paths: Check files the agent must not change (globs).
         **agent_options: Any other :class:`Agent` argument.
     """
     agent = Agent(provider=provider, model=model, **agent_options)
     return agent.run_sync(
-        task, repo=repo, verify_command=verify_command, outputs=outputs, output_type=output_type
+        task,
+        repo=repo,
+        verify_command=verify_command,
+        outputs=outputs,
+        output_type=output_type,
+        protected_paths=protected_paths,
     )
 
 

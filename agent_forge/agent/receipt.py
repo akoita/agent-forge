@@ -190,6 +190,7 @@ def build_turn_receipt(
                 "passed": bool(data.get("passed")),
                 "exit_code": data.get("exit_code"),
                 "reason": data.get("reason") or "",
+                "protected_changes": list(data.get("protected_changes") or ()),
             }
         elif entry.kind == "state_transition":
             state = str(data.get("to_state") or state)
@@ -258,6 +259,10 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
         reason = f" ({check['reason']})" if check["reason"] else ""
         verdict = "passed" if check["passed"] else "failed"
         lines.append(f"- {_code(check['command'] or 'verify')}: {verdict}{reason}")
+        protected = check.get("protected_changes") or []
+        if protected:
+            listed = ", ".join(_code(path) for path in protected)
+            lines.append(f"- Protected check files changed: {listed}")
     else:
         lines.append("No independent check ran.")
     if receipt["problems"]:

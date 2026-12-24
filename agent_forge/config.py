@@ -627,6 +627,18 @@ class SecuritySettings(BaseModel):
     :data:`PROJECT_HOST_KEYS` (hooks still need ``hooks.allow_project``)."""
 
 
+class VerifySettings(BaseModel):
+    """How the independent check of a finished run treats the check's own files."""
+
+    protected_paths: list[str] = Field(default_factory=list)
+    """Globs, relative to the repository, for the check's own files (tests,
+    fixtures, the check script). A result that changes one fails with
+    ``check_tampered``. A glob ending in ``/`` covers a whole folder."""
+    allow_protected_edits: bool = False
+    """Keep a result that changes protected files verifiable; the report still
+    lists the files."""
+
+
 class ForgeConfig(BaseModel):
     """Top-level configuration composing all sections."""
 
@@ -647,6 +659,7 @@ class ForgeConfig(BaseModel):
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     service: ServiceSettings = Field(default_factory=ServiceSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
+    verify: VerifySettings = Field(default_factory=VerifySettings)
     model_profiles: dict[str, ModelProfileSettings] = Field(default_factory=dict)
     providers: dict[str, ProviderSettings] = Field(default_factory=_default_providers)
 
@@ -711,6 +724,7 @@ _SECTION_MODELS: dict[str, type[BaseModel]] = {
     "logging": LoggingSettings,
     "service": ServiceSettings,
     "security": SecuritySettings,
+    "verify": VerifySettings,
 }
 
 

@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **A run fails when the agent weakens your tests ([guide](docs/guide/terminal.md#keep-the-agent-away-from-your-tests)):** name the check's own files with `--protected-path` or `[verify] protected_paths`. A result that changes one, for example by deleting an assertion or skipping a test, ends `check_tampered` and lists the files. `--allow-protected-edits` checks it anyway and still lists them.
+
 ## [0.24.3] - 2026-12-24
 
 A project's first full check now has the time and CPU it needs, and a check that still runs out of time keeps the thread's work.
