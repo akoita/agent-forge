@@ -66,3 +66,4 @@ apps/desktop/dist/
 apps/studio/test-results/
 apps/studio/playwright-report/
 *.tsbuildinfo
+tools/forge-verify/forge-verify

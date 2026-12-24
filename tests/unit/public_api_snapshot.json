@@ -274,7 +274,7 @@
   },
   "create_default_registry": {
     "kind": "function",
-    "signature": "(*, load_plugins: bool = True, entry_points_factory: collections.abc.Callable[[], collections.abc.Iterable[importlib.metadata.EntryPoint]] | None = None, overlapping_tools: bool = False) -> agent_forge.tools.base.ToolRegistry"
+    "signature": "(*, load_plugins: bool = True, entry_points_factory: collections.abc.Callable[[], collections.abc.Iterable[importlib.metadata.EntryPoint]] | None = None, overlapping_tools: bool = False, commit_as_host_user: bool = False) -> agent_forge.tools.base.ToolRegistry"
   },
   "create_sandbox": {
     "kind": "function",

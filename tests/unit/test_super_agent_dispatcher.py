@@ -34,6 +34,7 @@ from agent_forge.orchestration import (
     TicketVerificationResult,
     WorkerExecutionResult,
 )
+from agent_forge.orchestration.events import Event, EventType
 from agent_forge.orchestration.super_agent_dispatcher import (
     CHECK_COMMAND_KEY,
     NO_VERIFIER_SUMMARY,
@@ -369,6 +370,63 @@ class TestSuperAgentDispatcher:
         kept = _git(repo, "branch", "--format=%(refname:short)", "--list", "agent-forge/super/*")
         assert kept.split() == [blocked_bad.branch]
         assert blocked_bad.branch.endswith("-a2")
+
+    @pytest.mark.asyncio
+    async def test_ticket_checked_while_another_merges_is_reported_as_merged(
+        self, tmp_path: Path
+    ) -> None:
+        """A merge pass that starts before a checked ticket's dispatch returns leaves it alone."""
+        repo = _init_repo(tmp_path / "repo")
+        ledger = TicketLedger(tmp_path / "ledger")
+
+        async def _planner(*_args: Any) -> list[TicketDraft]:
+            return [
+                TicketDraft(title="slow", goal="Write slow.py", scope_globs=["slow.py"]),
+                TicketDraft(title="quick", goal="Write quick.py", scope_globs=["quick.py"]),
+            ]
+
+        router = SuperAgentRouter(repo_path=repo, ledger=ledger, planner_fn=_planner)
+        route = await router.route_input("Run two tickets")
+        slow_id, quick_id = (t.ticket_id for t in route.tickets)
+        slow_is_ready, quick_is_merged = asyncio.Event(), asyncio.Event()
+
+        async def _worker(ctx: TicketExecutionContext) -> WorkerExecutionResult:
+            if ctx.ticket.ticket_id == quick_id:
+                await slow_is_ready.wait()
+            name = f"{ctx.ticket.title}.py"
+            (ctx.worktree_path / name).write_text("X = 1\n", encoding="utf-8")
+            return WorkerExecutionResult(success=True, summary="done")
+
+        async def _verifier(*_args: Any) -> TicketVerificationResult:
+            return TicketVerificationResult(passed=True, summary="passed", reason="verified")
+
+        async def _hold_slow_dispatch(event: Event) -> None:
+            if event.data["ticket_id"] == slow_id:
+                slow_is_ready.set()
+                await quick_is_merged.wait()
+
+        async def _note_merge(event: Event) -> None:
+            if event.data["ticket_id"] == quick_id:
+                quick_is_merged.set()
+
+        bus = EventBus()
+        await bus.subscribe(EventType.SUPER_TICKET_VERIFIED, _hold_slow_dispatch)
+        await bus.subscribe(EventType.SUPER_TICKET_INTEGRATED, _note_merge)
+        dispatcher = SuperAgentDispatcher(
+            repo_path=repo,
+            ledger=ledger,
+            worker_fn=_worker,
+            verifier_fn=_verifier,
+            worktree_root=tmp_path / "wts",
+            event_bus=bus,
+        )
+        async with asyncio.timeout(60):
+            batch = await dispatcher.run_until_idle()
+
+        assert batch.integrated_ids == (slow_id, quick_id)
+        assert batch.ready_for_review_ids == ()
+        assert (repo / "slow.py").is_file()
+        assert (repo / "quick.py").is_file()
 
     @pytest.mark.asyncio
     async def test_worker_usage_adds_up_across_attempts(self, tmp_path: Path) -> None:

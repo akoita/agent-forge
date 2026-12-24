@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.orchestration.events import Event, EventBus, EventType
+from agent_forge.orchestration.lanes import ask_person_to_land, hold_for_person
 from agent_forge.orchestration.super_agent import (
     _ANSWER_KINDS,
     _READ_ONLY_KINDS,
@@ -68,9 +69,10 @@ from agent_forge.orchestration.worktree import IntegrationResult, WorktreeManage
 from agent_forge.tools.report_problem import has_environment_problem
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
     from pathlib import Path
 
+    from agent_forge.orchestration.lanes import LanePolicy
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
 __all__ = [
     "CHECK_COMMAND_KEY",
@@ -139,6 +141,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
         worktree_branch_prefix: str = "agent-forge/super",
         allow_worker_remediation: bool = False,
         thread_network: str = "off",
+        lanes: LanePolicy | None = None,
     ) -> None:
         if max_concurrent_workers < 1:
             msg = "max_concurrent_workers must be >= 1"
@@ -163,6 +166,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
         self._merge_strategy: Literal["merge", "rebase"] = merge_strategy
         self._target_branch = target_branch
         self._auto_integrate = auto_integrate
+        self.lanes = lanes
         # A callable is read at check time, so a command saved mid-run still applies.
         self._verify_source = verify_command
         self._sandbox_config = sandbox_config
@@ -982,6 +986,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
         *,
         parent_input_id: str | None = None,
         ticket_ids: Sequence[str] | None = None,
+        in_flight: Collection[str] = (),
     ) -> list[TicketDispatchOutcome]:
         """Integrate ``READY_FOR_REVIEW`` tickets in topological dependency order.
 
@@ -990,6 +995,8 @@ class SuperAgentDispatcher(KeptWorkMixin):
             ticket_ids: Only integrate these tickets. Naming a ticket is how a
                 reviewer accepts one that no verifier checked; without this
                 argument, unchecked tickets are skipped.
+            in_flight: Tickets whose dispatch has not returned yet. They are left
+                for a later pass, even when their work is already checked.
 
         Returns:
             One outcome per ticket that integration was attempted for.
@@ -998,8 +1005,14 @@ class SuperAgentDispatcher(KeptWorkMixin):
         async with self._integration_lock:
             ordered = self.ledger.topological_order()
             outcomes: list[TicketDispatchOutcome] = []
+            held: list[Ticket] = []
             for ticket in ordered:
-                if not self._should_integrate(ticket, parent_input_id, chosen):
+                if ticket.ticket_id in in_flight:
+                    continue
+                # Only a person naming the ticket lands a lane that needs one (#841).
+                if not self._should_integrate(ticket, parent_input_id, chosen) or (
+                    chosen is None and await hold_for_person(self, ticket, held)
+                ):
                     continue
 
                 run_id = self._ticket_run_ids.get(ticket.ticket_id) or str(
@@ -1132,6 +1145,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 # work. Keep the branch and the ticket as they are, so the
                 # reviewer can fix the folder and integrate again.
                 outcomes.append(TicketDispatchOutcome(ticket=ticket, integration=int_result))
+            ask_person_to_land(self.attention_budget, self.ledger, held)
         merged_inputs = dict.fromkeys(
             o.ticket.parent_input_id
             for o in outcomes
@@ -1309,8 +1323,11 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 outcomes_by_id[ticket.ticket_id] = done_task.result()
 
             if self._auto_integrate:
+                # A ticket is ready in the ledger just before its dispatch returns. Merging it
+                # in between would let its older "ready" outcome replace the merged one.
                 integrated_outcomes = await self.integrate_ready_tickets(
-                    parent_input_id=parent_input_id
+                    parent_input_id=parent_input_id,
+                    in_flight={t.ticket_id for t in active_tasks.values()},
                 )
                 for int_outcome in integrated_outcomes:
                     prev = outcomes_by_id.get(int_outcome.ticket.ticket_id)

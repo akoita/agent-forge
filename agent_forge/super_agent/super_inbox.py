@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.orchestration.person_queue import current_person, person_queue
 from agent_forge.orchestration.super_agent import AttentionBudget, InboxItem
 from agent_forge.orchestration.super_agent_dispatcher import SuperAgentDispatcher
 from agent_forge.orchestration.super_agent_kept import discard_kept_work
@@ -41,51 +42,69 @@ class InboxError(Exception):
         self.status_code = status_code
 
 
-def inbox_view(ledger: TicketLedger, threads: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def inbox_view(
+    ledger: TicketLedger,
+    threads: list[dict[str, Any]],
+    person: str | None = None,
+) -> list[dict[str, Any]]:
     """Return the unresolved Inbox items Studio should show, oldest first.
+
+    Every open decision is listed, with its group, its owners and whether it is
+    for *person*, so Studio can show the person's own queue (#842).
 
     Args:
         ledger: The folder's ticket ledger.
         threads: Studio's thread summaries, to link tickets to their thread tab.
+        person: Who is asking; ``None`` reads ``super_agent.person``.
 
     Returns:
-        One dict per item with its kind, summary, detail, options and tickets.
+        One dict per item with its kind, group, owners, summary, detail, options
+        and tickets. ``mine`` is ``None`` when no person is known.
     """
+    if person is None:
+        person = _configured_person()
     thread_ids = {str(t.get("id")) for t in threads}
     out: list[dict[str, Any]] = []
-    for item in ledger.list_inbox(unresolved_only=True):
+    for entry in person_queue(ledger):
+        item = entry.item
         if (
             item.kind in _THREAD_CARD_KINDS
             and item.ticket_ids
             and all(tid in thread_ids for tid in item.ticket_ids)
         ):
             continue
-        tickets = []
-        for tid in item.ticket_ids:
-            try:
-                ticket = ledger.get_ticket(tid)
-            except KeyError:
-                continue
-            tickets.append(
-                {
-                    "id": tid,
-                    "title": ticket.title,
-                    "state": ticket.state.value,
-                    "thread": tid in thread_ids,
-                }
-            )
         out.append(
             {
                 "item_id": item.item_id,
                 "kind": item.kind,
+                "group": entry.group,
+                "owners": list(entry.owners),
+                "mine": entry.is_for(person) if person else None,
                 "summary": item.summary,
                 "detail": item.detail,
                 "options": list(item.options),
                 "created_at": item.created_at,
-                "tickets": tickets,
+                "tickets": [
+                    {
+                        "id": ticket.ticket_id,
+                        "title": ticket.title,
+                        "state": ticket.state.value,
+                        "thread": ticket.ticket_id in thread_ids,
+                    }
+                    for ticket in entry.tickets
+                ],
             }
         )
     return out
+
+
+def _configured_person() -> str:
+    from agent_forge.config import load_config
+
+    try:
+        return current_person(load_config())
+    except Exception:  # noqa: BLE001 - a bad config file must not hide the inbox
+        return ""
 
 
 def find_item(ledger: TicketLedger, item_id: str) -> InboxItem:

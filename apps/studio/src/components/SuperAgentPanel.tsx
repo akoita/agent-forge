@@ -25,6 +25,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { GitHubSignInCard } from "./GitHubSignInCard";
 import type { SessionConfigSelectOption } from "../types/acp";
 import { GroupedOptions } from "./ModelPicker";
 import type { AgentPanelProps } from "./AgentPanel";
@@ -43,6 +44,7 @@ import type {
   ThreadBatch,
   ThreadError,
   ThreadFolder,
+  GitHubSignInChoice,
   ThreadIntegration,
   ThreadStatus,
 } from "../types/workspace";
@@ -354,6 +356,7 @@ interface ThreadActionsProps {
   onReviewDiff?: () => void;
   onIntegrate?: () => void;
   onOpenPullRequest?: () => void;
+  onSignIn?: (choice: GitHubSignInChoice) => Promise<void>;
   /** Apply the change to your files as uncommitted edits. */
   onApply?: () => void;
   /** Fast-forward your branch after its pull request merged on GitHub. */
@@ -650,14 +653,19 @@ function ProblemNote({ thread }: { thread: SuperThread }) {
 function IntegrationNote({
   integration,
   busy = false,
+  onSignIn,
   onResolve,
   onApplyMarked,
 }: {
   integration: ThreadIntegration;
   busy?: boolean;
+  onSignIn?: (choice: GitHubSignInChoice) => Promise<void>;
   onResolve?: () => void;
   onApplyMarked?: () => void;
 }) {
+  if (integration.sign_in && onSignIn) {
+    return <GitHubSignInCard detail={integration.detail} offer={integration.sign_in} onSignIn={onSignIn} />;
+  }
   const clash = integration.status === "conflict";
   return (
     <div className="thread-integration is-blocked" role="status">
@@ -799,6 +807,7 @@ export function ThreadCard({
   onRecheck,
   onReviewDiff,
   onIntegrate,
+  onSignIn,
   onOpenPullRequest,
   onApply,
   onPull,
@@ -858,6 +867,7 @@ export function ThreadCard({
         <IntegrationNote
           integration={integration}
           busy={busy}
+          onSignIn={onSignIn}
           onResolve={onResolve}
           onApplyMarked={onApplyMarked}
         />
@@ -1118,6 +1128,7 @@ interface ThreadViewProps {
   onCancel?: () => void;
   onIntegrate?: () => void;
   onOpenPullRequest?: () => void;
+  onSignIn?: (choice: GitHubSignInChoice) => Promise<void>;
   onApply?: () => void;
   onPull?: () => void;
   onUseEarlierResult?: () => void;
@@ -1185,6 +1196,7 @@ export function ThreadView({
   onAnswerHostRequest,
   onCancel,
   onIntegrate,
+  onSignIn,
   onOpenPullRequest,
   onApply,
   onPull,
@@ -1306,6 +1318,7 @@ export function ThreadView({
           <IntegrationNote
             integration={integration}
             busy={busy}
+            onSignIn={onSignIn}
             onResolve={onResolve}
             onApplyMarked={onApplyMarked}
           />

@@ -42,6 +42,15 @@ A check may run for 30 minutes. If it needs longer, it is stopped and the thread
 
 Changes arrive uncommitted, so you commit them when you are ready. If your project is on GitHub, Studio offers **Open PR** first instead: each thread becomes a pull request.
 
+Choose **Open PR**, read the title and description, change what you want, then choose **Open pull request**. The description says what changed, why, and how it was checked. Nothing is posted before you choose it.
+
+The first time, it also asks you to sign in to GitHub, right on the thread. Then it opens the pull request:
+
+- **Use the GitHub CLI sign-in** appears if you already use GitHub's `gh` command. Agent Forge copies that sign-in only when you choose this.
+- Or follow the link to **create a token**. The permissions are already chosen: pick your repository, create the token, and paste it.
+
+The agents can use the same sign-in, and must ask you before they push or change anything on GitHub.
+
 ## Is it slow or stuck?
 
 Choose **Open** on the thread and look under **What it is doing**. It says how long the command has run, when it stops by itself, and what it downloaded or printed last.
@@ -92,6 +101,20 @@ A message to a finished thread runs it again. Its finished work is not lost:
 
 - **You choose Stop:** the thread goes back to the finished work, with the same buttons as before.
 - **The new run fails:** choose **Use earlier result** to go back.
+
+## See only what waits on you
+
+When several people share a project, tell Agent Forge who you are, with the name you use on GitHub:
+
+```toml
+# ~/.agent-forge/config.toml
+[super_agent]
+person = "your-github-login"
+```
+
+**Needs you**, above the threads, then lists **Yours** first: decisions assigned to you, and those nobody owns. **Everyone** shows the rest, each marked with who it waits on.
+
+Work from a GitHub issue waits on the issue's assignees. A risk-lane rule can name owners too, such as a database team for migrations. In the terminal, `agent-forge super inbox` shows the same list; add `--everyone` for all of it.
 
 ## When a thread could not download something
 

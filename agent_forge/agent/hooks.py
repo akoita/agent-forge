@@ -334,6 +334,10 @@ class HookRunner:
                 proc.kill()
             await proc.wait()
             raise
+        except asyncio.CancelledError:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            raise
         stdout = out[:_MAX_OUTPUT].decode("utf-8", "replace").strip()
         stderr = err[:_MAX_OUTPUT].decode("utf-8", "replace").strip()
         event = hook.event

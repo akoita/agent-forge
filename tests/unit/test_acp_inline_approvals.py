@@ -112,9 +112,19 @@ async def test_non_shell_requests_do_not_offer_a_pattern() -> None:
     assert "suggestedPattern" not in params["_meta"]["agentForge"]["policy"]
 
 
+@pytest.mark.asyncio
+async def test_a_chained_command_does_not_offer_a_pattern_that_never_matches() -> None:
+    client = _Client({"outcome": "selected", "optionId": "reject_once"})
+    gate, _ = _gate(client)
+    await gate.evaluate("run_shell", {"command": "cd /workspace && rm notes.txt"})
+    assert "suggestedPattern" not in client.requests[0]["_meta"]["agentForge"]["policy"]
+
+
 @pytest.mark.parametrize(
     ("command", "expected"),
     [
+        ("cd /workspace && rm notes.txt", ""),
+        ("rm -f a > out", ""),
         ("rm -f build/a.o", "rm -f *"),
         ("rm tmp.txt", "rm *"),
         ("git clean -fd", "git clean -fd"),

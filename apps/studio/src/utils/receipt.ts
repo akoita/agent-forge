@@ -13,6 +13,9 @@ const list = (raw: Raw, key: string): Raw[] =>
     ? (raw[key] as unknown[]).filter((item): item is Raw => !!item && typeof item === "object")
     : [];
 
+/** What the list of files leaves out, as in the core's own Markdown (`receipt.py`). */
+export const COMMAND_FILES_NOTE = "Files changed by a command are not listed.";
+
 /** Read the receipt from a `session/prompt` result's `_meta.agentForge.receipt`. */
 export function parseReceipt(
   meta:
@@ -138,9 +141,10 @@ export function receiptMarkdown(receipt: TurnReceipt): string {
       lines.push(`| ${code(f.path)} | +${f.added} | −${f.removed} |`);
     }
   } else {
-    lines.push("No file changes.");
+    lines.push("No file was edited with the file tools.");
   }
   if (receipt.commands.length) {
+    lines.push("", COMMAND_FILES_NOTE);
     lines.push("", "## Commands run", "");
     for (const c of receipt.commands) {
       const status = c.exitCode === 0 ? "passed" : `exit ${c.exitCode}`;

@@ -34,6 +34,7 @@ from agent_forge.orchestration.super_agent_store import (
 from agent_forge.super_agent.ownership import RUNS_ELSEWHERE_DETAIL, runs_elsewhere
 from agent_forge.super_agent.shadow_repo import FolderCopyError, make_git_repository, thread_root
 from agent_forge.super_agent.super_threads import ThreadError, ThreadService
+from agent_forge.super_agent.thread_pr_text import MAX_BODY, MAX_TITLE, PullRequestText
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
@@ -92,6 +93,14 @@ class ThreadNetworkBody(BaseModel):
     request_id: str = Field(default="", max_length=64)
 
 
+class ThreadSignInBody(BaseModel):
+    """How the user chose to sign in to GitHub before the pull request opens."""
+
+    # Not constrained: a validation error would echo the token back.
+    source: str = "token"
+    token: str = ""
+
+
 class ThreadRetryBody(BaseModel):
     """Options for retrying a failed thread."""
 
@@ -99,6 +108,15 @@ class ThreadRetryBody(BaseModel):
 
     model: str | None = Field(default=None, max_length=200)
     fresh: bool = False
+
+
+class PullRequestBody(BaseModel):
+    """What the user wants a thread's pull request to say."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=MAX_TITLE)
+    body: str = Field(max_length=MAX_BODY)
 
 
 class ThreadBatchBody(BaseModel):
@@ -739,6 +757,8 @@ def _register_thread_action_routes(
     workspace: WorkspaceHolder,
     threads: ThreadService,
 ) -> None:
+    _register_thread_pr_routes(app, auth, workspace, threads)
+
     def _root() -> Path:
         # A folder that is not a git repository uses its private git copy for threads.
         return thread_root(workspace.require().root)
@@ -781,10 +801,53 @@ def _register_thread_action_routes(
         auth.authenticate_http(request, require_csrf=True)
         return await _act(threads.integrate_thread(_root(), thread_id))
 
+
+def _register_thread_pr_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    threads: ThreadService,
+) -> None:
+    def _root() -> Path:
+        return thread_root(workspace.require().root)
+
+    async def _act(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
+        try:
+            item = await call
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return {"thread": item, **await asyncio.to_thread(threads.snapshot, _root())}
+
+    @app.get("/workspace/super/threads/{thread_id}/pull-request")
+    async def super_thread_pull_request_text(request: Request, thread_id: str) -> dict[str, str]:
+        """What the pull request would say, for the user to read and change first."""
+        auth.authenticate_http(request)
+        try:
+            text = await threads.pull_request_text(_root(), thread_id)
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return {"title": text.title, "body": text.body}
+
     @app.post("/workspace/super/threads/{thread_id}/pull-request")
-    async def super_thread_pull_request(request: Request, thread_id: str) -> dict[str, Any]:
+    async def super_thread_pull_request(
+        request: Request, thread_id: str, body: PullRequestBody | None = None
+    ) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)
-        return await _act(threads.open_thread_pr(_root(), thread_id))
+        text = PullRequestText(title=body.title, body=body.body) if body else None
+        return await _act(threads.open_thread_pr(_root(), thread_id, text=text))
+
+    @app.post("/workspace/super/threads/{thread_id}/pull-request/sign-in")
+    async def super_thread_sign_in(
+        request: Request, thread_id: str, body: ThreadSignInBody
+    ) -> dict[str, Any]:
+        """Sign in to GitHub the way the user chose, then open the pull request."""
+        auth.authenticate_http(request, require_csrf=True)
+        if body.source not in ("token", "gh"):
+            raise HTTPException(status_code=400, detail="Choose a token or the GitHub CLI.")
+        source: Literal["token", "gh"] = "gh" if body.source == "gh" else "token"
+        return await _act(
+            threads.sign_in_and_open_pr(_root(), thread_id, source=source, token=body.token)
+        )
 
 
 def _register_workspace_super_routes(

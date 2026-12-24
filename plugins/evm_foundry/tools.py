@@ -343,6 +343,9 @@ def _build_broadcast_tokens(
 class ForgeBroadcastScriptTool(Tool):
     """Broadcast a previously simulated Foundry script behind ``ApprovalGate``."""
 
+    #: Stop lets a started change finish: a killed one leaves half of it live.
+    stop_grace_seconds = 300.0
+
     def __init__(self, tracker: SimulationGateTracker | None = None) -> None:
         self._tracker = tracker or default_sim_tracker()
 

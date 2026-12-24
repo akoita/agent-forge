@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-forge"
-version = "0.24.4"
+version = "0.24.5"
 description = "Open, self-hostable framework for building, running and hosting AI agents whose results are verified (alpha)"
 readme = "README.md"
 license = "MIT"
@@ -58,6 +58,10 @@ mcp = [
     "mcp>=2.3",  # official SDK, serves `agent-forge mcp serve`
     "uvicorn>=0.34",
 ]
+evidence = [
+    "cryptography>=42",  # local-key DSSE signing of run reports (#850)
+    "sigstore>=4.0,<5",  # keyless signing through Sigstore (#850)
+]
 e2b = [
     "e2b>=2.67,<3",  # remote microVM sandbox provider (#294)
 ]
@@ -72,6 +76,8 @@ dev = [
     "ruff>=0.4",
     "mypy>=1.10",
     "respx>=0.21",
+    "cryptography>=42",  # evidence signing tests (#850)
+    "securesystemslib[crypto]>=1.0",  # checks run evidence with standard DSSE tooling (#850)
     "types-docker>=7.0",
     "types-PyYAML>=6.0",
     "vulture>=2.11",
@@ -140,6 +146,10 @@ disallow_untyped_defs = true
 
 [[tool.mypy.overrides]]
 module = "redis.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "sigstore.*"  # optional 'evidence' extra, absent from the lint job
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -7,6 +7,7 @@ import type { WebSocketConstructor, WebSocketLike } from "../services/acpClient"
 import type { ReauthResult } from "../types/workspace";
 import { onThemeChange, readToken } from "../theme/theme";
 import { TERMINAL_LINES } from "../utils/mentions";
+import { clipboardKey } from "../utils/terminalClipboard";
 
 /** xterm draws on a canvas, so it takes the palette from the tokens. */
 function terminalTheme() {
@@ -117,6 +118,20 @@ export function TerminalPanel({
     term.loadAddon(fitAddon);
     term.open(hostRef.current);
     fitAddon.fit();
+    // xterm would send these keys to the shell. The browser's own copy and paste need no clipboard permission.
+    term.attachCustomKeyEventHandler((event) => {
+      // Selected blank space has no text: it must not empty the clipboard or swallow Ctrl+C.
+      const selected = term.getSelection() !== "";
+      const action = clipboardKey(event, navigator.platform, selected);
+      if (action === "copy") {
+        event.preventDefault();
+        if (selected) {
+          document.execCommand("copy");
+          term.clearSelection(); // The next Ctrl+C interrupts again.
+        }
+      }
+      return action === null;
+    });
     termRef.current = term;
     onReadTextRef.current?.(() => terminalText(term));
     const stopTheme = onThemeChange(() => {

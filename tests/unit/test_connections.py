@@ -576,13 +576,17 @@ def test_cli_shows_a_local_command_and_asks_before_it_starts(
     assert set(saved.reviewed) == {"find", "wipe", "add", "everywhere"}
 
 
-def test_cli_keeps_nothing_when_the_service_cannot_be_reached(repo: Path) -> None:
+def test_cli_keeps_the_earlier_sign_in_when_the_service_cannot_be_reached(repo: Path) -> None:
+    CredentialStore().set("github", "tok-before")
     with respx.mock as router:
         router.post(url__startswith="https://api.githubcopilot.com").respond(401)
         failed = _cli("add", "github", "--repo", str(repo), "--token-stdin", text="tok-bad\n")
     assert failed.exit_code == 1
     assert ConnectionStore().load() == {}
     assert CredentialStore().get("connection.github") is None
+    kept = CredentialStore().get("github")
+    assert kept is not None
+    assert (kept.token, kept.asks_each_time) == ("tok-before", False)
 
 
 def test_run_refuses_an_unknown_allowed_change_before_it_starts(repo: Path) -> None:

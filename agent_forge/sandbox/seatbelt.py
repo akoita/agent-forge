@@ -32,6 +32,7 @@ import platform
 import secrets
 import shlex
 import shutil
+import signal
 import subprocess
 import tempfile
 from dataclasses import replace
@@ -68,6 +69,7 @@ from agent_forge.sandbox.memory_watchdog import (
     MemorySampler,
     MemoryTrip,
     default_sampler,
+    process_tree,
     watch_memory,
 )
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
@@ -423,14 +425,10 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
                 timeout=timeout_seconds,
             )
         except TimeoutError:
-            _kill_group(process)
-            with contextlib.suppress(TimeoutError, OSError, ValueError):
-                await asyncio.wait_for(process.communicate(), timeout=5.0)
+            await self._end_process(process)
             return ExecResult(124, "", f"Command timed out after {timeout_seconds}s")
         except asyncio.CancelledError:
-            _kill_group(process)
-            with contextlib.suppress(BaseException):
-                await process.communicate()
+            await self._end_process(process)
             raise
         finally:
             self._active_processes.discard(process)
@@ -441,6 +439,17 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             stderr = f"{stderr.rstrip()}\n{trip.message()}".lstrip()
             return ExecResult(exit_code=137, stdout=stdout, stderr=stderr)
         return ExecResult(exit_code=process.returncode or 0, stdout=stdout, stderr=stderr)
+
+    async def _end_process(self, process: asyncio.subprocess.Process) -> None:
+        """Kill *process* with its descendants, and wait briefly for it to exit."""
+        # Read the tree first: killed parents no longer lead to their children.
+        tree = process_tree(self._sampler, process.pid) if self._sampler is not None else []
+        _kill_group(process)
+        for pid in tree:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
+        with contextlib.suppress(TimeoutError, OSError, ValueError):
+            await asyncio.wait_for(process.communicate(), timeout=5.0)
 
     def _watch(self, pid: int) -> asyncio.Task[MemoryTrip] | None:
         """Start the memory watchdog for a command whose group leader is *pid*."""

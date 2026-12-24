@@ -8,7 +8,7 @@ Each turn that used a tool ends with a **Turn receipt**. Click it to open it.
 
 | Line | What to look for |
 | --- | --- |
-| Files changed | A file you did not expect. Click it to open it. |
+| Files changed | A file you did not expect. Click it to open it. Files that a command changed or deleted are not listed: see them under **Changes**. |
 | Commands run | Whether your tests ran, and whether they say `ok`. |
 | Problems reported | What the agent could not do, such as a missing tool. |
 

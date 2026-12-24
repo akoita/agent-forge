@@ -39,7 +39,7 @@ agent-forge list
 
 A run with `--verify-command` works on a copy and leaves your repository unchanged. The summary prints the patch path and the `git apply` command to apply it.
 
-The JSON report (`agent-forge-run-result-v1`) carries the check's evidence under `verification`: `base_revision`, the inline `patch`, `command`, `reason` and `exit_code`. For a patch run, `verification.patch_sha256` is the SHA-256 of the exact bytes written to `change.patch`, line endings included, so a consumer can identify the checked change without comparing whole patches. A digest is not a signature: it does not prove who produced the report.
+The JSON report (`agent-forge-run-result-v1`) carries the check's evidence under `verification`: `base_revision`, the inline `patch`, `command`, `reason` and `exit_code`. For a patch run, `verification.patch_sha256` is the SHA-256 of the exact bytes written to `change.patch`, line endings included, so a consumer can identify the checked change without comparing whole patches. A digest is not a signature: it does not prove who produced the report. To sign the report, see [signed run evidence](signed-evidence.md).
 
 The patch leaves out untracked test and tool caches, such as `__pycache__/`, `*.pyc` and `.pytest_cache/`, even when the repository has no `.gitignore`.
 

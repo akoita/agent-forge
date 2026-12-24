@@ -17,6 +17,9 @@ if TYPE_CHECKING:
 class GitCreateBranchTool(Tool):
     """Create and check out a branch from an optional base ref."""
 
+    #: Stop lets git finish: a killed git leaves its lock behind.
+    stop_grace_seconds = 10.0
+
     @property
     def name(self) -> str:
         return "git_create_branch"

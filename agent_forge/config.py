@@ -326,6 +326,16 @@ class SuperAgentSettings(BaseModel):
     #: the project's ecosystems, read-only, through the egress proxy (#636).
     thread_network: Literal["off", "registries"] = "off"
     approval_mode: Literal["auto", "prompt", "deny"] = "prompt"
+    #: Issues with this label enter the ticket ledger through `agent-forge super intake` (#840).
+    intake_label: str = "agent-forge"
+    #: Who you are in the per-person queue (#842): a login or name that issue
+    #: assignees and lane owners use. Empty shows every open decision.
+    person: str = ""
+    #: Route tickets through risk lanes with the built-in rules (#841). A folder's
+    #: `.agent-forge/lanes.toml` turns lanes on by itself.
+    risk_lanes: bool = False
+    #: GitHub REST API root the issue intake reads from.
+    github_api_url: str = "https://api.github.com"
     swarms_enabled: bool = False
     swarm_default_members: int = Field(default=3, ge=1, le=16)
     swarm_max_members: int = Field(default=8, ge=1, le=16)
@@ -652,6 +662,22 @@ class SecuritySettings(BaseModel):
     :data:`PROJECT_HOST_KEYS` (hooks still need ``hooks.allow_project``)."""
 
 
+class EvidenceSettings(BaseModel):
+    """Signed run reports (#850): an in-toto statement in a DSSE envelope.
+
+    Off by default; unsigned reports are unchanged. Needs the ``evidence`` extra.
+    """
+
+    signing: Literal["off", "key", "keyless"] = "off"
+    """``key`` signs with ``signing_key``; ``keyless`` signs through Sigstore."""
+    signing_key: str = ""
+    """Path to a PKCS#8 PEM private key (ECDSA P-256 or Ed25519)."""
+    key_password_env: str = "AGENT_FORGE_EVIDENCE_KEY_PASSWORD"  # noqa: S105 - a variable name
+    """Environment variable holding the private key's password, if it has one."""
+    keyless_staging: bool = False
+    """Use Sigstore's staging instance instead of production, for tests."""
+
+
 class ForgeConfig(BaseModel):
     """Top-level configuration composing all sections."""
 
@@ -673,6 +699,7 @@ class ForgeConfig(BaseModel):
     service: ServiceSettings = Field(default_factory=ServiceSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
     verify: VerifySettings = Field(default_factory=VerifySettings)
+    evidence: EvidenceSettings = Field(default_factory=EvidenceSettings)
     model_profiles: dict[str, ModelProfileSettings] = Field(default_factory=dict)
     providers: dict[str, ProviderSettings] = Field(default_factory=_default_providers)
 
@@ -738,6 +765,7 @@ _SECTION_MODELS: dict[str, type[BaseModel]] = {
     "service": ServiceSettings,
     "security": SecuritySettings,
     "verify": VerifySettings,
+    "evidence": EvidenceSettings,
 }
 
 
@@ -947,6 +975,7 @@ PROJECT_HOST_KEYS: dict[str, frozenset[str] | Literal["*"]] = {
     ),
     "verify": frozenset({"allow_check_changes", "compare_original_tests"}),
     "security": "*",
+    "evidence": "*",
 }
 _PER_ENTRY_SECTIONS = frozenset({"providers", "model_profiles"})
 

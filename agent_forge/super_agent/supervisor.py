@@ -162,6 +162,8 @@ class _ThreadTool(Tool):
         self._parameters = parameters
         self._action = action
         self._side_effecting = side_effecting
+        # A merge or an apply that has begun should end; waiting on threads need not.
+        self.stop_grace_seconds = 60.0 if side_effecting else 0.0
         self._requires_approval = requires_approval
         self._summary = summary
         self._category = category

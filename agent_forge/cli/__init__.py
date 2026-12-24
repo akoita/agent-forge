@@ -25,6 +25,7 @@ _COMMANDS: dict[str, str] = {
     "connections": "agent_forge.cli.connections:connections",
     "doctor": "agent_forge.cli.workspace:doctor",
     "events": "agent_forge.cli.runs:events",
+    "evidence": "agent_forge.cli.evidence:evidence_group",
     "extensions": "agent_forge.cli.workspace:extensions",
     "hooks": "agent_forge.cli.standards:hooks_group",
     "init-extension": "agent_forge.cli.workspace:init_extension",
@@ -42,6 +43,7 @@ _COMMANDS: dict[str, str] = {
     "status": "agent_forge.cli.runs:status",
     "studio": "agent_forge.cli.studio:studio_launch",
     "super": "agent_forge.cli.super_agent:super_group",
+    "verify-evidence": "agent_forge.cli.verify_evidence:verify_evidence",
     "worktrees": "agent_forge.cli.workspace:worktrees",
 }
 
