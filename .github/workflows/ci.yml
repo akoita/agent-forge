@@ -425,6 +425,48 @@ jobs:
           AGENT_TOOLKIT_REF: v0.7.18
           AGENT_TOOLKIT_SHA: 10e2c6547df946ca43d58394e35f37d7c7754f76
 
+  forge-sandbox:
+    name: forge-sandbox (Rust)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native/forge-sandbox
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Allow the binary under AppArmor when the system restricts user namespaces
+        run: |
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ]; then
+            sudo tee /etc/apparmor.d/forge-sandbox > /dev/null <<PROFILE
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile forge-sandbox $PWD/target/release/forge-sandbox flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+            sudo systemctl reload apparmor
+          fi
+
+      - name: The sandbox can run here
+        run: ./target/release/forge-sandbox check
+
+      - name: Lint
+        run: cargo clippy --release --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --release --locked
+
   # -----------------------------------------------------------------------
   # Summary gate — set this as the single required status check in
   # GitHub Branch Protection → "build" must pass before merge.
@@ -432,7 +474,7 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-latest
-    needs: [lint, test, core-only, integration, integration-gvisor, quality, studio, desktop, secrets, workflow-security, baseline]
+    needs: [lint, test, core-only, integration, integration-gvisor, quality, studio, desktop, secrets, workflow-security, baseline, forge-sandbox]
     if: always()
     steps:
       - name: Check upstream job results
@@ -447,7 +489,8 @@ jobs:
                 "${{ needs.desktop.result }}" != "success" ||
                 "${{ needs.secrets.result }}" != "success" ||
                 "${{ needs.workflow-security.result }}" != "success" ||
-                "${{ needs.baseline.result }}" != "success" ]]; then
+                "${{ needs.baseline.result }}" != "success" ||
+                "${{ needs.forge-sandbox.result }}" != "success" ]]; then
             echo "❌ One or more CI jobs failed or were cancelled."
             echo "  lint:        ${{ needs.lint.result }}"
             echo "  test:        ${{ needs.test.result }}"
@@ -460,6 +503,7 @@ jobs:
             echo "  secrets:     ${{ needs.secrets.result }}"
             echo "  workflow-security: ${{ needs.workflow-security.result }}"
             echo "  baseline:    ${{ needs.baseline.result }}"
+            echo "  forge-sandbox: ${{ needs.forge-sandbox.result }}"
             exit 1
           fi
           echo "✅ All CI jobs passed."
