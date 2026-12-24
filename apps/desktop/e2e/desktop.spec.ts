@@ -1,29 +1,8 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { _electron as electron, expect, test } from "@playwright/test";
-
-const repo = path.resolve(import.meta.dirname, "../../..");
-const agentForge = process.env.AGENT_FORGE_BIN ?? path.join(repo, ".venv/bin/agent-forge");
-
-/** Chromium's sandbox refuses to run as root, as in some containers. CI runs with it on. */
-const rootArgs = process.getuid?.() === 0 ? ["--no-sandbox"] : [];
+import { expect, test } from "@playwright/test";
+import { launchApp } from "./launch.js";
 
 test("starts Studio, signs in, survives a reload and stops Studio on quit", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "af-desktop-"));
-  const [home, userData, workspace] = ["home", "data", "project"].map((name) => path.join(dir, name));
-  for (const folder of [home, userData, workspace]) mkdirSync(folder!);
-  writeFileSync(path.join(workspace!, "hello.txt"), "hi\n");
-  writeFileSync(
-    path.join(userData!, "desktop.json"),
-    JSON.stringify({
-      command: [agentForge, "studio", "--ready-json", "--port", "0", "--no-rebuild-ui", "--workspace", workspace],
-    }),
-  );
-  const app = await electron.launch({
-    args: [...rootArgs, `--user-data-dir=${userData}`, path.resolve(import.meta.dirname, "..")],
-    env: { ...(process.env as Record<string, string>), HOME: home!, NODE_OPTIONS: "" },
-  });
+  const app = await launchApp();
   const page = await app.firstWindow();
   const file = page.getByText("hello.txt", { exact: true });
   await expect(file).toBeVisible({ timeout: 40_000 });

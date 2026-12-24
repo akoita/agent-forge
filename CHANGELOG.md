@@ -16,6 +16,8 @@ All notable changes to Agent Forge are documented in this file.
 - **`Ctrl+C` in the terminal chat stops the turn and keeps the chat open ([guide](docs/guide/terminal.md#chat)):** it used to close the chat. Press it again to leave.
 
 ### Fixed
+- **Copy and paste work in Studio's terminal ([guide](docs/guide/ask-and-steer.md#use-the-terminal-yourself)):** on Windows, `Ctrl+V` pastes and `Ctrl+C` copies the selected text. `Ctrl+Shift+C` now copies on Windows and Linux. `Ctrl+C` with nothing selected still stops the command.
+- **The desktop app has a right-click menu** with **Cut**, **Copy** and **Paste**, and **Paste** in the code editor's own menu works.
 - **Stop ends a running command at once ([guide](docs/guide/first-task.md)):** it used to wait until the command ended, up to 30 minutes. The command and everything it started are killed, and the step keeps what it printed. The same goes for a Super-Agent thread and for the final check.
 - **A Docker sandbox command that reaches its time limit is really ended.** It kept running in the container.
 - **You can send a message after stopping a turn between two steps.** Some providers refused the conversation because a step had no result.

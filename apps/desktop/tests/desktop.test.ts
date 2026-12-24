@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseReadyLine, StudioBridge, waitUntilReachable } from "../src/bridge.js";
 import { commandFromSettings, defaultCommand, SETTINGS_TEMPLATE } from "../src/command.js";
-import { isWebLink, linkLimiter, mayUsePermission } from "../src/policy.js";
+import { editMenuFor } from "../src/editmenu.js";
+import { isWebLink, linkLimiter, mayAskToPaste, mayUsePermission } from "../src/policy.js";
 import { shippedRuntime, type Runner } from "../src/runtime.js";
 import { altTap, overlayColors } from "../src/titlebar.js";
 
@@ -171,6 +172,30 @@ describe("page policy", () => {
     expect(mayUsePermission("clipboard-sanitized-write", `${origin}/`, origin)).toBe(true);
     expect(mayUsePermission("clipboard-sanitized-write", "http://127.0.0.1:4200/", origin)).toBe(false);
     expect(mayUsePermission("media", `${origin}/`, origin)).toBe(false);
+  });
+
+  it("lets only Studio's own page ask to paste, and never grants reading the clipboard", () => {
+    const origin = "http://127.0.0.1:4100";
+    expect(mayUsePermission("clipboard-read", `${origin}/`, origin)).toBe(false);
+    expect(mayAskToPaste("clipboard-read", true, `${origin}/`, origin)).toBe(true);
+    expect(mayAskToPaste("clipboard-read", false, `${origin}/`, origin)).toBe(false);
+    expect(mayAskToPaste("clipboard-read", true, "http://127.0.0.1:4200/", origin)).toBe(false);
+    expect(mayAskToPaste("media", true, `${origin}/`, origin)).toBe(false);
+  });
+
+  it("offers what the clicked place can do in the right-click menu", () => {
+    const editFlags = { canCut: false, canCopy: false, canPaste: true, canSelectAll: true };
+    const field = editMenuFor({ isEditable: true, selectionText: "", editFlags });
+    expect(field.map((item) => [item.role, item.enabled])).toEqual([
+      ["cut", false],
+      ["copy", false],
+      ["paste", true],
+      [undefined, undefined],
+      ["selectAll", true],
+    ]);
+    const copyable = { ...editFlags, canCopy: true };
+    expect(editMenuFor({ isEditable: false, selectionText: "text", editFlags: copyable })).toEqual([{ role: "copy" }]);
+    expect(editMenuFor({ isEditable: false, selectionText: "", editFlags: copyable })).toEqual([]);
   });
 
   it("opens one link per second", () => {
