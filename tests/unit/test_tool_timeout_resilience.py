@@ -37,7 +37,10 @@ class TestKillAfterTimeout:
             "true", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
         )
         await process.communicate()
-        # The transport is closed now, so a bare kill() raises.
+        # On Python 3.11, communicate() can return a few loop steps before the
+        # transport closes. Once it is closed, a bare kill() raises.
+        for _ in range(10):
+            await asyncio.sleep(0)
         with pytest.raises(ProcessLookupError):
             process.kill()
 
