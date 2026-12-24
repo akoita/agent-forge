@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from agent_forge.contained_files import read_file
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -203,8 +205,13 @@ def _load_candidate(
         return None, False
     if resolved in seen_resolved:
         return None, False
+    boundary = find_repo_boundary(repo_root).resolve()
+    if not resolved.is_relative_to(boundary):
+        # A link out of the project would send a private file to the model provider.
+        return None, False
     try:
-        raw_text = resolved.read_text(encoding="utf-8").strip()
+        raw = read_file(boundary, resolved.relative_to(boundary).as_posix())
+        raw_text = raw.decode("utf-8").strip()
     except OSError:
         return None, False
     if not raw_text:

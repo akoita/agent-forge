@@ -21,6 +21,8 @@ from agent_forge.agent.hooks import active_hooks
 from agent_forge.agent.journal import compute_tool_idempotency_key, is_side_effecting_tool
 from agent_forge.agent.models import ToolInvocation
 from agent_forge.agent.private_details import screen_outgoing
+from agent_forge.contained_files import read_file, write_file
+from agent_forge.observability import get_logger
 from agent_forge.orchestration.events import Event, EventType
 from agent_forge.tools.base import ToolRegistry, ToolResult
 from agent_forge.workspace_root import sandbox_root, under_root
@@ -34,6 +36,9 @@ if TYPE_CHECKING:
 
 _BLOCKED_BRIDGED_TOOLS = frozenset({"execute_code", "search_tools"})
 _REQ_FILENAME_RE = re.compile(r"^req_(\d+)\.json$")
+_MAX_REQUEST_BYTES = 16 * 1024 * 1024
+
+logger = get_logger("code_mode")
 
 _RUNNER_SCRIPT = '''"""Sandbox-side Code Mode runner forwarding call_tool() over local JSON RPC."""
 
@@ -517,6 +522,8 @@ class HostToolBridge:
         stop_event: asyncio.Event,
         bridged_tools: list[str],
     ) -> None:
+        # The script can change this folder while it is served: follow no link in it.
+        root = rpc_dir.parent
         handled: set[int] = set()
         while not stop_event.is_set():
             pending_reqs = sorted(rpc_dir.glob("req_*.json"))
@@ -529,7 +536,8 @@ class HostToolBridge:
                     continue
                 handled.add(seq)
                 try:
-                    payload = json.loads(req_path.read_text(encoding="utf-8"))
+                    request = f"{rpc_dir.name}/{req_path.name}"
+                    payload = json.loads(read_file(root, request, max_bytes=_MAX_REQUEST_BYTES))
                     tool_name = str(payload.get("tool", ""))
                     raw_args = payload.get("arguments")
                     args = dict(raw_args) if isinstance(raw_args, dict) else {}
@@ -537,10 +545,11 @@ class HostToolBridge:
                     res = await self.invoke(tool_name, args, parent_call_id=parent_call_id, seq=seq)
                 except (json.JSONDecodeError, OSError, RuntimeError, ValueError, TypeError) as exc:
                     res = ToolResult(output="", error=f"RPC error: {exc}", exit_code=1)
-                resp_tmp = rpc_dir / f"resp_{seq}.json.tmp"
-                resp_file = rpc_dir / f"resp_{seq}.json"
-                resp_tmp.write_text(json.dumps(_result_to_rpc_dict(res)), encoding="utf-8")
-                resp_tmp.replace(resp_file)
+                answer = json.dumps(_result_to_rpc_dict(res)).encode()
+                try:
+                    write_file(root, f"{rpc_dir.name}/resp_{seq}.json", answer)
+                except OSError as exc:
+                    logger.warning("code_mode_answer_not_written", seq=seq, error=str(exc))
             await asyncio.sleep(self.limits.poll_interval_seconds)
 
     async def execute_script(
@@ -570,9 +579,9 @@ class HostToolBridge:
                 for td in self.underlying_tools.list_definitions()
                 if td.name not in _BLOCKED_BRIDGED_TOOLS
             )
-            (rpc_dir / "tools.json").write_text(json.dumps(catalog), encoding="utf-8")
-            (rpc_dir / "runner.py").write_text(_RUNNER_SCRIPT, encoding="utf-8")
-            (rpc_dir / "user_script.py").write_text(code, encoding="utf-8")
+            write_file(rpc_dir.parent, f"{rpc_dir_name}/tools.json", json.dumps(catalog).encode())
+            write_file(rpc_dir.parent, f"{rpc_dir_name}/runner.py", _RUNNER_SCRIPT.encode())
+            write_file(rpc_dir.parent, f"{rpc_dir_name}/user_script.py", code.encode())
 
             watcher = asyncio.create_task(
                 self._watch_rpc_requests(

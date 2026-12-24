@@ -29,6 +29,10 @@ if TYPE_CHECKING:
         ("apply_patch", {"operations": [{"action": "add", "path": ".vscode/launch.json"}]}),
         ("run_shell", {"command": "mkdir -p .vscode && echo {} > .vscode/tasks.json"}),
         ("run_shell", {"command": "cp tasks.json .idea/"}),
+        ("write_file", {"path": ".agent-forge/hooks.json", "content": "{}"}),
+        ("write_file", {"path": ".VSCode/tasks.json", "content": "{}"}),
+        ("edit_file", {"path": ".agents/plugins/x/plugin.json", "old_text": "", "new_text": ""}),
+        ("run_shell", {"command": "mkdir -p .agent-forge/plugins/x"}),
     ],
 )
 def test_writes_into_protected_folders_ask(tool: str, arguments: dict[str, object]) -> None:
@@ -43,6 +47,8 @@ def test_writes_into_protected_folders_ask(tool: str, arguments: dict[str, objec
         ("write_file", {"path": "src/vscode_helper.py", "content": ""}),
         ("write_file", {"path": ".github/workflows/ci.yml", "content": ""}),
         ("run_shell", {"command": "cat .git/config"}),
+        ("write_file", {"path": ".agent-forge/memory.md", "content": ""}),
+        ("run_shell", {"command": "ls .agent-forge .agents/skills"}),
         ("run_shell", {"command": "python -m pytest -q"}),
     ],
 )
