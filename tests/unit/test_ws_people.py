@@ -234,6 +234,9 @@ def test_the_team_queue_knows_who_asks_and_who_may_answer(
     # Eve's ceiling is "review": she sees the queue and may not answer an approval.
     for_eve = eve.get("/workspace/super/threads").json()["inbox"]
     assert [row["can_answer"] for row in for_eve] == [False, False, False]
+    assert all(row["can_assign"] for row in for_eve)
+    for_cy = cy.get("/workspace/super/threads").json()["inbox"]
+    assert not any(row["can_answer"] or row["can_assign"] for row in for_cy)
 
     answer = {"decision": "reject"}
     assert eve.post(f"{base}/{first}/resolve", json=answer, headers=eve_csrf).status_code == 403

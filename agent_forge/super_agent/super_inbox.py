@@ -16,7 +16,7 @@ from agent_forge.orchestration.super_agent import AttentionBudget, InboxItem
 from agent_forge.orchestration.super_agent_dispatcher import SuperAgentDispatcher
 from agent_forge.orchestration.super_agent_store import close_settled_inbox_items
 from agent_forge.orchestration.super_agent_work import INPUT_CHECK_KEY
-from agent_forge.orchestration.team_queue import asking, may_answer
+from agent_forge.orchestration.team_queue import asking, may_answer, may_assign
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -82,6 +82,7 @@ def inbox_view(
                 "owners": list(entry.owners),
                 "mine": entry.is_for(person) if person else None,
                 "can_answer": may_answer(asker, item.kind),
+                "can_assign": may_assign(asker),
                 "assigned_by": _assigned_by(entry.tickets),
                 "summary": item.summary,
                 "detail": item.detail,

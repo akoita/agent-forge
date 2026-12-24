@@ -231,7 +231,7 @@ function NeedsYouItem({ entry, busy, onAnswer, onFix, onAssign, onOpenThread }: 
             {choice.label}
           </button>
         ))}
-        {onAssign && entry.tickets.length > 0 ? <AssignControl entry={entry} busy={busy} onAssign={onAssign} /> : null}
+        {onAssign && entry.can_assign !== false && entry.tickets.length > 0 ? <AssignControl entry={entry} busy={busy} onAssign={onAssign} /> : null}
       </div>
     </li>
   );

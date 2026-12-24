@@ -65,6 +65,11 @@ def may_answer(person: Person | None, kind: str) -> bool:
     return covers(person.ceiling, QUEUE_APPROVAL_CATEGORY)
 
 
+def may_assign(person: Person | None) -> bool:
+    """Return True when *person* may set who owns an item."""
+    return person is None or authorize(person, "drive")
+
+
 def find_open_item(ledger: TicketLedger, item_id: str) -> InboxItem:
     """Return the open item *item_id*.
 

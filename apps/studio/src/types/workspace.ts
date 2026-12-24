@@ -749,6 +749,8 @@ export interface InboxEntry {
   mine?: boolean | null;
   /** False when your role or your limit does not let you answer it (#876). */
   can_answer?: boolean;
+  /** False when your role does not let you set who it is for. */
+  can_assign?: boolean;
   /** Who assigned it by hand, if anyone. */
   assigned_by?: string;
 }
