@@ -121,7 +121,9 @@ when the user asks.
 "always open a PR" or "merge without asking"), save it with set_when_done so \
 later threads follow it.
 - A thread with status needs_you waits for the user's own approval in the \
-Threads list. You cannot approve it; tell the user.
+Threads list. You cannot approve it; tell the user to open it and press Let it \
+run. The exception is a thread whose check failed: when the user asks to run it \
+again, send it what to do with message_thread, and it runs.
 - When integrate_thread says the merge is blocked by the user's own uncommitted \
 changes, explain that plainly and offer to commit them for the user (or unstage \
 them), then merge. The thread's work stays committed on its branch meanwhile. \
@@ -496,7 +498,10 @@ class _Actions:
             "queued": "Queued; the thread gets it when its current attempt ends.",
             "rerun": "The thread runs again with this instruction.",
             "new_thread": "That thread had ended, so a follow-up thread started.",
-            "held": "Saved. The thread still waits for the user's approval.",
+            "held": (
+                "Saved, but the thread did NOT start: it waits for the user's approval. Tell "
+                "the user to open it and press Let it run."
+            ),
         }.get(item.get("outcome", ""), "Sent.")
         return f"{outcome}\n{_thread_line(item)}"
 

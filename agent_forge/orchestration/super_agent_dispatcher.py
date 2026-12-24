@@ -23,6 +23,7 @@ from agent_forge.orchestration.super_agent_store import keep_ticket_change
 from agent_forge.orchestration.super_agent_work import (
     _MAX_WORKER_ANSWER,
     CHECK_COMMAND_KEY,
+    CHECK_FAILED_KEY,
     CHECK_OUTPUT_KEY,
     FOLLOW_UPS_KEY,
     GRANTED_HOSTS_KEY,
@@ -643,6 +644,7 @@ class SuperAgentDispatcher:
                 # The card shows why the check failed, not only its exit code.
                 metadata_update={
                     "verification_reason": verification.reason,
+                    CHECK_FAILED_KEY: reason_msg,
                     CHECK_OUTPUT_KEY: check_output_tail(verification),
                 },
             )

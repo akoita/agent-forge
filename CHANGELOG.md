@@ -7,6 +7,7 @@ All notable changes to Agent Forge are documented in this file.
 ### Fixed
 - **The desktop app finds the tools your terminal finds ([help](docs/guide/troubleshooting.md)):** a tool whose folder is added in a file such as `~/.bashrc` was "command not found" for the agent, its threads and the check of their work. Studio now reads `PATH`, and nothing else, from your shell when the app starts it.
 - **A thread asks before giving up on a download ([guide](docs/features/studio-thread-builds.md#allow-one-more-host-for-a-run)):** with the thread network off, a thread that missed a dependency was told to finish and suggest a setting. It now asks you to allow the sites it needs, and waits for your answer.
+- **Asking the Super-Agent to rerun a thread whose check failed now reruns it ([guide](docs/guide/super-agent.md)):** before, it could only save your message, and nothing started until you pressed **Let it run**. A thread that waits for your permission still starts only from you.
 - **The agent learns which site was refused ([guide](docs/features/studio-thread-builds.md#when-it-fails)):** when the sandbox refuses a site, the command's result now names it and tells the agent to ask you before working around it. Before, a registry that redirected its downloads to another site looked like a plain failure, and you were never asked.
 - **Sandboxed commands keep `PATH` on systems whose `/etc/profile` replaces it:** the Linux sandbox puts it back before each command.
 

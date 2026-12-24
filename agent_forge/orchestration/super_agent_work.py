@@ -171,6 +171,13 @@ NO_VERIFIER_SUMMARY = "Not checked: no verify command is set. Review the diff be
 
 UNVERIFIED_REASON = "unverified"
 #: Ticket metadata: the end of a failed check's output.
+CHECK_FAILED_KEY = "check_failed"
+"""Ticket metadata key holding the blocked reason a failed check gave a thread.
+
+The thread waits because its check failed, not for permission, only while this
+still equals the ticket's ``blocked_reason``.
+"""
+
 CHECK_OUTPUT_KEY = "check_output"
 #: Ticket metadata: problems the worker reported on its last run (#733).
 REPORTED_PROBLEMS_KEY = "reported_problems"
