@@ -75,8 +75,7 @@ def test_the_report_cannot_act_on_github_or_hide_text() -> None:
     assert "![" not in body
     assert "<img" not in body
     assert "<!--" not in body
-    assert "\u202e" not in body
-    assert "\u200b" not in body
+    assert "\\u202eabc\\u200b" in body  # shown, not obeyed
     assert "`List<str>` and `@cached`" in body  # code keeps its meaning
     assert "```java\n@Override <T>\n```" in body
 

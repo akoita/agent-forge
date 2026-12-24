@@ -4,6 +4,13 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Open PR asks you to sign in to GitHub, then carries on ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** paste a token, or use the GitHub CLI's sign-in if you agree. It works on the thread in Studio and with `/threads <id> pr` in the terminal. One sign-in now serves both **Open PR** and **Connect GitHub**, and a missing permission is named.
+
+### Changed
+- **A thread's pull request describes the change, not the task ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** what changed, why, how it was checked and what was skipped. You read and edit it before it is posted, with private details already removed.
+- **An agent asks before it opens a pull request**, as it did for a push. With a GitHub sign-in from Connections or **Open PR**, both ask even at **Full access**. Tokens in `GITHUB_TOKEN` or from `agent-forge auth` still follow the approval mode ([configuration](docs/configuration.md)).
+
 ## [0.24.4] - 2026-12-24
 
 This security release tightens what an agent's work can do to your computer. Update every installed version.
@@ -20,12 +27,7 @@ This security release tightens what an agent's work can do to your computer. Upd
 - **Git runs on your computer only with the project's own settings:** Agent Forge checks which repository a thread's folder belongs to before it runs git there, and sandboxed commands can no longer change git's records of other worktrees.
 
 ### Added
-- **Open PR asks you to sign in to GitHub, then carries on ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** paste a token, or use the GitHub CLI's sign-in if you agree. It works on the thread in Studio and with `/threads <id> pr` in the terminal. One sign-in now serves both **Open PR** and **Connect GitHub**, and a missing permission is named.
 - **An agent can no longer pass by weakening its own tests ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** add `--protect-path tests` to `agent-forge run`. A run that adds, edits or deletes a file there ends as `check_tampered`, even when the check passes, and the report lists the files. `--allow-check-changes` permits it when the task calls for new tests. You can also set this for every run under `[verify]`, or from the Python SDK and the MCP server.
-
-### Changed
-- **A thread's pull request describes the change, not the task ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** what changed, why, how it was checked and what was skipped. You read and edit it before it is posted, with private details already removed.
-- **An agent asks before it opens a pull request**, as it did for a push. With a GitHub sign-in from Connections or **Open PR**, both ask even at **Full access**. Tokens in `GITHUB_TOKEN` or from `agent-forge auth` still follow the approval mode ([configuration](docs/configuration.md)).
 
 ### Fixed
 - **Tools installed with a version manager run in threads ([#903](https://github.com/akoita/agent-forge/issues/903)):** a version manager's command was found, but not the versions you installed with it, so it refused to run.

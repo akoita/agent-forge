@@ -10,7 +10,6 @@ after the check line, which it cannot cover or restyle.
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +18,7 @@ from agent_forge.orchestration.super_agent_work import (
     CHECK_TIMED_OUT_REASON,
     REPORTED_PROBLEMS_KEY,
 )
+from agent_forge.visible_text import visible_text
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -93,12 +93,12 @@ def _problems(problems: Sequence[dict[str, Any]]) -> str:
 
 
 def _one_line(title: str) -> str:
-    return _without_hidden(" ".join(title.split()))[:MAX_TITLE]
+    return visible_text(" ".join(title.split()))[:MAX_TITLE]
 
 
 def _harmless(text: str) -> str:
     """Return the worker's Markdown without what would act on GitHub or hide from a reader."""
-    text = _without_hidden(text).strip()
+    text = visible_text(text).strip()
     if len(text) > _MAX_REPORT:
         text = f"{text[:_MAX_REPORT]}\n\n(The rest of the report was cut.)"
     parts: list[str] = []
@@ -115,11 +115,6 @@ def _harmless_prose(text: str) -> str:
     text = text.replace("<", "&lt;").replace("![", "[")
     text = _CLOSES.sub(r"\1\2`\3`", text)
     return _MENTION.sub(lambda match: f"`{match.group(0)}`", text)
-
-
-def _without_hidden(text: str) -> str:
-    """Drop invisible and control characters, which can hide or reorder text."""
-    return "".join(c for c in text if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf"))
 
 
 __all__ = ["MAX_BODY", "MAX_TITLE", "PullRequestText", "pull_request_text"]

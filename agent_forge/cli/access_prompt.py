@@ -47,7 +47,8 @@ def terminal_pull_request_asker() -> PullRequestAsker | None:
 
 
 async def _ask_to_open(text: PullRequestText) -> bool:
-    click.echo(f"\n{text.title}\n\n{text.body}\n", err=True)
+    lines = [*quoted_lines(text.title), "  |", *quoted_lines(text.body)]
+    click.echo("\n".join(["", *lines, ""]), err=True)
     question = "Open this pull request on GitHub?"
     return await asyncio.to_thread(click.confirm, question, default=True, err=True)
 
