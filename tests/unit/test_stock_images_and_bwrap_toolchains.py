@@ -42,7 +42,7 @@ class TestDockerStockImageCompatibility:
 
             kwargs = client.containers.run.call_args[1]
             assert kwargs["entrypoint"] == ""
-            assert kwargs["command"] == ["sh", "-c", "while :; do sleep 3600; done"]
+            assert kwargs["command"] == ["/bin/sh", "-c", "while :; do /bin/sleep 3600; done"]
             assert kwargs["environment"]["HOME"] == "/tmp/home"
             assert kwargs["environment"]["XDG_CACHE_HOME"] == "/tmp/xdg"
 
@@ -318,4 +318,5 @@ class TestLinkedWorktreeGitDir:
             published_ports={},
             setup_cache_dir=None,
         )
-        assert kwargs["volumes"][git_dir] == {"bind": git_dir, "mode": "ro"}
+        (mount,) = [m for m in kwargs["mounts"] if m["Source"] == git_dir]
+        assert (mount["Target"], mount["ReadOnly"]) == (git_dir, True)
