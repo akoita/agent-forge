@@ -1,4 +1,4 @@
-# ADR-067: Stop ends the running command
+# ADR-070: Stop ends the running command
 
 - **Status:** Accepted
 - **Date:** 2026-12-24
