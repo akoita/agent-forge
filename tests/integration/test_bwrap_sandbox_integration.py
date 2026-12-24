@@ -96,6 +96,33 @@ class TestBwrapHardening:
         assert set(result.stdout.split()) <= allowed
 
     @pytest.mark.asyncio
+    async def test_a_tools_saved_sign_in_is_hidden_and_its_programs_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home, repo = tmp_path / "home", tmp_path / "repo"
+        repo.mkdir()
+        cargo, keys = home / ".cargo", home / ".foundry" / "keystores"
+        (cargo / "bin").mkdir(parents=True)
+        keys.mkdir(parents=True)
+        (cargo / "credentials.toml").write_text("af-token")
+        (keys / "wallet").write_text("af-token")
+        tool = cargo / "bin" / "tool"
+        tool.write_text("#!/bin/sh\necho works\n")
+        tool.chmod(0o755)
+        monkeypatch.setattr("pathlib.Path.home", classmethod(lambda _cls: home))
+        box = BwrapSandbox()
+        await box.start(str(repo), SandboxConfig(backend="bwrap"))
+        try:
+            shown = await box.exec(f"{tool}; cat {cargo}/credentials.toml; ls {keys}")
+            found = await box.exec(f"grep -rl af-token {home} /tmp /cache 2>/dev/null")
+        finally:
+            await box.stop()
+        assert shown.exit_code == 0, shown.stderr
+        assert shown.stdout.split() == ["works"]
+        assert found.stdout == ""
+        assert (cargo / "credentials.toml").read_text() == "af-token"
+
+    @pytest.mark.asyncio
     async def test_ordinary_work_still_runs(self, sandbox: BwrapSandbox) -> None:
         result = await sandbox.exec(
             _py(
@@ -361,6 +388,37 @@ class TestBwrapGitDirCannotBeSwapped:
         assert status["is_repo"] is True
         assert not marker.exists()
         forget_git_dirs()
+
+    @pytest.mark.asyncio
+    async def test_metadata_of_other_worktrees_is_read_only(self, tmp_path: Path) -> None:
+        import subprocess
+
+        if shutil.which("git") is None:
+            pytest.skip("git is not installed")
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        git = ["git", "-c", "user.email=a@b", "-c", "user.name=a"]
+
+        def host_git(*args: str) -> None:
+            subprocess.run([*git, *args], cwd=repo, check=True, capture_output=True)  # noqa: S603
+
+        host_git("init", "-q")
+        host_git("commit", "-q", "--allow-empty", "-m", "first")
+        sb = await _start(repo)
+        try:
+            # Added while the sandbox runs, as a thread is.
+            host_git("worktree", "add", "-q", str(tmp_path / "linked"), "-b", "side")
+            write = await sb.exec("echo x > .git/worktrees/linked/commondir", timeout_seconds=30)
+            commit = await sb.exec(
+                "git -c user.email=a@b -c user.name=a commit -q --allow-empty -m second",
+                timeout_seconds=30,
+            )
+        finally:
+            await sb.stop()
+        assert write.exit_code != 0
+        assert commit.exit_code == 0, commit.stderr
+        commondir = repo / ".git" / "worktrees" / "linked" / "commondir"
+        assert commondir.read_text().strip() == "../.."
 
 
 @pytest.mark.skipif(not _bwrap_userns_works(), reason="bwrap user namespaces unavailable")

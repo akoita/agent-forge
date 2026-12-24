@@ -25,7 +25,7 @@ from agent_forge.agent.approvals import (
 from agent_forge.agent.subagent import build_worker_registry
 from agent_forge.auth import CredentialStore
 from agent_forge.cli import main
-from agent_forge.cli.connections import printable, render_change
+from agent_forge.cli.connections import render_change
 from agent_forge.config import ForgeConfig, MCPServerSettings, MCPSettings, load_config
 from agent_forge.connections import (
     ConnectionOptions,
@@ -46,6 +46,7 @@ from agent_forge.connections.service import (
 from agent_forge.super_agent.turn_roles import SUPERVISOR_ROLE
 from agent_forge.tools.base import ToolRegistry
 from agent_forge.tools.sandbox_permission import is_session_grantable
+from agent_forge.visible_text import visible_text
 
 from .test_acp_turn_roles import _Chat, _say, _use
 
@@ -598,7 +599,7 @@ def test_the_terminal_shows_a_change_in_full_and_unhides_characters() -> None:
     assert "x" * 5000 in shown
     assert "\x1b" not in shown and "\\u001b" in shown and "\\u202e" in shown
     assert "labels: bug" in shown
-    assert printable("é ✓\n") == "é ✓\n"
+    assert visible_text("é ✓\n") == "é ✓\n"
 
 
 async def test_the_terminal_asks_about_a_change_even_under_automatic_approval(

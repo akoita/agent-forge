@@ -74,6 +74,30 @@ def _systemd_scope_works() -> bool:
     return result.returncode == 0
 
 
+@functools.cache
+def _systemd_run_expands_environment() -> bool:
+    """Whether ``systemd-run`` takes ``--expand-environment`` (systemd 254+).
+
+    Since systemd 258 a scope expands ``${NAME}`` and turns ``$$`` into ``$``
+    in its command line by default, so the sandbox command would change before
+    bash sees it (#947). Versions without the option never expand.
+    """
+    systemd_run = shutil.which("systemd-run")
+    if systemd_run is None:
+        return False
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv
+            [systemd_run, "--help"],
+            capture_output=True,
+            text=True,
+            timeout=_PROBE_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "--expand-environment" in result.stdout
+
+
 def limit_plan() -> LimitPlan:
     """Return how this machine can limit sandbox commands."""
     if _systemd_scope_works():
@@ -128,6 +152,7 @@ def limit_prefix(*, cpu_limit: float, memory_limit: str) -> list[str]:
             "--scope",
             "--quiet",
             "--collect",
+            *(["--expand-environment=no"] if _systemd_run_expands_environment() else []),
             "-p",
             f"MemoryMax={memory}",
             "-p",

@@ -103,6 +103,39 @@ def test_linked_worktree_passes(repo: Path, tmp_path: Path) -> None:
     check_git_dir(worktree)
 
 
+def _shared_dir_file(repo: Path, tmp_path: Path) -> tuple[Path, Path]:
+    worktree = tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", str(worktree), "-b", "side")
+    return worktree, repo / ".git" / "worktrees" / "linked" / "commondir"
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+def test_linked_worktree_with_another_shared_dir_is_refused(
+    repo: Path, tmp_path: Path, absolute: bool
+) -> None:
+    worktree, commondir = _shared_dir_file(repo, tmp_path)
+    other = repo / "other"
+    shutil.copytree(repo / ".git", other)
+    commondir.write_text(f"{other}\n" if absolute else "../../../other\n")
+    with pytest.raises(UnsafeGitDirError, match="shared dir"):
+        safe_git_argv(worktree, "status")
+
+
+def test_linked_worktree_through_a_replaced_folder_is_refused(repo: Path, tmp_path: Path) -> None:
+    worktree, _ = _shared_dir_file(repo, tmp_path)
+    shutil.copytree(repo / ".git", repo / "other")
+    shutil.rmtree(repo / ".git" / "worktrees")
+    (repo / ".git" / "worktrees").symlink_to("../other/worktrees")
+    with pytest.raises(UnsafeGitDirError, match="shared dir"):
+        check_git_dir(worktree)
+
+
+def test_linked_worktree_with_a_relative_pointer_passes(repo: Path, tmp_path: Path) -> None:
+    worktree, _ = _shared_dir_file(repo, tmp_path)
+    (worktree / ".git").write_text("gitdir: ../repo/.git/worktrees/linked\n")
+    check_git_dir(worktree)
+
+
 def test_linked_worktree_commondir_inside_the_work_tree_is_refused(tmp_path: Path) -> None:
     root = tmp_path / "wt"
     gitdir = tmp_path / "private-gitdir"

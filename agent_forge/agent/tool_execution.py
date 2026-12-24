@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.approvals import ApprovalGate
-from agent_forge.agent.budget import StopRequested
+from agent_forge.agent.budget import StopRequested, await_unless_stopped
 from agent_forge.agent.diagnostics import maybe_attach_post_edit_diagnostics
 from agent_forge.agent.hooks import (
     HookDecision,
@@ -23,6 +24,7 @@ from agent_forge.agent.journal import (
 )
 from agent_forge.agent.models import AgentRun, ToolInvocation
 from agent_forge.agent.private_details import screen_outgoing
+from agent_forge.agent.stopped_call import stopped_result, was_stopped
 from agent_forge.agent.tool_progress import ToolProgress, report_progress
 from agent_forge.llm.base import Message, Role, ToolCall
 from agent_forge.llm.errors import ToolExecutionError
@@ -122,6 +124,7 @@ async def _execute_parallel_read_only_batch(
     journal: RunJournal,
     event_bus: EventBus | None,
     on_checkpoint: Callable[[AgentRun], Awaitable[None]] | None,
+    cancellation_token: CancellationToken | None = None,
 ) -> None:
     coros: list[Awaitable[ToolResult]] = []
     start_time = datetime.now(UTC)
@@ -149,7 +152,9 @@ async def _execute_parallel_read_only_batch(
             iteration=run.iterations,
         )
         coros.append(
-            _execute_with_retry(tools.get(tool_call.name), tool_call, sandbox, run, event_bus)
+            _execute_with_retry(
+                tools.get(tool_call.name), tool_call, sandbox, run, event_bus, cancellation_token
+            )
         )
 
     results = await asyncio.gather(*coros)
@@ -219,6 +224,7 @@ async def _execute_tool_batch(
             journal=journal,
             event_bus=event_bus,
             on_checkpoint=on_checkpoint,
+            cancellation_token=cancellation_token,
         )
         return False
 
@@ -267,6 +273,7 @@ async def _execute_tool_batch(
             event_bus=event_bus,
             approval_gate=approval_gate,
             completed_results_by_key=completed_results_by_key,
+            cancellation_token=cancellation_token,
         )
         if tool_call.id:
             completed_call_ids.add(tool_call.id)
@@ -630,6 +637,7 @@ async def _execute_tool_call(
     event_bus: EventBus | None = None,
     approval_gate: ApprovalGate | None = None,
     completed_results_by_key: dict[str, ToolResult] | None = None,
+    cancellation_token: CancellationToken | None = None,
 ) -> None:
     """Execute a single tool call, journal before and after, and record the outcome."""
     from agent_forge.tools.base import ToolResult
@@ -718,15 +726,16 @@ async def _execute_tool_call(
             thought_signature=tool_call.thought_signature,
         )
 
-    result = await _execute_with_retry(tool, exec_call, sandbox, run, event_bus)
-    result = await _apply_post_tool_hooks(run, exec_call, result, journal)
-    result = await maybe_attach_post_edit_diagnostics(
-        run,
-        tool_call.name,
-        dict(tool_call.arguments),
-        result,
-        sandbox,
-    )
+    result = await _execute_with_retry(tool, exec_call, sandbox, run, event_bus, cancellation_token)
+    if not was_stopped(result):
+        result = await _apply_post_tool_hooks(run, exec_call, result, journal)
+        result = await maybe_attach_post_edit_diagnostics(
+            run,
+            tool_call.name,
+            dict(tool_call.arguments),
+            result,
+            sandbox,
+        )
     await _record_tool_outcome(
         run,
         tool_call,
@@ -761,14 +770,21 @@ async def _execute_with_retry(
     sandbox: Sandbox,
     run: AgentRun,
     event_bus: EventBus | None,
+    cancellation_token: CancellationToken | None = None,
 ) -> ToolResult:
     """Execute a tool with retry on transient sandbox failures.
 
     Retry policy (spec § 7.2): 1 retry, fixed 2s delay.
     Sandbox restart (spec § 7.3): if sandbox dies, attempt one restart.
+    A stop ends the call at once, or after the tool's ``stop_grace_seconds``,
+    and returns what it printed until then.
     """
     from agent_forge.tools.base import ToolResult
 
+    kept = output_stream.KeptOutput()
+    started = time.monotonic()
+    grace = getattr(tool, "stop_grace_seconds", 0.0)
+    grace = float(grace) if isinstance(grace, int | float) else 0.0
     for attempt in range(_TOOL_MAX_RETRIES + 1):
         try:
             # Check if sandbox is alive; attempt restart if dead (spec § 7.3)
@@ -792,22 +808,13 @@ async def _execute_with_retry(
             call_args = dict(tool_call.arguments)  # type: ignore[attr-defined]
             if getattr(tool, "name", "") == "execute_code":
                 call_args.setdefault("_tool_call_id", getattr(tool_call, "id", ""))
-            if event_bus is not None and getattr(tool, "streams_output", False):
-                async with _live_tool_output(
-                    event_bus,
-                    run.id,
-                    tool_call,
-                    sandbox,
-                    limit_seconds=_time_limit(tool, call_args, sandbox),
-                ):
-                    result = await tool.execute(  # type: ignore[attr-defined]
-                        call_args,
-                        sandbox,
-                    )
-            else:
-                result = await tool.execute(  # type: ignore[attr-defined]
-                    call_args,
-                    sandbox,
+            async with _watched_output(
+                tool, tool_call, call_args, sandbox, run.id, event_bus, kept
+            ):
+                result = await await_unless_stopped(
+                    tool.execute(call_args, sandbox),  # type: ignore[attr-defined]
+                    cancellation_token,
+                    grace_seconds=grace,
                 )
             return _masked(result, sandbox)
 
@@ -832,7 +839,8 @@ async def _execute_with_retry(
                     exit_code=1,
                 )
         except StopRequested:
-            raise
+            result = stopped_result(tool, kept.text(), time.monotonic() - started)
+            return _masked(result, sandbox)
         except Exception as exc:
             # A bug or an OS race inside one tool (for example a process that
             # exits just as its timeout fires) is that call's failure. Return it
@@ -916,6 +924,30 @@ def _time_limit(tool: object, arguments: dict[str, Any], sandbox: Sandbox) -> fl
     reader = getattr(tool, "time_limit_seconds", None)
     limit = reader(arguments, sandbox) if callable(reader) else None
     return float(limit) if isinstance(limit, int | float) else None
+
+
+@contextlib.asynccontextmanager
+async def _watched_output(
+    tool: object,
+    tool_call: object,
+    arguments: dict[str, Any],
+    sandbox: Sandbox,
+    run_id: str,
+    event_bus: EventBus | None,
+    kept: output_stream.KeptOutput,
+) -> AsyncIterator[None]:
+    """Keep what a streaming tool prints in *kept*, and publish it when someone listens."""
+    if not getattr(tool, "streams_output", False):
+        yield
+        return
+    if event_bus is None:
+        with kept.collecting():
+            yield
+        return
+    limit = _time_limit(tool, arguments, sandbox)
+    async with _live_tool_output(event_bus, run_id, tool_call, sandbox, limit_seconds=limit):
+        with kept.collecting():
+            yield
 
 
 @contextlib.asynccontextmanager

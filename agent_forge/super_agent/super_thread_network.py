@@ -15,7 +15,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.super_agent.super_thread_state import ThreadError, _short, _ThreadServiceState
-from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY
+from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY, requested_thread_hosts
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable
@@ -45,20 +45,26 @@ class ThreadNetworkMixin(_ThreadServiceState):
 
         Returns:
             ``True`` only when the user allowed it. Any other category, a second
-            open request, a timeout, or a cancelled run returns ``False``.
+            open request, an invalid host, a timeout, or a cancelled run returns
+            ``False``.
         """
         if request.category != HOST_ACCESS_CATEGORY:
             return False
         rt = self._rt(ticket_id)
         if rt.host_answer is not None and not rt.host_answer.done():
             return False
-        raw_hosts = request.arguments.get("hosts")
-        hosts = [str(h).strip() for h in raw_hosts] if isinstance(raw_hosts, list) else []
-        reason = _short(str(request.arguments.get("reason", "")).strip(), 300)
+        try:
+            hosts = requested_thread_hosts(request.arguments)
+        except ValueError:
+            return False
+        # The worker wrote it: control characters could redraw the hosts in a terminal.
+        said = str(request.arguments.get("reason", ""))
+        reason = _short("".join(c if c.isprintable() else " " for c in said), 300)
         answer: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         rt.host_request = {
             "id": uuid.uuid4().hex[:12],
-            "hosts": [_short(h, 120) for h in hosts[:5]],
+            # In full: these are exactly the hosts that an answer covers.
+            "hosts": list(hosts),
             "reason": reason,
             "asked_at": time.time(),
             "expires_at": time.time() + self._host_request_timeout,
@@ -113,6 +119,8 @@ class ThreadNetworkMixin(_ThreadServiceState):
         )
         with contextlib.suppress(asyncio.InvalidStateError):
             answer.set_result(allow)
+        # Answered: the summary below must not show the request as still open.
+        rt.host_request = None
         self._changed.set()
         return self._summary(ticket)
 

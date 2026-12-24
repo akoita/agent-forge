@@ -93,6 +93,18 @@ def _children_of(proc_root: Path) -> dict[int, list[int]]:
     return children
 
 
+def descendants(pid: int, proc_root: str = "/proc") -> list[int]:
+    """Every process below *pid* now, through the host's ``/proc``."""
+    children = _children_of(Path(proc_root))
+    found: list[int] = []
+    queue = list(children.get(pid, []))
+    while queue:
+        child = queue.pop()
+        found.append(child)
+        queue.extend(children.get(child, []))
+    return found
+
+
 def host_listening_ports(root_pids: list[int], proc_root: str = "/proc") -> set[int]:
     """Ports that *root_pids* or their descendants listen on, read from the host ``/proc``."""
     root = Path(proc_root)

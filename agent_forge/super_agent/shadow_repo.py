@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
+import stat
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from agent_forge.config import USER_CONFIG_DIR
+from agent_forge.contained_files import UnsafePathError, read_file
 from agent_forge.host_git import remember_git_dir, safe_git_argv
 
 SHADOW_DIR_NAME = "folder-copies"
@@ -220,8 +221,17 @@ def refresh_copy(root: Path) -> bool:
             and current.st_mtime_ns == info.st_mtime_ns
         ):
             continue
+        try:
+            data = read_file(folder, rel, max_bytes=_MAX_FILE_BYTES)
+        except (FileNotFoundError, NotADirectoryError, UnsafePathError, ValueError):
+            # It was replaced, by a link for example, since the folder was listed.
+            target.unlink(missing_ok=True)
+            notes.skipped_files.append(rel)
+            continue
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(folder / rel, target)
+        target.write_bytes(data)
+        target.chmod(stat.S_IMODE(info.st_mode) | stat.S_IWUSR)
+        os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns))
     _git(root, "add", "-A")
     if not _git(root, "status", "--porcelain").strip():
         return False

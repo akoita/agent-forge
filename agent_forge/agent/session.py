@@ -14,6 +14,7 @@ from typing import Any
 
 from agent_forge.agent.context import ContextEngine, ContextPolicy
 from agent_forge.agent.models import AgentConfig, AgentRun, ToolInvocation
+from agent_forge.agent.open_calls import close_open_calls
 from agent_forge.agent.persistence import (
     _atomic_write_text,
     deserialize_message,
@@ -208,6 +209,7 @@ class DevSession:
         images: list[ImageContent] | None = None,
     ) -> AgentRun:
         """Build an :class:`AgentRun` seeded with this session's prior conversation state."""
+        self._close_open_calls()
         run_kwargs: dict[str, Any] = {
             "task": prompt,
             "repo_path": self.repo_path,
@@ -291,10 +293,25 @@ class DevSession:
             ),
         )
         self.turns.append(turn)
+        self._close_open_calls()
         if context_engine is not None:
             self.context_state = context_engine.export_state()
         self.updated_at = now
         return turn
+
+    def _close_open_calls(self) -> None:
+        """Answer the tool calls a turn left open, so the conversation can go on."""
+        before = len(self.messages)
+        closed, added = close_open_calls(self.messages)
+        if not added:
+            return
+        self.messages = closed
+        for turn in self.turns:
+            # A result belongs to the turn of its call, which ends at or after it.
+            turn.message_start_index += sum(at <= turn.message_start_index for at in added)
+            turn.message_end_index += sum(at <= turn.message_end_index for at in added)
+        if any(at < before for at in added):
+            self.context_state = {}  # it may summarize messages by their old position
 
     def rewind_to(self, keep_turns: int) -> list[SessionTurn]:
         """Cut the conversation back to its first *keep_turns* turns.
