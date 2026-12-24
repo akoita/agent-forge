@@ -83,6 +83,7 @@ function renderPanel(props: Partial<Parameters<typeof ChatPanel>[0]> = {}) {
     onApplyThreadWithMarkers: vi.fn(),
     onPull: vi.fn(),
     onUseEarlierResult: vi.fn(),
+    onRecheckThread: vi.fn(),
     onReviewThreadDiff: vi.fn(),
     onSaveSettings: vi.fn(),
   };
@@ -778,6 +779,27 @@ describe("a thread that waits for an update or lost its earlier work", () => {
     expect(handlers.onPull).toHaveBeenCalledOnce();
     await user.click(page.getByRole("button", { name: "Start anyway" }));
     expect(handlers.onApproveThread).toHaveBeenCalledWith(behind.id);
+  });
+
+  it("offers to fix or only check again a change whose check failed", async () => {
+    const user = userEvent.setup();
+    const failed = thread({
+      status: "needs_you",
+      state: "blocked_on_human",
+      live: false,
+      branch: "agent-forge/super/tkt-aaaaaaaaaa-a2",
+      can_recheck: true,
+    });
+    const handlers = renderPanel({ threads: [failed], selectedThreadId: failed.id });
+    const page = within(screen.getByLabelText(`Thread ${failed.title}`));
+    expect(page.queryByRole("button", { name: "Let it run" })).not.toBeInTheDocument();
+    // Work whose check failed offers no way to land.
+    expect(page.queryByRole("button", { name: "Open PR" })).not.toBeInTheDocument();
+    expect(page.getByText(/cannot land until its check passes/)).toBeInTheDocument();
+    await user.click(page.getByRole("button", { name: "Check again" }));
+    expect(handlers.onRecheckThread).toHaveBeenCalledWith(failed.id);
+    await user.click(page.getByRole("button", { name: "Try to fix" }));
+    expect(handlers.onApproveThread).toHaveBeenCalledWith(failed.id);
   });
 
   it("offers the earlier finished work after a failed rerun", async () => {

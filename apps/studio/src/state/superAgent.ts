@@ -261,6 +261,11 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
       void runAction(threadId, client.useEarlierResult, "The earlier finished work is ready again"),
     [client, runAction],
   );
+  /** Run only the failed check again, on the same change. */
+  const recheck = useCallback(
+    (threadId: string) => void runAction(threadId, client.recheckThread, "The check runs again"),
+    [client, runAction],
+  );
   const integrate = useCallback(
     async (threadId: string) => {
       if (!client.integrateThread) return;
@@ -669,6 +674,7 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     apply,
     resolve,
     takeEarlierResult,
+    recheck,
     pull,
     makeGitRepository,
     message,

@@ -459,6 +459,8 @@ export interface SuperThread {
   behind?: { branch: string; upstream: string; count: number } | null;
   /** Its last run failed, and an earlier run's finished work can be used instead. */
   earlier_result?: boolean;
+  /** Its check failed and its change is kept, so only the check can run again. */
+  can_recheck?: boolean;
   tokens?: number;
   cost_usd?: number;
 }
@@ -968,6 +970,8 @@ export interface WorkspaceTransport {
   resolveThread?(threadId: string): Promise<ThreadsResponse>;
   /** Go back to the finished work a failed rerun would have replaced. */
   useEarlierResult?(threadId: string): Promise<ThreadsResponse>;
+  /** Run only the failed check again, on the change the thread kept. */
+  recheckThread?(threadId: string): Promise<ThreadsResponse>;
   /** Apply several finished threads together; `batch` in the answer says how it goes. */
   applyThreads?(threadIds: string[], skipCheck?: boolean): Promise<ThreadsResponse>;
   /** Take the last applied threads out of your files again. */

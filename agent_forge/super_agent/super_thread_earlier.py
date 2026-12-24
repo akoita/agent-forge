@@ -13,6 +13,11 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.orchestration.super_agent import START_SNAPSHOT_KEY, TicketState
 from agent_forge.orchestration.super_agent_dispatcher import FOLLOW_UPS_KEY
+from agent_forge.orchestration.super_agent_kept import (
+    NO_KEPT_WORK,
+    delete_kept_branch,
+    kept_work,
+)
 from agent_forge.orchestration.super_agent_work import (
     CHECK_FAILED_KEY,
     CHECK_OUTPUT_KEY,
@@ -50,6 +55,7 @@ _RESULT_METADATA: dict[str, Any] = {
 }
 #: Metadata of the run that ended without a result.
 _FAILED_RUN_CLEARED: dict[str, Any] = {
+    **NO_KEPT_WORK,
     CHECK_FAILED_KEY: "",
     CHECK_OUTPUT_KEY: "",
     "stopped_on_limit": False,
@@ -120,6 +126,7 @@ class ThreadEarlierMixin(_ThreadServiceState):
             return None
         if ticket.branch and ticket.branch != branch:
             await self._drop_thread_branch(root, ticket.branch)
+        await asyncio.to_thread(delete_kept_branch, root, kept_work(ticket))
         restored = ledger.transition_ticket(
             ticket.ticket_id,
             TicketState.READY_FOR_REVIEW,

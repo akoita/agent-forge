@@ -365,7 +365,10 @@ class TestSuperAgentDispatcher:
         assert [t.verification_summary for t in readmitted] == [""]
         assert (repo / "retry.py").is_file()
         assert not (repo / "bad.py").exists()
-        assert _git(repo, "branch", "--list", "agent-forge/super/*") == ""
+        # Only the change whose check failed is kept, and it did not land.
+        kept = _git(repo, "branch", "--format=%(refname:short)", "--list", "agent-forge/super/*")
+        assert kept.split() == [blocked_bad.branch]
+        assert blocked_bad.branch.endswith("-a2")
 
     @pytest.mark.asyncio
     async def test_worker_usage_adds_up_across_attempts(self, tmp_path: Path) -> None:

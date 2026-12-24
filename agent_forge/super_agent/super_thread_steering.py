@@ -18,12 +18,18 @@ from agent_forge.orchestration.super_agent import (
 from agent_forge.orchestration.super_agent_dispatcher import (
     FOLLOW_UPS_KEY,
 )
+from agent_forge.orchestration.super_agent_kept import kept_work, usable_kept_work
 from agent_forge.orchestration.super_agent_store import (
     close_settled_inbox_items,
 )
-from agent_forge.orchestration.super_agent_work import CHECK_FAILED_KEY
 from agent_forge.super_agent.ownership import acts_on_threads
 from agent_forge.super_agent.super_thread_earlier import ThreadEarlierMixin, earlier_result
+from agent_forge.super_agent.super_thread_recheck import (
+    ThreadRecheckMixin,
+    check_failed,
+    continue_from,
+    is_rechecking,
+)
 from agent_forge.super_agent.super_thread_state import (
     _BUDGET_WAIT_KEY,
     _QUEUED_STATES,
@@ -49,9 +55,7 @@ _FOLLOW_UP = " (follow-up)"
 
 def _waits_for_approval(ticket: Ticket) -> bool:
     """Whether only the user may let *ticket* run: not when its check merely failed."""
-    return ticket.state == TicketState.BLOCKED_ON_HUMAN and (
-        not ticket.blocked_reason or ticket.metadata.get(CHECK_FAILED_KEY) != ticket.blocked_reason
-    )
+    return ticket.state == TicketState.BLOCKED_ON_HUMAN and not check_failed(ticket)
 
 
 def _is_newest_instruction(ticket: Ticket, note: str) -> bool:
@@ -61,7 +65,7 @@ def _is_newest_instruction(ticket: Ticket, note: str) -> bool:
     return bool(given) and (note == given[-1] or note in given[-1].splitlines())
 
 
-class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin):
+class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin, ThreadRecheckMixin):
     """Steer running Super-Agent threads: message, retry, approve and cancel."""
 
     # -- steering --------------------------------------------------------
@@ -80,7 +84,7 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin):
         thread. A thread waiting for approval runs only when the user sends
         the message (``by_user``); the supervisor's note waits for that approval.
         One that stopped because its check failed was already allowed to run, so
-        the supervisor's message runs it again, like a finished one.
+        the supervisor's message runs it again, from the change it kept.
 
         Raises:
             ThreadError: The text is empty or the thread does not exist.
@@ -226,8 +230,9 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin):
     ) -> dict[str, Any]:
         """Run a failed or cancelled thread again, as a new thread with the same instructions.
 
-        A thread that a per-run limit stopped continues from its work so far,
-        with a fresh budget, unless *fresh* asks to start over.
+        A thread that a per-run limit stopped, or that kept a change whose check
+        failed, continues from that work with a fresh budget, unless *fresh*
+        asks to start over.
 
         Args:
             root: The workspace folder.
@@ -253,6 +258,7 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin):
             provider = providers[0]
         partial = str(ticket.metadata.get("partial_commit") or "")
         resume = bool(ticket.metadata.get("stopped_on_limit")) and not fresh
+        kept = None if fresh else await asyncio.to_thread(usable_kept_work, root, ticket)
         instructions = ticket.goal
         metadata: dict[str, Any] = {"retry_of": ticket.ticket_id}
         if resume and partial:
@@ -260,6 +266,10 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin):
             instructions = (
                 f"{ticket.goal}\n\n{_RESUME_NOTE.format(reason=ticket.blocked_reason or 'a limit')}"
             )
+        elif kept is not None:
+            start, note = continue_from(kept, ticket)
+            metadata.update(start)
+            instructions += note
         again = await self.start_thread(
             root,
             title=ticket.title,
@@ -275,7 +285,7 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin):
         self._rt(ticket.ticket_id).add(
             "state",
             "Continued as a new thread from its work so far"
-            if resume and partial
+            if (resume and partial) or kept is not None
             else "Retried as a new thread",
         )
         return {**again, "outcome": "new_thread", "continues": ticket.ticket_id}
@@ -289,14 +299,17 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin):
             context += f"\nIt ended with: {ticket.blocked_reason}"
         if ticket.state == TicketState.INTEGRATED:
             context += "\nIts changes are already merged."
+        kept = await asyncio.to_thread(usable_kept_work, root, ticket)
+        start, kept_note = continue_from(kept, ticket)
         title = ticket.title if ticket.title.endswith(_FOLLOW_UP) else ticket.title + _FOLLOW_UP
         follow = await self.start_thread(
             root,
             title=title,
-            instructions=f"{note}\n\n{context}",
+            instructions=f"{note}\n\n{context}{kept_note}",
             kind=ticket.kind.value,
             scope=list(ticket.scope_globs),
             source="follow_up",
+            metadata=start,
         )
         self._rt(ticket.ticket_id).add("state", f"Continued in thread {follow['id']}")
         return {**follow, "outcome": "new_thread", "continues": ticket.ticket_id}
@@ -373,7 +386,8 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin):
         """Stop a thread. A running worker is cancelled; its worktree is removed.
 
         When the stopped run was a follow-up of finished work that has not
-        landed, that work is ready to land again.
+        landed, that work is ready to land again. Stopping a check that runs
+        again keeps the change it was checking.
 
         Raises:
             ThreadError: The thread already finished for good.
@@ -384,11 +398,15 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin):
         rt.pending_notes.clear()
         task = rt.task
         if task is not None and not task.done():
+            rechecking = is_rechecking(ticket)
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
             ledger = await asyncio.to_thread(self._load, root)
             ticket = ledger.get_ticket(ticket.ticket_id)
+            if rechecking and ticket.state in (TicketState.ADMITTED, TicketState.BLOCKED_ON_HUMAN):
+                await self._start_waiting(root)
+                return self._stop_recheck(ledger, ticket)
         if ticket.state not in (
             TicketState.CANCELLED,
             TicketState.INTEGRATED,
@@ -396,7 +414,10 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin):
         ):
             try:
                 ledger.transition_ticket(
-                    ticket.ticket_id, TicketState.CANCELLED, blocked_reason="Cancelled"
+                    ticket.ticket_id,
+                    TicketState.CANCELLED,
+                    blocked_reason="Cancelled",
+                    branch="" if kept_work(ticket) else None,
                 )
             except InvalidTicketTransitionError as exc:
                 raise ThreadError(str(exc)) from exc
@@ -406,6 +427,7 @@ class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin):
         rt.add("state", "Cancelled")
         async with self._integrate_lock:
             await self._restore_earlier(root, ledger, ledger.get_ticket(ticket.ticket_id))
+            await self._discard_kept(root, ledger, ticket.ticket_id)
         self._changed.set()
         # A stopped thread frees its budget, so a queued one can start (run 3).
         await self._start_waiting(root)

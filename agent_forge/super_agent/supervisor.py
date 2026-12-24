@@ -123,8 +123,10 @@ later threads follow it.
 - A thread with status needs_you waits for the user's own approval in the \
 Threads list. You cannot approve it; tell the user to open it and press Let it \
 run. A thread that waits because their branch is behind has Update and start, and \
-Start anyway, instead. The exception is a thread whose check failed: when the user asks to run it \
-again, send it what to do with message_thread, and it runs.
+Start anyway, instead. The exception is a thread whose check failed. It kept \
+its change. To run only the check again, for example because a service was \
+down, use rerun_check. To change the code, send it what to do with \
+message_thread: it continues from that change. Do either only when the user asks.
 - When integrate_thread says the merge is blocked by the user's own uncommitted \
 changes, explain that plainly and offer to commit them for the user (or unstage \
 them), then merge. The thread's work stays committed on its branch meanwhile. \
@@ -278,6 +280,8 @@ def _thread_line(item: dict[str, Any]) -> str:
         parts.append(f"worker reported a problem: {problem['detail']}")
     if item.get("current_step"):
         parts.append(f"now: {item['current_step']}")
+    if item.get("can_recheck"):
+        parts.append("its change is kept; rerun_check checks it again")
     if item.get("step_progress"):
         parts.append(item["step_progress"])
     if item.get("host_request"):
@@ -519,6 +523,10 @@ class _Actions:
         if item.get("behind"):
             outcome = f"Saved, but the thread did NOT start. {_BEHIND_ADVICE}"
         return f"{outcome}\n{_thread_line(item)}"
+
+    async def rerun_check(self, args: dict[str, Any]) -> str:
+        item = await self.service.recheck_thread(self.workspace, _str_arg(args, "thread_id"))
+        return f"The check runs again on the same change.\n{_thread_line(item)}"
 
     async def cancel(self, args: dict[str, Any]) -> str:
         item = await self.service.cancel_thread(self.workspace, _str_arg(args, "thread_id"))
@@ -1223,6 +1231,17 @@ def create_supervisor_registry(
                 "required": ["thread_id", "message"],
             },
             acts.message,
+            side_effecting=True,
+        )
+    )
+    registry.register(
+        _ThreadTool(
+            "rerun_check",
+            "Run only the check of a thread whose check failed again, on the same change. "
+            "No worker runs and the code stays as it is. Use it when the user asks, or when "
+            "what made the check fail was outside the code and is fixed.",
+            {"type": "object", "properties": {"thread_id": _ID_PARAM}, "required": ["thread_id"]},
+            acts.rerun_check,
             side_effecting=True,
         )
     )

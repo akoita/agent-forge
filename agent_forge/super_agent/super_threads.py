@@ -40,6 +40,7 @@ from agent_forge.orchestration.super_agent_dispatcher import (
     FOLLOW_UPS_KEY,
     worker_session_id,
 )
+from agent_forge.orchestration.super_agent_kept import kept_work
 from agent_forge.orchestration.super_agent_store import (
     build_super_router,
     load_super_ledger,
@@ -87,6 +88,7 @@ from agent_forge.super_agent.super_thread_network import (
     host_request_view,
     lacked_network,
 )
+from agent_forge.super_agent.super_thread_recheck import can_recheck
 from agent_forge.super_agent.super_thread_state import (
     _ACTIVE_STATUSES,
     _BUDGET_WAIT_DETAIL,
@@ -491,6 +493,8 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             "behind": behind_view(ticket),
             # An earlier run's finished work, which the user can still go back to.
             "earlier_result": has_earlier_result(ticket),
+            # Its check failed, but its change is kept: only the check can run again.
+            "can_recheck": can_recheck(ticket),
             # The change stays viewable after a merge, from refs kept for it.
             "has_diff": bool(ticket.branch)
             or (ticket.state == TicketState.INTEGRATED and landed == "merged"),
@@ -603,6 +607,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             or ticket.state != TicketState.ADMITTED
             or not self._is_thread(ticket)
             or ticket.metadata.get(FOLLOW_UPS_KEY)
+            or kept_work(ticket) is not None  # its newest work has a failed check
         ):
             return ticket
         self._recovery_checked.add(ticket.ticket_id)

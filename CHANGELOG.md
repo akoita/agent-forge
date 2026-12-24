@@ -13,6 +13,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Fixed
 
+- **A failed check no longer throws a thread's work away ([guide](docs/guide/super-agent.md#when-the-check-fails)):** the thread keeps its change, which cannot land until its check passes. **Check again** runs only the check, with no model call. **Try to fix**, or a message, continues from the change. In the terminal, use `/threads <id> check`.
 - Stopping a thread that ran again no longer hides its earlier finished work: **Open PR**, **Apply** and **Merge** stay available.
 
 ## [0.24.3] - 2026-12-24

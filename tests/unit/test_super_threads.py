@@ -413,6 +413,7 @@ def test_supervisor_tools_start_list_and_read(repo: Path) -> None:
             "read_thread",
             "wait_for_threads",
             "message_thread",
+            "rerun_check",
             "cancel_thread",
             "integrate_thread",
             "open_pull_request",
@@ -532,6 +533,10 @@ def test_thread_routes_drive_a_thread(repo: Path, monkeypatch: pytest.MonkeyPatc
         assert detail.json()["goal"] == "Do it."
         missing = client.get("/workspace/super/threads/tkt-0000000000")
         assert missing.status_code == 404
+        # Its check did not fail, and it has no earlier run: both say so.
+        for action in ("recheck", "earlier-result"):
+            refused = client.post(f"/workspace/super/threads/{tid}/{action}", headers=headers)
+            assert refused.status_code == 409, action
         cancel = client.post(f"/workspace/super/threads/{tid}/cancel", headers=headers)
         assert cancel.status_code == 200
         assert cancel.json()["thread"]["status"] == "cancelled"

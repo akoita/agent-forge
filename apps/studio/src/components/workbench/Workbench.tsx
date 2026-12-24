@@ -307,6 +307,7 @@ export function Workbench() {
             onApplyThreadWithMarkers={
               client.applyThread ? (id) => void superAgent.apply(id, undefined, true) : undefined
             }
+            onRecheckThread={client.recheckThread ? superAgent.recheck : undefined}
             onUseEarlierResult={client.useEarlierResult ? superAgent.takeEarlierResult : undefined}
             onPull={client.pullBranch ? () => void superAgent.pull() : undefined}
             folder={superAgent.folder}
