@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.open_calls import describe_tool_call as describe_tool_call
 from agent_forge.agent.open_calls import shorten
+from agent_forge.agent.original_tests import PASSED, OriginalTests
 from agent_forge.agent.tool_progress import describe_progress, format_duration
 from agent_forge.error_catalog import strip_cli_advice
 from agent_forge.host_git import safe_git_argv
@@ -19,7 +20,11 @@ from agent_forge.orchestration.super_agent import (
     TicketKind,
     TicketState,
 )
-from agent_forge.orchestration.super_agent_work import check_timed_out, is_unverified
+from agent_forge.orchestration.super_agent_work import (
+    ORIGINAL_TESTS_KEY,
+    check_timed_out,
+    is_unverified,
+)
 from agent_forge.orchestration.worktree import WorktreeManager
 
 if TYPE_CHECKING:
@@ -340,6 +345,9 @@ def _ready_text(ticket: Ticket) -> str:
         return "Done, unchecked: its check did not finish in time."
     if is_unverified(ticket):
         return "Done, unchecked: no check command is set."
+    compared = OriginalTests.from_record(ticket.metadata.get(ORIGINAL_TESTS_KEY) or None)
+    if compared is not None and compared.status != PASSED:
+        return f"Done, checks passed. Original tests: {compared.summary()}"
     return "Done, checks passed."
 
 
