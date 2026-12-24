@@ -2,7 +2,7 @@
 
 One file sets how large an agent's change may be and which files it may not touch. A verified run that breaks a rule fails with the rule's name (`partial`).
 
-**Status:** protected paths and the change budget are available ([#853](https://github.com/akoita/agent-forge/issues/853)). Lane rules come with the intake lanes ([#839](https://github.com/akoita/agent-forge/issues/839)). Design: [ADR-068](../adr/068-change-policy-file-and-budget-clause.md). Epic [#849](https://github.com/akoita/agent-forge/issues/849).
+**Status:** protected paths and the change budget are available ([#853](https://github.com/akoita/agent-forge/issues/853)). Lane rules come with the intake lanes ([#839](https://github.com/akoita/agent-forge/issues/839)). Design: [ADR-073](../adr/073-change-policy-file-and-budget-clause.md). Epic [#849](https://github.com/akoita/agent-forge/issues/849).
 
 ## What it does
 

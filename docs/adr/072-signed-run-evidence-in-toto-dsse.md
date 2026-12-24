@@ -1,4 +1,4 @@
-# ADR-067: Signed run evidence is an in-toto statement in a DSSE envelope
+# ADR-072: Signed run evidence is an in-toto statement in a DSSE envelope
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

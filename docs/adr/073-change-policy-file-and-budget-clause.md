@@ -1,4 +1,4 @@
-# ADR-068: One change-policy file, enforced as a completion-contract clause
+# ADR-073: One change-policy file, enforced as a completion-contract clause
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

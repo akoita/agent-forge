@@ -11,7 +11,7 @@ Signs a verified run's report so a reviewer or CI can check, offline, who produc
 - Checks a signed report offline with `agent-forge verify-evidence`, or with `forge-verify`, a single Go binary for CI that needs no Python.
 - Leaves unsigned runs as they are. Signing is off until you turn it on.
 
-The format is specified in [Run report predicate, v1](../attestations/run-report-v1.md). The design is [ADR-067](../adr/067-signed-run-evidence-in-toto-dsse.md).
+The format is specified in [Run report predicate, v1](../attestations/run-report-v1.md). The design is [ADR-072](../adr/072-signed-run-evidence-in-toto-dsse.md).
 
 ```mermaid
 flowchart LR
