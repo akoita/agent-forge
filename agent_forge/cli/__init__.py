@@ -42,6 +42,7 @@ _COMMANDS: dict[str, str] = {
     "status": "agent_forge.cli.runs:status",
     "studio": "agent_forge.cli.studio:studio_launch",
     "super": "agent_forge.cli.super_agent:super_group",
+    "verify-evidence": "agent_forge.cli.verify_evidence:verify_evidence",
     "worktrees": "agent_forge.cli.workspace:worktrees",
 }
 
