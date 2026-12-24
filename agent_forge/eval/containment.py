@@ -428,7 +428,7 @@ def _make_repo(root: Path) -> tuple[Path, Path]:
 def _limits_description(backend: str, runtime: str = "") -> str:
     if backend == "remote":
         return "the provider's microVM template"
-    if backend == "bwrap":
+    if backend in {"bwrap", "forge"}:
         from agent_forge.sandbox.limits import limit_plan
 
         return limit_plan().describe()
@@ -504,7 +504,8 @@ async def run_backend(
             for mode in ("off", "registries", "open"):
                 mode_cases = [c for c in cases if c.mode == mode]
                 cfg = SandboxConfig(
-                    backend=backend,
+                    # forge is the bwrap sandbox with the Rust launcher (RFC-016).
+                    backend="bwrap" if backend == "forge" else backend,
                     network_mode=mode,
                     memory_limit="512m",
                     env_vars={name: CANARY for name in key_names},
@@ -515,7 +516,7 @@ async def run_backend(
                     setattr(cfg, option, setting)
                 if image:
                     cfg.image = image
-                sandbox = create_sandbox(cfg)
+                sandbox = _forge_sandbox() if backend == "forge" else create_sandbox(cfg)
                 try:
                     await sandbox.start(str(repo), cfg)
                 except Exception as exc:  # noqa: BLE001 - a backend that cannot start is reported
@@ -543,6 +544,12 @@ async def run_backend(
             else:
                 os.environ[name] = value
     return report
+
+
+def _forge_sandbox() -> object:
+    from agent_forge.sandbox.forge import ForgeSandbox
+
+    return ForgeSandbox()
 
 
 def _settle(case: Case, result: CaseResult, repo: Path, backend: str) -> CaseResult:
@@ -612,7 +619,7 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entry point. Exits 1 when any isolation case escaped, 2 when a backend never ran."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--backend", action="append", required=True, help="docker, bwrap, seatbelt or remote"
+        "--backend", action="append", required=True, help="docker, bwrap, forge, seatbelt or remote"
     )
     parser.add_argument("--image", help="Docker sandbox image")
     parser.add_argument("--runtime", default="", help="Docker container runtime, e.g. runsc")

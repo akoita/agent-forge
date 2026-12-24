@@ -275,6 +275,28 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         for server in servers:
             server.close()
 
+    def _check_launcher_tools(self) -> None:
+        """Refuse to start without ``bwrap`` and ``nsenter``."""
+        if self._bwrap_path is None:
+            msg = (
+                "bubblewrap sandbox requires the 'bwrap' executable. Install it with your "
+                "package manager (for example `sudo apt install bubblewrap` or "
+                "`sudo dnf install bubblewrap`), or use --sandbox-backend docker."
+            )
+            raise SandboxStartupError(msg)
+        self._nsenter_path = nsenter_path()
+        if self._nsenter_path is None:
+            msg = (
+                "bubblewrap sandbox requires 'nsenter' from util-linux to share one network "
+                "namespace between commands. Install util-linux, or use --sandbox-backend docker."
+            )
+            raise SandboxStartupError(msg)
+
+    def _new_holder(self) -> NamespaceHolder:
+        """The process that owns this sandbox's user and network namespace."""
+        assert self._bwrap_path is not None  # noqa: S101
+        return NamespaceHolder(self._bwrap_path)
+
     async def start(self, repo_path: str, config: SandboxConfig | None = None) -> None:
         """Validate availability and cache the sandbox configuration."""
         if self._state == SandboxState.RUNNING:
@@ -284,21 +306,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         if platform.system() != "Linux":
             msg = "bubblewrap sandbox is only available on Linux"
             raise SandboxStartupError(msg)
-        if self._bwrap_path is None:
-            msg = (
-                "bubblewrap sandbox requires the 'bwrap' executable. Install it with your "
-                "package manager (for example `sudo apt install bubblewrap` or "
-                "`sudo dnf install bubblewrap`), or use --sandbox-backend docker."
-            )
-            raise SandboxStartupError(msg)
-
-        self._nsenter_path = nsenter_path()
-        if self._nsenter_path is None:
-            msg = (
-                "bubblewrap sandbox requires 'nsenter' from util-linux to share one network "
-                "namespace between commands. Install util-linux, or use --sandbox-backend docker."
-            )
-            raise SandboxStartupError(msg)
+        self._check_launcher_tools()
         try:
             self._seccomp = build_filter()
         except ValueError as exc:
@@ -315,7 +323,7 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         self._passwd_path = None
         self._limit_prefix = limit_prefix(cpu_limit=cfg.cpu_limit, memory_limit=cfg.memory_limit)
         self._launch_env = launch_env() if self._limit_prefix else {}
-        self._holder = NamespaceHolder(self._bwrap_path)
+        self._holder = self._new_holder()
         try:
             await self._holder.start()
             if cfg.setup_command.strip():

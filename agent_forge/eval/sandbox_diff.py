@@ -495,8 +495,9 @@ def render_markdown(report: DiffReport) -> str:
 def launchers() -> dict[str, SandboxFactory]:
     """The launchers the harness can compare, by name."""
     from agent_forge.sandbox.bwrap import BwrapSandbox
+    from agent_forge.sandbox.forge import ForgeSandbox
 
-    return {"bwrap": BwrapSandbox}
+    return {"bwrap": BwrapSandbox, "forge": ForgeSandbox}
 
 
 def main(argv: list[str] | None = None) -> int:
