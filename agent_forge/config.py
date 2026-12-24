@@ -623,9 +623,11 @@ class VerifySettings(BaseModel):
     """Paths or globs a run may not change. Every config source adds to the list."""
     allow_check_changes: bool = False
     """Let runs change protected files. A project file cannot set this."""
-    compare_original_tests: bool = True
+    compare_original_tests: bool = False
     """Check a passing change again with the original versions of the tests it
-    edits, and report the ones that fail. A project file cannot set this."""
+    edits, and report the ones that fail. A project file cannot set this. Off
+    by default: on this repository's own history every report was a false alarm
+    (docs/eval/check-integrity-replay-2026-12.md)."""
     test_paths: list[str] = Field(default_factory=list)
     """Paths or globs that hold tests, besides the usual names such as ``tests``."""
 

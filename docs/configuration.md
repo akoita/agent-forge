@@ -207,7 +207,7 @@ decision_min_confidence = 0.6   # below this, the configured LLM answers instead
 [verify]                        # see features/check-integrity.md
 protected_paths = []            # e.g. ["tests", "conftest.py"]: a run that changes one is not verified
 allow_check_changes = false     # let runs change them; user config only
-compare_original_tests = true   # recheck with the original versions of edited tests; user config only
+compare_original_tests = false  # recheck with the original versions of edited tests; user config only
 test_paths = []                 # what else counts as a test, besides usual names such as tests/ and *_test.*
 ```
 

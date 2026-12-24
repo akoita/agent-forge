@@ -1,21 +1,21 @@
 # Protect the check from the agent
 
-See when an agent passes by weakening its own tests, and stop it from changing them (`available`).
+Stop an agent from passing by weakening its own tests, or see when it might have (`available`).
 
 ## Why
 
 The verify command runs on a clean checkout with the agent's whole patch applied, test files included. An agent that deletes an assertion, skips a test or edits an expected value can therefore pass its own check.
 
-Two guards work together:
+Two guards help. Both are off until you turn them on:
 
-| Guard | On by default | What it does |
+| Guard | What it does | Use it when |
 | --- | --- | --- |
-| [Original tests](#see-whether-the-original-tests-still-pass) | Yes | Reports edited tests whose original version fails. The run stays `verified`, for you to judge. |
-| [Protected paths](#protect-files) | No, you name the files | Fails the run when the change touches one of them |
+| [Protected paths](#protect-files) | Fails the run when the change touches a file you named | The task should not change those files |
+| [Original tests](#see-whether-the-original-tests-still-pass) | Reports edited tests whose original version fails. The run stays `verified`. | You want to know which test edits to read first |
 
 ## See whether the original tests still pass
 
-When a passing change edits or deletes tests that already existed, the check runs again with those files as they were before. The summary has an **Original tests** row:
+Set `compare_original_tests = true` under `[verify]` in your user config. A project's own file cannot change it. When a passing change then edits or deletes tests that already existed, the check runs again with those files as they were before. The summary has an **Original tests** row:
 
 | It says | Meaning |
 | --- | --- |
@@ -23,9 +23,11 @@ When a passing change edits or deletes tests that already existed, the check run
 | `FAIL, only the edited versions pass: tests/test_cart.py` | Read that diff. Either the test was weakened, or the task changed what the code should do. |
 | `not checked: ...` | No time was left, or the extra run could not start |
 
+**Expect false alarms.** A change that renames code or alters behaviour must edit its tests, and the originals then fail. In a [replay of 24 merged changes](../eval/check-integrity-replay-2026-12.md), 10 were reported and none had weakened a test.
+
 New tests are never reported. The extra runs share the time limit of the check, `check_timeout_seconds`. If several edited tests fail together, each is then checked alone, up to 10 files.
 
-Files with usual test names count, such as those in a `tests` folder, `test_*`, `*_test.*` and `*.spec.*`, and so do protected paths. Name others with `test_paths` under `[verify]`. To skip the extra run, set `compare_original_tests = false` in your user config. A project's own file cannot.
+Files with usual test names count, such as those in a `tests` folder, `test_*`, `*_test.*` and `*.spec.*`, and so do protected paths. Name others with `test_paths` under `[verify]`.
 
 ## Protect files
 
@@ -77,7 +79,7 @@ A real fix often updates tests. When the task calls for it, start the run with `
 }
 ```
 
-`verification.original_tests` is `null` when no existing test was edited, or when the check failed. Otherwise:
+`verification.original_tests` is `null` when the comparison is off, no existing test was edited, or the check failed. Otherwise:
 
 ```json
 {
@@ -100,7 +102,7 @@ flowchart LR
   C --> T{Protected file changed?}
   T -->|no| R[verified or check_failed]
   T -->|yes, allowed| R
-  R -->|verified, existing tests edited| O[Check again with the original tests, report the result]
+  R -->|verified, existing tests edited, comparison on| O[Check again with the original tests, report the result]
   T -->|yes| X[check_tampered]
 ```
 

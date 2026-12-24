@@ -248,10 +248,15 @@ def test_reports_and_receipts_keep_the_comparison(tmp_path: Path) -> None:
     assert receipt["original_tests"].startswith("FAIL")
 
 
-def test_a_project_file_cannot_turn_the_comparison_off(tmp_path: Path) -> None:
+def test_only_the_user_turns_the_comparison_on_or_off(tmp_path: Path) -> None:
+    default = load_config(user_path=tmp_path / "none.toml")
+    assert build_agent_config(default, "gemini").compare_original_tests is False
+
+    user = tmp_path / "user.toml"
+    user.write_text("[verify]\ncompare_original_tests = true\n")
     project = tmp_path / "agent-forge.toml"
     project.write_text('[verify]\ncompare_original_tests = false\ntest_paths = ["qa"]\n')
-    config = load_config(project_path=project, user_path=tmp_path / "none.toml")
+    config = load_config(project_path=project, user_path=user)
 
     built = build_agent_config(config, "gemini")
     assert built.compare_original_tests is True
