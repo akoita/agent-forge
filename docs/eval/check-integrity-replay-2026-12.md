@@ -1,6 +1,6 @@
 # Check integrity replayed on merged changes, December 2026
 
-**Result:** on 24 merged changes of this repository, the new checks found no weakened test and raised 10 false alarms. No change had tests that miss it. This meets the stop rule of [#826](https://github.com/akoita/agent-forge/issues/826), fewer than 3 weak or tampered checks in 20 changes, so the strength layer ([#829](https://github.com/akoita/agent-forge/issues/829) to [#831](https://github.com/akoita/agent-forge/issues/831)) should not start on this evidence.
+**Result:** on 24 merged changes of this repository, the new checks found no weakened test and raised 10 false alarms. No change had tests that miss it. This meets the [stop rule](../rfcs/015-verified-software-factory.md#verification), fewer than 3 weak or tampered checks in 20 changes, so the strength layer ([#829](https://github.com/akoita/agent-forge/issues/829) to [#831](https://github.com/akoita/agent-forge/issues/831)) should not start on this evidence.
 
 This is the replay part of [#832](https://github.com/akoita/agent-forge/issues/832). It ran on 2026-12-24 with no model calls.
 
