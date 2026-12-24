@@ -58,6 +58,12 @@ If the project has an `AGENTS.md` file with instructions, the agent follows it t
 
 Ask "start the app". When it runs, Studio opens it beside the chat, and it stays open between messages. **Processes** at the bottom lists what is still running, with a **Stop** button for each.
 
+## Use the terminal yourself
+
+Choose **Terminal** at the top right to type commands in your project.
+
+To paste a command, press `Ctrl+V` on Windows, `Ctrl+Shift+V` on Linux or `Cmd+V` on a Mac, or right-click and choose **Paste**. To copy, select the text and press the same keys with `C` in place of `V`. With nothing selected, `Ctrl+C` stops the running command.
+
 ## Useful keys
 
 On a Mac, use `Cmd` instead of `Ctrl`.
