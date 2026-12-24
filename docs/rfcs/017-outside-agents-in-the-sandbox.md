@@ -127,7 +127,7 @@ These rules hold whatever the agent says or does. Each one needs a test that a h
 | **Never in the user's folder.** The agent gets a worktree | [ADR-036](../adr/036-worktree-sessions.md). Untracked files, such as `.env`, are not copied in |
 | **Git metadata is read-only and holds no credential** | The shared git folder is mounted read-only. The agent sees a copy of the git settings without sign-in details. The host makes the commits |
 | **No shared home.** The home is private to the session and deleted with it | Prevents one project's injected settings or memory from reaching the next. The host never reads settings from it |
-| **Only the program it needs.** Its install folder is mounted read-only | `validate_ro_bind_path` refuses credential folders. The user's other tool folders are not mounted by default |
+| **Only the program it needs.** Its install folder is mounted read-only | `validate_ro_bind_path` refuses credential folders. Nothing else from the home folder is mounted |
 | **Clean environment.** Only the variables in the agent's entry | A value that looks like a secret is refused |
 | **Network closed, except the model gateway** | Loopback inside the sandbox's own network namespace. No local network, `localhost` services or cloud metadata |
 | **Limits.** CPU, memory, processes, session time and disk | Existing limits, plus a cap on the private home |
