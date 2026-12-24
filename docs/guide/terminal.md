@@ -63,7 +63,13 @@ To prove who produced a result, sign the run's report. Make a key once with `age
 agent-forge evidence sign out/run.json --key ~/.agent-forge/evidence.key
 ```
 
-This writes `out/run.json.intoto.jsonl` next to the report. To sign every run, see [signed run evidence](../features/signed-evidence.md).
+This writes `out/run.json.intoto.jsonl` next to the report. Anyone with your public key can check it:
+
+```bash
+agent-forge verify-evidence out/run.json.intoto.jsonl --key ~/.agent-forge/evidence.pub
+```
+
+It prints `VERIFIED` when the signature and the patch match. To sign every run, or to check in CI without Python, see [signed run evidence](../features/signed-evidence.md).
 
 ## Open Studio from the terminal
 
