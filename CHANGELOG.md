@@ -10,6 +10,10 @@ All notable changes to Agent Forge are documented in this file.
 ### Fixed
 - **A merged Super-Agent ticket is no longer reported as only ready:** when one ticket passed its check while another was merging, the run's result could say it still waited for review, although it was merged.
 - **A thread or swarm member that ends while Studio reads it no longer shows as failed** for a moment in its own view.
+- **Tools installed with a version manager run in threads ([#903](https://github.com/akoita/agent-forge/issues/903)):** a version manager's command was found, but not the versions you installed with it, so it refused to run.
+- **A host you allow for an offline thread now reaches every tool.** Tools that read their proxy from a settings file still failed after you allowed the download.
+- **A thread shows "Running checks" while its check runs**, instead of its last step.
+- **The settings file a sandbox gets for its network** can only be written inside that sandbox's own folder.
 
 ## [0.24.3] - 2026-12-24
 
