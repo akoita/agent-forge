@@ -86,3 +86,34 @@ def test_validation_errors_name_the_field(tmp_path: Path) -> None:
     result = CliRunner().invoke(main, ["system", "validate", str(spec)])
     assert result.exit_code == 1
     assert "agents.0.modle: unknown field" in result.output
+
+
+def test_init_takes_a_provider_and_model(tmp_path: Path) -> None:
+    runner = CliRunner()
+    target = tmp_path / "system.yaml"
+    args = ["system", "init", str(target), "--template", "pipeline"]
+    result = runner.invoke(main, [*args, "--provider", "anthropic", "--model", "claude-haiku-5-5"])
+    assert result.exit_code == 0, result.output
+    spec = parse_system_yaml(target.read_text(encoding="utf-8"))
+    assert {(a.model.provider, a.model.model) for a in spec.agents} == {
+        ("anthropic", "claude-haiku-5-5")
+    }
+    assert {a.secrets[0].env_var for a in spec.agents} == {"ANTHROPIC_API_KEY"}
+
+
+def test_init_uses_the_providers_default_model(tmp_path: Path) -> None:
+    from agent_forge.config import load_config
+
+    target = tmp_path / "system.yaml"
+    result = CliRunner().invoke(main, ["system", "init", str(target), "--provider", "openai"])
+    assert result.exit_code == 0, result.output
+    spec = parse_system_yaml(target.read_text(encoding="utf-8"))
+    assert spec.agents[0].model.model == load_config().providers["openai"].default_model
+
+
+def test_init_refuses_an_unknown_provider(tmp_path: Path) -> None:
+    target = tmp_path / "system.yaml"
+    result = CliRunner().invoke(main, ["system", "init", str(target), "--provider", "nope"])
+    assert result.exit_code == 1
+    assert "Unknown provider" in result.output
+    assert not target.exists()

@@ -38,6 +38,7 @@ JournalEntryKind = Literal[
     "message_recorded",
     "llm_response",
     "output_cap_raised",
+    "reply_resumed",
     "model_fallback",
     "route_selected",
     "action_requested",
@@ -50,6 +51,7 @@ JournalEntryKind = Literal[
     "run_interrupted",
     "attempt_result",
     "hook_decision",
+    "change_allowed_for_run",
 ]
 
 
@@ -344,6 +346,8 @@ class RunJournal:
             kind=kind,
             data=dict(data) if data is not None else {},
         )
+        if self._base_dir is None and self._explicit_path is None:
+            persistence.make_private(persistence._default_runs_dir())
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(entry.model_dump_json() + "\n")

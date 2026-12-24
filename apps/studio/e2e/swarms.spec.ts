@@ -202,7 +202,7 @@ for (const theme of ["light", "contrast"] as const) {
   });
 }
 
-test("the header's Swarms chip explains swarms and turns them on for the folder", async ({ page }) => {
+test("the Threads menu explains swarms and turns them on for the folder", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockBridge(page, { layout: { ...LAYOUT, theme: "dark" } });
   let enabled = false;
@@ -217,13 +217,11 @@ test("the header's Swarms chip explains swarms and turns them on for the folder"
   await connect(page);
   await page.getByRole("button", { name: "Super-Agent" }).click();
 
-  const panel = page.getByRole("complementary", { name: "Super-Agent" });
+  const panel = page.getByRole("complementary", { name: "Chat" });
+  await page.getByRole("group", { name: "Chat controls" }).getByRole("button", { name: /^Threads/ }).click();
   const chip = panel.getByRole("button", { name: /Swarms/ });
   await expect(chip).toContainText("Experimental");
   await expect(chip).toContainText("off");
-  // The chip sits in the header: no bar is added until it is opened.
-  await expect(panel.getByRole("region", { name: "Swarms" })).toHaveCount(0);
-
   await chip.click();
   const menu = panel.getByRole("region", { name: "Swarms" });
   await expect(menu).toContainText("Off for this folder");

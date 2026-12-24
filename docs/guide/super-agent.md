@@ -1,0 +1,63 @@
+# The Super-Agent
+
+Hand over several tasks at once. The Super-Agent splits them, works on each in a separate copy of your project, and gives you the results to review.
+
+| | Agent | Super-Agent |
+| --- | --- | --- |
+| How it works | One task, with you, in your files | Several tasks at once, in separate copies |
+| Your files change | While you watch | Only when you say so |
+| Use it when | You want to follow along | You want to hand work over |
+
+It costs more than the Agent, because each task has its own worker. This part of Agent Forge is newer and less tested than the Agent.
+
+## Hand over work
+
+1. Choose **Super-Agent** under the prompt box. Your chat stays the same, so you can switch for one message.
+2. Name each task:
+
+   > In parallel: add a version() function to app.py with a test, and write a CONTRIBUTING.md that says how to run the tests.
+
+3. Watch the cards. Each task is a **thread**. Choose **Open** to follow one, or to send it a message.
+
+![Two finished threads, both checked, with the Apply all button](images/super-agent.png)
+
+## Set a check
+
+Give the command that proves the work is right, and every thread must pass it:
+
+1. Choose **Threads** in the top bar, then **Thread settings**.
+2. Fill in **Check each thread with**, such as `npm test`, and choose **Save**.
+
+Run that command yourself first. If it already fails, every thread that does not fix it fails too.
+
+Without a check, threads end as **Committed, unchecked**: read those changes with more care.
+
+## Bring the work into your files
+
+1. Choose **Review** to read the changes.
+2. Choose **Apply all**. Studio puts the finished work together, runs your check on the result, and only then changes your files. If the check fails, your files stay as they were.
+3. Not happy? Choose **Undo**.
+
+Changes arrive uncommitted, so you commit them when you are ready. If your project is on GitHub, Studio offers **Open PR** first instead: each thread becomes a pull request.
+
+## Is it slow or stuck?
+
+Choose **Open** on the thread and look under **What it is doing**. It says how long the command has run, when it stops by itself, and what it downloaded or printed last.
+
+- **still arriving**, or new lines: it is working. Wait.
+- **it may be stuck**: nothing came for a minute. Some builds and tests are silent, so you can wait: the command stops by itself at the time shown, and the thread goes on. Or choose **Stop**.
+
+You can also ask the Super-Agent, which sees the same.
+
+## When a thread needs you
+
+A thread marked **Needs you** waits for an answer. Its card says why:
+
+| It says | What to do |
+| --- | --- |
+| The check failed | Open it, read **Check output**, and send a message with what to do. |
+| It wants to reach a website | **Allow for this run** or **Decline**. Allowing covers this run and the check of its work, nothing else. |
+| Lines clash with yours | **Resolve with the thread**: it redoes its change on top of your files. |
+| It reached a limit | **Continue with more budget** or **Start over**. |
+
+If a thread cannot install what the project needs, set **Thread network** to **Package registries only** in **Thread settings**.

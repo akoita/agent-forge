@@ -319,6 +319,14 @@ class ConfigOptionUpdate(ACPBaseModel):
     configOptions: list[SessionConfigOption]
 
 
+class SessionInfoUpdate(ACPBaseModel):
+    """Session metadata change, such as a new title."""
+
+    sessionUpdate: Literal["session_info_update"] = "session_info_update"
+    title: str | None = None
+    updatedAt: str | None = None
+
+
 SessionUpdatePayload = Annotated[
     UserMessageChunkUpdate
     | AgentMessageChunkUpdate
@@ -328,7 +336,8 @@ SessionUpdatePayload = Annotated[
     | PlanUpdate
     | AvailableCommandsUpdate
     | CurrentModeUpdate
-    | ConfigOptionUpdate,
+    | ConfigOptionUpdate
+    | SessionInfoUpdate,
     Field(discriminator="sessionUpdate"),
 ]
 

@@ -35,6 +35,8 @@ export interface SessionInfo {
     forkedFrom?: string | null;
     /** The branch of the session's own worktree, while it has one. */
     worktreeBranch?: string | null;
+    /** Put away: listed apart, and never reopened by itself. */
+    archived?: boolean;
   };
 }
 
@@ -70,10 +72,21 @@ export interface SessionModeState {
   currentModeId: string;
 }
 
+/** What the bridge knows about a model choice; prices are USD per million tokens. */
+export interface ModelDetails {
+  /** Who made the model. */
+  company: string;
+  /** Whose API serves it, which a gateway makes differ from the company. */
+  provider: string;
+  inputPerMillion?: number;
+  outputPerMillion?: number;
+}
+
 export interface SessionConfigSelectOption {
   value: string;
   name: string;
   description?: string | null;
+  _meta?: { agentForge?: ModelDetails };
 }
 
 export interface SessionConfigOption {
@@ -96,13 +109,21 @@ export interface SessionNewResult {
   sessionId: string;
   modes?: SessionModeState | null;
   configOptions: SessionConfigOption[];
-  _meta?: { agentForge?: { worktree?: SessionWorktreeInfo | null } };
+  _meta?: { cwd?: string; agentForge?: { worktree?: SessionWorktreeInfo | null } };
 }
 
 export interface SessionLoadResult {
   modes?: SessionModeState | null;
   configOptions: SessionConfigOption[];
-  _meta?: { agentForge?: { worktree?: SessionWorktreeInfo | null } };
+  _meta?: { cwd?: string; agentForge?: { worktree?: SessionWorktreeInfo | null } };
+}
+
+/** Where a conversation carries on after it moved into a project. */
+export interface SessionMoveResult {
+  sessionId: string;
+  cwd: string;
+  /** Files copied into the project. */
+  files: string[];
 }
 
 /** What merging a worktree session into the checked-out branch did. */
@@ -271,6 +292,9 @@ export interface RewindResult {
 }
 
 export const RENAME_SESSION_METHOD = "_agentforge/session/rename";
+export const ARCHIVE_SESSION_METHOD = "_agentforge/session/archive";
+export const DELETE_SESSION_METHOD = "_agentforge/session/delete";
+export const MOVE_SESSION_METHOD = "_agentforge/session/move";
 export const FORK_SESSION_METHOD = "_agentforge/session/fork";
 export const MERGE_SESSION_METHOD = "_agentforge/session/merge";
 export const SESSION_RECEIPTS_METHOD = "_agentforge/session/receipts";
@@ -377,6 +401,8 @@ export interface PromptContext {
 /** Options for one prompt. `dryRun` runs the keyless scripted tour model. */
 export interface PromptOptions {
   dryRun?: boolean;
+  /** Who takes this turn, when it is not the session's own role (ADR-058). */
+  role?: SessionRole;
   /** ACP content blocks sent after the text: the prompt's attached context. */
   context?: Array<Record<string, unknown>>;
 }
@@ -449,6 +475,8 @@ export type SessionUpdate =
   | {
       sessionUpdate: "user_message_chunk";
       content: TextContent;
+      /** Who took the turn, when it was not the session's own role. */
+      _meta?: { agentForge?: { role?: SessionRole } };
     }
   | {
       sessionUpdate: "agent_message_chunk";
@@ -496,6 +524,10 @@ export type SessionUpdate =
   | {
       sessionUpdate: "config_option_update";
       configOptions: SessionConfigOption[];
+    }
+  | {
+      sessionUpdate: "session_info_update";
+      title?: string | null;
     };
 
 export interface PermissionOption {
@@ -530,6 +562,8 @@ export interface PermissionPolicy {
   mode: string;
   /** Glob offered for "Allow commands like this" on shell commands. */
   suggestedPattern?: string;
+  /** Private details found in text that would leave the computer. */
+  privateDetails?: { label: string; text: string }[];
 }
 
 export type PermissionOutcome =
@@ -547,6 +581,8 @@ export type ACPUpdateListener = (sessionId: string, update: SessionUpdate) => vo
 /** Totals and limits of the running turn, from the `_agentforge/usage` extension. */
 export interface RunUsage {
   totalTokens: number;
+  /** What counts against `maxTokens`: cached prompt tokens weigh a tenth. */
+  budgetTokens: number;
   promptTokens: number;
   completionTokens: number;
   costUsd: number;
@@ -598,6 +634,12 @@ export interface ACPTransport {
   checkModel?(sessionId: string): Promise<ModelCheckResult>;
   /** Optional: rename a session (Agent Forge extension). */
   renameSession?(sessionId: string, title: string): Promise<{ sessionId: string; title: string }>;
+  /** Optional: put a session away, or bring it back. */
+  archiveSession?(sessionId: string, archived: boolean): Promise<{ sessionId: string; archived: boolean }>;
+  /** Optional: delete a session for good, with its own folder when it has one. */
+  deleteSession?(sessionId: string): Promise<{ sessionId: string }>;
+  /** Optional: move a conversation without a project, and its files, into the folder `path`. */
+  moveSession?(sessionId: string, path: string): Promise<SessionMoveResult>;
   /** Optional: copy a session up to `turn`, with that turn's files unless `code` is false. */
   forkSession?(sessionId: string, turn: number, code?: boolean): Promise<ForkResult>;
   /** Optional: merge a worktree session into the checked-out branch. */

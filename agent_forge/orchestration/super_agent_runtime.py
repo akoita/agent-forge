@@ -22,6 +22,7 @@ from agent_forge.orchestration.super_agent_dispatcher import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from agent_forge.agent.approvals import ApprovalGate
@@ -53,7 +54,7 @@ def build_super_dispatcher(
     *,
     approval_gate: ApprovalGate | None = None,
     max_workers: int | None = None,
-    verify_command: str | None = None,
+    verify_command: str | Callable[[], str] | None = None,
     auto_integrate: bool | None = None,
     merge_strategy: Literal["merge", "rebase"] | None = None,
     target_branch: str | None = None,
@@ -70,7 +71,8 @@ def build_super_dispatcher(
         approval_gate: Gate for destructive worker actions. ``None`` builds a
             non-interactive gate from ``cfg.super_agent.approval_mode``.
         max_workers: Override for concurrent workers.
-        verify_command: Override for the verification command.
+        verify_command: Override for the verification command, or a callable
+            that returns it when a ticket is checked.
         auto_integrate: Override for automatic integration of verified tickets.
         merge_strategy: Override for the integration merge strategy.
         target_branch: Branch that verified tickets integrate into.
@@ -86,6 +88,7 @@ def build_super_dispatcher(
         RuntimeError: Workers need an API key that is not set.
     """
     from agent_forge.agent.approvals import ApprovalGate
+    from agent_forge.agent.permission_levels import WORKSPACE_REVERSIBLE_CATEGORIES
     from agent_forge.sandbox.factory import create_sandbox
     from agent_forge.tools import create_default_registry
 
@@ -120,7 +123,9 @@ def build_super_dispatcher(
 
     if approval_gate is None:
         mode = sa.approval_mode if isinstance(sa.approval_mode, str) else "auto"
-        approval_gate = ApprovalGate(mode=mode)
+        # Workers delete only in their own worktree, and the diff is reviewed
+        # before it reaches the user's files: the rule Auto uses with checkpoints (#754).
+        approval_gate = ApprovalGate(mode=mode, allowed_categories=WORKSPACE_REVERSIBLE_CATEGORIES)
     attention = AttentionBudget(
         max_active_interrupts=sa.max_active_interrupts,
         window_seconds=sa.interrupt_window_seconds,

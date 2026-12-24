@@ -29,7 +29,7 @@ _MAX_WORKSPACES = 200
 
 
 #: Settings saved once for every folder rather than per folder.
-_SHARED_FIELDS = ("theme", "activityExpanded", "notifications")
+_SHARED_FIELDS = ("theme", "activityExpanded", "activityHidden", "notifications")
 
 
 class StudioLayout(BaseModel):
@@ -46,6 +46,8 @@ class StudioLayout(BaseModel):
     theme: str = Field(default="system", pattern="^(system|dark|light|contrast)$")
     #: Activity bar shows labels beside its icons.
     activity_expanded: bool = Field(default=False, alias="activityExpanded")
+    #: Activity bar is hidden; a top bar button brings it back.
+    activity_hidden: bool = Field(default=False, alias="activityHidden")
     #: Browser notifications when a turn ends or needs the user (#344).
     notifications: bool = False
 
@@ -103,11 +105,15 @@ class LayoutStore:
         layouts, _ = self._read()
         return list(reversed(layouts))
 
-    def touch(self, workspace: str) -> None:
-        """Mark *workspace* as just used, keeping its saved layout."""
+    def touch(self, workspace: str, first: StudioLayout | None = None) -> None:
+        """Mark *workspace* as just used, keeping its saved layout.
+
+        ``first`` is the layout a folder starts with when it has none saved.
+        """
         layouts, shared = self._read()
         entry = layouts.get(workspace)
-        merged = dict(entry) if isinstance(entry, dict) else {}
+        start = first.to_json() if first is not None else {}
+        merged = dict(entry) if isinstance(entry, dict) else start
         merged.update(shared)
         try:
             layout = StudioLayout.model_validate(merged)

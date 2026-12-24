@@ -49,6 +49,14 @@ export interface ProjectHost {
   select(root: string): void;
   /** Open a folder as a project (or show it, if open) and switch to it. */
   open(path: string, create?: boolean): Promise<string>;
+  /** Show a new conversation that belongs to no project; absent when the bridge cannot. */
+  startScratch?(): Promise<void>;
+  /** Counts `startScratch` calls, so the scratch view knows to start a conversation. */
+  scratchStarts: number;
+  /** Open the folder a conversation moved to, and show that conversation there. */
+  openSession(root: string, sessionId: string): Promise<void>;
+  /** The latest conversation to show, for the view of its project. */
+  sessionRequest: SessionRequest | null;
   /** Close an open project. */
   close(root: string): Promise<void>;
   /** Reload the project list from the bridge. */
@@ -57,6 +65,13 @@ export interface ProjectHost {
   report(root: string, activity: ProjectActivity): void;
   /** The tab signed out: forget every project view. */
   disconnected(): void;
+}
+
+/** Ask the view of project `root` to show a conversation; `id` tells two requests apart. */
+export interface SessionRequest {
+  id: number;
+  root: string;
+  sessionId: string;
 }
 
 const EMPTY: ProjectsResponse = { projects: [], defaultProject: null, recent: [] };
@@ -77,6 +92,9 @@ export function useProjectShell(base: WorkspaceTransport) {
   const [list, setList] = useState<ProjectsResponse>(EMPTY);
   const [active, setActive] = useState("");
   const [activity, setActivity] = useState<Record<string, ProjectActivity>>({});
+  const [scratchStarts, setScratchStarts] = useState(0);
+  const [sessionRequest, setSessionRequest] = useState<SessionRequest | null>(null);
+  const requestCount = useRef(0);
   const clients = useRef(new Map<string, WorkspaceTransport>());
 
   const apply = useCallback((next: ProjectsResponse, prefer?: string) => {
@@ -116,9 +134,27 @@ export function useProjectShell(base: WorkspaceTransport) {
     [apply, base, fetchList],
   );
 
+  const startScratch = useCallback(async () => {
+    if (!base.openScratch) return;
+    const root = await base.openScratch();
+    const next = await fetchList();
+    setScratchStarts((count) => count + 1);
+    apply(next, root);
+  }, [apply, base, fetchList]);
+
+  const openSession = useCallback(
+    async (path: string, sessionId: string) => {
+      const root = await open(path);
+      requestCount.current += 1;
+      setSessionRequest({ id: requestCount.current, root, sessionId });
+    },
+    [open],
+  );
+
   const close = useCallback(
     async (root: string) => {
       if (!base.closeProject) return;
+      setSessionRequest((last) => (last?.root === root ? null : last));
       apply(await base.closeProject(root));
     },
     [apply, base],
@@ -159,12 +195,16 @@ export function useProjectShell(base: WorkspaceTransport) {
       activity,
       select: setActive,
       open,
+      startScratch: base.openScratch ? startScratch : undefined,
+      scratchStarts,
+      openSession,
+      sessionRequest,
       close,
       refresh,
       report,
       disconnected,
     }),
-    [active, activity, close, disconnected, list, open, refresh, report],
+    [active, activity, base, close, disconnected, list, open, openSession, refresh, report, scratchStarts, sessionRequest, startScratch],
   );
 
   return supported ? { host, clientFor } : null;

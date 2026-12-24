@@ -168,7 +168,10 @@ def _create_profile_provider(
     *,
     capability_overrides: dict[str, Any] | None = None,
 ) -> LLMProvider:
-    from agent_forge.llm.factory import provider_kwargs_from_settings
+    from agent_forge.llm.factory import (
+        CAPABILITY_OVERRIDE_PROVIDERS,
+        provider_kwargs_from_settings,
+    )
 
     base_url = resolve_profile_base_url(config, profile)
     api_mode = resolve_profile_api_mode(config, profile)
@@ -184,7 +187,7 @@ def _create_profile_provider(
         if capability_overrides is not None
         else resolve_profile_capabilities(config, profile)
     )
-    if merged_caps and profile.provider in ("openai", "openai-compatible", "openrouter"):
+    if merged_caps and profile.provider in CAPABILITY_OVERRIDE_PROVIDERS:
         provider_kwargs["capability_overrides"] = merged_caps
     return create_provider(profile.provider, api_key, **provider_kwargs)
 

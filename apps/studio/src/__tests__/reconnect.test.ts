@@ -63,6 +63,65 @@ describe("signing in again after the bridge drops (#464)", () => {
     await expect(client.reauthenticate()).resolves.toBe("unreachable");
   });
 
+  it("renews an ended session once and repeats the request", async () => {
+    const { client, calls } = await connected([
+      () => new Response("", { status: 401 }),
+      () => ok({ csrfToken: "c2" }),
+      () => ok({ projects: [], recent: [] }),
+    ]);
+    await expect(client.listProjects()).resolves.toMatchObject({ projects: [] });
+    expect(calls.slice(1).map((c) => c.url)).toEqual([
+      "/workspace/projects",
+      "/auth/session/resume",
+      "/workspace/projects",
+    ]);
+  });
+
+  it("asks only once when the bridge no longer knows the browser", async () => {
+    const unauthorized = () => new Response("", { status: 401 });
+    const { client, calls } = await connected([
+      unauthorized, // the request
+      unauthorized, // the remembered browser
+      unauthorized, // the token this page connected with
+      unauthorized, // the next request
+      () => ok({ csrfToken: "c9" }),
+    ]);
+    const changes: boolean[] = [];
+    client.onSignInChange((signedIn) => changes.push(signedIn));
+    await expect(client.listProjects()).rejects.toThrow();
+    await expect(client.listProjects()).rejects.toThrow();
+    expect(calls.filter((c) => c.url === "/auth/session/resume")).toHaveLength(1);
+    expect(changes).toEqual([false]);
+    // Another tab signed this browser in: trying again brings the page back.
+    await expect(client.reauthenticate()).resolves.toBe("ok");
+    expect(changes).toEqual([false, true]);
+  });
+
+  it("does not call a busy bridge a sign-out", async () => {
+    const { client } = await connected([
+      () => new Response("", { status: 401 }),
+      () => new Response("", { status: 429 }),
+    ]);
+    const changes: boolean[] = [];
+    client.onSignInChange((signedIn) => changes.push(signedIn));
+    await expect(client.listProjects()).rejects.toThrow();
+    expect(changes).toEqual([]);
+  });
+
+  it("signs the remembered browser out even when its session has ended", async () => {
+    const { client, calls } = await connected([
+      () => new Response("", { status: 401 }),
+      () => ok({ csrfToken: "c2" }),
+      (_url, init) => {
+        expect(new Headers(init?.headers).get("X-CSRF-Token")).toBe("c2");
+        return ok({ status: "logged_out" });
+      },
+    ]);
+    await client.logout();
+    expect(calls.map((c) => c.url).slice(-1)).toEqual(["/auth/logout"]);
+    expect(calls).toHaveLength(4);
+  });
+
   it("never stores the token", async () => {
     window.localStorage.clear();
     window.sessionStorage.clear();

@@ -10,6 +10,8 @@ interface WelcomeScreenProps {
   modelHealth: ModelHealth;
   /** Opens the folder picker; absent when the bridge cannot switch folders. */
   onOpenFolder?: () => void;
+  /** Starts a conversation that needs no folder. */
+  onStartScratch?: () => void;
   /** Runs one turn on the keyless scripted model. */
   onDryRun?: () => void;
   /** Puts the cursor in the agent's prompt box. */
@@ -63,6 +65,7 @@ export function WelcomeScreen({
   workspaceRoot,
   modelHealth,
   onOpenFolder,
+  onStartScratch,
   onDryRun,
   onFocusPrompt,
 }: WelcomeScreenProps) {
@@ -98,7 +101,7 @@ export function WelcomeScreen({
           ) : (
             <>
               Open the link that <code>agent-forge studio</code> printed, or paste its token in the
-              bar above and press Connect.
+              bar above and press Connect. This browser then stays signed in when Studio restarts.
             </>
           )}
         </Step>
@@ -111,9 +114,16 @@ export function WelcomeScreen({
           {hasFolder ? (
             <code className="welcome-path">{workspaceRoot}</code>
           ) : connected && onOpenFolder ? (
-            <button type="button" className="btn-primary" onClick={onOpenFolder}>
-              Open folder
-            </button>
+            <div className="welcome-actions">
+              <button type="button" className="btn-primary" onClick={onOpenFolder}>
+                Open folder
+              </button>
+              {onStartScratch ? (
+                <button type="button" className="btn-secondary" onClick={onStartScratch}>
+                  Start without a project
+                </button>
+              ) : null}
+            </div>
           ) : (
             "The agent works only inside the folder you pick."
           )}

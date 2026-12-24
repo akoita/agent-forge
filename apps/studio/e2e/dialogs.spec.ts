@@ -64,13 +64,24 @@ test("folder picker lists subfolders and marks the open one", async ({ page }) =
 });
 
 test("API keys dialog shows each provider's key source", async ({ page }) => {
-  await page.getByRole("button", { name: "API keys" }).first().click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("menuitem", { name: "API keys…" }).click();
   const dialog = page.getByRole("dialog", { name: "API keys" });
   await expect(dialog.locator('[data-provider="anthropic"]')).toContainText("From environment");
   await expect(dialog.locator('[data-provider="openai"]')).toContainText("Saved");
   await expect(dialog.locator('[data-provider="gemini"]')).toContainText("No key");
   await expect(dialog).toHaveScreenshot("api-keys-dark.png", { animations: "disabled", caret: "hide" });
   await dialog.getByRole("button", { name: "Close API keys" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("Help shows which version runs", async ({ page }) => {
+  await page.route("**/healthz", (route) => route.fulfill({ json: { status: "ok", version: "1.2.3" } }));
+  await page.getByRole("button", { name: "Help", exact: true }).click();
+  await page.getByRole("menuitem", { name: "About Agent Forge Studio" }).click();
+  const dialog = page.getByRole("dialog", { name: "About Agent Forge Studio" });
+  await expect(dialog).toContainText("1.2.3");
+  await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
 
@@ -86,7 +97,33 @@ test.describe("without a folder", () => {
     );
   });
 
-  test("Studio suggests a folder without blocking the UI", async ({ page }) => {
+  test("Studio opens on a prompt box that needs no folder", async ({ page }) => {
+    const scratch = { root: "/data/conversations", name: "Conversations", scratch: true };
+    let opened = false;
+    await page.route("**/workspace/scratch", (route) => {
+      opened = true;
+      return route.fulfill({ json: { workspaceRoot: scratch.root } });
+    });
+    await page.route("**/workspace/projects", (route) =>
+      route.fulfill({
+        json: {
+          projects: opened ? [scratch] : [],
+          defaultProject: opened ? scratch.root : null,
+          recent: [{ root: "/home/dev/petstore", name: "petstore" }],
+        },
+      }),
+    );
+    await page.goto("/");
+    await page.getByLabel("ACP Bridge Token").fill("e2e-token");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("textarea").first()).toBeFocused();
+    const project = page.getByRole("group", { name: "Work in a project" });
+    await expect(project.getByRole("button", { name: "petstore" })).toBeVisible();
+    await project.getByRole("button", { name: "Open folder" }).click();
+    await expect(page.getByRole("dialog", { name: "Open a folder" })).toBeVisible();
+  });
+
+  test("Studio suggests a folder when it cannot start a conversation", async ({ page }) => {
     await page.goto("/");
     await page.getByLabel("ACP Bridge Token").fill("e2e-token");
     await page.keyboard.press("Enter");
@@ -95,7 +132,8 @@ test.describe("without a folder", () => {
     await expect(page.getByRole("dialog", { name: "Open a folder" })).toHaveCount(0);
 
     // The rest of Studio works before a folder is picked.
-    await page.getByRole("button", { name: "API keys" }).first().click();
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("menuitem", { name: "API keys…" }).click();
     const keys = page.getByRole("dialog", { name: "API keys" });
     await expect(keys).toBeVisible();
     await keys.getByRole("button", { name: "Close API keys" }).click();

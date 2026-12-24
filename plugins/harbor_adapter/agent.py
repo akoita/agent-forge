@@ -4,7 +4,7 @@ Use it with Harbor's import-path agent option::
 
     harbor run -p <task-or-dataset> \
         --agent plugins.harbor_adapter.agent:AgentForgeHarborAgent \
-        --model gemini-4-hydrogen
+        --model gemini-helium
 
 The model is an Agent Forge model profile from ``agent-forge.toml``. Pass
 ``--model agent-forge/oracle --ak oracle_task_dir=<task dir>`` to run the
@@ -51,6 +51,10 @@ class AgentForgeHarborAgent(BaseAgent):
         max_cost_usd: Optional spend cap for the trial.
         command_timeout_seconds: Cap for each shell command (default 600).
         oracle_task_dir: Task directory for ``--model agent-forge/oracle``.
+        spend_ledger: Ledger file that caps total spend across trials and jobs.
+        spend_cap_usd: Total cap for the ledger. Needs ``max_cost_usd`` per trial.
+        isolate_git_history: ``true`` hides Git commits that ``HEAD`` cannot
+            reach while the agent runs.
     """
 
     def __init__(
@@ -63,6 +67,9 @@ class AgentForgeHarborAgent(BaseAgent):
         max_cost_usd: float | str | None = None,
         command_timeout_seconds: int | str = 600,
         oracle_task_dir: str | None = None,
+        spend_ledger: str | None = None,
+        spend_cap_usd: float | str | None = None,
+        isolate_git_history: bool | str = False,
         agent_timeout_sec: float | None = None,
         **kwargs: Any,
     ) -> None:
@@ -73,6 +80,9 @@ class AgentForgeHarborAgent(BaseAgent):
         self._command_timeout = int(command_timeout_seconds)
         self._oracle_task_dir = Path(oracle_task_dir).expanduser() if oracle_task_dir else None
         self._agent_timeout_sec = agent_timeout_sec
+        self._spend_ledger = spend_ledger or None
+        self._spend_cap_usd = float(spend_cap_usd) if spend_cap_usd not in (None, "") else None
+        self._isolate_git_history = str(isolate_git_history).lower() in {"1", "true", "yes"}
 
     @staticmethod
     def name() -> str:
@@ -106,6 +116,9 @@ class AgentForgeHarborAgent(BaseAgent):
             command_timeout_seconds=self._command_timeout,
             network_enabled=_network_enabled(environment),
             environment_type=_environment_type(environment),
+            spend_ledger=self._spend_ledger,
+            spend_cap_usd=self._spend_cap_usd,
+            isolate_git_history=self._isolate_git_history,
         )
         oracle_solution = self._oracle_task_dir / "solution" if self._oracle_task_dir else None
         result = await run_in_environment(

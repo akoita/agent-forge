@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from agent_forge.acp.shadow_repo import (
+from agent_forge.super_agent.shadow_repo import (
     FolderCopyError,
     is_git_folder,
     is_private_copy,

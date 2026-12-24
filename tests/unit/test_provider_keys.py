@@ -116,6 +116,9 @@ def test_chat_resolver_uses_saved_key(monkeypatch: pytest.MonkeyPatch) -> None:
             SECRET,
         ),
         ("openrouter", "https://openrouter.ai/api/v1/key", "authorization", f"Bearer {SECRET}"),
+        ("deepseek", "https://api.deepseek.com/models", "authorization", f"Bearer {SECRET}"),
+        ("mistral", "https://api.mistral.ai/v1/models", "authorization", f"Bearer {SECRET}"),
+        ("moonshot", "https://api.moonshot.ai/v1/models", "authorization", f"Bearer {SECRET}"),
     ],
 )
 @respx.mock
@@ -132,7 +135,7 @@ async def test_check_sends_key_in_header_only(
 
 @pytest.mark.parametrize(
     ("status", "ok", "rejected"),
-    [(401, False, True), (403, False, True), (429, True, False), (503, False, False)],
+    [(401, False, True), (403, False, False), (429, True, False), (503, False, False)],
 )
 @respx.mock
 async def test_check_maps_status(status: int, ok: bool, rejected: bool) -> None:
@@ -142,6 +145,39 @@ async def test_check_maps_status(status: int, ok: bool, rejected: bool) -> None:
     result = await check_api_key("openai", SECRET)
     assert (result.ok, result.rejected) == (ok, rejected)
     assert SECRET not in result.message
+
+
+@respx.mock
+async def test_check_403_keeps_the_key_and_quotes_the_provider() -> None:
+    """A network-policy 403 is not a bad key; say what the provider said (#710)."""
+    respx.get(url__startswith="https://api.anthropic.com").mock(
+        return_value=httpx.Response(
+            403,
+            json={
+                "type": "error",
+                "error": {
+                    "type": "permission_error",
+                    "message": f"Access restricted by network policy. {SECRET}",
+                },
+            },
+        )
+    )
+    result = await check_api_key("anthropic", SECRET)
+    assert not result.ok
+    assert not result.rejected
+    assert "refused the request (HTTP 403)" in result.message
+    assert "Access restricted by network policy" in result.message
+    assert SECRET not in result.message
+
+
+@respx.mock
+async def test_check_401_quotes_the_provider() -> None:
+    respx.get(url__startswith="https://api.openai.com/v1/models").mock(
+        return_value=httpx.Response(401, json={"error": {"message": "Incorrect API key."}})
+    )
+    result = await check_api_key("openai", SECRET)
+    assert result.rejected
+    assert result.message == "openai rejected the key (HTTP 401): Incorrect API key."
 
 
 @respx.mock

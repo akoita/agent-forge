@@ -10,13 +10,13 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
-from agent_forge.acp.supervisor import (
+from agent_forge.skills import bundled_skill_body, split_front_matter
+from agent_forge.super_agent.supervisor import (
     NullSandbox,
     build_supervisor_prompt,
     create_supervisor_registry,
 )
-from agent_forge.acp.swarm_plans import SwarmPlanError, list_plans, load_plan, merge_plan
-from agent_forge.skills import bundled_skill_body, split_front_matter
+from agent_forge.super_agent.swarm_plans import SwarmPlanError, list_plans, load_plan, merge_plan
 from tests.unit.test_swarm_review import _Readers, _services
 from tests.unit.test_swarm_review import repo as repo
 

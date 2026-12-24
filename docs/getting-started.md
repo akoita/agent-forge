@@ -1,6 +1,6 @@
 # Getting started
 
-This guide is for a developer trying Agent Forge for the first time. Install once, export one model key, then follow the use case you need. Each use case is self-contained.
+This guide is for a developer setting up Agent Forge from source. To use the Studio app or the terminal without a checkout, start with the [user guide](guide/README.md). Install once, export one model key, then follow the use case you need. Each use case is self-contained.
 
 | I want to… | Command | Key needed | Guide |
 | --- | --- | --- | --- |
@@ -19,7 +19,11 @@ This guide is for a developer trying Agent Forge for the first time. Install onc
 
 ## Install once
 
-**You need** Linux or macOS. On Windows, use [WSL 2](https://learn.microsoft.com/windows/wsl/install) and run every command inside it.
+**You need** Linux or macOS. On Windows, use [WSL 2](https://learn.microsoft.com/windows/wsl/install) and run every command inside it:
+
+- Clone inside WSL's own disk, such as `~/agent-forge`. A clone under `/mnt/c` or `/mnt/f` is slow, and one made with Windows Git may have Windows line endings.
+- Install Python, Git and Node.js inside WSL. A Windows Node.js that WSL finds under `/mnt/c` cannot build Studio, and `agent-forge doctor` says so.
+- Open Studio in your Windows browser: WSL forwards `localhost`, so the connect link works there.
 
 | Requirement | Needed for | How to get it |
 | --- | --- | --- |
@@ -40,6 +44,19 @@ pip install -e ".[service]"        # [service] adds the web editor and HTTP API
 
 Run `source .venv/bin/activate` again in each new terminal. If `python3 -m venv` says `ensurepip is not available`, install `python3-venv` as shown above, delete `.venv`, and run the line again. The virtual environment is also why you never need `pip install --break-system-packages`.
 
+### Install a release instead of a checkout
+
+From the release after 0.20.0, the wheel includes the built Studio, so you need neither Git nor Node.js. Pick a version on the [releases page](https://github.com/akoita/agent-forge/releases), then:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+VERSION=<X.Y.Z>
+pip install "agent-forge[service] @ https://github.com/akoita/agent-forge/releases/download/v$VERSION/agent_forge-$VERSION-py3-none-any.whl"
+agent-forge studio
+```
+
+Expected: your browser opens Studio. `This Agent Forge install has no Studio UI` means the wheel is 0.20.0 or older, or you installed from the Git URL: pick a newer wheel or use the checkout above. For `agent-forge system`, `serve` and `deploy`, install the `agent_forge_cloud` wheel of the same version too.
+
 ### Set up a sandbox
 
 The agent runs its commands in a sandbox. By default Agent Forge uses your operating system's own sandbox and falls back to Docker ([ADR-039](adr/039-os-native-sandbox-default.md)):
@@ -48,7 +65,7 @@ The agent runs its commands in a sandbox. By default Agent Forge uses your opera
 | --- | --- | --- |
 | Linux or WSL2 | `sudo apt install bubblewrap` (or your distro's package) | Nothing: the OS sandbox is the default |
 | macOS | Nothing: Seatbelt ships with macOS | Nothing: the OS sandbox is the default |
-| Windows without WSL2 | Start Docker, then run `make build-sandbox-universal` from the clone | Nothing: Docker is used when the OS sandbox is not available |
+| Windows | Use WSL 2 and follow the Linux row. Agent Forge does not run on Windows outside WSL | Nothing: the OS sandbox is the default |
 
 Run `agent-forge doctor` to see which sandbox works on your machine. To force one, set `AGENT_FORGE_SANDBOX_BACKEND` to `native` or `docker`. If neither works, a run refuses to start and names the fix. It never runs commands unsandboxed.
 
@@ -98,17 +115,20 @@ Set the variable for the provider you want. Agent Forge reads keys from the envi
 
 | Provider | Environment variable | Example flags | Notes |
 | --- | --- | --- | --- |
-| Google Gemini | `GEMINI_API_KEY` | none, it is the default (`gemini-4-hydrogen`) | A **free-tier** key from [Google AI Studio](https://aistudio.google.com/apikey) is enough to try these examples on `gemini-4-hydrogen`, within its daily quota. `gemini-4-carbon` and `gemini-4-neon` need a paid tier. |
-| Anthropic Claude | `ANTHROPIC_API_KEY` | `--provider anthropic --model claude-haiku-5-5` | Haiku 5.5 is the cheapest. Sonnet 5.5, Opus 5.5 and Fable 5.2 also work. |
+| Google Gemini | `GEMINI_API_KEY` | none, it is the default (`gemini-helium`) | A **free-tier** key from [Google AI Studio](https://aistudio.google.com/apikey) is enough to try these examples on `gemini-helium`, within its daily quota. `gemini-4-carbon` and `gemini-4-neon` need a paid tier. |
+| Anthropic Claude | `ANTHROPIC_API_KEY` | `--provider anthropic --model claude-haiku-5-5` | Haiku 5.5 is the cheapest. Sonnet 5.6, Opus 5.6 and Fable 5.2 also work. |
 | OpenAI | `OPENAI_API_KEY` | `--provider openai --model gpt-6-luna` | GPT-6 Luna is the cheapest. GPT-6.2 Sol and Astra also work. |
-| OpenRouter | `OPENROUTER_API_KEY` | `--provider openrouter --model anthropic/claude-sonnet-5-5` | One key for many vendors. |
+| Mistral AI | `MISTRAL_API_KEY` | `--provider mistral --model mistral-5-nano` | Mistral 5 Nano, in public preview. One of the cheapest models here. |
+| DeepSeek | `DEEPSEEK_API_KEY` | `--provider deepseek --model deepseek-flash` | DeepSeek V4.1 Flash. `deepseek-v4-pro` also works. |
+| Moonshot AI (Kimi) | `MOONSHOT_API_KEY` | `--provider moonshot --model kimi-k3.1-pro` | Kimi K3.1 Pro. |
+| OpenRouter | `OPENROUTER_API_KEY` | `--provider openrouter --model anthropic/claude-sonnet-5.6` | One key for many vendors. |
 | Local model (Ollama, vLLM, llama.cpp) | none | `--provider openai-compatible --base-url http://localhost:11434/v1 --model <name>` | No key and no cloud. Quality depends on the model. |
 
 ```bash
-export GEMINI_API_KEY="your-key"   # or ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY
+export GEMINI_API_KEY="your-key"   # or another variable from the table
 ```
 
-Your first runs need no model flags. When no model is configured, Agent Forge uses Gemini if `GEMINI_API_KEY` is set. Otherwise it uses the cheapest model of the first provider with a key: `claude-haiku-5-5` for Anthropic, `gpt-6-luna` for OpenAI, or OpenRouter's default. `agent-forge doctor` shows the one it picked.
+Your first runs need no model flags. When no model is configured, Agent Forge uses Gemini if `GEMINI_API_KEY` is set. Otherwise it uses the cheapest model of the first provider with a key: `claude-haiku-5-5` for Anthropic, `gpt-6-luna` for OpenAI, `mistral-5-nano` for Mistral, `deepseek-flash` for DeepSeek, `kimi-k3.1-pro` for Moonshot, or OpenRouter's default. `agent-forge doctor` shows the one it picked.
 
 To change the default model for good, set `default_provider` and `default_model` in `agent-forge.toml`. The [configuration guide](configuration.md) lists every setting and named profiles such as `--model-profile anthropic-haiku55`.
 
@@ -153,11 +173,11 @@ bash examples/new-buggy-app.sh                     # fresh demo repo in /tmp/bug
 agent-forge chat --repo /tmp/buggy-app
 ```
 
-Type a request, such as `fix the failing test`. Then use `/diff` to see the changes, `/undo` to revert the last turn, `/help` for every command, and `/exit` to leave. `/diff` and `/undo` need a Git repository. Resume later with `agent-forge chat --repo /tmp/buggy-app --resume latest`. More in [chat and sessions](features/interactive-chat-and-sessions.md).
+Type a request, such as `fix the failing test`. Then use `/diff` to see the changes, `/undo` to revert the last turn, `/help` for every command, and `/exit` to leave. `/diff` needs a Git repository. Resume later with `agent-forge chat --repo /tmp/buggy-app --resume latest`. More in [chat and sessions](features/interactive-chat-and-sessions.md).
 
 ### 4. Use the web editor (Studio)
 
-Agent Forge Studio is a browser editor with a file tree, Monaco editor, terminal and agent panel. It runs locally on your machine. There is no separate desktop app.
+Agent Forge Studio is a browser editor with a file tree, Monaco editor, terminal and agent panel. It runs locally on your machine. To skip the setup below, install the [desktop app](features/studio-desktop.md#install-it).
 
 **You also need:** Node.js 22 or newer, and the `[service]` extra from the install step.
 
@@ -278,7 +298,8 @@ agent-forge run --task "Fix the flaky date parser test" --repo . \
 
 ### 9. Add tools, MCP servers and plugins
 
-- **MCP tools:** declare external MCP servers under `[mcp.servers]` in `agent-forge.toml`, then check them with `agent-forge mcp list`.
+- **GitHub and other services:** `agent-forge connections add github`, or any MCP server ([connections](features/connections.md)). Every change asks you first.
+- **MCP tools in config:** declare external MCP servers under `[mcp.servers]` in `agent-forge.toml`, then check them with `agent-forge mcp list`.
 - **Your own extension:** `agent-forge init-extension my-extension` scaffolds a package that adds tools and profiles. `agent-forge extensions list` shows what is loaded.
 - **Domain plugins** in [`plugins/`](../plugins): [cloud deployment](../plugins/cloud_deploy/README.md) with plan-before-apply, [EVM and Foundry](../plugins/evm_foundry/README.md), [Proof of Audit](../plugins/proof_of_audit/README.md) reports, and a [Harbor benchmark adapter](../plugins/harbor_adapter/README.md).
 

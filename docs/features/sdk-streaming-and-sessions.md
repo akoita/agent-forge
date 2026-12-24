@@ -41,7 +41,7 @@ asyncio.run(main())
 | --- | --- | --- |
 | `RunStarted` | First | `task`, `model` |
 | `TextDelta` | The model writes its reply | `text` |
-| `Progress` | A short note between tool calls (Claude 5.5) | `text` |
+| `Progress` | A short note between tool calls (Claude Sonnet and Opus 5.5 and later, Fable) | `text` |
 | `ToolStarted`, `ToolFinished` | Around each tool call | `tool`, `call_id`, `arguments`; `output`, `error`, `exit_code`, `ok`, `duration_ms` |
 | `Usage` | After each model call | `total_tokens`, `cost_usd` (run totals) |
 | `RunFinished` | Last, always | `result` |

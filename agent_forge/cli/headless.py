@@ -14,7 +14,10 @@ from contextlib import redirect_stdout
 from typing import TYPE_CHECKING, Any, TextIO
 
 import click
+from rich.markup import escape
 
+from agent_forge.cli._console import err_console
+from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.stream import _STREAMED, to_stream_event
 
 if TYPE_CHECKING:
@@ -125,10 +128,13 @@ def run_headless(
     *,
     diagnostics: TextIO,
     event_writer: JsonlEventWriter | None,
+    json_errors: bool = False,
 ) -> Any:
     """Run *coro* with prints sent to *diagnostics*, so stdout holds only the output.
 
     When the run exits before a result, the stream gets a closing ``error`` line.
+    A sandbox that cannot start prints its reason, with no traceback, and exits 1;
+    *json_errors* also prints it to stdout as one ``error`` object.
     """
     with redirect_stdout(diagnostics):
         try:
@@ -137,8 +143,17 @@ def run_headless(
             if event_writer is not None:
                 event_writer.write_error("The run ended without a result. See stderr.")
             raise
+        except SandboxStartupError as exc:
+            startup_error = str(exc)
         finally:
             diagnostics.flush()
+    err_console.print(f"[red]{escape(startup_error)}[/red]")
+    err_console.print("Run `agent-forge doctor` to check this machine.")
+    if event_writer is not None:
+        event_writer.write_error(startup_error)
+    elif json_errors:
+        click.echo(json.dumps({"kind": "error", "message": startup_error}))
+    raise SystemExit(1)
 
 
 #: Schema name of the object a scripted chat turn prints (#629).

@@ -56,7 +56,7 @@ def test_stdio_env_passes_only_what_is_configured(monkeypatch: pytest.MonkeyPatc
         env={"FROM_CONFIG": "${REFERENCED}-${MISSING_VAR}"},
     )
 
-    env = mcp._build_stdio_env(settings)
+    env = mcp.build_stdio_env(settings)
 
     assert "ANTHROPIC_API_KEY" not in env
     assert env["ALLOWED_VAR"] == "yes"

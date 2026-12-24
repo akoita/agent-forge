@@ -172,3 +172,16 @@ def test_missing_image_hint_names_its_make_target() -> None:
     assert _make_target("agent-forge-sandbox:universal") == "build-sandbox-universal"
     assert _make_target("agent-forge-sandbox:latest") == "build-sandbox"
     assert _make_target("my/custom:1") == "build-sandbox"
+
+
+def test_studio_check_names_a_windows_only_node(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = {
+        "node": "/mnt/c/Program Files/nodejs/node.exe",
+        "npm": "/mnt/c/Program Files/nodejs/npm",
+    }
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: paths.get(name))
+    check = doctor._check_studio(tmp_path)
+    assert check.status == "optional"
+    assert "inside WSL" in check.hint

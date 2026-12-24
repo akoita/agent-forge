@@ -143,7 +143,9 @@ class TestRunCommand:
 
         with (
             patch("agent_forge.cli.runs.load_config", return_value=fake_cfg) as mock_load_config,
-            patch("agent_forge.cli.runs._run_agent") as mock_run_agent,
+            patch(
+                "agent_forge.cli.runs._run_agent", **{"return_value.state.value": "completed"}
+            ) as mock_run_agent,
             patch("agent_forge.cli.runs._emit_run_output") as mock_emit,
         ):
             result = runner.invoke(
@@ -379,7 +381,7 @@ def test_run_json_stdout_contains_only_result(
             ],
         )
 
-    assert result.exit_code == 0
+    assert result.exit_code == (0 if state == "completed" else 1)
     payload = json.loads(result.stdout)
     assert payload == json.loads(report.read_text())
     assert payload["state"] == state
@@ -393,7 +395,7 @@ class TestFirstRunPolish:
         env = {k: v for k, v in os.environ.items() if k != "GEMINI_API_KEY"}
         result = _runner().invoke(main, ["models", "list"], env=env)
         assert result.exit_code == 0
-        assert "gemini-4-hydrogen" in result.output
+        assert "gemini-helium" in result.output
         assert "GEMINI_API_KEY" in result.output
 
     def test_super_tickets_need_attention(self) -> None:

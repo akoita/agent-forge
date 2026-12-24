@@ -8,6 +8,9 @@ const PROVIDER_LABELS: Record<string, string> = {
   openai: "OpenAI",
   gemini: "Google Gemini",
   openrouter: "OpenRouter",
+  deepseek: "DeepSeek",
+  mistral: "Mistral AI",
+  moonshot: "Moonshot AI (Kimi)",
 };
 
 export function providerLabel(provider: string): string {

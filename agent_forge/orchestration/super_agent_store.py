@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.config import USER_CONFIG_DIR, ForgeConfig, load_config
-from agent_forge.host_git import safe_git_argv
+from agent_forge.host_git import isolated_git_env, safe_git_argv
 from agent_forge.orchestration.super_agent import (
     START_SNAPSHOT_KEY,
     AdmissionPolicy,
@@ -32,20 +32,11 @@ _MAX_FILE_BYTES = 262_144
 _MAX_PATCH_CHARS = 65_536
 
 
-def _git_env() -> dict[str, str]:
-    return {
-        "PATH": os.environ.get("PATH", os.defpath),
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_TERMINAL_PROMPT": "0",
-    }
-
-
 def _git_cmd(repo_root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(  # noqa: S603
         safe_git_argv(repo_root, "-c", f"core.hooksPath={os.devnull}", *args),
         cwd=repo_root,
-        env=_git_env(),
+        env=isolated_git_env(),
         capture_output=True,
         timeout=15,
         check=False,

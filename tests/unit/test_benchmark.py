@@ -123,7 +123,9 @@ class TestConfigDrivenModelProfiles:
         monkeypatch.chdir(tmp_path)
         monkeypatch.setenv("CUSTOM_MODEL_KEY", "custom-key-value")
         with (
-            patch("agent_forge.cli.runs._run_agent") as run_mock,
+            patch(
+                "agent_forge.cli.runs._run_agent", **{"return_value.state.value": "completed"}
+            ) as run_mock,
             patch("agent_forge.cli.runs._emit_run_output"),
         ):
             result = _runner().invoke(

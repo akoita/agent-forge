@@ -28,7 +28,7 @@ from agent_forge.cli.run_support import (
     _emit_run_output,
     _ensure_run_or_stream_exists,
     _execute_with_workspace,
-    _exit_on_verification_failure,
+    _exit_unless_completed,
     _follow_event_stream,
     _format_stream_event_text,
     _require_provider_key,
@@ -42,6 +42,19 @@ from agent_forge.config import USER_CONFIG_DIR, load_config
 # ---------------------------------------------------------------------------
 # run
 # ---------------------------------------------------------------------------
+
+
+def _allowed_changes(values: tuple[str, ...]) -> frozenset[str]:
+    """Check ``--allow-change`` before the run starts, so a typo is not a silent refusal."""
+    if not values:
+        return frozenset()
+    from agent_forge.connections import ConnectionSetupError
+    from agent_forge.connections.service import check_allowed_changes
+
+    try:
+        return check_allowed_changes(values)
+    except ConnectionSetupError as exc:
+        raise click.UsageError(str(exc)) from exc
 
 
 @click.command()
@@ -106,7 +119,8 @@ from agent_forge.config import USER_CONFIG_DIR, load_config
 @click.option(
     "--provider",
     default=None,
-    help="LLM provider (gemini, openai, openai-compatible, openrouter, anthropic)",
+    help="LLM provider (gemini, openai, openai-compatible, openrouter, anthropic, "
+    "deepseek, mistral, moonshot)",
 )
 @click.option(
     "--base-url",
@@ -276,6 +290,16 @@ from agent_forge.config import USER_CONFIG_DIR, load_config
     type=int,
     help="Restart from a handoff file once the conversation passes this many tokens.",
 )
+@click.option(
+    "--allow-change",
+    multiple=True,
+    metavar="CONNECTION:TOOL",
+    help=(
+        "Let this run use one tool that changes a connected service without asking "
+        "(repeatable, e.g. github:issue_write). Every other change is refused when "
+        "nobody can answer."
+    ),
+)
 def run(
     task: str | None,
     task_file: Path | None,
@@ -321,8 +345,10 @@ def run(
     done_condition: str | None,
     judge: bool | None,
     context_reset_tokens: int | None,
+    allow_change: tuple[str, ...],
 ) -> None:
     """Run an agent task on a repository."""
+    allowed_changes = _allowed_changes(allow_change)
     task, instructions = read_task_and_instructions(
         task, task_file, instructions, instructions_file
     )
@@ -409,6 +435,7 @@ def run(
                 queue_backend=queue_backend,
                 redis_url=redis_url,
                 max_concurrent_runs=max_concurrent_runs,
+                allow_changes=allowed_changes,
             )
         )
     else:
@@ -427,9 +454,11 @@ def run(
                 outputs=list(outputs) or None,
                 instructions=instructions,
                 event_writer=event_writer,
+                allow_changes=allowed_changes,
             ),
             diagnostics=diag_stream,
             event_writer=event_writer,
+            json_errors=output_format == "json",
         )
         _emit_run_output(
             result,
@@ -438,7 +467,18 @@ def run(
             profile=resolved_profile,
             event_writer=event_writer,
         )
-        _exit_on_verification_failure(verify_command, result.state.value)
+        _exit_unless_completed(result.state.value)
+
+
+def _print_receipt(run_id: str, output_format: str) -> None:
+    from agent_forge.agent.receipt import receipt_markdown, run_receipt
+    from agent_forge.observability.cost import build_pricing_overrides
+
+    found = run_receipt(run_id, pricing_overrides=build_pricing_overrides(load_config()))
+    if found is None:
+        err_console.print(f"[red]No recorded run:[/red] {run_id}")
+        sys.exit(1)
+    click.echo(json.dumps(found, indent=2) if output_format == "json" else receipt_markdown(found))
 
 
 @click.command()
@@ -454,11 +494,19 @@ def run(
     default=False,
     help="Stream live typed run events from the durable event journal.",
 )
-def status(run_id: str, output_format: str, follow: bool) -> None:
+@click.option(
+    "--receipt",
+    is_flag=True,
+    help="Show what the run changed, ran, verified and cost, from its journal.",
+)
+def status(run_id: str, output_format: str, follow: bool, receipt: bool) -> None:
     """Show the status and summary of a specific run."""
     from agent_forge.agent.persistence import load_run
     from agent_forge.orchestration.event_stream import RunEventStream
 
+    if receipt:
+        _print_receipt(run_id, output_format)
+        return
     if follow:
         stream = RunEventStream(run_id)
         _ensure_run_or_stream_exists(run_id, stream)
@@ -659,12 +707,17 @@ def resume(
             stream_tokens=event_writer is not None,
         )
 
-    result = run_headless(_resume(), diagnostics=diagnostics, event_writer=event_writer)
+    result = run_headless(
+        _resume(),
+        diagnostics=diagnostics,
+        event_writer=event_writer,
+        json_errors=output_format == "json",
+    )
 
     _emit_run_output(
         result, output_format=output_format, report_file=report_file, event_writer=event_writer
     )
-    _exit_on_verification_failure(effective_verify, result.state.value)
+    _exit_unless_completed(result.state.value)
 
 
 @click.command()

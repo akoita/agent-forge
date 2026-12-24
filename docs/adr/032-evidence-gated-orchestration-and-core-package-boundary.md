@@ -5,6 +5,7 @@
 - **Issues:** [#274](https://github.com/akoita/agent-forge/issues/274)–[#277](https://github.com/akoita/agent-forge/issues/277) (Milestones 19–22) · Related: [#284](https://github.com/akoita/agent-forge/issues/284), [#291](https://github.com/akoita/agent-forge/issues/291), [#297](https://github.com/akoita/agent-forge/issues/297), [#301](https://github.com/akoita/agent-forge/issues/301)
 - **Deciders:** `@akoita`
 - **Amends:** delivery order, feature status, and packaging in [ADR-031](031-multi-agent-cloud-platform-and-super-agent.md)
+- **Amended by:** [ADR-057](057-electron-desktop-window.md), which resumes Milestone 16
 - **Restores:** the core package boundary set by decision 3 of [ADR-002](002-harness-first-reset.md)
 - **Decision records:** `ABO-50`, `ABO-51`, `ABO-52`
 

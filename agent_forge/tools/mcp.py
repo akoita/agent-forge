@@ -152,7 +152,7 @@ def _expand_env_value(raw: str) -> str:
     return _ENV_PLACEHOLDER_RE.sub(lambda m: os.environ.get(m.group(1), ""), raw)
 
 
-def _build_stdio_env(settings: MCPServerSettings) -> dict[str, str]:
+def build_stdio_env(settings: MCPServerSettings) -> dict[str, str]:
     env: dict[str, str] = {}
     for key in _SAFE_CHILD_ENV_KEYS:
         val = os.environ.get(key)
@@ -371,7 +371,7 @@ class StdioMCPTransport(MCPTransport):
             msg = "Stdio MCP server requires a non-empty 'command'"
             raise MCPTransportError(msg)
         cwd = self._settings.cwd.strip() or None
-        child_env = _build_stdio_env(self._settings)
+        child_env = build_stdio_env(self._settings)
         try:
             self._process = await asyncio.wait_for(
                 asyncio.create_subprocess_exec(

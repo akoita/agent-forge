@@ -34,12 +34,24 @@ interface Budget {
 export function tightestBudget(report: UsageReport, elapsedSeconds: number): Budget | null {
   const { usage } = report;
   const budgets: Budget[] = [];
-  if (usage.maxTokens) budgets.push({ label: "token", share: usage.totalTokens / usage.maxTokens });
+  if (usage.maxTokens) budgets.push({ label: "token", share: usage.budgetTokens / usage.maxTokens });
   if (usage.maxCostUsd) budgets.push({ label: "cost", share: usage.costUsd / usage.maxCostUsd });
   if (usage.maxDurationSeconds) {
     budgets.push({ label: "time", share: elapsedSeconds / usage.maxDurationSeconds });
   }
   return budgets.reduce<Budget | null>((top, b) => (!top || b.share > top.share ? b : top), null);
+}
+
+/**
+ * Whether the meter says something now: a turn is using the budgets, or the
+ * last one came close to a limit. A finished turn's cost is on its receipt.
+ */
+export function meterMatters(report: UsageReport, running: boolean): boolean {
+  if (running) return true;
+  const { usage } = report;
+  const budget = tightestBudget(report, usage.elapsedSeconds);
+  const context = usage.contextWindow ? usage.contextTokens / usage.contextWindow : 0;
+  return context >= BUDGET_WARNING || (budget?.share ?? 0) >= BUDGET_WARNING;
 }
 
 function Gauge({ label, share, children }: { label: string; share: number | null; children: string }) {
@@ -104,9 +116,9 @@ export function RunMeter({ report, running, onSwitchModel }: RunMeterProps) {
             ? `${formatTokens(usage.contextTokens)} / ${formatTokens(usage.contextWindow)}`
             : formatTokens(usage.contextTokens)}
         </Gauge>
-        <Gauge label="tokens" share={usage.maxTokens ? usage.totalTokens / usage.maxTokens : null}>
+        <Gauge label="tokens" share={usage.maxTokens ? usage.budgetTokens / usage.maxTokens : null}>
           {usage.maxTokens
-            ? `${formatTokens(usage.totalTokens)} / ${formatTokens(usage.maxTokens)}`
+            ? `${formatTokens(usage.budgetTokens)} / ${formatTokens(usage.maxTokens)}`
             : formatTokens(usage.totalTokens)}
         </Gauge>
         <Gauge label="cost" share={usage.maxCostUsd ? usage.costUsd / usage.maxCostUsd : null}>
