@@ -32,6 +32,7 @@ All notable changes to Agent Forge are documented in this file.
 - **Queued threads ([guide](docs/guide/super-agent.md#when-a-thread-is-queued)):** a queued thread now offers **Let it run**, as its card says. Asked to start one, the Super-Agent starts it, with your approval, instead of cancelling it and creating another. After a restart, a thread that was queued waits for you and no longer starts by surprise.
 - Agents are told that the sandbox's temporary folder may be emptied after each command, so they keep logs elsewhere.
 - Stopping a thread that ran again no longer hides its earlier finished work: **Open PR**, **Apply** and **Merge** stay available.
+- **One chat in two windows ([guide](docs/guide/projects-and-chats.md#one-chat-in-two-windows)):** open the same chat in a second Studio window and both show the same messages, steps and receipt as they happen. One turn runs at a time, and the agent keeps working when you close the window you wrote from while another has the chat open. First step of multiplayer sessions ([RFC-018](docs/rfcs/018-multiplayer-sessions.md)).
 
 ## [0.24.5] - 2026-12-24
 

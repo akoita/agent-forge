@@ -44,3 +44,11 @@ Deleting one of these chats also deletes its files.
 Two agents that edit the same files get in each other's way. If the project uses Git, choose **New session in its own worktree**, the branch button at the top of **Sessions**. That chat works on its own copy. When you like the result, choose **Merge into your branch**.
 
 For several tasks at once, [the Super-Agent](super-agent.md) does this for you.
+
+## One chat in two windows
+
+Open the same chat in a second window, or on a second screen, and both show the same thing as it happens. A message sent from one window appears in the other, with the agent's steps and the receipt.
+
+- Only one turn runs at a time. While the agent works, both windows show it working, and either one can stop it.
+- The agent keeps working when you close the window you wrote from, as long as another window has the chat open. It stops when the last one closes.
+- A question from the agent, such as an approval, appears only in the window that sent the message.

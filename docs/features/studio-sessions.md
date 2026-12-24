@@ -102,6 +102,7 @@ A merge waits, and changes nothing, when you have staged changes or uncommitted 
 | `Stop the turn first` | Wait for the turn to end, or press `Esc`, then move or delete. |
 | `This session has its own worktree. Merge it before deleting the session.` | Select **Merge into your branch**, then delete. |
 | `Super-Agent threads have finished work here. Apply or dismiss it first` | Apply or dismiss those threads, then move the conversation. |
+| `Session already has an active turn` | Another window or person sent a message first. Wait for the turn to end, or stop it. |
 | The bell is greyed out | The browser blocks notifications for Studio. Allow them in the site settings. |
 | `A session in its own worktree needs a git repository with at least one commit.` | Run `git init` and commit once, or start a normal session. |
 | `Your uncommitted changes to app.py overlap this change. Commit them first.` | Commit or undo your edits to those files, then select **Merge** again. |
@@ -119,6 +120,11 @@ A merge waits, and changes nothing, when you have staged changes or uncommitted 
 | `session/new` with `_meta.agentForge.worktree: true` | `{cwd, …}` | `_meta.agentForge.worktree: {branch, path}` |
 | `_agentforge/session/merge` | `{sessionId}` | `{status: "merged" \| "no_changes" \| "dirty" \| "conflict" \| "error", branch, targetBranch, detail, files, revision}` |
 | `_agentforge/session/receipts` | `{sessionId}` | `{sessionId, turns: [{turn, prompt, receipt}]}` (the newest 30 receipts are kept) |
+
+| `session/load` with `_meta.agentForge.resume: {epoch, afterSeq}` | `{sessionId, …}` | Only the events after `afterSeq`, when the bridge still has them; else the full replay |
+| `_agentforge/session/turn` (notification) | `{sessionId, state: "started" \| "ended", stopReason, _meta}` | Sent to the session's other connections |
+
+A session open on several connections is one live session ([ADR-075](../adr/075-live-sessions-are-shared-through-a-hub.md)). Each `session/update`, `_agentforge/usage` and `_agentforge/session/turn` carries its number in `_meta.agentForge.seq`. `session/new` and `session/load` answer with `_meta.agentForge.stream`: `{epoch, seq, resumed, turnRunning}`. A prompt sent while a turn runs is refused with `data.agentForge.error.code: "busy"`. The other connections get that prompt as a `user_message_chunk`.
 
 `session/list` entries carry `_meta.outcome` (`verified`, `failed`, `done`, `stopped` or empty), `_meta.forkedFrom`, `_meta.worktreeBranch` and `_meta.archived`. `session/new` and `session/load` answer with `_meta.cwd`, the folder the session works in.
 
