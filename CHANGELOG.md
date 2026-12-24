@@ -15,6 +15,10 @@ All notable changes to Agent Forge are documented in this file.
 
 - **A failed check no longer throws a thread's work away ([guide](docs/guide/super-agent.md#when-the-check-fails)):** the thread keeps its change, which cannot land until its check passes. **Check again** runs only the check, with no model call. **Try to fix**, or a message, continues from the change. In the terminal, use `/threads <id> check`.
 - Stopping a thread that ran again no longer hides its earlier finished work: **Open PR**, **Apply** and **Merge** stay available.
+- **Tools installed with a version manager run in threads ([#903](https://github.com/akoita/agent-forge/issues/903)):** a version manager's command was found, but not the versions you installed with it, so it refused to run.
+- **A host you allow for an offline thread now reaches every tool.** Tools that read their proxy from a settings file still failed after you allowed the download.
+- **A thread shows "Running checks" while its check runs**, instead of its last step.
+- **The settings file a sandbox gets for its network** can only be written inside that sandbox's own folder.
 
 ## [0.24.3] - 2026-12-24
 

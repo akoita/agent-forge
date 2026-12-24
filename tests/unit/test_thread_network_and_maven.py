@@ -132,6 +132,32 @@ def test_maven_settings_file_is_private(tmp_path: Path) -> None:
     assert target.stat().st_mode & 0o777 == 0o600
 
 
+def test_maven_settings_follow_no_link_a_command_left(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "settings.xml").write_text("mine", encoding="utf-8")
+    proxy = "http://af:tok@127.0.0.1:1"
+
+    file_link = tmp_path / "a"
+    (file_link / ".m2").mkdir(parents=True)
+    (file_link / ".m2" / "settings.xml").symlink_to(outside / "settings.xml")
+    assert write_maven_settings(file_link, proxy)
+    assert not (file_link / ".m2" / "settings.xml").is_symlink()
+
+    folder_link = tmp_path / "b"
+    folder_link.mkdir()
+    (folder_link / ".m2").symlink_to(outside)
+    assert not write_maven_settings(folder_link, proxy)
+
+    home_link = tmp_path / "c"
+    home_link.mkdir()
+    (home_link / "home").symlink_to(outside)
+    assert not write_maven_settings(home_link, proxy, home="home")
+
+    assert (outside / "settings.xml").read_text(encoding="utf-8") == "mine"
+    assert [p.name for p in outside.iterdir()] == ["settings.xml"]
+
+
 def test_maven_opts_use_the_sandbox_home_tail_and_serial_downloads() -> None:
     assert maven_opts("/tmp/home") == "-Duser.home=/tmp/home"
     offline = maven_opts("/tmp/home", tail="/home/u/.m2/repository")

@@ -38,7 +38,7 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
-from agent_forge.sandbox.host_cache_view import link_host_caches
+from agent_forge.sandbox.host_cache_view import link_host_caches, link_tool_folders
 from agent_forge.sandbox.jvm_env import (
     MAVEN_HOST_REPOSITORY,
     apply_maven_env,
@@ -671,6 +671,8 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
             self._cache_views = (
                 link_host_caches(home) if self._config.mount_host_toolchains else frozenset()
             )
+            if self._config.mount_host_toolchains:
+                link_tool_folders(home)
         return binds
 
     def _build_bwrap_argv(self, command: str, *, seccomp_fd: int, setup: bool = False) -> list[str]:
@@ -759,12 +761,14 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         if self._egress_proxy is not None and self._egress_proxy.bound_port is not None:
             env_vars.update(build_proxy_env_vars(self._egress_proxy.proxy_url))
             # Maven reads its proxy from settings.xml, not from the environment (#636).
-            proxied = (
-                self._setup_cache_dir is not None
-                and env_vars.get("HOME") == "/cache/home"
-                and write_maven_settings(
-                    Path(self._setup_cache_dir) / "home", self._egress_proxy.proxy_url
-                )
+            # A thread that starts offline gets a proxy, but no /cache, once a host is allowed.
+            home = env_vars.get("HOME")
+            if home == "/cache/home" and self._setup_cache_dir is not None:
+                root, inside = self._setup_cache_dir, "home"
+            else:
+                root, inside = (self._home_dir if home == _OFFLINE_HOME else None) or "", ""
+            proxied = bool(root) and write_maven_settings(
+                Path(root), self._egress_proxy.proxy_url, home=inside
             )
         viewed = env_vars.get("HOME") in (
             "/cache/home",

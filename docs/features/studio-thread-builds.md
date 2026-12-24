@@ -75,6 +75,7 @@ Options you set yourself in `MAVEN_OPTS` are kept after these.
 | You see | Cause | Fix |
 | --- | --- | --- |
 | `command not found` for a tool that works in your terminal | The app started before you installed the tool, or your shell took over 10 seconds to start | Close Studio and open it again. The app reads `PATH`, and nothing else, from your shell when it starts |
+| A version manager says no version is installed or chosen | Its folder is outside the ones the sandbox knows, or a variable moved it | Set the thread's check to call the version you want by its full path |
 | Maven cannot resolve an artifact or plugin | The thread network is off and your `~/.m2/repository` lacks it, for example a test plugin when you never ran the tests | Build and test once on your machine, or pick **Package registries only**. The thread's report says so instead of retrying offline |
 | `quarkus-bom ... (absent)` although you built the project | Your repository has more than 100,000 files, so it is only a tail, which Quarkus ignores | Pick **Package registries only**, or clean old versions out of `~/.m2/repository` |
 | `status code: 403` from the proxy | The host is not a package registry of this project | Answer the thread's network request with **Allow for this run**, or tell the thread which host it needs |
