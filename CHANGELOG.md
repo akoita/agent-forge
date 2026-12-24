@@ -4,6 +4,14 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.24.3] - 2026-12-24
+
+A project's first full check now has the time and CPU it needs, and a check that still runs out of time keeps the thread's work.
+
+**On the desktop app 0.23.0 or later?** Click the update button in the top bar. From 0.24.0 or later, your open projects come back by themselves; from 0.23.0 or 0.23.1, you may have to open them again. From 0.22.0 or older, download and run the installer by hand.
+
+**Did you set `timeout_seconds` or `cpu_limit` in `~/.agent-forge/config.toml` to get a check to finish?** You can remove those lines after the update.
+
 ### Changed
 - **Thread settings are where you need them ([guide](docs/guide/super-agent.md#when-a-thread-could-not-download-something)):** with the Super-Agent chosen, **Thread settings** sits under the prompt box. A thread that stopped without a download it wanted offers **Change thread network** on its card. The words **Thread settings** in a report or a reply open them too. One **Save** at the bottom of the panel now clearly keeps every setting, and says when something is not saved yet.
 - **A project's first full check can finish ([guide](docs/guide/super-agent.md#set-a-check)):** the check of finished work, and any one command of a Super-Agent thread, may now run for 30 minutes instead of 5. Set `check_timeout_seconds` under `[sandbox]` to change it.
