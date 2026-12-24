@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.check_integrity import CheckIntegrity
+from agent_forge.agent.original_tests import OriginalTests
 from agent_forge.llm.base import TokenUsage
 from agent_forge.observability.cost import _estimate_cost
 from agent_forge.tools.report_problem import problems_from_journal
@@ -114,6 +115,23 @@ def _parse_time(value: str) -> datetime | None:
         return None
 
 
+def _verification(data: Mapping[str, Any]) -> dict[str, Any]:
+    """The independent check, with what the change did to its own tests, if anything."""
+    check: dict[str, Any] = {
+        "command": data.get("command") or "",
+        "passed": bool(data.get("passed")),
+        "exit_code": data.get("exit_code"),
+        "reason": data.get("reason") or "",
+    }
+    integrity = CheckIntegrity.from_record(data.get("integrity"))
+    if integrity is not None and integrity.touched:
+        check["protected_changes"] = integrity.touched
+    originals = OriginalTests.from_record(data.get("original_tests"))
+    if originals is not None:
+        check["original_tests"] = originals.summary()
+    return check
+
+
 def build_turn_receipt(
     entries: Iterable[JournalEntry],
     *,
@@ -186,15 +204,7 @@ def build_turn_receipt(
             if exit_code == 0 and not result.get("error"):
                 _file_changes(result, files, workspace_root)
         elif entry.kind == "verification_recorded":
-            verification = {
-                "command": data.get("command") or "",
-                "passed": bool(data.get("passed")),
-                "exit_code": data.get("exit_code"),
-                "reason": data.get("reason") or "",
-            }
-            integrity = CheckIntegrity.from_record(data.get("integrity"))
-            if integrity is not None and integrity.touched:
-                verification["protected_changes"] = integrity.touched
+            verification = _verification(data)
         elif entry.kind == "state_transition":
             state = str(data.get("to_state") or state)
 
@@ -265,6 +275,8 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
         if check.get("protected_changes"):
             changed = ", ".join(_code(path) for path in check["protected_changes"])
             lines.append(f"- Protected files changed: {changed}")
+        if check.get("original_tests"):
+            lines.append(f"- Original versions of the edited tests: {check['original_tests']}")
     else:
         lines.append("No independent check ran.")
     if receipt["problems"]:
