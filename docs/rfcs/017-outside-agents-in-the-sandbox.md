@@ -1,6 +1,6 @@
 # RFC 017 — Outside Agents Run Whole Inside the Sandbox
 
-**Status:** Proposed · 2026-12-24. Design only: nothing here is built.
+**Status:** Proposed · 2026-12-24. Design only: nothing here is built. The maintainer decided on 2026-12-24 to wait: building starts only when there is a specific agent to use.
 **Related:** issue [#241](https://github.com/akoita/agent-forge/issues/241), [RFC-008](008-sandbox-permissions-for-coding-sessions.md) (sandbox network), [RFC-010](010-os-native-sandbox-default.md) (OS sandbox), [ADR-036](../adr/036-worktree-sessions.md) (worktree sessions), [ADR-063](../adr/063-features-in-the-core-interfaces-stay-thin.md) (features in the core), [threat model](../security/threat-model.md)
 
 **Reader:** the maintainer deciding whether, and how, Agent Forge launches agents it did not write.
@@ -184,7 +184,7 @@ sequenceDiagram
 
 **Telling the agent where the gateway is.** The agent's entry names the environment variable or argument that sets its provider address. ACP also has an unstable [`providers/set`](https://agentclientprotocol.com/rfds/custom-llm-endpoint) method for this. Agent Forge can use it once it is stable. Both are generic, so neither needs code per product.
 
-**Agents that sign in with a subscription.** Their token has to live in the agent's own home, where the agent and its commands can read it. The provider's hosts must also be opened directly, which gives up the gateway's protections. This is weaker, so it is [a separate decision](#decisions-for-the-maintainer). Two rules hold in any case:
+**Agents that sign in with a subscription.** Their token has to live in the agent's own home, where the agent and its commands can read it. The provider's hosts must also be opened directly, which gives up the gateway's protections. This is weaker, so the maintainer [decided against it](#decisions-for-the-maintainer): only a saved API key is supported. Two rules hold if that decision is ever reopened:
 
 - The user's existing sign-in folders are never mounted or copied.
 - Sign-in uses the vendor's own unmodified flow. Vendors restrict how other products may use subscription sign-ins, so their terms are checked before this is offered.
@@ -283,12 +283,14 @@ An ADR records the accepted decisions before step 2. The threat model gains its 
 
 ## Decisions for the maintainer
 
-| # | Question | Recommendation |
-| --- | --- | --- |
-| 1 | Build this now, or keep the design and wait? | **Wait** until there is a specific agent you want to use in Studio. Then build steps 1 and 2, and try it on real work before step 3 |
-| 2 | How may an outside agent pay for its model: saved API key only, or also a subscription sign-in? | **Saved API key only.** The key stays outside the sandbox. A subscription token would be readable by the agent |
-| 3 | Which agents can be added: any program you name, or also one-click installs from the public registry? | **Only programs you installed and named.** Registry suggestions can come in step 4 |
-| 4 | Should there ever be a way to run one without the sandbox? | **No,** not even in a trusted folder |
+The maintainer answered questions 1 and 2 on 2026-12-24. Questions 3 and 4 keep the recommendation as the working rule until the maintainer says otherwise.
+
+| # | Question | Recommendation | Decision |
+| --- | --- | --- | --- |
+| 1 | Build this now, or keep the design and wait? | **Wait** until there is a specific agent you want to use in Studio. Then build steps 1 and 2, and try it on real work before step 3 | **Wait.** Nothing is built until the maintainer names an agent |
+| 2 | How may an outside agent pay for its model: saved API key only, or also a subscription sign-in? | **Saved API key only.** The key stays outside the sandbox. A subscription token would be readable by the agent | **Saved API key only** |
+| 3 | Which agents can be added: any program you name, or also one-click installs from the public registry? | **Only programs you installed and named.** Registry suggestions can come in step 4 | Open |
+| 4 | Should there ever be a way to run one without the sandbox? | **No,** not even in a trusted folder | Open |
 
 ## Sources
 

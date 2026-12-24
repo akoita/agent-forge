@@ -68,7 +68,7 @@ Milestones 11–17 and 19–29 have landed, and Milestone 18 has delivered the s
 
 1. The Admin Console ([#254](https://github.com/akoita/agent-forge/issues/254)) was paused until Milestone 19 closed ([ADR-032](adr/032-evidence-gated-orchestration-and-core-package-boundary.md)). It can now be scheduled.
 2. **Software Factory decision records** ([ADR-054](adr/054-software-factory-decision-records-as-portable-skills.md), Epic [#704](https://github.com/akoita/agent-forge/issues/704)) add one record type at a time, each after a trial by hand. The work needs no model budget.
-3. **Other agents in Studio** ([#241](https://github.com/akoita/agent-forge/issues/241)) start through the bridge, so the browser and the desktop app both get them. The proposed security design is [RFC-017](rfcs/017-outside-agents-in-the-sandbox.md): the whole agent runs inside the sandbox. Building it waits for the maintainer's decisions.
+3. **Other agents in Studio** ([#241](https://github.com/akoita/agent-forge/issues/241)) start through the bridge, so the browser and the desktop app both get them. The proposed security design is [RFC-017](rfcs/017-outside-agents-in-the-sandbox.md): the whole agent runs inside the sandbox. Building it waits until there is a specific agent to use, as the maintainer decided on 2026-12-24.
 
 ### Software Factory stages
 
