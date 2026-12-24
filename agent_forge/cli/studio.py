@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import click
 
 from agent_forge.config import load_config
+from agent_forge.shell_path import adopt_terminal_path
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -142,11 +143,14 @@ def _build_studio_allowed_origins(host: str, port: int, extra: tuple[str, ...]) 
     return tuple(origins)
 
 
-def _check_host_mode(ready_json: bool, host: str, port: int) -> None:
+def _prepare_host_mode(ready_json: bool, host: str, port: int) -> None:
     if ready_json and host not in _LOOPBACK_HOSTS:
         raise click.UsageError("--ready-json needs a loopback --host, such as 127.0.0.1.")
     if port == 0 and not ready_json:
         raise click.UsageError("--port 0 needs --ready-json, which reports the chosen port.")
+    if ready_json:
+        # Started from an icon, not a terminal: find the tools the user's terminal finds.
+        adopt_terminal_path()
 
 
 def _resolve_workspace(workspace: Path | None) -> Path | None:
@@ -264,7 +268,7 @@ def studio_launch(
     import secrets
     import webbrowser
 
-    _check_host_mode(ready_json, host, port)
+    _prepare_host_mode(ready_json, host, port)
     resolved_workspace = _resolve_workspace(workspace)
     try:
         import uvicorn

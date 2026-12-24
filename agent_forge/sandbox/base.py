@@ -685,6 +685,11 @@ class Sandbox(ABC):
         activity = getattr(getattr(self, "_egress_proxy", None), "activity", None)
         return activity() if callable(activity) else None
 
+    def refused_hosts(self) -> list[str]:
+        """Hosts the egress proxy refused so far, oldest first, repeats included."""
+        found = getattr(getattr(self, "_egress_proxy", None), "blocked_requests", None)
+        return list(found) if isinstance(found, list) else []
+
     def network_status(self) -> dict[str, object]:
         """Network mode, reachable hosts and request counts, for clients to show."""
         return {"mode": self.network_mode, "hosts": [], "requests": 0, "blocked": []}

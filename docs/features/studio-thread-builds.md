@@ -74,9 +74,11 @@ Options you set yourself in `MAVEN_OPTS` are kept after these.
 
 | You see | Cause | Fix |
 | --- | --- | --- |
+| `command not found` for a tool that works in your terminal | The app started before you installed the tool, or your shell took over 10 seconds to start | Close Studio and open it again. The app reads `PATH`, and nothing else, from your shell when it starts |
 | Maven cannot resolve an artifact or plugin | The thread network is off and your `~/.m2/repository` lacks it, for example a test plugin when you never ran the tests | Build and test once on your machine, or pick **Package registries only**. The thread's report says so instead of retrying offline |
 | `quarkus-bom ... (absent)` although you built the project | Your repository has more than 100,000 files, so it is only a tail, which Quarkus ignores | Pick **Package registries only**, or clean old versions out of `~/.m2/repository` |
 | `status code: 403` from the proxy | The host is not a package registry of this project | Answer the thread's network request with **Allow for this run**, or tell the thread which host it needs |
+| A download from an allowed registry still fails | The registry redirects to a file host outside the list, such as `storage.googleapis.com` for some Go modules. Anyone can store files on such a shared host, so it is never allowed by default | The thread is told which host was refused and can ask you. Choose **Allow for this run**, or download it once in your terminal |
 | `UnknownHostException` or a name-resolution error for a host you allowed | The program, or a child process it started, ignores `HTTPS_PROXY`; the sandbox has no direct route | Nothing to do: the thread is told to give that program the proxy in its own settings. If it still fails, tell the thread which program makes the call |
 | The thread says it cannot ask for network access | It is a read-only thread, which has no shell | Ask the Super-Agent to rerun the goal as an investigate thread |
 | `Could not create local repository` | Maven older than 3.9 ignores some options, or the sandbox is not the native Linux one | Use Maven 3.9+, or run the build in the Agent panel |
