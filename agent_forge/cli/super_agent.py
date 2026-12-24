@@ -381,6 +381,10 @@ def super_status(
 @click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
 @click.option("--all", "include_resolved", is_flag=True, help="Include resolved Inbox items.")
 @click.option(
+    "--person", default=None, help="Show this person's queue (default: super_agent.person)."
+)
+@click.option("--everyone", is_flag=True, help="Show every open item, whoever it waits on.")
+@click.option(
     "--output-format",
     default="text",
     type=click.Choice(["text", "json"], case_sensitive=False),
@@ -389,33 +393,53 @@ def super_inbox(
     repo: str,
     ledger_dir: Path | None,
     include_resolved: bool,
+    person: str | None,
+    everyone: bool,
     output_format: str,
 ) -> None:
-    """List pending Super-Agent Attention Inbox items."""
+    """List what the Super-Agent waits on: your approvals, reviews and questions.
+
+    With a person (``--person`` or ``super_agent.person``), only items they own
+    or that nobody owns are listed. Answer one with ``agent-forge super approve``.
+    """
+    from agent_forge.orchestration.person_queue import (
+        current_person,
+        item_owners,
+        person_queue,
+    )
     from agent_forge.orchestration.super_agent_store import load_super_ledger
 
     cfg = load_config()
     ledger, _resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+    who = "" if everyone else (person if person is not None else current_person(cfg))
+    if include_resolved:
+        rows = [(item, "", item_owners(ledger, item)) for item in ledger.list_inbox()]
+    else:
+        rows = [(e.item, e.group, e.owners) for e in person_queue(ledger, who)]
     items = [
-        item.model_dump(mode="json")
-        for item in ledger.list_inbox(unresolved_only=not include_resolved)
+        {**item.model_dump(mode="json"), "group": group, "owners": list(owners)}
+        for item, group, owners in rows
     ]
     if output_format.lower() == "json":
-        click.echo(json.dumps({"items": items}, indent=2))
+        click.echo(json.dumps({"person": who, "items": items}, indent=2))
         return
     if not items:
-        console.print("[dim]Attention Inbox is empty.[/dim]")
+        console.print(
+            f"[dim]Nothing waits on {who}.[/dim]" if who else "[dim]Nothing waits on anyone.[/dim]"
+        )
         return
-    table = Table(title="Super-Agent Attention Inbox")
+    table = Table(title=f"Waiting on {who}" if who else "Super-Agent Attention Inbox")
     table.add_column("Item ID", style="cyan")
-    table.add_column("Kind")
+    table.add_column("Group")
+    table.add_column("For")
     table.add_column("Resolved")
     table.add_column("Tickets")
     table.add_column("Summary")
     for item in items:
         table.add_row(
             item["item_id"],
-            item["kind"],
+            item["group"] or item["kind"],
+            ", ".join(item["owners"]) or "anyone",
             "yes" if item["resolved"] else "no",
             ", ".join(item["ticket_ids"]),
             item["summary"],

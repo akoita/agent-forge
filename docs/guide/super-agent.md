@@ -62,6 +62,20 @@ A thread marked **Needs you** waits for an answer. Its card says why:
 | Lines clash with yours | **Resolve with the thread**: it redoes its change on top of your files. |
 | It reached a limit | **Continue with more budget** or **Start over**. |
 
+## See only what waits on you
+
+When several people share a project, tell Agent Forge who you are, with the name you use on GitHub:
+
+```toml
+# ~/.agent-forge/config.toml
+[super_agent]
+person = "your-github-login"
+```
+
+**Needs you**, above the threads, then lists **Yours** first: decisions assigned to you, and those nobody owns. **Everyone** shows the rest, each marked with who it waits on.
+
+Work from a GitHub issue waits on the issue's assignees. A risk-lane rule can name owners too, such as a database team for migrations. In the terminal, `agent-forge super inbox` shows the same list; add `--everyone` for all of it.
+
 ## When a thread could not download something
 
 Threads start without internet. A thread that stopped because of it says so on its card:
