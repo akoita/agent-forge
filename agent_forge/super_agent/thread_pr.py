@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_forge.agent.private_details import without_private_details
+from agent_forge.git_freshness import UpdateError, update_branch
 from agent_forge.host_git import safe_git_argv
 from agent_forge.tools.create_pr import CreatePRTool
 from agent_forge.tools.git_common import github_token, parse_github_repo
@@ -179,51 +180,18 @@ async def pull_request_state(pr_url: str) -> dict[str, str]:
 
 
 def pull_current_branch(root: Path) -> str:
-    """Update the checked-out branch from ``origin`` with a fast-forward only.
-
-    Git refuses when the pull would overwrite uncommitted changes, so the
-    user's own work is never lost or stashed.
+    """Update the checked-out branch from its remote with a fast-forward only.
 
     Returns:
         A one-line summary.
 
     Raises:
-        PullRequestError: No branch or remote, the branches diverged, or local changes block it.
+        PullRequestError: As :func:`agent_forge.git_freshness.update_branch`.
     """
-    branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
-    if branch == "HEAD":
-        raise PullRequestError("Check out a branch first: there is nothing to pull into.")
-    if not _remote_kind(root):
-        raise PullRequestError("This folder has no 'origin' remote to pull from.")
-    before = _git(root, "rev-parse", "--short", "HEAD")
     try:
-        _git(root, "fetch", "origin", branch)
-    except PullRequestError as exc:
-        raise PullRequestError(f"Could not fetch {branch} from origin: {exc}") from exc
-    proc = subprocess.run(  # noqa: S603
-        safe_git_argv(root, "merge", "--ff-only", "FETCH_HEAD"),
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout).strip()
-        if "overwritten" in detail:
-            raise PullRequestError(
-                "Your uncommitted changes touch files the pull updates. Commit them first, "
-                "then pull again."
-            )
-        if "fast-forward" in detail.lower() or "diverg" in detail.lower():
-            raise PullRequestError(
-                f"Your {branch} has commits that origin does not, so it cannot fast-forward. "
-                "Pull it yourself with git pull, choosing merge or rebase."
-            )
-        raise PullRequestError(detail or "git merge failed.")
-    after = _git(root, "rev-parse", "--short", "HEAD")
-    if before == after:
-        return f"{branch} is already up to date with origin."
-    return f"Pulled origin/{branch}: {before} to {after}."
+        return update_branch(root)
+    except UpdateError as exc:
+        raise PullRequestError(str(exc)) from exc
 
 
 __all__ = [

@@ -561,6 +561,12 @@ def _register_thread_landing_routes(
         auth.authenticate_http(request, require_csrf=True)
         return await _act(threads.resolve_thread(_root(), thread_id))
 
+    @app.post("/workspace/super/threads/{thread_id}/earlier-result")
+    async def super_thread_earlier_result(request: Request, thread_id: str) -> dict[str, Any]:
+        """Go back to the finished work a failed rerun would have replaced."""
+        auth.authenticate_http(request, require_csrf=True)
+        return await _act(threads.use_earlier_result(_root(), thread_id))
+
     @app.post("/workspace/super/threads/refresh-pull-requests")
     async def super_thread_refresh_prs(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request, require_csrf=True)

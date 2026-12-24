@@ -72,6 +72,8 @@ export interface GitStatusResponse {
   head?: GitHeadCommit | null;
   remote?: GitRemote | null;
   error?: string;
+  /** Why the remote could not be asked, after a check for newer commits. */
+  check_note?: string;
 }
 
 export interface GitDiffResponse {
@@ -453,6 +455,10 @@ export interface SuperThread {
   error?: ThreadError | null;
   /** The running worker asks to reach these hosts and waits for your answer (ADR-055). */
   host_request?: ThreadHostRequest | null;
+  /** It waits because your branch is behind its remote: update first, or start anyway. */
+  behind?: { branch: string; upstream: string; count: number } | null;
+  /** Its last run failed, and an earlier run's finished work can be used instead. */
+  earlier_result?: boolean;
   tokens?: number;
   cost_usd?: number;
 }
@@ -960,13 +966,17 @@ export interface WorkspaceTransport {
   /** Apply a thread's change, or some of its files, to your files as uncommitted edits. */
   applyThread?(threadId: string, paths?: string[], markers?: boolean): Promise<ThreadsResponse>;
   resolveThread?(threadId: string): Promise<ThreadsResponse>;
+  /** Go back to the finished work a failed rerun would have replaced. */
+  useEarlierResult?(threadId: string): Promise<ThreadsResponse>;
   /** Apply several finished threads together; `batch` in the answer says how it goes. */
   applyThreads?(threadIds: string[], skipCheck?: boolean): Promise<ThreadsResponse>;
   /** Take the last applied threads out of your files again. */
   undoApplyThreads?(): Promise<ThreadsResponse>;
   /** Check open pull requests on GitHub. */
   refreshThreadPullRequests?(): Promise<ThreadsResponse>;
-  /** Fast-forward your branch from origin. */
+  /** Ask the branch's remote for newer commits, then read the git status. */
+  checkGitRemote?(): Promise<GitStatusResponse>;
+  /** Fast-forward your branch from its remote. Threads that wait for it start. */
   pullBranch?(): Promise<ThreadsResponse>;
   /** Turn a plain folder into a git repository with a first commit. */
   makeGitRepository?(): Promise<ThreadsResponse>;

@@ -62,6 +62,16 @@ A thread marked **Needs you** waits for an answer. Its card says why:
 | Lines clash with yours | **Resolve with the thread**: it redoes its change on top of your files. |
 | **Waits for you**, under **What it is doing** | It changed files that your editor or Agent Forge can run on your computer, such as `.vscode/tasks.json`. Read them, then merge or apply the thread yourself. |
 | It reached a limit | **Continue with more budget** or **Start over**. |
+| Your branch is behind | Other people's newer work is on GitHub, or wherever your project is shared, but not on your computer yet. **Update and start** brings it in first. **Start anyway** works on what you have. One answer covers every thread that waits for it. |
+
+**Update and start** never overwrites your uncommitted changes. If they are in the way, it changes nothing and says which files.
+
+## If you run a finished thread again
+
+A message to a finished thread runs it again. Its finished work is not lost:
+
+- **You choose Stop:** the thread goes back to the finished work, with the same buttons as before.
+- **The new run fails:** choose **Use earlier result** to go back.
 
 ## When a thread could not download something
 

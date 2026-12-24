@@ -178,6 +178,7 @@ default_ticket_max_iterations = 12
 default_ticket_max_tokens = 480000
 thread_max_tokens = 1600000        # Studio threads: per-run token budget (agent-forge's own limit)
 thread_max_iterations = 40        # Studio threads: per-run step limit
+check_remote = true                # ask the branch's remote for newer commits before a thread starts
 ledger_dir = ""
 verify_command = ""
 max_verification_retries = 1

@@ -45,10 +45,10 @@ describe("GitRepoChip", () => {
 
   it("opens a card with changes, the last commit and host links", async () => {
     const onOpenFile = vi.fn();
-    const onRefresh = vi.fn();
-    render(<GitRepoChip status={github} onOpenFile={onOpenFile} onRefresh={onRefresh} />);
+    const onCheck = vi.fn().mockResolvedValue("");
+    render(<GitRepoChip status={github} onOpenFile={onOpenFile} onCheck={onCheck} />);
     await userEvent.click(screen.getByRole("button", { name: /feat\/git-info/ }));
-    expect(onRefresh).toHaveBeenCalledOnce();
+    expect(onCheck).toHaveBeenCalledOnce();
     const card = screen.getByRole("dialog", { name: "Git repository" });
     expect(card).toHaveTextContent("tracks origin/feat/git-info");
     expect(card).toHaveTextContent("2 commits to push");
@@ -61,6 +61,23 @@ describe("GitRepoChip", () => {
     await userEvent.click(screen.getByRole("button", { name: "src/b.ts" }));
     expect(onOpenFile).toHaveBeenCalledWith("src/b.ts");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("asks the remote when it opens, says why it could not, and updates a branch that is only behind", async () => {
+    const onCheck = vi.fn().mockResolvedValue("Could not check origin for newer commits: it could not be reached.");
+    const onUpdate = vi.fn();
+    render(<GitRepoChip status={{ ...github, branch: "main", ahead: 0, behind: 21 }} onCheck={onCheck} onUpdate={onUpdate} />);
+    await userEvent.click(screen.getByRole("button", { name: /main/ }));
+    expect(await screen.findByText(/it could not be reached/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Update main" }));
+    expect(onUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("offers no update when both sides have new commits", async () => {
+    render(<GitRepoChip status={github} onCheck={vi.fn().mockResolvedValue("")} onUpdate={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: /feat\/git-info/ }));
+    expect(await screen.findByText(/choose merge or rebase/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Update/ })).not.toBeInTheDocument();
   });
 
   it("explains a branch that is not pushed and a clean tree", async () => {

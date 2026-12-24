@@ -19,8 +19,10 @@ interface GitRepoChipProps {
   status: GitStatusResponse;
   /** Open a changed file in the editor. */
   onOpenFile?: (path: string) => void;
-  /** Called when the card opens, so the numbers are fresh. */
-  onRefresh?: () => void;
+  /** Asks the remote for newer commits when the card opens; resolves to why it could not, or "". */
+  onCheck?: () => Promise<string>;
+  /** Brings the branch up to date with a fast-forward. */
+  onUpdate?: () => void;
 }
 
 interface ChangeCounts {
@@ -112,8 +114,10 @@ function LinkButton({ href, icon, children }: { href: string; icon: ReactNode; c
  * commits, and whether there are uncommitted changes; clicking it opens a card
  * with the details and links to the repository's host.
  */
-export function GitRepoChip({ status, onOpenFile, onRefresh }: GitRepoChipProps) {
+export function GitRepoChip({ status, onOpenFile, onCheck, onUpdate }: GitRepoChipProps) {
   const [open, setOpen] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [checkNote, setCheckNote] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const cardId = useId();
@@ -126,6 +130,19 @@ export function GitRepoChip({ status, onOpenFile, onRefresh }: GitRepoChipProps)
     window.addEventListener("mousedown", onDown);
     return () => window.removeEventListener("mousedown", onDown);
   }, [open]);
+
+  const check = async (): Promise<void> => {
+    if (!onCheck || checking) return;
+    setChecking(true);
+    setCheckNote("");
+    try {
+      setCheckNote(await onCheck());
+    } catch {
+      setCheckNote("Could not check for newer commits.");
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const ahead = status.ahead ?? 0;
   const behind = status.behind ?? 0;
@@ -209,7 +226,7 @@ export function GitRepoChip({ status, onOpenFile, onRefresh }: GitRepoChipProps)
         aria-controls={open ? cardId : undefined}
         title={chipTitle}
         onClick={() => {
-          if (!open) onRefresh?.();
+          if (!open) void check();
           setOpen(!open);
         }}
       >
@@ -248,7 +265,27 @@ export function GitRepoChip({ status, onOpenFile, onRefresh }: GitRepoChipProps)
           <section className="git-card-section">
             <h3>Sync</h3>
             <p>{sync}</p>
-            {upstream && (ahead || behind) ? <p className="git-card-note">As of the last fetch.</p> : null}
+            {!upstream || status.upstream_gone ? null : checking ? (
+              <p className="git-card-note" role="status">Checking for newer commits…</p>
+            ) : checkNote ? (
+              <p className="git-card-note" role="status">{checkNote}</p>
+            ) : null}
+            {behind && !ahead && onUpdate ? (
+              <button
+                type="button"
+                className="git-card-link"
+                disabled={checking}
+                title="Bring in the newer commits. Your uncommitted changes are never overwritten."
+                onClick={() => {
+                  setOpen(false);
+                  onUpdate();
+                }}
+              >
+                <ArrowDown size={14} aria-hidden="true" /> Update {status.branch}
+              </button>
+            ) : behind && ahead ? (
+              <p className="git-card-note">Both sides have new commits: run git pull and choose merge or rebase.</p>
+            ) : null}
           </section>
 
           <section className="git-card-section">

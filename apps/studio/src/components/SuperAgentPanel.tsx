@@ -18,6 +18,7 @@ import {
   Play,
   RotateCcw,
   ShieldAlert,
+  Undo2,
   ExternalLink,
   GitPullRequest,
   X,
@@ -343,6 +344,10 @@ interface ThreadActionsProps {
   busy: boolean;
   integration?: ThreadIntegration;
   onOpen: () => void;
+  /** Let a waiting thread run; for one that waits on an old branch, start it anyway. */
+  onApprove?: () => void;
+  /** After a failed rerun: go back to the earlier finished work. */
+  onUseEarlierResult?: () => void;
   onReviewDiff?: () => void;
   onIntegrate?: () => void;
   onOpenPullRequest?: () => void;
@@ -471,6 +476,71 @@ function LandActions({
         />
       ) : null}
     </>
+  );
+}
+
+/** For a thread that waits because the branch is behind: update first, or start on the old code. */
+function BehindActions({
+  thread,
+  busy,
+  onPull,
+  onApprove,
+}: {
+  thread: SuperThread;
+  busy: boolean;
+  onPull?: () => void;
+  onApprove?: () => void;
+}) {
+  if (!thread.behind) return null;
+  return (
+    <>
+      {onPull ? (
+        <button
+          type="button"
+          className="super-btn super-btn-primary"
+          disabled={busy}
+          title={`Bring ${thread.behind.branch} up to date with ${thread.behind.upstream}, then start. Your uncommitted changes are never overwritten.`}
+          onClick={onPull}
+        >
+          <ArrowDownToLine size={ICON} /> Update and start
+        </button>
+      ) : null}
+      {onApprove ? (
+        <button
+          type="button"
+          className="super-btn"
+          disabled={busy}
+          title="Start from your files as they are now."
+          onClick={onApprove}
+        >
+          <Play size={ICON} /> Start anyway
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+/** For a failed rerun: the way back to what an earlier run finished. */
+function EarlierResultAction({
+  thread,
+  busy,
+  onUse,
+}: {
+  thread: SuperThread;
+  busy: boolean;
+  onUse?: () => void;
+}) {
+  if (!thread.earlier_result || !onUse) return null;
+  return (
+    <button
+      type="button"
+      className="super-btn"
+      disabled={busy}
+      title="This run failed, but an earlier one finished. Go back to its work to review it or open a pull request."
+      onClick={onUse}
+    >
+      <Undo2 size={ICON} /> Use earlier result
+    </button>
   );
 }
 
@@ -673,6 +743,8 @@ export function ThreadCard({
   busy,
   integration,
   onOpen,
+  onApprove,
+  onUseEarlierResult,
   onReviewDiff,
   onIntegrate,
   onOpenPullRequest,
@@ -713,6 +785,8 @@ export function ThreadCard({
             <FileDiff size={ICON} /> Review diff
           </button>
         ) : null}
+        <BehindActions thread={thread} busy={busy} onPull={onPull} onApprove={onApprove} />
+        <EarlierResultAction thread={thread} busy={busy} onUse={onUseEarlierResult} />
         <LandActions
           thread={thread}
           busy={busy}
@@ -993,6 +1067,7 @@ interface ThreadViewProps {
   onOpenPullRequest?: () => void;
   onApply?: () => void;
   onPull?: () => void;
+  onUseEarlierResult?: () => void;
   folder?: ThreadFolder | null;
   onResolve?: () => void;
   onApplyMarked?: () => void;
@@ -1058,6 +1133,7 @@ export function ThreadView({
   onOpenPullRequest,
   onApply,
   onPull,
+  onUseEarlierResult,
   folder,
   onResolve,
   onApplyMarked,
@@ -1118,7 +1194,9 @@ export function ThreadView({
             ) : null}
           </div>
           <div className="thread-actions">
-        {base.status === "needs_you" && !hostRequest && onApprove ? (
+        <BehindActions thread={base} busy={busy} onPull={onPull} onApprove={onApprove} />
+        <EarlierResultAction thread={base} busy={busy} onUse={onUseEarlierResult} />
+        {base.status === "needs_you" && !hostRequest && !base.behind && onApprove ? (
           <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={onApprove}>
             <Play size={ICON} /> Let it run
           </button>
@@ -1298,7 +1376,10 @@ export function ThreadView({
       <div className="thread-message">
         <p className="thread-message-target">
           To this thread only: <strong>{base.title}</strong>
-          <span className="super-muted"> · {messageHint(base.status)}</span>
+          <span className="super-muted">
+            {" "}
+            · {base.behind ? "It gets your message when it starts." : messageHint(base.status)}
+          </span>
         </p>
         <PromptComposer
           sessionId={`thread:${base.id}`}
