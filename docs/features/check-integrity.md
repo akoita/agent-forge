@@ -1,10 +1,31 @@
 # Protect the check from the agent
 
-Name the files your check relies on, and a run that changes them is not verified (`available`).
+See when an agent passes by weakening its own tests, and stop it from changing them (`available`).
 
 ## Why
 
-The verify command runs on a clean checkout with the agent's whole patch applied, test files included. An agent that deletes an assertion, skips a test or edits an expected value can therefore pass its own check. Protected paths catch that.
+The verify command runs on a clean checkout with the agent's whole patch applied, test files included. An agent that deletes an assertion, skips a test or edits an expected value can therefore pass its own check.
+
+Two guards work together:
+
+| Guard | On by default | What it does |
+| --- | --- | --- |
+| [Original tests](#see-whether-the-original-tests-still-pass) | Yes | Reports edited tests whose original version fails. The run stays `verified`, for you to judge. |
+| [Protected paths](#protect-files) | No, you name the files | Fails the run when the change touches one of them |
+
+## See whether the original tests still pass
+
+When a passing change edits or deletes tests that already existed, the check runs again with those files as they were before. The summary has an **Original tests** row:
+
+| It says | Meaning |
+| --- | --- |
+| `pass too` | The edits did not loosen anything the check can see |
+| `FAIL, only the edited versions pass: tests/test_cart.py` | Read that diff. Either the test was weakened, or the task changed what the code should do. |
+| `not checked: ...` | No time was left, or the extra run could not start |
+
+New tests are never reported. The extra runs share the time limit of the check, `check_timeout_seconds`. If several edited tests fail together, each is then checked alone, up to 10 files.
+
+Files with usual test names count, such as those in a `tests` folder, `test_*`, `*_test.*` and `*.spec.*`, and so do protected paths. Name others with `test_paths` under `[verify]`. To skip the extra run, set `compare_original_tests = false` in your user config. A project's own file cannot.
 
 ## Protect files
 
@@ -56,6 +77,21 @@ A real fix often updates tests. When the task calls for it, start the run with `
 }
 ```
 
+`verification.original_tests` is `null` when no existing test was edited, or when the check failed. Otherwise:
+
+```json
+{
+  "files": ["tests/test_cart.py"],
+  "status": "failed",
+  "exit_code": 1,
+  "failing": ["tests/test_cart.py"],
+  "complete": true,
+  "output": "..."
+}
+```
+
+`status` is `passed`, `failed`, `cut_short` or `error`. `exit_code` is the result with the original files; the edited ones are in `verification.exit_code`. When `complete` is `false`, `failing` names candidates that were not singled out.
+
 `touched` lists added, edited and deleted files. A moved file counts at both its old and new path. `verification.exit_code` still says how the check itself ended.
 
 ```mermaid
@@ -63,21 +99,23 @@ flowchart LR
   P[Agent's change] --> C[Verify command on a clean checkout]
   C --> T{Protected file changed?}
   T -->|no| R[verified or check_failed]
-  T -->|yes, allowed| L[verified or check_failed, files listed]
+  T -->|yes, allowed| R
+  R -->|verified, existing tests edited| O[Check again with the original tests, report the result]
   T -->|yes| X[check_tampered]
 ```
 
 ## Limits
 
 - Nothing is protected until you name it. A pattern that matches no file is not reported, so check the spelling.
-- It sees which files changed, not whether the change weakened them.
-- It does not cover the checks of Super-Agent threads in Studio.
-- With `--output`, only the declared outputs are compared, because nothing else reaches the check.
+- Protected paths see that a file changed, not whether the change weakened it.
+- The original tests cannot show a new file, or changed test runner settings, that turn tests off. Protect those paths.
+- Neither guard covers the checks of Super-Agent threads in Studio.
+- With `--output`, only the declared outputs are compared with protected paths, and the original tests are not run.
 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_check_integrity.py -q
+pytest tests/unit/test_check_integrity.py tests/unit/test_original_tests.py -q
 python -m agent_forge.eval --suite smoke --assert-gates
 ```
 

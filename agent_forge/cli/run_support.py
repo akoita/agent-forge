@@ -341,6 +341,8 @@ async def _execute_with_workspace(
             outputs=outputs,
             protected_paths=agent_run.config.protected_paths,
             allow_check_changes=agent_run.config.allow_check_changes,
+            compare_original_tests=agent_run.config.compare_original_tests,
+            test_paths=agent_run.config.test_paths,
         )
         if verify_command is not None
         else nullcontext()
@@ -720,6 +722,8 @@ def _add_verification_rows(table: Any, run: Any) -> None:
     if integrity is not None:
         label = "Check files changed (allowed)" if integrity.allowed else "Check files changed"
         table.add_row(label, ", ".join(integrity.touched) or "none")
+    if verification.original_tests is not None:
+        table.add_row("Original tests", verification.original_tests.summary())
     if verification.patch:
         table.add_row("Patch", "saved (path below)")
     if verification.artifacts:
