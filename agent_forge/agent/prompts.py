@@ -125,7 +125,9 @@ def _format_network_rule(network_enabled: bool, network_egress: str = "") -> tup
 def _files_status(root: str) -> str:
     """What the agent may write, so it can configure any build tool itself (#665)."""
     return (
-        f"write only in {root}, $HOME and the temp directory. The rest, including "
+        f"write only in {root}, $HOME and the temp directory. The temp directory may be "
+        "emptied after each command, so keep a file that a later command reads, such as a "
+        "log, in a folder under $HOME. The rest, including "
         "toolchains and package caches mounted from the host, is read-only. When a tool "
         "writes to a fixed home or cache folder, point it at a folder under $HOME. When "
         "a tool the task needs is missing, ask the user to install it."

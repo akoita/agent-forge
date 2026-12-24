@@ -438,6 +438,8 @@ class Agent:
                 outputs=outputs,
                 protected_paths=agent_config.protected_paths,
                 allow_check_changes=agent_config.allow_check_changes,
+                compare_original_tests=agent_config.compare_original_tests,
+                test_paths=agent_config.test_paths,
             )
             if verify_command is not None
             else contextlib.nullcontext()

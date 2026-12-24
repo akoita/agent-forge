@@ -13,12 +13,15 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 import click
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
+from agent_forge.agent.access import shell_command
 from agent_forge.config import USER_CONFIG_DIR, ForgeConfig, load_config
 from agent_forge.llm.credentials import resolve_api_key
 from agent_forge.llm.factory import create_provider, provider_names
+from agent_forge.visible_text import one_line, quoted_lines
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -189,7 +192,7 @@ async def _run_agent(
     event_bus = EventBus()
     if event_writer is not None:
         await event_writer.attach(event_bus)
-    tools = create_default_registry()
+    tools = create_default_registry(commit_as_host_user=True)
     attach_skill_tool(cfg, tools, repo)
     attach_web_tools(cfg, tools, enabled=agent_config.web_tools)
     connections = await attach_connections(
@@ -341,6 +344,8 @@ async def _execute_with_workspace(
             outputs=outputs,
             protected_paths=agent_run.config.protected_paths,
             allow_check_changes=agent_run.config.allow_check_changes,
+            compare_original_tests=agent_run.config.compare_original_tests,
+            test_paths=agent_run.config.test_paths,
         )
         if verify_command is not None
         else nullcontext()
@@ -569,7 +574,9 @@ def _build_approval_gate(mode: object, *, spinner: Any | None = None) -> Any:
         return ApprovalGate(mode=normalized)
 
     async def _confirm(request: ApprovalRequest) -> bool:
-        prompt = f"Approve destructive {request.tool_name} ({request.category}): {request.reason}?"
+        prompt = one_line(
+            f"Approve destructive {request.tool_name} ({request.category}): {request.reason}?"
+        )
         if spinner is not None:
             spinner.stop()
         try:
@@ -579,6 +586,8 @@ def _build_approval_gate(mode: object, *, spinner: Any | None = None) -> Any:
                 shown = render_change(request.reason, request.arguments, request.private_details)
                 click.echo(shown, err=True)
                 prompt = "Do it?"
+            elif command := shell_command(request):
+                click.echo("\n".join(quoted_lines(command)), err=True)
             return bool(click.confirm(prompt, default=False, err=True))
         finally:
             if spinner is not None:
@@ -720,6 +729,8 @@ def _add_verification_rows(table: Any, run: Any) -> None:
     if integrity is not None:
         label = "Check files changed (allowed)" if integrity.allowed else "Check files changed"
         table.add_row(label, ", ".join(integrity.touched) or "none")
+    if verification.original_tests is not None:
+        table.add_row("Original tests", verification.original_tests.summary())
     if verification.patch:
         table.add_row("Patch", "saved (path below)")
     if verification.artifacts:
@@ -860,14 +871,54 @@ def _emit_run_output(
     report_file: Path | None,
     profile: Any | None = None,
     event_writer: Any | None = None,
+    evidence: Any | None = None,
 ) -> None:
-    """Emit either rich text or machine-readable JSON for a run."""
+    """Emit either rich text or machine-readable JSON for a run.
+
+    With ``evidence`` signing on and a ``report_file``, the report is also
+    signed next to it (#850). A signing failure exits 1 after the output.
+    """
     payload = _run_output_payload(run, profile=profile)
+    signing_error: str | None = None
 
     if report_file is not None:
         report_file.parent.mkdir(parents=True, exist_ok=True)
         report_file.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        signing_error = _sign_report_file(payload, report_file, evidence)
+    try:
+        _print_run_output(run, payload, output_format=output_format, event_writer=event_writer)
+    finally:
+        if signing_error is not None:
+            err_console.print(f"[red]The run report was not signed:[/red] {escape(signing_error)}")
+            sys.exit(1)
 
+
+def _sign_report_file(payload: dict[str, object], report_file: Path, evidence: Any) -> str | None:
+    """Sign the saved report when evidence signing is on; return an error message or None."""
+    if evidence is None or getattr(evidence, "signing", "off") == "off":
+        return None
+    from agent_forge.evidence.signing import sign_report_payload
+    from agent_forge.evidence.statement import EvidenceError
+
+    if "verification" not in payload:
+        err_console.print(
+            "Evidence signing is on, but this run had no --verify-command; "
+            "the report stays unsigned."
+        )
+        return None
+    try:
+        signed = sign_report_payload(payload, report_file, evidence)
+    except EvidenceError as exc:
+        return str(exc)
+    if signed is not None:
+        err_console.print(f"Signed report ({signed.mode}): {signed.path}", soft_wrap=True)
+    return None
+
+
+def _print_run_output(
+    run: Any, payload: dict[str, object], *, output_format: str, event_writer: Any | None
+) -> None:
+    """Write the run's result as a stream event, JSON or the rich summary."""
     if event_writer is not None:
         event_writer.write_result(payload)
         return

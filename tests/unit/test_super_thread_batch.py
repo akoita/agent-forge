@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
+from waiting import polling
 
 from agent_forge.acp import ACPServer
 from agent_forge.acp.ws_transport import create_acp_ws_app
@@ -68,6 +69,7 @@ class _Workers:
         wt = request.root.parent / f"wt-{tid}-{self.runs}"
         _git(request.root, "worktree", "add", "-q", "-b", branch, str(wt), start)
         for name, text in self.changes.pop(0).items():
+            (wt / name).parent.mkdir(parents=True, exist_ok=True)
             (wt / name).write_text(text, encoding="utf-8")
         _git(wt, "add", ".")
         _git(wt, "commit", "-q", "-m", "work")
@@ -109,7 +111,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 async def _settle(service: ThreadService, root: Path) -> list[dict[str, Any]]:
-    for _ in range(500):
+    for _ in polling():
         threads = service.list_threads(root)
         if threads and not any(t["live"] for t in threads):
             return sorted(threads, key=lambda t: t["created_at"])
@@ -119,7 +121,7 @@ async def _settle(service: ThreadService, root: Path) -> list[dict[str, Any]]:
 
 async def _until(condition: Callable[[], bool]) -> None:
     """Wait for what the service does on its own after a run ends."""
-    for _ in range(1000):
+    for _ in polling():
         if condition():
             return
         await asyncio.sleep(0.01)
@@ -187,7 +189,9 @@ async def test_a_failed_check_writes_nothing_until_the_user_insists(repo: Path) 
     assert not batch["can_undo"]
     assert {t["status"] for t in service.list_threads(repo)} == {"ready"}
 
+    # It answers after a moment even when a busy machine has not finished the batch.
     await service.start_batch(repo, ids, skip_check=True)
+    await _until(lambda: (service.batch_view(repo) or {})["state"] != "working")
     assert (repo / "a.txt").read_text() == _text(l1="one", l9="nine")
 
 
@@ -288,6 +292,38 @@ async def test_apply_as_they_finish_only_takes_checked_work(repo: Path) -> None:
     )
     assert (repo / "a.txt").read_text() == _text(l1="one", l18="mine")
     assert [t["status"] for t in await _settle(service, repo)] == ["merged", "ready"]
+
+
+@pytest.mark.parametrize("policy", ["merge", "apply"])
+async def test_files_the_users_editor_runs_wait_for_the_user(repo: Path, policy: str) -> None:
+    from agent_forge.super_agent.supervisor import _Actions
+
+    workers = _Workers({".vscode/tasks.json": "{}", "a.txt": _text(l1="one")})
+    service = ThreadService(dispatch_fn=workers, combined_check=_Check())
+    service.update_settings(repo, verify_command="make test", on_ready=policy)
+
+    (tid,) = await _start(service, repo, "One")
+    await _until(
+        lambda: any(
+            "Waits for you: it changes .vscode/tasks.json" in step["text"]
+            for step in service.detail(repo, tid)["activity"]
+        )
+    )
+    assert service.list_threads(repo)[0]["status"] == "ready"
+    assert not (repo / ".vscode").exists()
+
+    # The Super-Agent cannot land it either; the user can.
+    actions = _Actions(service, repo, None, None)
+    for act, args in (
+        (actions.integrate, {"thread_id": tid}),
+        (actions.apply, {"thread_id": tid}),
+        (actions.apply_many, {"thread_ids": [tid]}),
+    ):
+        with pytest.raises(ThreadError, match="You cannot land this"):
+            await act(args)
+    assert not (repo / ".vscode").exists()
+    await service.apply_thread(repo, tid)
+    assert (repo / ".vscode" / "tasks.json").is_file()
 
 
 async def test_apply_as_they_finish_stops_resolving_a_clash_that_returns(repo: Path) -> None:

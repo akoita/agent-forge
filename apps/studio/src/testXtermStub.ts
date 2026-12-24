@@ -12,6 +12,10 @@ export class Terminal {
   clear(): void {
     this.written = [];
   }
+  attachCustomKeyEventHandler(): void {}
+  getSelection(): string {
+    return "";
+  }
   onData(cb: (data: string) => void): { dispose: () => void } {
     this.dataListeners.add(cb);
     return {

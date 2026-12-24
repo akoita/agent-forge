@@ -255,6 +255,8 @@ async def test_a_host_request_is_answered_from_the_prompt(repo: Path) -> None:
 
     await chat.type("/super Raise VALUE", _allow)
     assert workers.allowed is True
+    assert "] Allowed for this run: pkgs.example.com" in chat.text
+    assert chat.text.count("[needs you]") == 1  # the request, not the answer
 
 
 @pytest.mark.parametrize("person", [True, False])

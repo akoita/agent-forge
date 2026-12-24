@@ -8,7 +8,7 @@ Each turn that used a tool ends with a **Turn receipt**. Click it to open it.
 
 | Line | What to look for |
 | --- | --- |
-| Files changed | A file you did not expect. Click it to open it. |
+| Files changed | A file you did not expect. Click it to open it. Files that a command changed or deleted are not listed: see them under **Changes**. |
 | Commands run | Whether your tests ran, and whether they say `ok`. |
 | Problems reported | What the agent could not do, such as a missing tool. |
 
@@ -52,6 +52,16 @@ Move the mouse over one of your messages and choose **Rewind**.
 Going back to an older message also takes back everything after it, **including your own edits since then**. To try another way and keep the first one, choose **Fork** instead: it opens a second chat from that point.
 
 Rewound by mistake? If you have the `agent-forge` command, run `agent-forge chat --resume latest` in the project's folder and type `/rewind undo`. Your files come back. Removed messages do not.
+
+## See what you kept
+
+Click the branch name in the top bar. **Merged with Agent Forge** counts the changes that reached your main branch, and lists them with their dates. In a terminal, run `agent-forge merged` in the project's folder.
+
+- A change counts once, when it is on the main branch. It does not matter whether you committed it, merged it or used a pull request.
+- A pull request merged on GitHub counts after you bring it to your computer, with `git pull` or **Update**.
+- A change that you mostly rewrote before you committed it does not count.
+
+The count is made on your computer and is sent nowhere.
 
 ## What cannot be undone
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
@@ -51,7 +52,11 @@ def _isolated_credentials_file(
         monkeypatch.delenv(env_name, raising=False)
     path = tmp_path_factory.mktemp("credentials") / "credentials.json"
     # The host credential store (`agent-forge auth login`) lives here.
-    monkeypatch.setattr("agent_forge.config.USER_CONFIG_DIR", path.parent / "user-config")
+    # Modules import the folder by name, so each one's copy moves too: a test must not
+    # write to the developer's folder, nor read what an earlier test run left there.
+    for name, module in list(sys.modules.items()):
+        if name.startswith("agent_forge") and hasattr(module, "USER_CONFIG_DIR"):
+            monkeypatch.setattr(module, "USER_CONFIG_DIR", path.parent / "user-config")
     monkeypatch.setenv("AGENT_FORGE_CREDENTIALS_FILE", str(path))
     monkeypatch.setenv("AGENT_FORGE_STUDIO_LAYOUT_FILE", str(path.parent / "studio-layout.json"))
     monkeypatch.setenv("AGENT_FORGE_STUDIO_CONVERSATIONS_DIR", str(path.parent / "conversations"))

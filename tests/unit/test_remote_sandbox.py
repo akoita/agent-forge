@@ -13,7 +13,7 @@ import pytest
 
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.sandbox import factory
-from agent_forge.sandbox.base import ExecResult, SandboxConfig
+from agent_forge.sandbox.base import ExecResult, SandboxConfig, SandboxState
 from agent_forge.sandbox.providers import e2b
 from agent_forge.sandbox.remote import (
     RemoteSandbox,
@@ -293,6 +293,50 @@ async def test_sessions_stream_output(repo: Path, tmp_path: Path) -> None:
         assert not cancelled.running
     finally:
         await sandbox.stop()
+
+
+class _KeepsRunningMachine(_LocalMachine):
+    """Like a real provider: a dropped or timed-out command goes on running."""
+
+    async def run(self, command: str, *, timeout_seconds: float, **options: Any) -> ExecResult:
+        if not command.startswith("sleep"):
+            return await super().run(command, timeout_seconds=timeout_seconds, **options)
+        proc = await asyncio.create_subprocess_shell(
+            command, env={"PATH": "/usr/bin:/bin", **options["env"]}
+        )
+        try:
+            await asyncio.wait_for(asyncio.shield(proc.wait()), timeout=timeout_seconds)
+        except TimeoutError:
+            return ExecResult(124, "", "Command timed out")
+        return ExecResult(proc.returncode or 0, "", "")
+
+
+async def _sleeping(seconds: int) -> bool:
+    proc = await asyncio.create_subprocess_exec("pgrep", "-f", f"^sleep {seconds}$", stdout=-3)
+    return await proc.wait() == 0
+
+
+@pytest.mark.skipif(not Path("/proc/self/environ").exists(), reason="reads Linux /proc")
+@pytest.mark.parametrize(("how", "seconds"), [("stop", 98771), ("time limit", 98772)])
+async def test_a_command_cut_off_leaves_no_process(tmp_path: Path, how: str, seconds: int) -> None:
+    sandbox = RemoteSandbox()
+    sandbox._machine = _KeepsRunningMachine(RemoteMachineSpec())
+    sandbox._state = SandboxState.RUNNING
+    sandbox._config = _config(tmp_path)
+    if how == "stop":
+        running = asyncio.create_task(
+            sandbox.exec(f"sleep {seconds} & sleep {seconds}", timeout_seconds=60)
+        )
+        while not await _sleeping(seconds):
+            await asyncio.sleep(0.02)
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+    else:
+        result = await sandbox.exec(f"sleep {seconds} & sleep {seconds}", timeout_seconds=1)
+        assert result.exit_code == 124
+
+    assert not await _sleeping(seconds)
 
 
 def test_egress_mapping() -> None:

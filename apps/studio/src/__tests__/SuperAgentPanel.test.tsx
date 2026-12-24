@@ -82,6 +82,8 @@ function renderPanel(props: Partial<Parameters<typeof ChatPanel>[0]> = {}) {
     onResolveThread: vi.fn(),
     onApplyThreadWithMarkers: vi.fn(),
     onPull: vi.fn(),
+    onUseEarlierResult: vi.fn(),
+    onRecheckThread: vi.fn(),
     onReviewThreadDiff: vi.fn(),
     onSaveSettings: vi.fn(),
   };
@@ -399,6 +401,24 @@ describe("SuperAgentPanel", () => {
     expect(onRetryThread).toHaveBeenLastCalledWith(stopped.id, undefined, false);
     await user.click(within(alert).getByRole("button", { name: /Start over/ }));
     expect(onRetryThread).toHaveBeenLastCalledWith(stopped.id, undefined, true);
+  });
+
+  it("lets a thread queued for budget run now, and shows what a thread used (#770)", async () => {
+    const user = userEvent.setup();
+    const queued = thread({
+      status: "queued", live: false, waits_for_budget: true, current_step: "", tokens: 0, cost_usd: 0,
+      detail: "Waits for a running thread to finish, then starts on its own. Let it run starts it now.",
+    });
+    const handlers = renderPanel({ threads: [queued], selectedThreadId: queued.id });
+    expect(screen.queryByText(/tokens/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Let it run/ }));
+    expect(handlers.onApproveThread).toHaveBeenCalledWith(queued.id);
+    cleanup();
+
+    const running = thread({ tokens: 12_400, cost_usd: 0.021 });
+    renderPanel({ threads: [running], selectedThreadId: running.id });
+    expect(screen.getByText("12k tokens · $0.021")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Let it run/ })).not.toBeInTheDocument();
   });
 
   it("shows a Stop button for a running thread", async () => {
@@ -756,6 +776,57 @@ describe("SuperAgentPanel", () => {
     expect(formatElapsed(0, null, 185)).toBe("");
     expect(formatElapsed(10, null, 200)).toBe("3m");
     expect(formatElapsed(1, 3_901, 0)).toBe("1h 5m");
+  });
+});
+
+describe("a thread that waits for an update or lost its earlier work", () => {
+  const behind = thread({
+    status: "needs_you",
+    state: "blocked_on_human",
+    live: false,
+    behind: { branch: "main", upstream: "origin/main", count: 21 },
+  });
+
+  it("offers to update first or to start anyway, on its page", async () => {
+    const user = userEvent.setup();
+    const handlers = renderPanel({ threads: [behind], selectedThreadId: behind.id });
+    const page = within(screen.getByLabelText(`Thread ${behind.title}`));
+    // "Let it run" would ask the same question again.
+    expect(page.queryByRole("button", { name: "Let it run" })).not.toBeInTheDocument();
+    await user.click(page.getByRole("button", { name: "Update and start" }));
+    expect(handlers.onPull).toHaveBeenCalledOnce();
+    await user.click(page.getByRole("button", { name: "Start anyway" }));
+    expect(handlers.onApproveThread).toHaveBeenCalledWith(behind.id);
+  });
+
+  it("offers to fix or only check again a change whose check failed", async () => {
+    const user = userEvent.setup();
+    const failed = thread({
+      status: "needs_you",
+      state: "blocked_on_human",
+      live: false,
+      branch: "agent-forge/super/tkt-aaaaaaaaaa-a2",
+      can_recheck: true,
+    });
+    const handlers = renderPanel({ threads: [failed], selectedThreadId: failed.id });
+    const page = within(screen.getByLabelText(`Thread ${failed.title}`));
+    expect(page.queryByRole("button", { name: "Let it run" })).not.toBeInTheDocument();
+    // Work whose check failed offers no way to land.
+    expect(page.queryByRole("button", { name: "Open PR" })).not.toBeInTheDocument();
+    expect(page.getByText(/cannot land until its check passes/)).toBeInTheDocument();
+    await user.click(page.getByRole("button", { name: "Check again" }));
+    expect(handlers.onRecheckThread).toHaveBeenCalledWith(failed.id);
+    await user.click(page.getByRole("button", { name: "Try to fix" }));
+    expect(handlers.onApproveThread).toHaveBeenCalledWith(failed.id);
+  });
+
+  it("offers the earlier finished work after a failed rerun", async () => {
+    const user = userEvent.setup();
+    const failed = thread({ status: "failed", state: "failed", live: false, earlier_result: true });
+    const handlers = renderPanel({ threads: [failed], selectedThreadId: failed.id });
+    const page = within(screen.getByLabelText(`Thread ${failed.title}`));
+    await user.click(page.getByRole("button", { name: "Use earlier result" }));
+    expect(handlers.onUseEarlierResult).toHaveBeenCalledWith(failed.id);
   });
 });
 

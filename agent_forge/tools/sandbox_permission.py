@@ -210,6 +210,27 @@ def validate_thread_host(raw: str) -> str:
     return host
 
 
+def requested_thread_hosts(arguments: dict[str, Any]) -> tuple[str, ...]:
+    """The hosts a thread's request names, normalized, without blanks or repeats.
+
+    What the user is shown and what the sandbox is given both come from here, so
+    an answer never covers a host that was not on screen.
+
+    Raises:
+        ValueError: No host, too many, or one that is not an exact public hostname.
+    """
+    raw = arguments.get("hosts")
+    named = [str(item).strip() for item in raw] if isinstance(raw, list) else []
+    hosts = tuple(dict.fromkeys(validate_thread_host(host) for host in named if host))
+    if not hosts:
+        msg = "Name at least one host"
+        raise ValueError(msg)
+    if len(hosts) > _MAX_THREAD_HOSTS:
+        msg = f"Ask for at most {_MAX_THREAD_HOSTS} hosts"
+        raise ValueError(msg)
+    return hosts
+
+
 def refused_hosts_note(sandbox: Sandbox, seen: int) -> str:
     """Tell the agent which hosts a command was refused, or ``""``.
 
@@ -307,22 +328,26 @@ class RequestHostAccessTool(Tool):
     def approval_category(self) -> str:
         return HOST_ACCESS_CATEGORY
 
+    def approval_problem(self, arguments: dict[str, Any]) -> str:
+        """Why this request cannot be granted, so nobody is asked about it, or ``""``."""
+        try:
+            requested_thread_hosts(arguments)
+        except ValueError as exc:
+            return str(exc)
+        return ""
+
     def approval_summary(self, arguments: dict[str, Any]) -> str:
-        hosts = ", ".join(_hosts(arguments)[:_MAX_THREAD_HOSTS]) or "(no host named)"
+        try:
+            hosts = ", ".join(requested_thread_hosts(arguments))
+        except ValueError as exc:
+            return f"Invalid host request: {exc}"
         reason = str(arguments.get("reason", "")).strip()
         return f"Let this thread reach {hosts} until its run ends. {reason}".strip()
 
     async def execute(self, arguments: dict[str, Any], sandbox: Sandbox) -> ToolResult:
         """Add the hosts to the sandbox's allowlist; the user has already approved."""
-        raw = _hosts(arguments)
-        if not raw:
-            return ToolResult(output="", error="Name at least one host", exit_code=1)
-        if len(raw) > _MAX_THREAD_HOSTS:
-            return ToolResult(
-                output="", error=f"Ask for at most {_MAX_THREAD_HOSTS} hosts", exit_code=1
-            )
         try:
-            hosts = [validate_thread_host(host) for host in raw]
+            hosts = requested_thread_hosts(arguments)
         except ValueError as exc:
             return ToolResult(output="", error=str(exc), exit_code=1)
         if not getattr(sandbox, "supports_network_modes", False):

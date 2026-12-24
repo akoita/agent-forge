@@ -17,6 +17,9 @@ from agent_forge import config as _config_mod
 CREDENTIALS_FILENAME = "credentials.json"
 _SERVICE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 
+#: Where the GitHub connection kept its own token before one sign-in served both.
+_GITHUB_CONNECTION = "connection.github"
+
 KNOWN_SERVICES: dict[str, tuple[str, ...]] = {
     "github": ("GITHUB_TOKEN", "GH_TOKEN"),
     "pypi": ("PYPI_TOKEN", "TWINE_PASSWORD"),
@@ -33,6 +36,8 @@ class CredentialRecord:
     username: str = ""
     host: str = ""
     updated_at: str = ""
+    asks_each_time: bool = False
+    """The user signed in where Agent Forge promises to ask before each write."""
 
 
 @dataclass(frozen=True)
@@ -127,8 +132,13 @@ class CredentialStore:
         *,
         username: str = "",
         host: str = "",
+        asks_each_time: bool = False,
     ) -> CredentialRecord:
-        """Persist or update credentials for *service*."""
+        """Persist or update credentials for *service*.
+
+        With *asks_each_time*, an agent's pushes and pull requests with this token need a
+        person's answer each time, whatever the approval mode.
+        """
         normalized = normalize_service_name(service)
         cleaned_token = token.strip()
         if not cleaned_token:
@@ -141,6 +151,7 @@ class CredentialStore:
             "username": username.strip(),
             "host": host.strip(),
             "updated_at": updated_at,
+            "asks_each_time": asks_each_time,
         }
         self._save_raw(data)
         return CredentialRecord(
@@ -149,6 +160,7 @@ class CredentialStore:
             username=username.strip(),
             host=host.strip(),
             updated_at=updated_at,
+            asks_each_time=asks_each_time,
         )
 
     def get(self, service: str) -> CredentialRecord | None:
@@ -166,6 +178,7 @@ class CredentialStore:
             username=str(entry.get("username", "")),
             host=str(entry.get("host", "")),
             updated_at=str(entry.get("updated_at", "")),
+            asks_each_time=entry.get("asks_each_time") is True,
         )
 
     def delete(self, service: str) -> bool:
@@ -219,7 +232,37 @@ def resolve_service_token(
 
 def resolve_github_token(*, store: CredentialStore | None = None) -> tuple[str | None, str]:
     """Resolve GitHub token from ``GITHUB_TOKEN``, ``GH_TOKEN``, or host store."""
-    return resolve_service_token("github", env_vars=("GITHUB_TOKEN", "GH_TOKEN"), store=store)
+    active_store = store if store is not None else CredentialStore()
+    token, source = resolve_service_token("github", store=active_store)
+    if token:
+        return token, source
+    earlier = active_store.get(_GITHUB_CONNECTION)
+    return (earlier.token, "store") if earlier is not None else (None, "none")
+
+
+def sign_out(service: str, store: CredentialStore | None = None) -> bool:
+    """Delete the saved sign-in of *service*, returning whether one existed."""
+    active_store = store or CredentialStore()
+    removed = active_store.delete(service)
+    if normalize_service_name(service) == "github":
+        # Otherwise the token the GitHub connection once kept would still be used.
+        removed = active_store.delete(_GITHUB_CONNECTION) or removed
+    return removed
+
+
+def github_sign_in_asks(*, store: CredentialStore | None = None) -> bool:
+    """Whether an agent's write with the current GitHub token needs a person each time.
+
+    True for a sign-in made through Connections or Open PR, which promise to ask. A
+    token from the environment or from ``agent-forge auth`` follows the approval mode.
+    """
+    active_store = store if store is not None else CredentialStore()
+    if resolve_service_token("github", store=active_store)[1].startswith("env:"):
+        return False
+    record = active_store.get("github")
+    if record is not None:
+        return record.asks_each_time
+    return active_store.get(_GITHUB_CONNECTION) is not None
 
 
 def resolve_auth_env_fallback(
@@ -263,22 +306,31 @@ def get_service_status(
     )
 
 
-def import_github_cli_token(*, store: CredentialStore | None = None) -> CredentialRecord:
-    """Import an authenticated GitHub token via ``gh auth token`` into *store*."""
+def github_cli_token() -> str:
+    """Read the GitHub CLI's own token for github.com. Call it only when the user asked.
+
+    Raises:
+        RuntimeError: The GitHub CLI is missing or not signed in.
+    """
     try:
         proc = subprocess.run(
-            ["gh", "auth", "token"],  # noqa: S607
+            ["gh", "auth", "token", "--hostname", "github.com"],  # noqa: S607
             capture_output=True,
             text=True,
             timeout=10,
             check=False,
         )
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         msg = f"GitHub CLI ('gh') is unavailable: {exc}"
         raise RuntimeError(msg) from exc
     if proc.returncode != 0 or not proc.stdout.strip():
         detail = proc.stderr.strip() or "gh auth token returned empty output"
         msg = f"Unable to import token from GitHub CLI: {detail}"
         raise RuntimeError(msg)
+    return proc.stdout.strip()
+
+
+def import_github_cli_token(*, store: CredentialStore | None = None) -> CredentialRecord:
+    """Import an authenticated GitHub token via ``gh auth token`` into *store*."""
     active_store = store if store is not None else CredentialStore()
-    return active_store.set("github", proc.stdout.strip(), host="github.com")
+    return active_store.set("github", github_cli_token(), host="github.com")

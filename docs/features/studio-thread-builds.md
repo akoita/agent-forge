@@ -52,7 +52,7 @@ Set **Check each thread with** in the same settings, for example `mvn -q test`. 
 
 Studio has no per-tool integrations. The agent's prompt states the sandbox's facts, and the model configures each tool from them:
 
-- It may write only in the workspace, `$HOME` and the temp directory. Both stay for the sandbox's lifetime and are private to it.
+- It may write only in the workspace, `$HOME` and the temp directory, all private to it. `$HOME` stays for the sandbox's lifetime. The native Linux sandbox empties the temp directory after each command, so the prompt tells the agent to keep logs under `$HOME`.
 - The user database agrees with `$HOME`: the sandbox user's home in `/etc/passwd` is the sandbox's `$HOME`. A program that asks for its home that way, such as a JVM a build tool starts without the tool's own options, finds the same caches and proxy settings.
 - Toolchains and package caches from your home, such as `~/.gradle/caches`, are mounted read-only.
 - Your `~/.m2/repository` also shows in the sandbox's `$HOME`, at the same place. Large files there are links to your copy, and small files (16 KB or less) are private copies, because tools rewrite small status and metadata files in place. Any tool that reads it finds what you downloaded; its writes and new downloads stay in the sandbox.
@@ -75,6 +75,7 @@ Options you set yourself in `MAVEN_OPTS` are kept after these.
 | You see | Cause | Fix |
 | --- | --- | --- |
 | `command not found` for a tool that works in your terminal | The app started before you installed the tool, or your shell took over 10 seconds to start | Close Studio and open it again. The app reads `PATH`, and nothing else, from your shell when it starts |
+| A version manager says no version is installed or chosen | Its folder is outside the ones the sandbox knows, or a variable moved it | Set the thread's check to call the version you want by its full path |
 | Maven cannot resolve an artifact or plugin | The thread network is off and your `~/.m2/repository` lacks it, for example a test plugin when you never ran the tests | Build and test once on your machine, or pick **Package registries only**. The thread's report says so instead of retrying offline |
 | `quarkus-bom ... (absent)` although you built the project | Your repository has more than 100,000 files, so it is only a tail, which Quarkus ignores | Pick **Package registries only**, or clean old versions out of `~/.m2/repository` |
 | `status code: 403` from the proxy | The host is not a package registry of this project | Answer the thread's network request with **Allow for this run**, or tell the thread which host it needs |

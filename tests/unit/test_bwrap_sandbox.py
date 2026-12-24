@@ -170,6 +170,9 @@ class TestBwrapSandboxExec:
     @pytest.mark.asyncio
     async def test_exec_timeout_kills_process(self, tmp_path: Path) -> None:
         process = AsyncMock()
+        process.returncode = None
+        process.pid = 2**30  # no such process, so it has no descendants
+        process.send_signal = MagicMock()
         process.kill = MagicMock()
         process.communicate = AsyncMock(side_effect=[TimeoutError, (b"", b"")])
 

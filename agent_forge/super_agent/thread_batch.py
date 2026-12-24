@@ -8,18 +8,18 @@ whose lines clash is left out, so the others still land.
 
 from __future__ import annotations
 
-import shutil
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agent_forge.contained_files import UnsafePathError, file_mode, read_file, write_file
 from agent_forge.super_agent.checkout_snapshot import snapshot_checkout
 from agent_forge.super_agent.thread_apply import (
     ApplyError,
     _changed,
+    _check_rel,
     _commit_tree,
     _git,
-    _target,
     _write,
     apply_change,
 )
@@ -53,8 +53,11 @@ class FilesChangedError(ApplyError):
     """The user's files changed after the plan was made, so it was not written."""
 
 
-def _read(path: Path) -> bytes | None:
-    return path.read_bytes() if path.is_file() and not path.is_symlink() else None
+def _read(root: Path, rel: str) -> bytes | None:
+    try:
+        return read_file(root, rel)
+    except (FileNotFoundError, NotADirectoryError, UnsafePathError):
+        return None
 
 
 def _file_in_the_way(folder: Path, rel: str) -> bool:
@@ -65,14 +68,16 @@ def _file_in_the_way(folder: Path, rel: str) -> bool:
 
 def _stage(folder: Path, staging: Path, rel: str) -> None:
     """Copy the user's version of *rel* into the staging directory."""
-    source, target = _target(folder, rel), staging / rel
-    if not (source.is_symlink() or source.exists()):
+    _check_rel(rel)
+    try:
+        data = read_file(folder, rel)
+    except (FileNotFoundError, NotADirectoryError):
         return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if source.is_dir() and not source.is_symlink():
-        target.mkdir(exist_ok=True)
+    except UnsafePathError:
+        # A link or a folder. A folder in its place makes the merge report a clash.
+        (staging / rel).mkdir(parents=True, exist_ok=True)
         return
-    shutil.copy2(source, target, follow_symlinks=False)
+    write_file(staging, rel, data, mode=file_mode(folder, rel))
 
 
 def plan_batch(folder: Path, changes: list[ThreadChange], *, git_cwd: Path) -> BatchPlan:
@@ -101,7 +106,7 @@ def plan_batch(folder: Path, changes: list[ThreadChange], *, git_cwd: Path) -> B
             else:
                 plan.fits[change.ticket_id] = result.applied + result.unchanged
         for rel in sorted({p for paths in plan.fits.values() for p in paths}):
-            before, after = _read(folder / rel), _read(staging / rel)
+            before, after = _read(folder, rel), _read(staging, rel)
             if before == after:
                 continue
             plan.before[rel], plan.after[rel] = before, after
@@ -117,7 +122,9 @@ def write_plan(folder: Path, plan: BatchPlan) -> None:
         FilesChangedError: A file to write changed since the plan was made.
         ApplyError: A file could not be written; the earlier ones were put back.
     """
-    moved = [rel for rel, data in plan.before.items() if _read(_target(folder, rel)) != data]
+    for rel in plan.before:
+        _check_rel(rel)
+    moved = [rel for rel, data in plan.before.items() if _read(folder, rel) != data]
     if moved:
         raise FilesChangedError(
             f"{', '.join(moved[:4])} changed while the threads were being combined. "
@@ -128,13 +135,11 @@ def write_plan(folder: Path, plan: BatchPlan) -> None:
     order = sorted(plan.after, key=lambda rel: plan.after[rel] is not None)
     try:
         for rel in order:
-            _write(
-                _target(folder, rel), plan.after[rel], executable=plan.executable.get(rel, False)
-            )
+            _write(folder, rel, plan.after[rel], executable=plan.executable.get(rel, False))
             done.append(rel)
     except OSError as exc:
         for rel in reversed(done):
-            _write(_target(folder, rel), plan.before[rel], executable=False)
+            _write(folder, rel, plan.before[rel], executable=False)
         raise ApplyError(f"Could not write your files, so nothing was applied: {exc}") from exc
 
 
