@@ -24,6 +24,7 @@ A repository's own `agent-forge.toml` is read from a folder you may have just cl
 | `agent` | `approval_mode`, `system_prompt_path` |
 | `web` | `search_provider`, `search_url`, `search_api_key_env` |
 | `logging`, `queue`, `super_agent`, `skills`, `service` | `log_file`; `backend`, `redis_url`, `worktree_root`; `approval_mode`, `ledger_dir`, `worktree_root`; `extra_dirs`; `host`, `root_dir`, `auth_enabled`, `clients_path`, `allow_local_path_sources` |
+| `verify` | `allow_check_changes` |
 | `plugins` | the whole section: plugin servers and hooks run on your machine |
 | `security` | the whole section |
 
@@ -203,6 +204,16 @@ decision_model = "typesafe/jev-1.14"  # needs OPENROUTER_API_KEY; "" = configure
 decision_min_confidence = 0.6   # below this, the configured LLM answers instead
 ```
 
+### Verified runs
+
+```toml
+[verify]                        # see features/check-integrity.md
+protected_paths = []            # e.g. ["tests", "conftest.py"]: a run that changes one is not verified
+allow_check_changes = false     # let runs change them; user config only
+```
+
+Lists from your user config, the project file, the environment and `--protect-path` are added together.
+
 ### Logging and hosted service
 
 ```toml
@@ -377,6 +388,8 @@ agent-forge acp --approval-mode prompt
 agent-forge list
 agent-forge config        # Show resolved configuration
 ```
+
+`--protect-path tests` with `--verify-command` fails a run that changes the tests; `--allow-check-changes` permits it. See [Protect the check](features/check-integrity.md).
 
 Machine-readable `--output-format json` and the live `stream-json` lines are available in direct mode; queue-backed runs emit human-oriented status. See [Headless automation](features/headless-automation.md).
 

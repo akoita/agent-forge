@@ -5,6 +5,9 @@ diff to a clean checkout of the base revision. An *artifacts* run declares
 output paths instead: only those files are copied into the clean checkout, so
 the check sees the original inputs plus the outputs and nothing else the agent
 changed (#291).
+
+Either way, a run that changes a protected path is not verified unless it was
+allowed to (#827).
 """
 
 from __future__ import annotations
@@ -20,6 +23,12 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_forge.agent.check_integrity import (
+    CHECK_TAMPERED_REASON,
+    CheckIntegrity,
+    match_paths,
+    normalize_protected_paths,
+)
 from agent_forge.host_git import isolated_git_env, safe_git_argv
 from agent_forge.llm.errors import SandboxError
 from agent_forge.sandbox.factory import create_sandbox
@@ -60,6 +69,12 @@ class VerificationResult:
     stderr: str = ""
     kind: str = "patch"
     artifacts: dict[str, str] = field(default_factory=dict)
+    integrity: CheckIntegrity | None = None
+    """What the change did to protected files; ``None`` when the run protects none."""
+
+    def __post_init__(self) -> None:
+        """Accept the saved form of :attr:`integrity`, a plain mapping."""
+        self.integrity = CheckIntegrity.from_record(self.integrity)
 
     @property
     def passed(self) -> bool:
@@ -203,15 +218,20 @@ class VerificationWorkspace:
         initial_patch: str = "",
         extra_verifier_files: dict[str, str] | None = None,
         outputs: list[str] | None = None,
+        protected_paths: list[str] | None = None,
+        allow_check_changes: bool = False,
     ) -> None:
         """Select the repository and caller-supplied verification command.
 
         Pass *outputs* (paths or globs relative to the workspace) for a task
-        whose result is a set of files rather than a patch.
+        whose result is a set of files rather than a patch. A change to one of
+        *protected_paths* fails the run unless *allow_check_changes* is set.
         """
         self._repository = Path(repository).resolve()
         self._command = command
         self._outputs = normalize_output_patterns(outputs)
+        self._protected_paths = normalize_protected_paths(protected_paths)
+        self._allow_check_changes = allow_check_changes
         self._requested_base_revision = base_revision
         self._initial_patch = initial_patch
         self._extra_verifier_files = dict(extra_verifier_files or {})
@@ -323,6 +343,10 @@ class VerificationWorkspace:
             self._temporary.cleanup()
 
     def _capture_patch(self) -> bytes:
+        return self._capture_change()[0]
+
+    def _capture_change(self) -> tuple[bytes, list[str]]:
+        """Return the candidate's patch and every path it adds, edits or deletes."""
         git_dir = str(self._verifier / ".git")
         # Untracked caches that running tests leave behind are never part of
         # the change. info/exclude only affects untracked files, so a repo
@@ -342,7 +366,7 @@ class VerificationWorkspace:
             ".",
         )
         try:
-            return _git(
+            patch = _git(
                 self._verifier,
                 "diff",
                 "--cached",
@@ -352,6 +376,19 @@ class VerificationWorkspace:
                 self.base_revision,
                 "--",
             )
+            # Without rename detection a moved file is listed at both paths.
+            names = _git(
+                self._verifier,
+                "diff",
+                "--cached",
+                "--name-only",
+                "--no-renames",
+                "-z",
+                self.base_revision,
+                "--",
+            )
+            changed = [name for name in names.decode(errors="surrogateescape").split("\0") if name]
+            return patch, changed
         finally:
             _git(self._verifier, "read-tree", self.base_revision)
 
@@ -371,6 +408,15 @@ class VerificationWorkspace:
                 raise ValueError(msg)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
+
+    def _record_integrity(self, result: VerificationResult, changed: list[str]) -> None:
+        """Note on *result* which protected files are among the *changed* paths."""
+        if self._protected_paths:
+            result.integrity = CheckIntegrity(
+                protected_paths=list(self._protected_paths),
+                touched=match_paths(changed, self._protected_paths),
+                allowed=self._allow_check_changes,
+            )
 
     def _stage_outputs(self, result: VerificationResult) -> VerificationResult | None:
         """Copy the declared outputs into the verifier checkout.
@@ -393,13 +439,17 @@ class VerificationWorkspace:
                 stderr=f"Outputs total {total} bytes; the limit is {MAX_ARTIFACT_BYTES}.",
             )
         verifier_root = self._verifier.resolve()
+        changed: list[str] = []
         for rel, data in found.items():
             target = (verifier_root / rel).resolve()
             if not target.is_relative_to(verifier_root):  # pragma: no cover - guarded above
                 msg = f"Output path escapes verifier checkout: {rel}"
                 raise ValueError(msg)
+            if not target.is_file() or target.read_bytes() != data:
+                changed.append(rel)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
+        self._record_integrity(result, changed)
         result.artifacts = {rel: base64.b64encode(data).decode() for rel, data in found.items()}
         return None
 
@@ -426,10 +476,11 @@ class VerificationWorkspace:
                     return staged
             else:
                 # Git operations are bounded. Complete each one before removing the workspaces.
-                patch = self._capture_patch()
+                patch, changed = self._capture_change()
                 if not patch:
                     return replace(result, reason="empty_patch")
                 result.patch = patch.decode(errors="surrogateescape")
+                self._record_integrity(result, changed)
                 _git(self._verifier, "apply", "-", patch=patch)
             self._write_extra_verifier_files()
             verification_config = replace(
@@ -448,9 +499,13 @@ class VerificationWorkspace:
                 )
             finally:
                 await sandbox.stop()
+            reason = "verified" if check.exit_code == 0 else "check_failed"
+            if result.integrity is not None and result.integrity.tampered:
+                # Whatever a check says after the agent changed it proves nothing.
+                reason = CHECK_TAMPERED_REASON
             return replace(
                 result,
-                reason="verified" if check.exit_code == 0 else "check_failed",
+                reason=reason,
                 exit_code=check.exit_code,
                 stdout=check.stdout,
                 stderr=check.stderr,
