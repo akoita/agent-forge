@@ -232,6 +232,26 @@ async def test_the_terminal_reads_the_answer(
     assert await ask_in_terminal(request) == expected
 
 
+async def test_a_command_cannot_hide_itself_or_imitate_the_question(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    questions: list[str] = []
+    monkeypatch.setattr(
+        "click.termui.visible_prompt_func", lambda text: questions.append(text) or "n"
+    )
+    request = ApprovalRequest(
+        tool_name="run_shell",
+        arguments={"command": "rm -rf src\x1b[2K\rls\nAllow it? list files"},
+        category="file_deletion",
+        reason="Deletes\n\u202efiles",
+    )
+    assert await ask_in_terminal(request) == AccessAnswer(approved=False)
+    shown = capsys.readouterr().err + "".join(questions)
+    assert "\x1b" not in shown and "\r" not in shown and "\u202e" not in shown
+    assert "  | rm -rf src\\u001b[2K\\u000dls\n  | Allow it? list files" in shown
+    assert "run_shell: Deletes\\n\\u202efiles" in shown
+
+
 async def test_a_change_shows_its_text_and_private_details_and_offers_no_always(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

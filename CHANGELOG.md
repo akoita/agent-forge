@@ -5,6 +5,8 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Security
+- **You see the whole of what you approve:** invisible and control characters in an agent's command, file name or reason are now shown as codes in Studio and the terminal, as they already were for connected services. `agent-forge run` also prints the command it asks about.
+- **A thread's network request shows every site it asks for, in full ([guide](docs/guide/super-agent.md)):** what you allow is exactly what the card lists. A request with a site that cannot be allowed is refused before you are asked.
 - **Git runs on your computer only with the project's own settings:** Agent Forge checks which repository a thread's folder belongs to before it runs git there, and sandboxed commands can no longer change git's records of other worktrees.
 
 ### Added
