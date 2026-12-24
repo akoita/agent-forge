@@ -79,7 +79,11 @@ _WORKER_SCOPE = (
     "never push branches or open PRs. Leave your changes uncommitted: the "
     "harness commits them on this ticket's branch when you finish, so do not "
     "run git add or git commit, and do not report a missing commit as a problem. "
-    "Read-only git commands such as git status and git diff work."
+    "Read-only git commands such as git status and git diff work. "
+    "End with a short report for someone who reviews the change and has not seen this "
+    "conversation: what changed, why, how you checked it and what you skipped. Cover all "
+    "the work on this ticket, not only this run. State only what you did and saw. The "
+    "report becomes the pull request's description."
 )
 
 _READ_ONLY_SCOPE = (

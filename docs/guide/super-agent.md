@@ -42,6 +42,15 @@ A check may run for 30 minutes. If it needs longer, it is stopped and the thread
 
 Changes arrive uncommitted, so you commit them when you are ready. If your project is on GitHub, Studio offers **Open PR** first instead: each thread becomes a pull request.
 
+Choose **Open PR**, read the title and description, change what you want, then choose **Open pull request**. The description says what changed, why, and how it was checked. Nothing is posted before you choose it.
+
+The first time, it also asks you to sign in to GitHub, right on the thread. Then it opens the pull request:
+
+- **Use the GitHub CLI sign-in** appears if you already use GitHub's `gh` command. Agent Forge copies that sign-in only when you choose this.
+- Or follow the link to **create a token**. The permissions are already chosen: pick your repository, create the token, and paste it.
+
+The agents can use the same sign-in, and must ask you before they push or change anything on GitHub.
+
 ## Is it slow or stuck?
 
 Choose **Open** on the thread and look under **What it is doing**. It says how long the command has run, when it stops by itself, and what it downloaded or printed last.

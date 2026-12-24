@@ -10,6 +10,7 @@ import type {
   SwarmDetailResponse,
   ThreadBatch,
   ThreadFolder,
+  GitHubSignInChoice,
   ThreadIntegration,
   ThreadNetwork,
   ThreadSettings,
@@ -81,6 +82,7 @@ export interface ChatPanelProps {
   onCancelThread?: (id: string) => void;
   onIntegrateThread?: (id: string) => void;
   onOpenThreadPullRequest?: (id: string) => void;
+  onSignInForPullRequest?: (id: string, choice: GitHubSignInChoice) => Promise<void>;
   /** Apply a thread's change to your files as uncommitted edits. */
   onApplyThread?: (id: string) => void;
   /** The last threads applied together, for its progress and Undo. */
@@ -153,6 +155,7 @@ export function ChatPanel({
   onCancelThread,
   onIntegrateThread,
   onOpenThreadPullRequest,
+  onSignInForPullRequest,
   onApplyThread,
   batch,
   onApplyThreads,
@@ -332,6 +335,9 @@ export function ChatPanel({
       onReviewDiff: onReviewThreadDiff ? () => onReviewThreadDiff(thread) : undefined,
       onIntegrate: onIntegrateThread ? () => onIntegrateThread(thread.id) : undefined,
       onOpenPullRequest: onOpenThreadPullRequest ? () => onOpenThreadPullRequest(thread.id) : undefined,
+      onSignIn: onSignInForPullRequest
+        ? (choice: GitHubSignInChoice) => onSignInForPullRequest(thread.id, choice)
+        : undefined,
       onApply: onApplyThread ? () => onApplyThread(thread.id) : undefined,
       onPull,
       folder,
@@ -344,6 +350,7 @@ export function ChatPanel({
       onApplyThreadWithMarkers,
       onIntegrateThread,
       onOpenThreadPullRequest,
+      onSignInForPullRequest,
       onPull,
       onResolveThread,
       onReviewThreadDiff,
@@ -459,6 +466,7 @@ export function ChatPanel({
       onCancel={onCancelThread ? () => onCancelThread(selectedThreadId) : undefined}
       onIntegrate={onIntegrateThread ? () => onIntegrateThread(selectedThreadId) : undefined}
       onOpenPullRequest={onOpenThreadPullRequest ? () => onOpenThreadPullRequest(selectedThreadId) : undefined}
+      onSignIn={onSignInForPullRequest ? (choice) => onSignInForPullRequest(selectedThreadId, choice) : undefined}
       onApply={onApplyThread ? () => onApplyThread(selectedThreadId) : undefined}
       onPull={onPull}
       folder={folder}

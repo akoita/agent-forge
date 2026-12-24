@@ -27,8 +27,10 @@ if TYPE_CHECKING:
 
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
+    from agent_forge.connections.github_sign_in import SignInOffer
     from agent_forge.orchestration.super_agent import Ticket, TicketLedger
     from agent_forge.super_agent.super_dispatch import DispatchFn
+    from agent_forge.super_agent.thread_pr_text import PullRequestText
 
     #: Opens a pull request for a branch and returns its URL. Tests pass a fake.
     PullRequestOpener = Callable[..., Awaitable[str]]
@@ -140,6 +142,14 @@ class ThreadError(Exception):
         self.status_code = status_code
 
 
+class ThreadSignInError(ThreadError):
+    """A pull request waits for the user to sign in to GitHub in one of the offered ways."""
+
+    def __init__(self, message: str, offer: SignInOffer) -> None:
+        super().__init__(message)
+        self.offer = offer
+
+
 @dataclass
 class _ActivityItem:
     at: float
@@ -170,6 +180,8 @@ class _ThreadRuntime:
     model: str | None = None
     #: Why the last merge did not happen, or a note about the merge, shown on the thread.
     integration: dict[str, Any] | None = None
+    # What the user wrote for the pull request, and the commit it describes.
+    pr_text: tuple[Any, PullRequestText] | None = None
     #: The finished run is merging into the current branch right now.
     merging: bool = False
     #: Clashes the thread resolved on its own since its work last reached the user's files.
@@ -396,6 +408,8 @@ class _ThreadServiceState:
         def _rt(self, ticket_id: str) -> _ThreadRuntime: ...
 
         def _summary(self, ticket: Ticket) -> dict[str, Any]: ...
+
+        def _worker_messages(self, ticket: Ticket) -> list[Any]: ...
 
         @staticmethod
         def _is_thread(ticket: Ticket) -> bool: ...

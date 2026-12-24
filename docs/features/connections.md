@@ -21,6 +21,8 @@ Runs without asking: actions_get, actions_list, get_job_logs, get_label, issue_r
 Asks you each time: add_issue_comment, create_pull_request, issue_write, ...
 ```
 
+That sign-in is also the one [**Open PR**](studio-land-threads.md#sign-in-to-github) uses, whichever asked for it first.
+
 Then ask for what you want, for example "open an issue about this crash". The agent works only in the repository that the project's `origin` remote names.
 
 In a public repository, the agent sees only text from people who can push to it. This keeps a stranger's issue from steering it.
@@ -72,7 +74,7 @@ Studio and the CLI work on the same connections, so a change in one shows in the
 | `agent-forge connections show NAME` | Test one, and show what an agent may do with it in this project |
 | `agent-forge connections review NAME` | Look at a server's tools again, or change a program's free commands. New or changed server tools stay off until you do |
 | `agent-forge connections sign-in NAME` | Sign in again, or replace the token |
-| `agent-forge connections remove NAME` | Disconnect, and delete the sign-in from this computer |
+| `agent-forge connections remove NAME` | Disconnect, and delete the sign-in from this computer. For GitHub, **Open PR** is signed out too |
 
 ## What runs, what asks
 
@@ -128,6 +130,7 @@ Connections are in `~/.agent-forge/connections.json`. Tokens are in `credentials
 | --- | --- |
 | `Not signed in` | Run `agent-forge connections sign-in NAME` |
 | `HTTP 401` or `403` | The token expired or lacks a permission. Sign in again with a new one |
+| `It needs read and write access to Contents` or `Pull requests` | Add that permission to the token on GitHub, or sign in with a new one |
 | `This project has no origin remote on github.com` | The connection works only in a project whose `origin` is on GitHub |
 | `There is no program called ...` | Install the tool, or give its full path |
 | `New: review it` or `Changed since you reviewed it` | Run `agent-forge connections review NAME` |

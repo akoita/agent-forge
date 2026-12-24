@@ -32,6 +32,15 @@ Find the message or the problem, then the fix. Studio's error cards also have bu
 | The provider could not be reached | Check your internet connection or company network. |
 | The conversation no longer fits the model's context | Choose **Start a new conversation**, and say briefly where you were. |
 
+## GitHub
+
+| Message | What to do |
+| --- | --- |
+| Sign in to GitHub to open this pull request | Sign in on the thread. Studio then opens the pull request. |
+| Your GitHub sign-in is not allowed to do this. It needs read and write access to **Contents** or **Pull requests** | Your token lacks that permission. On GitHub, edit the token and add it, or create a new one from the link on the thread. |
+| This sign-in cannot reach your repository | The token does not include this repository, or your organization must approve it. Edit the token on GitHub. |
+| The token in `GITHUB_TOKEN` is not allowed to do this | That variable comes before your sign-in. Fix it or remove it, then start Studio again. |
+
 ## Results
 
 | Problem | What to do |

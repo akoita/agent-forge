@@ -11,6 +11,7 @@ import { FileExplorer } from "../FileExplorer";
 import { ExtensionsPanel } from "../ExtensionsPanel";
 import { MemoryPanel } from "../MemoryPanel";
 import { OpenProject } from "../OpenProject";
+import { PullRequestDialog } from "../PullRequestDialog";
 import { ResizeHandle } from "../ResizeHandle";
 import { SessionSidebar } from "../SessionSidebar";
 import { EditorColumn } from "./EditorColumn";
@@ -292,8 +293,9 @@ export function Workbench() {
             onCancelThread={client.cancelThread ? superAgent.cancel : undefined}
             onIntegrateThread={client.integrateThread ? (id) => void superAgent.integrate(id) : undefined}
             onOpenThreadPullRequest={
-              client.openThreadPullRequest ? (id) => void superAgent.openPullRequest(id) : undefined
+              client.getPullRequestText ? (id) => void superAgent.preparePullRequest(id) : undefined
             }
+            onSignInForPullRequest={client.signInAndOpenPullRequest ? superAgent.signInAndOpenPullRequest : undefined}
             onApplyThread={client.applyThread ? (id) => void superAgent.apply(id) : undefined}
             batch={superAgent.batch}
             onApplyThreads={
@@ -347,6 +349,15 @@ export function Workbench() {
 
         <EditorColumn visible={editorVisible} />
       </div>
+      {superAgent.pullRequest ? (
+        <PullRequestDialog
+          key={superAgent.pullRequest.threadId}
+          text={superAgent.pullRequest.text}
+          busy={superAgent.busy}
+          onOpen={(text) => void superAgent.openPullRequest(superAgent.pullRequest!.threadId, text)}
+          onClose={superAgent.closePullRequest}
+        />
+      ) : null}
     </div>
   );
 }

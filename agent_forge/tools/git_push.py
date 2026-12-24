@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.auth import scrub_secret
 from agent_forge.host_git import safe_git_argv
-from agent_forge.tools.base import Tool, ToolResult
-from agent_forge.tools.git_common import github_token, validate_ref_name
+from agent_forge.tools.base import ToolResult
+from agent_forge.tools.git_common import GitHubWriteTool, github_token, validate_ref_name
 
 if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
@@ -60,7 +60,7 @@ async def _run_host_git(
     )
 
 
-class GitPushTool(Tool):
+class GitPushTool(GitHubWriteTool):
     """Push a committed branch to a remote repository from the host."""
 
     #: Stop lets git finish: a killed git leaves its lock behind.
@@ -75,6 +75,11 @@ class GitPushTool(Tool):
         return (
             "Push the current or specified committed branch to a Git remote using host credentials"
         )
+
+    def approval_summary(self, arguments: dict[str, Any]) -> str:
+        """What the person is asked."""
+        force = "Force-push" if arguments.get("force_with_lease") else "Push"
+        return f"{force} a branch: git_push"
 
     @property
     def parameters(self) -> dict[str, Any]:

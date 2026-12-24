@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.private_details import without_private_details
+from agent_forge.connections.github_sign_in import explain_refusal
 from agent_forge.host_git import safe_git_argv
 from agent_forge.tools.create_pr import CreatePRTool
 from agent_forge.tools.git_common import github_token, parse_github_repo
@@ -28,6 +29,18 @@ _PR_URL_RE = re.compile(r"https://github\.com/\S+/pull/\d+")
 
 class PullRequestError(RuntimeError):
     """The pull request could not be opened; the message says why, in plain words."""
+
+
+class GitHubSignInError(PullRequestError):
+    """There is no GitHub sign-in, or GitHub refused the saved one.
+
+    Attributes:
+        repo: The ``owner/name`` the sign-in is for.
+    """
+
+    def __init__(self, message: str, *, repo: str) -> None:
+        super().__init__(message)
+        self.repo = repo
 
 
 @dataclass
@@ -50,6 +63,24 @@ def _git(root: Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
+def github_repo(root: Path) -> str:
+    """The ``owner/name`` of *root*'s ``origin`` on GitHub.
+
+    Raises:
+        PullRequestError: There is no ``origin``, or it is not on GitHub.
+    """
+    try:
+        remote_url = _git(root, "remote", "get-url", "origin")
+    except PullRequestError as exc:
+        raise PullRequestError(
+            "This folder has no 'origin' remote to open a pull request on."
+        ) from exc
+    try:
+        return parse_github_repo(remote_url)
+    except ValueError as exc:
+        raise PullRequestError("Pull requests need an 'origin' remote on GitHub.") from exc
+
+
 async def open_pull_request(root: Path, *, branch: str, title: str, body: str) -> str:
     """Push *branch* to ``origin`` and open a pull request into the current branch.
 
@@ -63,39 +94,40 @@ async def open_pull_request(root: Path, *, branch: str, title: str, body: str) -
         The pull request's URL.
 
     Raises:
-        PullRequestError: No GitHub remote, no token, or GitHub refused it.
+        GitHubSignInError: There is no sign-in, or GitHub refused the saved one.
+        PullRequestError: No GitHub remote, or GitHub refused the pull request.
     """
-    try:
-        remote_url = _git(root, "remote", "get-url", "origin")
-    except PullRequestError as exc:
-        raise PullRequestError(
-            "This folder has no 'origin' remote to open a pull request on."
-        ) from exc
-    try:
-        repo = parse_github_repo(remote_url)
-    except ValueError as exc:
-        raise PullRequestError("Pull requests need an 'origin' remote on GitHub.") from exc
+    repo = github_repo(root)
     base = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
     if base == "HEAD":
         raise PullRequestError(
             "Check out a branch first: the pull request needs one to merge into."
         )
+    if not github_token():  # before the push, so that nothing is half done
+        raise GitHubSignInError("Sign in to GitHub to open this pull request.", repo=repo)
     host = _HostOnly(str(root))
     sandbox: Sandbox = host  # type: ignore[assignment]
     pushed = await GitPushTool().execute(
         {"remote": "origin", "branch": branch, "set_upstream": False}, sandbox
     )
     if pushed.exit_code != 0:
-        raise PullRequestError(f"Could not push {branch}: {pushed.error}")
+        raise _failure(f"Could not push {branch}: {pushed.error}", repo, needs="Contents")
     title = without_private_details(title, project_folder=root)
     body = without_private_details(body, project_folder=root)
     created = await CreatePRTool().execute(
         {"title": title, "body": body, "head": branch, "base": base, "repo": repo}, sandbox
     )
     if created.exit_code != 0:
-        raise PullRequestError(created.error or "GitHub did not open the pull request.")
+        raise _failure(
+            created.error or "GitHub did not open the pull request.", repo, needs="Pull requests"
+        )
     match = _PR_URL_RE.search(created.output)
     return match.group(0) if match else created.output.strip()
+
+
+def _failure(error: str, repo: str, *, needs: str) -> PullRequestError:
+    message, sign_in_helps = explain_refusal(error, repo, needs=needs)
+    return GitHubSignInError(message, repo=repo) if sign_in_helps else PullRequestError(message)
 
 
 def _remote_kind(root: Path) -> str:
@@ -294,9 +326,11 @@ def pull_current_branch(root: Path) -> str:
 
 
 __all__ = [
+    "GitHubSignInError",
     "IssueComments",
     "PullRequestError",
     "folder_info",
+    "github_repo",
     "open_pull_request",
     "pull_current_branch",
     "pull_request_state",

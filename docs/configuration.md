@@ -422,6 +422,13 @@ agent-forge auth logout github
 
 `git_push`, `create_pr`, and HTTP MCP transports (`auth_env`) check environment variables first and fall back to the host credential store.
 
+How you signed in to GitHub decides whether an agent's `git_push` and `create_pr` ask:
+
+| Sign-in | An agent's push or pull request |
+| --- | --- |
+| Connect GitHub, or **Open PR** | Asks every time, at every access level. Refused when nobody can answer |
+| `GITHUB_TOKEN`, `GH_TOKEN`, `agent-forge auth login github` or `auth import-gh` | Follows the approval mode, so `auto` runs it without asking |
+
 ## Interactive Chat & Session Management (`agent-forge chat` / `session`)
 
 ```bash
