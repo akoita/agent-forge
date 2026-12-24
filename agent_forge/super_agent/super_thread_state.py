@@ -91,6 +91,15 @@ _RESOLVE_NOTE = (
 )
 
 
+def _host_run_text(files: list[str]) -> str:
+    """Why a change that holds *files* does not land by itself."""
+    more = f" and {len(files) - 3} more" if len(files) > 3 else ""
+    return (
+        f"it changes {', '.join(files[:3])}{more}. Your editor or Agent Forge can run what is "
+        "there on your computer, so read it before you merge or apply"
+    )
+
+
 def _files_phrase(files: list[str]) -> str:
     """``a, b, c`` with at most four names, then ``and N more``."""
     shown = ", ".join(files[:4])

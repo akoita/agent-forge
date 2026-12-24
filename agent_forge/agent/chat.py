@@ -71,6 +71,7 @@ from agent_forge.super_agent.turn_roles import (
     keep_turn_role,
 )
 from agent_forge.tools.update_plan import UpdatePlanTool
+from agent_forge.visible_text import one_line
 from agent_forge.workspace_history import WorkspaceHistory
 
 if TYPE_CHECKING:
@@ -1289,7 +1290,7 @@ async def _attach_repl_event_handlers(
     async def _on_approval_requested(event: Event) -> None:
         tool_name = str(event.data.get("tool_name", "tool"))
         prefix = "[code-mode] " if event.data.get("code_mode") else ""
-        reason = str(event.data.get("reason", "")).strip()
+        reason = one_line(str(event.data.get("reason", "")).strip())
         msg = (
             f"  [?] {prefix}Approval needed for {tool_name}: {reason}"
             if reason

@@ -24,7 +24,7 @@ from agent_forge.super_agent.checkout_git import (
     commit_checkout,
     unstage_checkout,
 )
-from agent_forge.super_agent.super_thread_state import CHAT_ID_KEY
+from agent_forge.super_agent.super_thread_state import CHAT_ID_KEY, _host_run_text
 from agent_forge.super_agent.super_threads import ThreadError, ThreadService
 from agent_forge.super_agent.supervisor_files import workspace_read_tools
 from agent_forge.super_agent.swarm_plans import (
@@ -386,6 +386,15 @@ def _str_arg(arguments: dict[str, Any], key: str) -> str:
 _ID_PARAM = {"type": "string", "description": "Thread id, for example tkt-1a2b3c4d5e."}
 
 
+def _refuse_host_run_files(files: list[str]) -> None:
+    """Refuse to land files that run on the user's computer: only the user decides that."""
+    if files:
+        raise ThreadError(
+            f"You cannot land this: {_host_run_text(files)}. Tell the user which files "
+            "these are and to land the work themselves, from its card or with /threads."
+        )
+
+
 @dataclass
 class _Actions:
     """The supervisor tools' actions over one workspace."""
@@ -512,7 +521,9 @@ class _Actions:
         return f"Cancelled: {_thread_line(item)}"
 
     async def integrate(self, args: dict[str, Any]) -> str:
-        item = await self.service.integrate_thread(self.workspace, _str_arg(args, "thread_id"))
+        thread_id = _str_arg(args, "thread_id")
+        _refuse_host_run_files(await self.service.host_run_files(self.workspace, [thread_id]))
+        item = await self.service.integrate_thread(self.workspace, thread_id)
         blocked = item.get("integration")
         if blocked:
             return (
@@ -528,8 +539,10 @@ class _Actions:
         return f"Pull request: {item.get('pr_url', '')}\n{_thread_line(item)}"
 
     async def apply(self, args: dict[str, Any]) -> str:
+        thread_id = _str_arg(args, "thread_id")
+        _refuse_host_run_files(await self.service.host_run_files(self.workspace, [thread_id]))
         item = await self.service.apply_thread(
-            self.workspace, _str_arg(args, "thread_id"), markers=bool(args.get("markers"))
+            self.workspace, thread_id, markers=bool(args.get("markers"))
         )
         blocked = item.get("integration")
         if blocked:
@@ -540,7 +553,9 @@ class _Actions:
         ids = args.get("thread_ids")
         if not isinstance(ids, list) or not ids:
             raise ThreadError("Name the threads to apply in thread_ids.")
-        batch = await self.service.apply_threads(self.workspace, [str(i) for i in ids])
+        thread_ids = [str(i) for i in ids]
+        _refuse_host_run_files(await self.service.host_run_files(self.workspace, thread_ids))
+        batch = await self.service.apply_threads(self.workspace, thread_ids)
         output = str(batch.get("output") or "")
         return str(batch["detail"]) + (f"\nEnd of the check output:\n{output}" if output else "")
 
@@ -883,6 +898,7 @@ class _SwarmActions:
             await self.swarms.select(
                 self.workspace, swarm_id, thread_id, by="user", reason="approved in chat"
             )
+        _refuse_host_run_files(await self.swarms.host_run_files(self.workspace, swarm_id))
         item = await self.swarms.integrate(self.workspace, swarm_id)
         return f"Integration result: {_swarm_line(item)}"
 

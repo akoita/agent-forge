@@ -10,6 +10,7 @@ import click
 
 from agent_forge.agent.access import AccessAnswer, can_remember, shell_command
 from agent_forge.agent.approvals import CONNECTION_CHANGE_CATEGORY, suggest_command_pattern
+from agent_forge.visible_text import one_line, quoted_lines, visible_text
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -80,6 +81,13 @@ async def ask_in_terminal(request: ApprovalRequest) -> AccessAnswer:
     return await asyncio.to_thread(_ask, request)
 
 
+def _show(request: ApprovalRequest) -> None:
+    """Print what the agent wants. Its text cannot hide or imitate the rest."""
+    click.echo(one_line(f"{request.tool_name}: {request.reason}"), err=True)
+    if command := shell_command(request):
+        click.echo("\n".join(quoted_lines(command)), err=True)
+
+
 def _ask(request: ApprovalRequest) -> AccessAnswer:
     if request.category == CONNECTION_CHANGE_CATEGORY or request.private_details:
         # What leaves the computer is shown in full, and each time.
@@ -88,18 +96,16 @@ def _ask(request: ApprovalRequest) -> AccessAnswer:
         shown = render_change(request.reason, request.arguments, request.private_details)
         click.echo(shown, err=True)
         return AccessAnswer(click.confirm("Do it?", default=False, err=True))
-    click.echo(f"{request.tool_name}: {request.reason}", err=True)
+    _show(request)
     command = shell_command(request)
     pattern = suggest_command_pattern(command) if command else ""
-    if command:
-        click.echo(f"  {command}", err=True)
     choices, words = ["y", "n"], ["[y]es", "[n]o"]
     if can_remember(request.category):
         choices.append("a")
         words.append(f"[a]lways allow {request.category}")
     if pattern:
         choices.append("p")
-        words.append(f"allow commands like [p] {pattern}")
+        words.append(f"allow commands like [p] {visible_text(pattern)}")
     answer = click.prompt(
         f"Allow it? {', '.join(words)}",
         type=click.Choice(choices, case_sensitive=False),

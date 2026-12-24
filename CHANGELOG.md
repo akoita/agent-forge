@@ -4,7 +4,19 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.24.4] - 2026-12-24
+
+This security release tightens what an agent's work can do to your computer. Update every installed version.
+
+**On the desktop app 0.23.0 or later?** Click the update button in the top bar. From 0.24.0 or later, your open projects come back by themselves; from 0.23.0 or 0.23.1, you may have to open them again. From 0.22.0 or older, download and run the installer by hand.
+
+**Using the command line or the SDK?** Install the new wheel from this release.
+
 ### Security
+- **Work that your editor or Agent Forge could run waits for you ([guide](docs/guide/super-agent.md#when-a-thread-needs-you)):** a thread that changes `.vscode`, `.idea`, or this project's hooks or plugins no longer merges or applies by itself, and the Super-Agent cannot land it. Read the change, then choose **Merge** or **Apply** yourself. An agent's edit of project hooks or plugins now asks you first, as editor settings already did.
+- **Agent Forge stays inside your project when it writes your files:** applying a thread's work, rewinding, reviewing changes and saving from the editor no longer follow a link that leads out of the project. An `AGENTS.md` that is a link to a file outside the project is not read ([guide](docs/guide/ask-and-steer.md)); copy the file into the project instead.
+- **You see the whole of what you approve:** invisible and control characters in an agent's command, file name or reason are now shown as codes in Studio and the terminal, as they already were for connected services. `agent-forge run` also prints the command it asks about.
+- **A thread's network request shows every site it asks for, in full ([guide](docs/guide/super-agent.md)):** what you allow is exactly what the card lists. A request with a site that cannot be allowed is refused before you are asked.
 - **Git runs on your computer only with the project's own settings:** Agent Forge checks which repository a thread's folder belongs to before it runs git there, and sandboxed commands can no longer change git's records of other worktrees.
 
 ### Added
