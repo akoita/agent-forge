@@ -1,9 +1,9 @@
 version: 2
 # Patch and minor bumps land as one weekly PR per group and auto-merge once the
 # required `build` check passes (.github/workflows/dependabot-auto-merge.yml).
-# Main does not require PRs to be up to date, so they do not stall as behind.
-# Majors stay one PR each for review. Security fixes skip the groups and the
-# cooldown, so they open at once.
+# Main requires PRs to be up to date, so a green PR waits as behind until its
+# branch is updated. Majors stay one PR each for review. Security fixes skip
+# the groups and the cooldown, so they open at once.
 updates:
   - package-ecosystem: "pip"
     directory: "/"
@@ -39,6 +39,10 @@ updates:
     directory: "/apps/desktop"
     schedule:
       interval: "weekly"
+    # @types/node follows the Node major in .nvmrc (22); raise both together.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     cooldown:
       default-days: 7
     groups:
