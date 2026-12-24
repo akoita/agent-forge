@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from agent_forge.acp.super_thread_state import _outcome_text
-from agent_forge.acp.super_threads import ThreadService
-from agent_forge.acp.supervisor import NullSandbox, create_supervisor_registry
 from agent_forge.orchestration.super_agent_store import load_super_ledger
+from agent_forge.super_agent.super_thread_state import _outcome_text
+from agent_forge.super_agent.super_threads import ThreadService
+from agent_forge.super_agent.supervisor import NullSandbox, create_supervisor_registry
 
 from .test_super_threads import _FakeWorkers, _init_repo
 

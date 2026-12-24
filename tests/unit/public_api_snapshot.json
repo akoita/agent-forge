@@ -14,7 +14,7 @@
   "AgentConfig": {
     "kind": "class",
     "members": {
-      "__init__": "(self, max_iterations: 'int' = 25, max_tokens_per_run: 'int' = 1000000, max_output_tokens: 'int' = 32000, usage_notes: 'bool' = True, refusal_fallback: 'str' = '', model: 'str' = 'gemini-4-hydrogen', provider: 'str' = 'gemini', temperature: 'float' = 0.0, system_prompt: 'str | None' = None, profile_id: 'str | None' = None, approval_mode: 'str' = 'auto', execution_mode: 'str' = 'tool_calling', post_edit_diagnostics: 'bool' = False, max_cost_usd: 'float | None' = None, max_duration_seconds: 'float | None' = None, budget_action: 'str' = 'timeout', context_enabled: 'bool' = True, pricing_overrides: 'dict[str, dict[str, float]]' = <factory>, reasoning_effort: 'str | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None, base_url: 'str | None' = None, hooks: 'list[dict[str, Any]]' = <factory>, otel_enabled: 'bool' = False, otel_capture_content: 'bool' = False, web_tools: 'bool' = False, context_reset_tokens: 'int' = 0, done_condition_file: 'str' = '', judge_enabled: 'bool' = False, judge_model: 'str' = '', judge_max_iterations: 'int' = 8) -> None"
+      "__init__": "(self, max_iterations: 'int' = 25, max_tokens_per_run: 'int' = 1000000, max_output_tokens: 'int' = 32000, usage_notes: 'bool' = True, resume_cut_off_replies: 'bool' = True, refusal_fallback: 'str' = '', model: 'str' = 'gemini-helium', provider: 'str' = 'gemini', temperature: 'float' = 0.0, system_prompt: 'str | None' = None, profile_id: 'str | None' = None, approval_mode: 'str' = 'auto', execution_mode: 'str' = 'tool_calling', post_edit_diagnostics: 'bool' = False, max_cost_usd: 'float | None' = None, max_duration_seconds: 'float | None' = None, budget_action: 'str' = 'timeout', context_enabled: 'bool' = True, pricing_overrides: 'dict[str, dict[str, float]]' = <factory>, reasoning_effort: 'str | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None, base_url: 'str | None' = None, hooks: 'list[dict[str, Any]]' = <factory>, otel_enabled: 'bool' = False, otel_capture_content: 'bool' = False, web_tools: 'bool' = False, context_reset_tokens: 'int' = 0, done_condition_file: 'str' = '', judge_enabled: 'bool' = False, judge_model: 'str' = '', judge_max_iterations: 'int' = 8) -> None"
     }
   },
   "AgentRun": {
@@ -26,16 +26,17 @@
   "ApprovalGate": {
     "kind": "class",
     "members": {
-      "__init__": "(self, mode: 'str' = 'auto', callback: 'ApprovalCallback | None' = None, *, review_every_step: 'bool' = False, callback_categories: 'frozenset[str] | None' = None, allowed_categories: 'frozenset[str]' = frozenset()) -> 'None'",
+      "__init__": "(self, mode: 'str' = 'auto', callback: 'ApprovalCallback | None' = None, *, review_every_step: 'bool' = False, callback_categories: 'frozenset[str] | None' = None, allowed_categories: 'frozenset[str]' = frozenset(), read_only: 'bool' = False) -> 'None'",
       "can_ask": "(self, category: 'str') -> 'bool'",
       "evaluate": "(self, tool_name: 'str', arguments: 'dict[str, Any]', *, tool: 'Any' = None) -> 'tuple[ApprovalRequest | None, ApprovalDecision | None]'",
-      "mode": "(self) -> 'str'"
+      "mode": "(self) -> 'str'",
+      "person_decides": "(self, tool_name: 'str', arguments: 'dict[str, Any]', *, tool: 'Any') -> 'bool'"
     }
   },
   "ApprovalRequest": {
     "kind": "class",
     "members": {
-      "__init__": "(self, tool_name: 'str', arguments: 'dict[str, Any]', category: 'str', reason: 'str', rule: 'str' = '') -> None"
+      "__init__": "(self, tool_name: 'str', arguments: 'dict[str, Any]', category: 'str', reason: 'str', rule: 'str' = '', private_details: 'tuple[PrivateDetail, ...]' = ()) -> None"
     }
   },
   "EventBus": {
@@ -108,7 +109,7 @@
   "LLMConfig": {
     "kind": "class",
     "members": {
-      "__init__": "(self, model: 'str' = 'gemini-4-hydrogen', temperature: 'float' = 0.0, max_tokens: 'int' = 4096, top_p: 'float' = 1.0, timeout_seconds: 'int' = 120, max_retries: 'int | None' = None, cache_key: 'str | None' = None, cache_breakpoint_index: 'int | None' = None, previous_response_id: 'str | None' = None, response_schema: 'dict[str, Any] | None' = None, reasoning_effort: 'str | None' = None, parallel_tool_calls: 'bool | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None) -> None"
+      "__init__": "(self, model: 'str' = 'gemini-helium', temperature: 'float' = 0.0, max_tokens: 'int' = 4096, top_p: 'float' = 1.0, timeout_seconds: 'int' = 120, max_retries: 'int | None' = None, cache_key: 'str | None' = None, cache_breakpoint_index: 'int | None' = None, previous_response_id: 'str | None' = None, response_schema: 'dict[str, Any] | None' = None, reasoning_effort: 'str | None' = None, parallel_tool_calls: 'bool | None' = None, thinking_mode: 'str | None' = None, thinking_budget_tokens: 'int | None' = None, thinking_level: 'str | None' = None, allow_resume: 'Callable[[TokenUsage], bool] | None' = None) -> None"
     }
   },
   "LLMProvider": {
@@ -123,7 +124,7 @@
   "LLMResponse": {
     "kind": "class",
     "members": {
-      "__init__": "(self, content: 'str | None', tool_calls: 'list[ToolCall]' = <factory>, usage: 'TokenUsage' = <factory>, model: 'str' = '', finish_reason: 'str' = '', reported_model: 'str | None' = None, upstream_provider: 'str | None' = None, native_finish_reason: 'str | None' = None, response_id: 'str | None' = None, reasoning_blocks: 'list[dict[str, Any]]' = <factory>, progress: 'str | None' = None) -> None"
+      "__init__": "(self, content: 'str | None', tool_calls: 'list[ToolCall]' = <factory>, usage: 'TokenUsage' = <factory>, model: 'str' = '', finish_reason: 'str' = '', reported_model: 'str | None' = None, upstream_provider: 'str | None' = None, native_finish_reason: 'str | None' = None, response_id: 'str | None' = None, reasoning_blocks: 'list[dict[str, Any]]' = <factory>, progress: 'str | None' = None, context_tokens: 'int | None' = None) -> None"
     }
   },
   "Message": {
@@ -173,6 +174,7 @@
       "is_alive": "(self) -> 'bool'",
       "list_sessions": "(self) -> 'list[SessionSnapshot]'",
       "listening_ports": "(self) -> 'set[int]'",
+      "network_activity": "(self) -> 'dict[str, float] | None'",
       "network_mode": "(self) -> 'str'",
       "network_status": "(self) -> 'dict[str, object]'",
       "open_port": "(self, port: 'int') -> 'PortStream'",
@@ -220,7 +222,8 @@
   "TokenUsage": {
     "kind": "class",
     "members": {
-      "__init__": "(self, prompt_tokens: 'int', completion_tokens: 'int', total_tokens: 'int', cached_prompt_tokens: 'int' = 0, reasoning_tokens: 'int' = 0, reported_cost_usd: 'float | None' = None) -> None"
+      "__init__": "(self, prompt_tokens: 'int', completion_tokens: 'int', total_tokens: 'int', cached_prompt_tokens: 'int' = 0, reasoning_tokens: 'int' = 0, reported_cost_usd: 'float | None' = None) -> None",
+      "budget_tokens": "(self) -> 'int'"
     }
   },
   "Tool": {
@@ -233,6 +236,7 @@
       "name": "(self) -> 'str'",
       "parameters": "(self) -> 'dict[str, Any]'",
       "requires_approval": "(self) -> 'bool'",
+      "sends_text_outside": "(self) -> 'bool'",
       "side_effecting": "(self) -> 'bool'",
       "to_definition": "(self) -> 'ToolDefinition'"
     }

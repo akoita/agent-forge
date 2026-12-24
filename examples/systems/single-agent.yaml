@@ -15,7 +15,7 @@ agents:
     instructions: Fix or implement the requested change cleanly and run pytest before finishing.
     model:
       provider: gemini
-      model: gemini-4-hydrogen
+      model: gemini-helium
       temperature: 0.0
     # A live run leases only the keys an agent declares, from your environment.
     secrets:

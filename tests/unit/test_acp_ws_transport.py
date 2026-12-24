@@ -734,6 +734,74 @@ class TestStudioWithoutWorkspace:
         names = [e["name"] for e in client.get("/workspace/tree").json()["entries"]]
         assert names == ["README.md"]
 
+    def test_a_conversation_without_a_project_gets_its_own_folder(self, tmp_path: Path) -> None:
+        from agent_forge.acp.scratch import scratch_root
+
+        alpha = tmp_path / "alpha"
+        alpha.mkdir()
+        client = TestClient(_make_folderless_app(tmp_path))
+        login = client.post("/auth/session", headers=_auth_headers({"Origin": _TEST_ORIGIN}))
+        csrf = {"X-CSRF-Token": login.json()["csrfToken"]}
+        client.post("/workspace/open", json={"path": str(alpha)}, headers=csrf)
+
+        assert client.post("/workspace/scratch").status_code == 403
+        assert not scratch_root().exists()
+        opened = client.post("/workspace/scratch", headers=csrf)
+        assert opened.status_code == 200
+        root = opened.json()["workspaceRoot"]
+        assert root == str(scratch_root())
+        assert scratch_root().stat().st_mode & 0o077 == 0
+
+        listing = client.get("/workspace/projects").json()
+        assert listing["projects"] == [
+            {"root": str(alpha), "name": "alpha"},
+            {"root": root, "name": "Conversations", "scratch": True},
+        ]
+        # The file list starts closed, and stays as the user leaves it.
+        layout = client.get("/settings/layout").json()["layout"]
+        assert layout["explorerCollapsed"] is True
+        layout["explorerCollapsed"] = False
+        client.post("/settings/layout", json=layout, headers=csrf)
+        client.post("/workspace/scratch", headers=csrf)
+        assert client.get("/settings/layout").json()["layout"]["explorerCollapsed"] is False
+        # The folder picker starts from the launch folder, not from in there.
+        assert client.get("/workspace/browse").json()["path"] == str(tmp_path.resolve())
+
+        # Each conversation's folder is served by itself, and saves the shared layout.
+        from agent_forge.acp.scratch import create_folder
+
+        for name in ("sess_a", "sess_b"):
+            (create_folder(name) / f"{name}.txt").write_text("x", encoding="utf-8")
+        here = {"X-Agent-Forge-Project": f"{root}/sess_a"}
+        tree = client.get("/workspace/tree", headers=here).json()["entries"]
+        assert [e["name"] for e in tree] == ["sess_a.txt"]
+        saved = client.get("/settings/layout", headers=here).json()["layout"]
+        assert saved["explorerCollapsed"] is False
+        client.post("/settings/layout", json=saved, headers={**csrf, **here})
+        elsewhere = {"X-Agent-Forge-Project": f"{root}/sess_a/../.."}
+        assert client.get("/workspace/tree", headers=elsewhere).status_code == 409
+        assert len(client.get("/workspace/projects").json()["projects"]) == 2
+
+        # Closed, it is not offered as a recent project.
+        closed = client.post("/workspace/projects/close", json={"path": root}, headers=csrf)
+        assert [p["root"] for p in closed.json()["projects"]] == [str(alpha)]
+        assert closed.json()["recent"] == []
+        assert client.get("/workspace/tree", headers=here).status_code == 409
+
+    def test_scratch_folder_stays_out_of_the_key_folder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from agent_forge.acp.scratch import scratch_root
+        from agent_forge.sandbox.base import validate_ro_bind_path
+
+        monkeypatch.delenv("AGENT_FORGE_STUDIO_CONVERSATIONS_DIR")
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+        assert scratch_root() == tmp_path.resolve() / "agent-forge" / "conversations"
+        monkeypatch.setenv("XDG_DATA_HOME", "relative")
+        assert not scratch_root().is_relative_to(tmp_path)
+        assert "relative" not in scratch_root().parts
+        assert validate_ro_bind_path(str(scratch_root()))
+
     def test_several_projects_stay_open_and_requests_pick_one(self, tmp_path: Path) -> None:
         alpha = tmp_path / "alpha"
         beta = tmp_path / "beta"

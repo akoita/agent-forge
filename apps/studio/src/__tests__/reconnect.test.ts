@@ -79,10 +79,33 @@ describe("signing in again after the bridge drops (#464)", () => {
 
   it("asks only once when the bridge no longer knows the browser", async () => {
     const unauthorized = () => new Response("", { status: 401 });
-    const { client, calls } = await connected([unauthorized, unauthorized, unauthorized]);
+    const { client, calls } = await connected([
+      unauthorized, // the request
+      unauthorized, // the remembered browser
+      unauthorized, // the token this page connected with
+      unauthorized, // the next request
+      () => ok({ csrfToken: "c9" }),
+    ]);
+    const changes: boolean[] = [];
+    client.onSignInChange((signedIn) => changes.push(signedIn));
     await expect(client.listProjects()).rejects.toThrow();
     await expect(client.listProjects()).rejects.toThrow();
     expect(calls.filter((c) => c.url === "/auth/session/resume")).toHaveLength(1);
+    expect(changes).toEqual([false]);
+    // Another tab signed this browser in: trying again brings the page back.
+    await expect(client.reauthenticate()).resolves.toBe("ok");
+    expect(changes).toEqual([false, true]);
+  });
+
+  it("does not call a busy bridge a sign-out", async () => {
+    const { client } = await connected([
+      () => new Response("", { status: 401 }),
+      () => new Response("", { status: 429 }),
+    ]);
+    const changes: boolean[] = [];
+    client.onSignInChange((signedIn) => changes.push(signedIn));
+    await expect(client.listProjects()).rejects.toThrow();
+    expect(changes).toEqual([]);
   });
 
   it("signs the remembered browser out even when its session has ended", async () => {

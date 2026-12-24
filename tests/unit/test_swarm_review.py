@@ -7,25 +7,25 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_forge.acp.super_swarms import SwarmError, SwarmService
-from agent_forge.acp.super_threads import ThreadService
-from agent_forge.acp.swarm_review import (
+from agent_forge.agent.subagent import build_read_only_registry
+from agent_forge.orchestration.super_agent import TicketKind, TicketState
+from agent_forge.orchestration.super_agent_store import load_super_ledger
+from agent_forge.super_agent.super_swarms import SwarmError, SwarmService
+from agent_forge.super_agent.super_threads import ThreadService
+from agent_forge.super_agent.swarm_review import (
     dedupe_claims,
     fix_instructions,
     parse_claims,
     parse_verdict,
     reviewer_instructions,
 )
-from agent_forge.agent.subagent import build_read_only_registry
-from agent_forge.orchestration.super_agent import TicketKind, TicketState
-from agent_forge.orchestration.super_agent_store import load_super_ledger
 from agent_forge.tools import create_default_registry
 from tests.unit.test_super_swarms import _config, _init_repo
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult
+    from agent_forge.super_agent.super_dispatch import DispatchRequest, DispatchResult
 
 _CLAIMS = """I read app.py.
 
@@ -254,7 +254,7 @@ def test_report_becomes_one_fix_thread(repo: Path) -> None:
 
 
 def test_supervisor_runs_a_review_and_turns_it_into_a_fix_thread(repo: Path) -> None:
-    from agent_forge.acp.supervisor import NullSandbox, create_supervisor_registry
+    from agent_forge.super_agent.supervisor import NullSandbox, create_supervisor_registry
 
     async def scenario() -> None:
         texts = {

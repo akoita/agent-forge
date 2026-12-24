@@ -120,6 +120,11 @@ class Tool(ABC):
         return True
 
     @property
+    def sends_text_outside(self) -> bool:
+        """Whether the arguments go to an outside service, so private details stay out."""
+        return False
+
+    @property
     def requires_approval(self) -> bool:
         """Whether invoking this tool always requires an explicit ``ApprovalGate`` check."""
         return False

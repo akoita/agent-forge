@@ -10,12 +10,15 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
 from agent_forge import __version__
+from agent_forge.acp.model_options import model_option_meta
 from agent_forge.acp.session_admin import kept_turn_cards
 from agent_forge.agent.models import RunState
 from agent_forge.agent.permission_levels import DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_INFO
 from agent_forge.agent.run_limits import strip_note
-from agent_forge.config import ForgeConfig, MCPServerSettings, provider_models
+from agent_forge.config import ForgeConfig, MCPServerSettings
 from agent_forge.llm.base import ImageContent, Role
+from agent_forge.llm.model_choice import cheaper_models, model_providers
+from agent_forge.super_agent.turn_roles import AGENT_ROLE, turn_role
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -135,48 +138,20 @@ def build_session_modes(current_mode_id: str) -> dict[str, Any]:
     }
 
 
-def model_providers(cfg: ForgeConfig) -> dict[str, list[str]]:
-    """Map each configured model id to the providers that serve it.
-
-    Studio lists every provider's default model and every model profile in one
-    picker. Picking one must also switch the provider, or the request goes to
-    the wrong API (for example an OpenRouter model id sent to Gemini).
-
-    Args:
-        cfg: Loaded configuration.
-
-    Returns:
-        Model id to provider names, in configuration order.
-    """
-    mapping: dict[str, list[str]] = {}
-
-    def _add(model: str, provider: str) -> None:
-        cleaned = model.strip()
-        if not cleaned or not provider:
-            return
-        providers = mapping.setdefault(cleaned, [])
-        if provider not in providers:
-            providers.append(provider)
-
-    _add(cfg.agent.default_model, cfg.agent.default_provider)
-    for prov_name, prov in cfg.providers.items():
-        for model in provider_models(prov_name, prov):
-            _add(model, prov_name)
-    for profile in cfg.model_profiles.values():
-        _add(profile.model, profile.provider)
-    return mapping
-
-
 def _model_select_options(
     cfg: ForgeConfig, current_model: str, current_provider: str = ""
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """List model choices, each labeled with the provider that serves it.
 
     The label names the provider so that, for example, Claude through
-    OpenRouter is not mistaken for Claude through the Anthropic API.
+    OpenRouter is not mistaken for Claude through the Anthropic API. ``_meta``
+    adds the company and price, so a client can group the choices.
     """
+    from agent_forge.observability.cost import build_pricing_overrides
+
     seen: set[str] = set()
-    options: list[dict[str, str]] = []
+    options: list[dict[str, Any]] = []
+    overrides = build_pricing_overrides(cfg)
 
     def _add(value: str, provider: str, description: str) -> None:
         cleaned = value.strip()
@@ -184,7 +159,14 @@ def _model_select_options(
             return
         seen.add(cleaned)
         label = f"{cleaned} · {provider}" if provider else cleaned
-        options.append({"value": cleaned, "name": label, "description": description})
+        options.append(
+            {
+                "value": cleaned,
+                "name": label,
+                "description": description,
+                "_meta": model_option_meta(cleaned, provider, overrides),
+            }
+        )
 
     providers = model_providers(cfg)
     current = current_model.strip()
@@ -927,7 +909,7 @@ def _map_thought_or_terminal_event(
             f"({data.get('mode', 'research')}, {tokens:,} tokens{branch_note})",
         )
     if etype == "run.failed":
-        from agent_forge.acp.error_catalog import describe_error
+        from agent_forge.error_catalog import describe_error
 
         info = describe_error(
             str(data.get("error") or etype), error_type=str(data.get("error_type") or "")
@@ -1060,17 +1042,18 @@ def build_replay_updates(
             turn is that turn and not one cut off by a crash.
     """
     updates: list[dict[str, Any]] = []
+    session_role = str(dev_session.metadata.get("role") or AGENT_ROLE)
     for number, turn in enumerate(dev_session.turns, start=1):
         cards = kept_turn_cards(dev_session, number)
-        updates.append(
-            _update_payload(
-                dev_session.id,
-                {
-                    "sessionUpdate": "user_message_chunk",
-                    "content": {"type": "text", "text": turn.prompt},
-                },
-            )
-        )
+        prompt: dict[str, Any] = {
+            "sessionUpdate": "user_message_chunk",
+            "content": {"type": "text", "text": turn.prompt},
+        }
+        role = turn_role(dev_session, number, session_role)
+        if role != session_role:
+            # The user handed this turn to the other agent (RFC-011).
+            prompt["_meta"] = {"agentForge": {"role": role}}
+        updates.append(_update_payload(dev_session.id, prompt))
         ended_early = turn.state != "completed"
         updates.extend(
             _replay_turn_tool_updates(
@@ -1114,16 +1097,17 @@ def build_replay_updates(
             )
     pending = dev_session.metadata.get(PENDING_TURN_KEY)
     if isinstance(pending, dict) and pending.get("prompt") and not live_turn:
-        for kind, text in (
-            ("user_message_chunk", str(pending["prompt"])),
-            ("agent_message_chunk", _CUT_OFF_TEXT),
-        ):
-            updates.append(
-                _update_payload(
-                    dev_session.id,
-                    {"sessionUpdate": kind, "content": {"type": "text", "text": text}},
-                )
-            )
+        prompt = {
+            "sessionUpdate": "user_message_chunk",
+            "content": {"type": "text", "text": str(pending["prompt"])},
+        }
+        if pending.get("role", session_role) != session_role:
+            prompt["_meta"] = {"agentForge": {"role": pending["role"]}}
+        cut_off = {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": _CUT_OFF_TEXT},
+        }
+        updates.extend(_update_payload(dev_session.id, u) for u in (prompt, cut_off))
     return updates
 
 
@@ -1131,51 +1115,16 @@ def build_replay_updates(
 USAGE_NOTIFICATION = "_agentforge/usage"
 
 
-def _blended_price(model: str, config: ForgeConfig) -> float | None:
-    """Return input plus output USD per token for *model*, or ``None`` if unknown."""
-    from agent_forge.observability.cost import build_pricing_overrides, lookup_model_pricing
-
-    rates = lookup_model_pricing(model, pricing_overrides=build_pricing_overrides(config))
-    if not rates:
-        return None
-    return float(rates.get("input_cost_per_token", 0.0)) + float(
-        rates.get("output_cost_per_token", 0.0)
-    )
-
-
-def _model_providers(config: ForgeConfig) -> dict[str, set[str]]:
-    """Map each configured model id to the providers it is configured for."""
-    providers: dict[str, set[str]] = {}
-    for name, settings in config.providers.items():
-        if settings.default_model:
-            providers.setdefault(settings.default_model, set()).add(name)
-    for profile in config.model_profiles.values():
-        providers.setdefault(profile.model, set()).add(profile.provider)
-    return providers
-
-
 def cheaper_model_options(
     current_model: str, provider: str, config: ForgeConfig
 ) -> list[dict[str, str]]:
     """Return the session's model choices priced below *current_model*, cheapest first.
 
-    Only models configured for the session's *provider* qualify, since a model
-    switch keeps the provider. Models without a known price are left out, so
-    the list never suggests a switch it cannot justify.
+    See :func:`~agent_forge.llm.model_choice.cheaper_models` for which models qualify.
     """
-    current = _blended_price(current_model, config)
-    if current is None:
-        return []
-    providers = _model_providers(config)
-    priced: list[tuple[float, dict[str, str]]] = []
-    for option in _model_select_options(config, current_model):
-        value = option["value"]
-        if value == current_model or provider not in providers.get(value, set()):
-            continue
-        price = _blended_price(value, config)
-        if price is not None and price < current:
-            priced.append((price, {"value": value, "name": option["name"]}))
-    return [option for _, option in sorted(priced, key=lambda item: item[0])]
+    names = {o["value"]: o["name"] for o in _model_select_options(config, current_model)}
+    cheaper = cheaper_models(current_model, provider, config)
+    return [{"value": model, "name": names[model]} for model in cheaper if model in names]
 
 
 def build_usage_notification(

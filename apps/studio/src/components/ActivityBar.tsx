@@ -1,42 +1,22 @@
-import {
-  Blocks,
-  BookMarked,
-  ChevronsLeft,
-  ChevronsRight,
-  Columns2,
-  Files,
-  GitCompare,
-  History,
-  Keyboard,
-  KeyRound,
-  MessageSquare,
-  Network,
-  SquareTerminal,
-  SunMoon,
-  type LucideIcon,
-} from "lucide-react";
+import { Blocks, BookMarked, ChevronsLeft, ChevronsRight, Files, History, MessageSquare, type LucideIcon } from "lucide-react";
 import { formatChord, type StudioAction } from "../utils/actions";
+import { HelpMenu } from "./HelpMenu";
+import { SettingsMenu } from "./SettingsMenu";
 
-/**
- * Activity bar slots, top group then bottom group, each naming a registry action.
- * A view that already has a control on screen (the action palette shortcut in the
- * header, the Verify pill and Processes in the status bar) gets no slot here.
- */
-const TOP: { id: string; icon: LucideIcon; label: string }[] = [
-  { id: "view.explorer", icon: Files, label: "Files" },
-  { id: "agent.reviewDiffs", icon: GitCompare, label: "Changes" },
-  { id: "view.agent", icon: MessageSquare, label: "Agent" },
+interface Slot {
+  id: string;
+  icon: LucideIcon;
+  label: string;
+}
+
+/** The one chat, where both agents answer. */
+const CHAT: Slot = { id: "view.agent", icon: MessageSquare, label: "Chat" };
+/** The side panels, which share the one slot beside the chat. */
+const PANELS: Slot[] = [
   { id: "view.sessions", icon: History, label: "Sessions" },
-  { id: "view.terminal", icon: SquareTerminal, label: "Terminal" },
+  { id: "view.explorer", icon: Files, label: "Files" },
   { id: "view.memory", icon: BookMarked, label: "Memory" },
   { id: "view.extensions", icon: Blocks, label: "Extensions" },
-  { id: "view.superAgent", icon: Network, label: "Super-Agent" },
-];
-const BOTTOM: { id: string; icon: LucideIcon; label: string }[] = [
-  { id: "view.focus", icon: Columns2, label: "Focus" },
-  { id: "view.theme", icon: SunMoon, label: "Theme" },
-  { id: "settings.apiKeys", icon: KeyRound, label: "API Keys" },
-  { id: "help.shortcuts", icon: Keyboard, label: "Shortcuts" },
 ];
 
 interface ActivityBarProps {
@@ -52,12 +32,17 @@ interface ActivityBarProps {
 }
 
 /**
- * The vertical bar of views on the left. Every slot is a registry action, so
- * its title, shortcut and enabled state match the command palette.
+ * The rail on the left picks what the left of the window shows: the chat, then
+ * the one panel beside it. What opens on the right (Changes, Terminal) is
+ * toggled in the top bar, whose first button hides this rail, and help and preferences sit in the two menus at its foot. Every slot
+ * is a registry action, so its title, shortcut and enabled state match the
+ * command palette.
  */
 export function ActivityBar({ actions, pressed, badges = {}, live = {}, expanded = false }: ActivityBarProps) {
   const byId = new Map(actions.map((a) => [a.id, a]));
-  const slot = ({ id, icon: Icon, label }: (typeof TOP)[number]) => {
+  const resize = byId.get("view.activityLabels");
+  const ResizeIcon = expanded ? ChevronsLeft : ChevronsRight;
+  const slot = ({ id, icon: Icon, label }: Slot) => {
     const action = byId.get(id);
     if (!action) return null;
     const keys = action.keys ? ` (${formatChord(action.keys)})` : "";
@@ -70,7 +55,7 @@ export function ActivityBar({ actions, pressed, badges = {}, live = {}, expanded
       <button
         key={id}
         type="button"
-        className={`activity-btn${pressed[id] ? " is-active" : ""}`}
+        className={`activity-btn${pressed[id] ? " is-active" : ""}${id === CHAT.id ? " is-place" : ""}`}
         aria-label={label}
         aria-pressed={isToggle ? Boolean(pressed[id]) : undefined}
         title={`${action.title}${keys}${liveText}${waitingText}`}
@@ -84,26 +69,28 @@ export function ActivityBar({ actions, pressed, badges = {}, live = {}, expanded
       </button>
     );
   };
-  const labels = byId.get("view.activityLabels");
-  const Chevrons = expanded ? ChevronsLeft : ChevronsRight;
   return (
     <nav className={`activity-bar${expanded ? " is-expanded" : ""}`} aria-label="Views">
-      <div className="activity-bar-group">{TOP.map(slot)}</div>
       <div className="activity-bar-group">
-        {BOTTOM.map(slot)}
-        {labels ? (
+        {slot(CHAT)}
+        <div className="activity-bar-divider" aria-hidden="true" />
+        {PANELS.map(slot)}
+      </div>
+      <div className="activity-bar-group">
+        {resize ? (
           <button
             type="button"
             className="activity-btn"
-            aria-label={expanded ? "Hide labels" : "Show labels"}
-            aria-expanded={expanded}
-            title={labels.title}
-            onClick={labels.run}
+            aria-label={expanded ? "Collapse" : "Expand"}
+            title={resize.title}
+            onClick={resize.run}
           >
-            <Chevrons size={20} strokeWidth={1.75} aria-hidden="true" />
-            {expanded ? <span className="activity-label">Hide labels</span> : null}
+            <ResizeIcon size={20} strokeWidth={1.75} aria-hidden="true" />
+            {expanded ? <span className="activity-label">Collapse</span> : null}
           </button>
         ) : null}
+        <HelpMenu actions={byId} expanded={expanded} />
+        <SettingsMenu actions={byId} expanded={expanded} />
       </div>
     </nav>
   );

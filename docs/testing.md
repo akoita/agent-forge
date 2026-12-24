@@ -117,12 +117,12 @@ agent-forge replay <run-id-or-jsonl-path> --output-format json
 Run the benchmark corpus once per effort level, with the same tasks, attempts and limits:
 
 ```bash
-python -m agent_forge.eval.harness_ablation --provider anthropic --model claude-sonnet-5-5 \
+python -m agent_forge.eval.harness_ablation --provider anthropic --model claude-sonnet-5-6 \
   --variant default --variant effort_medium --variant effort_low \
   --attempts 3 --max-usd 5 --output-dir /tmp/effort
 ```
 
-`default` sends no effort, so the model uses its own default (`high` on Claude 5.5 models). Each `effort_*` arm sends that level on every call. The run writes `ablation.md` with verified rate, cost, tokens and steps per arm, and stops starting arms once `--max-usd` is spent. The benchmark also honors a profile's own `reasoning_effort` and thinking settings.
+`default` sends no effort, so the model uses its own default (`high` on Claude Sonnet 5.5 and Fable; `medium` on Sonnet 5.6, Opus 5.5, Opus 5.6 and Haiku 5.5). Each `effort_*` arm sends that level on every call. The run writes `ablation.md` with verified rate, cost, tokens and steps per arm, and stops starting arms once `--max-usd` is spent. The benchmark also honors a profile's own `reasoning_effort` and thinking settings.
 
 ## Check queued run outcomes
 

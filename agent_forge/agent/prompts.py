@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from agent_forge.agent.guidelines import format_guidelines
 from agent_forge.sandbox.base import parse_published_port
 from agent_forge.workspace_root import DEFAULT_WORKSPACE_ROOT, normalize_root, workspace_root
 
@@ -25,7 +26,7 @@ You are Agent Forge. {task_guidance}
 ## Rules
 {rules}
 
-## Sandbox
+{guidelines}## Sandbox
 - Backend: {sandbox_backend}
 - Runtime image: {sandbox_image}
 - Network: {network_status}{toolchains_section}
@@ -254,6 +255,7 @@ def render_system_prompt(
     sandbox_persists: bool = False,
     sandbox_preview: bool = False,
     verify_rule: bool = True,
+    guidelines: bool = True,
     toolchains: str = "",
     **template_vars: object,
 ) -> str:
@@ -268,6 +270,7 @@ def render_system_prompt(
         "tool_descriptions": _format_tool_descriptions(tool_definitions),
         "sandbox_backend": sandbox_backend,
         "sandbox_image": sandbox_image,
+        "guidelines": format_guidelines() + "\n\n" if guidelines else "",
         "network_rule": network_rule,
         "network_status": network_status,
         "command_timeout_seconds": command_timeout_seconds,
@@ -329,6 +332,7 @@ def build_system_prompt(
     sandbox_persists: bool = False,
     sandbox_preview: bool = False,
     verify_rule: bool = True,
+    guidelines: bool = True,
     task_guidance: str | None = None,
     toolchains: str = "",
 ) -> str:
@@ -339,7 +343,8 @@ def build_system_prompt(
 
     ``verify_rule=False`` drops the instruction to verify changes, for models
     that check their own work unprompted (#508). The harness's own final
-    verification runs either way.
+    verification runs either way. ``guidelines=False`` drops the shared guidelines,
+    only to measure what they change.
     """
     return render_system_prompt(
         _SYSTEM_PROMPT_TEMPLATE,
@@ -361,6 +366,7 @@ def build_system_prompt(
         sandbox_persists=sandbox_persists,
         sandbox_preview=sandbox_preview,
         verify_rule=verify_rule,
+        guidelines=guidelines,
         task_guidance=(task_guidance or "").strip() or CODING_TASK_GUIDANCE,
         toolchains=toolchains,
     )
@@ -391,7 +397,7 @@ The active profile or the extension instructions below may require more fields.
 4. {network_rule}
 5. Stay within the {workspace_root} directory.
 
-## Sandbox
+{guidelines}## Sandbox
 - Backend: {sandbox_backend}
 - Runtime image: {sandbox_image}
 - Network: {network_status}{toolchains_section}

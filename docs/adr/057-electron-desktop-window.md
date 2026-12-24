@@ -56,7 +56,7 @@ The test machine had no GPU, so a real desktop will narrow the scrolling gap. Wi
 
 ### Security rules
 
-- The page gets no Node.js and no preload script: `contextIsolation`, `sandbox`, `nodeIntegration: false`.
+- The page gets no Node.js, and a preload script only for updates ([ADR-062](062-desktop-app-updates-on-one-click.md)) and to ask the app to quit: `contextIsolation`, `sandbox`, `nodeIntegration: false`.
 - The window stays on the bridge's origin. Other links open in the user's browser, `http` and `https` only, at most one per second.
 - Only Studio's origin may write to the clipboard or show notifications. Every other permission is refused.
 - The token travels over the child process's pipe, never on a command line or in a log. The sign-in lives in memory and ends with the app.
@@ -67,7 +67,7 @@ The test machine had no GPU, so a real desktop will narrow the scrolling gap. Wi
 - Every Studio feature works in the desktop app at once, including the folder picker, live file sync and the terminal.
 - On Windows the bridge runs in WSL 2 while the window is a Windows app. Closing stdin ends the bridge there too, which killing `wsl.exe` does not guarantee.
 - The download is about 100 MB, and Electron needs a major upgrade about every eight weeks. Dependabot opens the updates.
-- The app needs Agent Forge installed. Bundling it is part of [#242](https://github.com/akoita/agent-forge/issues/242).
+- The installers bring their own Agent Forge ([ADR-059](059-desktop-installers-ship-agent-forge.md)).
 - [#241](https://github.com/akoita/agent-forge/issues/241) no longer needs an stdio host or `node-pty`. Launching other ACP agents belongs in the bridge, where the browser gets it too.
 - The shell is small, so replacing it stays cheap.
 

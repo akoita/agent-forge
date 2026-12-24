@@ -254,6 +254,49 @@ class RunReport(BaseModel):
     provenance: ReportProvenance | None = None
 
 
+class ReceiptFile(BaseModel):
+    """One file the run changed, with its line counts."""
+
+    path: str
+    added: int
+    removed: int
+    edits: int
+
+
+class ReceiptCommand(BaseModel):
+    """One shell command the run executed."""
+
+    command: str
+    exit_code: int
+    duration_ms: int
+
+
+class ReceiptVerification(BaseModel):
+    """The independent check, run on a clean checkout with the patch applied."""
+
+    command: str
+    passed: bool
+    exit_code: int | None = None
+    reason: str = ""
+
+
+class RunReceipt(BaseModel):
+    """What a finished run changed, ran, verified and cost, taken from its journal."""
+
+    schema_version: Literal["agent-forge-run-receipt-v1"] = "agent-forge-run-receipt-v1"
+    run_id: str
+    files: list[ReceiptFile]
+    commands: list[ReceiptCommand]
+    verification: ReceiptVerification | None = None
+    tokens: dict[str, int]
+    cost_usd: float
+    duration_seconds: float
+    tool_calls: int
+    state: str
+    problems: list[dict[str, str]]
+    model_fallback: dict[str, str] | None = None
+
+
 class LogsResponse(BaseModel):
     """References the persisted artifacts for a completed run."""
 

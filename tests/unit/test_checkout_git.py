@@ -8,14 +8,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from agent_forge.acp.checkout_git import (
+from agent_forge.super_agent.checkout_git import (
     CheckoutGitError,
     checkout_status,
     commit_checkout,
     unstage_checkout,
 )
-from agent_forge.acp.super_threads import ThreadService
-from agent_forge.acp.supervisor import NullSandbox, create_supervisor_registry
+from agent_forge.super_agent.super_threads import ThreadService
+from agent_forge.super_agent.supervisor import NullSandbox, create_supervisor_registry
 
 if TYPE_CHECKING:
     from pathlib import Path

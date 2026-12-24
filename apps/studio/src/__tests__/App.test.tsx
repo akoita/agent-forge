@@ -261,6 +261,19 @@ function createFakeTransport(): WorkspaceTransport & { files: Map<string, string
   };
 }
 
+
+/**
+ * Switches back to real timers after running the fake ones still pending.
+ *
+ * jsdom 31.3 schedules animation frames with the global `setTimeout`. A frame
+ * timer left pending in fake time never fires once real timers return, and
+ * every later `requestAnimationFrame` in the file then waits forever.
+ */
+function useRealTimersAfterPendingFrames(): void {
+  vi.runOnlyPendingTimers();
+  vi.useRealTimers();
+}
+
 describe("StudioApp web code editor shell", () => {
   it("connects, edits files, reviews/applies/undoes diffs, opens terminal and memory, and tracks verification", async () => {
     const user = userEvent.setup();
@@ -301,7 +314,7 @@ describe("StudioApp web code editor shell", () => {
     await waitFor(() => expect(composer).toBeEnabled());
     await user.type(composer, "Explain main.py{Enter}");
     expect(await screen.findByText("Reply to: Explain main.py")).toBeInTheDocument();
-    expect(screen.getByText("Verify: unchecked")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Verify: unchecked" })).toHaveTextContent("unchecked");
     // The pill opens the verification panel; Escape closes it.
     await user.click(screen.getByRole("button", { name: "Verify: unchecked" }));
     expect(screen.getByRole("region", { name: "Verification" })).toHaveFocus();
@@ -329,7 +342,12 @@ describe("StudioApp web code editor shell", () => {
 
     // Open Terminal Drawer
     await user.click(screen.getAllByRole("button", { name: "Terminal" })[0]);
-    expect(await screen.findByText("Terminal (PTY)")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Integrated Terminal" })).toBeInTheDocument();
+
+    // Memory holds the side-panel slot; Files takes it back
+    expect(screen.queryByRole("complementary", { name: "Workspace Explorer" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Files" }));
+    expect(screen.queryByRole("complementary", { name: "Repository Memory Panel" })).not.toBeInTheDocument();
 
     // Open src/main.py and edit
     const explorer = screen.getByRole("complementary", { name: "Workspace Explorer" });
@@ -344,7 +362,7 @@ describe("StudioApp web code editor shell", () => {
     // Revert restores saved content
     await user.click(screen.getByRole("button", { name: "Revert" }));
     expect(editor).toHaveValue("print('hello')\n");
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 
     // Edit again and Save via button
     await user.type(editor, "# comment");
@@ -367,11 +385,10 @@ describe("StudioApp web code editor shell", () => {
     await user.click(diagBtn);
     expect(screen.getByText("Expected two blank lines")).toBeInTheDocument();
 
-    // Open the Super-Agent chat, open its thread, and review the thread's diff
+    // Hand the chat to the Super-Agent, open its thread, and review the thread's diff
+    const sessionsBefore = vi.mocked(acpTransport.newSession).mock.calls.length;
     await user.click(screen.getByRole("button", { name: "Super-Agent" }));
-    await waitFor(() =>
-      expect(acpTransport.newSession).toHaveBeenCalledWith("/tmp/repo", { role: "supervisor" }),
-    );
+    expect(acpTransport.newSession).toHaveBeenCalledTimes(sessionsBefore);
     // The Super-Agent reports the finished thread on its own, as a card with Open.
     const update = await screen.findByLabelText("Thread update");
     await user.click(within(update).getByRole("button", { name: /Open/ }));
@@ -426,7 +443,7 @@ describe("StudioApp web code editor shell", () => {
     await user.type(composer, "Rewrite main.py{Enter}");
 
     await waitFor(() => expect(editor).toHaveValue("print('rewritten by agent')\n"));
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 
     // Unsaved edits are kept and are what the agent reads.
     await user.type(editor, "# mine");
@@ -472,6 +489,12 @@ describe("StudioApp web code editor shell", () => {
     expect(screen.queryByRole("dialog", { name: "Open a folder" })).not.toBeInTheDocument();
     expect(transport.listTree).not.toHaveBeenCalled();
     expect(acpTransport.newSession).not.toHaveBeenCalled();
+
+    // Nothing talks about a folder before there is one.
+    for (const name of ["Chat", "Sessions", "Files", "Memory", "Extensions"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+    expect(screen.queryByRole("complementary", { name: "Workspace Explorer" })).not.toBeInTheDocument();
 
     // The picker can be dismissed even while no folder is open.
     await user.click(screen.getByRole("button", { name: "Open folder" }));
@@ -570,6 +593,39 @@ describe("StudioApp web code editor shell", () => {
     expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
   });
 
+  it("says so when the bridge signs the tab out, and comes back after a sign-in elsewhere", async () => {
+    window.history.replaceState(null, "", "/");
+    const transport = createFakeTransport();
+    transport.resumeSession = vi.fn(async () => true);
+    let notify: (signedIn: boolean) => void = () => {};
+    transport.onSignInChange = (listener) => {
+      notify = listener;
+      return () => {};
+    };
+    transport.reauthenticate = vi.fn(async () => {
+      notify(true);
+      return "ok" as const;
+    });
+    render(
+      <StudioApp
+        transport={transport}
+        acpTransport={createFakeAcpTransport()}
+        editorRenderer={(props) => <TestEditorWidget {...props} />}
+        diffRenderer={(props) => <TestDiffWidget {...props} />}
+        terminalWsFactory={FakeTerminalSocket as unknown as new (url: string) => WebSocketLike}
+      />,
+    );
+    await screen.findByRole("button", { name: "Terminal" });
+
+    act(() => notify(false));
+    expect(await screen.findByLabelText("ACP Bridge Token")).toBeInTheDocument();
+    expect(screen.getByText(/no longer signed in to Agent Forge Studio/)).toBeInTheDocument();
+
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(await screen.findByRole("button", { name: "Terminal" })).toBeInTheDocument();
+    expect(screen.queryByText(/no longer signed in/)).not.toBeInTheDocument();
+  });
+
   it("follows disk changes live and offers to resolve conflicts with unsaved edits", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -619,11 +675,11 @@ describe("StudioApp web code editor shell", () => {
     await user.click(screen.getByRole("button", { name: "Load disk version" }));
     expect(editor).toHaveValue("print('agent again')\n");
     expect(screen.queryByText(/changed on disk/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 
     view.unmount();
     expect(stop).toHaveBeenCalled();
-    vi.useRealTimers();
+    useRealTimersAfterPendingFrames();
   });
 
   it("previews a server the agent started inside Studio", async () => {
@@ -704,7 +760,7 @@ describe("StudioApp web code editor shell", () => {
     });
     await waitFor(() => expect(screen.queryByTitle("Preview of port 8000")).not.toBeInTheDocument());
     expect(screen.getByText("The server on port 8000 stopped")).toBeInTheDocument();
-    vi.useRealTimers();
+    useRealTimersAfterPendingFrames();
   });
 
   it("shows Markdown rendered, with Edit, Split and Preview views", async () => {

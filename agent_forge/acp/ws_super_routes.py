@@ -9,9 +9,8 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_forge.acp.shadow_repo import FolderCopyError, make_git_repository, thread_root
-from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.config import load_config
+from agent_forge.orchestration.folder_lock import holding_folder
 from agent_forge.orchestration.super_agent import (
     AttentionBudget,
     InvalidTicketTransitionError,
@@ -31,15 +30,18 @@ from agent_forge.orchestration.super_agent_store import (
     serialize_super_state,
     validate_ticket_id,
 )
+from agent_forge.super_agent.ownership import RUNS_ELSEWHERE_DETAIL, runs_elsewhere
+from agent_forge.super_agent.shadow_repo import FolderCopyError, make_git_repository, thread_root
+from agent_forge.super_agent.super_threads import ThreadError, ThreadService
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
     from pathlib import Path
 
-    from agent_forge.acp.super_dispatch import SuperDispatchRunner
-    from agent_forge.acp.super_swarms import SwarmService
     from agent_forge.acp.ws_transport import ACPTransportAuth
     from agent_forge.acp.ws_workspace import WorkspaceHolder
+    from agent_forge.super_agent.super_dispatch import SuperDispatchRunner
+    from agent_forge.super_agent.super_swarms import SwarmService
 
 _logger = logging.getLogger(__name__)
 
@@ -98,6 +100,14 @@ class ThreadRetryBody(BaseModel):
     fresh: bool = False
 
 
+class ThreadBatchBody(BaseModel):
+    """Finished threads to apply to the user's files together."""
+
+    thread_ids: list[str] = Field(min_length=1, max_length=200)
+    #: Apply although the combined change failed its check: the user saw the output.
+    skip_check: bool = False
+
+
 class ThreadSettingsBody(BaseModel):
     """Request body for the defaults new Super-Agent threads use."""
 
@@ -107,7 +117,7 @@ class ThreadSettingsBody(BaseModel):
     provider: str | None = Field(default=None, max_length=64)
     model: str | None = Field(default=None, max_length=128)
     #: What happens to a thread's committed branch; None keeps the current choice.
-    on_ready: Literal["ask", "merge", "pull_request"] | None = None
+    on_ready: Literal["ask", "apply", "merge", "pull_request"] | None = None
     #: What threads' sandboxes may reach; None keeps the current choice.
     network: Literal["off", "registries"] | None = None
 
@@ -221,6 +231,11 @@ def _clean_ticket_ids(raw: list[str] | None) -> list[str] | None:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _require_here(root: Path) -> None:
+    if runs_elsewhere(root):
+        raise HTTPException(status_code=409, detail=RUNS_ELSEWHERE_DETAIL)
+
+
 def _register_super_write_routes(
     app: FastAPI,
     auth: ACPTransportAuth,
@@ -231,6 +246,7 @@ def _register_super_write_routes(
         root = workspace.require().root
         if runner.running_for(root):
             raise HTTPException(status_code=409, detail=_DISPATCH_BUSY_DETAIL)
+        _require_here(root)
         return root
 
     @app.post("/workspace/super/route")
@@ -302,9 +318,10 @@ def _register_super_write_routes(
             merge_strategy=body.strategy,
             target_branch=body.target_branch,
         )
-        outcomes = await dispatcher.integrate_ready_tickets(
-            ticket_ids=_clean_ticket_ids(body.ticket_ids)
-        )
+        with holding_folder(ledger_dir):
+            outcomes = await dispatcher.integrate_ready_tickets(
+                ticket_ids=_clean_ticket_ids(body.ticket_ids)
+            )
         await asyncio.to_thread(close_settled_inbox_items, ledger)
         state = {
             **serialize_super_state(ledger, ledger_dir),
@@ -357,6 +374,7 @@ def _register_super_run_routes(
         root = workspace.require().root
         if runner.running_for(root):
             raise HTTPException(status_code=409, detail=_DISPATCH_BUSY_DETAIL)
+        _require_here(root)
         try:
             clean_id = validate_ticket_id(ticket_id)
         except ValueError as exc:
@@ -557,6 +575,39 @@ def _register_thread_landing_routes(
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
         return {"summary": summary, **await asyncio.to_thread(threads.snapshot, _root())}
+
+
+def _register_thread_batch_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    threads: ThreadService,
+) -> None:
+    """Routes that apply several finished threads together, and undo it."""
+
+    def _root() -> Path:
+        # A folder that is not a git repository uses its private git copy for threads.
+        return thread_root(workspace.require().root)
+
+    async def _batch(call: Awaitable[None]) -> dict[str, Any]:
+        try:
+            await call
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return await asyncio.to_thread(threads.snapshot, _root())
+
+    @app.post("/workspace/super/threads/apply-batch")
+    async def super_threads_apply_batch(request: Request, body: ThreadBatchBody) -> dict[str, Any]:
+        """Apply the named finished threads together; ``batch`` in the answer says how it goes."""
+        auth.authenticate_http(request, require_csrf=True)
+        return await _batch(
+            threads.start_batch(_root(), body.thread_ids, skip_check=body.skip_check)
+        )
+
+    @app.post("/workspace/super/threads/undo-batch")
+    async def super_threads_undo_batch(request: Request) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        return await _batch(threads.undo_batch(_root()))
 
 
 def _register_folder_routes(

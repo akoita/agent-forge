@@ -8,13 +8,12 @@ import json
 import sys
 import uuid
 from contextlib import redirect_stdout
+from dataclasses import replace
 from datetime import UTC, datetime
-from pathlib import Path
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.acp.error_catalog import describe_error
 from agent_forge.acp.model_check import CHECK_MODEL_METHOD, ModelCheckCache, check_model
-from agent_forge.acp.preferences import preferences_path, remembered_model
 from agent_forge.acp.protocol import (
     AGENT_INFO,
     IMAGE_ONLY_PROMPT_TEXT,
@@ -42,6 +41,13 @@ from agent_forge.acp.protocol import (
     map_run_state_to_stop_reason,
     map_stream_event_to_acp_updates,
 )
+from agent_forge.acp.server_conversations import (
+    ARCHIVE_METHOD,
+    DELETE_METHOD,
+    MOVE_METHOD,
+    ConversationsMixin,
+)
+from agent_forge.acp.server_naming import SessionNamingMixin
 from agent_forge.acp.server_session_tools import SessionToolsMixin
 from agent_forge.acp.server_sessions import SessionLifecycleMixin
 from agent_forge.acp.server_state import (
@@ -58,8 +64,6 @@ from agent_forge.acp.server_state import (
     _normalize_client_path,
     _parse_permission_option,
     _permission_options,
-    _SessionPlanBoard,
-    _shell_command,
     _StdioReaderAdapter,
     _StdioWriterAdapter,
     _worktree_meta,
@@ -88,40 +92,36 @@ from agent_forge.acp.session_plan import (
     PLAN_EDIT_METHOD,
     PLAN_GET_METHOD,
     PLAN_MODE_ID,
-    load_plan,
     plan_update,
-    record_checks,
-    save_plan,
-    turn_task,
 )
 from agent_forge.acp.session_worktrees import (
     MERGE_METHOD,
 )
-from agent_forge.acp.shadow_repo import thread_root
-from agent_forge.acp.super_swarms import SwarmService
-from agent_forge.acp.super_threads import ThreadService
-from agent_forge.acp.supervisor import (
-    SUPERVISOR_ROLE,
-    build_supervisor_prompt,
-    create_supervisor_registry,
-    null_sandbox_factory,
-    supervisor_web_access,
-    with_supervisor_web_tools,
-)
+from agent_forge.agent.access import AccessAnswer, access_gate, shell_command
 from agent_forge.agent.approvals import (
     ApprovalGate,
     ApprovalRequest,
-    command_matches_pattern,
     suggest_command_pattern,
 )
 from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
-from agent_forge.agent.permission_levels import (
-    REVIEW_STEP_CATEGORY,
-    decide_by_level,
-)
+from agent_forge.agent.private_details import to_client
 from agent_forge.agent.session import SessionStore
+from agent_forge.agent.session_plan import (
+    SessionPlanBoard,
+    begin_plan_turn,
+    finish_plan_turn,
+    load_plan,
+)
+from agent_forge.agent.session_title import (
+    SessionTitler,
+    TitleWriter,
+    write_title,
+)
 from agent_forge.config import ForgeConfig, load_config
+from agent_forge.connections import ConnectionOptions
+from agent_forge.error_catalog import describe_error
+from agent_forge.model_preference import remember_model, remembered_model
 from agent_forge.observability import get_logger
 from agent_forge.orchestration.event_stream import (
     JournalEventSink,
@@ -131,15 +131,28 @@ from agent_forge.orchestration.event_stream import (
 from agent_forge.orchestration.events import Event, EventBus, EventType
 from agent_forge.sandbox.base import changed_protected_paths, snapshot_protected_paths
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
+from agent_forge.super_agent.super_swarms import SwarmService
+from agent_forge.super_agent.super_threads import ThreadService
+from agent_forge.super_agent.supervisor import (
+    SUPERVISOR_ROLE,
+)
+from agent_forge.super_agent.turn import run_super_agent_turn
+from agent_forge.super_agent.turn_roles import (
+    AGENT_SHARED_CHAT_NOTE,
+    has_supervisor_prompt,
+    keep_turn_role,
+    mark_outside_text,
+    prompt_role,
+)
 from agent_forge.tools.sandbox_permission import (
     RequestSandboxPermissionTool,
-    is_session_grantable,
 )
 from agent_forge.tools.update_plan import UpdatePlanTool
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from agent_forge.agent.permission_levels import AutoGrant
     from agent_forge.tools.base import ToolRegistry
 
 #: Report a session's sandbox network, or turn it off (RFC-008).
@@ -159,7 +172,7 @@ __all__ = [
 ]
 
 
-class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
+class ACPServer(SessionLifecycleMixin, SessionToolsMixin, ConversationsMixin, SessionNamingMixin):
     """JSON-RPC 2.0 ACP agent server bridged to Agent Forge runs and approvals."""
 
     def __init__(
@@ -181,6 +194,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
         enable_client_fs_read: bool = True,
         sandbox_pool: WarmSandboxPool | None = None,
         checkpoints_enabled: bool | None = None,
+        title_writer: TitleWriter | None = None,
     ) -> None:
         self._config = config or load_config()
         self._approval_mode = approval_mode
@@ -200,6 +214,11 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
         self._model_checks = ModelCheckCache()
         self._checkpoints = SessionCheckpoints(
             lambda payload: self._send_json(payload), enabled=checkpoints_enabled
+        )
+        # A scripted model or executor writes no titles unless the caller adds a writer.
+        scripted = run_executor is not None or provider_factory is not None
+        self._titler = SessionTitler(
+            self._session_named, writer=title_writer or (None if scripted else write_title)
         )
         self._background_tasks: set[asyncio.Task[None]] = set()
         #: Sessions whose plan check results changed and must be re-sent.
@@ -320,7 +339,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             if is_api_key_required(cfg, provider_name, base_url=base_url) and not api_key:
                 raise RuntimeError(missing_key_message(provider_name, env_name))
 
-        if session.role == SUPERVISOR_ROLE:
+        if session.acting_role == SUPERVISOR_ROLE:
             return await self._run_supervisor_turn(
                 session,
                 prompt_text,
@@ -334,6 +353,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
                 cancellation_token,
             )
 
+        switched = has_supervisor_prompt(session.dev_session)
         if session.context_engine is None and cfg.context.enabled:
             session.context_engine = _resolve_context_engine_for_config(
                 session.work_dir,
@@ -368,12 +388,19 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             task_images=list(session.turn_images) or None,
             stream_tokens=True,
             warm_sandbox=self._sandbox_pool.lease(session.session_id),
+            renew_prompt=switched,
+            instructions=AGENT_SHARED_CHAT_NOTE if switched else None,
+            connections=self._connection_options(session),
         )
 
     def _with_plan_tool(
         self, session: ACPSession, base_factory: Callable[[], ToolRegistry] | None
     ) -> Callable[[], ToolRegistry]:
         """Add ``update_plan``, bound to this session's plan document (#346)."""
+
+        async def _changed(plan: dict[str, Any]) -> None:
+            self.persist_session(session)
+            await self.send_plan(session, plan)
 
         def _factory() -> ToolRegistry:
             if base_factory is not None:
@@ -382,7 +409,9 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
                 from agent_forge.tools import create_default_registry
 
                 registry = create_default_registry()
-            registry.register(UpdatePlanTool(_SessionPlanBoard(self, session)), replace=True)
+            assert session.dev_session is not None  # noqa: S101
+            board = SessionPlanBoard(session.dev_session, _changed)
+            registry.register(UpdatePlanTool(board), replace=True)
             return registry
 
         return _factory
@@ -407,57 +436,37 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
         cancellation_token: CancellationToken,
     ) -> AgentRun:
         """Run one Super-Agent turn: thread tools only, no sandbox, no repo context."""
-        from agent_forge.agent.runner import run_agent_task
-
-        sup_cfg = cfg.model_copy(deep=True)
-        sup_cfg.context.enabled = False
-        sup_cfg.subagents.enabled = False
-        sup_cfg.mcp.servers = {}
-        sup_cfg.plugins.enabled = False
-        agent_cfg.context_enabled = False
-        service = self.thread_service
-        swarms = self.swarm_service
-        try:
-            swarms_on = swarms.enabled(thread_root(Path(session.cwd)))
-        except Exception:  # noqa: BLE001 — a bad config must not break the supervisor
-            swarms_on = False
-        provider, model = agent_cfg.provider, agent_cfg.model
-        # Full access lets the Super-Agent read the web; every other level keeps it off (#635).
-        web = supervisor_web_access(cfg, full_access=session.permission_level == "full")
-        return await run_agent_task(
+        assert session.dev_session is not None  # noqa: S101
+        return await run_super_agent_turn(
             prompt_text,
-            session.cwd,
-            sup_cfg,
+            session.dev_session,
+            cfg,
             agent_cfg,
             provider_name,
             api_key,
-            event_bus=event_bus,
-            cancellation_token=cancellation_token,
-            approval_gate=approval_gate,
-            dev_session=session.dev_session,
-            sandbox_factory=null_sandbox_factory,
+            folder=session.cwd,
+            chat_id=session.session_id,
+            default_role=session.role,
+            threads=self.thread_service,
+            swarms=self.swarm_service,
+            # Full access lets the Super-Agent read the web; every other level keeps it off (#635).
+            full_access=session.permission_level == "full",
+            separate_copy=session.work_dir != session.cwd,
             provider_factory=provider_factory,
-            tools_factory=lambda: with_supervisor_web_tools(
-                create_supervisor_registry(
-                    service,
-                    thread_root(Path(session.cwd)),
-                    provider=provider,
-                    model=model,
-                    swarms=swarms if swarms_on else None,
-                    chat_id=session.session_id,
-                ),
-                cfg,
-                web,
-            ),
-            discover_extensions=False,
-            stream_tokens=True,
-            task_images=list(session.turn_images) or None,
-            system_prompt=build_supervisor_prompt(
-                session.cwd,
-                swarms=swarms_on,
-                on_ready=service.on_ready(thread_root(Path(session.cwd))),
-                web=web,
-            ),
+            event_bus=event_bus,
+            approval_gate=approval_gate,
+            cancellation_token=cancellation_token,
+            images=list(session.turn_images),
+            connections=self._connection_options(session),
+        )
+
+    @staticmethod
+    def _connection_options(session: ACPSession) -> ConnectionOptions | None:
+        """The user's connected services for one turn, limited to the session's project."""
+        if session.turn_dry_run or session.dev_session is None:
+            return None
+        return ConnectionOptions(
+            project_dir=session.cwd, on_outside_text=partial(mark_outside_text, session.dev_session)
         )
 
     def _default_session_provider(self) -> str:
@@ -476,10 +485,6 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             return remembered[1]
         return self._config.agent.default_model
 
-    @property
-    def _preferences_path(self) -> Path:
-        return preferences_path()
-
     def _remembered_model(self) -> tuple[str, str] | None:
         """Return the provider and model the user last picked, if still valid."""
         return remembered_model(self._config.providers)
@@ -488,14 +493,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
         """Save the session's provider and model as the default for new sessions."""
         provider = session.provider or self._default_session_provider()
         model = session.model or self._default_session_model()
-        path = self._preferences_path
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"provider": provider, "model": model}), encoding="utf-8")
-            tmp.replace(path)
-        except OSError as exc:
-            logger.warning("acp_preferences_write_failed", error=str(exc))
+        remember_model(provider, model)
 
     def _build_session_config(
         self,
@@ -506,36 +504,26 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             cfg.mcp.servers.update(session.mcp_servers)
         if self._sandbox_backend_override:
             cfg.sandbox.backend = self._sandbox_backend_override
+        from agent_forge.agent.runner import build_agent_config
+
         provider = session.provider or self._default_session_provider()
         model = session.model or self._default_session_model()
-        approval_mode = session.approval_mode or self._approval_mode
+        approval_mode = session.acting_approval_mode or self._approval_mode
         execution_mode = session.execution_mode or cfg.agent.execution_mode
-        max_iter = self._max_iterations_override or cfg.agent.max_iterations
-        agent_cfg = AgentConfig(
-            max_iterations=max_iter,
-            max_tokens_per_run=cfg.agent.max_tokens_per_run,
+        built: AgentConfig = build_agent_config(
+            cfg,
+            provider,
+            repo_path=session.cwd or None,
+            interactive=True,
+        )
+        agent_cfg = replace(
+            built,
             model=model,
-            provider=provider,
-            temperature=cfg.agent.temperature,
-            max_output_tokens=cfg.agent.max_output_tokens,
-            refusal_fallback=cfg.agent.refusal_fallback,
-            usage_notes=False,  # a person is watching; no per-step countdown
+            max_iterations=self._max_iterations_override or built.max_iterations,
             approval_mode=approval_mode,
             execution_mode=execution_mode,
-            post_edit_diagnostics=cfg.agent.post_edit_diagnostics,
-            max_cost_usd=cfg.agent.max_cost_usd,
-            max_duration_seconds=cfg.agent.max_duration_seconds,
-            budget_action=cfg.agent.budget_action,
-            context_enabled=cfg.context.enabled,
-            reasoning_effort=session.reasoning_effort or cfg.agent.reasoning_effort,
-            thinking_mode=cfg.agent.thinking_mode,
-            thinking_budget_tokens=cfg.agent.thinking_budget_tokens,
-            thinking_level=cfg.agent.thinking_level,
+            reasoning_effort=session.reasoning_effort or built.reasoning_effort,
         )
-        if session.role != SUPERVISOR_ROLE:
-            from agent_forge.agent.runner import _hook_specs
-
-            agent_cfg.hooks = _hook_specs(cfg, None, session.cwd or None)
         return cfg, agent_cfg
 
     def _session_modes_and_config(self, session: ACPSession) -> dict[str, Any]:
@@ -555,7 +543,10 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
                 permission_level=session.permission_level,
                 reasoning_effort=session.reasoning_effort,
             ),
-            "_meta": {"agentForge": {"worktree": _worktree_meta(session)}},
+            "_meta": {
+                "cwd": session.cwd,
+                "agentForge": {"worktree": _worktree_meta(session)},
+            },
         }
 
     def _turn_end_meta(
@@ -577,11 +568,13 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             if checks:
                 receipt["plan"] = checks
             meta["receipt"] = receipt
-        network = self._network_status(session)
+        # A Super-Agent turn runs nothing in the chat's sandbox, so it has none to report.
+        supervised = session.acting_role == SUPERVISOR_ROLE
+        network = None if supervised else self._network_status(session)
         if network is not None and network.get("mode") not in (None, "off"):
             meta["network"] = network
         describe = getattr(self._session_sandbox(session), "describe", None)
-        if callable(describe):
+        if callable(describe) and not supervised:
             where = describe()
             if isinstance(where, dict):
                 # Where this turn's commands ran (ADR-039), for the turn receipt.
@@ -621,14 +614,11 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
     def _plan_checks(self, entries: list[Any], session: ACPSession) -> list[dict[str, Any]]:
         """Mark each plan step's check met, failed or not run in this turn (#346)."""
         dev = session.dev_session
-        if dev is None or session.role == SUPERVISOR_ROLE:
+        if dev is None or session.acting_role == SUPERVISOR_ROLE:
             return []
-        plan = load_plan(dev)
-        if not plan["steps"]:
-            return []
-        rows = record_checks(plan, entries, session.turn_number)
-        save_plan(dev, plan)
-        self._plan_dirty.add(session.session_id)
+        rows = finish_plan_turn(dev, entries, session.turn_number)
+        if load_plan(dev)["steps"]:
+            self._plan_dirty.add(session.session_id)
         return rows
 
     def _turn_receipt(self, entries: list[Any], session: ACPSession) -> dict[str, Any] | None:
@@ -729,31 +719,22 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
         await self._send_json(make_response(req_id, {}))
 
     def _make_permission_gate(self, session: ACPSession) -> ApprovalGate:
-        mode = session.approval_mode or self._approval_mode
+        mode = session.acting_approval_mode or self._approval_mode
+        # Read now: an answer that comes late still counts for the role that asked.
+        allowed = session.acting_categories
+        patterns = (
+            [] if session.acting_role == SUPERVISOR_ROLE else session.allowed_command_patterns
+        )
 
-        async def _confirm(request: ApprovalRequest) -> bool:
-            grant = decide_by_level(
-                session.permission_level,
-                request.category,
-                session.work_dir,
-                reversible=self._checkpoints.store_for(session.work_dir) is not None,
-            )
-            if grant is not None:
-                session.auto_grants.append({"tool": request.tool_name, **grant.as_dict()})
-                return True
-            if request.category in session.allowed_categories:
-                return True
-            command = _shell_command(request)
-            if command and any(
-                command_matches_pattern(command, p) for p in session.allowed_command_patterns
-            ):
-                return True
+        async def _ask(request: ApprovalRequest) -> AccessAnswer:
+            command = shell_command(request)
             call_id = f"perm_{uuid.uuid4().hex[:12]}"
             policy: dict[str, Any] = {
                 "category": request.category,
                 "reason": request.reason,
                 "rule": request.rule,
                 "mode": mode,
+                "privateDetails": to_client(request.private_details),
             }
             if command:
                 policy["suggestedPattern"] = suggest_command_pattern(command)
@@ -778,26 +759,24 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
                     timeout=self._permission_timeout_seconds,
                 )
             except (TimeoutError, asyncio.CancelledError):
-                return False
+                return AccessAnswer(approved=False)
             approved, remember = _parse_permission_option(resp)
-            remember = (
-                remember
-                and is_session_grantable(request.category)
-                and request.category != REVIEW_STEP_CATEGORY
-            )
-            if approved and remember:
-                session.allowed_categories.add(request.category)
-            pattern = _approved_pattern(resp) if approved else ""
-            if pattern and pattern not in session.allowed_command_patterns:
-                session.allowed_command_patterns.append(pattern)
-            if remember or pattern:
-                self._persist_acp_session(session)
-            return approved
+            return AccessAnswer(approved, remember, _approved_pattern(resp) if approved else "")
 
-        return ApprovalGate(
+        def _granted(request: ApprovalRequest, grant: AutoGrant) -> None:
+            session.auto_grants.append({"tool": request.tool_name, **grant.as_dict()})
+
+        return access_gate(
+            _ask,
+            level=lambda: session.permission_level,
+            work_dir=session.work_dir,
+            reversible=self._checkpoints.store_for(session.work_dir) is not None,
+            categories=allowed,
+            patterns=patterns,
             mode=mode,
-            callback=_confirm,
-            review_every_step=session.permission_level == "review",
+            read_only=session.read_only,
+            on_grant=_granted,
+            on_remember=lambda: self._persist_acp_session(session),
         )
 
     async def _attach_acp_event_forwarder(
@@ -850,13 +829,16 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
                 await self._send_json(make_notification("session/update", payload))
             if event.type == EventType.TOOL_COMPLETED and call_id:
                 await self._checkpoints.after_tool(
-                    session,
+                    session.session_id,
+                    session.work_dir,
                     session.turn_number,
                     str(event.data.get("tool_name", "") or ""),
                     call_id,
                 )
 
         for etype in EventType:
+            if etype is EventType.TOOL_PROGRESS:
+                continue  # the session's tool card already shows live output
             sub_ids.append(await event_bus.subscribe(etype, _forward))
         return sub_ids, stream_state
 
@@ -1001,19 +983,16 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
     async def _plan_turn_task(self, session: ACPSession, prompt_text: str) -> str:
         """The turn's task: the prompt plus plan-mode rules and plan changes (#346)."""
         dev = session.dev_session
-        if dev is None or session.role == SUPERVISOR_ROLE:
+        if dev is None or session.acting_role == SUPERVISOR_ROLE:
             return prompt_text
         from agent_forge.acp.session_skills import expand_skill_command
 
         # "/<skill> request" loads that skill's instructions for this turn (#626).
         expanded = await expand_skill_command(self._config, session.cwd, prompt_text)
         prompt_text = expanded or prompt_text
-        plan = load_plan(dev)
-        before = (plan["revision"], plan["agentRevision"])
-        task = turn_task(prompt_text, plan, plan_mode=session.mode_id == PLAN_MODE_ID)
-        if (plan["revision"], plan["agentRevision"]) != before or task != prompt_text:
-            save_plan(dev, plan)
-            await self.send_plan(session, plan)
+        task, changed = begin_plan_turn(dev, prompt_text, plan_mode=session.mode_id == PLAN_MODE_ID)
+        if changed:
+            await self.send_plan(session, load_plan(dev))
         return task
 
     async def _execute_prompt_turn(
@@ -1045,14 +1024,17 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
         session.dev_session.metadata[PENDING_TURN_KEY] = {
             "prompt": prompt_text,
             "started_at": datetime.now(UTC).isoformat(),
+            "role": session.acting_role,
         }
-        with contextlib.suppress(Exception):
-            self._persist_acp_session(session)
+        await self._save_starting_turn(session, prompt_text)
         try:
-            await self._checkpoints.before_turn(session, session.turn_number, prompt_text)
+            await self._checkpoints.before_turn(
+                session.session_id, session.work_dir, session.turn_number, prompt_text
+            )
             if await self._maybe_handle_super_command(req_id, session, prompt_text, event_bus):
                 return
             task = await self._plan_turn_task(session, prompt_text)
+            self._name_session(session, cfg, agent_cfg, prompt_text)
             run = await self._run_executor(
                 session,
                 task,
@@ -1070,6 +1052,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
                 )
             # The transcript shows what the user typed, not the plan notes added to it.
             session.dev_session.turns[-1].prompt = prompt_text
+            keep_turn_role(session.dev_session, session.acting_role)
             end_meta = self._turn_end_meta(run, session, stream_state)
             if session.session_id in self._plan_dirty:
                 self._plan_dirty.discard(session.session_id)
@@ -1081,6 +1064,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             keep_receipt(session.dev_session, receipt)
             keep_turn_error(session.dev_session, end_meta.get("agentForge", {}).get("error"))
             self._persist_acp_session(session)
+            self._name_session(session, cfg, agent_cfg)
             final_text = session.dev_session.turns[-1].response
             if not stream_state["saw_assistant_delta"] and final_text and final_text.strip():
                 await self._send_json(
@@ -1153,6 +1137,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             session.cancellation_token = None
             session.turn_images = []
             session.turn_dry_run = False
+            session.turn_role = ""
 
     async def _handle_session_prompt(
         self,
@@ -1184,7 +1169,13 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
                 make_error(req_id, JSONRPC_INVALID_PARAMS, "Prompt content must not be empty")
             )
             return
+        try:
+            role = prompt_role(params, session.role)
+        except ValueError as exc:
+            await self._send_json(make_error(req_id, JSONRPC_INVALID_PARAMS, str(exc)))
+            return
         session.turn_images = images
+        session.turn_role = role
         meta = params.get("_meta")
         agent_meta = meta.get("agentForge") if isinstance(meta, dict) else None
         session.turn_dry_run = isinstance(agent_meta, dict) and agent_meta.get("dryRun") is True
@@ -1253,6 +1244,9 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             FORK_METHOD: self._handle_session_fork,
             MERGE_METHOD: self._handle_session_merge,
             RECEIPTS_METHOD: self._handle_session_receipts,
+            ARCHIVE_METHOD: self._handle_session_archive,
+            DELETE_METHOD: self._handle_session_delete,
+            MOVE_METHOD: self._handle_session_move,
             PLAN_GET_METHOD: self._handle_plan_get,
             PLAN_EDIT_METHOD: self._handle_plan_edit,
             PLAN_COMMENT_METHOD: self._handle_plan_comment,
@@ -1269,6 +1263,12 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
             return
         await handler(req_id, params)
 
+    @property
+    def running_turns(self) -> int:
+        """Sessions with a turn in progress, also one that waits for an approval."""
+        tasks = [session.active_run_task for session in self._sessions.values()]
+        return sum(task is not None and not task.done() for task in tasks)
+
     async def _shutdown_sessions(self) -> None:
         active_tasks: list[asyncio.Task[None]] = []
         for session in self._sessions.values():
@@ -1282,6 +1282,7 @@ class ACPServer(SessionLifecycleMixin, SessionToolsMixin):
                 active_tasks.append(session.active_run_task)
         if active_tasks:
             await asyncio.gather(*active_tasks, return_exceptions=True)
+        await self._titler.close()
         if self._owns_sandbox_pool:
             await self._sandbox_pool.close_all()
 
@@ -1359,10 +1360,13 @@ class _ToolCallIds:
 
     Events carry the agent's own call id when they can, which keeps parallel
     calls to the same tool apart. Without it, calls of one tool complete in
-    the order they started.
+    the order they started. Every id carries a token of its own turn: event
+    numbers restart with each turn, and a client updates the card it already
+    has when an id comes back.
     """
 
     def __init__(self) -> None:
+        self._turn = uuid.uuid4().hex[:8]
         self._open_by_tool: dict[str, list[str]] = {}
         self._by_agent_id: dict[str, str] = {}
 
@@ -1373,7 +1377,7 @@ class _ToolCallIds:
         agent_id = str(event.data.get("tool_call_id", "") or "")
         open_calls = self._open_by_tool.setdefault(tool_name, [])
         if event.type == EventType.TOOL_CALLED:
-            cid = f"call-{seq}"
+            cid = f"call-{self._turn}-{seq}"
             open_calls.append(cid)
             if agent_id:
                 self._by_agent_id[agent_id] = cid
@@ -1381,7 +1385,7 @@ class _ToolCallIds:
         if event.type not in (EventType.TOOL_OUTPUT, EventType.TOOL_COMPLETED):
             return None
         known = self._by_agent_id.get(agent_id) if agent_id else None
-        cid = known or (open_calls[0] if open_calls else f"call-{seq}")
+        cid = known or (open_calls[0] if open_calls else f"call-{self._turn}-{seq}")
         if event.type == EventType.TOOL_COMPLETED:
             if cid in open_calls:
                 open_calls.remove(cid)

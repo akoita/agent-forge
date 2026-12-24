@@ -175,7 +175,7 @@ description: "Specialized for X tasks"
 prompt_scope: |
   You are an expert at X. Focus on Y and Z.
 llm_provider: "gemini"          # optional override
-llm_model: "gemini-4-hydrogen"  # optional override
+llm_model: "gemini-helium"  # optional override
 max_iterations: 30              # optional override
 reasoning_effort: high          # optional: none, minimal, low, medium, high, xhigh, max
 ```

@@ -17,6 +17,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          # The user guide check compares the branch with main.
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -43,6 +45,12 @@ jobs:
 
       - name: Check README length
         run: python scripts/check_readme.py
+
+      - name: Check that the user guide follows visible changes
+        if: github.event_name == 'pull_request'
+        run: python scripts/check_user_guide.py --base "origin/$BASE_REF"
+        env:
+          BASE_REF: ${{ github.base_ref }}
 
   test:
     name: Test (Python 3.13)
@@ -216,7 +224,7 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -yq python3-venv git bubblewrap
 
       - name: Set up Node.js (Studio)
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -249,7 +257,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm

@@ -46,9 +46,9 @@ _FALLBACK_PRICES: dict[str, dict[str, float]] = {
         "input_cost_per_token": 5e-07,
         "output_cost_per_token": 3e-06,
     },
-    "gemini-4-hydrogen": {
-        "input_cost_per_token": 7.5e-07,
-        "output_cost_per_token": 3.75e-06,
+    "gemini-helium": {
+        "input_cost_per_token": 1.5e-06,
+        "output_cost_per_token": 7.5e-06,
     },
     "gemini-4-neon": {
         "input_cost_per_token": 3e-06,
@@ -90,11 +90,11 @@ _FALLBACK_PRICES: dict[str, dict[str, float]] = {
         "input_cost_per_token": 5e-06,
         "output_cost_per_token": 2.5e-05,
     },
-    "claude-sonnet-5-5": {
+    "claude-sonnet-5-6": {
         "input_cost_per_token": 2e-06,
         "output_cost_per_token": 1e-05,
     },
-    "claude-opus-5-5": {
+    "claude-opus-5-6": {
         "input_cost_per_token": 4e-06,
         "output_cost_per_token": 2e-05,
     },
@@ -105,6 +105,25 @@ _FALLBACK_PRICES: dict[str, dict[str, float]] = {
     "claude-haiku-5-5": {
         "input_cost_per_token": 1e-07,
         "output_cost_per_token": 5e-07,
+    },
+    # DeepSeek's peak-hour prices; other hours cost half.
+    "deepseek-flash": {
+        "input_cost_per_token": 3e-07,
+        "output_cost_per_token": 1.2e-06,
+    },
+    "deepseek-v4-pro": {
+        "input_cost_per_token": 1.32e-06,
+        "output_cost_per_token": 3.96e-06,
+    },
+    "kimi-k3.1-pro": {
+        "input_cost_per_token": 2e-06,
+        "cache_read_input_token_cost": 2e-07,
+        "output_cost_per_token": 1e-05,
+    },
+    "mistral-5-nano": {
+        "input_cost_per_token": 1.05e-07,
+        "cache_read_input_token_cost": 1.25e-08,
+        "output_cost_per_token": 3e-07,
     },
 }
 
@@ -145,6 +164,10 @@ def pricing_override_from_per_million(
     return entry
 
 
+#: Vendors whose own models the table lists only under ``vendor/``.
+_TABLE_VENDOR_PREFIXES = ("deepseek", "mistral", "moonshot")
+
+
 def _pricing_candidates_for_model(model: str) -> tuple[str, ...]:
     """Build normalized pricing table keys for bare and gateway-prefixed model IDs."""
     raw = model.strip()
@@ -160,8 +183,12 @@ def _pricing_candidates_for_model(model: str) -> tuple[str, ...]:
         elif "/" in slug:
             suffix = slug.rsplit("/", 1)[-1]
             candidates.append(suffix)
+            # Gateways write ``claude-sonnet-5.6``; the table has ``claude-sonnet-5-6``.
+            candidates.append(suffix.replace(".", "-"))
+            candidates.extend(f"{vendor}/{suffix}" for vendor in _TABLE_VENDOR_PREFIXES)
         else:
             candidates.extend((f"gemini/{slug}", f"anthropic/{slug}", f"openai/{slug}"))
+            candidates.extend(f"{vendor}/{slug}" for vendor in _TABLE_VENDOR_PREFIXES)
         candidates.append(f"openrouter/{slug}")
     return tuple(dict.fromkeys(c for c in candidates if c))
 
@@ -270,6 +297,10 @@ class CostTracker:
                 upstream_provider=upstream_provider,
             )
         )
+
+    def estimate(self, usage: TokenUsage, model: str) -> float:
+        """Return the estimated cost of ``usage`` without recording it."""
+        return _estimate_cost(usage, model, pricing_overrides=self.pricing_overrides or None)
 
     # -- Aggregation -------------------------------------------------------
 

@@ -8,12 +8,13 @@ Standard Agent Client Protocol (`stdio` and authenticated WebSocket) plus the bu
 - Accepts inline `image` prompt blocks (`promptCapabilities.image`) and passes them to vision-capable models.
 - Answers the `_agentforge/check_model` extension request (`{sessionId}` returns `{provider, model, status: "ok" | "error", error?}` with error card fields), so a client can report a bad key or model before the first prompt, and runs a keyless scripted dry run when a prompt carries `_meta.agentForge.dryRun: true`.
 - Streams `agent_message_chunk`, structured `tool_call` / `tool_call_update` diffs, `plan`, and `subagent.*` updates.
-- Streams the short progress notes Claude Sonnet 5.5, Opus 5.5 and Fable write between tool calls as `agent_thought_chunk` updates. These models return the notes as thinking blocks, empty unless asked, so the Anthropic adapter requests `thinking.display: "updates"` (beta `thinking-display-updates-2026-08-18`) on Anthropic's own API. The notes are shown, not added to the reply; a model may write none in a turn.
+- Streams the short progress notes Claude Sonnet and Opus 5.5 and 5.6, and Fable, write between tool calls as `agent_thought_chunk` updates. These models return the notes as thinking blocks, empty unless asked, so the Anthropic adapter requests `thinking.display: "updates"` (beta `thinking-display-updates-2026-08-18`) on Anthropic's own API. The notes are shown, not added to the reply; a model may write none in a turn.
 - Streams a running command's output as `tool_call_update` deltas marked `_meta.agentForge.outputDelta: true`. A client that ignores the flag replaces the content with each chunk, and the completing update carries the full output, exit code and `duration_ms`.
 - Snapshots the folder before each turn and after each tool call that changed it, answers `_agentforge/checkpoints/list` and `_agentforge/rewind` to restore code, conversation or both, `_agentforge/checkpoints/diff` with `_agentforge/hunks/accept` and `_agentforge/hunks/reject` for per-hunk review, `_agentforge/staged` for staged mode, and `_agentforge/attribution` for the lines the agent wrote. See [Checkpoints, rewind and change review](studio-rewind.md).
-- Renames sessions with `_agentforge/session/rename`, forks one from a turn with `_agentforge/session/fork`, starts one on its own git worktree with `session/new` `_meta.agentForge.worktree`, merges it with `_agentforge/session/merge`, returns kept receipts with `_agentforge/session/receipts`, and lists each session's latest outcome in `session/list` `_meta.outcome`. See [Sessions in Studio](studio-sessions.md).
+- Renames sessions with `_agentforge/session/rename`, archives, deletes or moves one with `_agentforge/session/archive`, `/delete` and `/move`, forks one from a turn with `_agentforge/session/fork`, starts one on its own git worktree with `session/new` `_meta.agentForge.worktree`, merges it with `_agentforge/session/merge`, returns kept receipts with `_agentforge/session/receipts`, and lists each session's latest outcome in `session/list` `_meta.outcome`. See [Sessions in Studio](studio-sessions.md).
 - Offers mode `plan` (read-only; the agent writes a plan), sends the editable plan in the `plan` update's `_meta.agentForge.plan`, and takes edits and step comments with `_agentforge/plan/edit` and `_agentforge/plan/comment`. See [Plans in Studio](studio-plans.md).
 - Sends the turn's usage and limits (tokens, cost, elapsed time, context fill) in the `_agentforge/usage` extension notification after each model call. Clients that do not know it ignore it.
+- Lets each `session/prompt` choose who takes the turn with `_meta.agentForge.role`: `agent` or `supervisor` (the [Super-Agent](studio-super-agent.md)). Without it the session's role applies, and any other value is refused. `session/load` replays a prompt with its role when it differs from the session's. See [ADR-058](../adr/058-one-chat-with-a-role-per-turn.md) for the limits of each role.
 - Ends each `session/prompt` response of a turn that called a tool with a receipt in `_meta.agentForge.receipt`: files changed with line counts, commands, verification, tokens, cost and duration, all derived from the run journal.
 - Describes a run-ending error in `_meta.agentForge.error` of the `session/prompt` response, or in `data.agentForge.error` of the JSON-RPC error when the request itself fails: `code`, `title`, `cause`, recovery `actions` (`retry`, `switch_model`, `switch_provider`, `new_session`, `add_key`), `detail` without command-line flags, and the `runId` and journal entry (`journal.path`, `journal.seq`). The matching `agent_message_chunk` carries `_meta.agentForge.runError: true` so a client that shows the card can skip the text.
 - Names the failure in `code`: `missing_key`, `invalid_key` (HTTP 401), `request_refused` (HTTP 403, which a network policy or key permission can cause; `detail` quotes the provider), `out_of_credit`, `quota_exhausted`, `rate_limited`, `refused`, `budget`, `context_overflow`, `docker_down`, `sandbox_image`, `sandbox_start`, `network` or `unknown`.
@@ -21,7 +22,7 @@ Standard Agent Client Protocol (`stdio` and authenticated WebSocket) plus the bu
 - Retries an unreachable provider (refused, reset or dropped connection, DNS failure, no connection within 15 s) twice, one and two seconds apart, then ends the turn with `network`. A stream that drops midway is not retried, since part of the answer may already be shown.
 - Ends a turn within about a second of `session/cancel`, even while it waits on the model. A running tool command still finishes first.
 - Saves each turn's prompt before the run starts (`metadata.pending_turn`). If the bridge dies mid-turn, `session/load` replays that prompt with a note that the turn was cut off. Steps of a stopped or failed turn that never reported back replay as failed, not running.
-- Serves **Agent Forge Studio** (`apps/studio/`) with file tree, Monaco editor & diff review, integrated PTY terminal (`WS /ws/terminal`), repo memory editor, and the Super-Agent chat with worker threads.
+- Serves **Agent Forge Studio** (`apps/studio/`) with file tree, Monaco editor & diff review, integrated PTY terminal (`WS /ws/terminal`), repo memory editor, and one chat for the Agent and the Super-Agent with its worker threads.
 
 ## Where it runs
 
@@ -67,6 +68,7 @@ pytest tests/unit/test_acp_conformance.py tests/unit/test_acp_ws_transport.py te
 | `stdio` ACP server | `agent-forge acp` | Editor integration (Zed, JetBrains, Neovim) |
 | Studio Web UI | `agent-forge studio` | Launch companion server and open Studio |
 | WebSocket & HTTP bridge | `WS /ws/acp`, `/ws/terminal`, `/ws/workspace/watch`, `/auth/session`, `/workspace/*` | Authenticated browser transport |
+| Activity | `GET /activity` | Count the agent turns and threads that run now, over every project. The desktop app asks before it restarts. |
 | App preview | `GET /preview/ports`, `POST /preview/forward` | List servers in session sandboxes; forward one to a loopback URL. |
 | Processes | `GET /preview/processes/{session}/{process}/log`, `POST /preview/processes/{session}/{process}/stop`, `POST /preview/stop-port` | Read a background command's log tail; stop a command or whatever listens on a port. `GET /preview/ports` also lists the commands. |
 | Verification rerun | `POST /preview/rerun` `{sessionId, command}` | Run a command again in the session's sandbox for the verification panel. Returns exit code, output (last 200,000 characters) and duration. `409` when the sandbox stopped. |
@@ -88,12 +90,14 @@ Sign in once per browser. Studio then remembers that browser, so a restart, an u
 
 | Question | Answer |
 | --- | --- |
-| How long does it last? | 14 days without use, 30 days at most. Then open the link `agent-forge studio` prints. |
-| How do I sign out? | **Disconnect** forgets this browser and signs out its other tabs. |
+| How long does it last? | Until you sign out. There is no time limit on your own computer. A browser drops a cookie it has not used for 400 days; then open the link `agent-forge studio` prints. |
+| How do I sign out? | **Settings** > **Disconnect** forgets this browser and signs out its other tabs. |
 | How do I sign out every browser? | Start Studio with `--no-remember-browser`, or delete `~/.agent-forge/studio-browsers.json`. Changing `AGENT_FORGE_ACP_TOKEN` and restarting also does it. |
 | When is a browser not remembered? | With `--no-remember-browser`, or when `--host` is not a loopback address, because Studio speaks plain HTTP. |
 
-`127.0.0.1` and `localhost` are different hosts to a browser, and each port has its own sign-in. How the credentials work and why the limits are what they are: [ADR-056](../adr/056-remembered-studio-browsers.md).
+If the bridge no longer knows the browser, the tab says so and stops asking. Sign in from any tab, and the others reconnect when you return to them.
+
+`127.0.0.1` and `localhost` are different hosts to a browser, and each port has its own sign-in. How the credentials work and why there is no time limit: [ADR-056](../adr/056-remembered-studio-browsers.md).
 
 ### When the bridge restarts
 

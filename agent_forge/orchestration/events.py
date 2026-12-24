@@ -35,6 +35,8 @@ class EventType(Enum):
     TOOL_CALLED = "tool.called"
     TOOL_COMPLETED = "tool.completed"
     TOOL_OUTPUT = "tool.output"
+    #: How far a running tool call is, every few seconds; shown, never recorded.
+    TOOL_PROGRESS = "tool.progress"
     PATCH_APPLIED = "patch.applied"
     APPROVAL_REQUESTED = "approval.requested"
     APPROVAL_DECIDED = "approval.decided"

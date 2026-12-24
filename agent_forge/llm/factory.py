@@ -8,6 +8,11 @@ from agent_forge.llm.anthropic import AnthropicProvider
 from agent_forge.llm.gemini import GeminiProvider
 from agent_forge.llm.openai import OpenAIProvider
 from agent_forge.llm.openrouter import OpenRouterProvider
+from agent_forge.llm.reasoning_chat import (
+    DeepSeekProvider,
+    MistralProvider,
+    MoonshotProvider,
+)
 
 if TYPE_CHECKING:
     from agent_forge.llm.base import LLMProvider
@@ -18,7 +23,15 @@ _PROVIDERS: dict[str, type[LLMProvider]] = {
     "openai-compatible": OpenAIProvider,
     "openrouter": OpenRouterProvider,
     "anthropic": AnthropicProvider,
+    "deepseek": DeepSeekProvider,
+    "mistral": MistralProvider,
+    "moonshot": MoonshotProvider,
 }
+
+#: Providers that take capability overrides from a model profile.
+CAPABILITY_OVERRIDE_PROVIDERS: frozenset[str] = frozenset(
+    {"openai", "openai-compatible", "openrouter", "deepseek", "mistral", "moonshot"}
+)
 
 _OPENROUTER_SETTING_FIELDS: tuple[str, ...] = (
     "http_referer",
@@ -79,7 +92,8 @@ def create_provider(
 
     Args:
         name: Provider name (e.g. ``"gemini"``, ``"openai"``,
-            ``"openai-compatible"``, ``"openrouter"``, ``"anthropic"``).
+            ``"openai-compatible"``, ``"openrouter"``, ``"anthropic"``,
+            ``"deepseek"``, ``"mistral"``, ``"moonshot"``).
         api_key: API key for the provider (optional for local endpoints).
         **kwargs: Additional keyword arguments forwarded to the provider
             constructor (e.g. ``base_url``, ``capability_overrides``).

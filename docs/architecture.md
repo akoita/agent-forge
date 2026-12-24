@@ -43,6 +43,7 @@ graph TD
         Gemini["Gemini API"]
         OpenAI["OpenAI API"]
         Anthropic["Anthropic API"]
+        Reasoning["DeepSeek, Kimi and<br/>Mistral APIs"]
         OpenRouter["OpenRouter and<br/>OpenAI-compatible APIs"]
     end
 
@@ -112,6 +113,36 @@ in this monorepo.
 
 ## Layer Responsibilities
 
+### Interfaces and the core
+
+Each feature is written once in the core. An interface reads input, shows output and speaks its own protocol ([ADR-063](adr/063-features-in-the-core-interfaces-stay-thin.md)).
+
+```mermaid
+graph TD
+    CLI["Terminal<br/>agent_forge.cli"] --> Core
+    ACP["Studio and editors<br/>agent_forge.acp"] --> Core
+    SDK["Python SDK<br/>agent_forge.sdk"] --> Core
+    REST["Hosted REST API<br/>agent_forge_cloud.service"] --> Core
+    Core["Core: agent loop, settings, sessions, skills,<br/>hooks, tools, sandbox, orchestration"]
+```
+
+| Shared behavior | Where it lives |
+| --- | --- |
+| Run settings from the config file | `build_agent_config` in `agent/runner.py` |
+| A turn: tools, hooks, approvals, budgets | `execute_agent_run` in `agent/runner.py` |
+| Saved conversations | `SessionStore` in `agent/session.py` |
+| Skills called as `/<skill>` | `skills/commands.py` |
+| Error explanations | `error_catalog.py` |
+| The last picked model | `model_preference.py` |
+| Plans and their checks | `agent/session_plan.py` |
+| Checkpoints, undo and rewind | `workspace_history/` |
+| Access levels, "always allow" answers and the approval gate | `agent/access.py`, `agent/permission_levels.py` |
+| Super-Agent turns, threads and swarms | `super_agent/` (terminal chat has no swarms) |
+
+`agent_forge/acp/` also still holds staged mode, which is not specific to Studio. It moves to the core when a second interface needs it.
+
+`scripts/check_boundaries.py` fails when the core imports an interface or one interface imports another. Only `cli/acp.py` and `cli/studio.py`, which start the server, and `eval/`, which measures it, are exempt.
+
 ### CLI Layer (`agent_forge/cli/`)
 
 - Click-based commands, one module per command group (`runs.py`, `chat.py`, `studio.py`, `super_agent.py`, ...). `agent_forge/cli/__init__.py` holds the root group, which imports a group's module only when that command runs, so optional extras stay optional.
@@ -133,6 +164,7 @@ in this monorepo.
 | `state.py`       | State machine with valid transitions (PENDING → RUNNING → COMPLETED/FAILED/TIMEOUT) |
 | `persistence.py` | Save/load runs to `~/.agent-forge/runs/<id>/` as JSON + JSONL                       |
 | `prompts.py`     | System prompt builder with tool descriptions                                        |
+| `guidelines.py`  | Behaviour rules every agent's system prompt shares ([text](features/agent-guidelines.md)) |
 
 ### Profile System (`agent_forge/profiles/`)
 
@@ -156,6 +188,7 @@ Unified interface `LLMProvider` with adapters for:
 - **OpenAI** — Responses API (`/v1/responses`) & Chat Completions API
 - **OpenRouter** — Multi-provider gateway (`/v1/chat/completions`) with routing/privacy preferences, `reasoning_details` continuity, and reported cost tracking
 - **Anthropic** — messages API with tool_use blocks
+- **DeepSeek, Moonshot (Kimi), Mistral** — Chat Completions with visible reasoning, sent back on every turn (`reasoning_chat.py`)
 
 All adapters implement:
 
@@ -248,7 +281,7 @@ adds a FastAPI edge for machine clients plus client auth/policy enforcement. It
 ships in the optional `agent-forge-cloud` package, which imports the core; the
 core never imports it ([ADR-048](adr/048-core-and-cloud-package-split.md)).
 
-- `packages/agent-forge-cloud/agent_forge_cloud/service/app.py` builds the FastAPI app and `HostedRunService`; `runs_router.py` holds the `/v1/runs` routes
+- `packages/agent-forge-cloud/agent_forge_cloud/service/app.py` builds the FastAPI app and `HostedRunService`; `runs_router.py` holds the `/v1/runs` routes; `conversations.py` and `conversations_router.py` hold conversations with approvals
 - `HostedRunService` is split by concern: `access.py` (authentication, authorization, quotas), `sources.py` (source materialization) and `execution.py` (leased run execution)
 - `packages/agent-forge-cloud/agent_forge_cloud/service/security.py` loads client policy from the hosted client registry
 - `packages/agent-forge-cloud/agent_forge_cloud/service/client.py` provides a typed Python client for the hosted API and control plane

@@ -45,17 +45,19 @@ export AGENT_FORGE_SECURITY_TRUSTED_PROJECTS="$HOME/code/my-service"
 
 Both project and user configs use TOML.
 
-When no layer sets `default_provider` or `default_model`, Agent Forge picks the model from the keys you have: Gemini (`gemini-4-hydrogen`) when `GEMINI_API_KEY` is set, otherwise `claude-haiku-5-5`, `gpt-6-luna` or OpenRouter's default, in that order, for the first key it finds. A key saved in Studio counts too. Set either field, or pass `--provider` or `--model`, to choose yourself. A provider chosen without a model gets its own: the same economy model, or its `default_model`. `agent-forge doctor` prints the result.
+When no layer sets `default_provider` or `default_model`, Agent Forge picks the model from the keys you have: Gemini (`gemini-helium`) when `GEMINI_API_KEY` is set, otherwise `claude-haiku-5-5`, `gpt-6-luna` or OpenRouter's default, in that order, for the first key it finds. A key saved in Studio counts too. Set either field, or pass `--provider` or `--model`, to choose yourself. A provider chosen without a model gets its own: the same economy model, or its `default_model`. `agent-forge doctor` prints the result.
 
 ### Agent, sandbox and queue
 
 ```toml
 [agent]
 max_iterations = 25
-max_tokens_per_run = 1000000   # every model call counts; 40,000 per step
+max_tokens_per_run = 1000000   # every model call counts, cached input at a tenth; 40,000 per step
 max_output_tokens = 32000       # output cap per model call, thinking included; a cut-off reply is redone once at 64,000
+resume_cut_off_replies = true   # Claude: continue a cut-off reply where it stopped instead; false redoes it
+name_sessions = true            # Studio and chat: name each session with one short request to the provider's cheapest configured model
 default_provider = "gemini"
-default_model = "gemini-4-hydrogen"
+default_model = "gemini-helium"
 temperature = 0.0               # not sent to models that reject it: Claude 5+, GPT-5+ and o-series
 system_prompt_path = ""
 approval_mode = "auto"          # "auto", "prompt", or "deny"
@@ -65,8 +67,8 @@ budget_action = "timeout"       # "timeout" or "pause"
 # max_cost_usd = 1.00           # optional estimated USD limit per run
 # max_duration_seconds = 300.0  # optional wall-clock limit per run
 # reasoning_effort = "high"     # optional default effort; Studio's Effort chip and profiles override it
-# refusal_fallback = "claude-opus-5-5"  # optional: retry once on this model of the same provider when the model declines a request
-# thinking_mode = "disabled"    # Claude 5.5 sends the off form it accepts: between_tools on Sonnet 5.5, none on Opus 5.5 and Fable
+# refusal_fallback = "claude-opus-5-6"  # optional: retry once on this model of the same provider when the model declines a request
+# thinking_mode = "disabled"    # Claude sends the off form it accepts: between_tools on Sonnet 5.5, none on Sonnet 5.6, Opus 5.5+ and Fable
 context_reset_tokens = 0        # >0: restart from a handoff file past this many context tokens (long runs)
 done_condition_file = ""        # repo file fixed before work starts; its "check:" line must pass
 judge_enabled = false           # independent read-only judge must accept the work before completion
@@ -121,6 +123,9 @@ enabled = true
 allow_project = false           # user config only: run a project's [hooks] and .agent-forge/hooks.json
 user_file = true                # read ~/.agent-forge/hooks.json (cross-agent hooks.json format)
 files = []                      # more hooks.json files in that format
+
+[connections]                   # services you connected (features/connections.md); user config only
+enabled = true
 
 [plugins]                       # plugin packages (features/plugins.md, ADR-051); user config only
 enabled = true
@@ -219,7 +224,7 @@ max_source_size_bytes = 50_000_000
 ```toml
 [providers.gemini]
 api_key_env = "GEMINI_API_KEY"
-default_model = "gemini-4-hydrogen"
+default_model = "gemini-helium"
 
 [providers.openai]
 api_key_env = "OPENAI_API_KEY"
@@ -227,11 +232,24 @@ default_model = "gpt-6.2-sol"
 
 [providers.anthropic]
 api_key_env = "ANTHROPIC_API_KEY"
-default_model = "claude-sonnet-5-5"
+default_model = "claude-sonnet-5-6"
 # Models offered in pickers such as Studio's. Empty uses the built-in list:
-# gemini-4-{hydrogen,carbon,neon}, gpt-6.2-sol, gpt-6.2-astra, gpt-6-luna,
-# claude-{sonnet,haiku,opus}-5-5, claude-fable-5-2.
+# gemini-helium, gemini-4-{carbon,neon}, gpt-6.2-sol, gpt-6.2-astra, gpt-6-luna,
+# claude-{sonnet,opus}-5-6, claude-haiku-5-5, claude-fable-5-2, deepseek-flash,
+# deepseek-v4-pro, kimi-k3.1-pro, mistral-5-nano.
 models = []
+
+[providers.deepseek]
+api_key_env = "DEEPSEEK_API_KEY"
+default_model = "deepseek-flash"
+
+[providers.mistral]
+api_key_env = "MISTRAL_API_KEY"
+default_model = "mistral-5-nano"
+
+[providers.moonshot]               # Kimi
+api_key_env = "MOONSHOT_API_KEY"
+default_model = "kimi-k3.1-pro"
 
 [providers.openai-compatible]
 base_url = ""
@@ -243,7 +261,7 @@ api_key_required = false
 [providers.openrouter]
 base_url = "https://openrouter.ai/api/v1"
 api_key_env = "OPENROUTER_API_KEY"
-default_model = "anthropic/claude-sonnet-5-5"
+default_model = "anthropic/claude-sonnet-5.6"
 api_mode = "chat_completions"
 fallback_models = []
 # Optional: allow_fallbacks, require_parameters, data_collection ("allow"|"deny"), zdr,
@@ -259,6 +277,9 @@ fallback_models = []
 | `GEMINI_API_KEY`    | Google Gemini |
 | `OPENAI_API_KEY`    | OpenAI        |
 | `ANTHROPIC_API_KEY` | Anthropic     |
+| `DEEPSEEK_API_KEY` | DeepSeek |
+| `MISTRAL_API_KEY` | Mistral AI |
+| `MOONSHOT_API_KEY` | Moonshot AI (Kimi) |
 | `OPENROUTER_API_KEY` | OpenRouter gateway |
 | `BRAVE_SEARCH_API_KEY` | Brave Search for `web_search` (name set by `[web] search_api_key_env`) |
 | `E2B_API_KEY` | E2B, for `sandbox.backend = "remote"` with `remote_provider = "e2b"`; stays on the host ([remote sandbox](features/remote-sandbox.md)) |
@@ -268,15 +289,17 @@ An environment variable always wins. When it is unset or empty, Agent Forge fall
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `AGENT_FORGE_CREDENTIALS_FILE` | `~/.agent-forge/credentials.json` | Key file Studio writes (mode `0600`) and every command reads as a fallback, keyed by the variable name above. |
-| `AGENT_FORGE_ACP_PREFERENCES_FILE` | `~/.agent-forge/acp-preferences.json` | Where Studio and other ACP clients remember the last picked provider and model, so new sessions start with it. |
-| `AGENT_FORGE_STUDIO_LAYOUT_FILE` | `~/.agent-forge/studio-layout.json` | Where Studio saves pane sizes and focus mode for each folder, and the theme and activity bar labels. |
+| `AGENT_FORGE_CONNECTIONS_FILE` | `~/.agent-forge/connections.json` | The services you connected, without their tokens ([connections](features/connections.md)). |
+| `AGENT_FORGE_ACP_PREFERENCES_FILE` | `~/.agent-forge/acp-preferences.json` | Where Studio, editors and terminal chat remember the last picked provider and model, so new conversations start with it in all of them. |
+| `AGENT_FORGE_STUDIO_LAYOUT_FILE` | `~/.agent-forge/studio-layout.json` | Where Studio saves pane sizes and focus mode for each folder, and the theme and the state of the activity bar. `studio-open-projects.json`, the projects Studio opens again after a restart, sits in the same folder. |
+| `AGENT_FORGE_STUDIO_CONVERSATIONS_DIR` | `~/.local/share/agent-forge/conversations` | Holds one private folder for each of the [conversations without a project](features/studio-projects.md#conversations-without-a-project). The default follows `XDG_DATA_HOME`. |
 | `AGENT_FORGE_STUDIO_BROWSERS_FILE` | `~/.agent-forge/studio-browsers.json` | Where Studio remembers signed-in browsers, as hashes ([Staying signed in](features/acp-and-studio.md#staying-signed-in)). |
 | `AGENT_FORGE_STAGING_DIR` | `~/.agent-forge/staging` | Where staged mode keeps the scratch copy the agent works in until you accept its changes ([ADR-034](adr/034-checkpoints-rewind-and-staged-mode.md)). |
 | `AGENT_FORGE_MCP_SERVE_TOKEN` | generated per start | Bearer token HTTP clients send to `agent-forge mcp serve --transport http`; required for a non-loopback `--host` ([ADR-045](adr/045-mcp-server-for-verified-runs.md)). |
 | `AGENT_FORGE_ACP_TOKEN` | none | Default bearer token for `agent-forge acp --transport ws` and Studio. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | none | OTLP/HTTP collector for exported spans; other standard `OTEL_EXPORTER_OTLP_*` variables apply too ([OpenTelemetry traces](features/opentelemetry.md)). |
 | `TRACEPARENT` | none | W3C parent span for a run started by an outside caller. |
-| `AGENT_FORGE_CHECKPOINT_DIR` | `~/.agent-forge/checkpoints` | Where the bridge keeps folder checkpoints for rewind, one private git store per folder ([ADR-034](adr/034-checkpoints-rewind-and-staged-mode.md)). |
+| `AGENT_FORGE_CHECKPOINT_DIR` | `~/.agent-forge/checkpoints` | Where Studio and terminal chat keep folder checkpoints for undo and rewind, one private git store per folder ([ADR-034](adr/034-checkpoints-rewind-and-staged-mode.md)). |
 
 ### Config Overrides
 
@@ -312,7 +335,7 @@ agent-forge run \
   --task "Fix the bug in auth.py" \
   --repo ./my-project \
   --provider gemini \
-  --model gemini-4-hydrogen \
+  --model gemini-helium \
   --max-iterations 25 \
   --max-cost 1.00 \
   --max-duration 300 \
@@ -333,6 +356,7 @@ agent-forge run \
   --max-concurrent-runs 4
 
 agent-forge status <run-id> --output-format json
+agent-forge status <run-id> --receipt
 agent-forge resume <run-id> --max-tokens 400000 --max-cost 2.0
 agent-forge cancel <run-id> --reason "Stopped by operator"
 agent-forge worktrees list --repo ./my-project
@@ -390,4 +414,4 @@ agent-forge session compact <session-id> --keep-recent 2
 agent-forge session delete <session-id>
 ```
 
-Inside `agent-forge chat`, use `/diff [--stat]`, `/undo [--force]`, `/subagents`, `/apply <branch> [--strategy merge|rebase]`, `/sessions [--all] [N]`, `/resume <id|latest>`, `/compact [keep_recent]`, `/context`, `/model [spec]`, `/skills`, `/skill <name> [request]`, `/clear [--sandbox]`, `/help`, or `/exit`. Enter multiline prompts via trailing `\` or `"""..."""` blocks.
+Inside `agent-forge chat`, use `/diff [--stat]`, `/undo [--force]`, `/rewind [<turn>]`, `/plan [<request>]`, `/access [<level>]`, `/super <request>`, `/threads [<id> <action>]`, `/subagents`, `/apply <branch> [--strategy merge|rebase]`, `/sessions [--all] [N]`, `/resume <id|latest>`, `/compact [keep_recent]`, `/context`, `/model [spec]`, `/skills`, `/skill <name> [request]`, `/clear [--sandbox]`, `/help`, or `/exit`. Enter multiline prompts via trailing `\` or `"""..."""` blocks.

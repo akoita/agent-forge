@@ -3,8 +3,8 @@
 A browser gets a random token in an ``HttpOnly`` cookie that only the
 ``/auth/session`` routes receive. This file keeps a keyed hash of it, never the
 token. Each use replaces the token, so a copied one stops working once the
-browser reconnects. A sign-in ends after :data:`IDLE_SECONDS` without use and
-:data:`ABSOLUTE_SECONDS` in any case (ADR-056).
+browser moves on. A sign-in has no time limit: it ends when the user signs out.
+Only a bridge on a loopback address may use this store (ADR-056).
 """
 
 from __future__ import annotations
@@ -28,14 +28,11 @@ from typing import Any
 BROWSERS_FILE_ENV = "AGENT_FORGE_STUDIO_BROWSERS_FILE"
 _DEFAULT_PATH = Path.home() / ".agent-forge" / "studio-browsers.json"
 
-IDLE_SECONDS = 14 * 24 * 3600
-"""A sign-in unused for this long ends."""
-
-ABSOLUTE_SECONDS = 30 * 24 * 3600
-"""A sign-in ends this long after it started, however often it is used."""
+COOKIE_MAX_AGE = 400 * 24 * 3600
+"""Longest cookie lifetime browsers accept; each use starts it again."""
 
 GRACE_SECONDS = 60
-"""How long a replaced token still works, for tabs that reconnect together."""
+"""Within this time a replaced token means tabs that reconnect together."""
 
 MAX_BROWSERS = 20
 
@@ -46,13 +43,9 @@ _logger = logging.getLogger(__name__)
 class _Record:
     id: str
     token_hash: str
-    created_at: float
     last_used_at: float
+    #: The last token the browser presented, until it presents ``token_hash``.
     previous_hash: str = ""
-    replaced_at: float = 0.0
-
-    def seconds_left(self, now: float) -> float:
-        return min(self.created_at + ABSOLUTE_SECONDS, self.last_used_at + IDLE_SECONDS) - now
 
 
 @dataclass(frozen=True)
@@ -61,7 +54,6 @@ class BrowserSignIn:
 
     id: str
     token: str = ""
-    max_age: int = 0
 
 
 def default_browsers_path() -> Path:
@@ -77,15 +69,12 @@ def _parse_record(raw: Any) -> _Record | None:
         record = _Record(
             id=str(raw["id"]),
             token_hash=str(raw["token_hash"]),
-            created_at=float(raw["created_at"]),
             last_used_at=float(raw["last_used_at"]),
             previous_hash=str(raw.get("previous_hash", "")),
-            replaced_at=float(raw.get("replaced_at", 0.0)),
         )
     except (KeyError, TypeError, ValueError):
         return None
-    times = (record.created_at, record.last_used_at, record.replaced_at)
-    return record if all(map(math.isfinite, times)) else None
+    return record if math.isfinite(record.last_used_at) else None
 
 
 class BrowserSignInStore:
@@ -110,50 +99,53 @@ class BrowserSignInStore:
         """Remember a browser that just signed in; ``None`` when the file cannot be saved."""
         token = secrets.token_urlsafe(32)
         now = time.time()
-        record = _Record(secrets.token_hex(8), self._hash(token), now, now)
+        record = _Record(secrets.token_hex(8), self._hash(token), now)
         with self._lock:
-            records = [*self._read(now), record]
+            records = [*self._read(), record]
             records.sort(key=lambda item: item.last_used_at)
             if not self._write(records[-MAX_BROWSERS:]):
                 return None
-        return BrowserSignIn(record.id, token, int(record.seconds_left(now)))
+        return BrowserSignIn(record.id, token)
 
     def renew(self, token: str | None) -> BrowserSignIn | None:
-        """Accept a remembered browser's token and replace it; ``None`` when it is not valid."""
+        """Accept a remembered browser's token and replace it; ``None`` when it is not valid.
+
+        The token it replaces stays valid until the browser presents the new one:
+        a reload can drop the answer that carried it.
+        """
         if not token:
             return None
         presented = self._hash(token)
         now = time.time()
         with self._lock:
-            records = self._read(now)
+            records = self._read()
             for record in records:
                 if hmac.compare_digest(record.token_hash, presented):
                     break
-                if (
-                    hmac.compare_digest(record.previous_hash, presented)
-                    and 0 <= now - record.replaced_at < GRACE_SECONDS
-                ):
-                    # Another tab replaced the token a moment ago, and the
-                    # browser already holds the new one.
-                    return BrowserSignIn(record.id)
+                if hmac.compare_digest(record.previous_hash, presented):
+                    if 0 <= now - record.last_used_at < GRACE_SECONDS:
+                        # Another tab replaced the token a moment ago. Replacing it
+                        # again could undo the cookie the browser just received.
+                        return BrowserSignIn(record.id)
+                    break
             else:
                 return None
             fresh = secrets.token_urlsafe(32)
-            record.previous_hash, record.replaced_at = record.token_hash, now
+            record.previous_hash = presented
             record.token_hash, record.last_used_at = self._hash(fresh), now
             if not self._write(records):
                 return BrowserSignIn(record.id)  # the old token stays valid
-        return BrowserSignIn(record.id, fresh, int(record.seconds_left(now)))
+        return BrowserSignIn(record.id, fresh)
 
     def is_active(self, browser_id: str) -> bool:
-        """Whether *browser_id* is still remembered and not expired."""
+        """Whether *browser_id* is still remembered."""
         with self._lock:
-            return any(record.id == browser_id for record in self._read(time.time()))
+            return any(record.id == browser_id for record in self._read())
 
     def forget(self, browser_id: str) -> None:
         """End one browser's sign-in."""
         with self._lock:
-            records = self._read(time.time())
+            records = self._read()
             kept = [record for record in records if record.id != browser_id]
             if len(kept) != len(records):
                 self._write(kept)
@@ -166,20 +158,14 @@ class BrowserSignInStore:
     def _hash(self, token: str) -> str:
         return hmac.new(self._key, token.encode("utf-8"), hashlib.sha256).hexdigest()
 
-    def _read(self, now: float) -> list[_Record]:
-        """Return the sign-ins that have not expired."""
+    def _read(self) -> list[_Record]:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return []
         rows = data.get("browsers") if isinstance(data, dict) else None
         records = [_parse_record(row) for row in rows] if isinstance(rows, list) else []
-        return [
-            record
-            for record in records
-            # A start in the future (the clock moved back) would outlive the limit.
-            if record is not None and record.created_at <= now and record.seconds_left(now) > 0
-        ]
+        return [record for record in records if record is not None]
 
     def _write(self, records: list[_Record]) -> bool:
         path = self.path

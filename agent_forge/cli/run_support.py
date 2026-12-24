@@ -130,13 +130,15 @@ async def _run_agent(
     outputs: list[str] | None = None,
     instructions: str | None = None,
     event_writer: Any | None = None,
+    allow_changes: frozenset[str] = frozenset(),
 ) -> Any:
     """Execute the full agent pipeline (direct mode).
 
     Creates an ``EventBus`` so lifecycle events are emitted even in
     direct mode — this enables observability subscribers. *instructions* is
     the caller's own text, added to the system prompt; *event_writer* receives
-    the live stream events (``--output-format stream-json``).
+    the live stream events (``--output-format stream-json``). *allow_changes*
+    names the changes in connected services that need no answer in this run.
     """
     from agent_forge.agent.contracts import resolve_completion_contract
     from agent_forge.agent.models import AgentRun
@@ -149,6 +151,7 @@ async def _run_agent(
         render_task_system_prompt,
     )
     from agent_forge.agent.verification import describe_outputs
+    from agent_forge.connections import ConnectionOptions, attach_connections
     from agent_forge.orchestration.events import EventBus
     from agent_forge.tools import create_default_registry
     from agent_forge.tools.web import attach_web_tools
@@ -171,6 +174,9 @@ async def _run_agent(
     tools = create_default_registry()
     attach_skill_tool(cfg, tools, repo)
     attach_web_tools(cfg, tools, enabled=agent_config.web_tools)
+    connections = await attach_connections(
+        cfg, tools, ConnectionOptions(allow_changes=allow_changes), repo
+    )
     mcp_manager = await _attach_mcp_tools(cfg, tools, repo)
     try:
         run_holder: list[AgentRun] = []
@@ -195,6 +201,8 @@ async def _run_agent(
             discover_extensions=True,
             task_guidance=profile.task_guidance if profile else None,
         )
+        if connections is not None:
+            agent_config.system_prompt += connections.note
         if instructions and instructions.strip():
             agent_config.system_prompt += APP_INSTRUCTIONS_HEADER + instructions.strip()
         agent_run = AgentRun(task=task, repo_path=repo, config=agent_config)
@@ -217,6 +225,8 @@ async def _run_agent(
             **ws_kwargs,
         )
     finally:
+        if connections is not None:
+            await connections.close()
         if mcp_manager is not None:
             await mcp_manager.close()
 
@@ -316,7 +326,7 @@ async def _execute_with_workspace(
         else nullcontext()
     )
 
-    with console.status("[bold green]Agent running...", spinner="dots"):
+    with console.status("[bold green]Agent running...", spinner="dots") as spinner:
         try:
             with verification_workspace as workspace:
                 path = str(workspace.workspace) if workspace is not None else agent_run.repo_path
@@ -344,7 +354,9 @@ async def _execute_with_workspace(
                             repo_path=path,
                             event_bus=event_bus,
                             verify=verify,
-                            approval_gate=_build_approval_gate(cfg.agent.approval_mode),
+                            approval_gate=_build_approval_gate(
+                                cfg.agent.approval_mode, spinner=spinner
+                            ),
                             on_checkpoint=on_checkpoint,
                             cancellation_token=cancellation_token,
                             base_revision=run_base_revision,
@@ -383,6 +395,7 @@ async def _run_agent_queued(
     queue_backend: str,
     redis_url: str,
     max_concurrent_runs: int,
+    allow_changes: frozenset[str] = frozenset(),
 ) -> None:
     """Execute the agent via queue → worker → react_loop.
 
@@ -423,7 +436,7 @@ async def _run_agent_queued(
         queue = InMemoryQueue()
 
     # Build the task runner — this is what the Worker calls for each task
-    task_runner = _make_task_runner(cfg, provider_name, api_key, event_bus)
+    task_runner = _make_task_runner(cfg, provider_name, api_key, event_bus, allow_changes)
 
     worker = Worker(
         queue=queue,
@@ -481,6 +494,7 @@ def _make_task_runner(
     provider_name: str,
     api_key: str,
     event_bus: Any,
+    allow_changes: frozenset[str] = frozenset(),
 ) -> Any:
     """Build an async callable that the Worker invokes for each task.
 
@@ -490,6 +504,7 @@ def _make_task_runner(
 
     async def _runner(task: Any) -> Any:
         from agent_forge.agent.runner import run_agent_task
+        from agent_forge.connections import ConnectionOptions
 
         return await run_agent_task(
             task.task_description,
@@ -503,6 +518,7 @@ def _make_task_runner(
             event_bus=event_bus,
             emit_lifecycle=False,
             provider_factory=lambda name, key: _create_configured_provider(_cfg, name, key),
+            connections=ConnectionOptions(allow_changes=allow_changes),
         )
 
     return _runner
@@ -515,17 +531,38 @@ def _build_sandbox_config(cfg: Any, *, repo_path: str | Path | None = None) -> S
     return build_sandbox_config(cfg, repo_path=repo_path)
 
 
-def _build_approval_gate(mode: object) -> Any:
-    """Create an ``ApprovalGate`` that prompts interactively only on a TTY."""
-    from agent_forge.agent.approvals import ApprovalGate, ApprovalRequest
+def _build_approval_gate(mode: object, *, spinner: Any | None = None) -> Any:
+    """Create an ``ApprovalGate`` that asks in the terminal, when there is one.
+
+    Under automatic approval it still asks about the calls that always need a
+    person, such as a change in a connected service. *spinner* is paused while
+    the question is on screen.
+    """
+    from agent_forge.agent.approvals import (
+        CONNECTION_CHANGE_CATEGORY,
+        ApprovalGate,
+        ApprovalRequest,
+    )
 
     normalized = mode if isinstance(mode, str) else "auto"
-    if normalized != "prompt" or not sys.stdin.isatty():
+    if normalized == "deny" or not sys.stdin.isatty():
         return ApprovalGate(mode=normalized)
 
     async def _confirm(request: ApprovalRequest) -> bool:
         prompt = f"Approve destructive {request.tool_name} ({request.category}): {request.reason}?"
-        return bool(click.confirm(prompt, default=False, err=True))
+        if spinner is not None:
+            spinner.stop()
+        try:
+            if request.category == CONNECTION_CHANGE_CATEGORY:
+                from agent_forge.cli.connections import render_change
+
+                shown = render_change(request.reason, request.arguments, request.private_details)
+                click.echo(shown, err=True)
+                prompt = "Do it?"
+            return bool(click.confirm(prompt, default=False, err=True))
+        finally:
+            if spinner is not None:
+                spinner.start()
 
     return ApprovalGate(mode=normalized, callback=_confirm)
 

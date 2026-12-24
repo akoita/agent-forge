@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
+from agent_forge.acp.scratch import is_conversation_folder, scratch_root
 from agent_forge.acp.workspace import WorkspaceBridge
 
 if TYPE_CHECKING:
@@ -41,12 +42,14 @@ class WorkspaceHolder:
     Studio keeps several projects open at once. Each request names its project
     with the ``project`` query parameter; :meth:`scope` binds it for the
     request, so routes resolve the bridge per request. A request that names no
-    project uses the most recently opened one, which keeps single-project
+    project uses the one opened or shown last, which keeps single-project
     clients working.
     """
 
     def __init__(self, root: str | Path | None, *, browse_start: str | Path | None = None) -> None:
         self._bridges: dict[Path, WorkspaceBridge] = {}
+        # Folders of conversations without a project, served while their parent is open.
+        self._conversations: dict[Path, WorkspaceBridge] = {}
         self._default: Path | None = None
         if root is not None:
             bridge = WorkspaceBridge(root)
@@ -62,7 +65,7 @@ class WorkspaceHolder:
 
     @property
     def default_root(self) -> Path | None:
-        """The project used by requests that name none: the one opened last."""
+        """The project used by requests that name none: the one opened or shown last."""
         return self._default
 
     @property
@@ -70,7 +73,9 @@ class WorkspaceHolder:
         """The bridge of this request's project, or ``None`` when no folder is open."""
         scoped = _request_project.get()
         key = scoped if scoped is not None else self._default
-        return self._bridges.get(key) if key is not None else None
+        if key is None:
+            return None
+        return self._bridges.get(key) or self._conversations.get(key)
 
     @property
     def root(self) -> Path | None:
@@ -79,9 +84,16 @@ class WorkspaceHolder:
         return bridge.root if bridge is not None else None
 
     @property
+    def project_root(self) -> Path | None:
+        """Like :attr:`root`, with one answer for every conversation without a project."""
+        root = self.root
+        return scratch_root() if root is not None and is_conversation_folder(root) else root
+
+    @property
     def suggested_path(self) -> Path:
         """Folder the Studio picker starts from: the open workspace, else the launch folder."""
-        return self.root if self.root is not None else self._browse_start
+        root = self.project_root
+        return root if root is not None and root != scratch_root() else self._browse_start
 
     def require(self) -> WorkspaceBridge:
         """Return this request's project bridge or raise HTTP 409 when none is open."""
@@ -96,7 +108,16 @@ class WorkspaceHolder:
             target = _absolute_host_path(raw_path)
         except ValueError:
             return None
-        return target if target in self._bridges else None
+        if target in self._bridges:
+            return target
+        if scratch_root() not in self._bridges or not is_conversation_folder(target):
+            return None
+        if not target.is_dir():
+            self._conversations.pop(target, None)
+            return None
+        if target not in self._conversations:
+            self._conversations[target] = WorkspaceBridge(target)
+        return target
 
     @contextlib.contextmanager
     def scope(self, raw_path: str | None) -> Iterator[None]:
@@ -153,16 +174,36 @@ class WorkspaceHolder:
         self._default = bridge.root
         return bridge
 
+    def require_open(self, raw_path: str) -> Path:
+        """Return the root of the open project at ``raw_path``.
+
+        Raises:
+            LookupError: If no open project matches ``raw_path``.
+        """
+        root = self.find(raw_path)
+        if root is None or root not in self._bridges:
+            raise LookupError(_PROJECT_NOT_OPEN_DETAIL)
+        return root
+
+    def show(self, raw_path: str) -> Path:
+        """Make the open project at ``raw_path`` the default and return its root.
+
+        Raises:
+            LookupError: If no open project matches ``raw_path``.
+        """
+        self._default = self.require_open(raw_path)
+        return self._default
+
     def close(self, raw_path: str) -> Path:
         """Close the open project at ``raw_path`` and return its root.
 
         Raises:
             LookupError: If no open project matches ``raw_path``.
         """
-        root = self.find(raw_path)
-        if root is None:
-            raise LookupError(_PROJECT_NOT_OPEN_DETAIL)
+        root = self.require_open(raw_path)
         del self._bridges[root]
+        if root == scratch_root():
+            self._conversations.clear()
         if self._default == root:
             self._default = next(reversed(self._bridges), None)
         return root

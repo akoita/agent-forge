@@ -28,21 +28,28 @@ except ImportError as exc:
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_forge import __version__
+from agent_forge.acp.activity import register_activity_route
+from agent_forge.acp.browser_signin import COOKIE_MAX_AGE
 from agent_forge.acp.preview import PREVIEW_HOST, PortForwarder, PreviewError
 from agent_forge.acp.provider_keys import ProviderKeyService, register_provider_key_routes
 from agent_forge.acp.sandbox_images import register_sandbox_image_routes
-from agent_forge.acp.studio_layout import LayoutStore, register_layout_routes
-from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
-from agent_forge.acp.super_swarms import SwarmService
-from agent_forge.acp.super_threads import ThreadService
+from agent_forge.acp.scratch import (
+    SCRATCH_NAME,
+    ensure_scratch_root,
+    is_conversation_folder,
+    scratch_root,
+)
+from agent_forge.acp.studio_layout import LayoutStore, StudioLayout, register_layout_routes
+from agent_forge.acp.studio_open_projects import OpenProjects, register_shown_route
 from agent_forge.acp.terminal import WorkspaceTerminalSession
-from agent_forge.acp.workspace import PayloadTooLargeError, WorkspaceBridge
+from agent_forge.acp.ws_connections import register_connection_routes
 from agent_forge.acp.ws_extensions import register_extension_routes
 from agent_forge.acp.ws_super_routes import (
     _register_folder_routes,
     _register_swarm_action_routes,
     _register_swarm_routes,
     _register_thread_action_routes,
+    _register_thread_batch_routes,
     _register_thread_inbox_routes,
     _register_thread_landing_routes,
     _register_thread_routes,
@@ -60,12 +67,17 @@ from agent_forge.config import load_config
 from agent_forge.llm.credentials import CredentialStore
 from agent_forge.sandbox.image_build import SandboxImageBuilder
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
+from agent_forge.super_agent.super_dispatch import DispatchFn, SuperDispatchRunner
+from agent_forge.super_agent.super_swarms import SwarmService
+from agent_forge.super_agent.super_threads import ThreadService
+from agent_forge.workspace_files import PayloadTooLargeError
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
 
     from agent_forge.acp.browser_signin import BrowserSignIn, BrowserSignInStore
     from agent_forge.acp.server import ACPServer
+    from agent_forge.acp.workspace import WorkspaceBridge
     from agent_forge.config import ForgeConfig
 
 _logger = logging.getLogger(__name__)
@@ -532,16 +544,35 @@ def _attach_project_scope_middleware(app: FastAPI, workspace: WorkspaceHolder) -
             return JSONResponse({"detail": str(exc)}, status_code=409)
 
 
-def _projects_payload(workspace: WorkspaceHolder, layouts: LayoutStore) -> dict[str, Any]:
+def _projects_payload(
+    workspace: WorkspaceHolder, layouts: LayoutStore, opened: OpenProjects
+) -> dict[str, Any]:
     """Open projects plus recently used folders that still exist, newest first."""
     open_roots = workspace.projects
     open_set = {str(root) for root in open_roots}
+    scratch = scratch_root()
     recent = [
-        path for path in layouts.recent_workspaces() if path not in open_set and Path(path).is_dir()
+        path
+        for path in layouts.recent_workspaces()
+        if path not in open_set
+        and path != str(scratch)
+        and not is_conversation_folder(path)
+        and Path(path).is_dir()
     ]
     default = workspace.default_root
     return {
-        "projects": [{"root": str(root), "name": root.name or str(root)} for root in open_roots],
+        "projects": [
+            {
+                "root": str(root),
+                **(
+                    {"name": SCRATCH_NAME, "scratch": True}
+                    if root == scratch
+                    else {"name": root.name or str(root)}
+                ),
+                **({"session": session} if (session := opened.session(root)) else {}),
+            }
+            for root in open_roots
+        ],
         "defaultProject": str(default) if default is not None else None,
         "recent": [{"root": path, "name": Path(path).name or path} for path in recent],
     }
@@ -582,7 +613,7 @@ def _session_response(
         resp.set_cookie(
             key=auth.browser_cookie_name,
             value=browser.token,
-            max_age=browser.max_age,
+            max_age=COOKIE_MAX_AGE,
             httponly=True,
             secure=auth.tls_enabled,
             samesite="strict",
@@ -718,6 +749,7 @@ def _register_workspace_select_routes(
     workspace: WorkspaceHolder,
     sandbox_pool: WarmSandboxPool,
     layouts: LayoutStore,
+    opened: OpenProjects,
 ) -> None:
     @app.get("/workspace/current")
     async def workspace_current(request: Request) -> dict[str, Any]:
@@ -745,13 +777,14 @@ def _register_workspace_select_routes(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         _logger.info("Studio project opened: %s", bridge.root)
         await asyncio.to_thread(layouts.touch, str(bridge.root))
+        await asyncio.to_thread(opened.save)
         # Other open projects keep their sessions and sandboxes.
         return {"workspaceRoot": str(bridge.root)}
 
     @app.get("/workspace/projects")
     async def workspace_projects(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request)
-        return await asyncio.to_thread(_projects_payload, workspace, layouts)
+        return await asyncio.to_thread(_projects_payload, workspace, layouts, opened)
 
     @app.post("/workspace/projects/close")
     async def workspace_project_close(request: Request, body: CloseProjectBody) -> dict[str, Any]:
@@ -761,9 +794,33 @@ def _register_workspace_select_routes(
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         _logger.info("Studio project closed: %s", root)
+        await asyncio.to_thread(opened.save)
         # Busy sandboxes finish their turn; idle ones of this project stop now.
-        await sandbox_pool.close_workspace(str(root))
-        return await asyncio.to_thread(_projects_payload, workspace, layouts)
+        await sandbox_pool.close_workspace(str(root), nested=root == scratch_root())
+        return await asyncio.to_thread(_projects_payload, workspace, layouts, opened)
+
+
+def _register_workspace_scratch_route(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    layouts: LayoutStore,
+    opened: OpenProjects,
+) -> None:
+    @app.post("/workspace/scratch")
+    async def workspace_scratch(request: Request) -> dict[str, Any]:
+        """Open the view for conversations without a project."""
+        auth.authenticate_http(request, require_csrf=True)
+        try:
+            root = await asyncio.to_thread(ensure_scratch_root)
+            bridge = await asyncio.to_thread(workspace.open, str(root))
+        except (OSError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # The file list starts closed: there is no project to browse.
+        first = StudioLayout(explorerCollapsed=True)
+        await asyncio.to_thread(layouts.touch, str(bridge.root), first)
+        await asyncio.to_thread(opened.save)
+        return {"workspaceRoot": str(bridge.root)}
 
 
 def _register_workspace_symbol_route(
@@ -1076,6 +1133,7 @@ def _register_websocket_routes(
     sandbox_pool: WarmSandboxPool,
     thread_service: ThreadService,
     swarm_service: SwarmService,
+    acp_servers: set[ACPServer],
 ) -> None:
     @app.websocket("/ws/acp")
     async def acp_websocket(ws: WebSocket) -> None:
@@ -1088,9 +1146,11 @@ def _register_websocket_routes(
         acp_server.share_sandbox_pool(sandbox_pool)
         acp_server.share_thread_service(thread_service)
         acp_server.share_swarm_service(swarm_service)
+        acp_servers.add(acp_server)
         try:
             await acp_server.serve(reader, writer)
         finally:
+            acp_servers.discard(acp_server)
             writer.close()
 
     @app.websocket("/ws/workspace/watch")
@@ -1139,6 +1199,7 @@ def create_acp_ws_app(
     launch_token: str | None = None,
     browsers: BrowserSignInStore | None = None,
     cookie_suffix: str = "",
+    restore_projects: bool = False,
 ) -> FastAPI:
     """Create the authenticated FastAPI app hosting ACP WebSocket and workspace routes.
 
@@ -1150,7 +1211,8 @@ def create_acp_ws_app(
     ``image_builder`` builds the bundled sandbox images Studio offers to build.
     ``launch_token`` signs in one browser once, as the link Studio opens does.
     ``browsers`` remembers signed-in browsers across restarts, and ``cookie_suffix``
-    keeps the cookies of two bridges on one host apart.
+    keeps the cookies of two bridges on one host apart. ``restore_projects`` opens
+    the projects that were open when Studio last stopped, and saves them from then on.
     """
     origins = tuple(allowed_origins) if allowed_origins is not None else DEFAULT_ALLOWED_ORIGINS
     auth = ACPTransportAuth(
@@ -1169,6 +1231,8 @@ def create_acp_ws_app(
         window_seconds=rate_limit_window_seconds,
     )
     workspace = WorkspaceHolder(workspace_root, browse_start=browse_start)
+    opened = OpenProjects(workspace, persist=restore_projects)
+    opened.restore()
     dist_root: Path | None = None
     if studio_dist_dir is not None:
         candidate_dist = Path(studio_dist_dir).resolve()
@@ -1220,7 +1284,9 @@ def create_acp_ws_app(
     )
     layouts = LayoutStore()
     _register_auth_and_health_routes(app, auth, workspace)
-    _register_workspace_select_routes(app, auth, workspace, sandbox_pool, layouts)
+    _register_workspace_select_routes(app, auth, workspace, sandbox_pool, layouts, opened)
+    register_shown_route(app, auth, opened)
+    _register_workspace_scratch_route(app, auth, workspace, layouts, opened)
     _register_workspace_file_routes(app, auth, workspace)
     _register_workspace_symbol_route(app, auth, workspace)
     _register_workspace_image_route(app, auth, workspace)
@@ -1236,6 +1302,7 @@ def create_acp_ws_app(
     _register_thread_routes(app, auth, workspace, thread_service)
     _register_thread_action_routes(app, auth, workspace, thread_service)
     _register_thread_inbox_routes(app, auth, workspace, thread_service)
+    _register_thread_batch_routes(app, auth, workspace, thread_service)
     _register_thread_landing_routes(app, auth, workspace, thread_service)
     _register_folder_routes(app, auth, workspace, thread_service)
     _register_swarm_routes(app, auth, workspace, swarm_service)
@@ -1251,10 +1318,21 @@ def create_acp_ws_app(
         signature_policy=_image_signature_policy(config_loader or load_config),
     )
     register_sandbox_image_routes(app, auth, app.state.sandbox_images)
-    register_layout_routes(app, auth, layouts, lambda: workspace.root)
+    register_layout_routes(app, auth, layouts, lambda: workspace.project_root)
     register_extension_routes(app, auth, lambda: workspace.root, config_loader or load_config)
+    register_connection_routes(app, auth, lambda: workspace.root)
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)
+    acp_servers: set[ACPServer] = set()
+    register_activity_route(
+        app,
+        auth,
+        [
+            lambda: sum(server.running_turns for server in acp_servers),
+            lambda: thread_service.live_count,
+            lambda: int(runner.running),
+        ],
+    )
     _register_websocket_routes(
         app,
         auth,
@@ -1265,6 +1343,7 @@ def create_acp_ws_app(
         sandbox_pool,
         thread_service,
         swarm_service,
+        acp_servers,
     )
     return app
 

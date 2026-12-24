@@ -65,22 +65,22 @@ With `--approval-mode prompt`, a gated step (for example `rm`, `git reset --hard
 
 ## Watching the turn's budget
 
-A meter under the panel header shows the running turn against its limits:
+While a turn runs, a meter under the prompt box shows it against its limits. It takes the place of the key hints, and stays after the turn when a limit or the context is at 80 percent or more:
 
 | Gauge | What it counts | Limit |
 | --- | --- | --- |
 | context | Prompt tokens of the latest model call | Context engine budget, else the model's input limit |
-| tokens | All tokens of the turn | `max_tokens_per_run` |
+| tokens | Tokens of the turn, with cached input at a tenth. Without a limit, all tokens | `max_tokens_per_run` |
 | cost | Estimated USD of the turn | `max_cost_usd` |
 | time | Seconds since the turn started | `max_duration_seconds` |
 
 - Past 80 percent of any limit, the meter says so. If a cheaper priced model is configured for the same provider, it offers **Use <model> next**, which switches the model for later turns.
-- Totals match the `llm_response` usage in the run journal.
+- Totals match the `llm_response` usage in the run journal. `budget_tokens` is the weighted count that the token limit uses.
 - Other ACP clients get the same values in the `_agentforge/usage` extension notification, which clients that do not know it ignore.
 
 ## Reading the turn receipt
 
-Every turn that called a tool ends with a receipt. Its header shows a check or a cross for the verify result and a one-line summary. Files sit on the left and verification and commands on the right:
+Every turn that called a tool ends with a receipt. It is one line: a check or a cross for the verify result, then a summary. Click it for the details, or let it open by itself when files changed, a check failed or a problem was reported:
 
 - Files changed, with added and removed lines. Click a file to open it.
 - Commands run, with exit code and duration.
@@ -92,10 +92,11 @@ Every turn that called a tool ends with a receipt. Its header shows a check or a
 
 ## Checking a failed command
 
-The **Verify** pill in the status bar shows how the latest turn was checked:
+The pill beside **Changes** in the top bar shows whether the open chat is working, then how its latest turn was checked:
 
 | Pill | Meaning |
 | --- | --- |
+| Running | The agent is working on your prompt. The result replaces this when the turn ends. |
 | Passed | The turn's verify command passed. |
 | Failed | The verify command failed, the run hit an error, or the turn did not end normally. |
 | Unchecked | The turn finished, but no verify command ran. Read the receipt before you trust the change. |
@@ -140,10 +141,10 @@ pytest tests/integration/test_tools_integration.py -k Streaming -v  # needs Dock
 ## Limits
 
 - Only `run_shell` streams its output. Commands started with `shell_start` show theirs in the **Processes** tray; see [Working with the agent in Studio](studio-agent-workflow.md#seeing-and-stopping-what-the-agent-left-running).
-- A reopened conversation shows no receipts for earlier turns.
 - The run journal (`stream.jsonl`) does not store live output. A reloaded conversation shows each command's final output.
 
 ## Related
 
+- [The proof trail in Studio](studio-proof-trail.md)
 - [Working with the agent in Studio](studio-agent-workflow.md)
 - [ACP IDE interop and Studio](acp-and-studio.md)

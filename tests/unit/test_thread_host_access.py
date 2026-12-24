@@ -7,13 +7,20 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_forge.acp.super_threads import ThreadError, ThreadService
 from agent_forge.agent.approvals import ApprovalGate, ApprovalRequest
 from agent_forge.orchestration.events import Event, EventType
 from agent_forge.orchestration.super_agent import TicketState
+from agent_forge.orchestration.super_agent_dispatcher import _granted_hosts
 from agent_forge.orchestration.super_agent_store import load_super_ledger
-from agent_forge.orchestration.super_agent_work import _worker_scope
+from agent_forge.orchestration.super_agent_work import (
+    GRANTED_HOSTS_KEY,
+    WorkerExecutionResult,
+    _isolated_sandbox_config,
+    _worker_scope,
+)
 from agent_forge.sandbox.network_policy import EgressPolicy
+from agent_forge.super_agent.super_threads import ThreadError, ThreadService
+from agent_forge.super_agent.supervisor import _Actions
 from agent_forge.tools.sandbox_permission import (
     HOST_ACCESS_CATEGORY,
     RequestHostAccessTool,
@@ -22,9 +29,10 @@ from agent_forge.tools.sandbox_permission import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
     from pathlib import Path
 
-    from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult
+    from agent_forge.super_agent.super_dispatch import DispatchRequest, DispatchResult
 
 # The thread service tests share their git repo fixture and helpers.
 from tests.unit.test_super_threads import _init_repo
@@ -185,6 +193,7 @@ class _AskingWorker:
     def __init__(self) -> None:
         self.answers: list[bool] = []
         self.categories: list[str] = []
+        self.after_answer: Callable[[str], Awaitable[None]] | None = None
 
     async def __call__(self, request: DispatchRequest) -> DispatchResult:
         ledger, _ = load_super_ledger(request.root)
@@ -211,6 +220,8 @@ class _AskingWorker:
             reason="",
         )
         self.answers.append(await request.host_approver(ask))
+        if self.after_answer is not None:
+            await self.after_answer(tid)
         ledger.transition_ticket(tid, TicketState.FAILED, blocked_reason="done")
         return {"ready_for_review": [], "integrated": [], "blocked": [], "failed": [tid]}
 
@@ -272,3 +283,43 @@ def test_unanswered_request_is_declined_after_the_timeout(repo: Path) -> None:
         assert any("No answer in time" in t for t in texts)
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("allow", [True, False])
+def test_the_super_agent_reads_what_the_user_answered(repo: Path, allow: bool) -> None:
+    async def scenario() -> None:
+        worker = _AskingWorker()
+        service = ThreadService(dispatch_fn=worker)
+        acts = _Actions(service=service, workspace=repo, provider=None, model=None)
+        read: list[str] = []
+
+        async def _read(tid: str) -> None:
+            read.append(await acts.read({"thread_id": tid}))
+
+        worker.after_answer = _read
+        item = await service.start_thread(repo, title="Net", instructions="curl a host")
+        waiting = await _wait_for_request(service, repo, item["id"])
+        assert "waits for the user to allow or decline" in await acts.read(
+            {"thread_id": item["id"]}
+        )
+        await service.answer_host_request(
+            repo, item["id"], allow=allow, request_id=waiting["host_request"]["id"]
+        )
+        await service.wait(repo, ticket_ids=[item["id"]], timeout_seconds=30)
+        said = "The user allowed for this run" if allow else "The user declined"
+        assert f"{said}: upload.wikimedia.org" in read[0]
+
+    asyncio.run(scenario())
+
+
+def test_only_the_runs_own_check_gets_the_hosts_allowed_for_it() -> None:
+    offline = _isolated_sandbox_config(None, "off", ["upload.wikimedia.org"])
+    assert offline.allowed_egress_domains == ["upload.wikimedia.org"]
+    assert (offline.network_mode, offline.network_enabled) == ("", False)
+    registries = _isolated_sandbox_config(None, "registries", ["upload.wikimedia.org"])
+    assert registries.network_mode == "allowlist"
+    # A run that was allowed nothing leaves its check as closed as before.
+    closed = _isolated_sandbox_config(None, "off", _granted_hosts(WorkerExecutionResult(True)))
+    assert (closed.network_mode, closed.allowed_egress_domains) == ("off", [])
+    granted = WorkerExecutionResult(True, metadata={GRANTED_HOSTS_KEY: ["a.example.com"]})
+    assert _granted_hosts(granted) == ("a.example.com",)

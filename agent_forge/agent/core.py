@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.budget import (
-    BudgetPolicy,
     CancellationToken,
     StopRequested,
     await_unless_stopped,
@@ -39,6 +38,7 @@ from agent_forge.agent.models import AgentRun, RunState
 from agent_forge.agent.persistence import save_run
 from agent_forge.agent.prompts import build_system_prompt
 from agent_forge.agent.run_limits import append_note, limits_note, status_line
+from agent_forge.agent.turn_resume import TurnResumes, run_budget_policy
 from agent_forge.llm.base import LLMConfig, LLMResponse, Message, Role, TokenUsage, ToolCall
 from agent_forge.llm.capabilities import ProviderCapabilities, query_provider_capabilities
 from agent_forge.llm.errors import AgentForgeError, LLMRefusalError
@@ -127,17 +127,19 @@ def _run_meter(
     """Run totals and limits so far, for a live usage meter.
 
     ``context_tokens`` is the prompt size of the latest call: how full the
-    model's context window is now. Totals match the run journal's
+    model's context window is now. ``budget_tokens`` is what counts against
+    ``max_tokens``: cached prompt tokens weigh a tenth. Totals match the run journal's
     ``llm_response`` usage and the cost tracker.
     """
     return {
         "total_tokens": run.total_tokens.total_tokens,
+        "budget_tokens": run.total_tokens.budget_tokens,
         "prompt_tokens": run.total_tokens.prompt_tokens,
         "completion_tokens": run.total_tokens.completion_tokens,
         "cost_usd": round(tracker.total_cost(), 6),
         "elapsed_seconds": round(elapsed_seconds, 3),
         "llm_calls": len(tracker.entries),
-        "context_tokens": response.usage.prompt_tokens,
+        "context_tokens": response.context_tokens or response.usage.prompt_tokens,
         "context_window": _context_window(response.model or run.config.model, context_engine),
         "max_tokens": run.config.max_tokens_per_run,
         "max_cost_usd": run.config.max_cost_usd,
@@ -411,7 +413,7 @@ def _select_turn_route(
                 is_remediation=remediation_attempts > 0,
                 spent_cost_usd=tracker.total_cost(),
                 max_cost_usd=run.config.max_cost_usd,
-                spent_tokens=run.total_tokens.total_tokens,
+                spent_tokens=run.total_tokens.budget_tokens,
                 max_tokens_per_run=run.config.max_tokens_per_run,
             )
             decision = selector(routing_ctx)
@@ -492,6 +494,7 @@ class _StreamAccumulator:
         self.upstream_provider: str | None = None
         self.native_finish_reason: str | None = None
         self.response_id: str | None = None
+        self.context_tokens: int | None = None
         self.saw_chunk = False
 
     def ingest(self, chunk: LLMResponse) -> str | None:
@@ -502,6 +505,7 @@ class _StreamAccumulator:
         self.native_finish_reason = chunk.native_finish_reason or self.native_finish_reason
         self.response_id = chunk.response_id or self.response_id
         self.finish_reason = chunk.finish_reason or self.finish_reason
+        self.context_tokens = chunk.context_tokens or self.context_tokens
         for tc in chunk.tool_calls:
             _merge_stream_tool_call(self.tool_calls, tc)
         if chunk.reasoning_blocks:
@@ -526,18 +530,20 @@ class _StreamAccumulator:
             native_finish_reason=self.native_finish_reason,
             response_id=self.response_id,
             reasoning_blocks=self.reasoning_blocks,
+            context_tokens=self.context_tokens,
         )
 
 
 def _raise_cut_off_cap(
     response: LLMResponse, llm_config: LLMConfig, journal: RunJournal, iteration: int
 ) -> bool:
-    """Raise the output cap once a reply is cut off, and say whether to redo the turn.
+    """Raise the output cap once a reply is cut off, and say whether it was raised.
 
     A reply cut off at ``max_tokens`` is never recorded or run: its tool call
     may be incomplete, and history stays append-only. The same request goes
     out again with a higher cap, which then holds for the rest of the run.
-    Past the ceiling, the reply is kept and the model is asked to go on.
+    Past the ceiling, or when the provider already continued the reply, the
+    reply is kept and the model is asked to go on.
     """
     if response.finish_reason != "length" or response.tool_calls:
         return False
@@ -839,6 +845,8 @@ async def _run_loop_iterations(
         llm_config.parallel_tool_calls = provider_caps.parallel_tool_calls
         # None when the provider is stateless or the context was just compacted.
         llm_config.previous_response_id = last_response_id
+        resumes = TurnResumes(run, llm_config, tracker, journal, loop_started=loop_started)
+        llm_config.allow_resume = resumes if run.config.resume_cut_off_replies else None
         response = await _invoke_with_refusal_fallback(
             run,
             llm,
@@ -898,7 +906,8 @@ async def _run_loop_iterations(
         ):
             return
 
-        if _raise_cut_off_cap(response, llm_config, journal, run.iterations):
+        cap_raised = _raise_cut_off_cap(response, llm_config, journal, run.iterations)
+        if cap_raised and not resumes.count:
             continue
 
         # 3. CHECK COMPLETION
@@ -978,7 +987,7 @@ def _append_status_line(run: AgentRun, tracker: CostTracker, elapsed_seconds: fl
     run.messages[-1].note = status_line(
         run.config,
         step=run.iterations,
-        tokens=run.total_tokens.total_tokens,
+        tokens=run.total_tokens.budget_tokens,
         cost_usd=tracker.total_cost(),
         elapsed_seconds=elapsed_seconds,
     )
@@ -1302,14 +1311,8 @@ async def _check_budget(
     *,
     journal: RunJournal,
 ) -> bool:
-    policy = BudgetPolicy(
-        max_tokens=run.config.max_tokens_per_run,
-        max_cost_usd=run.config.max_cost_usd,
-        max_duration_seconds=run.config.max_duration_seconds,
-        on_exceed=run.config.budget_action,
-    )
-    decision = policy.evaluate(
-        total_tokens=run.total_tokens.total_tokens,
+    decision = run_budget_policy(run).evaluate(
+        total_tokens=run.total_tokens.budget_tokens,
         total_cost_usd=tracker.total_cost(),
         elapsed_seconds=elapsed_seconds,
     )

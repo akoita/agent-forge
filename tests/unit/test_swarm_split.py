@@ -12,8 +12,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_forge.acp.super_swarms import SwarmError, SwarmService
-from agent_forge.acp.super_threads import ThreadService
 from agent_forge.orchestration import (
     SuperAgentDispatcher,
     Ticket,
@@ -25,12 +23,14 @@ from agent_forge.orchestration.super_agent_dispatcher import verify_patch_indepe
 from agent_forge.orchestration.super_agent_store import load_super_ledger
 from agent_forge.orchestration.super_swarm import SplitPlanError, SwarmMember, split_order
 from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
+from agent_forge.super_agent.super_swarms import SwarmError, SwarmService
+from agent_forge.super_agent.super_threads import ThreadService
 from tests.unit.test_super_swarms import _branches, _config, _git, _init_repo
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from agent_forge.acp.super_dispatch import DispatchRequest, DispatchResult
+    from agent_forge.super_agent.super_dispatch import DispatchRequest, DispatchResult
 
 _PREFIX = "agent-forge/super"
 
@@ -327,7 +327,7 @@ def test_a_conflicting_part_is_restarted_once_on_the_swarm_branch(repo: Path) ->
 def test_a_conflict_past_the_restart_limit_stops_the_swarm(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("agent_forge.acp.super_swarms._SPLIT_RESTARTS", 0)
+    monkeypatch.setattr("agent_forge.super_agent.super_swarms._SPLIT_RESTARTS", 0)
 
     def files(title: str, _n: int, _c: Path) -> dict[str, str]:
         return {"shared.txt": f"from {title}\n"}
@@ -411,7 +411,7 @@ def test_cancel_removes_the_swarm_branch(repo: Path) -> None:
 
 
 def test_supervisor_runs_a_split_swarm_and_merges_it_once(repo: Path) -> None:
-    from agent_forge.acp.supervisor import NullSandbox, create_supervisor_registry
+    from agent_forge.super_agent.supervisor import NullSandbox, create_supervisor_registry
 
     async def scenario() -> None:
         workers = _Parts(repo, lambda title, _n, _c: {f"{title.lower()}.txt": f"{title}\n"})

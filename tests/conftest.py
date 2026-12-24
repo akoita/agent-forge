@@ -42,6 +42,9 @@ def _isolated_credentials_file(
         "ANTHROPIC_API_KEY",
         "OPENAI_API_KEY",
         "OPENROUTER_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "MISTRAL_API_KEY",
+        "MOONSHOT_API_KEY",
         "GITHUB_TOKEN",
         "GH_TOKEN",
     ):
@@ -51,9 +54,11 @@ def _isolated_credentials_file(
     monkeypatch.setattr("agent_forge.config.USER_CONFIG_DIR", path.parent / "user-config")
     monkeypatch.setenv("AGENT_FORGE_CREDENTIALS_FILE", str(path))
     monkeypatch.setenv("AGENT_FORGE_STUDIO_LAYOUT_FILE", str(path.parent / "studio-layout.json"))
+    monkeypatch.setenv("AGENT_FORGE_STUDIO_CONVERSATIONS_DIR", str(path.parent / "conversations"))
     monkeypatch.setenv(
         "AGENT_FORGE_STUDIO_BROWSERS_FILE", str(path.parent / "studio-browsers.json")
     )
+    monkeypatch.setenv("AGENT_FORGE_CONNECTIONS_FILE", str(path.parent / "connections.json"))
     monkeypatch.setenv("AGENT_FORGE_CHECKPOINT_DIR", str(path.parent / "checkpoints"))
     monkeypatch.setenv("AGENT_FORGE_STAGING_DIR", str(path.parent / "staging"))
     monkeypatch.setenv(

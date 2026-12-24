@@ -1,4 +1,6 @@
+import { FileSearch } from "lucide-react";
 import { useMemo } from "react";
+import { formatChord } from "../../utils/actions";
 import { useStudio } from "../../state/StudioContext";
 import { ChangesPane } from "../ChangesPane";
 import { CodeEditorPane } from "../CodeEditorPane";
@@ -12,13 +14,26 @@ import { TabBar } from "../TabBar";
 import { TerminalPanel } from "../TerminalPanel";
 import { WelcomeScreen } from "../WelcomeScreen";
 
+/** The column with nothing in it, once the getting-started steps are over. */
+function NoFileOpen() {
+  return (
+    <div className="no-file-open">
+      <FileSearch size={20} strokeWidth={1.5} aria-hidden="true" />
+      <p>No file open</p>
+      <p className="no-file-hint">
+        Pick one in Files, press <kbd>{formatChord({ mod: true, key: "p" })}</kbd> to search, or click a path in the
+        conversation.
+      </p>
+    </div>
+  );
+}
+
 /** Files, diff review or app preview, with the terminal underneath. */
 export function EditorColumn({ visible }: { visible: boolean }) {
   const { store, renderers } = useStudio();
   const { editor, views, viewDispatch, layout, agent, conn, sandbox, client } = store;
   const { activeTab, viewMode } = editor;
-  // The Super-Agent chat takes the Agent chat's place, so it shares the same split.
-  const chatOpen = views.agent || views.superAgent;
+  const chatOpen = views.agent;
   const compareWith = views.compareWith && agent.activeSessionId && views.compareWith !== agent.activeSessionId
     ? views.compareWith
     : null;
@@ -26,6 +41,17 @@ export function EditorColumn({ visible }: { visible: boolean }) {
   const showsChanges = !compareWith && views.changes && store.changes.enabled;
   const showsDiffs = !showsChanges && views.reviewingDiff && store.allDiffs.length > 0;
   const showsPreview = !showsChanges && !showsDiffs && views.previewOpen && sandbox.preview;
+  // Once a conversation has started, the getting-started steps are over.
+  const started = chatOpen && Boolean(conn.workspaceRoot) && agent.timeline.length > 0;
+  const terminalFills =
+    views.terminal &&
+    chatOpen &&
+    Boolean(conn.workspaceRoot) &&
+    !activeTab &&
+    !compareWith &&
+    !showsChanges &&
+    !showsDiffs &&
+    !showsPreview;
   const inline = store.inlineEdit;
   const inlineState = inline.state;
   const inlineHere = inlineState.phase !== "idle" && inlineState.target.path === activeTab?.path;
@@ -70,20 +96,23 @@ export function EditorColumn({ visible }: { visible: boolean }) {
       hidden={!visible}
       style={chatOpen ? { flexBasis: `${layout.editorWidth}%` } : undefined}
     >
-      <TabBar
-        tabs={editor.tabs}
-        activePath={editor.activePath}
-        saving={editor.saving}
-        onSelectTab={(path) => {
-          viewDispatch({ type: "showFiles" });
-          editor.dispatch({ type: "select", path, line: null });
-        }}
-        onCloseTab={(path) => editor.dispatch({ type: "close", path })}
-        onSaveActive={() => void store.saveActive()}
-        onRevertActive={editor.revertActive}
-        markdownView={editor.activeIsMarkdown ? editor.markdownView : undefined}
-        onMarkdownViewChange={editor.setMarkdownView}
-      />
+      {/* A view opened over the files brings its own header, so the tabs step aside. */}
+      {editor.tabs.length > 0 && !compareWith && !showsChanges && !showsDiffs && !showsPreview ? (
+        <TabBar
+          tabs={editor.tabs}
+          activePath={editor.activePath}
+          saving={editor.saving}
+          onSelectTab={(path) => {
+            viewDispatch({ type: "showFiles" });
+            editor.dispatch({ type: "select", path, line: null });
+          }}
+          onCloseTab={(path) => editor.dispatch({ type: "close", path })}
+          onSaveActive={() => void store.saveActive()}
+          onRevertActive={editor.revertActive}
+          markdownView={editor.activeIsMarkdown ? editor.markdownView : undefined}
+          onMarkdownViewChange={editor.setMarkdownView}
+        />
+      ) : null}
       {compareWith && agent.activeSessionId ? (
         <SessionCompare
           left={{
@@ -149,7 +178,7 @@ export function EditorColumn({ visible }: { visible: boolean }) {
           onSelectPort={(p) => void sandbox.openPreview(p)}
           onClose={() => viewDispatch({ type: "set", patch: { previewOpen: false } })}
         />
-      ) : (
+      ) : terminalFills ? null : (
         <>
           {activeTab?.diskContent !== undefined ? (
             <div className="disk-conflict-bar" role="alert">
@@ -171,7 +200,9 @@ export function EditorColumn({ visible }: { visible: boolean }) {
             </div>
           ) : null}
           <div className={`editor-split is-${viewMode}`}>
-            {!activeTab ? (
+            {!activeTab && started ? (
+              <NoFileOpen />
+            ) : !activeTab ? (
               <WelcomeScreen
                 connected={conn.connected}
                 connecting={conn.connecting}
@@ -179,6 +210,11 @@ export function EditorColumn({ visible }: { visible: boolean }) {
                 modelHealth={agent.modelHealth}
                 onOpenFolder={
                   conn.canOpenFolder ? () => viewDispatch({ type: "set", patch: { folderPicker: true } }) : undefined
+                }
+                onStartScratch={
+                  store.startScratch
+                    ? () => void store.startScratch?.().catch((err) => store.notices.reportError(err, "Failed to start a conversation."))
+                    : undefined
                 }
                 onDryRun={agent.activeSessionId && !agent.promptRunning ? store.runDryRun : undefined}
                 onFocusPrompt={store.focusPrompt}
@@ -217,7 +253,11 @@ export function EditorColumn({ visible }: { visible: boolean }) {
         </>
       )}
       <TerminalPanel
+        // One terminal per folder: a conversation without a project has its own.
+        key={conn.workspaceRoot}
         open={views.terminal}
+        fill={terminalFills}
+        onReauthenticate={client.reauthenticate?.bind(client)}
         connected={conn.connected}
         wsUrl={store.client.terminalUrl?.()}
         webSocketFactory={renderers.terminalWsFactory}

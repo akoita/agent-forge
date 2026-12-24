@@ -161,7 +161,7 @@ The first slice ships the supervisor as a Studio chat over **worker threads**, n
 | Never approves for the user | The supervisor cannot let a thread that waits for approval run. Merging needs no approval: ready threads merge on their own unless the user turned that off. |
 | Proactivity, overlap trigger | Not built yet. |
 
-User guide: [Super-Agent in Studio](../features/super-agent-and-systems.md#use-it-in-studio). Code: `agent_forge/acp/supervisor.py` and `agent_forge/acp/super_threads.py`.
+User guide: [Super-Agent in Studio](../features/super-agent-and-systems.md#use-it-in-studio). Code: `agent_forge/super_agent/supervisor.py` and `agent_forge/super_agent/super_threads.py`.
 
 ## Open questions
 

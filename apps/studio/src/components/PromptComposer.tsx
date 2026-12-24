@@ -23,11 +23,12 @@ import {
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
+  type ReactNode,
   type Ref,
 } from "react";
-import type { AvailableCommand, ContextKind, ModelHealth, PromptContext, SessionConfigOption } from "../types/acp";
-import { healthLabel } from "./ModelHealthNotice";
-import { formatChord } from "../utils/actions";
+import type { AvailableCommand, ContextKind, ModelHealth, PromptContext, SessionConfigOption, SessionRole } from "../types/acp";
+import { ModelPicker } from "./ModelPicker";
+import { AGENT_ROLES, TurnRoleChip, TurnRoleSwitch } from "./TurnRole";
 import type { TreeEntry } from "../types/workspace";
 import { contextKey, mentionDetail, rankMentions, type WorkspaceSymbol } from "../utils/mentions";
 import {
@@ -53,6 +54,7 @@ interface QueuedPrompt {
   text: string;
   images: PromptImage[];
   context: PromptContext[];
+  role: SessionRole;
 }
 
 /** What the @ picker offers besides workspace files. */
@@ -98,6 +100,8 @@ export interface PromptComposerProps {
   configOptions: SessionConfigOption[];
   /** Shown as a dot on the model chip. */
   modelHealth?: ModelHealth;
+  /** Providers without an API key; the model picker marks their models. */
+  keylessProviders?: ReadonlySet<string>;
   imageInputSupported: boolean;
   /** Workspace files and folders offered after "@". */
   files: TreeEntry[];
@@ -108,10 +112,19 @@ export interface PromptComposerProps {
   /** Unsent drafts keyed by session id; survives switching conversations and hiding the panel. */
   draftStore?: Map<string, string>;
   onChangeConfig: (configId: string, value: string) => void;
-  onSend: (text: string, images: PromptImage[], context: PromptContext[]) => void;
+  /** `role` is who the message was written for, also when it waited in the queue. */
+  onSend: (text: string, images: PromptImage[], context: PromptContext[], role: SessionRole) => void;
+  /** Who takes the next message. */
+  turnRole?: SessionRole;
+  /** Offers the Agent / Super-Agent switch in the toolbar. */
+  onTurnRoleChange?: (role: SessionRole) => void;
+  /** Replaces the Agent's hint, when it does not work in a project's folder. */
+  agentHint?: string;
   onCancel: () => void;
   /** Hint in the empty prompt box when idle. */
   placeholder?: string;
+  /** Takes the place of the key hints under the box, for example the usage meter. */
+  footer?: ReactNode;
   /** Accessible name of the prompt box, for a page with more than one composer. */
   inputLabel?: string;
   /** DOM id of the prompt box; unique per composer on the page. */
@@ -130,6 +143,8 @@ function scrollSelectedIntoView(el: HTMLButtonElement | null): void {
 const CHIP_ORDER = ["model", "access", "effort", "mode", "approval", "provider", "execution"];
 /** Chips shown by default; the rest sit behind "More". */
 const PRIMARY_CHIPS = 3;
+/** Beside the Agent / Super-Agent switch, one fewer, so the row stays one row. */
+const PRIMARY_CHIPS_WITH_SWITCH = 2;
 /**
  * Settings the composer leaves out because another chip already sets them (#562):
  * the model chip names its provider and switches it, and Mode offers Code Mode.
@@ -142,13 +157,6 @@ const SELF_EXPLAINING_CHIPS = new Set(["model", "access"]);
 function composerChips(options: SessionConfigOption[]): SessionConfigOption[] {
   const ids = new Set(options.map((opt) => opt.id));
   return options.filter((opt) => !(opt.id in COVERED_CHIPS && ids.has(COVERED_CHIPS[opt.id])));
-}
-
-/** CSS modifier for a chip, so the model chip can be wider than the rest. */
-function chipKind(option: SessionConfigOption): string {
-  return `${option.category ?? ""} ${option.id}`.toLowerCase().includes("model")
-    ? "model"
-    : "setting";
 }
 
 /** Tooltip naming the setting and its full current value. */
@@ -189,6 +197,7 @@ export function PromptComposer({
   availableCommands,
   configOptions,
   modelHealth,
+  keylessProviders,
   imageInputSupported,
   files,
   mentions,
@@ -197,6 +206,10 @@ export function PromptComposer({
   onChangeConfig,
   onSend,
   onCancel,
+  footer,
+  turnRole = "agent",
+  onTurnRoleChange,
+  agentHint,
   placeholder = "Ask Agent Forge to change, run or explain something",
   inputLabel = "Agent prompt",
   inputId = "agent-prompt-input",
@@ -284,7 +297,7 @@ export function PromptComposer({
     }
     const [next, ...rest] = queue;
     setQueue(rest);
-    onSend(next.text, next.images, next.context);
+    onSend(next.text, next.images, next.context, next.role);
   }, [enabled, onSend, promptRunning, queue]);
 
   const slashQuery = useMemo(() => {
@@ -434,10 +447,10 @@ export function PromptComposer({
     setHistoryIndex(null);
     if (promptRunning) {
       queueSeq += 1;
-      setQueue((prev) => [...prev, { id: `q${queueSeq}`, text, images, context }]);
+      setQueue((prev) => [...prev, { id: `q${queueSeq}`, text, images, context, role: turnRole }]);
       return;
     }
-    onSend(text, images, context);
+    onSend(text, images, context, turnRole);
   }
 
   function editQueued(item: QueuedPrompt): void {
@@ -445,6 +458,7 @@ export function PromptComposer({
     setDraft(item.text);
     setAttachments(item.images);
     setAttached(item.context);
+    onTurnRoleChange?.(item.role);
     inputRef.current?.focus();
   }
 
@@ -529,9 +543,11 @@ export function PromptComposer({
   }
 
   const sortedChips = composerChips(configOptions).sort((a, b) => chipRank(a) - chipRank(b));
-  const chips = showAllChips ? sortedChips : sortedChips.slice(0, PRIMARY_CHIPS);
-  const hiddenChips = sortedChips.length - chips.length;
-  const hiddenChipNames = sortedChips.slice(chips.length).map((opt) => opt.name);
+  const primaryChips = showAllChips ? sortedChips : sortedChips.slice(0, onTurnRoleChange ? PRIMARY_CHIPS_WITH_SWITCH : PRIMARY_CHIPS);
+  const hiddenChips = sortedChips.length - primaryChips.length;
+  // The access level is about your folder, which the Super-Agent never edits.
+  const chips = turnRole === "supervisor" ? primaryChips.filter((opt) => opt.id !== "access") : primaryChips;
+  const hiddenChipNames = sortedChips.slice(primaryChips.length).map((opt) => opt.name);
   const canSend = enabled && (draft.trim().length > 0 || attachments.length > 0 || attached.length > 0);
 
   return (
@@ -578,6 +594,7 @@ export function PromptComposer({
           {queue.map((item, idx) => (
             <li key={item.id} className="composer-queued">
               <span className="composer-queued-tag">{idx === 0 ? "Next" : "Queued"}</span>
+              {onTurnRoleChange ? <TurnRoleChip role={item.role} /> : null}
               <span className="composer-queued-text" title={item.text}>
                 {item.text || `${item.images.length} image(s)`}
               </span>
@@ -670,10 +687,23 @@ export function PromptComposer({
 
         <div className="composer-toolbar">
           <div className="composer-chips">
-            {chips.map((opt) => (
+            {onTurnRoleChange ? (
+              <TurnRoleSwitch role={turnRole} disabled={!enabled} onChange={onTurnRoleChange} />
+            ) : null}
+            {chips.map((opt) => opt.id === "model" ? (
+              <ModelPicker
+                key={opt.id}
+                option={opt}
+                title={chipTitle(opt)}
+                health={modelHealth}
+                keylessProviders={keylessProviders}
+                disabled={!enabled || promptRunning}
+                onChange={(value) => onChangeConfig(opt.id, value)}
+              />
+            ) : (
               <label
                 key={opt.id}
-                className={`composer-chip composer-chip-${chipKind(opt)}${opt.id === "access" ? " composer-chip-access" : ""}${
+                className={`composer-chip composer-chip-setting${opt.id === "access" ? " composer-chip-access" : ""}${
                   opt.id === "access" && opt.currentValue === "full" ? " is-warning" : ""
                 }${SELF_EXPLAINING_CHIPS.has(opt.id) ? "" : " composer-chip-named"}`}
                 title={chipTitle(opt)}
@@ -693,14 +723,6 @@ export function PromptComposer({
                       <Shield size={12} strokeWidth={1.8} />
                     )}
                   </span>
-                ) : null}
-                {opt.id === "model" && modelHealth && modelHealth.status !== "unknown" ? (
-                  <span
-                    className={`health-dot health-${modelHealth.status}`}
-                    role="img"
-                    aria-label={healthLabel(modelHealth)}
-                    title={healthLabel(modelHealth)}
-                  />
                 ) : null}
                 <select
                   aria-label={opt.name}
@@ -797,31 +819,31 @@ export function PromptComposer({
         </div>
       ) : null}
 
-      <div className="composer-hints" aria-hidden="true">
-        <span>
-          <kbd>↵</kbd> send
-        </span>
-        <span>
-          <kbd>⇧↵</kbd> new line
-        </span>
-        <span>
-          <kbd>@</kbd> {mentions ? "context" : "file"}
-        </span>
-        <span>
-          <kbd>/</kbd> command
-        </span>
-        <span>
-          <kbd>↑</kbd> history
-        </span>
-        <span>
-          <kbd>{formatChord({ mod: true, shift: true, key: "p" })}</kbd> actions
-        </span>
-        {promptRunning ? (
+      {footer ?? (
+        <div className="composer-hints" aria-hidden="true">
+          {onTurnRoleChange ? <span className="composer-role-hint">{(turnRole === "agent" && agentHint) || AGENT_ROLES[turnRole].hint}</span> : null}
           <span>
-            <kbd>Esc</kbd> stop
+            <kbd>↵</kbd> send
           </span>
-        ) : null}
-      </div>
+          <span>
+            <kbd>⇧↵</kbd> new line
+          </span>
+          <span>
+            <kbd>@</kbd> {mentions ? "context" : "file"}
+          </span>
+          <span>
+            <kbd>/</kbd> command
+          </span>
+          <span>
+            <kbd>↑</kbd> history
+          </span>
+          {promptRunning ? (
+            <span>
+              <kbd>Esc</kbd> stop
+            </span>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

@@ -22,6 +22,8 @@ from agent_forge.agent.journal import (
     is_side_effecting_tool,
 )
 from agent_forge.agent.models import AgentRun, ToolInvocation
+from agent_forge.agent.private_details import screen_outgoing
+from agent_forge.agent.tool_progress import ToolProgress, report_progress
 from agent_forge.llm.base import Message, Role, ToolCall
 from agent_forge.llm.errors import ToolExecutionError
 from agent_forge.observability import (
@@ -461,6 +463,7 @@ async def _check_approval(
         ``None`` when the call was denied.
     """
     from agent_forge.agent.approvals import ApprovalGate as _ApprovalGate
+    from agent_forge.agent.approvals import journal_allowed_change
     from agent_forge.tools.base import ToolResult
 
     arguments = dict(tool_call.arguments)
@@ -490,6 +493,27 @@ async def _check_approval(
             )
             return None
         arguments = outcome.arguments
+
+    not_sent = screen_outgoing(
+        tool,
+        arguments,
+        run.messages,
+        person_sees_it=approval_gate is not None
+        and approval_gate.person_decides(tool_call.name, arguments, tool=tool),
+    )
+    if not_sent is not None:
+        await _record_tool_outcome(
+            run,
+            tool_call,
+            not_sent,
+            idempotency_key=idempotency_key,
+            side_effecting=side_effecting,
+            reused=False,
+            timestamp=datetime.now(UTC),
+            journal=journal,
+            event_bus=event_bus,
+        )
+        return None
 
     active_gate = approval_gate
     if active_gate is None:
@@ -532,6 +556,7 @@ async def _check_approval(
         },
     )
     if decision.approved:
+        journal_allowed_change(journal, request, decision, run.iterations)
         return arguments
 
     denial_msg = f"Approval denied ({request.category}): {request.reason}" + (
@@ -768,7 +793,13 @@ async def _execute_with_retry(
             if getattr(tool, "name", "") == "execute_code":
                 call_args.setdefault("_tool_call_id", getattr(tool_call, "id", ""))
             if event_bus is not None and getattr(tool, "streams_output", False):
-                async with _live_tool_output(event_bus, run.id, tool_call, sandbox):
+                async with _live_tool_output(
+                    event_bus,
+                    run.id,
+                    tool_call,
+                    sandbox,
+                    limit_seconds=_time_limit(tool, call_args, sandbox),
+                ):
                     result = await tool.execute(  # type: ignore[attr-defined]
                         call_args,
                         sandbox,
@@ -880,19 +911,33 @@ def _masked(result: ToolResult, sandbox: Sandbox) -> ToolResult:
     return replace(result, output=output, error=error)
 
 
+def _time_limit(tool: object, arguments: dict[str, Any], sandbox: Sandbox) -> float | None:
+    """When *tool* stops this call, if it says so."""
+    reader = getattr(tool, "time_limit_seconds", None)
+    limit = reader(arguments, sandbox) if callable(reader) else None
+    return float(limit) if isinstance(limit, int | float) else None
+
+
 @contextlib.asynccontextmanager
 async def _live_tool_output(
     bus: EventBus,
     run_id: str,
     tool_call: object,
     sandbox: Sandbox | None = None,
+    *,
+    limit_seconds: float | None = None,
 ) -> AsyncIterator[None]:
     """Publish ``TOOL_OUTPUT`` deltas for the output a tool streams while it runs.
 
     Chunks are batched every 100 ms, and streaming stops after 64,000
     characters per call. The last batch is published before this context
     exits, so every delta precedes the call's ``TOOL_COMPLETED``.
+
+    ``TOOL_PROGRESS`` says every few seconds how long the call has run and
+    whether output or network data still arrives, so a client can tell a slow
+    command from a stuck one.
     """
+    progress = ToolProgress(sandbox, limit_seconds)
     pending: list[str] = []
     state = {"sent": 0, "capped": False}
     base = {
@@ -901,6 +946,7 @@ async def _live_tool_output(
     }
 
     def _sink(text: str) -> None:
+        progress.add_output(text)
         if state["capped"]:
             return
         room = _LIVE_OUTPUT_MAX_CHARS - state["sent"]
@@ -924,11 +970,17 @@ async def _live_tool_output(
             await _flush()
 
     pump = asyncio.create_task(_pump())
+    report = asyncio.create_task(
+        report_progress(
+            lambda data: _emit(bus, EventType.TOOL_PROGRESS, run_id, {**base, **data}),
+            progress,
+        )
+    )
     try:
         with output_stream.streaming(_sink):
             yield
     finally:
-        pump.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await pump
+        for task in (pump, report):
+            task.cancel()
+        await asyncio.gather(pump, report, return_exceptions=True)
         await _flush()

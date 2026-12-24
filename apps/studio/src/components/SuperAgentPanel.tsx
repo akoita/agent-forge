@@ -1,12 +1,11 @@
-import { NeedsYou } from "./NeedsYou";
 import { ThreadHostRequestCard } from "./ThreadHostRequest";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowDownToLine,
   FileDown,
+  MoreHorizontal,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   CircleSlash,
   MessageSquareText,
@@ -14,31 +13,31 @@ import {
   FileDiff,
   GitMerge,
   Wand2,
+  Layers,
   Loader2,
   Play,
   RotateCcw,
-  Settings2,
   ShieldAlert,
   ExternalLink,
   GitPullRequest,
   X,
   XCircle,
 } from "lucide-react";
-import { AgentPanel, type AgentPanelProps, type StarterPrompt } from "./AgentPanel";
+import type { SessionConfigSelectOption } from "../types/acp";
+import { GroupedOptions } from "./ModelPicker";
+import type { AgentPanelProps } from "./AgentPanel";
+import { TurnMenu, type TurnMenuProps } from "./RewindMenu";
+import { ThreadBatchBar, hasBatchBar, threadsToApply } from "./ThreadBatchBar";
 import { CopyButton } from "./CopyButton";
 import { PromptComposer } from "./PromptComposer";
 import { contextAsText } from "../utils/mentions";
 import type { ToolCallEntry } from "./ToolCallCard";
 import type { TimelineEntry } from "../hooks/useAcpSession";
 import { SafeMarkdown } from "./SafeMarkdown";
-import { SwarmCard, SwarmView, SwarmsPanel, SwarmsToggle, swarmIdOf } from "./SwarmCard";
 import type {
-  InboxEntry,
-  SuperSwarm,
-  SwarmCandidate,
-  SwarmDetailResponse,
   SuperThread,
   SuperThreadDetail,
+  ThreadBatch,
   ThreadError,
   OnReady,
   ThreadNetwork,
@@ -47,23 +46,6 @@ import type {
   ThreadSettings,
   ThreadStatus,
 } from "../types/workspace";
-
-/** Starting points for an empty Super-Agent conversation. */
-const SUPER_STARTERS: StarterPrompt[] = [
-  {
-    label: "Split a feature into threads",
-    text: "Add a /health endpoint with a test, and document it in the README. Use separate threads.",
-  },
-  {
-    label: "Fix failing tests",
-    text: "Run the tests in a thread, then start one thread per failing area to fix it.",
-  },
-  {
-    label: "Review the codebase",
-    text: "Start a review thread that lists the three riskiest parts of this codebase.",
-  },
-  { label: "What is going on?", text: "Give me a status of every thread and what needs me." },
-];
 
 type Tone = "neutral" | "info" | "warn" | "danger" | "success" | "muted";
 
@@ -194,33 +176,93 @@ function ThreadCounts({ counts, unchecked = 0 }: ThreadCountsProps) {
 
 interface ThreadsToggleProps {
   total: number;
-  counts: Partial<Record<ThreadStatus, number>>;
-  /** Committed threads that no check ran on. */
-  unchecked?: number;
+  /** Threads and decisions waiting for an answer; the same number as on the Chat button. */
+  waiting: number;
+  working: number;
   open: boolean;
   onToggle: () => void;
 }
 
+/** The parts of the threads menu, which share one place under the top bar. */
+export type ThreadsTab = "threads" | "swarms" | "settings";
+
 /**
- * The thread summary that sits in the Super-Agent header: a count and live
- * status chips. It opens the full list under the header, so the panel keeps
- * one bar instead of two.
+ * The one thread control in the top bar: how many need you, else how many
+ * work. Everything else about threads is in the menu it opens.
  */
-export function ThreadsToggle({ total, counts, unchecked = 0, open, onToggle }: ThreadsToggleProps) {
+export function ThreadsToggle({ total, waiting, working, open, onToggle }: ThreadsToggleProps) {
   return (
     <button
       type="button"
       className="thread-list-head"
       aria-expanded={open}
-      aria-controls="super-thread-list"
-      title={open ? "Hide the thread list" : "Show every thread with its status"}
+      aria-controls="super-threads-menu"
+      title={open ? "Close the threads menu" : "Every thread with its status, swarms and thread settings"}
       onClick={onToggle}
     >
-      {open ? <ChevronDown size={ICON} /> : <ChevronRight size={ICON} />}
-      <span className="thread-list-title">All threads</span>
-      <span className="thread-list-total">{total}</span>
-      <ThreadCounts counts={counts} unchecked={unchecked} />
+      <Layers size={15} strokeWidth={1.75} aria-hidden="true" />
+      <span>Threads</span>
+      {total > 0 ? <span className="thread-list-total">{total}</span> : null}
+      {waiting > 0 ? (
+        <span className="thread-count tone-warn" title={`${waiting} ${waiting === 1 ? "needs" : "need"} you`}>
+          <ShieldAlert size={ICON} aria-hidden="true" />
+          {waiting}
+          <span className="thread-count-label">{waiting === 1 ? " needs you" : " need you"}</span>
+        </span>
+      ) : working > 0 ? (
+        <span className="thread-count tone-info" title={`${working} working`}>
+          <Loader2 size={ICON} className="super-spin" aria-hidden="true" />
+          {working}
+          <span className="thread-count-label"> working</span>
+        </span>
+      ) : null}
     </button>
+  );
+}
+
+interface ThreadsMenuProps {
+  tab: ThreadsTab;
+  onTab: (tab: ThreadsTab) => void;
+  onClose: () => void;
+  counts: Partial<Record<ThreadStatus, number>>;
+  unchecked?: number;
+  /** The menu's parts; one without content has no tab. */
+  parts: Partial<Record<ThreadsTab, ReactNode>>;
+  /** Whether swarms are on in this folder, shown on their tab. */
+  swarmsEnabled?: boolean;
+}
+
+/** What the top bar's Threads button opens: the threads, the swarms and the thread settings. */
+export function ThreadsMenu({ tab, onTab, onClose, counts, unchecked, parts, swarmsEnabled = false }: ThreadsMenuProps) {
+  return (
+    <div className="threads-menu" id="super-threads-menu">
+      <div className="threads-menu-head">
+        <div className="threads-menu-tabs" role="group" aria-label="Threads menu">
+          {parts.threads ? (
+            <button type="button" aria-pressed={tab === "threads"} onClick={() => onTab("threads")}>
+              All threads
+            </button>
+          ) : null}
+          {parts.swarms ? (
+            <button type="button" aria-pressed={tab === "swarms"} onClick={() => onTab("swarms")}>
+              Swarms
+              {swarmsEnabled ? null : <span className="swarms-off">off</span>}
+              <span className="experimental-badge">Experimental</span>
+            </button>
+          ) : null}
+          {parts.settings ? (
+            <button type="button" aria-pressed={tab === "settings"} onClick={() => onTab("settings")}>
+              Thread settings
+            </button>
+          ) : null}
+        </div>
+        {tab === "threads" ? <ThreadCounts counts={counts} unchecked={unchecked} /> : null}
+        <button type="button" className="super-icon-btn" aria-label="Close the threads menu" onClick={onClose}>
+          <X size={ICON} />
+        </button>
+      </div>
+      {parts[tab]}
+    </div>
   );
 }
 
@@ -230,7 +272,7 @@ interface ThreadListProps {
   onSelect: (id: string) => void;
 }
 
-/** Every thread with its live status; opened from the header's thread summary. */
+/** Every thread with its live status; opened from the top bar's Threads button. */
 export function ThreadList({ threads, selectedId, onSelect }: ThreadListProps) {
   const now = useNow(threads.some(isActive));
   return (
@@ -276,6 +318,9 @@ export function ThreadList({ threads, selectedId, onSelect }: ThreadListProps) {
   );
 }
 
+
+/** Statuses that need an action. An answer from an earlier chat was already given there. */
+const NEEDS_ACTION: ReadonlySet<ThreadStatus> = new Set(["needs_you", "conflict", "ready", "failed"]);
 
 /** Statuses that wait on the user, in the order the update card lists them. */
 const NEEDS_USER: ReadonlySet<ThreadStatus> = new Set(["needs_you", "conflict", "ready", "answered", "failed"]);
@@ -324,13 +369,17 @@ function isCommitted(thread: Pick<SuperThread, "status" | "live">): boolean {
  * The ways a committed thread lands. With a GitHub remote, a pull request comes
  * first: review on GitHub, merge there, then Pull. Without one, or in a folder
  * that is not a git repo, Apply brings the change in as uncommitted edits,
- * merged with yours. Merge stays available for a local git merge; it waits,
- * with the reason, while your own uncommitted changes would block it.
+ * merged with yours. Everything else is in the menu: a local git merge waits
+ * there, with the reason, while your own uncommitted changes would block it.
+ *
+ * On a card (`compact`), Apply is in the menu too: the line under the cards
+ * applies every finished thread at once.
  */
 function LandActions({
   thread,
   busy,
   folder,
+  compact = false,
   onIntegrate,
   onOpenPullRequest,
   onApply,
@@ -339,6 +388,7 @@ function LandActions({
   thread: SuperThread;
   busy: boolean;
   folder?: ThreadFolder | null;
+  compact?: boolean;
   onIntegrate?: () => void;
   onOpenPullRequest?: () => void;
   onApply?: () => void;
@@ -376,10 +426,11 @@ function LandActions({
       <GitPullRequest size={ICON} /> Open PR
     </button>
   ) : null;
-  const applyButton = onApply ? (
+  const applyFirst = !pr && !compact && Boolean(onApply);
+  const applyButton = applyFirst ? (
     <button
       type="button"
-      className={pr ? "super-btn" : "super-btn super-btn-primary"}
+      className="super-btn super-btn-primary"
       disabled={busy}
       title="Add this change to your files as uncommitted edits, merged with your own. Nothing is committed."
       onClick={onApply}
@@ -387,39 +438,51 @@ function LandActions({
       <FileDown size={ICON} /> Apply to my files
     </button>
   ) : null;
-  const merge =
-    onIntegrate && git && !thread.pr_url ? (
-      <button
-        type="button"
-        className="super-btn"
-        disabled={busy || Boolean(blocked)}
-        title={blocked || "Merge this branch into your current branch with git"}
-        onClick={onIntegrate}
-      >
-        <GitMerge size={ICON} /> Merge
-      </button>
-    ) : null;
+  const more: TurnMenuProps["choices"] = [];
+  if (onApply && !applyFirst) {
+    more.push({
+      key: "apply",
+      title: "Apply only this thread",
+      detail: "Add its change to your files as uncommitted edits.",
+      run: onApply,
+    });
+  }
+  if (onIntegrate && git && !thread.pr_url) {
+    more.push({
+      key: "merge",
+      title: "Merge with git",
+      detail: blocked ? `Waits: ${blocked}` : "Merge its branch into your current branch, as a commit.",
+      disabled: Boolean(blocked),
+      run: onIntegrate,
+    });
+  }
   return (
     <>
       {pr}
       {applyButton}
-      {merge}
+      {more.length > 0 ? (
+        <TurnMenu
+          label="More"
+          icon={MoreHorizontal}
+          iconOnly
+          menuLabel={`More ways to bring in ${thread.title}`}
+          title="More ways to bring this in"
+          disabled={busy}
+          choices={more}
+          triggerClass="super-btn super-btn-quiet"
+        />
+      ) : null}
     </>
   );
 }
 
-/** Where the work is, and why Merge waits, when it does. */
+/** Where the work is. */
 function CommittedNote({ thread }: { thread: SuperThread }) {
   if (!isCommitted(thread) || !thread.branch) return null;
   return (
     <p className="thread-committed">
       Committed on <code>{thread.branch}</code>
       {thread.pr_url ? ". A pull request is open for it." : null}
-      {!thread.pr_url && thread.merge_blocked ? (
-        <span className="thread-committed-why">
-          Merge waits: {thread.merge_blocked} Apply to my files works anyway.
-        </span>
-      ) : null}
     </p>
   );
 }
@@ -520,12 +583,6 @@ function IntegrationNote({
   );
 }
 
-/** A model the recovery card can switch to. */
-export interface ThreadModelChoice {
-  value: string;
-  label: string;
-}
-
 /**
  * Why a thread failed, in plain words, with a way out: pick another model and
  * run it again. A quota or key error does not go away by retrying the same model.
@@ -539,7 +596,7 @@ export function ThreadErrorCard({
 }: {
   error: ThreadError;
   busy: boolean;
-  models?: ThreadModelChoice[];
+  models?: SessionConfigSelectOption[];
   currentModel?: string;
   onRetry?: (model?: string, fresh?: boolean) => void;
 }) {
@@ -580,11 +637,7 @@ export function ThreadErrorCard({
                   disabled={busy}
                   onChange={(ev) => setChoice(ev.target.value)}
                 >
-                  {models.map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                    </option>
-                  ))}
+                  <GroupedOptions options={models} />
                 </select>
               </label>
             ) : null}
@@ -640,6 +693,9 @@ export function ThreadCard({
         <div className="thread-card-text">
           <span className="thread-card-title">{thread.title}</span>
           {sub ? <span className="thread-card-sub">{sub}</span> : null}
+          {isActive(thread) && thread.step_progress ? (
+            <span className="thread-card-progress">{thread.step_progress}</span>
+          ) : null}
         </div>
         <span className="thread-card-status">
           <span className="thread-card-badge">{look.label}</span>
@@ -661,6 +717,7 @@ export function ThreadCard({
           thread={thread}
           busy={busy}
           folder={folder}
+          compact
           onIntegrate={onIntegrate}
           onOpenPullRequest={onOpenPullRequest}
           onApply={onApply}
@@ -717,8 +774,11 @@ function justMerged(thread: SuperThread): boolean {
   return thread.status === "merged" && thread.finished_at !== null;
 }
 
-/** "Threads finished. 2 merged into your branch. Waiting for you: 1 needs you." */
-export function updateSentence(threads: SuperThread[]): string {
+/**
+ * "Threads finished. 2 merged into your branch. Waiting for you: 1 needs you."
+ * With `batched`, the Apply line below says what is committed, so this leaves it out.
+ */
+export function updateSentence(threads: SuperThread[], batched = false): string {
   const working = threads.filter(isActive).length;
   if (working > 0) {
     // Queued threads wait for budget or a worker slot: they are not working yet.
@@ -733,8 +793,8 @@ export function updateSentence(threads: SuperThread[]): string {
   const uncheckedReady = threads.filter((t) => t.status === "ready" && t.unchecked).length;
   const checkedReady = count("ready") - uncheckedReady;
   const parts = [
-    checkedReady ? `${checkedReady} committed, to open a PR, merge or apply` : "",
-    uncheckedReady ? `${uncheckedReady} committed but unchecked, to review before you merge` : "",
+    checkedReady && !batched ? `${checkedReady} committed, to open a PR, merge or apply` : "",
+    uncheckedReady && !batched ? `${uncheckedReady} committed but unchecked, to review before you merge` : "",
     count("answered") ? `${count("answered")} answered, to read` : "",
     toPull ? `${toPull} merged on GitHub, to pull` : "",
     count("needs_you") ? `${count("needs_you")} ${count("needs_you") === 1 ? "needs" : "need"} you` : "",
@@ -754,6 +814,22 @@ export function updateSentence(threads: SuperThread[]): string {
   return `Threads finished.${done}${waiting}${problems}`;
 }
 
+/** "From earlier chats: 4 need you, 2 to merge or apply, 1 failed." The first number matches the badge. */
+export function earlierSentence(threads: SuperThread[]): string {
+  const count = (status: ThreadStatus) => threads.filter((t) => t.status === status).length;
+  const toPull = threads.filter((t) => t.needs_pull).length;
+  const unchecked = threads.filter((t) => t.status === "ready" && t.unchecked).length;
+  const parts = [
+    count("needs_you") ? `${count("needs_you")} ${count("needs_you") === 1 ? "needs" : "need"} you` : "",
+    count("ready") > unchecked ? `${count("ready") - unchecked} to merge or apply` : "",
+    unchecked ? `${unchecked} unchecked, to review` : "",
+    count("conflict") ? `${count("conflict")} with a merge conflict` : "",
+    toPull ? `${toPull} to pull` : "",
+    count("failed") ? `${count("failed")} failed` : "",
+  ].filter(Boolean);
+  return `From earlier chats: ${parts.join(", ")}.`;
+}
+
 interface ThreadUpdateProps {
   threads: SuperThread[];
   /** Threads the chat already shows as cards; the update names them without repeating the card. */
@@ -767,6 +843,12 @@ interface ThreadUpdateProps {
    * Leave it out to show every thread.
    */
   chatId?: string | null;
+  folder?: ThreadFolder | null;
+  /** The last threads applied together, for its progress and Undo. */
+  batch?: ThreadBatch | null;
+  onApplyAll?: (threadIds: string[], skipCheck?: boolean) => void;
+  onReviewAll?: (threads: SuperThread[]) => void;
+  onUndoApply?: () => void;
 }
 
 /** Whether a finished thread waiting for the user belongs to the chat with *chatId*. */
@@ -779,25 +861,50 @@ function inChat(thread: SuperThread, chatId: string | null | undefined, shownInl
  * The Super-Agent's own report at the end of the chat: what is still working,
  * then what finished and waits for the user. It updates live, without a turn.
  */
-export function ThreadUpdate({ threads, shownInline, busy, integrations, actions, chatId }: ThreadUpdateProps) {
+export function ThreadUpdate({
+  threads,
+  shownInline,
+  busy,
+  integrations,
+  actions,
+  chatId,
+  folder,
+  batch,
+  onApplyAll,
+  onReviewAll,
+  onUndoApply,
+}: ThreadUpdateProps) {
   const [showEarlier, setShowEarlier] = useState(false);
   const working = threads.filter(isActive);
   const allWaiting = threads.filter(
     (t) => !isActive(t) && (NEEDS_USER.has(t.status) || justMerged(t) || Boolean(t.needs_pull)),
   );
   const waiting = allWaiting.filter((t) => inChat(t, chatId, shownInline));
-  const earlier = allWaiting.filter((t) => !inChat(t, chatId, shownInline));
+  const earlier = allWaiting.filter(
+    (t) => !inChat(t, chatId, shownInline) && (NEEDS_ACTION.has(t.status) || Boolean(t.needs_pull)),
+  );
   const shown = working.length > 0 ? [...working, ...waiting] : waiting;
-  if (shown.length === 0 && earlier.length === 0) return null;
+  // Apply all takes the threads on screen: an earlier chat's count only once they are shown.
+  const ready = onApplyAll ? threadsToApply(showEarlier ? [...waiting, ...earlier] : waiting, folder) : [];
+  const showBar = hasBatchBar({ ready, batch, onApply: onApplyAll });
+  if (shown.length === 0 && earlier.length === 0 && !showBar) return null;
+  const bar = (
+    <ThreadBatchBar
+      ready={ready}
+      batch={batch}
+      busy={busy}
+      onApply={onApplyAll}
+      onReview={onReviewAll}
+      onUndo={onUndoApply}
+    />
+  );
+  const sentence = updateSentence(shown, ready.length > 0);
   const cards = shown.filter((t) => !shownInline?.has(t.id));
   const earlierNote =
     earlier.length === 0 ? null : (
       <div className="thread-update-earlier">
         <span>
-          {earlier.length === 1
-            ? "1 thread from an earlier chat still waits for you."
-            : `${earlier.length} threads from earlier chats still wait for you.`}{" "}
-          They stay in All threads.
+          {earlierSentence(earlier)}
         </span>
         <button type="button" className="link-button" onClick={() => setShowEarlier((v) => !v)}>
           {showEarlier ? "Hide them" : "Show them"}
@@ -807,6 +914,7 @@ export function ThreadUpdate({ threads, shownInline, busy, integrations, actions
   if (shown.length === 0) {
     return (
       <section className="thread-update" aria-label="Thread update">
+        {bar}
         {earlierNote}
         {showEarlier ? (
           <EarlierCards threads={earlier} busy={busy} integrations={integrations} actions={actions} />
@@ -819,7 +927,11 @@ export function ThreadUpdate({ threads, shownInline, busy, integrations, actions
       <div className="timeline-role">
         Super-Agent <span className="thread-update-live">{working.length > 0 ? "live" : "update"}</span>
       </div>
-      <p className="thread-update-text">{updateSentence(shown)}</p>
+      {/* When the Apply line says it all, "Threads finished." alone adds nothing. */}
+      {ready.length > 0 && sentence === "Threads finished." ? null : (
+        <p className="thread-update-text">{sentence}</p>
+      )}
+      {bar}
       {cards.length === 0 ? null : (
       <div className="thread-update-cards">
         {cards.map((thread) => (
@@ -869,7 +981,6 @@ interface ThreadViewProps {
   summary: SuperThread | null;
   busy: boolean;
   integration?: ThreadIntegration;
-  onBack: () => void;
   onMessage: (text: string) => Promise<void> | void;
   onApprove?: () => void;
   /** Answer the running worker's request to reach named hosts. */
@@ -886,7 +997,7 @@ interface ThreadViewProps {
   /** Run a failed or stopped thread again, optionally on another model or from scratch. */
   onRetry?: (model?: string, fresh?: boolean) => void;
   /** Models the recovery card offers, and the one picked now. */
-  models?: ThreadModelChoice[];
+  models?: SessionConfigSelectOption[];
   currentModel?: string;
   /** The same prompt box as the Agent's: model chip, @ context and drafts. */
   composer?: ThreadComposerProps;
@@ -895,7 +1006,7 @@ interface ThreadViewProps {
 /** What a thread's prompt box shares with the Super-Agent's. */
 export type ThreadComposerProps = Pick<
   AgentPanelProps,
-  "configOptions" | "onChangeConfig" | "modelHealth" | "files" | "mentions" | "draftStore"
+  "configOptions" | "onChangeConfig" | "modelHealth" | "keylessProviders" | "files" | "mentions" | "draftStore"
 >;
 
 /** The setting a thread's run takes from the prompt box; the rest are chat-only. */
@@ -935,7 +1046,6 @@ export function ThreadView({
   summary,
   busy,
   integration,
-  onBack,
   onMessage,
   onApprove,
   onAnswerHostRequest,
@@ -954,6 +1064,8 @@ export function ThreadView({
   composer,
 }: ThreadViewProps) {
   const base = thread ?? summary;
+  // The list refreshes live, so it shows the running command before the detail does.
+  const latest = summary ?? thread;
   // The list refreshes live, so it shows a new network request before the detail does.
   const hostRequest = (summary ? summary.host_request : thread?.host_request) ?? null;
   const stepsRef = useRef<HTMLOListElement>(null);
@@ -971,29 +1083,23 @@ export function ThreadView({
   if (!base) {
     return (
       <div className="thread-view">
-        <div className="thread-view-head">
-          <button type="button" className="super-btn super-btn-quiet" onClick={onBack}>
-            <X size={ICON} /> Close
-          </button>
-        </div>
         <p className="thread-empty">This thread is no longer listed.</p>
       </div>
     );
   }
   const look = statusLook(base.status, base.unchecked, base.no_change, base.landed, base.needs_pull);
   const live = isActive(base);
-  const canCancel = !["merged", "failed", "cancelled"].includes(base.status);
+  // An answered thread is over: there is nothing left to cancel.
+  const canCancel = !["merged", "failed", "cancelled", "answered"].includes(base.status);
 
   const chips = (composer?.configOptions ?? []).filter((opt) => THREAD_CHIPS.has(opt.id));
 
   return (
     <div className="thread-view" aria-label={`Thread ${base.title}`}>
-      <div className="thread-view-head">
-        <button type="button" className="super-btn super-btn-quiet" onClick={onBack}>
-          <X size={ICON} /> Close
-        </button>
-        <div className="thread-view-title">
-          <h2>{base.title}</h2>
+      {/* The tab above names the thread and closes it, so its state and actions share the first line. */}
+      <h2 className="sr-only">{base.title}</h2>
+      <div className="thread-view-body">
+        <div className="thread-view-head">
           <div className="thread-view-meta">
             <span className={`thread-badge tone-${look.tone}`}>
               {look.icon}
@@ -1002,15 +1108,12 @@ export function ThreadView({
             <span title={KIND_HINTS[base.kind]}>
               {READ_ONLY_KINDS.has(base.kind) ? `${base.kind}, read-only` : base.kind}
             </span>
-            {base.attempts > 0 ? <span>attempt {base.attempts}</span> : null}
+            {base.attempts > 1 ? <span>attempt {base.attempts}</span> : null}
             {base.started_at ? (
               <span>{formatElapsed(base.started_at, base.finished_at, now)}</span>
             ) : null}
           </div>
-        </div>
-      </div>
-
-      <div className="thread-actions">
+          <div className="thread-actions">
         {base.status === "needs_you" && !hostRequest && onApprove ? (
           <button type="button" className="super-btn super-btn-primary" disabled={busy} onClick={onApprove}>
             <Play size={ICON} /> Let it run
@@ -1040,9 +1143,8 @@ export function ThreadView({
             <X size={ICON} /> {live ? "Stop" : "Cancel"}
           </button>
         ) : null}
-      </div>
-
-      <div className="thread-view-body">
+          </div>
+        </div>
         {hostRequest ? (
           <ThreadHostRequestCard request={hostRequest} busy={busy} onAnswer={onAnswerHostRequest} />
         ) : null}
@@ -1074,6 +1176,7 @@ export function ThreadView({
           </details>
         ) : null}
 
+        {live || activity.length > 0 ? (
         <section className="thread-section">
           <h3>
             {live ? <Loader2 size={ICON} className="super-spin" /> : null}
@@ -1081,7 +1184,7 @@ export function ThreadView({
           </h3>
           {activity.length === 0 ? (
             <p className="super-muted">
-              {live ? "Starting…" : "No steps recorded in this Studio session."}
+              Starting…
             </p>
           ) : (
             <ol className="thread-steps" ref={stepsRef}>
@@ -1092,12 +1195,19 @@ export function ThreadView({
               ))}
             </ol>
           )}
-          {live && base.current_step ? (
+          {live && latest?.current_step ? (
             <p className="thread-now">
-              Now: <span>{base.current_step}</span>
+              Now: <span>{latest.current_step}</span>
             </p>
           ) : null}
+          {live && latest?.step_progress ? <p className="thread-progress">{latest.step_progress}</p> : null}
+          {live && latest?.step_output ? (
+            <pre className="thread-output" aria-label="Live output" tabIndex={0}>
+              {latest.step_output}
+            </pre>
+          ) : null}
         </section>
+        ) : null}
 
         {base.status === "failed" && base.branch ? (
           <p className="thread-committed">
@@ -1176,6 +1286,7 @@ export function ThreadView({
           availableCommands={[]}
           configOptions={chips}
           modelHealth={composer?.modelHealth}
+          keylessProviders={composer?.keylessProviders}
           imageInputSupported={false}
           files={composer?.files ?? []}
           mentions={composer?.mentions}
@@ -1216,12 +1327,13 @@ const NETWORK_CHOICES: { value: ThreadNetwork; label: string; hint: string }[] =
 ];
 
 const ON_READY_CHOICES: { value: OnReady; label: string; hint: string }[] = [
-  { value: "ask", label: "Ask me", hint: "Finished threads wait, committed on their branch, until you choose Merge or Open PR." },
+  { value: "ask", label: "Ask me", hint: "Finished threads wait, committed on their branch, until you apply them, merge or open a PR." },
+  { value: "apply", label: "Apply as they finish", hint: "Work that passed its check is added to your files as uncommitted edits, and you can undo it. Unchecked work waits for you." },
   { value: "merge", label: "Merge into my branch", hint: "A finished thread merges with git, unless your own uncommitted changes overlap it." },
   { value: "pull_request", label: "Open a pull request", hint: "A finished thread's branch is pushed and a pull request opens. Your checkout is not touched." },
 ];
 
-function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: SettingsProps) {
+export function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: SettingsProps) {
   const [value, setValue] = useState(settings?.verify_command ?? settings?.configured_verify_command ?? "");
   const configured = settings?.configured_verify_command ?? "";
   const [onReady, setOnReady] = useState<OnReady>(settings?.on_ready ?? "ask");
@@ -1294,452 +1406,5 @@ function ThreadSettingsPanel({ settings, modelLabel, onSave, onClose }: Settings
       </p>
       <p className="super-muted">Threads use this chat's model{modelLabel ? ` (${modelLabel})` : ""}.</p>
     </form>
-  );
-}
-
-export interface SuperAgentPanelProps {
-  /** The Super-Agent conversation, rendered with the Agent panel. */
-  chat: AgentPanelProps;
-  threads: SuperThread[];
-  counts: Partial<Record<ThreadStatus, number>>;
-  settings: ThreadSettings | null;
-  selectedThreadId: string | null;
-  threadDetail: SuperThreadDetail | null;
-  /** Width of the open-thread pane beside the chat, percent; saved with the layout. */
-  threadPaneWidth?: number;
-  onThreadPaneWidthChange?: (width: number) => void;
-  busy: boolean;
-  /** Integrate calls that did not merge, or merged with a note, by thread id. */
-  integrations?: Record<string, ThreadIntegration>;
-  modelLabel: string;
-  onSelectThread: (id: string | null) => void;
-  onMessageThread: (id: string, text: string) => Promise<void> | void;
-  onApproveThread?: (id: string) => void;
-  /** Allow or decline a running thread's request to reach named hosts. */
-  onAnswerHostRequest?: (id: string, allow: boolean, requestId: string) => void;
-  /** Decisions the Super-Agent waits on that no thread card asks for (#564). */
-  inbox?: InboxEntry[];
-  onAnswerInbox?: (itemId: string, decision: "approve" | "reject", done: string) => void;
-  onFixInbox?: (itemId: string) => void;
-  onRetryThread?: (id: string, model?: string, fresh?: boolean) => void;
-  onCancelThread?: (id: string) => void;
-  onIntegrateThread?: (id: string) => void;
-  onOpenThreadPullRequest?: (id: string) => void;
-  /** Apply a thread's change to your files as uncommitted edits. */
-  onApplyThread?: (id: string) => void;
-  /** After a clash: the thread merges your files in and resolves it. */
-  onResolveThread?: (id: string) => void;
-  /** After a clash: apply with conflict markers for you to fix. */
-  onApplyThreadWithMarkers?: (id: string) => void;
-  /** Fast-forward your branch after a thread's pull request merged. */
-  onPull?: () => void;
-  /** Whether the folder is a git repo with a GitHub remote. */
-  folder?: ThreadFolder | null;
-  /** Turn a plain folder into a git repository with a first commit. */
-  onMakeGitRepository?: () => void;
-  onReviewThreadDiff?: (thread: SuperThread) => void;
-  onSaveSettings?: (
-    verifyCommand: string | null,
-    onReady: OnReady,
-    network?: ThreadNetwork,
-  ) => Promise<void> | void;
-  onClose: () => void;
-  /** Swarms of the folder (RFC-007), empty when swarms are off. */
-  swarms?: SuperSwarm[];
-  /** Whether swarms are on in this folder. */
-  swarmsEnabled?: boolean;
-  /** Turn swarms on or off for this folder; absent when the bridge has no swarms. */
-  onSetSwarmsEnabled?: (enabled: boolean) => void;
-  selectedSwarmId?: string | null;
-  swarmDetail?: SwarmDetailResponse | null;
-  onSelectSwarm?: (id: string | null) => void;
-  onChooseSwarmMember?: (swarmId: string, threadId: string) => void;
-  onIntegrateSwarm?: (swarmId: string) => void;
-  onCancelSwarm?: (swarmId: string) => void;
-  /** A member's unified patch, for the compare view. */
-  loadSwarmPatch?: (threadId: string) => Promise<string>;
-}
-
-/**
- * The Super-Agent: a normal chat whose agent starts and manages threads, with
- * the threads always listed above the conversation and openable one by one.
- */
-export function SuperAgentPanel({
-  chat,
-  threads,
-  counts,
-  settings,
-  selectedThreadId,
-  threadDetail,
-  busy,
-  integrations = {},
-  modelLabel,
-  onSelectThread,
-  onMessageThread,
-  onApproveThread,
-  onAnswerHostRequest,
-  threadPaneWidth,
-  onThreadPaneWidthChange,
-  inbox = [],
-  onAnswerInbox,
-  onFixInbox,
-  onRetryThread,
-  onCancelThread,
-  onIntegrateThread,
-  onOpenThreadPullRequest,
-  onApplyThread,
-  onResolveThread,
-  onApplyThreadWithMarkers,
-  onPull,
-  folder,
-  onMakeGitRepository,
-  onReviewThreadDiff,
-  onSaveSettings,
-  onClose,
-  swarms = [],
-  swarmsEnabled = false,
-  onSetSwarmsEnabled,
-  selectedSwarmId = null,
-  swarmDetail = null,
-  onSelectSwarm,
-  onChooseSwarmMember,
-  onIntegrateSwarm,
-  onCancelSwarm,
-  loadSwarmPatch,
-}: SuperAgentPanelProps) {
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [threadsOpen, setThreadsOpen] = useState(false);
-  const [swarmsOpen, setSwarmsOpen] = useState(false);
-  // Threads open as tabs beside the chat, so several stay one click away.
-  const [openIds, setOpenIds] = useState<string[]>([]);
-  useEffect(() => {
-    if (!selectedThreadId) return;
-    setOpenIds((prev) => (prev.includes(selectedThreadId) ? prev : [...prev, selectedThreadId]));
-  }, [selectedThreadId]);
-  const closeTab = useCallback(
-    (id: string) => {
-      const index = openIds.indexOf(id);
-      const rest = openIds.filter((other) => other !== id);
-      setOpenIds(rest);
-      if (id === selectedThreadId) onSelectThread(rest[Math.min(index, rest.length - 1)] ?? null);
-    },
-    [onSelectThread, openIds, selectedThreadId],
-  );
-  const threadComposer: ThreadComposerProps = {
-    configOptions: chat.configOptions,
-    onChangeConfig: chat.onChangeConfig,
-    modelHealth: chat.modelHealth,
-    files: chat.files,
-    mentions: chat.mentions,
-    draftStore: chat.draftStore,
-  };
-  const selected = threads.find((t) => t.id === selectedThreadId) ?? null;
-  const detail = threadDetail && threadDetail.id === selectedThreadId ? threadDetail : null;
-  const modelOption = chat.configOptions.find((opt) => opt.id === "model");
-  const modelChoices = useMemo(
-    () => (modelOption?.options ?? []).map((o) => ({ value: o.value, label: o.name || o.value })),
-    [modelOption],
-  );
-
-  // One header bar: the thread and swarm summaries sit beside New chat, not in bars of their own.
-  const showSwarmsToggle = Boolean(onSelectSwarm) && (Boolean(onSetSwarmsEnabled) || swarms.length > 0);
-  const headerMiddle =
-    threads.length > 0 || showSwarmsToggle ? (
-      <>
-        {threads.length > 0 ? (
-          <ThreadsToggle
-            total={threads.length}
-            counts={counts}
-            unchecked={threads.filter((t) => t.status === "ready" && t.unchecked).length}
-            open={threadsOpen}
-            onToggle={() => setThreadsOpen((prev) => !prev)}
-          />
-        ) : null}
-        {showSwarmsToggle ? (
-          <SwarmsToggle
-            swarms={swarms}
-            enabled={swarmsEnabled}
-            open={swarmsOpen}
-            onToggle={() => setSwarmsOpen((prev) => !prev)}
-          />
-        ) : null}
-      </>
-    ) : null;
-
-  const headerExtra = (
-    <span className="super-header-tools">
-      {onSaveSettings ? (
-        <button
-          type="button"
-          className="super-icon-btn"
-          aria-label="Thread settings"
-          aria-expanded={settingsOpen}
-          onClick={() => setSettingsOpen((prev) => !prev)}
-        >
-          <Settings2 size={15} />
-        </button>
-      ) : null}
-      <button type="button" className="super-icon-btn" aria-label="Close Super-Agent" onClick={onClose}>
-        <X size={15} />
-      </button>
-    </span>
-  );
-
-  const topSlot = (
-    <>
-      {folder && !folder.git ? (
-        <div className="folder-not-git" role="note">
-          <p>
-            <strong>This folder is not a git repository.</strong> Threads work on a private copy kept
-            outside it. Bring their work in with <em>Apply to my files</em>.
-          </p>
-          {onMakeGitRepository ? (
-            <button
-              type="button"
-              className="super-btn"
-              title="Run git init and commit the folder's files, so Merge and pull requests work too."
-              onClick={onMakeGitRepository}
-            >
-              Make it a git repository
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {settingsOpen && onSaveSettings ? (
-        <ThreadSettingsPanel
-          settings={settings}
-          modelLabel={modelLabel}
-          onSave={onSaveSettings}
-          onClose={() => setSettingsOpen(false)}
-        />
-      ) : null}
-      {swarmsOpen && showSwarmsToggle && onSelectSwarm ? (
-        <SwarmsPanel
-          swarms={swarms}
-          enabled={swarmsEnabled}
-          selectedId={selectedSwarmId}
-          onSelect={(id) => onSelectSwarm(id === selectedSwarmId ? null : id)}
-          onSetEnabled={onSetSwarmsEnabled}
-        />
-      ) : null}
-      {onAnswerInbox ? (
-        <NeedsYou
-          items={inbox}
-          busy={busy}
-          onAnswer={onAnswerInbox}
-          onFix={onFixInbox}
-          onOpenThread={(id) => onSelectThread(id)}
-        />
-      ) : null}
-      {threadsOpen && threads.length > 0 ? (
-        <ThreadList threads={threads} selectedId={selectedThreadId} onSelect={(id) => onSelectThread(id)} />
-      ) : null}
-    </>
-  );
-
-  const actions = useCallback(
-    (thread: SuperThread) => ({
-      onOpen: () => onSelectThread(thread.id),
-      onReviewDiff: onReviewThreadDiff ? () => onReviewThreadDiff(thread) : undefined,
-      onIntegrate: onIntegrateThread ? () => onIntegrateThread(thread.id) : undefined,
-      onOpenPullRequest: onOpenThreadPullRequest ? () => onOpenThreadPullRequest(thread.id) : undefined,
-      onApply: onApplyThread ? () => onApplyThread(thread.id) : undefined,
-      onPull,
-      folder,
-      onResolve: onResolveThread ? () => onResolveThread(thread.id) : undefined,
-      onApplyMarked: onApplyThreadWithMarkers ? () => onApplyThreadWithMarkers(thread.id) : undefined,
-    }),
-    [
-      folder,
-      onApplyThread,
-      onApplyThreadWithMarkers,
-      onIntegrateThread,
-      onOpenThreadPullRequest,
-      onPull,
-      onResolveThread,
-      onReviewThreadDiff,
-      onSelectThread,
-    ],
-  );
-  const byId = useMemo(() => new Map(threads.map((t) => [t.id, t])), [threads]);
-  const swarmsById = useMemo(() => new Map(swarms.map((s) => [s.id, s])), [swarms]);
-
-  // A started thread or swarm shows as a live card where the Super-Agent started it.
-  const renderToolCall = useCallback(
-    (entry: ToolCallEntry): ReactNode | null => {
-      if (entry.title === "start_swarm") {
-        const swarm = swarmsById.get(swarmIdOf(entry));
-        if (!swarm) return null;
-        return (
-          <SwarmCard
-            swarm={swarm}
-            busy={busy}
-            onOpen={() => onSelectSwarm?.(swarm.id)}
-            onOpenThread={(id) => onSelectThread(id)}
-            onCancel={onCancelSwarm ? () => onCancelSwarm(swarm.id) : undefined}
-          />
-        );
-      }
-      if (entry.title !== "start_thread") return null;
-      const thread = byId.get(threadIdOf(entry));
-      if (!thread) return null;
-      return (
-        <ThreadCard
-          thread={thread}
-          busy={busy}
-          integration={integrations[thread.id]}
-          {...actions(thread)}
-        />
-      );
-    },
-    [actions, busy, byId, integrations, onCancelSwarm, onSelectSwarm, onSelectThread, swarmsById],
-  );
-
-  const shownInline = useMemo(
-    () =>
-      new Set(
-        chat.timeline
-          .filter((entry): entry is ToolCallEntry => entry.kind === "tool" && entry.title === "start_thread")
-          .map(threadIdOf)
-          .filter((id) => byId.has(id)),
-      ),
-    [byId, chat.timeline],
-  );
-  // The Super-Agent's reply reads first, then the cards of what it started (#459).
-  const timeline = useMemo(
-    () =>
-      cardsAfterReply(
-        chat.timeline,
-        (entry) => entry.title === "start_thread" || entry.title === "start_swarm",
-      ),
-    [chat.timeline],
-  );
-
-  const timelineFooter = chat.promptRunning ? null : (
-    <ThreadUpdate
-      threads={threads}
-      chatId={chat.activeSessionId}
-      shownInline={shownInline}
-      busy={busy}
-      integrations={integrations}
-      actions={actions}
-    />
-  );
-
-  const selectedSwarm = selectedSwarmId ? (swarmsById.get(selectedSwarmId) ?? null) : null;
-  const swarmView = selectedSwarmId ? (
-    <SwarmView
-      detail={swarmDetail && swarmDetail.swarm.id === selectedSwarmId ? swarmDetail : null}
-      summary={selectedSwarm}
-      busy={busy}
-      onBack={() => onSelectSwarm?.(null)}
-      onChoose={onChooseSwarmMember ? (tid) => onChooseSwarmMember(selectedSwarmId, tid) : undefined}
-      onIntegrate={onIntegrateSwarm ? () => onIntegrateSwarm(selectedSwarmId) : undefined}
-      onCancel={onCancelSwarm ? () => onCancelSwarm(selectedSwarmId) : undefined}
-      onOpenThread={(id) => onSelectThread(id)}
-      onReviewDiff={
-        onReviewThreadDiff
-          ? (c: SwarmCandidate) => onReviewThreadDiff({ ...(byId.get(c.thread_id) as SuperThread), id: c.thread_id, title: c.title })
-          : undefined
-      }
-      loadPatch={loadSwarmPatch}
-    />
-  ) : undefined;
-
-  const threadView = selectedThreadId ? (
-    <ThreadView
-      key={selectedThreadId}
-      thread={detail}
-      summary={selected}
-      busy={busy}
-      integration={integrations[selectedThreadId]}
-      composer={threadComposer}
-      onBack={() => closeTab(selectedThreadId)}
-      onMessage={(text) => onMessageThread(selectedThreadId, text)}
-      onApprove={onApproveThread ? () => onApproveThread(selectedThreadId) : undefined}
-      onAnswerHostRequest={
-        onAnswerHostRequest
-          ? (allow, requestId) => onAnswerHostRequest(selectedThreadId, allow, requestId)
-          : undefined
-      }
-      onCancel={onCancelThread ? () => onCancelThread(selectedThreadId) : undefined}
-      onIntegrate={onIntegrateThread ? () => onIntegrateThread(selectedThreadId) : undefined}
-      onOpenPullRequest={onOpenThreadPullRequest ? () => onOpenThreadPullRequest(selectedThreadId) : undefined}
-      onApply={onApplyThread ? () => onApplyThread(selectedThreadId) : undefined}
-      onPull={onPull}
-      folder={folder}
-      onResolve={onResolveThread ? () => onResolveThread(selectedThreadId) : undefined}
-      onApplyMarked={
-        onApplyThreadWithMarkers ? () => onApplyThreadWithMarkers(selectedThreadId) : undefined
-      }
-      onReviewDiff={
-        onReviewThreadDiff && selected ? () => onReviewThreadDiff(selected) : undefined
-      }
-      onRetry={onRetryThread ? (model, fresh) => onRetryThread(selectedThreadId, model, fresh) : undefined}
-      models={modelChoices}
-      currentModel={modelOption?.currentValue ?? ""}
-    />
-  ) : null;
-  const threadPanel =
-    swarmView || openIds.length === 0 ? undefined : (
-      <div className="thread-tabs-pane">
-        <div className="thread-tabs" role="tablist" aria-label="Open threads">
-          {openIds.map((id) => {
-            const t = byId.get(id);
-            const title = t?.title ?? "Thread";
-            const look = t ? statusLook(t.status, t.unchecked, t.no_change, t.landed, t.needs_pull) : null;
-            const active = id === selectedThreadId;
-            return (
-              <div key={id} className={active ? "thread-tab thread-tab-active" : "thread-tab"}>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  className="thread-tab-label"
-                  title={look ? `${title} · ${look.label}` : title}
-                  onClick={() => onSelectThread(id)}
-                >
-                  {look ? <span className={`thread-tab-icon tone-${look.tone}`}>{look.icon}</span> : null}
-                  <span>{title}</span>
-                </button>
-                <button
-                  type="button"
-                  className="thread-tab-close"
-                  aria-label={`Close thread ${title}`}
-                  onClick={() => closeTab(id)}
-                >
-                  <X size={12} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-        {threadView ?? <p className="thread-empty">Pick a thread tab, or open one from All threads.</p>}
-      </div>
-    );
-
-  return (
-    <AgentPanel
-      {...chat}
-      timeline={timeline}
-      className="super-panel super-slot"
-      title="Super-Agent"
-      ariaLabel="Super-Agent"
-      assistantLabel="Super-Agent"
-      starterPrompts={SUPER_STARTERS}
-      emptyIntro="Tell the Super-Agent what you want. It answers, or splits the work into threads that run in parallel, then follows them for you."
-      headerMiddle={headerMiddle}
-      headerExtra={headerExtra}
-      topSlot={topSlot}
-      bodyOverride={swarmView}
-      sidePanel={threadPanel}
-      sideWidth={threadPaneWidth}
-      onSideWidthChange={onThreadPaneWidthChange}
-      minimalChrome
-      renderToolCall={renderToolCall}
-      timelineFooter={timelineFooter}
-      onDryRun={undefined}
-      composerPlaceholder="Ask the Super-Agent for a change, a status, or to steer a thread"
-    />
   );
 }

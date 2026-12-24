@@ -22,7 +22,7 @@ from agent_forge.observability.tracing import inject_trace_context
 # ---------------------------------------------------------------------------
 
 # Patterns that likely represent API keys / tokens.
-_SECRET_PATTERNS: list[re.Pattern[str]] = [
+SECRET_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"AIza[0-9A-Za-z\-_]{35}"),  # Google / Gemini
     re.compile(r"\bAQ\.[0-9A-Za-z\-_.]{20,}"),  # Google / Gemini (newer key format)
     re.compile(r"sk-[A-Za-z0-9]{20,}"),  # OpenAI
@@ -38,7 +38,7 @@ REDACTED = "***REDACTED***"
 
 def _redact_string(value: str) -> str:
     """Replace any substring matching a known secret pattern."""
-    for pattern in _SECRET_PATTERNS:
+    for pattern in SECRET_PATTERNS:
         value = pattern.sub(REDACTED, value)
     return value
 

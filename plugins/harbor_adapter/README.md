@@ -60,7 +60,7 @@ This spends provider credits. Pass an Agent Forge model profile from `agent-forg
 export GEMINI_API_KEY=...   # the key the profile's provider needs
 harbor run -p plugins/harbor_adapter/smoke_task \
   --agent plugins.harbor_adapter.agent:AgentForgeHarborAgent \
-  --model gemini-4-hydrogen \
+  --model gemini-helium \
   --ak max_iterations=30 --ak max_cost_usd=0.50 \
   -o jobs --job-name af-live-smoke -y
 ```
@@ -132,7 +132,7 @@ Every trial records these fields under `agent_result.metadata` in Harbor's `resu
 | Field | Example |
 | --- | --- |
 | `harness_version`, `harness_commit` | `0.8.0`, full git SHA of the Agent Forge checkout |
-| `model_profile`, `provider`, `model_id` | `gemini-4-hydrogen`, `gemini`, `gemini-4-hydrogen` |
+| `model_profile`, `provider`, `model_id` | `gemini-helium`, `gemini`, `gemini-helium` |
 | `reasoning` | `reasoning_effort`, `thinking_mode`, `thinking_budget_tokens`, `thinking_level` |
 | `sandbox` | `backend: harbor`, `environment_type: docker`, `workdir: /app`, `network_enabled` |
 | `budget` | `max_iterations`, `max_tokens`, `max_cost_usd`, `max_duration_seconds` |

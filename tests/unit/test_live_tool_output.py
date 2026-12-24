@@ -123,3 +123,11 @@ async def test_run_journal_skips_live_output(tmp_path: Any) -> None:
     stream = (tmp_path / "r" / "stream.jsonl").read_text(encoding="utf-8")
     assert "tool.output" not in stream
     assert "tool.completed" in stream
+
+
+def test_tool_call_ids_differ_between_turns() -> None:
+    """A later turn's first call must not update the first turn's card."""
+    event = _event(EventType.TOOL_CALLED, tool_name="read_file", tool_call_id="a")
+    first, second = _ToolCallIds().resolve(event, 3), _ToolCallIds().resolve(event, 3)
+    assert first and second
+    assert first != second

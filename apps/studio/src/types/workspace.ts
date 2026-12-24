@@ -168,6 +168,86 @@ export interface ExtensionsResponse {
   warnings: string[];
 }
 
+/** A service the user connected (`GET /settings/connections`). It never holds a token. */
+export interface ConnectionSummary {
+  name: string;
+  title: string;
+  /** The server's address, the command that starts it, or the program's path. */
+  where: string;
+  /** A server with an address, a server on this computer, or a command-line tool. */
+  kind: "web" | "server" | "program";
+  /** Leading words of the program's commands that run without asking. */
+  readCommands: string[];
+  auth: "none" | "token" | "oauth";
+  /** The catalog sets its rules, so there is nothing to review. */
+  catalog: boolean;
+  tokenHelp: string;
+}
+
+/** A service that comes ready to connect. */
+export interface AvailableConnection extends ConnectionSummary {
+  summary: string;
+  website: string;
+  /** Where a usable token was found already, or "". */
+  tokenFrom: string;
+}
+
+export interface ConnectionToolInfo {
+  name: string;
+  description: string;
+  rule: "read" | "change" | "off";
+  reason: string;
+  digest: string;
+  needsReview: boolean;
+  suggestedRead: boolean;
+}
+
+/** What an agent may do with a connection in the open project. */
+export interface ConnectionDetails extends ConnectionSummary {
+  error: string;
+  /** Why its limits do not fit this project, or "". */
+  problem: string;
+  limits: Record<string, string>;
+  tools: ConnectionToolInfo[];
+}
+
+export interface ConnectionsResponse {
+  connections: ConnectionSummary[];
+  available: AvailableConnection[];
+}
+
+export interface NewConnection {
+  catalog?: string;
+  name?: string;
+  url?: string;
+  command?: string;
+  program?: string;
+  readCommands?: string[];
+  auth?: "none" | "token" | "oauth";
+  tokenEnv?: string;
+  limits?: Record<string, string>;
+  token?: string;
+}
+
+/** Either the connection, or the page where the user signs in to finish it. */
+export interface ConnectionResult {
+  connection?: ConnectionDetails;
+  signInUrl?: string;
+}
+
+export interface ConnectionsApi {
+  list(): Promise<ConnectionsResponse>;
+  add(connection: NewConnection): Promise<ConnectionResult>;
+  signIn(name: string, token?: string): Promise<ConnectionResult>;
+  /** Resolves once the user signed in on the page. */
+  finishSignIn(name: string): Promise<ConnectionResult>;
+  cancelSignIn(name: string): Promise<ConnectionResult>;
+  test(name: string): Promise<ConnectionResult>;
+  /** Accept the tools the user saw; `reads` run without asking. */
+  review(name: string, seen: Record<string, string>, reads: string[]): Promise<ConnectionResult>;
+  remove(name: string): Promise<ConnectionResult>;
+}
+
 export interface MemoryResponse {
   path: string;
   entries: MemoryEntry[];
@@ -332,6 +412,10 @@ export interface SuperThread {
   problems?: { kind: string; detail: string }[];
   /** What the worker is doing now, while it runs. */
   current_step: string;
+  /** How long that step has run and whether it still moves, in words. */
+  step_progress?: string;
+  /** The last lines the running command printed. */
+  step_output?: string;
   steps: number;
   attempts: number;
   branch: string;
@@ -427,7 +511,7 @@ export interface ThreadSettings {
   configured_network?: ThreadNetwork;
 }
 
-export type OnReady = "ask" | "merge" | "pull_request";
+export type OnReady = "ask" | "apply" | "merge" | "pull_request";
 
 export type ThreadNetwork = "off" | "registries";
 
@@ -590,6 +674,28 @@ export interface ThreadFolder {
   /** `github` for a GitHub `origin`, `other` for another origin, empty for none. */
   remote: string;
   branch: string;
+  /** Without git: what the threads' private copy leaves out, at most 50 names. */
+  skipped?: string[];
+  skipped_count?: number;
+  /** Without git: too many files to copy, so threads cannot start here. */
+  too_big?: boolean;
+}
+
+/** The last time several threads were applied to your files together. */
+export interface ThreadBatch {
+  state: "working" | "done" | "failed";
+  /** One sentence: the step it is on, or how it ended. */
+  detail: string;
+  /** The end of the check's output, when the combined change failed it. */
+  output: string;
+  check_failed: boolean;
+  thread_ids: string[];
+  applied: string[];
+  /** Threads that clashed and now resolve it in their own copy. */
+  resolving: string[];
+  /** Changes with every batch and undo. */
+  stamp: number;
+  can_undo: boolean;
 }
 
 /** A ticket a Needs you item is about; `thread` when Studio shows it as a thread. */
@@ -618,6 +724,7 @@ export interface ThreadsResponse {
   inbox?: InboxEntry[];
   settings: ThreadSettings;
   folder?: ThreadFolder;
+  batch?: ThreadBatch | null;
   /** What a pull said it did. */
   summary?: string;
   /** The thread an action changed. */
@@ -736,6 +843,10 @@ export interface RerunResult {
 export interface ProjectEntry {
   root: string;
   name: string;
+  /** Studio's own folder, for conversations without a project. */
+  scratch?: boolean;
+  /** The conversation this project showed last, also before a restart. */
+  session?: string;
 }
 
 /** `GET /workspace/projects`: open projects and recently used folders. */
@@ -759,6 +870,8 @@ export interface WorkspaceTransport {
    * the bridge is still down; "rejected" means it no longer knows this browser.
    */
   reauthenticate?(): Promise<ReauthResult>;
+  /** False once the bridge stopped knowing this browser, true once it signed in again. */
+  onSignInChange?(listener: (signedIn: boolean) => void): () => void;
   logout(): Promise<void>;
   /** Push file changes from disk until the returned function is called. */
   watchWorkspace?(onChange: (change: WorkspaceChange) => void): () => void;
@@ -769,12 +882,18 @@ export interface WorkspaceTransport {
   browseFolders?(path?: string): Promise<FolderListing>;
   /** Open a host folder as the workspace, creating it first when `create` is true. */
   openWorkspace?(path: string, create?: boolean): Promise<string>;
+  /** Open the folder for conversations without a project, and return its root. */
+  openScratch?(): Promise<string>;
   /** Open projects and recent folders (multi-project bridges only). */
   listProjects?(): Promise<ProjectsResponse>;
+  /** Tell the bridge which conversation this project shows, so a restart opens it again. */
+  projectShown?(sessionId: string, active: boolean): Promise<void>;
   /** Close an open project; its agents stop once their turn ends. */
   closeProject?(root: string): Promise<ProjectsResponse>;
   /** A client for the open project `root` that shares this one's sign-in. */
   forProject?(root: string): WorkspaceTransport;
+  /** A client like this one whose files, terminal and threads are those of `folder`, one conversation's own folder. */
+  forFolder?(folder: string): WorkspaceTransport;
   /** The project this client works in, or "" when it is not tied to one. */
   getProject?(): string;
   /** WebSocket URL of this client's terminal. */
@@ -789,6 +908,8 @@ export interface WorkspaceTransport {
   getGitStatus(): Promise<GitStatusResponse>;
   getGitDiff(path?: string, staged?: boolean): Promise<GitDiffResponse>;
   listExtensions?(): Promise<ExtensionsResponse>;
+  /** The user's connections to services; absent when the bridge has none. */
+  connections?: ConnectionsApi;
   listMemory?(): Promise<MemoryResponse>;
   addMemory?(text: string, category?: string): Promise<MemoryResponse>;
   removeMemory?(entryId: string): Promise<MemoryResponse>;
@@ -833,6 +954,10 @@ export interface WorkspaceTransport {
   /** Apply a thread's change, or some of its files, to your files as uncommitted edits. */
   applyThread?(threadId: string, paths?: string[], markers?: boolean): Promise<ThreadsResponse>;
   resolveThread?(threadId: string): Promise<ThreadsResponse>;
+  /** Apply several finished threads together; `batch` in the answer says how it goes. */
+  applyThreads?(threadIds: string[], skipCheck?: boolean): Promise<ThreadsResponse>;
+  /** Take the last applied threads out of your files again. */
+  undoApplyThreads?(): Promise<ThreadsResponse>;
   /** Check open pull requests on GitHub. */
   refreshThreadPullRequests?(): Promise<ThreadsResponse>;
   /** Fast-forward your branch from origin. */
@@ -901,6 +1026,8 @@ export interface StudioLayout {
   theme: ThemePreference;
   /** Activity bar shows labels beside its icons. Shared by every folder, like the theme. */
   activityExpanded: boolean;
+  /** Activity bar is hidden; the top bar's first button brings it back. Shared by every folder. */
+  activityHidden?: boolean;
   /** Browser notifications when a turn ends or needs the user. Shared by every folder. */
   notifications?: boolean;
 }

@@ -23,10 +23,8 @@ test("follows the OS until a theme is picked, and saves the pick", async ({ page
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
-  // The activity bar steps System → Dark → Light → High contrast.
-  const button = page.getByRole("button", { name: "Theme" });
-  await button.click();
-  await button.click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("menuitemradio", { name: "Light" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect.poll(() => (saved.layout as { theme?: string }).theme).toBe("light");
 });

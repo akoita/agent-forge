@@ -1,7 +1,7 @@
 # ADR-055: Thread Requests to Reach Named Hosts
 
 - **Status:** Accepted
-- **Date:** 2026-12-21
+- **Date:** 2026-12-21 (point 4 amended 2026-12-24)
 - **Deciders:** `@akoita`
 - **Builds on:** [ADR-052](052-dependencies-for-thread-builds.md) (thread network), RFC-008 (network modes), [ADR-019](019-declarative-tool-approvals-and-egress-proxy.md) (egress proxy)
 
@@ -16,7 +16,7 @@ The Studio chat already has `request_sandbox_permission`, but threads could not 
 1. **A narrow tool for threads.** Worker and investigate threads get `request_host_access(hosts, reason)`. It names one to five exact public hostnames. Wildcards, IP literals, `localhost`, schemes, ports and paths are refused. It cannot open the network or pick a mode. Read-only threads have no shell and do not get it.
 2. **Only the user answers.** The request appears on the thread in Studio with **Allow for this run** and **Decline**, and the thread shows **Needs you**. The Super-Agent chat has no tool to answer it. The answer names the request it saw, so it never covers a newer one.
 3. **Every request asks.** The tool always prompts, whatever the thread's approval mode. Its category (`sandbox_network_host`) is never granted for a session. A thread can have one open request at a time.
-4. **Scope: this thread, this run.** An allowed host joins the thread sandbox's egress allowlist through the existing proxy. A thread with no network gets exactly the named hosts, with no package registries. A thread on registries keeps them and adds the hosts. Hosts allowed earlier in the run stay; the grant ends when the sandbox stops. Other threads, later runs and the thread's check sandbox never get it.
+4. **Scope: this thread, this run.** An allowed host joins the thread sandbox's egress allowlist through the existing proxy. A thread with no network gets exactly the named hosts, with no package registries. A thread on registries keeps them and adds the hosts. Hosts allowed earlier in the run stay; the grant ends when the sandbox stops. The check of that run's own work gets the same hosts (amended 2026-12-24): it runs the same code in the same kind of sandbox, and without them it failed on the download the user had just allowed. The hosts are not stored on the thread. Other threads, later runs and the check of several threads applied together never get them.
 5. **No answer is a decline.** A request waits 10 minutes. Then the thread goes on without the host and reports what it could not check.
 6. **The gate stays closed for everything else.** The thread's approval gate passes only this category to Studio (`callback_categories`). Other prompted actions are still refused, as before.
 7. **Offered only when someone can answer.** The tool and its prompt note are added only when the gate can reach a person. The CLI dispatcher has no approver, so its threads do not get the tool.

@@ -1,14 +1,24 @@
 # Super-Agent in Studio
 
-The Super-Agent is Studio's supervisor chat: it splits your goal into worker threads, runs each in its own git worktree and reports back. This page covers using it in Studio; the [Super-Agent and systems](super-agent-and-systems.md) page covers the CLI, `system.yaml` and limits.
+The Super-Agent takes a message in Studio's chat, splits your goal into worker threads, runs each in its own git worktree and reports back. This page covers using it in Studio; [Terminal chat](interactive-chat-and-sessions.md#hand-work-to-the-super-agent) has it too, and the [Super-Agent and systems](super-agent-and-systems.md) page covers the CLI, `system.yaml` and limits.
 
 ## What it does
 
-Open the Super-Agent from the activity bar on the left. It is a chat, like the Agent panel, and takes the Agent's place until you close it. Tell it what you want; it starts worker threads, follows them and reports back.
+Studio has one chat and two agents. The switch at the left of the prompt box picks who takes your next message; `Ctrl+Shift+A` (`Cmd+Shift+A` on a Mac) flips it.
+
+| | Agent | Super-Agent |
+| --- | --- | --- |
+| Works | With you, in your folder | For you, in parallel |
+| Changes go to | Your files, as you watch | Separate copies, until you land them |
+| Best for | One task you want to follow | Several tasks, or work you do not want to watch |
+
+Switching sends nothing. Your draft, attachments, open panels and place in the conversation stay as they are, and each conversation remembers its last choice. New conversations start on the Agent. Both agents see the whole conversation, so "do the same for the other module" works after a switch. Each prompt says who took it once both have.
+
+Approvals do not carry over from one agent to the other. Once the Agent has taken a turn, the Super-Agent asks you each time before it merges, applies, commits, pulls or opens a pull request ([ADR-058](../adr/058-one-chat-with-a-role-per-turn.md)).
 
 Ask it about the code and it answers from the files itself, with three read-only tools: `read_file`, `list_directory` and `search_code`. They stay inside the folder and skip git-ignored files. They refuse `.git` and files that usually hold secrets, such as `.env`, `*.pem` and SSH keys. The Super-Agent cannot edit files or run commands, so changes and test runs still go to threads. It also reads pasted images and, at Full access, the web: see [Super-Agent web access and images](studio-super-agent-web.md).
 
-A **thread** is one ticket that a worker runs in its own git worktree. When the worker finishes, the check command runs and Studio commits the work on the thread's own branch, without asking. Landing that branch is a separate step: by default the thread waits as **Committed** until you choose **Merge** or **Open PR**. Research, review and investigate threads change nothing, so they end **Answered**, with no Merge or Apply.
+A **thread** is one ticket that a worker runs in its own git worktree. When the worker finishes, the check command runs and Studio commits the work on the thread's own branch, without asking. Landing that branch is a separate step: by default the thread waits as **Committed** until you choose **Apply all**, **Merge** or **Open PR**. Research, review and investigate threads change nothing, so they end **Answered**, with no Merge or Apply.
 
 ```mermaid
 flowchart LR
@@ -25,21 +35,21 @@ flowchart LR
 
 1. Ask for a change, for example `Add subtract() to calc.py with a test, and a multiply() too`. The Super-Agent starts one thread per independent change.
    Each thread reserves its token budget (`super_agent.thread_max_tokens`) while it may run, out of the folder's total (`super_agent.max_total_tokens`). A thread that does not fit shows **Queued** and starts on its own when a running thread ends; **Let it run** starts it at once.
-2. Follow each thread on its card in the chat. The card shows the title, a live status, the step the worker is on and the elapsed time. When threads finish, an update at the end of the chat says what is committed, merged, or waits for you. Threads that an earlier chat started stay out of it: one line counts them, and **Show them** opens their cards. They stay in **All threads**. The Super-Agent slot on the activity bar pulses while threads work and shows how many need you.
-3. Open any thread at any time from its card, or from **All threads** in the Super-Agent header, which also shows live status counts. It opens as a tab beside the chat, so you can talk to the Super-Agent and to several threads in parallel. Drag the divider between the chat and the thread to resize them; double-click it to reset. Studio remembers the width for each folder. You see its live steps, the worker's report, the full conversation and its instructions. Close a tab with its **×**; **New chat** starts a fresh Super-Agent conversation, and threads keep running.
+2. Follow each thread on its card in the chat. The card shows the title, a live status, the step the worker is on and the elapsed time. When threads finish, an update at the end of the chat says what is committed, merged, or waits for you. Threads that an earlier chat started stay out of it: one line says how many of them need you, wait to be merged or failed, and **Show them** opens their cards. The **Chat** button on the activity bar pulses while threads work and shows how many need you.
+3. Open any thread at any time from its card, or from **Threads** in the top bar, which also shows live status counts. It opens as a tab beside the chat, so you can talk to the Super-Agent and to several threads in parallel. Drag the divider between the chat and the thread to resize them; double-click it to reset. Studio remembers the width for each folder. You see its live steps, the worker's report, the full conversation and its instructions. While a command runs, the thread shows how long it has run, when it stops by itself, how much it downloaded and the last lines it printed. When nothing was printed or received for a minute, it says that the command may be stuck. `/threads <id>` in terminal chat shows the same. Close a tab with its **×**; **New** starts a fresh conversation, and threads keep running.
 4. In a thread, use its own message box, marked **To this thread only**, to steer it. It is the same box as the Agent's, with `@` context and the model chip. A message to a running thread is applied when its current attempt ends. A message to a finished thread, even one already applied or merged, runs that same thread again from your current files with your note, so follow-ups on one subject stay in one thread. A failed or cancelled thread continues in a new thread.
 5. Use **Review diff** to see what a thread changed, before or after it merged. The diff survives the merge: Studio keeps the change under `refs/agent-forge/tickets/<id>/` before it deletes the thread's branch.
 
-   Studio deletes a thread's local branch once nothing on it is left to land: after **Merge**, after **Apply to my files** of the whole change, and once its pull request merges on GitHub. A message that re-runs a finished thread deletes the earlier run's branch only when the re-run commits its own; a re-run that fails keeps it. Only branches under `super_agent.worktree_branch_prefix` (default `agent-forge/super`) are touched, and remote branches never.
+   Studio deletes a thread's local branch once nothing on it is left to land: after **Merge**, after the whole change is applied, and once its pull request merges on GitHub. A message that re-runs a finished thread deletes the earlier run's branch only when the re-run commits its own; a re-run that fails keeps it. Only branches under `super_agent.worktree_branch_prefix` (default `agent-forge/super`) are touched, and remote branches never.
 6. Use **Stop** on a running thread, or **Let it run** on one that waits for your approval.
-7. To copy, hover a message and use its copy icon, or use **Copy chat** in the header for the whole conversation as Markdown. In a thread, the worker's report has a copy icon and **Full worker conversation** has **Copy**.
+7. To copy, hover a message and use its copy icon, or run **Copy chat as Markdown** from **Actions** for the whole conversation. In a thread, the worker's report has a copy icon and **Full worker conversation** has **Copy**.
 
 ## Where a thread starts
 
-While finished threads wait for you (the default **ask** policy), a thread starts from your files as they are now, uncommitted edits included. Earlier threads' work that you applied is in its copy, so it never works from stale code.
+While finished threads wait for you (the default) or are applied as they finish, a thread starts from your files as they are now, uncommitted edits included. Earlier threads' work that you applied is in its copy, so it never works from stale code.
 
 - Studio records your files as a commit on top of `HEAD` with a temporary index. Your files, index and stash are not touched.
-- **Review diff** and **Apply to my files** show and apply only the thread's own change.
+- **Review diff** and **Apply all** show and apply only the thread's own change.
 - **Merge** and **Open PR** first move the thread's change onto your last commit, so they never carry your uncommitted edits. If the change needs those edits, Studio says so: apply it instead, or commit your edits and try again.
 - With the **merge** or **pull_request** policy, threads land on their own, so they start from your last commit as before.
 - Research and review threads read your folder directly.
@@ -50,40 +60,9 @@ While finished threads wait for you (the default **ask** policy), a thread start
 
 ## Bring a thread's work into your checkout
 
-A committed thread lands in one of three ways. Studio picks the first button for your folder:
+Without a GitHub remote, **Apply all** adds every finished thread to your files at once, after one check, with one **Undo**. With a GitHub remote, each thread opens a pull request. Folders without git work too. See [Land Super-Agent threads](studio-land-threads.md).
 
-| Button | What it does | Your checkout | First when |
-| --- | --- | --- | --- |
-| **Open PR** | Pushes the branch to `origin` and opens a GitHub pull request into your current branch. Needs a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN`, or `agent-forge auth login github`). | Not touched until you **Pull**. | `origin` is on GitHub |
-| **Apply to my files** | Adds the change to your files as uncommitted edits, merged line by line with your own edits. | Changed files are updated; nothing is staged or committed. | No GitHub remote |
-| **Merge** | Merges the branch into your current branch with `git merge`. | Files the thread changed are updated; your other edits stay. | Never first; always offered in a git folder |
-
-```mermaid
-flowchart LR
-  C[Committed on its branch] -->|Open PR| P[Pull request on GitHub]
-  P -->|merged on GitHub| L[Card offers Pull]
-  L -->|Pull: fast-forward only| B[In your branch]
-  C -->|Apply to my files| A[Uncommitted edits in your files]
-  A -->|you review and commit| B
-  C -->|Merge| B
-```
-
-- **Pull request, the usual way.** Studio checks open pull requests on GitHub about once a minute. When one merges there, the card says so and offers **Pull**. Pull fast-forwards your branch from `origin`. It refuses, with the reason, when your branch has its own commits or your uncommitted edits touch the same files.
-- **Apply.** Apply writes nothing unless every file merges cleanly. When your edits change the same lines as the thread, the card names the files and nothing changes. Your staged changes stay staged. In **Review diff**, **Apply to my file** applies one file the same way.
-- **When lines clash.** The card offers two ways forward:
-  - **Resolve with the thread** runs the thread again from its own work, with your current version of each clashing file merged in and conflict markers where lines clash. The thread resolves them in its worktree and commits. Your files and index are not touched. When the thread is ready again, **Apply to my files** merges cleanly.
-  - **Apply with conflict markers** writes the change into your files, with `<<<<<<< your files` and `>>>>>>> thread` markers around the clashing lines. Fix them, then commit. A file that one side added or removed still blocks this; resolve it with the thread instead.
-- **Merge.** Studio never stashes or rewrites your uncommitted changes. When they would block a merge, because they overlap the thread's files or some are staged, **Merge** is disabled and the card says why under **Merge waits**. Apply still works. When the overlapping files match the thread's copy exactly, the thread started from those uncommitted edits: commit them and the merge brings in only the thread's own work.
-
-## Folders that are not git repositories
-
-Threads also run in a plain folder. Studio keeps a private git copy of the folder under `~/.agent-forge/folder-copies/`, never inside it, and refreshes the copy each time a thread starts. Heavy or generated directories such as `node_modules/`, `.venv/` and `__pycache__/` are not copied, and folders with more than 20,000 files are refused.
-
-- Bring a thread's work in with **Apply to my files**. **Merge** and **Open PR** are hidden, because there is no branch or remote.
-- The **Merge into my branch** policy applies finished threads to the folder instead. **Open a pull request** waits for you.
-- **Make it a git repository**, at the top of the Super-Agent, runs `git init` and commits the folder's files, with the heavy directories listed in `.git/info/exclude`. Afterwards Merge and pull requests work. Apply or finish the threads started on the private copy first; they stay with the copy.
-
-You can also ask the Super-Agent to do it, for example "commit my changes, then merge". It can also apply a thread (`apply_thread`) or pull your branch (`pull_branch`) when you ask. It has three git tools for your own checkout:
+You can also ask the Super-Agent to do it, for example "commit my changes, then merge". It can also apply one thread (`apply_thread`) or several together (`apply_threads`), or pull your branch (`pull_branch`) when you ask. It has three git tools for your own checkout:
 
 | Tool | What it does | Asks you first |
 | --- | --- | --- |
@@ -93,7 +72,7 @@ You can also ask the Super-Agent to do it, for example "commit my changes, then 
 
 The Super-Agent uses them only when you ask in the chat, and it never stashes, resets or discards your changes.
 
-To decide once what happens to finished threads, open the gear button and pick under **When a thread is done**: **Ask me** (the default), **Merge into my branch**, or **Open a pull request**. You can also tell the Super-Agent, for example "always open a PR"; it saves the same choice. The choice is kept for the folder across Studio restarts. Set a default for all folders with `super_agent.on_thread_ready` in `agent-forge.toml`. The same panel sets what threads' sandboxes may reach: see [Builds and dependencies in Super-Agent threads](studio-thread-builds.md).
+To decide once what happens to finished threads, open **Threads → Thread settings** in the top bar and pick under **When a thread is done**: **Ask me** (the default), **Apply as they finish**, **Merge into my branch**, or **Open a pull request**. You can also tell the Super-Agent, for example "always open a PR"; it saves the same choice. The choice is kept for the folder across Studio restarts. Set a default for all folders with `super_agent.on_thread_ready` in `agent-forge.toml`. The same panel sets what threads' sandboxes may reach: see [Builds and dependencies in Super-Agent threads](studio-thread-builds.md).
 
 Workers can run read-only git commands such as `git status` and `git diff` in their sandbox. Studio commits their changes for them. Tool caches such as `__pycache__/`, `*.pyc`, `.pytest_cache/` and `node_modules/` are never committed, even without a `.gitignore`, so parallel threads do not conflict on them.
 
@@ -103,7 +82,7 @@ A thread may delete files, run `git clean` or discard changes in its own worktre
 
 When a worker reports a problem, such as a check it could not run with the network off, the card and the thread show its first sentence in an amber note, with **Show details** for the rest. The update at the end of the chat says how many workers reported one. A failed check is normally retried once with the check's output. When the worker reported a problem with its environment, the thread waits for you instead, because a retry would fail the same way at full cost.
 
-The gear button holds the settings: the check command and what happens when a thread is done. A check command you save applies to threads already running, when they reach their check. When a check fails, the thread shows the end of its output under **Check output**. It also names the model threads use. The settings are kept for the folder. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`. A check command set for the folder wins over one the Super-Agent passes for a thread, and the Super-Agent is told so. With none at all, changes arrive marked **Committed, unchecked**.
+**Threads → Thread settings** in the top bar holds the settings: the check command and what happens when a thread is done. A check command you save applies to threads already running, when they reach their check. When a check fails, the thread shows the end of its output under **Check output**. It also names the model threads use. The settings are kept for the folder. An empty check falls back to `super_agent.verify_command` from `agent-forge.toml`. A check command set for the folder wins over one the Super-Agent passes for a thread, and the Super-Agent is told so. With none at all, changes arrive marked **Committed, unchecked**.
 
 The Super-Agent cannot let a thread that waits for your approval run; only you can, with **Let it run**.
 
@@ -142,6 +121,7 @@ Studio's local server also limits how many requests one client sends. A signed-i
 - **Session tokens:** when another tab renews the sign-in, an action that fails with a stale security token gets a new one and is sent once more.
 - **Connection:** after the connection drops, Studio reconnects with growing waits, up to 30 seconds apart.
 - **Updates:** when Studio is updated while a tab is open, a banner offers **Reload**.
+- **Two programs, one folder:** the first one with a running thread holds the folder's threads. A second Studio or terminal shows them as running, and can act on them once they are done.
 - **Older threads:** a thread that finished under an earlier Studio version, but lost its branch, comes back **Committed** with its diff, or **Merged** when the change is already in your branch.
 
 ## Swarms (experimental)
@@ -151,12 +131,13 @@ A swarm runs several threads on one goal under one cost and time cap: best-of-N 
 ## How to test it
 
 ```bash
-pytest tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_super_inbox.py -v
-(cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx src/__tests__/NeedsYou.test.tsx)
+pytest tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_super_thread_batch.py tests/unit/test_super_inbox.py tests/unit/test_folder_lock.py -v
+(cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx src/__tests__/ThreadBatchBar.test.tsx src/__tests__/NeedsYou.test.tsx)
 ```
 
 ## Related
 
+- [Land Super-Agent threads](studio-land-threads.md)
 - [Super-Agent orchestration and declarative systems](super-agent-and-systems.md)
 - [Super-Agent swarms](super-agent-swarms.md)
 - [RFC-006: Super-Agent as a Session Supervisor](../rfcs/006-super-agent-session-supervisor.md)

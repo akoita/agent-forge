@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from dataclasses import asdict
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.observability import get_logger
@@ -221,10 +222,15 @@ class WarmSandboxPool:
                 continue
             await self.close_session(session_id, reason="workspace changed")
 
-    async def close_workspace(self, repo_path: str) -> None:
-        """Stop idle sandboxes that mount *repo_path*; busy ones finish first."""
+    async def close_workspace(self, repo_path: str, *, nested: bool = False) -> None:
+        """Stop idle sandboxes that mount *repo_path*; busy ones finish first.
+
+        With *nested*, so do those that mount a folder right under it.
+        """
         for session_id, lease in list(self._leases.items()):
-            if lease.in_use or lease.repo_path != repo_path:
+            mounted = lease.repo_path
+            inside = nested and mounted is not None and str(Path(mounted).parent) == repo_path
+            if lease.in_use or (mounted != repo_path and not inside):
                 continue
             await self.close_session(session_id, reason="project closed")
 
