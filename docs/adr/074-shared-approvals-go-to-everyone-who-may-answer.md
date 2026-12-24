@@ -10,12 +10,12 @@ With [invited people](073-invited-people-act-through-roles-decided-in-the-core.m
 
 ## Decision
 
-1. **A turn runs at the lower of the session's access level and the driver's ceiling.** The owner has no ceiling. A gate that would allow everything asks instead when the driver's ceiling is below `full`.
+1. **A turn runs at the lowest of the session's access level, the driver's ceiling and the ceiling of whoever sent the prompt.** The owner has no ceiling. A gate that would allow everything asks instead when the driver's ceiling is below `full`.
 2. **A ceiling of `review` covers steps that stay inside the workspace:** the per-step approval and changes a checkpoint can undo. `boundary`, `auto` and `full` cover every category. A category added later is outside until someone lists it.
 3. **A request goes to every present owner and collaborator whose ceiling covers it.** The first valid answer settles it. Everyone who got the request is told, so their card closes.
 4. **An answer names the action.** The request carries the SHA-256 of the tool, its arguments and the category. An invited person's answer must repeat it. The owner's may omit it, so editors that speak plain ACP keep working.
 5. **Who answered comes from the sign-in of the connection the answer arrived on,** never from the message.
-6. **A category in `multiplayer.two_person` needs two different people,** neither the one whose prompt led to it. One refusal settles it. With fewer than two such people present, it is refused at once. Two approvals never add up to a standing permission.
+6. **A category in `multiplayer.two_person` needs two different people,** neither the one whose prompt led to it. One refusal settles it. With fewer than two such people present, it is refused at once. Two approvals never add up to a standing permission. Such a category is asked every time: no level rule, no `auto` mode and no remembered answer allows it.
 7. **Every answer is recorded,** also the ignored ones, with person, role, category, digest and time. The turn's result carries the list.
 8. **The rules live in `agent_forge.shared_approvals`.** It sends nothing. The ACP server delivers requests and feeds answers in ([ADR-063](063-features-in-the-core-interfaces-stay-thin.md)).
 

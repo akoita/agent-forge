@@ -73,16 +73,28 @@ class SharedApprovalsMixin(_ServerState):
         # A driver who may no longer answer gets the most careful level.
         return answerer.ceiling if answerer is not None else "review"
 
+    def _turn_ceilings(self, session: ACPSession) -> tuple[str | None, str | None]:
+        """The ceilings a turn stays within: the driver's, and its sender's.
+
+        The turn runs on the connection that sent the prompt, so ``self`` is the sender.
+        """
+        mine = self._answerer()
+        return self._driver_ceiling(session), mine.ceiling if mine is not None else "review"
+
     def _turn_level(self, session: ACPSession) -> str:
-        """The access level a turn runs at: the session's, within the driver's ceiling."""
-        return lowest_level(session.permission_level, self._driver_ceiling(session))
+        """The access level a turn runs at: the session's, within both ceilings."""
+        return lowest_level(session.permission_level, *self._turn_ceilings(session))
 
     def _turn_mode(self, session: ACPSession) -> str:
-        """The approval mode a turn runs with, within the driver's ceiling."""
+        """The approval mode a turn runs with, within both ceilings."""
         mode = session.acting_approval_mode or self._approval_mode
-        if mode != "auto" or self._driver_ceiling(session) is None:
+        if mode != "auto" or self._turn_ceilings(session) == (None, None):
             return mode
         return LEVEL_APPROVAL_MODE[self._turn_level(session)]
+
+    def _needs_two(self, category: str) -> bool:
+        """Return True when the owner asks for two people on *category*."""
+        return bool(self._two_person and category in self._two_person())
 
     def _report_approvals(self, session: ACPSession, meta: dict[str, Any]) -> None:
         """Move who answered each approval of the turn into its end metadata."""
@@ -114,7 +126,7 @@ class SharedApprovalsMixin(_ServerState):
     ) -> dict[str, Any]:
         """Put *request* to everyone who may answer it; return the answer that settled it."""
         people = self._answerers(session)
-        needs_two = bool(self._two_person and request.category in self._two_person())
+        needs_two = self._needs_two(request.category)
         round_ = ApprovalRound(
             action_digest(request),
             request.category,

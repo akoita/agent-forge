@@ -1157,6 +1157,7 @@ async def _run_watch_loop(
     workspace: WorkspaceBridge,
     interval_seconds: float,
     initial_snapshot: dict[str, tuple[int, int]],
+    still_let_in: Callable[[], bool] = lambda: True,
 ) -> None:
     prev = initial_snapshot
 
@@ -1170,6 +1171,9 @@ async def _run_watch_loop(
         while not recv_task.done():
             await asyncio.sleep(interval_seconds)
             if recv_task.done():
+                break
+            if not still_let_in():
+                await ws.close(code=4401)
                 break
             curr = await asyncio.to_thread(workspace.snapshot_files)
             diff = workspace.diff_snapshots(prev, curr)
@@ -1219,9 +1223,13 @@ def _register_websocket_routes(
         acp_server = server_factory()
         acp_server.share_sandbox_pool(sandbox_pool)
         acp_server.share_session_hub(session_hub)
-        acp_server.act_as(gate.lookup_for(person), viewer_can_stop=gate.viewer_can_stop)
+        acp_server.act_as(
+            gate.lookup_for(person),
+            viewer_can_stop=gate.viewer_can_stop,
+            roots=lambda: workspace.projects,
+            on_removed=lambda: ws.close(code=4401),
+        )
         acp_server.require_two_people(gate.two_person)
-        acp_server.act_as(gate.lookup_for(person), viewer_can_stop=gate.viewer_can_stop)
         acp_server.share_thread_service(thread_service)
         acp_server.share_swarm_service(swarm_service)
         acp_servers.add(acp_server)
@@ -1233,7 +1241,8 @@ def _register_websocket_routes(
 
     @app.websocket("/ws/workspace/watch")
     async def workspace_watch_ws(ws: WebSocket) -> None:
-        if (await _refused(ws, "view"))[0]:
+        refused, person = await _refused(ws, "view")
+        if refused:
             return
         bridge = _ws_project_bridge(ws, workspace)
         if bridge is None:
@@ -1241,7 +1250,9 @@ def _register_websocket_routes(
             return
         initial_snapshot = await asyncio.to_thread(bridge.snapshot_files)
         await ws.accept()
-        await _run_watch_loop(ws, bridge, watch_interval_seconds, initial_snapshot)
+        await _run_watch_loop(
+            ws, bridge, watch_interval_seconds, initial_snapshot, gate.still_let_in(person, "view")
+        )
 
     @app.websocket("/ws/terminal")
     async def workspace_terminal_ws(ws: WebSocket) -> None:
@@ -1279,6 +1290,7 @@ def create_acp_ws_app(
     cookie_suffix: str = "",
     restore_projects: bool = False,
     people: PeopleStore | None = None,
+    sharing_config: Callable[[], Any] | None = None,
 ) -> FastAPI:
     """Create the authenticated FastAPI app hosting ACP WebSocket and workspace routes.
 
@@ -1352,7 +1364,11 @@ def create_acp_ws_app(
     # Added first so it runs inside the security middleware, after the origin
     # and rate checks.
     _attach_project_scope_middleware(app, workspace)
-    gate = PeopleGate(auth, people or PeopleStore(), cached_settings(config_loader or load_config))
+    gate = PeopleGate(
+        auth,
+        people or PeopleStore(),
+        cached_settings(sharing_config or config_loader or load_config),
+    )
     app.state.people_gate = gate
     attach_people_middleware(app, gate)
     _attach_security_middleware(

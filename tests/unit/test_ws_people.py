@@ -50,7 +50,8 @@ class _Studio:
 
     def guest(self, role: str, name: str = "Ben") -> tuple[TestClient, dict[str, str]]:
         """A browser that redeemed an invite; returns it with its CSRF header."""
-        client = TestClient(self.app)
+        # As behind the HTTPS proxy: the person cookie is marked Secure.
+        client = TestClient(self.app, base_url="https://testserver")
         invite = self.people.invite(name, role)
         signed_in = client.post("/auth/invite", json={"token": invite.token})
         assert signed_in.status_code == 200, signed_in.text
@@ -286,3 +287,29 @@ def test_the_route_table_matches_the_routes_the_bridge_has(tmp_path: Path) -> No
     }
     assert all(entry.startswith("GET ") for entry in opened["view"])
     assert not any("provider-keys" in e or "connections" in e for e in opened["view"])
+
+
+def test_the_person_cookie_is_secure_behind_https_and_a_forwarded_request_is_not_local(
+    tmp_path: Path,
+) -> None:
+    behind = _Studio(tmp_path / "behind")
+    signed_in = TestClient(behind.app).post(
+        "/auth/invite", json={"token": behind.people.invite("Ben", "viewer").token}
+    )
+    person_cookie = next(
+        value for value in signed_in.headers.get_list("set-cookie") if "af_acp_person" in value
+    )
+    assert "Secure" in person_cookie
+    assert "HttpOnly" in person_cookie
+
+    # No HTTPS, and a proxy on the same computer passes the request on: refused.
+    plain = _Studio(tmp_path / "plain", proxy=False)
+    gate = plain.app.state.people_gate
+    assert gate.may_sign_in_from("127.0.0.1") is True
+    assert gate.may_sign_in_from("127.0.0.1", forwarded=True) is False
+    passed_on = TestClient(plain.app).post(
+        "/auth/invite",
+        json={"token": plain.people.invite("Cy", "viewer").token},
+        headers={"X-Forwarded-For": "203.0.113.9"},
+    )
+    assert passed_on.status_code == 403

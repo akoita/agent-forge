@@ -384,9 +384,10 @@ class SessionLifecycleMixin(_ServerState):
         session = await self._resolve_session_for_load(req_id, session_id, raw_cwd, incoming_mcp)
         if session is None:
             return
-        await self._sandbox_pool.close_other_workspaces(
-            session.work_dir, keep=self._session_folders(session.cwd)
-        )
+        if not self._is_guest():  # opening a chat as a guest stops nobody's sandbox
+            await self._sandbox_pool.close_other_workspaces(
+                session.work_dir, keep=self._session_folders(session.cwd)
+            )
 
         assert session.dev_session is not None  # noqa: S101
         live = session.active_run_task is not None and not session.active_run_task.done()
@@ -435,6 +436,9 @@ class SessionLifecycleMixin(_ServerState):
             ]
         else:
             summaries = self._session_store.list_sessions(repo_path=cwd_filter)
+        if self._is_guest():
+            # An invited person sees the chats of the open projects only.
+            summaries = [item for item in summaries if self._guest_may_open(str(item.repo_path))]
         page = summaries[offset : offset + _LIST_PAGE_SIZE]
         result: dict[str, Any] = {"sessions": [_map_session_summary(item) for item in page]}
         if offset + _LIST_PAGE_SIZE < len(summaries):

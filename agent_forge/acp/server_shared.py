@@ -136,7 +136,7 @@ class SharedSessionsMixin(_ServerState):
         position = await self._hub.attach(
             session_id,
             self._connection_id,
-            self._send_direct,
+            self._send_followed,
             after=after,
             from_turn_start=from_turn_start,
             name=self._identity()["name"],
@@ -182,7 +182,9 @@ class SharedSessionsMixin(_ServerState):
     async def _may_prompt(self, session_id: str) -> bool:
         """Return True when this connection drives, or takes the free seat."""
         if not self._hub.is_following(session_id, self._connection_id):
-            return True  # a session nobody follows has no seat to hold
+            # A session nobody follows has no seat to hold. An invited person
+            # must have opened it: the seat and their limits depend on that.
+            return not self._is_guest()
         before = self._hub.driver(session_id)
         drives = self._hub.drive_if_free(session_id, self._connection_id)
         if drives and before != self._connection_id and self._hub.followers(session_id) > 1:
