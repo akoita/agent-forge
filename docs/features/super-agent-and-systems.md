@@ -14,6 +14,55 @@ Project-level Router–Worker ticket orchestration (`agent-forge super`) and dec
 - **Studio Super-Agent chat:** A conversational supervisor that starts worker threads, follows them, steers or stops them. A finished thread merges into your branch on its own; its diff and conversation stay in the thread. See [Use it in Studio](#use-it-in-studio).
 - **Declarative `system.yaml` (`agent_forge_cloud.systems`):** Validates `agent-forge.io/v1alpha1` multi-agent graphs (cycles, reachability, secrets, egress rules, budgets), computes topological execution stages, and runs local dry-run simulations.
 
+## Risk lanes
+
+Each ticket goes to a lane by the paths and labels it touches (#841). A lane sets the admission mode and whether the change may land alone. Code: [`lanes.py`](../../agent_forge/orchestration/lanes.py).
+
+```mermaid
+flowchart LR
+  T[Ticket: scope and labels] --> A{Lane rules}
+  A --> AD[Admission with the lane's mode]
+  AD --> W[Worker and check]
+  W --> L{Lane rules on the real diff}
+  L -->|lands alone| M[Integrated]
+  L -->|needs a person| R[Review item in the inbox]
+  R -->|person approves| M
+```
+
+| Lane | Admission | Lands | Budget |
+| --- | --- | --- | --- |
+| `unattended` | `auto` | alone once checked | default |
+| `fast` (default lane) | `guarded` | alone once checked | default |
+| `long` | `guarded` | when a person lands it | 40 steps, 1.6M tokens at least |
+| `always-human` | `strict` | when a person lands it | default |
+
+- **Turn it on:** `super_agent.risk_lanes = true`, or a `.agent-forge/lanes.toml` in the folder.
+- **Rules:** path globs (`**` spans folders, `*` does not) and labels, case-insensitive. The strictest matching lane wins; no match means the default lane. Labels come from the input's `metadata.labels`, which the issue intake fills.
+- **Built-in rules** send to `always-human`: migrations (`**/migrations/**`, `**/*.sql`), sign-in and secrets (`**/auth/**`, `**/*secret*`, `**/.env*`), billing, dependency manifests and lock files, and CI workflows.
+- **Admission** routes on the planned `scope_globs`. A scope of `**` says nothing, so it does not match.
+- **Landing** routes again on `git diff --name-only` of the ticket's branch. The stricter lane is recorded under `metadata.lane`. An automatic integration pass skips a ticket whose lane needs a person and opens one `review_bundle` item. Approving it in Studio, or `agent-forge super integrate --ticket <id>`, lands it.
+- A `strict` lane ignores `strict_mutation` in auto-approved categories.
+
+Studio threads are not gated by lanes yet.
+
+```toml
+# .agent-forge/lanes.toml
+default_lane = "fast"
+default_rules = true            # keep the built-in always-human rules
+
+[lanes.long]
+max_iterations = 60             # override a built-in lane
+
+[[rules]]
+lane = "unattended"
+paths = ["docs/**"]
+reason = "documentation"
+
+[[rules]]
+lane = "always-human"
+labels = ["security"]
+```
+
 ## Where it runs
 
 - **Available locally:** `agent-forge super`, `agent-forge system`, Studio Super-Agent chat (`/workspace/super/*`), Python `SystemBuilder` (`agent_forge_cloud.systems`; `agent-forge system` and the Python SDK need `pip install -e packages/agent-forge-cloud`), and TypeScript `SystemBuilder` (`apps/studio/src/sdk/systemSdk.ts`).
@@ -47,7 +96,7 @@ Open the Super-Agent from the activity bar. Threads, landing their work, models,
 ## How to test it
 
 ```bash
-pytest tests/unit/test_super_agent.py tests/unit/test_issue_intake.py tests/unit/test_super_planner.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_input_check.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
+pytest tests/unit/test_super_agent.py tests/unit/test_issue_intake.py tests/unit/test_lanes.py tests/unit/test_super_planner.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_input_check.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
 (cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx)
 ```
 

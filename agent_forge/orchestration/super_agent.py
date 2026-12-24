@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -32,6 +32,9 @@ from agent_forge.token_budget import (
     DEFAULT_TICKET_STEPS,
     DEFAULT_TICKET_TOKENS,
 )
+
+if TYPE_CHECKING:
+    from agent_forge.orchestration.lanes import LanePolicy
 
 _IGNORED_REPO_DIRS = frozenset(
     {
@@ -1195,9 +1198,11 @@ class SuperAgentRouter:
         default_ticket_max_iterations: int = DEFAULT_TICKET_STEPS,
         default_ticket_max_tokens: int = DEFAULT_TICKET_TOKENS,
         verify_command: str = "",
+        lanes: LanePolicy | None = None,
     ) -> None:
         self.repo_path = Path(repo_path).resolve()
         self._verify_command = verify_command
+        self.lanes = lanes
         self.ledger = ledger or TicketLedger()
         self.admission = admission or AdmissionPolicy()
         self.attention_budget = attention_budget or AttentionBudget()
@@ -1302,6 +1307,16 @@ class SuperAgentRouter:
                     raw_tickets[idx].depends_on.append(dep_id)
         return serialize_overlapping_scopes(raw_tickets)
 
+    def _add_ticket(self, ticket: Ticket, project_input: ProjectInput) -> None:
+        if self.lanes is not None:  # Risk lanes (#841).
+            self.lanes.assign(ticket, project_input.metadata)
+        self.ledger.add_ticket(ticket)
+
+    def _admission_for(self, ticket: Ticket) -> AdmissionPolicy:
+        if self.lanes is None:
+            return self.admission
+        return self.lanes.admission_for_ticket(ticket, self.admission)
+
     async def route_input(
         self,
         raw_text: str,
@@ -1375,7 +1390,7 @@ class SuperAgentRouter:
                 ticket.metadata["planner_tokens"] = share
 
         for ticket in built_tickets:
-            self.ledger.add_ticket(ticket)
+            self._add_ticket(ticket, project_input)
         if self.ledger.has_cycle():
             raise ValueError("Repartitioned ticket graph contains a dependency cycle")
 
@@ -1386,7 +1401,7 @@ class SuperAgentRouter:
 
         for ticket in built_tickets:
             triaged = self.ledger.transition_ticket(ticket.ticket_id, TicketState.TRIAGED)
-            decision = self.admission.evaluate(
+            decision = self._admission_for(triaged).evaluate(
                 triaged,
                 # The planning call already spent tokens from the run budget.
                 allocated_tokens=self.ledger.allocated_active_tokens()
