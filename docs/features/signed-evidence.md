@@ -100,27 +100,29 @@ The JSON result (`agent-forge-evidence-verification-v1`) has `verified`, `reason
 
 ### In CI, without Python
 
-Build or install `forge-verify` once, then check the evidence:
+In GitHub Actions, use the `verify-evidence` action. It builds `forge-verify` from the action's revision and fails the step unless the evidence verifies:
+
+```yaml
+- uses: akoita/agent-forge/.github/actions/verify-evidence@<release tag or commit>
+  with:
+    evidence: out/run.json.intoto.jsonl
+    public-key: evidence.pub
+    subject-file: change.patch      # optional: the patch you will apply
+    require-passed: "true"          # the default
+```
+
+For a keyless bundle, set `certificate-oidc-issuer` and `certificate-identity-regexp` instead of `public-key`. This repository's own [end-to-end workflow](../../.github/workflows/evidence-e2e.yml) signs a report keylessly and checks it this way.
+
+Elsewhere, download `forge-verify` for your platform from a release (listed in `SHA256SUMS.txt`), or build it:
 
 ```bash
 go install github.com/akoita/agent-forge/tools/forge-verify@latest
 forge-verify --key evidence.pub --require-passed out/run.json.intoto.jsonl
 ```
 
-For a keyless bundle, pin who must have signed it:
+For keyless bundles, flags and offline use, see [`tools/forge-verify`](../../tools/forge-verify/README.md).
 
-```bash
-forge-verify --require-passed \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github.com/acme/app/.github/workflows/' \
-  out/run.json.sigstore.json
-```
-
-Keyless verification fetches Sigstore's trusted root through TUF. To work offline, pass `--trusted-root trusted_root.json`. See [`tools/forge-verify`](../../tools/forge-verify/README.md).
-
-### Other DSSE tools
-
-The envelope is plain DSSE. The key id is the hex SHA-256 of the public key's DER. Give your library's key that id, for example `SSlibKey.from_crypto(public_key, keyid=...)` in Python's `securesystemslib`, or a `dsse.Verifier` whose `KeyID()` returns it in `go-securesystemslib`.
+Any DSSE library can check the envelope too: see the [predicate specification](../attestations/run-report-v1.md#envelope) for the key id.
 
 ## How to test it
 
