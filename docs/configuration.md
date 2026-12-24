@@ -419,6 +419,8 @@ agent-forge config        # Show resolved configuration
 
 `--protect-path tests` with `--verify-command` fails a run that changes the tests; `--allow-check-changes` permits it. See [Protect the check](features/check-integrity.md).
 
+`--spec FILE` judges the run by an approved change spec, and `--spec-digest SHA256` refuses any other version of it. See [Run against an approved spec](features/change-specs.md).
+
 Machine-readable `--output-format json` and the live `stream-json` lines are available in direct mode; queue-backed runs emit human-oriented status. See [Headless automation](features/headless-automation.md).
 
 ## Common Setups

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_forge.agent.approvals import ApprovalGate
@@ -43,7 +44,6 @@ from agent_forge.orchestration.super_agent_work import (
     NO_CHANGE_SUMMARY,
     NO_VERIFIER_SUMMARY,
     PART_UNCHECKED_SUMMARY,
-    REPORTED_PROBLEMS_KEY,
     UNVERIFIED_REASON,
     USAGE_COMPLETION_TOKENS_KEY,
     USAGE_COST_KEY,
@@ -60,13 +60,21 @@ from agent_forge.orchestration.super_agent_work import (
     WorkerExecutionResult,
     _failure_detail,
     _git_sync,
+    _retry_skip_note,
     _review_bundle_summary,
     is_unverified,
     verify_patch_independently,
     worker_session_id,
 )
+from agent_forge.orchestration.super_spec import (
+    explain_empty_patch,
+    record_spec_result,
+    spec_text,
+    ticket_spec,
+    whole_spec,
+    work_to_spec,
+)
 from agent_forge.orchestration.worktree import IntegrationResult, WorktreeManager
-from agent_forge.tools.report_problem import has_environment_problem
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
@@ -97,20 +105,6 @@ __all__ = [
     "verify_patch_independently",
     "worker_session_id",
 ]
-
-
-def _retry_skip_note(worker_result: WorkerExecutionResult) -> str:
-    """Why a failed check is not retried, or ``""`` when a retry may help.
-
-    A retry runs in the same environment, so when the worker reported that the
-    environment is broken it would fail the same way at full cost (#755).
-    """
-    if has_environment_problem(worker_result.metadata.get(REPORTED_PROBLEMS_KEY) or []):
-        return (
-            " Not retried: the worker reported a problem with its environment,"
-            " which a retry would hit again."
-        )
-    return ""
 
 
 class SuperAgentDispatcher(KeptWorkMixin):
@@ -301,6 +295,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
             approval_gate=ApprovalGate(mode="auto"),
         )
         try:
+            ctx = replace(ctx, spec_text=spec_text(self.ledger, dispatched))
             worker_res = await self._worker_fn(ctx)
         except asyncio.CancelledError:
             self._mark_cancelled_sync(ticket.ticket_id)
@@ -347,6 +342,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 base_revision=lease.base_revision,
                 attempt=attempt,
                 approval_gate=self.approval_gate,
+                spec_text=spec_text(self.ledger, dispatched),
             )
             worker_res = await self._worker_fn(ctx)
         except asyncio.CancelledError:
@@ -467,7 +463,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 prior_verification_feedback=prior_feedback,
                 conflict_context=conflict_context,
             )
-            worker_result = await fn(ctx)
+            worker_result = await work_to_spec(self.ledger, ctx, fn, _git_sync)
             self._record_worker_usage(ticket.ticket_id, worker_result)
         except BaseException:
             # Run synchronous abort immediately so cancellation never leaks worktrees.
@@ -604,7 +600,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                     return satisfied
                 verification = TicketVerificationResult(
                     passed=False,
-                    summary="Worker produced an empty patch.",
+                    summary=explain_empty_patch(self.ledger, verifying.ticket_id),
                     reason="empty_patch",
                 )
             else:
@@ -691,12 +687,18 @@ class SuperAgentDispatcher(KeptWorkMixin):
     ) -> TicketVerificationResult:
         """Verify a non-empty candidate patch on a clean checkout, failing closed on errors."""
         verifier_fn, command = self._ticket_check(verifying)
-        if verifier_fn is None and not command.strip() and CHECK_COMMAND_KEY in verifying.metadata:
-            return TicketVerificationResult(
-                passed=False, summary=PART_UNCHECKED_SUMMARY, reason="no_verifier"
-            )
         try:
-            return await verify_patch_independently(
+            spec = ticket_spec(self.ledger, verifying)
+            if (
+                spec is None
+                and verifier_fn is None
+                and not command.strip()
+                and CHECK_COMMAND_KEY in verifying.metadata
+            ):
+                return TicketVerificationResult(
+                    passed=False, summary=PART_UNCHECKED_SUMMARY, reason="no_verifier"
+                )
+            result = await verify_patch_independently(
                 repo_root=self.repo_root,
                 base_revision=base_revision,
                 patch=patch,
@@ -708,7 +710,10 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 granted_hosts=granted_hosts,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
+                spec=spec,
             )
+            record_spec_result(self.ledger, verifying.ticket_id, result)
+            return result
         except Exception as exc:  # noqa: BLE001
             return TicketVerificationResult(
                 passed=False,
@@ -738,7 +743,9 @@ class SuperAgentDispatcher(KeptWorkMixin):
             does not pass verification.
         """
         verifier_fn, command = self._ticket_check(verifying)
-        if verifier_fn is None and not command.strip():
+        spec = ticket_spec(self.ledger, verifying)
+        has_spec_check = spec is not None and bool(spec.required)
+        if verifier_fn is None and not command.strip() and not has_spec_check:
             return await self._complete_no_change(
                 verifying,
                 base_revision,
@@ -764,6 +771,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
                 allow_empty=True,
+                spec=spec,
             )
         except asyncio.CancelledError:
             raise
@@ -771,6 +779,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
             return None
         if not verification.passed:
             return None
+        record_spec_result(self.ledger, verifying.ticket_id, verification)
         return await self._complete_no_change(
             verifying,
             base_revision,
@@ -916,6 +925,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 granted_hosts=granted_hosts(worker_res),
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
+                spec=ticket_spec(self.ledger, conflict_ticket),
             )
             last_verification = verification
             if not verification.passed:
@@ -1177,7 +1187,8 @@ class SuperAgentDispatcher(KeptWorkMixin):
         if len(changing) < 2 and not own_checks:
             return None
         command = self._verify_command.strip()
-        if not command and self._verifier_fn is None:
+        spec = whole_spec(self.ledger, input_id)
+        if not command and self._verifier_fn is None and spec is None:
             return None
         try:
             revision = await self.worktree_manager.revision(self._target_branch or "HEAD")
@@ -1202,6 +1213,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
                 allow_empty=True,
+                spec=spec,
             )
         except Exception as exc:  # noqa: BLE001 — a check that cannot run fails closed
             result = TicketVerificationResult(

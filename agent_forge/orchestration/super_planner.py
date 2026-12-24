@@ -10,6 +10,7 @@ project input, so routing can be replayed with :func:`replay_planner`.
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import time
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from agent_forge.agent.frozen_spec import describe_spec
 from agent_forge.llm.base import LLMConfig, Message, Role
 from agent_forge.observability.cost import lookup_model_pricing
 from agent_forge.orchestration.super_agent import (
@@ -33,11 +35,13 @@ from agent_forge.orchestration.super_agent import (
     heuristic_repartition,
 )
 from agent_forge.orchestration.super_agent_work import CHECK_COMMAND_KEY
+from agent_forge.orchestration.super_spec import SPEC_KEY, input_spec, planned_checks
 from agent_forge.token_budget import DEFAULT_TICKET_STEPS, DEFAULT_TICKET_TOKENS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from agent_forge.agent.frozen_spec import FrozenSpec
     from agent_forge.config import ForgeConfig
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.super_agent import TicketLedger
@@ -77,6 +81,15 @@ Answer with JSON only, no prose. Use "" for check_command when there is none:
 {"tickets": [{"title": "...", "goal": "...", "kind": "implement",
 "depends_on": [], "scope_globs": ["**"], "check_command": "...",
 "risk": "medium", "requires_external_action": false}]}"""
+
+_SPEC_RULES = """
+
+A person approved a spec for this request, given below. Plan only what its goal
+needs, and give no ticket work that its non-goals rule out. Add "spec_checks" to
+each ticket: the ids of the acceptance checks that this ticket's change makes
+pass. A check that needs several tickets goes to one that depends on all of
+them. Do not list a check that a person does by hand. When you cannot tell which
+ticket makes a check pass, use one ticket. Never plan an edit to a frozen file."""
 
 _PLANNER_KINDS = ["implement", "fix", "test", "research", "review", "investigate"]
 
@@ -119,6 +132,22 @@ PLANNER_RESPONSE_SCHEMA: dict[str, Any] = {
 Providers that support structured outputs return JSON that matches it; the
 parser still validates every answer, so a provider without the feature works too.
 """
+
+
+def planner_response_schema(spec: FrozenSpec | None) -> dict[str, Any]:
+    """Return the plan's JSON schema; with *spec*, each ticket also names its checks."""
+    if spec is None:
+        return PLANNER_RESPONSE_SCHEMA
+    schema = copy.deepcopy(PLANNER_RESPONSE_SCHEMA)
+    ticket = schema["properties"]["tickets"]["items"]
+    ids = [check.id for check in spec.commands]
+    ticket["properties"]["spec_checks"] = {
+        "type": "array",
+        "items": {"type": "string", "enum": ids},
+    }
+    ticket["required"].append("spec_checks")
+    return schema
+
 
 SPLIT_MERGED_KEY = "split_merged"
 """Planner record key set when a split was planned as one ticket instead."""
@@ -192,8 +221,10 @@ def build_planner_messages(
     """Return the system and user messages the planner sends for *project_input*.
 
     *verify_command* is the folder's whole check, named so the model can pick
-    each ticket's own part of it.
+    each ticket's own part of it. An approved spec on *project_input* is given
+    in full.
     """
+    spec = input_spec(project_input.metadata)
     check = (
         f"The folder's whole check is `{verify_command.strip()}`. It runs once more "
         "after every ticket has merged.\n\n"
@@ -201,11 +232,12 @@ def build_planner_messages(
         else ""
     )
     user = (
-        f"Request:\n{project_input.raw_text}\n\n{_context_text(context)}\n\n"
+        f"Request:\n{project_input.raw_text}{describe_spec(spec)}\n\n"
+        f"{_context_text(context)}\n\n"
         f"{check}Use at most {max_tickets} tickets."
     )
     return [
-        Message(role=Role.SYSTEM, content=_SYSTEM_PROMPT),
+        Message(role=Role.SYSTEM, content=_SYSTEM_PROMPT + (_SPEC_RULES if spec else "")),
         Message(role=Role.USER, content=user),
     ]
 
@@ -229,10 +261,22 @@ def _check_command(value: Any, idx: int) -> str:
     return (value or "").strip()
 
 
+def _spec_checks(value: Any, spec: FrozenSpec | None, idx: int) -> dict[str, Any]:
+    """Return the ticket metadata for the spec checks the model gave a ticket."""
+    if spec is None:
+        return {}
+    checks = _string_list(value, "spec_checks", idx)
+    unknown = sorted(set(checks) - {check.id for check in spec.commands})
+    if unknown:
+        raise PlannerOutputError(f"ticket {idx}: the spec has no command check {unknown[0]!r}")
+    return {SPEC_KEY: {"checks": list(dict.fromkeys(checks))}} if checks else {}
+
+
 def parse_planner_output(
     text: str,
     *,
     max_tickets: int,
+    spec: FrozenSpec | None = None,
     default_max_iterations: int = DEFAULT_TICKET_STEPS,
     default_max_tokens: int = DEFAULT_TICKET_TOKENS,
 ) -> list[TicketDraft]:
@@ -244,7 +288,8 @@ def parse_planner_output(
     Raises:
         PlannerOutputError: The text has no JSON object, the object has no
             tickets, there are more than *max_tickets*, or a ticket breaks the
-            schema (unknown kind or risk, a dependency on itself or a later ticket).
+            schema (unknown kind or risk, a dependency on itself or a later ticket,
+            a check that *spec* does not have).
     """
     cleaned = _FENCE_RE.sub("", text.strip())
     match = _JSON_OBJECT_RE.search(cleaned)
@@ -289,7 +334,10 @@ def parse_planner_output(
                     budget=TicketBudget(
                         max_iterations=default_max_iterations, max_tokens=default_max_tokens
                     ),
-                    metadata={CHECK_COMMAND_KEY: check} if check else {},
+                    metadata={
+                        **({CHECK_COMMAND_KEY: check} if check else {}),
+                        **_spec_checks(raw.get("spec_checks"), spec, idx),
+                    },
                 )
             )
         except (ValueError, ValidationError) as exc:
@@ -297,7 +345,8 @@ def parse_planner_output(
     return drafts
 
 
-def _ancestors(drafts: Sequence[TicketDraft]) -> list[set[int]]:
+def draft_ancestors(drafts: Sequence[TicketDraft]) -> list[set[int]]:
+    """Return, for each draft, the indices of the drafts that must merge before it."""
     found: list[set[int]] = []
     for draft in drafts:
         seen: set[int] = set()
@@ -311,17 +360,19 @@ def _ancestors(drafts: Sequence[TicketDraft]) -> list[set[int]]:
 def split_needs_one_ticket(drafts: Sequence[TicketDraft]) -> bool:
     """Whether a split would check a ticket against work that has not merged yet.
 
-    A ticket that changes files and has no ``check_command`` is checked with the
-    folder's whole check. That check passes only once every other ticket that
-    changes files has merged, so each of them must come before it in
-    ``depends_on``. When one does not, no order lets the split pass.
+    A ticket that changes files and has no ``check_command`` and no check of an
+    approved spec is checked with the folder's whole check, or the whole spec.
+    That passes only once every other ticket that changes files has merged, so
+    each of them must come before it in ``depends_on``. When one does not, no
+    order lets the split pass.
     """
     changing = [i for i, d in enumerate(drafts) if d.kind not in _ANSWER_KINDS]
     if len(changing) < 2:
         return False
-    ancestors = _ancestors(drafts)
+    ancestors = draft_ancestors(drafts)
     return any(
         not str(drafts[i].metadata.get(CHECK_COMMAND_KEY) or "").strip()
+        and not planned_checks(drafts[i])
         and not set(changing) - {i} <= ancestors[i]
         for i in changing
     )
@@ -420,6 +471,7 @@ class LLMTicketPlanner:
             model=self._model,
             request=[{"role": m.role.value, "content": m.content} for m in messages],
         )
+        spec = input_spec(project_input.metadata)
         started = time.monotonic()
         llm: LLMProvider | None = None
         try:
@@ -430,7 +482,7 @@ class LLMTicketPlanner:
                     model=self._model,
                     max_tokens=self._max_output_tokens,
                     temperature=0.0,
-                    response_schema=PLANNER_RESPONSE_SCHEMA,
+                    response_schema=planner_response_schema(spec),
                 ),
             )
             record.response = response.content or ""
@@ -439,6 +491,7 @@ class LLMTicketPlanner:
             drafts = parse_planner_output(
                 record.response,
                 max_tickets=max_tickets,
+                spec=spec,
                 default_max_iterations=self._default_max_iterations,
                 default_max_tokens=self._default_max_tokens,
             )
@@ -528,8 +581,10 @@ __all__ = [
     "PlannerRecord",
     "build_default_planner",
     "build_planner_messages",
+    "draft_ancestors",
     "merge_drafts",
     "parse_planner_output",
+    "planner_response_schema",
     "replay_planner",
     "split_needs_one_ticket",
 ]

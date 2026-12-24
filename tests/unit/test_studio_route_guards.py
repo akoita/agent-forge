@@ -128,6 +128,11 @@ def test_no_write_route_answers_a_caller_without_credentials(client: TestClient)
     assert answered == {}
 
 
+def test_the_list_of_routes_is_not_served(client: TestClient) -> None:
+    for path in ("/openapi.json", "/docs", "/redoc"):
+        assert client.get(path).status_code in {401, 404}
+
+
 def test_a_session_without_the_csrf_token_cannot_write(client: TestClient) -> None:
     session = client.post("/auth/session", headers={"Authorization": "Bearer test-token"})
     assert session.status_code == 200

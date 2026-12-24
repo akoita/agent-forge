@@ -1079,7 +1079,7 @@ async def run_agent_task(
             sandbox,
             verify=verify,
             base_revision=verification.base_revision if verification is not None else "",
-            verify_command=verification.command if verification is not None else None,
+            verify_command=verification.own_command if verification is not None else None,
             event_bus=event_bus,
             emit_lifecycle=emit_lifecycle,
             cancellation_token=cancellation_token,

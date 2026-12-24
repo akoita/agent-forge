@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from typing import Literal
 
 from agent_forge.cli._console import console, err_console
-from agent_forge.cli.run_support import _build_approval_gate, _build_cli_overrides
+from agent_forge.cli.run_support import _build_approval_gate, _build_cli_overrides, _load_spec
 
 # ---------------------------------------------------------------------------
 # super
@@ -91,6 +91,18 @@ def _render_super_tickets_table(tickets: list[dict[str, Any]], title: str) -> No
             )
 
 
+def _render_spec(report: dict[str, Any] | None) -> None:
+    """Print how each ticket did against the approved spec, and what a person checks."""
+    if report is None:
+        return
+    lines = [
+        f"{ticket_id} {line}" for ticket_id, found in report["tickets"].items() for line in found
+    ]
+    lines += [f"Check by hand: {item['id']}: {item['requirement']}" for item in report["by_hand"]]
+    for line in lines or [f"Spec: {report['title']} ({report['digest'][:12]})"]:
+        console.print(line, soft_wrap=True, markup=False)
+
+
 @click.group("super")
 def super_group() -> None:
     """Orchestrate multi-ticket project inputs via the Super-Agent engine."""
@@ -122,6 +134,19 @@ def super_group() -> None:
     "--verify-command",
     default=None,
     help="Check that proves the work, for example 'python -m pytest -q'.",
+)
+@click.option(
+    "--spec",
+    "spec_file",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="An approved change spec. Every ticket is held to its acceptance checks.",
+)
+@click.option(
+    "--spec-digest",
+    default=None,
+    metavar="SHA256",
+    help="The digest you approved. Nothing is planned if --spec has another one.",
 )
 @click.option(
     "--auto-integrate/--no-auto-integrate",
@@ -163,6 +188,8 @@ def super_run(
     admission_mode: str | None,
     max_workers: int | None,
     verify_command: str | None,
+    spec_file: Path | None,
+    spec_digest: str | None,
     auto_integrate: bool | None,
     plan_only: bool,
     idempotency_key: str | None,
@@ -182,7 +209,9 @@ def super_run(
         load_super_ledger,
         serialize_super_state,
     )
+    from agent_forge.orchestration.super_spec import report_spec
 
+    spec = _load_spec(spec_file, spec_digest, repo, None)
     overrides = _build_cli_overrides(
         model=model,
         provider=provider,
@@ -216,7 +245,9 @@ def super_run(
         sink = JournalEventSink()
         await sink.attach(bus)
         try:
-            route = await router.route_input(prompt, source="cli", idempotency_key=idempotency_key)
+            route = await router.route_input(
+                prompt, source="cli", idempotency_key=idempotency_key, spec=spec
+            )
             if not plan_only and route.admitted_ids:
                 dispatcher, _disp_bus = _build_super_dispatcher(
                     repo,
@@ -237,6 +268,7 @@ def super_run(
         state["blocked_ids"] = list(route.blocked_ids)
         input_meta = ledger.get_input(route.project_input.input_id).metadata
         state["input_check"] = input_meta.get("input_check")
+        state["spec"] = report_spec(ledger, route.project_input.input_id)
         record = input_meta.get("planner") or {}
         state["planner"] = {
             key: record.get(key)
@@ -272,6 +304,7 @@ def super_run(
         item for item in payload["tickets"] if item.get("parent_input_id") == payload["input_id"]
     ]
     _render_super_tickets_table(input_tickets, "Super-Agent Tickets")
+    _render_spec(payload["spec"])
     whole = payload.get("input_check") or {}
     if whole:
         colour = "green" if whole.get("passed") else "red"

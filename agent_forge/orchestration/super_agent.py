@@ -34,6 +34,7 @@ from agent_forge.token_budget import (
 )
 
 if TYPE_CHECKING:
+    from agent_forge.agent.frozen_spec import FrozenSpec
     from agent_forge.orchestration.lanes import LanePolicy
 
 _IGNORED_REPO_DIRS = frozenset(
@@ -1235,7 +1236,7 @@ class SuperAgentRouter:
 
         A planner that exposes ``take_record()`` (the LLM planner) supplies its
         own record, with the request, raw response, usage and cost. With a verify
-        command set, a split that no order of merges could check becomes one
+        command or a spec, a split that no order of merges could check becomes one
         ticket (see :func:`~agent_forge.orchestration.super_planner.split_needs_one_ticket`).
         """
         drafts, record = await self._planner_drafts(project_input, context)
@@ -1249,17 +1250,14 @@ class SuperAgentRouter:
                     default_max_tokens=self._default_ticket_max_tokens,
                 )
             ]
-        if self._verify_command.strip():
-            from agent_forge.orchestration.super_planner import (
-                SPLIT_MERGED_KEY,
-                merge_drafts,
-                split_needs_one_ticket,
-            )
+        from agent_forge.orchestration import super_planner as plan
+        from agent_forge.orchestration.super_spec import assign_input_spec, input_spec
 
-            if split_needs_one_ticket(drafts):
-                record[SPLIT_MERGED_KEY] = len(drafts)
-                drafts = [merge_drafts(drafts)]
-        return drafts, record
+        spec = input_spec(project_input.metadata)
+        if (self._verify_command.strip() or spec) and plan.split_needs_one_ticket(drafts):
+            record[plan.SPLIT_MERGED_KEY] = len(drafts)
+            drafts = [plan.merge_drafts(drafts)]
+        return assign_input_spec(drafts, spec), record
 
     async def _planner_drafts(
         self,
@@ -1330,6 +1328,7 @@ class SuperAgentRouter:
         idempotency_key: str | None = None,
         metadata: dict[str, Any] | None = None,
         whole: bool = False,
+        spec: FrozenSpec | None = None,
     ) -> RouteResult:
         """Normalize incoming input, repartition into DAG tickets, and apply admission policy.
 
@@ -1339,7 +1338,13 @@ class SuperAgentRouter:
             idempotency_key: Routes the same key only once.
             metadata: Stored on the input.
             whole: The input is one unit of work: only a model planner may split it.
+            spec: An approved change spec that every ticket is held to (``super_spec``).
+
+        Raises:
+            ValueError: Empty text, a dependency cycle, or a key reused with another spec.
         """
+        from agent_forge.orchestration.super_spec import require_same_spec, with_spec
+
         cleaned = raw_text.strip()
         if not cleaned:
             raise ValueError("Project input raw_text must not be empty")
@@ -1349,6 +1354,7 @@ class SuperAgentRouter:
                 ProjectInput(source=source, raw_text=cleaned, repo_path=str(self.repo_path)),
                 idempotency_key=idempotency_key,
             )
+            require_same_spec(existing_input.metadata, spec)
             existing_tickets = tuple(
                 self.ledger.list_tickets(parent_input_id=existing_input.input_id)
             )
@@ -1371,7 +1377,7 @@ class SuperAgentRouter:
                 source=source,
                 raw_text=cleaned,
                 repo_path=str(self.repo_path),
-                metadata=dict(metadata or {}),
+                metadata=with_spec(metadata, spec),
             ),
             idempotency_key=idempotency_key,
         )

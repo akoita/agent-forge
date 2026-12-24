@@ -36,6 +36,7 @@ from agent_forge.sandbox.base import (
     parse_published_ports,
     pinned_git_marker,
     protected_workspace_paths,
+    refuse_disk_that_ignores_case,
     sanitize_sandbox_env,
 )
 from agent_forge.sandbox.devcontainer import DevcontainerSpec, ensure_dockerfile_image
@@ -318,6 +319,7 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
             msg = "Sandbox is already running"
             raise RuntimeError(msg)
 
+        refuse_disk_that_ignores_case(repo_path)
         cfg = config or SandboxConfig()
         self._config = cfg
         self._exec_env = {}
