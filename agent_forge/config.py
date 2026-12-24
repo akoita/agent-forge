@@ -324,6 +324,10 @@ class SuperAgentSettings(BaseModel):
     #: the project's ecosystems, read-only, through the egress proxy (#636).
     thread_network: Literal["off", "registries"] = "off"
     approval_mode: Literal["auto", "prompt", "deny"] = "prompt"
+    #: Issues with this label enter the ticket ledger through `agent-forge super intake` (#840).
+    intake_label: str = "agent-forge"
+    #: GitHub REST API root the issue intake reads from.
+    github_api_url: str = "https://api.github.com"
     swarms_enabled: bool = False
     swarm_default_members: int = Field(default=3, ge=1, le=16)
     swarm_max_members: int = Field(default=8, ge=1, le=16)

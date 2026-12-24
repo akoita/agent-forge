@@ -57,6 +57,25 @@ In the summary, **Verification** says `verified` when the check passed. The last
 
 Use the check that fits your project, such as `npm test`. To use `run` in a script or CI, see [headless automation](../features/headless-automation.md).
 
+## Take work from GitHub issues
+
+Label an issue `agent-forge` on GitHub, then bring every labelled issue in as Super-Agent work:
+
+```bash
+agent-forge super intake --repo .
+```
+
+Each issue becomes one ticket the first time, linked to the issue. Run it again whenever you like: issues it already took are left alone. Close an issue and its work is cancelled, unless a thread already started on it.
+
+Expected result: a line per new issue, such as `Issue #12: 1 ticket(s), 1 admitted, 0 waiting on you.` See the tickets with `agent-forge super status`, and what waits on you with `agent-forge super inbox`.
+
+| If it says | What to do |
+| --- | --- |
+| GitHub refused the token | Set `GITHUB_TOKEN`, or run `agent-forge auth import-gh`. |
+| no 'origin' remote | Add `--github-repo owner/name`. |
+
+Only people who can label issues on your repository decide what comes in. Do not let an issue template add this label, or anyone could hand the agent work.
+
 ## Open Studio from the terminal
 
 ```bash
