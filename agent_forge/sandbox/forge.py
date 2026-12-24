@@ -82,7 +82,8 @@ class ForgeSandbox(BwrapSandbox):
         """One ``forge-sandbox exec`` launch.
 
         It carries no gate: the launcher mounts each source from a handle it
-        opened and checked, so there is no mount table to check afterwards.
+        opened and checked, and follows no link inside the workspace, so there
+        is no mount table to check afterwards.
         """
         assert self._forge_path is not None  # noqa: S101
         spec_fd = _memfd("forge-spec", to_json(self._launch_spec(command, setup=setup)))

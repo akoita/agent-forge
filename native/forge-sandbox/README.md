@@ -40,4 +40,4 @@ cargo fmt --check && cargo clippy --release --all-targets -- -D warnings
 
 Keep the setup order in `src/exec.rs` as RFC-016 states it: the order is the security argument.
 
-Mount from handles only. `src/root.rs` opens each host object once, reads its type from that handle, and mounts from it; it looks up each mount point with the new root as the root directory. Never add a mount that passes a path the command could have changed to `mount(2)`. The launcher needs Linux 5.12 or later for these calls, and `check` says when they are missing.
+Mount from handles only. `src/root.rs` opens each host object once, reads its type from that handle, and mounts from it; it looks up each mount point with the new root as the root directory. Inside a writable bind, neither a source nor a mount point is reached through a symbolic link: the launch fails instead. A source outside every writable bind is opened by path, so its parent folders must be ones no sandboxed command can change. Never add a mount that passes a path the command could have changed to `mount(2)`. The launcher needs Linux 5.12 or later for these calls, and `check` says when they are missing.

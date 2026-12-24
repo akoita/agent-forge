@@ -103,7 +103,9 @@ pub fn open_sources(mounts: &[Mount], console: Option<&str>) -> Result<Sources> 
                     rest,
                     libc::O_PATH | libc::O_NOFOLLOW,
                     0,
-                    sys::RESOLVE_BENEATH | sys::RESOLVE_NO_MAGICLINKS,
+                    // No link anywhere in the path: a parent folder replaced
+                    // by a link would lead to another place in the bind.
+                    sys::RESOLVE_BENEATH | sys::RESOLVE_NO_SYMLINKS,
                 )
                 .map_err(|errno| format!("open mount source {source}: {}", sys::os_error(errno)))?
             }
@@ -180,8 +182,9 @@ pub fn build(mounts: &[Mount], sources: &Sources, remount_root_ro: bool) -> Resu
 
     let root = sys::open_path(NEWROOT, libc::O_DIRECTORY | libc::O_NOFOLLOW)?;
     let mut writable = Vec::new();
-    for (mount, source) in mounts.iter().zip(&sources.binds) {
-        let (fd, is_dir) = apply(&root, mount, source.as_ref(), sources)?;
+    for (index, (mount, source)) in mounts.iter().zip(&sources.binds).enumerate() {
+        let strict = strict_base(&mounts[..index], &mount.dest);
+        let (fd, is_dir) = apply(&root, mount, source.as_ref(), sources, strict)?;
         if !matches!(mount.kind, MountKind::RoBind | MountKind::RoTmpfs) {
             writable.push(Writable { fd, is_dir });
         }
@@ -198,27 +201,53 @@ pub fn build(mounts: &[Mount], sources: &Sources, remount_root_ro: bool) -> Resu
     Ok(writable)
 }
 
+/// The mount point of the outermost writable bind, among the mounts already
+/// made, that holds *dest*. What runs in such a bind can rename and replace
+/// its content while the root is being built.
+fn strict_base<'a>(earlier: &'a [Mount], dest: &str) -> Option<&'a str> {
+    earlier
+        .iter()
+        .filter(|m| matches!(m.kind, MountKind::Bind | MountKind::DevBind))
+        .map(|m| m.dest.as_str())
+        .filter(|base| relative_to(dest, base).is_some())
+        .min_by_key(|base| base.len())
+}
+
 /// Open the mount point *dest*, creating it and its parents when missing.
 ///
 /// Every lookup takes *root* as the root directory: a symbolic link in a
-/// folder mounted earlier resolves inside the new root or not at all.
-fn open_dest(root: &OwnedFd, dest: &str, want_dir: bool) -> Result<OwnedFd> {
-    let lookup = |path: &str| {
-        sys::openat2(
-            root.as_raw_fd(),
-            path,
-            libc::O_PATH,
-            0,
-            sys::RESOLVE_IN_ROOT | sys::RESOLVE_NO_MAGICLINKS,
-        )
+/// folder mounted earlier resolves inside the new root or not at all. Below
+/// *strict*, each part is looked up from the handle of the part before it and
+/// no symbolic link is followed, so the mount lands on the path that was
+/// named or the launch fails.
+fn open_dest(root: &OwnedFd, dest: &str, want_dir: bool, strict: Option<&str>) -> Result<OwnedFd> {
+    let lookup = |current: &OwnedFd, prefix: &str, part: &str| {
+        if strict.is_some_and(|base| relative_to(prefix, base).is_some()) {
+            sys::openat2(
+                current.as_raw_fd(),
+                part,
+                libc::O_PATH,
+                0,
+                sys::RESOLVE_BENEATH | sys::RESOLVE_NO_SYMLINKS,
+            )
+        } else {
+            sys::openat2(
+                root.as_raw_fd(),
+                prefix,
+                libc::O_PATH,
+                0,
+                sys::RESOLVE_IN_ROOT | sys::RESOLVE_NO_MAGICLINKS,
+            )
+        }
     };
     let parts: Vec<&str> = dest.split('/').filter(|p| !p.is_empty()).collect();
-    let mut current = lookup("/").map_err(|e| format!("open {NEWROOT}: {}", sys::os_error(e)))?;
+    let mut current =
+        lookup(root, "/", "/").map_err(|e| format!("open {NEWROOT}: {}", sys::os_error(e)))?;
     let mut prefix = String::new();
     for (index, part) in parts.iter().enumerate() {
         prefix.push('/');
         prefix.push_str(part);
-        current = match lookup(&prefix) {
+        current = match lookup(&current, &prefix, part) {
             Ok(fd) => fd,
             Err(libc::ENOENT) => {
                 if index + 1 == parts.len() && !want_dir {
@@ -226,7 +255,7 @@ fn open_dest(root: &OwnedFd, dest: &str, want_dir: bool) -> Result<OwnedFd> {
                 } else {
                     sys::mkdirat(&current, part)?;
                 }
-                lookup(&prefix)
+                lookup(&current, &prefix, part)
                     .map_err(|e| format!("open mount point {prefix}: {}", sys::os_error(e)))?
             }
             Err(errno) => {
@@ -246,17 +275,18 @@ fn apply(
     mount: &Mount,
     source: Option<&Source>,
     sources: &Sources,
+    strict: Option<&str>,
 ) -> Result<(OwnedFd, bool)> {
     let dest = mount.dest.as_str();
     match mount.kind {
         MountKind::RoBind | MountKind::Bind | MountKind::DevBind => {
             let source = source.ok_or_else(|| format!("mount at {dest} has no open source"))?;
-            let target = open_dest(root, dest, source.is_dir)?;
+            let target = open_dest(root, dest, source.is_dir, strict)?;
             let tree = bind(&source.fd, &target, mount.kind, dest)?;
             Ok((tree, source.is_dir))
         }
         MountKind::Tmpfs | MountKind::RoTmpfs => {
-            let target = open_dest(root, dest, true)?;
+            let target = open_dest(root, dest, true, strict)?;
             let mut attrs = sys::MOUNT_ATTR_NOSUID | sys::MOUNT_ATTR_NODEV;
             if mount.kind == MountKind::RoTmpfs {
                 attrs |= sys::MOUNT_ATTR_RDONLY;
@@ -265,9 +295,12 @@ fn apply(
             sys::move_mount(&fs, &target, dest)?;
             Ok((fs, true))
         }
-        MountKind::Proc => Ok((proc_mount(&open_dest(root, dest, true)?, dest)?, true)),
+        MountKind::Proc => Ok((
+            proc_mount(&open_dest(root, dest, true, strict)?, dest)?,
+            true,
+        )),
         MountKind::Dev => Ok((
-            dev_mount(&open_dest(root, dest, true)?, dest, sources)?,
+            dev_mount(&open_dest(root, dest, true, strict)?, dest, sources)?,
             true,
         )),
     }

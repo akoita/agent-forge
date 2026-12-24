@@ -305,3 +305,97 @@ fn mount_points_resolve_inside_the_new_root() {
     assert_eq!(out.status.code(), Some(125), "{}", text(&out.stdout));
     assert!(!std::path::Path::new(&scratch.path("other/made")).exists());
 }
+
+#[test]
+fn a_link_in_the_middle_of_a_nested_path_is_refused() {
+    if !supported() {
+        return;
+    }
+    let scratch = Scratch::new("nested");
+    std::fs::create_dir_all(scratch.path("work/decoy/plugins")).unwrap();
+    std::os::unix::fs::symlink("decoy", scratch.path("work/cfg")).unwrap();
+
+    // The source goes through the link.
+    let mut spec = base_spec("echo ran");
+    add_mount(
+        &mut spec,
+        json!({"kind": "bind", "source": scratch.path("work"), "dest": "/w"}),
+    );
+    add_mount(
+        &mut spec,
+        json!({"kind": "ro_bind", "source": scratch.path("work/cfg/plugins"), "dest": "/w/decoy/plugins"}),
+    );
+    let out = run(&spec);
+    assert_eq!(out.status.code(), Some(125), "{}", text(&out.stdout));
+
+    // The mount point goes through the link.
+    let mut spec = base_spec("echo ran");
+    add_mount(
+        &mut spec,
+        json!({"kind": "bind", "source": scratch.path("work"), "dest": "/w"}),
+    );
+    add_mount(
+        &mut spec,
+        json!({"kind": "ro_bind", "source": scratch.path("work/decoy/plugins"), "dest": "/w/cfg/plugins"}),
+    );
+    let out = run(&spec);
+    assert_eq!(out.status.code(), Some(125), "{}", text(&out.stdout));
+    // The same for a mount point that has to be created.
+    let mounts = spec["mounts"].as_array_mut().unwrap();
+    mounts.pop();
+    mounts.push(json!({"kind": "tmpfs", "dest": "/w/cfg/made"}));
+    let out = run(&spec);
+    assert_eq!(out.status.code(), Some(125), "{}", text(&out.stdout));
+    assert!(!std::path::Path::new(&scratch.path("work/decoy/made")).exists());
+}
+
+#[test]
+fn a_nested_mount_never_lands_beside_the_path_it_names() {
+    if !supported() {
+        return;
+    }
+    let scratch = Scratch::new("nested-swap");
+    std::fs::create_dir_all(scratch.path("work/cfg/plugins")).unwrap();
+    std::fs::create_dir_all(scratch.path("work/decoy/plugins")).unwrap();
+    std::os::unix::fs::symlink("decoy", scratch.path("work/link")).unwrap();
+
+    // While launches run, the parent folder and a link keep trading names.
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let trader = {
+        let stop = stop.clone();
+        let a = std::ffi::CString::new(scratch.path("work/cfg")).unwrap();
+        let b = std::ffi::CString::new(scratch.path("work/link")).unwrap();
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                unsafe {
+                    libc::renameat2(
+                        libc::AT_FDCWD,
+                        a.as_ptr(),
+                        libc::AT_FDCWD,
+                        b.as_ptr(),
+                        libc::RENAME_EXCHANGE,
+                    );
+                }
+            }
+        })
+    };
+
+    // The mount table names each mount point by the folder it is really on.
+    let mut spec = base_spec("grep -o '/w/[a-z]*/plugins' /proc/self/mountinfo; true");
+    add_mount(
+        &mut spec,
+        json!({"kind": "bind", "source": scratch.path("work"), "dest": "/w"}),
+    );
+    add_mount(
+        &mut spec,
+        json!({"kind": "ro_bind", "source": scratch.path("work/cfg/plugins"), "dest": "/w/cfg/plugins"}),
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..400 {
+        seen.insert(text(&run(&spec).stdout));
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    trader.join().unwrap();
+    assert!(seen.iter().all(|out| !out.contains("decoy")), "{seen:?}");
+    assert!(seen.iter().any(|out| out.contains("/plugins")), "{seen:?}");
+}
