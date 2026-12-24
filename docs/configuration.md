@@ -146,7 +146,7 @@ timeout_seconds = 30
 otel_enabled = false            # export each run's trace over OTLP/HTTP; needs pip install "agent-forge[otel]"
 capture_content = false         # add model output and tool payloads to spans (may hold secrets)
 
-[evidence]                      # signed run reports (features/signed-evidence.md, ADR-067); user config only
+[evidence]                      # signed run reports (features/signed-evidence.md, ADR-072); user config only
 signing = "off"                 # "key" or "keyless"; needs pip install "agent-forge[evidence]"
 signing_key = ""                # PEM private key for "key" (agent-forge evidence keygen makes one)
 key_password_env = "AGENT_FORGE_EVIDENCE_KEY_PASSWORD"  # variable holding the key's password, if any

@@ -67,6 +67,18 @@ An agent can also pass by weakening a test. To rule that out, add `--protect-pat
 
 Use the check that fits your project, such as `npm test`. To use `run` in a script or CI, see [headless automation](../features/headless-automation.md).
 
+To keep changes small, write a policy in `.agent-forge/policy.toml`:
+
+```toml
+protected_paths = ["tests"]
+
+[budget]
+max_files = 20
+max_changed_lines = 600
+```
+
+A run whose change is larger fails and names the limit it broke. See [change policy](../features/change-policy.md).
+
 To prove who produced a result, sign the run's report. Make a key once with `agent-forge evidence keygen ~/.agent-forge/evidence`, then sign a saved report:
 
 ```bash
