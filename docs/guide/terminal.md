@@ -42,6 +42,14 @@ Continue later, here or in Studio:
 agent-forge chat --resume latest
 ```
 
+To see which changes made here reached your main branch, with their dates:
+
+```bash
+agent-forge merged
+```
+
+[What counts](review-and-undo.md#see-what-you-kept) is the same as in Studio.
+
 ## Let it finish a task alone
 
 `run` does one task on a copy, then runs your check. Your files do not change until you apply the result.

@@ -17,6 +17,7 @@ Click the chip to open the repository card:
 | Sync | Commits to push and pull, checked with the remote when the card opens, or why there is no upstream: not pushed yet, deleted on the remote, detached, or no commits yet. |
 | Uncommitted changes | Counts of staged, changed, new and conflicted files, and the first six. Click a file to open it. |
 | Last commit | Short hash, subject and age. The hash links to the commit on the host. |
+| Merged with Agent Forge | How many changes made here are on the main branch, and [which ones](merged-changes.md). |
 | Remote | The host (GitHub, GitLab, Bitbucket, another host, or a folder on disk) and links to the repository, the branch, its pull requests, and a new pull request. |
 
 **Update <branch>** appears when the remote has commits that the branch lacks. It fast-forwards the branch and never overwrites uncommitted changes. When both sides have new commits, the card says to run `git pull` and choose merge or rebase.
@@ -71,6 +72,7 @@ These are proposals, not built yet:
 
 ## Related
 
+- [Changes that were merged](merged-changes.md)
 - [Studio layout, themes and activity bar](studio-layout.md)
 - [Working with the agent in Studio](studio-agent-workflow.md)
 - [Super-Agent and systems](super-agent-and-systems.md)

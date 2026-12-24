@@ -12,9 +12,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 from click.testing import CliRunner
+from fastapi.testclient import TestClient
 
+from agent_forge.acp.server import ACPServer
+from agent_forge.acp.ws_transport import create_acp_ws_app
 from agent_forge.agent.session import DevSession, SessionStore, SessionTurn
 from agent_forge.cli import main as cli
+from agent_forge.config import ForgeConfig
 from agent_forge.merged_changes import merged_changes
 from agent_forge.orchestration.super_agent import Ticket, TicketState
 from agent_forge.orchestration.super_agent_store import keep_ticket_change, load_super_ledger
@@ -326,3 +330,21 @@ def test_the_terminal_lists_the_changes(repo: Path) -> None:
     assert f"{commit[:7]}  chat    Add values" in listed.output
     raw = CliRunner().invoke(cli, ["merged", "--repo", str(repo), "--output-format", "json"])
     assert json.loads(raw.output)["changes"][0]["commit"] == commit
+
+
+def test_studio_reads_the_same_count_after_sign_in(repo: Path) -> None:
+    _Chat(repo).turn(repo, {"a.py": BODY})
+    _commit(repo, "done")
+    app = create_acp_ws_app(
+        workspace_root=repo,
+        server_factory=lambda: ACPServer(config=ForgeConfig()),
+        bearer_token="t" * 32,
+        sandbox_idle_timeout_seconds=None,
+        config_loader=ForgeConfig,
+    )
+    with TestClient(app) as client:
+        assert client.get("/workspace/merged-changes").status_code == 401
+        client.post("/auth/session", headers={"Authorization": "Bearer " + "t" * 32})
+        answer = client.get("/workspace/merged-changes")
+    assert answer.json() == merged_changes(repo).to_json()
+    assert answer.json()["count"] == 1

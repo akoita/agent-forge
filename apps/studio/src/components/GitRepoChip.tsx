@@ -10,7 +10,8 @@ import {
   Server,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { GitHostKind, GitStatusEntry, GitStatusResponse } from "../types/workspace";
+import type { GitHostKind, GitStatusEntry, GitStatusResponse, MergedChangesResponse } from "../types/workspace";
+import { MergedChanges } from "./MergedChanges";
 
 /** How many changed files the card lists before "and N more". */
 const LISTED_FILES = 6;
@@ -23,6 +24,8 @@ interface GitRepoChipProps {
   onCheck?: () => Promise<string>;
   /** Brings the branch up to date with a fast-forward. */
   onUpdate?: () => void;
+  /** Counts the changes made here that are on the main branch. */
+  loadMerged?: () => Promise<MergedChangesResponse>;
 }
 
 interface ChangeCounts {
@@ -114,7 +117,7 @@ function LinkButton({ href, icon, children }: { href: string; icon: ReactNode; c
  * commits, and whether there are uncommitted changes; clicking it opens a card
  * with the details and links to the repository's host.
  */
-export function GitRepoChip({ status, onOpenFile, onCheck, onUpdate }: GitRepoChipProps) {
+export function GitRepoChip({ status, onOpenFile, onCheck, onUpdate, loadMerged }: GitRepoChipProps) {
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checkNote, setCheckNote] = useState("");
@@ -342,6 +345,8 @@ export function GitRepoChip({ status, onOpenFile, onCheck, onUpdate }: GitRepoCh
               {head.time ? <p className="git-card-note">{timeAgo(head.time)}</p> : null}
             </section>
           ) : null}
+
+          {loadMerged && !status.unborn ? <MergedChanges load={loadMerged} /> : null}
 
           {remote ? (
             <section className="git-card-section git-card-remote">
