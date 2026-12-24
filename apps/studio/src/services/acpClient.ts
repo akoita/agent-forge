@@ -58,6 +58,9 @@ import {
   REWIND_METHOD,
   USAGE_NOTIFICATION,
   TURN_NOTIFICATION,
+  PRESENCE_NOTIFICATION,
+  type ACPPresenceListener,
+  type PresenceNotice,
   type ACPTurnListener,
   type TurnNotice,
 } from "../types/acp";
@@ -211,6 +214,7 @@ export class WebSocketACPClient implements ACPTransport {
   private updateListeners = new Set<ACPUpdateListener>();
   private usageListeners = new Set<ACPUsageListener>();
   private turnListeners = new Set<ACPTurnListener>();
+  private presenceListeners = new Set<ACPPresenceListener>();
   private permissionListeners = new Set<ACPPermissionListener>();
   private connectionListeners = new Set<ACPConnectionListener>();
   private readFileHandler: ACPReadFileHandler | null = null;
@@ -246,6 +250,17 @@ export class WebSocketACPClient implements ACPTransport {
     return () => {
       this.usageListeners.delete(listener);
     };
+  }
+
+  onPresence(listener: ACPPresenceListener): () => void {
+    this.presenceListeners.add(listener);
+    return () => {
+      this.presenceListeners.delete(listener);
+    };
+  }
+
+  async takeOver(sessionId: string): Promise<{ driver: string }> {
+    return this.call<{ driver: string }>("_agentforge/session/take_over", { sessionId });
   }
 
   /** Hear when another connection starts or ends a turn of a followed session. */
@@ -637,6 +652,15 @@ export class WebSocketACPClient implements ACPTransport {
       if (report) {
         for (const listener of this.usageListeners) {
           listener(report);
+        }
+      }
+      return;
+    }
+    if (frame.method === PRESENCE_NOTIFICATION) {
+      const params = frame.params ?? {};
+      if (typeof params.sessionId === "string" && Array.isArray(params.participants)) {
+        for (const listener of this.presenceListeners) {
+          listener(params as unknown as PresenceNotice);
         }
       }
       return;

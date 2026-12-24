@@ -15,6 +15,7 @@ import type {
   RewindScope,
   SessionConfigOption,
   SessionInfo,
+  SessionPresence,
   SessionRole,
   UsageReport,
 } from "../types/acp";
@@ -145,6 +146,9 @@ export interface AgentPanelProps {
   network?: NetworkStatus | null;
   onNetworkOff?: () => void;
   promptRunning: boolean;
+  /** Other windows or people in this chat; null when there are none. */
+  presence?: SessionPresence | null;
+  onTakeOver?: () => void;
   agentError: string;
   /** True when the agent advertised ACP `promptCapabilities.image`. */
   imageInputSupported?: boolean;
@@ -275,6 +279,8 @@ export function AgentPanel({
   network = null,
   onNetworkOff,
   promptRunning,
+  presence = null,
+  onTakeOver,
   agentError,
   imageInputSupported = false,
   onDismissError,
@@ -451,6 +457,18 @@ export function AgentPanel({
       {connectionState === "connected" ? null : (
         <span className={`agent-conn-pill state-${connectionState}`}>{connectionState}</span>
       )}
+      {presence ? (
+        <span className="agent-presence" role="status">
+          {presence.others === 1 ? "1 other here" : `${presence.others} others here`}
+          {" · "}
+          {presence.driving ? "you drive" : presence.taken ? "someone else drives" : "nobody drives"}
+          {presence.driving || !onTakeOver ? null : (
+            <button type="button" className="btn-secondary" onClick={onTakeOver}>
+              Take over
+            </button>
+          )}
+        </span>
+      ) : null}
       {headerExtra}
     </div>
   );

@@ -491,6 +491,10 @@ class _ServerState:
 
         async def _send_direct(self, message: dict[str, Any]) -> None: ...
 
+        async def _request_client(
+            self, method: str, params: dict[str, Any], *, session: ACPSession, timeout: float
+        ) -> dict[str, Any]: ...
+
         async def _follow(
             self, session_id: str, *, after: int | None = None, from_turn_start: bool = False
         ) -> Position: ...
