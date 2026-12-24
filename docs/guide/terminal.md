@@ -22,7 +22,7 @@ agent-forge chat --access boundary
 
 `--access boundary` makes it ask before it deletes files or pushes with Git, as in Studio. **Without it, a new terminal chat does these without asking**, still inside the sandbox. The [levels](stay-in-control.md#pick-an-access-level) are `review`, `boundary`, `auto` and `full`.
 
-Type your request and press **Enter**. The agent edits the files in this folder. When it asks, answer `y` or `n`.
+Type your request and press **Enter**. The agent edits the files in this folder. When it asks, answer `y` or `n`. `Ctrl+C` stops the turn and the command it is running; the chat stays open. Press it twice to leave.
 
 | Type | To |
 | --- | --- |

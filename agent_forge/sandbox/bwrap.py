@@ -10,6 +10,7 @@ import platform
 import secrets
 import shlex
 import shutil
+import signal
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -49,7 +50,13 @@ from agent_forge.sandbox.limits import launch_env, limit_plan, limit_prefix, par
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.output_stream import OutputSink, current_sink
 from agent_forge.sandbox.passwd_view import write_passwd_view
-from agent_forge.sandbox.ports import PortStream, TcpPortStream, host_listening_ports, pump
+from agent_forge.sandbox.ports import (
+    PortStream,
+    TcpPortStream,
+    descendants,
+    host_listening_ports,
+    pump,
+)
 from agent_forge.sandbox.private_files import private_files_in
 from agent_forge.sandbox.seccomp import build_filter
 from agent_forge.sandbox.sessions import LocalPtySessionManager, SessionLimits, SessionSnapshot
@@ -817,14 +824,26 @@ _REAP_TIMEOUT_SECONDS = 5.0
 
 
 async def _kill_and_reap(process: asyncio.subprocess.Process) -> None:
-    """Kill ``process`` after a timeout and wait briefly for it to exit.
+    """Kill ``process`` and what it started, and wait briefly for it to exit.
+
+    Bubblewrap ends the whole command with its first process, but only once it
+    has set that up. A stop that comes earlier would leave the command behind,
+    so the process is frozen, its descendants are listed, and all are killed.
 
     The command can exit on its own between the timeout firing and the kill.
-    asyncio then raises ``ProcessLookupError`` from ``kill()``; that only means
-    there is nothing left to kill, so it must not fail the caller.
+    asyncio then raises ``ProcessLookupError``; that only means there is
+    nothing left to kill, so it must not fail the caller.
     """
-    with contextlib.suppress(ProcessLookupError, OSError):
-        process.kill()
+    if process.returncode is None:
+        below: list[int] = []
+        with contextlib.suppress(ProcessLookupError, OSError):
+            process.send_signal(signal.SIGSTOP)
+            below = descendants(process.pid)
+        with contextlib.suppress(ProcessLookupError, OSError):
+            process.kill()
+        for pid in below:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
     with contextlib.suppress(TimeoutError, OSError, ValueError):
         await asyncio.wait_for(process.communicate(), timeout=_REAP_TIMEOUT_SECONDS)
 

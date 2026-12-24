@@ -978,6 +978,9 @@ class MCPServerClient:
 class MCPTool(Tool):
     """Adapter exposing a remote MCP tool through Agent Forge's typed Tool ABC."""
 
+    #: Stop waits a moment for the answer: did the call take effect?
+    stop_grace_seconds = 5.0
+
     is_mcp_tool: bool = True
 
     def __init__(self, descriptor: MCPToolDescriptor, client: MCPServerClient) -> None:

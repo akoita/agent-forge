@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import os
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
 from agent_forge.sandbox.base import SandboxConfig, SandboxState
 from agent_forge.sandbox.docker import DockerSandbox
+from agent_forge.sandbox.exec_kill import EXEC_ID_VAR
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -181,7 +182,8 @@ class TestSandboxExec:
                 ["bash", "-c", "echo hello"],
                 demux=True,
                 user=f"{os.getuid()}:{os.getgid()}",
-                environment=None,
+                # The id a stop finds the command's processes by.
+                environment={EXEC_ID_VAR: ANY},
             )
 
     @pytest.mark.asyncio
