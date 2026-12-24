@@ -18,6 +18,13 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agent_forge.contained_files import (
+    UnsafePathError,
+    file_mode,
+    read_file,
+    remove_file,
+    write_file,
+)
 from agent_forge.host_git import safe_git_argv
 
 _MAX_FILE_BYTES = 5_000_000
@@ -77,23 +84,26 @@ def _changed(cwd: Path, env: dict[str, str] | None, old_rev: str, new_rev: str) 
     return [p for p in proc.stdout.decode(errors="surrogateescape").split("\0") if p]
 
 
-def _target(root: Path, rel: str) -> Path:
-    resolved_root = root.resolve()
-    target = (resolved_root / rel).resolve()
-    if resolved_root not in target.parents or ".git" in Path(rel).parts:
+def _check_rel(rel: str) -> None:
+    """Refuse a path that leaves the folder or reaches into a ``.git`` directory.
+
+    Case is ignored for ``.git``, as macOS and Windows disks ignore it.
+    """
+    path = Path(rel)
+    if path.is_absolute() or any(part == ".." or part.lower() == ".git" for part in path.parts):
         msg = f"{rel} is outside the folder."
         raise ApplyError(msg)
-    return resolved_root / rel
 
 
-def _read_ours(path: Path) -> bytes | None:
-    if path.is_symlink() or path.is_dir():
-        return b"\0<not a regular file>"
-    if not path.exists():
+def _read_ours(root: Path, rel: str) -> bytes | None:
+    try:
+        return read_file(root, rel, max_bytes=_MAX_FILE_BYTES)
+    except (FileNotFoundError, NotADirectoryError):
         return None
-    if path.stat().st_size > _MAX_FILE_BYTES:
+    except UnsafePathError:
+        return b"\0<not a regular file>"
+    except ValueError:
         return b"\0<too large>"
-    return path.read_bytes()
 
 
 _LABELS = ("-L", "your files", "-L", "before the thread", "-L", "thread")
@@ -121,23 +131,14 @@ def _merge3(
     return None
 
 
-def _write(path: Path, data: bytes | None, *, executable: bool) -> None:
+def _write(root: Path, rel: str, data: bytes | None, *, executable: bool) -> None:
     if data is None:
-        path.unlink(missing_ok=True)
+        remove_file(root, rel)
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-        if path.exists():
-            os.chmod(tmp, path.stat().st_mode & 0o7777)
-        else:
-            os.chmod(tmp, 0o755 if executable else 0o644)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    mode = file_mode(root, rel)
+    if mode is None:
+        mode = 0o755 if executable else 0o644
+    write_file(root, rel, data, mode=mode)
 
 
 _Outcome = str | tuple[str, bytes | None]
@@ -206,12 +207,12 @@ def apply_change(
         wanted = {p.strip() for p in paths if p.strip()}
         changed = [p for p in changed if p in wanted]
     result = ApplyResult()
-    plan: list[tuple[Path, bytes | None, bool, str]] = []
+    plan: list[tuple[str, bytes | None, bool]] = []
     for rel in changed:
-        target = _target(root, rel)
+        _check_rel(rel)
         theirs = _blob(cwd, git_env, new_rev, rel)
         outcome = _resolve(
-            cwd, _blob(cwd, git_env, old_rev, rel), _read_ours(target), theirs, markers=markers
+            cwd, _blob(cwd, git_env, old_rev, rel), _read_ours(root, rel), theirs, markers=markers
         )
         if outcome == "unchanged":
             result.unchanged.append(rel)
@@ -219,14 +220,17 @@ def apply_change(
             result.conflicts.append(rel)
         elif isinstance(outcome, tuple):
             executable = theirs is not None and _is_executable(cwd, git_env, new_rev, rel)
-            plan.append((target, outcome[1], executable, rel))
+            plan.append((rel, outcome[1], executable))
             if outcome[0] == "marked":
                 result.marked.append(rel)
     if result.conflicts:
         result.marked.clear()
         return result
-    for target, data, executable, rel in plan:
-        _write(target, data, executable=executable)
+    for rel, data, executable in plan:
+        try:
+            _write(root, rel, data, executable=executable)
+        except UnsafePathError as exc:
+            raise ApplyError(f"Could not write {rel}: {exc}") from exc
         result.applied.append(rel)
     return result
 
@@ -320,7 +324,8 @@ def prepare_resolution(
     marked: dict[str, bytes | None] = {}
     files: list[str] = []
     for rel in _changed(cwd, None, old_rev, new_rev):
-        ours = _read_ours(_target(root, rel))
+        _check_rel(rel)
+        ours = _read_ours(root, rel)
         if ours is not None and ours.startswith(b"\0<"):
             continue
         theirs = _blob(cwd, None, new_rev, rel)
