@@ -20,7 +20,7 @@ If the change touches a protected file, the run ends as `check_tampered` and exi
 | Where | How |
 | --- | --- |
 | CLI | `--protect-path PATH`, repeatable |
-| Every run of a project or user | `protected_paths` under `[verify]` in `agent-forge.toml` or `~/.agent-forge/config.toml` |
+| Every run of a project or user | `protected_paths` under `[verify]` in `agent-forge.toml` or `~/.agent-forge/config.toml`, or in a [change policy](change-policy.md) file |
 | Python SDK | `agent.run(..., protected_paths=["tests"])` |
 | MCP server | `protected_paths` of `start_verified_run` |
 | Hosted service | The operator's `[verify]` settings, for coding tasks |

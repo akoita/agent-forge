@@ -13,6 +13,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 import click
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -105,6 +106,38 @@ def _validate_outputs(
         sys.exit(2)
 
 
+def _apply_check_rules(repo: str, task: str, agent_config: Any, contract: Any) -> tuple[str, Any]:
+    """Protect the check and enforce the change policy (#827, #853) for a verified run.
+
+    Adds the policy's protected paths to the run, tells the model what it must
+    leave alone and how large its change may be, and adds the budget clause to
+    the completion contract. Returns the task text and the contract.
+    """
+    from agent_forge.agent.check_integrity import describe_protected_paths
+    from agent_forge.policy import apply_change_policy, describe_change_budget
+
+    policy = _load_policy_or_exit(repo)
+    agent_config.protected_paths = list(
+        dict.fromkeys([*agent_config.protected_paths, *policy.protected_paths])
+    )
+    task += describe_protected_paths(
+        agent_config.protected_paths, allowed=agent_config.allow_check_changes
+    )
+    task += describe_change_budget(policy)
+    return task, apply_change_policy(policy, contract)
+
+
+def _load_policy_or_exit(repo: str | None) -> Any:
+    """The user's and the repository's change policy (#853); exit 1 when a file is invalid."""
+    from agent_forge.policy import PolicyError, load_change_policy
+
+    try:
+        return load_change_policy(repo, USER_CONFIG_DIR)
+    except PolicyError as exc:
+        err_console.print(f"[red]{escape(str(exc))}[/red]")
+        sys.exit(1)
+
+
 def _validate_protected_paths(paths: tuple[str, ...], verify_command: str | None) -> None:
     """Refuse ``--protect-path`` that would do nothing or cannot match, before the run."""
     from agent_forge.agent.check_integrity import normalize_protected_paths
@@ -153,7 +186,6 @@ async def _run_agent(
     the live stream events (``--output-format stream-json``). *allow_changes*
     names the changes in connected services that need no answer in this run.
     """
-    from agent_forge.agent.check_integrity import describe_protected_paths
     from agent_forge.agent.contracts import resolve_completion_contract
     from agent_forge.agent.models import AgentRun
     from agent_forge.agent.runner import (
@@ -173,17 +205,17 @@ async def _run_agent(
     task += describe_outputs(outputs)
     sandbox_config = _build_sandbox_config(cfg, repo_path=repo)
     agent_config = _build_agent_config(cfg, provider_name, profile=profile, repo_path=repo)
-    if verify_command is not None:
-        task += describe_protected_paths(
-            agent_config.protected_paths, allowed=agent_config.allow_check_changes
-        )
-    prompt_scope = profile.prompt_scope if profile else None
     completion_contract = resolve_completion_contract(
         profile=profile,
         contract_mode=contract_mode,
         has_verifier=verify_command is not None,
         has_outputs=bool(outputs),
     )
+    if verify_command is not None:
+        task, completion_contract = _apply_check_rules(
+            repo, task, agent_config, completion_contract
+        )
+    prompt_scope = profile.prompt_scope if profile else None
     context_engine = _resolve_context_engine_for_config(repo, task, cfg, agent_config)
 
     event_bus = EventBus()
