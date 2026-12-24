@@ -60,7 +60,7 @@ This spends provider credits. Pass an Agent Forge model profile from `agent-forg
 export GEMINI_API_KEY=...   # the key the profile's provider needs
 harbor run -p plugins/harbor_adapter/smoke_task \
   --agent plugins.harbor_adapter.agent:AgentForgeHarborAgent \
-  --model gemini-4-hydrogen \
+  --model gemini-helium \
   --ak max_iterations=30 --ak max_cost_usd=0.50 \
   -o jobs --job-name af-live-smoke -y
 ```
@@ -121,9 +121,9 @@ Some benchmark images ship the full upstream clone, so the fixing commit is reac
 
 1. Before the run, the adapter copies `.git` to the host, then deletes every ref except the branch `HEAD` is on, and prunes what `HEAD` cannot reach.
 2. The agent runs and sees only `HEAD` and its ancestors.
-3. After the run, the adapter copies the pruned objects back, without touching `HEAD`, the index or branches, so a verifier can still check out files from later commits.
+3. After the run, the adapter puts the pruned objects back, without touching `HEAD`, the index or branches, so a verifier can still check out files from later commits.
 
-The result records `git_history.commits_before` and `commits_visible`. The trial fails at start if refs still reach commits beyond `HEAD`.
+The result records `git_history.commits_before` and `commits_visible`. The trial fails at start if refs still reach commits beyond `HEAD`, and fails at the end if an original ref is still unreadable. Rerun such a trial: its grade would be wrong.
 
 ## Recorded metadata
 
@@ -132,7 +132,7 @@ Every trial records these fields under `agent_result.metadata` in Harbor's `resu
 | Field | Example |
 | --- | --- |
 | `harness_version`, `harness_commit` | `0.8.0`, full git SHA of the Agent Forge checkout |
-| `model_profile`, `provider`, `model_id` | `gemini-4-hydrogen`, `gemini`, `gemini-4-hydrogen` |
+| `model_profile`, `provider`, `model_id` | `gemini-helium`, `gemini`, `gemini-helium` |
 | `reasoning` | `reasoning_effort`, `thinking_mode`, `thinking_budget_tokens`, `thinking_level` |
 | `sandbox` | `backend: harbor`, `environment_type: docker`, `workdir: /app`, `network_enabled` |
 | `budget` | `max_iterations`, `max_tokens`, `max_cost_usd`, `max_duration_seconds` |

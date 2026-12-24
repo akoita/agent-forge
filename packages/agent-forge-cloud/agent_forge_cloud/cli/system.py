@@ -85,8 +85,26 @@ def system_schema(output: Path | None) -> None:
 )
 @click.option("--name", default=None, help="System name (default: the folder's name).")
 @click.option("--verify", default="python3 -m pytest -q", show_default=True, help="Check command.")
+@click.option(
+    "--provider",
+    default=None,
+    help="Model provider for every agent (default: your configured provider).",
+)
+@click.option(
+    "--model",
+    default=None,
+    help="Model id for every agent (default: the provider's default model).",
+)
 @click.option("--force", is_flag=True, help="Overwrite PATH if it exists.")
-def system_init(path: Path, template: str, name: str | None, verify: str, force: bool) -> None:
+def system_init(
+    path: Path,
+    template: str,
+    name: str | None,
+    verify: str,
+    provider: str | None,
+    model: str | None,
+    force: bool,
+) -> None:
     """Write a commented, valid starter system.yaml to PATH."""
     import re
 
@@ -99,8 +117,16 @@ def system_init(path: Path, template: str, name: str | None, verify: str, force:
         err_console.print(f"[red]{path} exists.[/red] Pass --force to overwrite it.")
         sys.exit(1)
     cfg = load_config()
-    provider = cfg.agent.default_provider
+    if provider and provider not in cfg.providers:
+        known = ", ".join(sorted(cfg.providers))
+        err_console.print(f"[red]Unknown provider {provider!r}.[/red] Known providers: {known}.")
+        sys.exit(1)
+    provider = provider or cfg.agent.default_provider
     settings = cfg.providers.get(provider)
+    if not model:
+        same_provider = provider == cfg.agent.default_provider
+        model = cfg.agent.default_model if same_provider or settings is None else ""
+        model = model or (settings.default_model if settings is not None else "")
     key_env = settings.api_key_env if settings is not None and settings.api_key_env else ""
     raw_name = name or path.resolve().parent.name
     system_name = re.sub(r"[^a-z0-9-]+", "-", raw_name.lower()).strip("-")[:63] or "my-system"
@@ -109,7 +135,7 @@ def system_init(path: Path, template: str, name: str | None, verify: str, force:
         name=system_name,
         path=str(path),
         provider=provider,
-        model=cfg.agent.default_model,
+        model=model,
         key_env=key_env or "GEMINI_API_KEY",
         verify=verify,
         backend="native",
@@ -121,7 +147,7 @@ def system_init(path: Path, template: str, name: str | None, verify: str, force:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     console.print(
-        f"Wrote {path} ({template}, {provider}/{cfg.agent.default_model}). "
+        f"Wrote {path} ({template}, {provider}/{model}). "
         f'Next: agent-forge system run {path} --goal "..." --repo .'
     )
 

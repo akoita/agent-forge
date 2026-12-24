@@ -28,21 +28,28 @@ except ImportError as exc:
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_forge import __version__
+from agent_forge.acp.activity import register_activity_route
+from agent_forge.acp.browser_signin import COOKIE_MAX_AGE
 from agent_forge.acp.preview import PREVIEW_HOST, PortForwarder, PreviewError
 from agent_forge.acp.provider_keys import ProviderKeyService, register_provider_key_routes
 from agent_forge.acp.sandbox_images import register_sandbox_image_routes
-from agent_forge.acp.studio_layout import LayoutStore, register_layout_routes
-from agent_forge.acp.super_dispatch import DispatchFn, SuperDispatchRunner
-from agent_forge.acp.super_swarms import SwarmService
-from agent_forge.acp.super_threads import ThreadService
+from agent_forge.acp.scratch import (
+    SCRATCH_NAME,
+    ensure_scratch_root,
+    is_conversation_folder,
+    scratch_root,
+)
+from agent_forge.acp.studio_layout import LayoutStore, StudioLayout, register_layout_routes
+from agent_forge.acp.studio_open_projects import OpenProjects, register_shown_route
 from agent_forge.acp.terminal import WorkspaceTerminalSession
-from agent_forge.acp.workspace import PayloadTooLargeError, WorkspaceBridge
+from agent_forge.acp.ws_connections import register_connection_routes
 from agent_forge.acp.ws_extensions import register_extension_routes
 from agent_forge.acp.ws_super_routes import (
     _register_folder_routes,
     _register_swarm_action_routes,
     _register_swarm_routes,
     _register_thread_action_routes,
+    _register_thread_batch_routes,
     _register_thread_inbox_routes,
     _register_thread_landing_routes,
     _register_thread_routes,
@@ -60,11 +67,17 @@ from agent_forge.config import load_config
 from agent_forge.llm.credentials import CredentialStore
 from agent_forge.sandbox.image_build import SandboxImageBuilder
 from agent_forge.sandbox.warm import DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS, WarmSandboxPool
+from agent_forge.super_agent.super_dispatch import DispatchFn, SuperDispatchRunner
+from agent_forge.super_agent.super_swarms import SwarmService
+from agent_forge.super_agent.super_threads import ThreadService
+from agent_forge.workspace_files import PayloadTooLargeError
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
 
+    from agent_forge.acp.browser_signin import BrowserSignIn, BrowserSignInStore
     from agent_forge.acp.server import ACPServer
+    from agent_forge.acp.workspace import WorkspaceBridge
     from agent_forge.config import ForgeConfig
 
 _logger = logging.getLogger(__name__)
@@ -150,6 +163,7 @@ class OpenWorkspaceBody(BaseModel):
 class _SessionRecord:
     expires_at: float
     csrf_token: str
+    browser_id: str = ""
 
 
 class SlidingWindowRateLimiter:
@@ -184,7 +198,15 @@ class ACPTransportAuth:
         session_ttl_seconds: int = 3600,
         tls_enabled: bool = False,
         allowed_origins: tuple[str, ...] = DEFAULT_ALLOWED_ORIGINS,
+        browsers: BrowserSignInStore | None = None,
+        cookie_suffix: str = "",
     ) -> None:
+        """Set up the authenticator.
+
+        ``browsers`` remembers signed-in browsers across restarts; without it a
+        sign-in ends with the process. ``cookie_suffix`` keeps the cookies of two
+        bridges on one host apart, because cookies ignore ports.
+        """
         env_token = os.environ.get(token_env_var, "").strip() if token_env_var else ""
         if bearer_token is not None and bearer_token.strip():
             self._bearer_token = bearer_token.strip()
@@ -200,11 +222,16 @@ class ACPTransportAuth:
         self._session_ttl = max(60, session_ttl_seconds)
         self._tls_enabled = tls_enabled
         # TODO(security): enable tls_enabled=True behind HTTPS outside local loopback dev
-        self._cookie_name = "__Host-af_acp_session" if tls_enabled else "af_acp_session"
+        prefix = "__Host-" if tls_enabled else ""
+        self._cookie_name = f"{prefix}af_acp_session{cookie_suffix}"
+        # Not "__Host-": that prefix requires Path=/, and this cookie is scoped.
+        self._browser_cookie_name = f"af_acp_browser{cookie_suffix}"
+        self.browsers = browsers
         self._allowed_origins = frozenset(
             origin.rstrip("/") for origin in allowed_origins if origin.strip() and origin != "*"
         )
         self._sessions: dict[str, _SessionRecord] = {}
+        self._launch_tokens: dict[str, float] = {}
 
     @property
     def bearer_token(self) -> str:
@@ -215,6 +242,11 @@ class ACPTransportAuth:
     def cookie_name(self) -> str:
         """Configured session cookie name."""
         return self._cookie_name
+
+    @property
+    def browser_cookie_name(self) -> str:
+        """Name of the cookie that remembers a signed-in browser."""
+        return self._browser_cookie_name
 
     @property
     def session_ttl_seconds(self) -> int:
@@ -245,14 +277,43 @@ class ACPTransportAuth:
             return False
         return hmac.compare_digest(token.strip(), self._bearer_token)
 
-    def create_session(self) -> tuple[str, str]:
-        """Issue a CSPRNG session token and bound CSRF token."""
+    def add_launch_token(self, token: str, ttl_seconds: float = 300.0) -> None:
+        """Accept ``token`` once, within ``ttl_seconds``, in place of the bearer token.
+
+        ``agent-forge studio`` opens the browser on a link that carries this
+        single-use token instead of the real one. A sandboxed browser (snap,
+        Flatpak, WSL) can open an ``http://`` link but often not a private file,
+        and a token seen on the launcher's command line is dead once used.
+        """
+        if token.strip():
+            self._launch_tokens[token.strip()] = time.monotonic() + max(1.0, ttl_seconds)
+
+    def consume_launch_token(self, auth_header: str | None) -> bool:
+        """Accept a ``Bearer`` launch token once and forget it; False otherwise."""
+        if not auth_header or not self._launch_tokens:
+            return False
+        scheme, _, token = auth_header.partition(" ")
+        token = token.strip()
+        if scheme.lower() != "bearer" or not token:
+            return False
+        now = time.monotonic()
+        for candidate, expires_at in list(self._launch_tokens.items()):
+            if now >= expires_at:
+                self._launch_tokens.pop(candidate, None)
+            elif hmac.compare_digest(candidate, token):
+                self._launch_tokens.pop(candidate, None)
+                return True
+        return False
+
+    def create_session(self, browser_id: str = "") -> tuple[str, str]:
+        """Issue a CSPRNG session token and bound CSRF token for a remembered browser, if any."""
         self._prune_expired()
         sid = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(24)
         self._sessions[sid] = _SessionRecord(
             expires_at=time.monotonic() + self._session_ttl,
             csrf_token=csrf,
+            browser_id=browser_id,
         )
         return sid, csrf
 
@@ -272,6 +333,53 @@ class ACPTransportAuth:
         """Invalidate an active browser session immediately."""
         if sid:
             self._sessions.pop(sid, None)
+
+    def remember_browser(self, known_token: str | None) -> BrowserSignIn | None:
+        """Remember a browser that just signed in, replacing the sign-in it had."""
+        if self.browsers is None:
+            return None
+        known = self.browsers.renew(known_token)
+        if known is not None:
+            self.forget_browser(known.id)
+        return self.browsers.remember()
+
+    def resume(
+        self, sid: str | None, browser_token: str | None
+    ) -> tuple[BrowserSignIn | None, str] | None:
+        """End session *sid* and say whether the browser may get a new one.
+
+        Returns the remembered browser, if its token was presented, and the browser
+        id the new session belongs to; ``None`` when neither cookie is valid.
+        """
+        session = self.get_session(sid)
+        self.revoke_session(sid)
+        browser = self.browsers.renew(browser_token) if self.browsers is not None else None
+        if browser is not None:
+            return browser, browser.id
+        if session is None:
+            return None
+        # Renewing a session must not outlive the sign-in it belongs to.
+        ended = (
+            self.browsers is not None
+            and session.browser_id != ""
+            and not self.browsers.is_active(session.browser_id)
+        )
+        return None if ended else (None, session.browser_id)
+
+    def sign_out(self, sid: str | None) -> None:
+        """End a session, its remembered browser and that browser's other sessions."""
+        rec = self._sessions.get(sid) if sid else None
+        self.revoke_session(sid)
+        if rec is not None and rec.browser_id:
+            self.forget_browser(rec.browser_id)
+
+    def forget_browser(self, browser_id: str) -> None:
+        """Forget a remembered browser and end every session it holds."""
+        if self.browsers is not None:
+            self.browsers.forget(browser_id)
+        for sid, rec in list(self._sessions.items()):
+            if rec.browser_id == browser_id:
+                self._sessions.pop(sid, None)
 
     def _prune_expired(self) -> None:
         now = time.monotonic()
@@ -436,24 +544,53 @@ def _attach_project_scope_middleware(app: FastAPI, workspace: WorkspaceHolder) -
             return JSONResponse({"detail": str(exc)}, status_code=409)
 
 
-def _projects_payload(workspace: WorkspaceHolder, layouts: LayoutStore) -> dict[str, Any]:
+def _projects_payload(
+    workspace: WorkspaceHolder, layouts: LayoutStore, opened: OpenProjects
+) -> dict[str, Any]:
     """Open projects plus recently used folders that still exist, newest first."""
     open_roots = workspace.projects
     open_set = {str(root) for root in open_roots}
+    scratch = scratch_root()
     recent = [
-        path for path in layouts.recent_workspaces() if path not in open_set and Path(path).is_dir()
+        path
+        for path in layouts.recent_workspaces()
+        if path not in open_set
+        and path != str(scratch)
+        and not is_conversation_folder(path)
+        and Path(path).is_dir()
     ]
     default = workspace.default_root
     return {
-        "projects": [{"root": str(root), "name": root.name or str(root)} for root in open_roots],
+        "projects": [
+            {
+                "root": str(root),
+                **(
+                    {"name": SCRATCH_NAME, "scratch": True}
+                    if root == scratch
+                    else {"name": root.name or str(root)}
+                ),
+                **({"session": session} if (session := opened.session(root)) else {}),
+            }
+            for root in open_roots
+        ],
         "defaultProject": str(default) if default is not None else None,
         "recent": [{"root": path, "name": Path(path).name or path} for path in recent],
     }
 
 
-def _session_response(auth: ACPTransportAuth, workspace: WorkspaceHolder) -> JSONResponse:
+# The remembered-browser cookie goes only to the sign-in routes under this path.
+_BROWSER_COOKIE_PATH = "/auth/session"
+
+
+def _session_response(
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    *,
+    browser: BrowserSignIn | None = None,
+    browser_id: str = "",
+) -> JSONResponse:
     """Issue a new browser session: an HttpOnly cookie plus the CSRF token in the body."""
-    sid, csrf = auth.create_session()
+    sid, csrf = auth.create_session(browser.id if browser is not None else browser_id)
     resp = JSONResponse(
         {
             "csrfToken": csrf,
@@ -472,6 +609,16 @@ def _session_response(auth: ACPTransportAuth, workspace: WorkspaceHolder) -> JSO
         samesite="strict",
         path="/",
     )
+    if browser is not None and browser.token:
+        resp.set_cookie(
+            key=auth.browser_cookie_name,
+            value=browser.token,
+            max_age=COOKIE_MAX_AGE,
+            httponly=True,
+            secure=auth.tls_enabled,
+            samesite="strict",
+            path=_BROWSER_COOKIE_PATH,
+        )
     return resp
 
 
@@ -488,31 +635,36 @@ def _register_auth_and_health_routes(
     async def create_auth_session(request: Request) -> JSONResponse:
         if auth.has_forbidden_query_token(request.query_params.keys()):
             raise HTTPException(status_code=401, detail="Credentials in URL query are forbidden")
-        if not auth.verify_bearer(request.headers.get("authorization")):
+        header = request.headers.get("authorization")
+        if not (auth.verify_bearer(header) or auth.consume_launch_token(header)):
             raise HTTPException(status_code=401, detail="Bearer token required")
-        return _session_response(auth, workspace)
+        browser = auth.remember_browser(request.cookies.get(auth.browser_cookie_name))
+        return _session_response(auth, workspace, browser=browser)
 
     @app.post("/auth/session/resume")
     async def resume_auth_session(request: Request) -> JSONResponse:
-        """Rotate a still-valid session cookie so a reloaded tab reconnects without the token.
+        """Renew the session of a signed-in or remembered browser, without the token.
 
-        The cookie is ``HttpOnly`` and ``SameSite=Strict``, and the origin middleware
+        Both cookies are ``HttpOnly`` and ``SameSite=Strict``, and the origin middleware
         rejects foreign origins, so only Studio's own page can call this.
         """
         if auth.has_forbidden_query_token(request.query_params.keys()):
             raise HTTPException(status_code=401, detail="Credentials in URL query are forbidden")
-        old_sid = request.cookies.get(auth.cookie_name)
-        if auth.get_session(old_sid) is None:
+        resumed = auth.resume(
+            request.cookies.get(auth.cookie_name), request.cookies.get(auth.browser_cookie_name)
+        )
+        if resumed is None:
             raise HTTPException(status_code=401, detail="No active session")
-        auth.revoke_session(old_sid)
-        return _session_response(auth, workspace)
+        browser, browser_id = resumed
+        return _session_response(auth, workspace, browser=browser, browser_id=browser_id)
 
     @app.post("/auth/logout")
     async def logout_auth_session(request: Request) -> JSONResponse:
         auth.authenticate_http(request, require_csrf=True)
-        auth.revoke_session(request.cookies.get(auth.cookie_name))
+        auth.sign_out(request.cookies.get(auth.cookie_name))
         resp = JSONResponse({"status": "logged_out"}, status_code=200)
         resp.delete_cookie(key=auth.cookie_name, path="/")
+        resp.delete_cookie(key=auth.browser_cookie_name, path=_BROWSER_COOKIE_PATH)
         return resp
 
 
@@ -597,6 +749,7 @@ def _register_workspace_select_routes(
     workspace: WorkspaceHolder,
     sandbox_pool: WarmSandboxPool,
     layouts: LayoutStore,
+    opened: OpenProjects,
 ) -> None:
     @app.get("/workspace/current")
     async def workspace_current(request: Request) -> dict[str, Any]:
@@ -624,13 +777,14 @@ def _register_workspace_select_routes(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         _logger.info("Studio project opened: %s", bridge.root)
         await asyncio.to_thread(layouts.touch, str(bridge.root))
+        await asyncio.to_thread(opened.save)
         # Other open projects keep their sessions and sandboxes.
         return {"workspaceRoot": str(bridge.root)}
 
     @app.get("/workspace/projects")
     async def workspace_projects(request: Request) -> dict[str, Any]:
         auth.authenticate_http(request)
-        return await asyncio.to_thread(_projects_payload, workspace, layouts)
+        return await asyncio.to_thread(_projects_payload, workspace, layouts, opened)
 
     @app.post("/workspace/projects/close")
     async def workspace_project_close(request: Request, body: CloseProjectBody) -> dict[str, Any]:
@@ -640,9 +794,33 @@ def _register_workspace_select_routes(
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         _logger.info("Studio project closed: %s", root)
+        await asyncio.to_thread(opened.save)
         # Busy sandboxes finish their turn; idle ones of this project stop now.
-        await sandbox_pool.close_workspace(str(root))
-        return await asyncio.to_thread(_projects_payload, workspace, layouts)
+        await sandbox_pool.close_workspace(str(root), nested=root == scratch_root())
+        return await asyncio.to_thread(_projects_payload, workspace, layouts, opened)
+
+
+def _register_workspace_scratch_route(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    layouts: LayoutStore,
+    opened: OpenProjects,
+) -> None:
+    @app.post("/workspace/scratch")
+    async def workspace_scratch(request: Request) -> dict[str, Any]:
+        """Open the view for conversations without a project."""
+        auth.authenticate_http(request, require_csrf=True)
+        try:
+            root = await asyncio.to_thread(ensure_scratch_root)
+            bridge = await asyncio.to_thread(workspace.open, str(root))
+        except (OSError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # The file list starts closed: there is no project to browse.
+        first = StudioLayout(explorerCollapsed=True)
+        await asyncio.to_thread(layouts.touch, str(bridge.root), first)
+        await asyncio.to_thread(opened.save)
+        return {"workspaceRoot": str(bridge.root)}
 
 
 def _register_workspace_symbol_route(
@@ -955,6 +1133,7 @@ def _register_websocket_routes(
     sandbox_pool: WarmSandboxPool,
     thread_service: ThreadService,
     swarm_service: SwarmService,
+    acp_servers: set[ACPServer],
 ) -> None:
     @app.websocket("/ws/acp")
     async def acp_websocket(ws: WebSocket) -> None:
@@ -967,9 +1146,11 @@ def _register_websocket_routes(
         acp_server.share_sandbox_pool(sandbox_pool)
         acp_server.share_thread_service(thread_service)
         acp_server.share_swarm_service(swarm_service)
+        acp_servers.add(acp_server)
         try:
             await acp_server.serve(reader, writer)
         finally:
+            acp_servers.discard(acp_server)
             writer.close()
 
     @app.websocket("/ws/workspace/watch")
@@ -1015,6 +1196,10 @@ def create_acp_ws_app(
     config_loader: Callable[[], ForgeConfig] | None = None,
     credential_store: CredentialStore | None = None,
     image_builder: SandboxImageBuilder | None = None,
+    launch_token: str | None = None,
+    browsers: BrowserSignInStore | None = None,
+    cookie_suffix: str = "",
+    restore_projects: bool = False,
 ) -> FastAPI:
     """Create the authenticated FastAPI app hosting ACP WebSocket and workspace routes.
 
@@ -1024,6 +1209,10 @@ def create_acp_ws_app(
     ``config_loader`` returns the provider list for the API key routes, and
     ``credential_store`` is where Studio saves keys (default: the user key file).
     ``image_builder`` builds the bundled sandbox images Studio offers to build.
+    ``launch_token`` signs in one browser once, as the link Studio opens does.
+    ``browsers`` remembers signed-in browsers across restarts, and ``cookie_suffix``
+    keeps the cookies of two bridges on one host apart. ``restore_projects`` opens
+    the projects that were open when Studio last stopped, and saves them from then on.
     """
     origins = tuple(allowed_origins) if allowed_origins is not None else DEFAULT_ALLOWED_ORIGINS
     auth = ACPTransportAuth(
@@ -1032,12 +1221,18 @@ def create_acp_ws_app(
         session_ttl_seconds=session_ttl_seconds,
         tls_enabled=tls_enabled,
         allowed_origins=origins,
+        browsers=browsers,
+        cookie_suffix=cookie_suffix,
     )
+    if launch_token:
+        auth.add_launch_token(launch_token)
     limiter = SlidingWindowRateLimiter(
         max_requests=rate_limit_requests,
         window_seconds=rate_limit_window_seconds,
     )
     workspace = WorkspaceHolder(workspace_root, browse_start=browse_start)
+    opened = OpenProjects(workspace, persist=restore_projects)
+    opened.restore()
     dist_root: Path | None = None
     if studio_dist_dir is not None:
         candidate_dist = Path(studio_dist_dir).resolve()
@@ -1089,7 +1284,9 @@ def create_acp_ws_app(
     )
     layouts = LayoutStore()
     _register_auth_and_health_routes(app, auth, workspace)
-    _register_workspace_select_routes(app, auth, workspace, sandbox_pool, layouts)
+    _register_workspace_select_routes(app, auth, workspace, sandbox_pool, layouts, opened)
+    register_shown_route(app, auth, opened)
+    _register_workspace_scratch_route(app, auth, workspace, layouts, opened)
     _register_workspace_file_routes(app, auth, workspace)
     _register_workspace_symbol_route(app, auth, workspace)
     _register_workspace_image_route(app, auth, workspace)
@@ -1105,6 +1302,7 @@ def create_acp_ws_app(
     _register_thread_routes(app, auth, workspace, thread_service)
     _register_thread_action_routes(app, auth, workspace, thread_service)
     _register_thread_inbox_routes(app, auth, workspace, thread_service)
+    _register_thread_batch_routes(app, auth, workspace, thread_service)
     _register_thread_landing_routes(app, auth, workspace, thread_service)
     _register_folder_routes(app, auth, workspace, thread_service)
     _register_swarm_routes(app, auth, workspace, swarm_service)
@@ -1120,10 +1318,21 @@ def create_acp_ws_app(
         signature_policy=_image_signature_policy(config_loader or load_config),
     )
     register_sandbox_image_routes(app, auth, app.state.sandbox_images)
-    register_layout_routes(app, auth, layouts, lambda: workspace.root)
+    register_layout_routes(app, auth, layouts, lambda: workspace.project_root)
     register_extension_routes(app, auth, lambda: workspace.root, config_loader or load_config)
+    register_connection_routes(app, auth, lambda: workspace.root)
     if dist_root is not None:
         _register_studio_static_routes(app, dist_root)
+    acp_servers: set[ACPServer] = set()
+    register_activity_route(
+        app,
+        auth,
+        [
+            lambda: sum(server.running_turns for server in acp_servers),
+            lambda: thread_service.live_count,
+            lambda: int(runner.running),
+        ],
+    )
     _register_websocket_routes(
         app,
         auth,
@@ -1134,6 +1343,7 @@ def create_acp_ws_app(
         sandbox_pool,
         thread_service,
         swarm_service,
+        acp_servers,
     )
     return app
 

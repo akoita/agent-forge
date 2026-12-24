@@ -167,46 +167,7 @@ export function ChangesPane({
                 : `${order.length} to review in ${files.length} file${files.length === 1 ? "" : "s"}`}
           </span>
         </div>
-        <div className="changes-actions">
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={busy || allIds.length === 0}
-            onClick={() => onReview(allIds, true)}
-          >
-            <Check size={14} aria-hidden="true" /> Accept all
-          </button>
-          <button type="button" className="icon-button" aria-label="Close changes" onClick={onClose}>
-            <X size={16} aria-hidden="true" />
-          </button>
-        </div>
-      </header>
-      {worktree ? (
-        <div className="changes-mode changes-worktree">
-          <p className="changes-mode-help">
-            <GitBranch size={14} aria-hidden="true" /> This session works on its own branch{" "}
-            <code>{worktree.branch}</code>, in a separate worktree. Your folder does not change until you merge.
-            Reject undoes a change on the branch.
-          </p>
-          {worktree.onMerge ? (
-            <button
-              type="button"
-              className="btn-primary changes-merge"
-              disabled={busy || worktree.merging}
-              onClick={worktree.onMerge}
-            >
-              <GitMerge size={14} aria-hidden="true" />
-              {worktree.merging ? "Merging…" : "Merge into your branch"}
-            </button>
-          ) : null}
-          {worktree.blocked ? (
-            <div className="changes-mode-confirm" role="alert">
-              <span>{worktree.blocked.detail}</span>
-            </div>
-          ) : null}
-        </div>
-      ) : onSetStaged ? (
-        <div className="changes-mode">
+        {onSetStaged && !worktree ? (
           <div className="changes-mode-switch" role="radiogroup" aria-label="Where the agent writes">
             <button
               type="button"
@@ -236,16 +197,49 @@ export function ChangesPane({
               Staged
             </button>
           </div>
-          <p className="changes-mode-help">
-            {staged
-              ? "The agent works in a copy of the folder, and its servers run from the copy. Accept writes a change into your folder; Reject drops it from the copy."
-              : "The agent writes straight into your folder. Accept marks a change reviewed; Reject undoes it."}
-          </p>
-          {staged && workDir ? (
-            <p className="changes-mode-path" title={workDir}>
-              Copy: <code>{workDir}</code>
-            </p>
+        ) : null}
+        <div className="changes-actions">
+          {allIds.length > 0 ? (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy}
+              onClick={() => onReview(allIds, true)}
+            >
+              <Check size={14} aria-hidden="true" /> Accept all
+            </button>
           ) : null}
+          <button type="button" className="icon-button" aria-label="Close changes" onClick={onClose}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+      {worktree ? (
+        <div className="changes-mode changes-worktree">
+          <p className="changes-mode-help">
+            <GitBranch size={14} aria-hidden="true" /> This session works on its own branch{" "}
+            <code>{worktree.branch}</code>, in a separate worktree. Your folder does not change until you merge.
+            Reject undoes a change on the branch.
+          </p>
+          {worktree.onMerge ? (
+            <button
+              type="button"
+              className="btn-primary changes-merge"
+              disabled={busy || worktree.merging}
+              onClick={worktree.onMerge}
+            >
+              <GitMerge size={14} aria-hidden="true" />
+              {worktree.merging ? "Merging…" : "Merge into your branch"}
+            </button>
+          ) : null}
+          {worktree.blocked ? (
+            <div className="changes-mode-confirm" role="alert">
+              <span>{worktree.blocked.detail}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : onSetStaged && confirmDiscard ? (
+        <div className="changes-mode">
           {confirmDiscard ? (
             <div className="changes-mode-confirm" role="alert">
               <span>
@@ -269,9 +263,6 @@ export function ChangesPane({
           ) : null}
         </div>
       ) : null}
-      <p className="changes-keys" aria-hidden="true">
-        <kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> accept · <kbd>r</kbd> reject
-      </p>
 
       <div
         className="changes-body"
@@ -279,6 +270,26 @@ export function ChangesPane({
         aria-label="Hunks to review"
         onKeyDown={onKeyDown}
       >
+        {/* Help scrolls away with the list, so it never takes a bar of its own. */}
+        {onSetStaged && !worktree ? (
+          <>
+          <p className="changes-mode-help">
+            {staged
+              ? "The agent works in a copy of the folder, and its servers run from the copy. Accept writes a change into your folder; Reject drops it from the copy."
+              : "The agent writes straight into your folder. Accept marks a change reviewed; Reject undoes it."}
+          </p>
+          {staged && workDir ? (
+            <p className="changes-mode-path" title={workDir}>
+              Copy: <code>{workDir}</code>
+            </p>
+          ) : null}
+          </>
+        ) : null}
+        {order.length > 0 ? (
+      <p className="changes-keys" aria-hidden="true">
+        <kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> accept · <kbd>r</kbd> reject
+      </p>
+        ) : null}
         {order.length === 0 && !loading ? (
           <div className="changes-empty">
             <Check size={20} aria-hidden="true" />

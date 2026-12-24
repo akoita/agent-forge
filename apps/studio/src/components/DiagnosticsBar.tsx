@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { EditorDiagnostic, PreviewPort, VerificationSummary } from "../types/workspace";
+import type { EditorDiagnostic, PreviewPort } from "../types/workspace";
 
 interface DiagnosticsBarProps {
   activePath: string | null;
@@ -7,9 +7,6 @@ interface DiagnosticsBarProps {
   dirty: boolean;
   diagnostics: EditorDiagnostic[];
   statusMessage: string;
-  verification?: VerificationSummary;
-  terminalOpen?: boolean;
-  onToggleTerminal?: () => void;
   onSelectDiagnostic: (diag: EditorDiagnostic) => void;
   /** Servers the agent started in its sandbox. */
   previewPorts?: PreviewPort[];
@@ -17,9 +14,6 @@ interface DiagnosticsBarProps {
   runningProcesses?: number;
   processesOpen?: boolean;
   onToggleProcesses?: () => void;
-  /** Opens the verification panel from the Verify pill. */
-  onOpenVerification?: () => void;
-  verificationOpen?: boolean;
 }
 
 export function DiagnosticsBar({
@@ -28,24 +22,27 @@ export function DiagnosticsBar({
   dirty,
   diagnostics,
   statusMessage,
-  verification,
-  terminalOpen = false,
-  onToggleTerminal,
   onSelectDiagnostic,
   previewPorts = [],
   runningProcesses = 0,
   processesOpen = false,
   onToggleProcesses,
   onOpenPreview,
-  onOpenVerification,
-  verificationOpen = false,
 }: DiagnosticsBarProps) {
   const [expanded, setExpanded] = useState(false);
   const errors = diagnostics.filter((d) => d.severity === "error").length;
   const warnings = diagnostics.filter((d) => d.severity === "warning").length;
 
+  const lasting =
+    diagnostics.length > 0 ||
+    (Boolean(onOpenPreview) && previewPorts.length > 0) ||
+    Boolean(onToggleProcesses) ||
+    Boolean(activePath);
+  if (!lasting && !statusMessage) return null;
+
   return (
-    <footer className="studio-footer">
+    // A passing note floats, so the page does not move when it comes and goes.
+    <footer className={`studio-footer${lasting ? "" : " is-note"}`}>
       {expanded && diagnostics.length > 0 ? (
         <div className="diagnostics-drawer" role="region" aria-label="Problems">
           {diagnostics.map((diag, idx) => (
@@ -67,36 +64,17 @@ export function DiagnosticsBar({
 
       <div className="statusbar">
         <div className="statusbar-left">
-          <button
-            type="button"
-            className="statusbar-btn"
-            onClick={() => setExpanded((prev) => !prev)}
-            aria-expanded={expanded}
-          >
-            <span>Errors: {errors}</span>
-            <span>Warnings: {warnings}</span>
-          </button>
-          {verification && onOpenVerification ? (
+          {diagnostics.length > 0 ? (
             <button
               type="button"
-              className={`verification-pill verification-${verification.status}`}
-              title={`${verification.detail}. Open the verification log`}
-              aria-expanded={verificationOpen}
-              onClick={onOpenVerification}
+              className="statusbar-btn statusbar-problems"
+              onClick={() => setExpanded((prev) => !prev)}
+              aria-expanded={expanded}
+              title="Show the problems in open files"
             >
-              Verify: {verification.status}
-            </button>
-          ) : verification ? (
-            <span
-              className={`verification-pill verification-${verification.status}`}
-              title={verification.detail}
-            >
-              Verify: {verification.status}
-            </span>
-          ) : null}
-          {onToggleTerminal ? (
-            <button type="button" className="statusbar-btn" onClick={onToggleTerminal}>
-              {terminalOpen ? "Terminal: Open" : "Terminal"}
+              {errors > 0 ? <span>Errors: {errors}</span> : null}
+              {warnings > 0 ? <span>Warnings: {warnings}</span> : null}
+              {errors + warnings === 0 ? <span>Notes: {diagnostics.length}</span> : null}
             </button>
           ) : null}
           {onOpenPreview && previewPorts.length > 0 ? (
@@ -136,9 +114,7 @@ export function DiagnosticsBar({
               <span>{language}</span>
               <span>{dirty ? "Modified" : "Saved"}</span>
             </>
-          ) : (
-            <span>No active editor</span>
-          )}
+          ) : null}
         </div>
       </div>
     </footer>

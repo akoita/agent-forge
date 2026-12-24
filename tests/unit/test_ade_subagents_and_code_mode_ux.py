@@ -312,8 +312,8 @@ def test_refusal_fallback_becomes_a_thought_line() -> None:
         timestamp="2026-12-11T00:00:00Z",
         run_id="r1",
         type="model.fallback",
-        data={"from": "claude-sonnet-5-5", "to": "claude-opus-5-5", "reason": "declined"},
+        data={"from": "claude-sonnet-5-6", "to": "claude-opus-5-6", "reason": "declined"},
     )
     [update] = map_stream_event_to_acp_updates(event, "sess-1")
     assert update["update"]["sessionUpdate"] == "agent_thought_chunk"
-    assert "continuing on claude-opus-5-5" in update["update"]["content"]["text"]
+    assert "continuing on claude-opus-5-6" in update["update"]["content"]["text"]

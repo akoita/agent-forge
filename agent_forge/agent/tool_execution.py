@@ -22,6 +22,8 @@ from agent_forge.agent.journal import (
     is_side_effecting_tool,
 )
 from agent_forge.agent.models import AgentRun, ToolInvocation
+from agent_forge.agent.private_details import screen_outgoing
+from agent_forge.agent.tool_progress import ToolProgress, report_progress
 from agent_forge.llm.base import Message, Role, ToolCall
 from agent_forge.llm.errors import ToolExecutionError
 from agent_forge.observability import (
@@ -29,6 +31,7 @@ from agent_forge.observability import (
 )
 from agent_forge.orchestration.events import EventBus, EventType
 from agent_forge.sandbox import output_stream
+from agent_forge.sandbox.base import mask_secrets
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -460,6 +463,7 @@ async def _check_approval(
         ``None`` when the call was denied.
     """
     from agent_forge.agent.approvals import ApprovalGate as _ApprovalGate
+    from agent_forge.agent.approvals import journal_allowed_change
     from agent_forge.tools.base import ToolResult
 
     arguments = dict(tool_call.arguments)
@@ -489,6 +493,27 @@ async def _check_approval(
             )
             return None
         arguments = outcome.arguments
+
+    not_sent = screen_outgoing(
+        tool,
+        arguments,
+        run.messages,
+        person_sees_it=approval_gate is not None
+        and approval_gate.person_decides(tool_call.name, arguments, tool=tool),
+    )
+    if not_sent is not None:
+        await _record_tool_outcome(
+            run,
+            tool_call,
+            not_sent,
+            idempotency_key=idempotency_key,
+            side_effecting=side_effecting,
+            reused=False,
+            timestamp=datetime.now(UTC),
+            journal=journal,
+            event_bus=event_bus,
+        )
+        return None
 
     active_gate = approval_gate
     if active_gate is None:
@@ -531,6 +556,7 @@ async def _check_approval(
         },
     )
     if decision.approved:
+        journal_allowed_change(journal, request, decision, run.iterations)
         return arguments
 
     denial_msg = f"Approval denied ({request.category}): {request.reason}" + (
@@ -767,15 +793,23 @@ async def _execute_with_retry(
             if getattr(tool, "name", "") == "execute_code":
                 call_args.setdefault("_tool_call_id", getattr(tool_call, "id", ""))
             if event_bus is not None and getattr(tool, "streams_output", False):
-                async with _live_tool_output(event_bus, run.id, tool_call):
-                    return await tool.execute(  # type: ignore[attr-defined, no-any-return]
+                async with _live_tool_output(
+                    event_bus,
+                    run.id,
+                    tool_call,
+                    sandbox,
+                    limit_seconds=_time_limit(tool, call_args, sandbox),
+                ):
+                    result = await tool.execute(  # type: ignore[attr-defined]
                         call_args,
                         sandbox,
                     )
-            return await tool.execute(  # type: ignore[attr-defined, no-any-return]
-                call_args,
-                sandbox,
-            )
+            else:
+                result = await tool.execute(  # type: ignore[attr-defined]
+                    call_args,
+                    sandbox,
+                )
+            return _masked(result, sandbox)
 
         except ToolExecutionError as exc:
             if attempt < _TOOL_MAX_RETRIES:
@@ -851,18 +885,59 @@ _LIVE_OUTPUT_FLUSH_S = 0.1
 _LIVE_OUTPUT_MAX_CHARS = 64_000
 
 
+def _sandbox_secrets(sandbox: object) -> tuple[str, ...]:
+    """The sandbox's own credentials; none for a sandbox that keeps none."""
+    reader = getattr(sandbox, "secret_values", None)
+    values = reader() if callable(reader) else ()
+    if not isinstance(values, (tuple, list)):
+        return ()  # a test double, not a real sandbox
+    return tuple(v for v in values if isinstance(v, str) and v)
+
+
+def _masked(result: ToolResult, sandbox: Sandbox) -> ToolResult:
+    """*result* with the sandbox's own credentials masked (#753).
+
+    A process can print its environment or a generated settings file that
+    holds the per-run egress proxy password; it must not reach the model,
+    the transcript or a client.
+    """
+    secrets = _sandbox_secrets(sandbox)
+    if not secrets:
+        return result
+    output = mask_secrets(result.output, secrets)
+    error = mask_secrets(result.error, secrets) if result.error else result.error
+    if output == result.output and error == result.error:
+        return result
+    return replace(result, output=output, error=error)
+
+
+def _time_limit(tool: object, arguments: dict[str, Any], sandbox: Sandbox) -> float | None:
+    """When *tool* stops this call, if it says so."""
+    reader = getattr(tool, "time_limit_seconds", None)
+    limit = reader(arguments, sandbox) if callable(reader) else None
+    return float(limit) if isinstance(limit, int | float) else None
+
+
 @contextlib.asynccontextmanager
 async def _live_tool_output(
     bus: EventBus,
     run_id: str,
     tool_call: object,
+    sandbox: Sandbox | None = None,
+    *,
+    limit_seconds: float | None = None,
 ) -> AsyncIterator[None]:
     """Publish ``TOOL_OUTPUT`` deltas for the output a tool streams while it runs.
 
     Chunks are batched every 100 ms, and streaming stops after 64,000
     characters per call. The last batch is published before this context
     exits, so every delta precedes the call's ``TOOL_COMPLETED``.
+
+    ``TOOL_PROGRESS`` says every few seconds how long the call has run and
+    whether output or network data still arrives, so a client can tell a slow
+    command from a stuck one.
     """
+    progress = ToolProgress(sandbox, limit_seconds)
     pending: list[str] = []
     state = {"sent": 0, "capped": False}
     base = {
@@ -871,6 +946,7 @@ async def _live_tool_output(
     }
 
     def _sink(text: str) -> None:
+        progress.add_output(text)
         if state["capped"]:
             return
         room = _LIVE_OUTPUT_MAX_CHARS - state["sent"]
@@ -884,6 +960,8 @@ async def _live_tool_output(
         if pending:
             delta = "".join(pending)
             pending.clear()
+            if sandbox is not None:
+                delta = mask_secrets(delta, _sandbox_secrets(sandbox))
             await _emit(bus, EventType.TOOL_OUTPUT, run_id, {**base, "delta": delta})
 
     async def _pump() -> None:
@@ -892,11 +970,17 @@ async def _live_tool_output(
             await _flush()
 
     pump = asyncio.create_task(_pump())
+    report = asyncio.create_task(
+        report_progress(
+            lambda data: _emit(bus, EventType.TOOL_PROGRESS, run_id, {**base, **data}),
+            progress,
+        )
+    )
     try:
         with output_stream.streaming(_sink):
             yield
     finally:
-        pump.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await pump
+        for task in (pump, report):
+            task.cancel()
+        await asyncio.gather(pump, report, return_exceptions=True)
         await _flush()

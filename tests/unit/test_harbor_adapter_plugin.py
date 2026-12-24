@@ -182,7 +182,7 @@ async def test_live_profile_without_credential_fails_before_running(
         await run_in_environment(
             "anything",
             fake_env,
-            HarborRunSettings(model_name="gemini-4-hydrogen"),
+            HarborRunSettings(model_name="gemini-helium"),
             cfg=load_config(),
         )
     assert fake_env.commands == []

@@ -27,7 +27,9 @@ except ImportError as exc:
 
 from agent_forge import __version__
 from agent_forge.agent.models import AgentConfig
+from agent_forge.agent.receipt import run_receipt
 from agent_forge.config import USER_CONFIG_DIR, ForgeConfig, load_config
+from agent_forge.observability.cost import build_pricing_overrides
 from agent_forge.orchestration.event_stream import (
     JournalEventSink,
     RunEventStream,
@@ -39,6 +41,8 @@ from agent_forge.orchestration.worker import Worker
 from agent_forge.profiles import AgentProfile, load_profiles
 from agent_forge_cloud.service.control_plane import ControlPlaneService
 from agent_forge_cloud.service.control_plane_router import build_control_plane_router
+from agent_forge_cloud.service.conversations import ConversationService
+from agent_forge_cloud.service.conversations_router import build_conversations_router
 from agent_forge_cloud.service.models import (
     ErrorResponse,
     HealthResponse,
@@ -47,6 +51,7 @@ from agent_forge_cloud.service.models import (
     ReportTarget,
     RunArtifactRef,
     RunError,
+    RunReceipt,
     RunReport,
     RunRequest,
     RunStatus,
@@ -125,6 +130,7 @@ class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
             poll_interval=0.05,
         )
         self._recovery_task: asyncio.Task[None] | None = None
+        self._conversations = ConversationService(self)
 
     async def start(self) -> None:
         """Start persistence hydration, dispatch recovery, and the background worker."""
@@ -150,6 +156,7 @@ class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
                 raise ValueError(msg)
             self._resolved_persona = self._profile_registry[self._persona_id]
         await self._event_sink.attach(self._event_bus)
+        self._conversations.load()
         await self.recover_runs(reclaim_all_running=True)
         await self._worker.start()
         self._recovery_task = asyncio.create_task(self._recovery_loop())
@@ -161,6 +168,7 @@ class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
             with contextlib.suppress(asyncio.CancelledError):
                 await self._recovery_task
             self._recovery_task = None
+        await self._conversations.stop()
         try:
             await self._worker.stop()
         finally:
@@ -413,6 +421,44 @@ class HostedRunService(RunAccessMixin, RunSourceMixin, RunExecutionMixin):
                 source_digest=record.request.source.source_digest,
             ).model_dump()
         return RunReport.model_validate(payload)
+
+    def get_receipt(
+        self,
+        run_id: str,
+        *,
+        headers: dict[str, str] | None = None,
+        request_origin: str | None = None,
+        user_agent: str | None = None,
+    ) -> RunReceipt:
+        """Return what a finished run changed, ran, verified and cost.
+
+        Raises:
+            KeyError: The run is unknown.
+            RuntimeError: It has not ended, or ended before the agent started.
+        """
+        client_service_id, _ = self._authenticate_headers(
+            headers,
+            request_origin=request_origin,
+            user_agent=user_agent,
+        )
+        record = self._require_record(run_id)
+        self._authorize_run_access(
+            record,
+            client_service_id=client_service_id,
+            request_origin=request_origin,
+            user_agent=user_agent,
+        )
+        if record.status not in TERMINAL_RUN_STATUSES:
+            raise RuntimeError("run_not_completed")
+        receipt = run_receipt(
+            run_id,
+            pricing_overrides=build_pricing_overrides(self._config),
+            workspace_root=str(record.workspace_dir),
+            base_dir=self._runs_dir,
+        )
+        if receipt is None:
+            raise RuntimeError("run_never_started")
+        return RunReceipt(run_id=run_id, **receipt)
 
     def get_logs(
         self,
@@ -835,7 +881,13 @@ def create_app(
     app.state.service = service
     app.state.control_plane = control_plane
 
-    protected_prefixes = ("/v1/runs", "/v1/systems", "/v1/system-runs", "/v1/control-plane")
+    protected_prefixes = (
+        "/v1/runs",
+        "/v1/conversations",
+        "/v1/systems",
+        "/v1/system-runs",
+        "/v1/control-plane",
+    )
 
     @app.middleware("http")
     async def require_hosted_auth(http_request: Request, call_next: Any) -> Any:
@@ -874,5 +926,6 @@ def create_app(
         )
 
     app.include_router(build_runs_router(service))
+    app.include_router(build_conversations_router(service._conversations))
     app.include_router(build_control_plane_router(service, control_plane))
     return app

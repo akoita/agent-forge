@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from agent_forge.llm.base import LLMConfig, Message, Role
 from agent_forge.observability.cost import lookup_model_pricing
 from agent_forge.orchestration.super_agent import (
+    _ANSWER_KINDS,
     _DESTRUCTIVE_KEYWORDS,
     ProjectContextSnapshot,
     ProjectInput,
@@ -31,7 +32,7 @@ from agent_forge.orchestration.super_agent import (
     TicketPlannerFn,
     heuristic_repartition,
 )
-from agent_forge.orchestration.super_agent_work import _ANSWER_KINDS, CHECK_COMMAND_KEY
+from agent_forge.orchestration.super_agent_work import CHECK_COMMAND_KEY
 from agent_forge.token_budget import DEFAULT_TICKET_STEPS, DEFAULT_TICKET_TOKENS
 
 if TYPE_CHECKING:

@@ -40,6 +40,28 @@ SAFE_GIT_CONFIG: tuple[str, ...] = (
 )
 
 
+def isolated_git_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """Return a minimal environment for a harness-owned git command.
+
+    Only ``PATH`` is inherited. The system and global git config are ignored,
+    so the user's hooks, filters and credential helpers never run, and git
+    never prompts. Use it for repositories the harness creates or manages,
+    such as worktrees and verification checkouts.
+
+    Args:
+        extra: Variables to add on top, such as an author identity.
+    """
+    env = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+    if extra:
+        env.update(extra)
+    return env
+
+
 class UnsafeGitDirError(PermissionError):
     """The workspace's git dir may have been redirected from inside a sandbox."""
 

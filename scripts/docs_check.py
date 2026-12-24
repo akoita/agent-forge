@@ -8,6 +8,7 @@ Errors (exit 1):
 - the feature catalog (docs/features/README.md) has no Feature and Status
   columns, or a row uses a status outside available, partial, planned, retired;
 - a page in docs/features/ is not linked from the catalog;
+- a page in docs/guide/ is not linked from docs/guide/README.md;
 - a page in docs/engineering/ is not linked from AGENTS.md or
   docs/engineering/README.md.
 
@@ -29,6 +30,7 @@ STATUSES = ("available", "partial", "planned", "retired")
 FEATURE_PAGE_LINES = 150
 FEATURES_DIR = "docs/features"
 ENGINEERING_DIR = "docs/engineering"
+GUIDE_DIR = "docs/guide"
 
 DEFAULT_EXCLUDES = (
     "**/node_modules/**",
@@ -231,6 +233,22 @@ def check_engineering(root: Path) -> list[Problem]:
     return problems
 
 
+def check_guide(root: Path) -> list[Problem]:
+    """Validate that every page of the user guide is linked from its index."""
+    directory = root / GUIDE_DIR
+    linked = linked_files(root, directory / "README.md")
+    return [
+        Problem(
+            "error",
+            page.relative_to(root).as_posix(),
+            0,
+            f"page is not linked from {GUIDE_DIR}/README.md",
+        )
+        for page in sorted(directory.glob("*.md"))
+        if page.name != "README.md" and page.resolve() not in linked
+    ]
+
+
 def check(root: Path, patterns: list[str]) -> list[Problem]:
     """Run all documentation checks under ``root``."""
     resolved_root = root.resolve()
@@ -243,6 +261,7 @@ def check(root: Path, patterns: list[str]) -> list[Problem]:
         *check_links(resolved_root, pages),
         *check_catalog(resolved_root),
         *check_engineering(resolved_root),
+        *check_guide(resolved_root),
     ]
 
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GitStatusEntry, GitStatusResponse, TreeEntry, WorkspaceTransport } from "../types/workspace";
 
 const WATCH_BATCH_MS = 150;
@@ -20,15 +20,22 @@ export function useWorkspaceTree(
   // The whole status, for the repository card in the top bar.
   const [git, setGit] = useState<GitStatusResponse | null>(null);
 
+  // An answer about another folder than the one on screen is dropped.
+  const latest = useRef(client);
+  latest.current = client;
+
   const refreshGit = useCallback(async () => {
     const status = await client.getGitStatus();
+    if (latest.current !== client) return;
     setBranch(status.branch);
     setGitEntries(status.entries);
     setGit(status);
   }, [client]);
 
   const loadWorkspace = useCallback(async () => {
+    if (latest.current !== client) return;
     const [tree] = await Promise.all([client.listTree("", 6), refreshGit()]);
+    if (latest.current !== client) return;
     setEntries(tree);
     await syncTabs();
   }, [client, refreshGit, syncTabs]);
@@ -51,7 +58,7 @@ export function useWorkspaceTree(
       const paths = pending;
       pending = new Set<string>();
       timer = undefined;
-      void Promise.all([client.listTree("", 6).then(setEntries), refreshGit(), syncTabs(paths)]).catch(() => {
+      void Promise.all([client.listTree("", 6).then((tree) => latest.current === client && setEntries(tree)), refreshGit(), syncTabs(paths)]).catch(() => {
         // A failed refresh is retried on the next change event.
       });
     };

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -135,3 +136,43 @@ async def test_non_repository_is_left_alone(tmp_path: Path) -> None:
     plain = tmp_path / "plain"
     plain.mkdir()
     assert await hide_git_history(HostEnv(plain), tmp_path / "host") is None
+
+
+@pytest.mark.asyncio
+async def test_restore_does_not_depend_on_cp(
+    repo_with_future_fix: tuple[Path, str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """BusyBox ``cp -Rn`` copies nothing into an existing tree and exits 0."""
+    repo, _base, fix = repo_with_future_fix
+    env = HostEnv(repo)
+    hidden = await hide_git_history(env, tmp_path / "host")
+    assert hidden is not None
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    (fake_bin / "cp").write_text("#!/bin/sh\nexit 0\n")
+    (fake_bin / "cp").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake_bin}:{os.environ['PATH']}")
+
+    await restore_git_objects(env, hidden)
+    assert _has_object(repo, fix)
+
+
+@pytest.mark.asyncio
+async def test_incomplete_restore_raises(
+    repo_with_future_fix: tuple[Path, str, str], tmp_path: Path
+) -> None:
+    repo, _base, _fix = repo_with_future_fix
+    env = HostEnv(repo)
+    hidden = await hide_git_history(env, tmp_path / "host")
+    assert hidden is not None
+    # A copy that lost the later commits: archive the pruned objects instead.
+    subprocess.run(  # noqa: S603
+        ["tar", "-C", str(repo), "-cf", str(hidden.host_tar), ".git/objects"],  # noqa: S607
+        check=True,
+    )
+
+    with pytest.raises(RuntimeError, match="original refs readable"):
+        await restore_git_objects(env, hidden)

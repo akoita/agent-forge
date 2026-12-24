@@ -85,7 +85,7 @@ class TestCostTable:
             "gemini-2.0-flash",
             "gemini-3.1-flash-lite-preview",
             "gemini-3.8-flash",
-            "gemini-4-hydrogen",
+            "gemini-helium",
             "gemini-4-neon",
             "gemini-4-carbon",
             "gemini-4-argon",
@@ -96,8 +96,8 @@ class TestCostTable:
             "claude-sonnet-4-20250514",
             "claude-sonnet-4-6",
             "claude-opus-4-6",
-            "claude-sonnet-5-5",
-            "claude-opus-5-5",
+            "claude-sonnet-5-6",
+            "claude-opus-5-6",
             "claude-fable-5-2",
             "claude-haiku-5-5",
         ],
@@ -108,10 +108,10 @@ class TestCostTable:
     def test_all_prices_have_required_keys(self) -> None:
         for model in [
             "gemini-2.0-flash",
-            "gemini-4-hydrogen",
+            "gemini-helium",
             "gemini-4-carbon",
             "gpt-6.2-sol",
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
         ]:
             prices = COST_TABLE[model]
             assert prices["input_cost_per_token"] > 0, f"{model} input price should be > 0"
@@ -321,3 +321,11 @@ class TestSaveSummary:
             nested = Path(tmpdir) / "nested" / "runs"
             path = save_summary(run, tracker, base_dir=nested)
             assert path.exists()
+
+
+def test_gateway_claude_ids_written_with_a_dot_are_priced() -> None:
+    from agent_forge.observability.cost import lookup_model_pricing
+
+    gateway = lookup_model_pricing("anthropic/claude-sonnet-5.6")
+    assert gateway == lookup_model_pricing("claude-sonnet-5-6")
+    assert gateway is not None

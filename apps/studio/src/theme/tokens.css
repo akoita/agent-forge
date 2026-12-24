@@ -38,7 +38,9 @@
   --motion-enter: 160ms cubic-bezier(0.2, 0, 0, 1);
 
   /* Shell sizes */
-  --topbar-height: 44px;
+  --topbar-height: 40px;
+  /* The header row of every column, so their bottom lines meet. */
+  --header-height: 34px;
   --statusbar-height: 28px;
 
   /* Dark palette */

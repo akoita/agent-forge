@@ -2,11 +2,15 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentPanelProps } from "../components/AgentPanel";
+import { ChatPanel } from "../components/ChatPanel";
 import {
-  SuperAgentPanel,
+  cardSubtitle,
   cardsAfterReply,
   formatElapsed,
+  problemSummary,
   threadIdOf,
+  ThreadsMenu,
+  earlierSentence,
   updateSentence,
 } from "../components/SuperAgentPanel";
 import type { ToolCallEntry } from "../components/ToolCallCard";
@@ -23,6 +27,7 @@ function thread(overrides: Partial<SuperThread> = {}): SuperThread {
     unchecked: false,
     detail: "",
     current_step: "shell pytest -q",
+    chat_id: "sess_sup",
     steps: 4,
     attempts: 1,
     branch: "",
@@ -57,15 +62,18 @@ function chat(overrides: Partial<AgentPanelProps> = {}): AgentPanelProps {
     onCancelTurn: vi.fn(),
     onRespondPermission: vi.fn(),
     onOpenLocation: vi.fn(),
+    turnRole: "supervisor",
+    onTurnRoleChange: vi.fn(),
     ...overrides,
   };
 }
 
-function renderPanel(props: Partial<Parameters<typeof SuperAgentPanel>[0]> = {}) {
+function renderPanel(props: Partial<Parameters<typeof ChatPanel>[0]> = {}) {
   const handlers = {
     onSelectThread: vi.fn(),
     onMessageThread: vi.fn(),
     onApproveThread: vi.fn(),
+    onAnswerHostRequest: vi.fn(),
     onCancelThread: vi.fn(),
     onIntegrateThread: vi.fn(),
     onOpenThreadPullRequest: vi.fn(),
@@ -75,10 +83,9 @@ function renderPanel(props: Partial<Parameters<typeof SuperAgentPanel>[0]> = {})
     onPull: vi.fn(),
     onReviewThreadDiff: vi.fn(),
     onSaveSettings: vi.fn(),
-    onClose: vi.fn(),
   };
   render(
-    <SuperAgentPanel
+    <ChatPanel
       chat={chat()}
       threads={[]}
       counts={{}}
@@ -116,17 +123,11 @@ describe("SuperAgentPanel", () => {
     const user = userEvent.setup();
     const sendPrompt = vi.fn();
     renderPanel({ chat: chat({ onSendPrompt: sendPrompt }) });
-    expect(screen.getByRole("complementary", { name: "Super-Agent" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Chat" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Threads" })).not.toBeInTheDocument();
-    // No session picker, usage meter or receipts: just the conversation.
-    expect(screen.queryByLabelText("ACP Session")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New chat" })).toHaveAttribute(
-      "title",
-      expect.stringMatching(/threads keep running/i),
-    );
     expect(screen.queryByText(/Plan tickets/)).not.toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: /prompt/i }), "Add a health route{Enter}");
-    expect(sendPrompt).toHaveBeenCalledWith("Add a health route", [], []);
+    expect(sendPrompt).toHaveBeenCalledWith("Add a health route", [], [], "supervisor");
   });
 
   it("lists threads with live status, current step and counts", async () => {
@@ -148,10 +149,11 @@ describe("SuperAgentPanel", () => {
       counts: { running: 1, ready: 1, needs_you: 1 },
     });
     // The summary sits in the header; the list stays closed until opened.
-    const toggle = screen.getByRole("button", { name: /All threads/ });
-    expect(screen.getByRole("complementary", { name: "Super-Agent" }).querySelector(".agent-panel-header")).toContainElement(toggle);
+    const toggle = screen.getByRole("button", { name: /^Threads/ });
+    expect(screen.getByRole("complementary", { name: "Chat" }).querySelector(".agent-panel-header")).toContainElement(toggle);
     expect(screen.queryByRole("region", { name: "Threads" })).not.toBeInTheDocument();
-    expect(toggle).toHaveTextContent("1 working");
+    // What needs you comes first; the other counts are in the menu.
+    expect(toggle).toHaveTextContent("1 needs you");
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     const list = screen.getByRole("region", { name: "Threads" });
@@ -205,15 +207,37 @@ describe("SuperAgentPanel", () => {
 
     await user.click(within(view).getByRole("button", { name: /Review diff/ }));
     expect(handlers.onReviewThreadDiff).toHaveBeenCalledWith(summary);
-    await user.click(within(view).getByRole("button", { name: /^Merge$/ }));
+    await user.click(within(view).getByRole("button", { name: /More ways to bring in/ }));
+    await user.click(screen.getByRole("menuitem", { name: /Merge with git/ }));
     expect(handlers.onIntegrateThread).toHaveBeenCalledWith(summary.id);
     await user.click(within(view).getByRole("button", { name: /Open PR/ }));
     expect(handlers.onOpenThreadPullRequest).toHaveBeenCalledWith(summary.id);
     expect(within(view).getByText(/runs again in this thread, from your current files/)).toBeInTheDocument();
     await user.type(within(view).getByLabelText("Message thread Add health route"), "Also add a test{Enter}");
     expect(handlers.onMessageThread).toHaveBeenCalledWith(summary.id, "Also add a test");
-    await user.click(within(view).getByRole("button", { name: /Close/ }));
+    // The tab names and closes the thread: the view repeats neither.
+    expect(within(view).queryByRole("button", { name: /Close/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Close thread Add health route" }));
     expect(handlers.onSelectThread).toHaveBeenCalledWith(null);
+  });
+
+  it("shows why a thread's check failed, not only its exit code", () => {
+    const summary = thread({ status: "needs_you", live: false, detail: "Verification failed after 2 attempt(s)" });
+    const detail: SuperThreadDetail = {
+      ...summary,
+      goal: "Fix it.",
+      follow_ups: [],
+      pending_notes: [],
+      verification_summary: "Independent check failed (exit 1): `mvn -q test`",
+      check_output: "[ERROR] Tests run: 5, Failures: 1",
+      blocked_reason: "",
+      activity: [],
+      conversation: [],
+    };
+    renderPanel({ threads: [summary], selectedThreadId: summary.id, threadDetail: detail });
+    const view = screen.getByLabelText("Thread Add health route");
+    expect(within(view).getByText("Check output")).toBeInTheDocument();
+    expect(within(view).getByText("[ERROR] Tests run: 5, Failures: 1")).toBeInTheDocument();
   });
 
   it("lets the user approve a waiting thread and stop a running one", async () => {
@@ -223,6 +247,64 @@ describe("SuperAgentPanel", () => {
     await user.click(screen.getByRole("button", { name: /Let it run/ }));
     expect(handlers.onApproveThread).toHaveBeenCalledWith(waiting.id);
     expect(screen.getByText(/Sending approves this thread/)).toBeInTheDocument();
+  });
+
+  it("shows how long the running command takes and what it prints", () => {
+    const running = thread({
+      status: "running",
+      live: true,
+      current_step: "run_shell scripts/check",
+      step_progress: "Running for 2m 10s, stops by itself at 5m. 34.1 MB downloaded, still arriving.",
+      step_output: "downloading toolchain",
+    });
+    renderPanel({ threads: [running], selectedThreadId: running.id });
+    const view = screen.getByLabelText(`Thread ${running.title}`);
+    expect(within(view).getByText(/34.1 MB downloaded, still arriving/)).toBeInTheDocument();
+    expect(within(view).getByLabelText("Live output")).toHaveTextContent("downloading toolchain");
+  });
+
+  it("shows a thread's network request and passes the answer with its id", async () => {
+    const user = userEvent.setup();
+    const asking = thread({
+      status: "needs_you",
+      live: true,
+      detail: "Asks to reach upload.wikimedia.org: Fetch the test image.",
+      host_request: {
+        id: "req123",
+        hosts: ["upload.wikimedia.org"],
+        reason: "Fetch the test image.",
+        asked_at: 1,
+        expires_at: 601,
+      },
+    });
+    const handlers = renderPanel({ threads: [asking], selectedThreadId: asking.id });
+    const card = screen.getByRole("alert", { name: "Network request" });
+    expect(within(card).getByText(/Wants to reach upload.wikimedia.org/)).toBeInTheDocument();
+    expect(within(card).getByText(/only until this run ends/)).toBeInTheDocument();
+    // Its own answer replaces "Let it run", which would not apply to a running thread.
+    expect(screen.queryByRole("button", { name: /Let it run/ })).toBeNull();
+    await user.click(within(card).getByRole("button", { name: /Allow for this run/ }));
+    expect(handlers.onAnswerHostRequest).toHaveBeenCalledWith(asking.id, true, "req123");
+    await user.click(within(card).getByRole("button", { name: /Decline/ }));
+    expect(handlers.onAnswerHostRequest).toHaveBeenCalledWith(asking.id, false, "req123");
+  });
+
+  it("says on the card what a running thread waits for, not Starting", () => {
+    const detail = "Asks to reach repo.example.org: Download the test plugin.";
+    const asking = thread({ status: "needs_you", live: true, current_step: "", detail });
+    expect(cardSubtitle(asking)).toBe(detail);
+    const starting = thread({ status: "running", live: true, current_step: "", detail: "" });
+    expect(cardSubtitle(starting)).toBe("Starting");
+    const working = thread({ status: "running", live: true, current_step: "Reading files" });
+    expect(cardSubtitle(working)).toBe("Reading files");
+  });
+
+  it("marks a research thread as read-only and says it cannot run commands", () => {
+    const research = thread({ kind: "research", title: "Check network" });
+    renderPanel({ threads: [research], selectedThreadId: research.id });
+    const view = screen.getByLabelText("Thread Check network");
+    const kind = within(view).getByText("research, read-only");
+    expect(kind).toHaveAttribute("title", expect.stringContaining("cannot run commands"));
   });
 
   it("explains a quota failure and retries it on another model", async () => {
@@ -253,9 +335,9 @@ describe("SuperAgentPanel", () => {
             id: "model",
             name: "Model",
             type: "select",
-            currentValue: "gemini-4-hydrogen",
+            currentValue: "gemini-helium",
             options: [
-              { value: "gemini-4-hydrogen", name: "Gemini hydrogen" },
+              { value: "gemini-helium", name: "Gemini Helium" },
               { value: "claude-haiku-5-5", name: "Haiku" },
             ],
           },
@@ -323,18 +405,18 @@ describe("SuperAgentPanel", () => {
       },
     });
     expect(screen.queryByLabelText("Check each thread with")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Thread settings" }));
+    await user.click(screen.getByRole("button", { name: /^Threads/ }));
     expect(screen.getByText(/claude-haiku-5-5/)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Check each thread with"), "pytest -q");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(handlers.onSaveSettings).toHaveBeenCalledWith("pytest -q", "ask", "off");
-    await user.click(screen.getByRole("button", { name: "Thread settings" }));
+    await user.click(screen.getByRole("button", { name: /^Threads/ }));
     await user.click(screen.getByLabelText("Open a pull request"));
     expect(screen.getByText(/Your checkout is not touched/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(handlers.onSaveSettings).toHaveBeenLastCalledWith(null, "pull_request", "off");
     // Threads have no network unless the user picks the registries (#636).
-    await user.click(screen.getByRole("button", { name: "Thread settings" }));
+    await user.click(screen.getByRole("button", { name: /^Threads/ }));
     expect(screen.getByLabelText("No network")).toBeChecked();
     await user.click(screen.getByLabelText("Package registries only"));
     expect(screen.getByText(/Nothing else is reachable/)).toBeInTheDocument();
@@ -388,7 +470,8 @@ describe("SuperAgentPanel", () => {
     // The card is not repeated in the update; its own buttons act.
     expect(screen.getAllByLabelText(/Thread card/)).toHaveLength(1);
     expect(screen.getByText("agent-forge/super/tkt-aaaaaaaaaa")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^Merge$/ }));
+    await user.click(screen.getByRole("button", { name: "More ways to bring in Add health route" }));
+    await user.click(screen.getByRole("menuitem", { name: /Merge with git/ }));
     expect(handlers.onIntegrateThread).toHaveBeenCalledWith(ready.id);
     await user.click(screen.getByRole("button", { name: /^Open$/ }));
     expect(handlers.onSelectThread).toHaveBeenCalledWith(ready.id);
@@ -429,9 +512,11 @@ describe("SuperAgentPanel", () => {
       merge_blocked: "You have staged changes to README.md and app.py. Commit or unstage them first.",
     });
     const handlers = renderPanel({ threads: [ready] });
-    const merge = screen.getByRole("button", { name: /^Merge$/ });
+    expect(screen.queryByText(/You have staged changes/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /More ways to bring in/ }));
+    const merge = screen.getByRole("menuitem", { name: /Merge with git/ });
     expect(merge).toBeDisabled();
-    expect(screen.getByText(/Merge waits: You have staged changes/)).toBeInTheDocument();
+    expect(merge).toHaveTextContent("Waits: You have staged changes to README.md and app.py.");
     expect(screen.queryByRole("button", { name: /Stash/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Open PR/ }));
     expect(handlers.onOpenThreadPullRequest).toHaveBeenCalledWith(ready.id);
@@ -466,33 +551,33 @@ describe("SuperAgentPanel", () => {
     });
     renderPanel({ threads: [ready] });
     expect(screen.getByRole("link", { name: /View pull request/ })).toHaveAttribute("href", "https://github.com/o/r/pull/7");
-    expect(screen.queryByRole("button", { name: /^Merge$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Merge/ })).not.toBeInTheDocument();
   });
 
-  it("puts Open PR first with a GitHub remote, and Apply first without one", async () => {
+  it("puts Open PR first with a GitHub remote, and one Apply line without one", async () => {
     const user = userEvent.setup();
     const ready = thread({ status: "ready", live: false, branch: "agent-forge/super/tkt-aaaaaaaaaa" });
     const handlers = renderPanel({ threads: [ready], folder: { git: true, remote: "github", branch: "main" } });
-    let buttons = within(screen.getByLabelText(`Thread card ${ready.title}`))
-      .getAllByRole("button")
-      .map((b) => b.textContent?.trim());
-    expect(buttons.indexOf("Open PR")).toBeLessThan(buttons.indexOf("Apply to my files"));
-    await user.click(screen.getByRole("button", { name: /Apply to my files/ }));
+    const card = () => within(screen.getByLabelText(`Thread card ${ready.title}`));
+    expect(card().getByRole("button", { name: "Open PR" })).toHaveClass("super-btn-primary");
+    expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
+    await user.click(card().getByRole("button", { name: /More ways/ }));
+    await user.click(screen.getByRole("menuitem", { name: /Apply only this thread/ }));
     expect(handlers.onApplyThread).toHaveBeenCalledWith(ready.id);
 
     cleanup();
-    renderPanel({ threads: [ready], folder: { git: true, remote: "", branch: "main" } });
-    buttons = within(screen.getByLabelText(`Thread card ${ready.title}`))
-      .getAllByRole("button")
-      .map((b) => b.textContent?.trim());
-    expect(buttons).not.toContain("Open PR");
-    expect(screen.getByRole("button", { name: /Apply to my files/ })).toHaveClass("super-btn-primary");
-    expect(screen.getByRole("button", { name: /^Merge$/ })).toBeEnabled();
+    renderPanel({ threads: [ready], folder: { git: true, remote: "", branch: "main" }, onApplyThreads: vi.fn() });
+    expect(card().queryByRole("button", { name: "Open PR" })).not.toBeInTheDocument();
+    expect(card().queryByRole("button", { name: /Apply/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apply" })).toHaveClass("super-btn-primary");
+    await user.click(card().getByRole("button", { name: /More ways/ }));
+    expect(screen.getByRole("menuitem", { name: /Merge with git/ })).toBeEnabled();
 
     cleanup();
-    renderPanel({ threads: [ready], folder: { git: false, remote: "", branch: "" } });
-    expect(screen.queryByRole("button", { name: /^Merge$/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Apply to my files/ })).toBeInTheDocument();
+    renderPanel({ threads: [ready], folder: { git: false, remote: "", branch: "" }, onApplyThreads: vi.fn() });
+    await user.click(card().getByRole("button", { name: /More ways/ }));
+    expect(screen.queryByRole("menuitem", { name: /Merge with git/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Apply only this thread/ })).toBeInTheDocument();
   });
 
   it("explains a folder that is not a git repository and offers to make it one", async () => {
@@ -529,6 +614,69 @@ describe("SuperAgentPanel", () => {
     expect(updateSentence([thread({ status: "needs_you", live: false }), thread({ status: "ready", live: false })])).toBe(
       "Threads finished. Waiting for you: 1 committed, to open a PR, merge or apply, 1 needs you.",
     );
+  });
+
+  it("shows a problem the worker reported on its card and in the update", () => {
+    const started: ToolCallEntry = {
+      kind: "tool",
+      id: "t1",
+      toolCallId: "call-1",
+      title: "start_thread",
+      toolKind: "other",
+      status: "completed",
+      rawInput: { title: "Add health route" },
+      content: [{ type: "content", content: { type: "text", text: "Started thread: `tkt-aaaaaaaaaa` | queued | Add health route" } }],
+      locations: [],
+    };
+    const reported = thread({
+      status: "ready",
+      live: false,
+      unchecked: true,
+      branch: "agent-forge/super/tkt-aaaaaaaaaa",
+      problems: [{ kind: "environment", detail: "mvn test could not run offline." }],
+    });
+    renderWithTimeline([started], [reported]);
+    const note = within(screen.getByLabelText("Thread card Add health route")).getByRole("note", {
+      name: "Problems the worker reported",
+    });
+    expect(note).toHaveTextContent("The worker reported a problem");
+    expect(note).toHaveTextContent("mvn test could not run offline.");
+    expect(screen.getByLabelText("Thread update")).toHaveTextContent("1 worker reported a problem: see its card.");
+    expect(updateSentence([thread({ status: "ready", live: false })])).not.toContain("reported a problem");
+  });
+
+  it("never counts unchecked work as plain committed", () => {
+    const threads = [
+      thread({ status: "ready", live: false }),
+      thread({ status: "ready", unchecked: true, live: false }),
+      thread({ status: "ready", unchecked: true, live: false }),
+    ];
+    expect(updateSentence(threads)).toBe(
+      "Threads finished. Waiting for you: 1 committed, to open a PR, merge or apply, " +
+        "2 committed but unchecked, to review before you merge.",
+    );
+    expect(earlierSentence(threads)).toBe("From earlier chats: 1 to merge or apply, 2 unchecked, to review.");
+    render(
+      <ThreadsMenu
+        tab="threads"
+        onTab={() => {}}
+        onClose={() => {}}
+        counts={{ ready: 3 }}
+        unchecked={2}
+        parts={{ threads: <p>list</p> }}
+      />,
+    );
+    expect(screen.getByTitle("1 committed")).toHaveTextContent("1 committed");
+    expect(screen.getByTitle("2 unchecked")).toHaveTextContent("2 unchecked");
+  });
+
+  it("says queued threads are queued, not working", () => {
+    const threads = [
+      thread(),
+      thread({ status: "queued", current_step: "", detail: "Waits for a running thread to finish" }),
+    ];
+    expect(updateSentence(threads)).toBe("1 thread is working, 1 queued.");
+    expect(updateSentence([threads[1]])).toBe("1 thread is queued.");
   });
 
   it("formats elapsed time", () => {
@@ -591,10 +739,9 @@ describe("thread tabs", () => {
       modelLabel: "anthropic / claude-haiku-5-5",
       onSelectThread,
       onMessageThread: vi.fn(),
-      onClose: vi.fn(),
-    };
-    const { rerender } = render(<SuperAgentPanel {...base} selectedThreadId={first.id} />);
-    rerender(<SuperAgentPanel {...base} selectedThreadId={second.id} />);
+      };
+    const { rerender } = render(<ChatPanel {...base} selectedThreadId={first.id} />);
+    rerender(<ChatPanel {...base} selectedThreadId={second.id} />);
 
     const tabs = screen.getByRole("tablist", { name: "Open threads" });
     expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
@@ -612,5 +759,66 @@ describe("thread tabs", () => {
     expect(onSelectThread).toHaveBeenLastCalledWith(first.id);
     expect(within(tabs).getAllByRole("tab")).toHaveLength(1);
     cleanup();
+  });
+
+  it("folds waiting threads from earlier chats under one line (#741)", async () => {
+    const user = userEvent.setup();
+    const old = thread({
+      id: "tkt-oldoldold1",
+      title: "Old blocked work",
+      status: "needs_you",
+      live: false,
+      current_step: "",
+      chat_id: "sess_before_restart",
+    });
+    const legacy = thread({ id: "tkt-legacy0001", title: "Legacy thread", status: "failed", live: false, chat_id: "" });
+    const mine = thread({ id: "tkt-mine000001", title: "This chat's work", status: "failed", live: false });
+    // An answer another chat already gave waits for nothing.
+    const read = thread({ id: "tkt-read000001", title: "Old answer", status: "answered", live: false, chat_id: "sess_old" });
+    renderPanel({ threads: [old, legacy, mine, read] });
+    const update = screen.getByLabelText("Thread update");
+    expect(update).toHaveTextContent("From earlier chats: 1 needs you, 1 failed.");
+    expect(within(update).getByLabelText("Thread card This chat's work")).toBeInTheDocument();
+    expect(within(update).queryByLabelText("Thread card Old blocked work")).toBeNull();
+    await user.click(within(update).getByRole("button", { name: "Show them" }));
+    const earlier = within(update).getByLabelText("From earlier chats");
+    expect(within(earlier).getByLabelText("Thread card Old blocked work")).toBeInTheDocument();
+    expect(within(earlier).getByLabelText("Thread card Legacy thread")).toBeInTheDocument();
+    cleanup();
+  });
+
+  it("shows a read-only thread as answered, with nothing to apply or merge", () => {
+    const answered = thread({
+      title: "Test sandbox internet access",
+      kind: "investigate",
+      status: "answered",
+      live: false,
+      current_step: "",
+    });
+    renderPanel({ threads: [answered], folder: { git: true, remote: "github", branch: "main" } });
+    const card = screen.getByLabelText("Thread card Test sandbox internet access");
+    expect(card).toHaveTextContent("Answered");
+    expect(card).not.toHaveTextContent("Committed");
+    expect(within(card).queryByRole("button", { name: /Apply|Merge|Open PR/ })).toBeNull();
+    expect(updateSentence([answered])).toBe("Threads finished. Waiting for you: 1 answered, to read.");
+    cleanup();
+    // It is over, so its view offers no Cancel, and no empty Steps section.
+    renderPanel({ threads: [answered], selectedThreadId: answered.id });
+    const view = screen.getByLabelText("Thread Test sandbox internet access");
+    expect(within(view).queryByRole("button", { name: /Cancel|Stop/ })).toBeNull();
+    expect(within(view).queryByText("Steps")).toBeNull();
+    cleanup();
+  });
+
+  it("cuts a long problem report to its first sentence, with the rest on demand", () => {
+    const long =
+      "Maven could not download surefire because the sandbox has no network. " +
+      "The full log follows with every repository it tried and each error it printed.";
+    expect(problemSummary(long)).toBe("Maven could not download surefire because the sandbox has no network.");
+    expect(problemSummary("Short.")).toBe("Short.");
+    const unbroken = "word ".repeat(60).trim();
+    const cut = problemSummary(unbroken);
+    expect(cut.length).toBeLessThanOrEqual(161);
+    expect(cut.endsWith("…")).toBe(true);
   });
 });

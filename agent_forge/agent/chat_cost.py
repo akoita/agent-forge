@@ -1,4 +1,4 @@
-"""Spend readouts for interactive chat sessions (``/cost`` and the per-turn line)."""
+"""Readouts of what a chat spent and did (``/cost``, ``/receipt``, the per-turn line)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from agent_forge.agent.session import DevSession
+    from agent_forge.config import ForgeConfig
 
 _SHOWN_TURNS = 10
 _PROMPT_CHARS = 48
@@ -56,3 +57,21 @@ def cost_report(
         ],
     }
     return "\n".join(lines), payload
+
+
+def receipt_report(session: DevSession, cfg: ForgeConfig, args: list[str]) -> str:
+    """What one turn changed, ran, verified and cost: the turn in *args*, else the last."""
+    from agent_forge.agent.receipt import receipt_markdown, run_receipt
+    from agent_forge.observability.cost import build_pricing_overrides
+
+    if not session.turns:
+        return "No turns yet."
+    number = int(args[0]) if args and args[0].isdecimal() else len(session.turns)
+    if len(args) > 1 or (args and not args[0].isdecimal()) or not 1 <= number <= len(session.turns):
+        return f"Usage: /receipt [<turn>], with a turn from 1 to {len(session.turns)}"
+    receipt = run_receipt(
+        session.turns[number - 1].run_id,
+        pricing_overrides=build_pricing_overrides(cfg),
+        workspace_root=session.repo_path,
+    )
+    return receipt_markdown(receipt) if receipt else f"Turn {number} has no record on this machine."

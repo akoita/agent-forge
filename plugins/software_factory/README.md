@@ -4,6 +4,8 @@ An offline pilot that tells a release owner which decisions a change reopens, wh
 
 Run it as a command, or call the library: `load_inputs(Path(...))` validates an input file (raising `InputError`), `evaluate_impact(...)` scopes decisions and approvals, and `evaluate_checks(...)` matches saved evidence.
 
+The Software Factory continues as decision records prepared by a portable skill ([ADR-054](../../docs/adr/054-software-factory-decision-records-as-portable-skills.md), [feature page](../../docs/features/software-factory.md)). This evaluator is the earlier experiment.
+
 **Status: stopped after v1.** Replayed over 234 changes of this repository, the evaluator surfaced no review that normal PR review missed, which meets the stop rule of ADR-053. See the [dogfood report](../../docs/eval/software-factory-dogfood-2026-12.md). The code stays as a documented experiment, and `dogfood/` reproduces the result.
 
 A small follow-up trial ([#699](https://github.com/akoita/agent-forge/issues/699)) adds [probe facts](#read-facts-from-a-probe-command), which see a change in behaviour that leaves every file value untouched. It adds no gate, signing or UI.

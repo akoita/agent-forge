@@ -41,6 +41,8 @@ export function currentTheme(): ResolvedTheme {
 export function applyTheme(theme: ResolvedTheme): void {
   if (typeof document !== "undefined") {
     document.documentElement.dataset.theme = theme;
+    // The desktop app colours the window buttons with this, and phones their browser bar.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", readToken("--bg-panel") ?? "");
   }
   if (theme === current) return;
   current = theme;

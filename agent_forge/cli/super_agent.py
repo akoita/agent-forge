@@ -174,6 +174,7 @@ def super_run(
     """Split a project prompt into tickets and work on them in parallel worktrees."""
     from agent_forge.orchestration.event_stream import JournalEventSink
     from agent_forge.orchestration.events import EventBus
+    from agent_forge.orchestration.folder_lock import holding_folder
     from agent_forge.orchestration.super_agent_store import (
         build_super_router,
         load_super_ledger,
@@ -246,7 +247,8 @@ def super_run(
         return state
 
     try:
-        payload = asyncio.run(_run())
+        with holding_folder(resolved_dir):
+            payload = asyncio.run(_run())
     except (RuntimeError, ValueError) as exc:
         err_console.print(f"[red]{exc}[/red]")
         sys.exit(1)
@@ -375,6 +377,7 @@ def super_approve(
     output_format: str,
 ) -> None:
     """Resolve a Super-Agent Attention Inbox escalation item."""
+    from agent_forge.orchestration.folder_lock import FolderBusyError, holding_folder
     from agent_forge.orchestration.super_agent import AttentionBudget
     from agent_forge.orchestration.super_agent_store import load_super_ledger, serialize_super_state
 
@@ -384,7 +387,13 @@ def super_approve(
         "approve" if decision.lower() == "approve" else "reject"
     )
     try:
-        updated = AttentionBudget().resolve_item(ledger, item_id, normalized, resolution_note=note)
+        with holding_folder(resolved_dir):
+            updated = AttentionBudget().resolve_item(
+                ledger, item_id, normalized, resolution_note=note
+            )
+    except FolderBusyError as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        sys.exit(1)
     except KeyError:
         err_console.print(f"[red]Inbox item not found:[/red] {item_id}")
         sys.exit(1)
@@ -431,6 +440,7 @@ def super_integrate(
 
     Tickets that ran with no verify command are skipped unless named with --ticket.
     """
+    from agent_forge.orchestration.folder_lock import FolderBusyError, holding_folder
     from agent_forge.orchestration.super_agent import TicketState
     from agent_forge.orchestration.super_agent_store import load_super_ledger, serialize_super_state
 
@@ -449,9 +459,16 @@ def super_integrate(
         target_branch=target,
         build_worker=False,
     )
-    outcomes = asyncio.run(
-        dispatcher.integrate_ready_tickets(ticket_ids=list(ticket_ids) if ticket_ids else None)
-    )
+    try:
+        with holding_folder(resolved_dir):
+            outcomes = asyncio.run(
+                dispatcher.integrate_ready_tickets(
+                    ticket_ids=list(ticket_ids) if ticket_ids else None
+                )
+            )
+    except FolderBusyError as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        sys.exit(1)
     integrated_ids = [
         o.ticket.ticket_id for o in outcomes if o.ticket.state == TicketState.INTEGRATED
     ]

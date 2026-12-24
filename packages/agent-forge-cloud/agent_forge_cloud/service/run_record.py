@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from agent_forge.orchestration.worker import Worker
     from agent_forge.profiles import AgentProfile
     from agent_forge.sandbox.base import Sandbox
+    from agent_forge_cloud.service.conversations import ConversationService
     from agent_forge_cloud.service.models import (
         RunError,
         RunRequest,
@@ -87,6 +88,7 @@ class _HostedRunState:
     _profile_registry: dict[str, AgentProfile]
     _resolved_persona: AgentProfile | None
     _recovery_task: asyncio.Task[None] | None
+    _conversations: ConversationService
 
     if TYPE_CHECKING:
 

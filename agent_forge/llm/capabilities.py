@@ -253,6 +253,18 @@ def resolve_capabilities(
             api_protocol="gemini_generate_content",
             vision=True,
         )
+    elif normalized in ("deepseek", "mistral", "moonshot"):
+        base = ProviderCapabilities(
+            reasoning_continuity=True,
+            parallel_tool_calls=True,
+            prompt_caching=True,
+            structured_output=normalized != "deepseek",  # JSON objects only, no schema
+            native_tools=True,
+            max_context_tokens=_lookup_vendored_context_window(model) or 1_000_000,
+            api_protocol=f"{normalized}_chat_completions",
+            # DeepSeek V4 Pro is text-only.
+            vision=normalized != "deepseek" or "pro" not in model.lower(),
+        )
     else:
         vendored_ctx = _lookup_vendored_context_window(model)
         base = ProviderCapabilities(

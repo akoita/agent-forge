@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from agent_forge.acp.protocol import _map_thought_or_terminal_event, _map_tool_completed
-from agent_forge.agent.chat import _format_tool_result_status
+from agent_forge.agent.chat_status import format_tool_result_status
 from agent_forge.agent.journal import format_tool_output
 from agent_forge.orchestration.event_stream import StreamEvent
 from agent_forge.tools.base import ToolResult
@@ -19,7 +19,7 @@ def test_stderr_of_a_passing_command_is_labelled_stderr() -> None:
 def test_passing_command_with_stderr_is_not_failed_in_acp_or_chat() -> None:
     data = {"tool_name": "run_shell", "exit_code": 0, "error": "warning", "has_error": False}
     assert _map_tool_completed(data, "call_1")["status"] == "completed"
-    assert _format_tool_result_status(data).startswith("  [ok]")
+    assert format_tool_result_status(data).startswith("  [ok]")
 
 
 def test_iteration_ticks_are_not_sent_as_thoughts() -> None:

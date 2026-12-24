@@ -296,7 +296,7 @@
           "type": "array"
         },
         "model": {
-          "default": "gemini-4-hydrogen",
+          "default": "gemini-helium",
           "maxLength": 128,
           "minLength": 1,
           "title": "Model",

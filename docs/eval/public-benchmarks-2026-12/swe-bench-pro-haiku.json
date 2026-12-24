@@ -1,20 +1,29 @@
 {
  "aggregate": {
-  "tasks": 50,
+  "tasks": 43,
   "passed": 27,
-  "pass_rate": 0.54,
+  "pass_rate": 0.627906976744186,
   "ci95": [
-   0.4,
-   0.68
+   0.4883720930232558,
+   0.7674418604651163
   ],
-  "cost_usd": 0.6946,
-  "cost_per_solved": 0.0257,
-  "tokens_per_solved": 796829,
-  "cache_hit_rate": 0.914,
-  "input_tokens": 20866013,
-  "output_tokens": 648372
+  "cost_usd": 0.6102,
+  "cost_per_solved": 0.0226,
+  "tokens_per_solved": 705781,
+  "cache_hit_rate": 0.919,
+  "input_tokens": 18475776,
+  "output_tokens": 580305
  },
  "missing": [],
+ "invalid": [
+  "instance_gravitational__teleport-0ecf31de0e98b272a6a2610abe1bbedd379a38a3-vce94f93ad1030e3136852817f2423c1b3ac37bc4",
+  "instance_gravitational__teleport-32bcd71591c234f0d8b091ec01f1f5cbfdc0f13c-vee9b09fb20c43af7e520f57e9239bbcf46b7113d",
+  "instance_gravitational__teleport-8302d467d160f869b77184e262adbe2fbc95d9ba-vce94f93ad1030e3136852817f2423c1b3ac37bc4",
+  "instance_gravitational__teleport-baeb2697c4e4870c9850ff0cd5c7a2d08e1401c9-vee9b09fb20c43af7e520f57e9239bbcf46b7113d",
+  "instance_protonmail__webclients-01ea5214d11e0df8b7170d91bafd34f23cb0f2b1",
+  "instance_protonmail__webclients-c5a2089ca2bfe9aa1d85a664b8ad87ef843a1c9c",
+  "instance_protonmail__webclients-fc9d535e9beb3ae30a52a7146398cadfd6e30606"
+ ],
  "trials": [
   {
    "task": "instance_ansible__ansible-39bd8b99ec8c6624207bf3556ac7f9626dad9173-v1055803c3a812189a1133297f7f5468579283f86",
@@ -214,7 +223,7 @@
   {
    "task": "instance_gravitational__teleport-0ecf31de0e98b272a6a2610abe1bbedd379a38a3-vce94f93ad1030e3136852817f2423c1b3ac37bc4",
    "repo": "gravitational",
-   "reward": 0.0,
+   "reward": null,
    "run_state": "completed",
    "iterations": 14,
    "tool_calls": 18,
@@ -224,12 +233,13 @@
    "cost_usd": 0.01471296,
    "error": null,
    "exception": null,
-   "commits_hidden": 54921
+   "commits_hidden": 54921,
+   "invalid": "verifier could not check out its tests: later Git history was not restored on this Alpine image"
   },
   {
    "task": "instance_gravitational__teleport-32bcd71591c234f0d8b091ec01f1f5cbfdc0f13c-vee9b09fb20c43af7e520f57e9239bbcf46b7113d",
    "repo": "gravitational",
-   "reward": 0.0,
+   "reward": null,
    "run_state": "completed",
    "iterations": 9,
    "tool_calls": 8,
@@ -239,7 +249,8 @@
    "cost_usd": 0.01069854,
    "error": null,
    "exception": null,
-   "commits_hidden": 48145
+   "commits_hidden": 48145,
+   "invalid": "verifier could not check out its tests: later Git history was not restored on this Alpine image"
   },
   {
    "task": "instance_gravitational__teleport-769b4b5eec7286b7b14e179f2cc52e6b15d2d9f3-v626ec2a48416b10a88641359a169d99e935ff037",
@@ -259,7 +270,7 @@
   {
    "task": "instance_gravitational__teleport-8302d467d160f869b77184e262adbe2fbc95d9ba-vce94f93ad1030e3136852817f2423c1b3ac37bc4",
    "repo": "gravitational",
-   "reward": 0.0,
+   "reward": null,
    "run_state": "completed",
    "iterations": 13,
    "tool_calls": 12,
@@ -269,7 +280,8 @@
    "cost_usd": 0.00968524,
    "error": null,
    "exception": null,
-   "commits_hidden": 55065
+   "commits_hidden": 55065,
+   "invalid": "verifier could not check out its tests: later Git history was not restored on this Alpine image"
   },
   {
    "task": "instance_gravitational__teleport-a95b3ae0667f9e4b2404bf61f51113e6d83f01cd",
@@ -289,7 +301,7 @@
   {
    "task": "instance_gravitational__teleport-baeb2697c4e4870c9850ff0cd5c7a2d08e1401c9-vee9b09fb20c43af7e520f57e9239bbcf46b7113d",
    "repo": "gravitational",
-   "reward": 0.0,
+   "reward": null,
    "run_state": "completed",
    "iterations": 10,
    "tool_calls": 9,
@@ -299,7 +311,8 @@
    "cost_usd": 0.01037892,
    "error": null,
    "exception": null,
-   "commits_hidden": 46701
+   "commits_hidden": 46701,
+   "invalid": "verifier could not check out its tests: later Git history was not restored on this Alpine image"
   },
   {
    "task": "instance_gravitational__teleport-eda668c30d9d3b56d9c69197b120b01013611186",
@@ -559,7 +572,7 @@
   {
    "task": "instance_protonmail__webclients-01ea5214d11e0df8b7170d91bafd34f23cb0f2b1",
    "repo": "protonmail",
-   "reward": 0.0,
+   "reward": null,
    "run_state": "completed",
    "iterations": 28,
    "tool_calls": 29,
@@ -569,12 +582,13 @@
    "cost_usd": 0.02278783,
    "error": null,
    "exception": null,
-   "commits_hidden": 27480
+   "commits_hidden": 27480,
+   "invalid": "verifier could not check out its tests: later Git history was not restored on this Alpine image"
   },
   {
    "task": "instance_protonmail__webclients-c5a2089ca2bfe9aa1d85a664b8ad87ef843a1c9c",
    "repo": "protonmail",
-   "reward": 0.0,
+   "reward": null,
    "run_state": "completed",
    "iterations": 12,
    "tool_calls": 14,
@@ -584,7 +598,8 @@
    "cost_usd": 0.00784992,
    "error": null,
    "exception": null,
-   "commits_hidden": 28840
+   "commits_hidden": 28840,
+   "invalid": "verifier could not check out its tests: later Git history was not restored on this Alpine image"
   },
   {
    "task": "instance_protonmail__webclients-d3e513044d299d04e509bf8c0f4e73d812030246",
@@ -604,7 +619,7 @@
   {
    "task": "instance_protonmail__webclients-fc9d535e9beb3ae30a52a7146398cadfd6e30606",
    "repo": "protonmail",
-   "reward": 0.0,
+   "reward": null,
    "run_state": "completed",
    "iterations": 13,
    "tool_calls": 12,
@@ -614,7 +629,8 @@
    "cost_usd": 0.00826581,
    "error": null,
    "exception": null,
-   "commits_hidden": 28220
+   "commits_hidden": 28220,
+   "invalid": "verifier could not check out its tests: later Git history was not restored on this Alpine image"
   },
   {
    "task": "instance_qutebrowser__qutebrowser-1a9e74bfaf9a9db2a510dc14572d33ded6040a57-v2ef375ac784985212b1805e1d0431dc8f1b3c171",

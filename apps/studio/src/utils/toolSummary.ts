@@ -169,6 +169,16 @@ export function commandOf(entry: ToolCallEntry): string {
   return inputField(entry, "command", "cmd");
 }
 
+/** The connected service or MCP server a call goes to, and the tool in plain words. */
+export function serviceCall(entry: ToolCallEntry): { service: string; action: string } | null {
+  const found = /^(mcp|cli)__(.+?)__(.+)$/.exec(toolName(entry));
+  if (found?.[1] === "cli") {
+    const args = (entry.rawInput as { args?: unknown } | undefined)?.args;
+    return { service: found[2], action: Array.isArray(args) ? args.join(" ") : found[3] };
+  }
+  return found ? { service: found[2], action: found[3].replaceAll("_", " ") } : null;
+}
+
 export interface Headline {
   verb: string;
   /** The object of the verb: a command, a path, a pattern, or a URL. */
@@ -181,6 +191,10 @@ export interface Headline {
 export function headline(entry: ToolCallEntry): Headline {
   const running = entry.status === "in_progress" || entry.status === "pending";
   const name = toolName(entry);
+  const call = serviceCall(entry);
+  if (call) {
+    return { verb: running ? "Using" : "Used", subject: `${call.service}: ${call.action}`, code: false };
+  }
   const path = displayPath(inputField(entry, "path", "file_path") || entry.locations[0]?.path || "");
   switch (entry.toolKind) {
     case "execute": {
@@ -235,7 +249,9 @@ function plural(count: number, one: string, many: string): string {
 }
 
 /** One line for a run of steps: "Read 4 files, ran 2 commands, edited app.py +12 −3". */
-export function summarizeSteps(entries: ToolCallEntry[]): string {
+export function summarizeSteps(all: ToolCallEntry[]): string {
+  const services = new Set(all.map((e) => serviceCall(e)?.service).filter(Boolean));
+  const entries = all.filter((e) => !serviceCall(e));
   const reads = entries.filter((e) => e.toolKind === "read").length;
   const runs = entries.filter((e) => e.toolKind === "execute").length;
   const searches = entries.filter((e) => e.toolKind === "search").length;
@@ -263,6 +279,7 @@ export function summarizeSteps(entries: ToolCallEntry[]): string {
     parts.push(`edited ${what}${delta}`);
   }
   if (fetches) parts.push(`fetched ${plural(fetches, "page", "pages")}`);
+  if (services.size) parts.push(`used ${[...services].join(" and ")}`);
   if (others) parts.push(plural(others, "other step", "other steps"));
   const text = parts.join(", ");
   return text ? text[0].toUpperCase() + text.slice(1) : "No steps";

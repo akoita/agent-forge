@@ -14,6 +14,7 @@ from agent_forge_cloud.service.models import (
     ErrorResponse,
     LogsResponse,
     RunError,
+    RunReceipt,
     RunReport,
     RunRequest,
     RunStatus,
@@ -116,6 +117,20 @@ def build_runs_router(service: HostedRunService) -> APIRouter:  # noqa: C901
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except FileNotFoundError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    @router.get("/v1/runs/{run_id}/receipt", response_model=RunReceipt)
+    async def get_receipt(run_id: str, http_request: Request) -> RunReceipt:
+        try:
+            return service.get_receipt(
+                run_id,
+                headers=dict(http_request.headers),
+                request_origin=_request_origin(http_request),
+                user_agent=http_request.headers.get("user-agent"),
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"unknown run id: {run_id}") from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @router.get("/v1/runs/{run_id}/logs", response_model=LogsResponse)
     async def get_logs(run_id: str, http_request: Request) -> LogsResponse:

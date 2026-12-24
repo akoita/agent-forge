@@ -104,6 +104,7 @@ class RiskLevel(StrEnum):
 
 _READ_ONLY_KINDS = frozenset({TicketKind.RESEARCH, TicketKind.REVIEW})
 _ANSWER_KINDS = _READ_ONLY_KINDS | {TicketKind.INVESTIGATE}
+"""Kinds whose result is an answer, never a change to merge."""
 """Kinds whose result is an answer, never a change to the user's branch."""
 
 
@@ -151,8 +152,9 @@ VALID_TICKET_TRANSITIONS: dict[TicketState, frozenset[TicketState]] = {
             TicketState.CANCELLED,
         }
     ),
-    # A landed thread can run again in place when the user follows up on it (#633).
-    TicketState.INTEGRATED: frozenset({TicketState.BLOCKED_ON_HUMAN}),
+    # A landed thread can run again in place when the user follows up on it (#633),
+    # and waits again when the user undoes applying it.
+    TicketState.INTEGRATED: frozenset({TicketState.BLOCKED_ON_HUMAN, TicketState.READY_FOR_REVIEW}),
     TicketState.FAILED: frozenset(),
     TicketState.CANCELLED: frozenset(),
 }
@@ -1343,6 +1345,8 @@ class SuperAgentRouter:
                     triaged.ticket_id,
                     TicketState.BLOCKED_ON_HUMAN,
                     blocked_reason=decision.reason,
+                    # Callers tell a budget wait from an approval by the category.
+                    metadata_update={"admission_category": decision.category},
                 )
                 blocked_ids.append(blocked_ticket.ticket_id)
                 final_tickets.append(blocked_ticket)

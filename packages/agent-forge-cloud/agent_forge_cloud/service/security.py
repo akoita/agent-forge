@@ -55,6 +55,9 @@ class ServiceClientPolicy(BaseModel):
     max_active_runs: int = Field(default=1, ge=1)
     max_runs_per_day: int = Field(default=25, ge=1)
     allow_local_path: bool = False
+    # Conversations with approvals (RFC 014).
+    allow_conversations: bool = False
+    max_conversations: int = Field(default=3, ge=1)
     # Multi-tenant control-plane RBAC and quota controls (#253).
     tenant_id: str | None = None
     roles: list[TenantRole] = Field(default_factory=_default_tenant_roles)

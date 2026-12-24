@@ -3,6 +3,8 @@
 **Status:** Accepted · 2026-11-27  
 **Issues:** [#237](https://github.com/akoita/agent-forge/issues/237)–[#242](https://github.com/akoita/agent-forge/issues/242) · Related: [#28](https://github.com/akoita/agent-forge/issues/28), [#30](https://github.com/akoita/agent-forge/issues/30), [ADR-030](../adr/030-full-acp-conformance-and-remote-transport.md)
 
+> The desktop part below is replaced by [ADR-057](../adr/057-electron-desktop-window.md): the desktop app is a window over the bridge, with no stdio host or `node-pty`.
+
 ## Problem
 
 Agent Forge now exposes a spec-complete [Agent Client Protocol (ACP)](https://agentclientprotocol.com/get-started/introduction) runtime over both `stdio` and an authenticated loopback-default WebSocket/HTTP companion bridge (`agent-forge acp --transport ws`). Developers need a clean browser and desktop code editor tailored to Agent Forge's diff review, approvals, terminal, and memory workflows without duplicating UI across Web, Electron, and the Milestone 6 hosted pilot.

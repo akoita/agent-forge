@@ -49,11 +49,17 @@ class AgentSettings(BaseModel):
     max_tokens_per_run: int = DEFAULT_RUN_TOKENS
     #: Output cap for one model call, thinking included.
     max_output_tokens: int = Field(default=DEFAULT_STEP_OUTPUT_TOKENS, ge=1_024)
+    #: Continue a reply cut off at the output cap from where it stopped, on
+    #: models whose API can (Claude). Off: the step is redone with a higher cap.
+    resume_cut_off_replies: bool = True
+    #: Studio and the terminal chat: name a session with one short request to the provider's
+    #: cheapest configured model. Off: the first prompt's opening line names it.
+    name_sessions: bool = True
     #: Model of the same provider to retry once on when the model declines a
     #: request (Claude's ``refusal`` stop). Empty: the run fails with the reason.
     refusal_fallback: str = ""
     default_provider: str = "gemini"
-    default_model: str = "gemini-4-hydrogen"
+    default_model: str = "gemini-helium"
     temperature: float = 0.0
     system_prompt_path: str = ""
     approval_mode: Literal["auto", "prompt", "deny"] = "auto"
@@ -122,7 +128,7 @@ class SandboxSettings(BaseModel):
     setup_command: str = ""
     setup_timeout_seconds: int = Field(default=300, gt=0)
     cpu_limit: float = 1.0
-    memory_limit: str = "512m"
+    memory_limit: str = "2g"
     timeout_seconds: int = 300
     network_enabled: bool = False
     writable_cache_mounts: bool = True
@@ -223,6 +229,8 @@ class ServiceSettings(BaseModel):
     max_source_size_bytes: int = 50_000_000
     lease_ttl_seconds: float = Field(default=300.0, gt=0)
     recovery_interval_seconds: float = Field(default=5.0, gt=0)
+    approval_timeout_seconds: float = Field(default=900.0, gt=0)
+    conversation_idle_seconds: float = Field(default=1800.0, gt=0)
 
 
 class ProviderSettings(BaseModel):
@@ -389,12 +397,40 @@ class MCPSettings(BaseModel):
     """HTTPS URL of a Client ID Metadata Document used as the OAuth client id."""
 
 
+class ConnectionsSettings(BaseModel):
+    """Whether agents may use the services the user connected (RFC 012).
+
+    The connections themselves live in ``~/.agent-forge/connections.json``, which
+    only ``agent-forge connections`` and Studio write.
+    """
+
+    enabled: bool = True
+
+
 # Models each built-in provider offers in model pickers (for example Studio) when
 # its settings list none. Keep to the supported families only.
 DEFAULT_PROVIDER_MODELS: dict[str, tuple[str, ...]] = {
-    "gemini": ("gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"),
+    "gemini": ("gemini-helium", "gemini-4-carbon", "gemini-4-neon"),
     "openai": ("gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"),
-    "anthropic": ("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-2"),
+    "anthropic": (
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
+        "claude-haiku-5-5",
+        "claude-fable-5-2",
+    ),
+    "deepseek": ("deepseek-flash", "deepseek-v4-pro"),
+    "mistral": ("mistral-5-nano",),
+    "moonshot": ("kimi-k3.1-pro",),
+}
+
+
+# Models dropped from the lists above, with the one that took their place. A model
+# remembered from an earlier pick moves on; one named in settings is left alone.
+REPLACED_MODELS: dict[str, str] = {
+    "gemini-4-hydrogen": "gemini-helium",
+    "claude-sonnet-5-5": "claude-sonnet-5-6",
+    "claude-opus-5-5": "claude-opus-5-6",
+    "anthropic/claude-sonnet-5-5": "anthropic/claude-sonnet-5.6",
 }
 
 
@@ -418,7 +454,7 @@ def _default_providers() -> dict[str, ProviderSettings]:
     return {
         "gemini": ProviderSettings(
             api_key_env="GEMINI_API_KEY",
-            default_model="gemini-4-hydrogen",
+            default_model="gemini-helium",
         ),
         "openai": ProviderSettings(
             api_key_env="OPENAI_API_KEY",
@@ -426,7 +462,19 @@ def _default_providers() -> dict[str, ProviderSettings]:
         ),
         "anthropic": ProviderSettings(
             api_key_env="ANTHROPIC_API_KEY",
-            default_model="claude-sonnet-5-5",
+            default_model="claude-sonnet-5-6",
+        ),
+        "deepseek": ProviderSettings(
+            api_key_env="DEEPSEEK_API_KEY",
+            default_model="deepseek-flash",
+        ),
+        "mistral": ProviderSettings(
+            api_key_env="MISTRAL_API_KEY",
+            default_model="mistral-5-nano",
+        ),
+        "moonshot": ProviderSettings(
+            api_key_env="MOONSHOT_API_KEY",
+            default_model="kimi-k3.1-pro",
         ),
         "openai-compatible": ProviderSettings(
             api_key_env="",
@@ -437,7 +485,7 @@ def _default_providers() -> dict[str, ProviderSettings]:
         ),
         "openrouter": ProviderSettings(
             api_key_env="OPENROUTER_API_KEY",
-            default_model="anthropic/claude-sonnet-5-5",
+            default_model="anthropic/claude-sonnet-5.6",
             base_url="https://openrouter.ai/api/v1",
             api_mode="chat_completions",
         ),
@@ -582,6 +630,7 @@ class ForgeConfig(BaseModel):
     context: ContextSettings = Field(default_factory=ContextSettings)
     routing: RoutingSettings = Field(default_factory=RoutingSettings)
     mcp: MCPSettings = Field(default_factory=MCPSettings)
+    connections: ConnectionsSettings = Field(default_factory=ConnectionsSettings)
     skills: SkillsSettings = Field(default_factory=SkillsSettings)
     plugins: PluginsSettings = Field(default_factory=PluginsSettings)
     hooks: HooksSettings = Field(default_factory=HooksSettings)
@@ -646,6 +695,7 @@ _SECTION_MODELS: dict[str, type[BaseModel]] = {
     "context": ContextSettings,
     "routing": RoutingSettings,
     "mcp": MCPSettings,
+    "connections": ConnectionsSettings,
     "skills": SkillsSettings,
     "plugins": PluginsSettings,
     "hooks": HooksSettings,
@@ -666,6 +716,9 @@ _PROVIDER_ENV_ALIASES: tuple[tuple[str, str], ...] = (
     ("GEMINI_", "gemini"),
     ("OPENAI_", "openai"),
     ("ANTHROPIC_", "anthropic"),
+    ("DEEPSEEK_", "deepseek"),
+    ("MISTRAL_", "mistral"),
+    ("MOONSHOT_", "moonshot"),
 )
 
 
@@ -851,6 +904,7 @@ PROJECT_HOST_KEYS: dict[str, frozenset[str] | Literal["*"]] = {
     "providers": frozenset({"base_url", "api_key_env", "api_key_required", "http_referer"}),
     "model_profiles": frozenset({"base_url", "api_key_env", "api_key_required"}),
     "mcp": "*",
+    "connections": "*",
     "web": frozenset({"search_provider", "search_url", "search_api_key_env"}),
     "logging": frozenset({"log_file"}),
     "queue": frozenset({"backend", "redis_url", "worktree_root"}),
@@ -998,11 +1052,11 @@ def load_config(
     merged = _deep_merge(merged, env_data)
 
     # Layer 1: CLI flags
-    if cli_overrides:
-        cli_data = _flatten_cli_overrides(cli_overrides)
-        merged = _deep_merge(merged, cli_data)
+    cli_data = _flatten_cli_overrides(cli_overrides) if cli_overrides else {}
+    merged = _deep_merge(merged, cli_data)
 
     config = ForgeConfig(**merged)
+    _match_model_to_provider(config, [user_data, project_data, env_data, cli_data])
     agent_data = merged.get("agent")
     model_chosen = isinstance(agent_data, dict) and any(
         agent_data.get(field) for field in ("default_provider", "default_model")
@@ -1018,8 +1072,36 @@ def load_config(
 KEY_FALLBACK_MODELS: dict[str, str] = {
     "anthropic": "claude-haiku-5-5",
     "openai": "gpt-6-luna",
+    "mistral": "mistral-5-nano",
+    "deepseek": "deepseek-flash",
+    "moonshot": "kimi-k3.1-pro",
     "openrouter": "",
 }
+
+
+def _match_model_to_provider(config: ForgeConfig, layers: list[dict[str, Any]]) -> None:
+    """Give a provider its own model when the layer that chose it named no model.
+
+    ``--provider openai`` alone would otherwise keep the model of the provider it
+    replaces, and the first call would fail with "model not found". *layers* go
+    from the lowest precedence to the highest.
+    """
+    provider = AgentSettings().default_provider
+    inherited = False
+    for layer in layers:
+        agent = layer.get("agent")
+        if not isinstance(agent, dict):
+            continue
+        chosen = agent.get("default_provider") or provider
+        if agent.get("default_model"):
+            inherited = False
+        elif chosen != provider:
+            inherited = True
+        provider = chosen
+    settings = config.providers.get(provider)
+    if inherited and settings is not None:
+        model = KEY_FALLBACK_MODELS.get(provider) or settings.default_model
+        config.agent.default_model = model or config.agent.default_model
 
 
 def _pick_provider_with_key(config: ForgeConfig) -> None:

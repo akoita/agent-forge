@@ -106,6 +106,7 @@ def test_extension_image_discovers_installed_extension_inside_container(tmp_path
     for filename in (
         "Dockerfile.extension",
         "pyproject.toml",
+        "hatch_build.py",
         "README.md",
         "LICENSE",
         "agent-forge.toml",

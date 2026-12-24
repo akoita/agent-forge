@@ -51,7 +51,7 @@ class HarborRunSettings:
 
     Attributes:
         model_name: An Agent Forge model profile from ``agent-forge.toml`` (for
-            example ``gemini-4-hydrogen``), or :data:`ORACLE_MODEL`.
+            example ``gemini-helium``), or :data:`ORACLE_MODEL`.
         max_iterations: ReAct turn budget.
         max_tokens: Token budget for the run.
         max_cost_usd: Optional spend cap for the run.

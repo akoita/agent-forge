@@ -244,6 +244,12 @@ async def test_slash_undo_preserves_prior_local_edits_and_guards_conflicts(tmp_p
     assert undone_turn1.payload["reverted"] is True
     assert not (repo / "created_by_turn.py").exists()
     assert (repo / "app.py").read_text(encoding="utf-8") == "VALUE = 1\nLOCAL_EDIT = True\n"
+
+    rewound = await rt.handle_slash_command("/rewind 2")
+    assert rewound.payload["turns_kept"] == 1
+    # The REPL runs a payload's "prompt"; a rewind must not send the cut one again.
+    assert "prompt" not in rewound.payload
+    assert len(store.load(rt.session.id).turns) == 1
     await rt.close()
 
 

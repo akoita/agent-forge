@@ -356,3 +356,17 @@ def test_usage_meter_starts_a_run_only_when_its_budget_fits() -> None:
     assert "token budget" in meter.exhausted(41)
     meter.cost_usd = 0.5
     assert "cost budget" in meter.exhausted(0)
+
+
+def test_usage_meter_counts_a_worker_the_way_its_own_budget_does() -> None:
+    from agent_forge.orchestration.super_agent_work import WorkerExecutionResult
+    from agent_forge_cloud.service.system_executor import UsageMeter
+
+    meter = UsageMeter(max_tokens=1_000)
+    # Mostly cached input: 5,000 tokens that used 700 of the worker's budget.
+    meter.add(
+        WorkerExecutionResult(success=True, tokens_used=5_000, metadata={"budget_tokens": 700})
+    )
+    assert meter.tokens == 700
+    meter.add(WorkerExecutionResult(success=True, tokens_used=300))
+    assert meter.tokens == 1_000

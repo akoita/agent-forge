@@ -19,6 +19,7 @@ from agent_forge.agent.persistence import (
     deserialize_message,
     deserialize_token_usage,
     deserialize_tool_invocation,
+    make_private,
     serialize_message,
     serialize_token_usage,
     serialize_tool_invocation,
@@ -39,7 +40,8 @@ def validate_session_id(session_id: str) -> str:
     return cleaned
 
 
-def _summarize_title(text: str, *, max_len: int = 80) -> str:
+def summarize_title(text: str, *, max_len: int = 80) -> str:
+    """The first non-empty line of *text*, cut to *max_len*, as a session title."""
     first_line = next((line.strip() for line in text.splitlines() if line.strip()), "")
     if not first_line:
         return "Untitled session"
@@ -111,6 +113,17 @@ class SessionTurn:
         )
 
 
+#: Every supervisor chat had this one title before it shared the list with the others.
+_OLD_SUPERVISOR_TITLE = "Super-Agent"
+
+
+def _listed_title(title: str, turns: list[Any]) -> str:
+    """The saved title, or the first prompt where the title says nothing."""
+    first = turns[0] if turns and isinstance(turns[0], dict) else {}
+    prompt = str(first.get("prompt") or "")
+    return summarize_title(prompt) if title == _OLD_SUPERVISOR_TITLE and prompt else title
+
+
 @dataclass(frozen=True)
 class SessionSummary:
     """Lightweight session metadata returned when listing stored sessions."""
@@ -133,6 +146,8 @@ class SessionSummary:
     """The session this one was forked from, or ``""``."""
     worktree_branch: str = ""
     """The branch of the session's own worktree, or ``""``."""
+    archived: bool = False
+    """Put away by the user; still saved."""
 
 
 @dataclass
@@ -143,7 +158,7 @@ class DevSession:
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     title: str = ""
     provider: str = "gemini"
-    model: str = "gemini-4-hydrogen"
+    model: str = "gemini-helium"
     profile_id: str | None = None
     approval_mode: str = "auto"
     sandbox_backend: str = "docker"
@@ -232,7 +247,7 @@ class DevSession:
         if self.messages and self.messages[0].role == Role.SYSTEM:
             self.system_prompt = self.messages[0].content
         if not self.title:
-            self.title = _summarize_title(prompt)
+            self.title = summarize_title(prompt)
 
         self.provider = run.config.provider
         self.model = run.config.model
@@ -325,6 +340,8 @@ class DevSession:
         metadata = copy.deepcopy(self.metadata)
         metadata["forked_from"] = {"session_id": self.id, "turn": keep}
         metadata.pop("last_outcome", None)
+        metadata.pop("archived", None)
+        metadata.pop("title_source", None)  # the fork's name says where it came from
         child = DevSession(
             repo_path=self.repo_path,
             id=validate_session_id(new_id),
@@ -369,6 +386,7 @@ class DevSession:
             last_outcome=str(self.metadata.get("last_outcome") or ""),
             forked_from=_forked_from(self.metadata),
             worktree_branch=_worktree_branch(self.metadata),
+            archived=self.metadata.get("archived") is True,
         )
 
 
@@ -409,6 +427,8 @@ class SessionStore:
     def save(self, session: DevSession) -> Path:
         """Persist *session*, its messages, tool events, and context engine snapshot atomically."""
         session_dir = self._session_dir(session.id)
+        if self._base_dir == _default_sessions_dir():
+            make_private(self._base_dir)
         session_dir.mkdir(parents=True, exist_ok=True)
 
         meta = {
@@ -485,7 +505,7 @@ class SessionStore:
             id=str(meta["id"]),
             title=str(meta.get("title", "")),
             provider=str(meta.get("provider", "gemini")),
-            model=str(meta.get("model", "gemini-4-hydrogen")),
+            model=str(meta.get("model", "gemini-helium")),
             profile_id=meta.get("profile_id"),
             approval_mode=str(meta.get("approval_mode", "auto")),
             sandbox_backend=str(meta.get("sandbox_backend", "docker")),
@@ -531,7 +551,7 @@ class SessionStore:
                 SessionSummary(
                     id=str(meta["id"]),
                     repo_path=entry_repo,
-                    title=str(meta.get("title", "")),
+                    title=_listed_title(str(meta.get("title", "")), turns),
                     provider=str(meta.get("provider", "gemini")),
                     model=str(meta.get("model", "")),
                     turn_count=len(turns),
@@ -543,6 +563,7 @@ class SessionStore:
                     last_outcome=str(extra.get("last_outcome") or ""),
                     forked_from=_forked_from(extra),
                     worktree_branch=_worktree_branch(extra),
+                    archived=extra.get("archived") is True,
                 )
             )
 

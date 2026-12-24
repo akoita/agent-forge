@@ -69,7 +69,7 @@ flowchart LR
 | Sandboxes | Workers and checks start offline, with no host toolchains and an empty environment. `network_enabled` agents still need approval at admission. |
 | Approvals | A live run has no one to ask: `prompt` denies destructive steps, `auto` allows them, `deny` refuses them. |
 | Tools | Built-in tools only, filtered by `builtin`, `allow_tools` and `deny_tools`. An agent that binds MCP servers or extensions fails the run. |
-| Budgets | A ticket starts only when its token budget still fits the system's `max_total_tokens`, and while spend is under `max_total_cost_usd`. `max_wall_clock_seconds` bounds the run. |
+| Budgets | A ticket starts only when its token budget still fits the system's `max_total_tokens`, and while spend is under `max_total_cost_usd`. Cached input counts as a tenth of a token. `max_wall_clock_seconds` bounds the run. |
 | Quotas | The dispatch reserves the system's budget. When the run ends, its real tokens and cost replace the reservation in `max_daily_tokens` and `max_daily_spend_usd`. |
 | Cancel | Cancelling a running execution stops its workers at once and revokes its leases. |
 | Recovery | A run whose worker died is reclaimed when its lease expires and runs again from its workspace. |

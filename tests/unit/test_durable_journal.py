@@ -864,7 +864,7 @@ def test_non_verified_run_checkpoints_and_resumes(
                 "json",
             ],
         )
-        assert run_res.exit_code == 0, run_res.output + run_res.stderr
+        assert run_res.exit_code == 1, run_res.output + run_res.stderr
         paused_payload = json.loads(run_res.stdout)
         assert paused_payload["state"] == "paused"
         run_id = paused_payload["run_id"]
