@@ -203,7 +203,6 @@ class PeopleMixin(_ServerState):
             # Keep what names the action; drop the rest, such as a command pattern.
             once["_meta"] = {"agentForge": {"digest": extension["digest"]}}
         return {**msg, "result": {**result, "outcome": {**once, "optionId": "allow_once"}}}
-        return msg
 
     def _options_for_me(self, params: dict[str, Any]) -> dict[str, Any]:
         """Return a permission request without the choices only the owner has."""
