@@ -188,6 +188,14 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     (threadId: string) => void runAction(threadId, client.approveThread, "The thread is running"),
     [client, runAction],
   );
+  /** Take back a message the thread has not received yet. */
+  const withdrawMessage = useCallback(
+    (threadId: string, text: string) => {
+      const withdraw = client.withdrawMessage;
+      if (withdraw) void runAction(threadId, (id) => withdraw.call(client, id, text), "Message removed");
+    },
+    [client, runAction],
+  );
   /** Allow or decline a running thread's request to reach named hosts (ADR-055). */
   const answerHostRequest = useCallback(
     (threadId: string, allow: boolean, requestId: string) => {
@@ -285,7 +293,13 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
           setStatus("That thread had ended, so a follow-up thread started");
           await loadDetail(next.thread.id);
         } else {
-          setStatus(outcome === "queued" ? "Message queued for the thread" : "Message sent");
+          setStatus(
+            outcome === "queued"
+              ? "Message queued for the thread"
+              : outcome === "repeat"
+                ? "Not sent again: the thread is already working on this message"
+                : "Message sent",
+          );
           await loadDetail(threadId);
         }
       } catch (err) {
@@ -637,6 +651,7 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     diffs,
     integrations,
     load,
+    withdrawMessage,
     approve,
     answerHostRequest,
     resolveInbox,

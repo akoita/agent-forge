@@ -86,9 +86,10 @@ remote_lifetime_seconds = 3600  # the provider deletes the machine after this lo
 remote_options = {}             # provider settings, e.g. { domain = "..." } for E2B; never secrets
 image_registry = "ghcr.io/akoita"  # Prebuilt bundled images; "" always builds locally
 image_signature = "auto"        # "require": use pulled images only when cosign verifies CI's signature; "off" skips
-cpu_limit = 1.0
+cpu_limit = "auto"              # half of this computer's CPUs, at least one; or a number such as 4
 memory_limit = "2g"                # JVM, Gradle and large Node builds need more than 512m
-timeout_seconds = 300
+timeout_seconds = 300           # longest one command may run
+check_timeout_seconds = 1800    # longest the check of finished work, or one command of a Super-Agent thread, may run
 network_enabled = false
 network_mode = ""               # "off", "registries", "allowlist" or "open"; see Network Modes
 allow_local_servers = false     # macOS: let servers listen on any port; user config only

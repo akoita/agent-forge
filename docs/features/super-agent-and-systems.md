@@ -56,7 +56,7 @@ pytest tests/unit/test_super_agent.py tests/unit/test_super_planner.py tests/uni
 | Super-Agent CLI | `agent-forge super route \| status \| inbox \| resolve \| integrate` | Ticket ledger and worktree worker dispatch |
 | Systems CLI | `agent-forge system validate \| plan \| run` | Validate, plan, and dry-run `system.yaml` |
 | Studio supervisor session | ACP `session/new` with `_meta.agentForge.role: "supervisor"` | Super-Agent chat with thread tools, plus swarm tools when `super_agent.swarms_enabled` is on |
-| Threads HTTP API | `GET /workspace/super/threads` (with the `inbox` Studio shows as **Needs you**), `GET /workspace/super/threads/{id}`, `POST /workspace/super/threads/{id}/message \| approve \| cancel \| retry \| integrate \| pull-request`, `POST /workspace/super/threads/inbox/{item_id}/resolve \| fix`, `POST /workspace/super/threads/settings` | Studio thread list and thread view |
+| Threads HTTP API | `GET /workspace/super/threads` (with the `inbox` Studio shows as **Needs you**), `GET /workspace/super/threads/{id}`, `POST /workspace/super/threads/{id}/message \| message/withdraw \| approve \| cancel \| retry \| integrate \| pull-request`, `POST /workspace/super/threads/inbox/{item_id}/resolve \| fix`, `POST /workspace/super/threads/settings` | Studio thread list and thread view |
 | Ticket HTTP API | `GET /workspace/super/state`, `GET /workspace/super/ticket/{id}/diff`, `POST /workspace/super/route \| dispatch \| inbox/resolve \| integrate`, `POST /workspace/super/ticket/{id}/cancel` | Ticket ledger access and diff review |
 
 ## Limits

@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from agent_forge.sandbox.base import Sandbox
 
 _MAX_OUTPUT_BYTES = 50 * 1024  # 50 KB
-_MAX_TIMEOUT = 600  # hard cap
+_MAX_TIMEOUT = 600  # for a sandbox that states no limit of its own
 
 # Dangerous command patterns
 _BLOCKLIST: list[re.Pattern[str]] = [
@@ -94,7 +94,8 @@ class RunShellTool(Tool):
                 "timeout_seconds": {
                     "type": "integer",
                     "description": (
-                        "Timeout in seconds (default: 30, max: sandbox policy, hard cap: 600)"
+                        "Timeout in seconds (default: 30). The sandbox caps it: at 300 "
+                        "unless your instructions or the user name another limit"
                     ),
                     "default": 30,
                 },
@@ -107,7 +108,7 @@ class RunShellTool(Tool):
         timeout_cap = getattr(sandbox, "timeout_cap_seconds", _MAX_TIMEOUT)
         if not isinstance(timeout_cap, int) or timeout_cap <= 0:
             timeout_cap = _MAX_TIMEOUT
-        return int(min(arguments.get("timeout_seconds", 30), timeout_cap, _MAX_TIMEOUT))
+        return int(min(arguments.get("timeout_seconds", 30), timeout_cap))
 
     async def execute(self, arguments: dict[str, Any], sandbox: Sandbox) -> ToolResult:
         """Run a shell command with timeout and output truncation."""

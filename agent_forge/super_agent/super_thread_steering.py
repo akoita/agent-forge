@@ -54,6 +54,13 @@ def _waits_for_approval(ticket: Ticket) -> bool:
     )
 
 
+def _is_newest_instruction(ticket: Ticket, note: str) -> bool:
+    """Whether *note* repeats the last follow-up the thread's current run was given."""
+    given = [str(item).strip() for item in ticket.metadata.get(FOLLOW_UPS_KEY) or []]
+    # Messages that waited together were delivered as one, a line each.
+    return bool(given) and (note == given[-1] or note in given[-1].splitlines())
+
+
 class ThreadSteeringMixin(_ThreadServiceState):
     """Steer running Super-Agent threads: message, retry, approve and cancel."""
 
@@ -68,7 +75,8 @@ class ThreadSteeringMixin(_ThreadServiceState):
         A thread that has not run yet takes the note at once. A finished one,
         including one already applied or merged, runs again in place with the
         note, from the user's files as they are now. A running one queues it for
-        when its attempt ends. A failed or cancelled thread continues in a new
+        when its attempt ends, unless the attempt already has that same instruction as
+        its newest, or it already waits. A failed or cancelled thread continues in a new
         thread. A thread waiting for approval runs only when the user sends
         the message (``by_user``); the supervisor's note waits for that approval.
         One that stopped because its check failed was already allowed to run, so
@@ -91,10 +99,7 @@ class ThreadSteeringMixin(_ThreadServiceState):
                 ticket.ticket_id, TicketState.FAILED, blocked_reason=_STALE_DETAIL
             )
         if live:
-            rt.pending_notes.append(note)
-            rt.add("state", f"Message queued: {_short(note)}")
-            self._changed.set()
-            return {**self._summary(ticket), "outcome": "queued"}
+            return self._queue_message(ticket, note)
 
         if ticket.state in (TicketState.FAILED, TicketState.CANCELLED):
             return await self._continue_ended(root, ticket, note)
@@ -139,6 +144,46 @@ class ThreadSteeringMixin(_ThreadServiceState):
             self._launch(root, ticket.ticket_id, ticket.parent_input_id, None, None)
         self._changed.set()
         return {**self._summary(ledger.get_ticket(ticket.ticket_id)), "outcome": "rerun"}
+
+    def _queue_message(self, ticket: Ticket, note: str) -> dict[str, Any]:
+        """Keep *note* until the running attempt ends, unless that attempt has it already."""
+        rt = self._rt(ticket.ticket_id)
+        if note in rt.pending_notes or _is_newest_instruction(ticket, note):
+            # Delivering it again would restart finished work for nothing.
+            rt.add("state", f"Not sent again, this run already has it: {_short(note)}")
+            outcome = "repeat"
+        else:
+            rt.pending_notes.append(note)
+            rt.add("state", f"Message queued: {_short(note)}")
+            outcome = "queued"
+        self._changed.set()
+        return {**self._summary(ticket), "outcome": outcome}
+
+    @acts_on_threads
+    async def withdraw_message(self, root: Path, ticket_id: str, text: str = "") -> dict[str, Any]:
+        """Remove a message that waits for a thread, so the thread never gets it.
+
+        Args:
+            root: The workspace folder.
+            ticket_id: The thread it was sent to.
+            text: The waiting message. Without it, every waiting message goes.
+
+        Raises:
+            ThreadError: The message does not wait, for example because the
+                thread already got it.
+        """
+        ledger = await asyncio.to_thread(self._load, root)
+        ticket = self._get(ledger, ticket_id)
+        rt = self._rt(ticket.ticket_id)
+        note = text.strip()
+        gone = [waiting for waiting in rt.pending_notes if not note or waiting == note]
+        if not gone:
+            raise ThreadError("No such message is waiting. The thread may already have it.")
+        rt.pending_notes = [waiting for waiting in rt.pending_notes if waiting not in gone]
+        for waiting in gone:
+            rt.add("state", f"Message removed: {_short(waiting)}")
+        self._changed.set()
+        return self._summary(ticket)
 
     @acts_on_threads
     async def retry_thread(

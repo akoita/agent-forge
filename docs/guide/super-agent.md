@@ -17,7 +17,7 @@ It costs more than the Agent, because each task has its own worker. This part of
 
    > In parallel: add a version() function to app.py with a test, and write a CONTRIBUTING.md that says how to run the tests.
 
-3. Watch the cards. Each task is a **thread**. Choose **Open** to follow one, or to send it a message.
+3. Watch the cards. Each task is a **thread**. Choose **Open** to follow one, or to send it a message. A message to a thread that is working waits until it finishes, then the thread runs again. Changed your mind? Choose **Remove** beside the waiting message.
 
 ![Two finished threads, both checked, with the Apply all button](images/super-agent.png)
 
@@ -31,6 +31,8 @@ Give the command that proves the work is right, and every thread must pass it:
 Run that command yourself first. If it already fails, every thread that does not fix it fails too.
 
 Without a check, threads end as **Committed, unchecked**: read those changes with more care.
+
+A check may run for 30 minutes. If it needs longer, it is stopped and the thread keeps its work as **Committed, unchecked**. You can read the change, or choose **Open PR** and let your project's own checks on GitHub decide.
 
 ## Bring the work into your files
 

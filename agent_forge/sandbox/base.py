@@ -441,6 +441,14 @@ class SandboxConfig:
     """Remote backend only: provider-specific settings, checked against the
     provider's declared option names (#539). Credentials stay in the host environment."""
 
+    check_timeout_seconds: int = 0
+    """Longest the check of finished work may run; 0 means ``timeout_seconds``."""
+
+    @property
+    def check_timeout_cap_seconds(self) -> int:
+        """Longest the check of finished work may run: never less than a command."""
+        return max(self.timeout_seconds, self.check_timeout_seconds)
+
     @property
     def session_duration_cap_seconds(self) -> int:
         """Longest a background terminal session (dev server, watcher) may run."""

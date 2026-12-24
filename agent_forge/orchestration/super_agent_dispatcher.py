@@ -25,6 +25,7 @@ from agent_forge.orchestration.super_agent_work import (
     CHECK_COMMAND_KEY,
     CHECK_FAILED_KEY,
     CHECK_OUTPUT_KEY,
+    CHECK_TIMED_OUT_REASON,
     FOLLOW_UPS_KEY,
     GRANTED_HOSTS_KEY,
     INPUT_CHECK_KEY,
@@ -586,9 +587,9 @@ class SuperAgentDispatcher:
                 )
 
             last_verification = verification
-            if verification.reason == "no_verifier":
-                # Nothing can check the change, so retrying or blocking on the
-                # human is pointless. Hand it over for review, marked unchecked.
+            if verification.reason in ("no_verifier", CHECK_TIMED_OUT_REASON):
+                # No check, or one stopped at its limit, says nothing about the change,
+                # so a retry is pointless. Hand it over for review, marked unchecked.
                 return await self._hand_over_unverified(
                     verifying, finalized, run_id, worker_result, verification
                 )
@@ -669,7 +670,8 @@ class SuperAgentDispatcher:
         worker_result: WorkerExecutionResult,
         verification: TicketVerificationResult,
     ) -> TicketDispatchOutcome:
-        """Move a changed ticket to review, marked unchecked, when no verifier exists."""
+        """Move a changed ticket to review, marked unchecked, when no check finished."""
+        reason = UNVERIFIED_REASON if verification.reason == "no_verifier" else verification.reason
         self._ticket_run_ids[verifying.ticket_id] = run_id
         self._ticket_patches[verifying.ticket_id] = finalized.patch
         ready = self.ledger.transition_ticket(
@@ -679,7 +681,7 @@ class SuperAgentDispatcher:
             verification_summary=verification.summary,
             metadata_update={
                 "commit_sha": finalized.commit_sha,
-                "verification_reason": UNVERIFIED_REASON,
+                "verification_reason": reason,
                 "verification_exit_code": None,
                 "worker_session_id": worker_result.session_id,
                 "worktree_run_id": run_id,
@@ -688,7 +690,7 @@ class SuperAgentDispatcher:
         await self._emit_ticket_state(
             EventType.SUPER_TICKET_UPDATED,
             ready,
-            {"verification_reason": UNVERIFIED_REASON},
+            {"verification_reason": reason},
         )
         return TicketDispatchOutcome(
             ticket=ready, worker_result=worker_result, verification=verification

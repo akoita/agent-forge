@@ -935,6 +935,14 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
             raise SandboxStartupError(msg)
         return ports
 
+    def _engine_cpus(self, limit: float) -> float:
+        """*limit*, or every CPU Docker has when it has fewer: it refuses to start on more."""
+        try:
+            available = self._client.info().get("NCPU")
+        except Exception:  # noqa: BLE001 — the engine reports its own problem at start
+            return limit
+        return min(limit, available) if isinstance(available, int) and available > 0 else limit
+
     def _build_container_run_kwargs(
         self,
         *,
@@ -989,7 +997,7 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
             "security_opt": ["no-new-privileges"],
             "pids_limit": 256,
             "tmpfs": tmpfs,
-            "nano_cpus": int(cfg.cpu_limit * 1e9),
+            "nano_cpus": int(self._engine_cpus(cfg.cpu_limit) * 1e9),
             "mem_limit": cfg.memory_limit,
             "environment": environment,
             "volumes": volumes,

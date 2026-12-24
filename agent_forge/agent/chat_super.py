@@ -56,6 +56,7 @@ USAGE = """Usage:
   /threads <id> apply            Put its change in your files, not committed
   /threads <id> merge | pr       Merge its branch, or open a pull request
   /threads <id> say <text>       Send it a follow-up; it runs again
+  /threads <id> unsay [<text>]   Remove a message that still waits, or all of them
   /threads <id> run | stop       Let a waiting thread run, or stop one
   /threads <id> allow | decline  Answer its request to reach a host"""
 
@@ -183,6 +184,7 @@ class ChatThreads:
             "merge": lambda: service.integrate_thread(root, thread_id),
             "pr": lambda: service.open_thread_pr(root, thread_id),
             "say": lambda: service.message_thread(root, thread_id, note),
+            "unsay": lambda: service.withdraw_message(root, thread_id, note),
             "run": lambda: service.approve_thread(root, thread_id),
             "stop": lambda: service.cancel_thread(root, thread_id),
             "allow": lambda: self._answer_host(root, thread_id, allow=True),
@@ -241,6 +243,7 @@ class ChatThreads:
                 who = "worker" if row["role"] == "assistant" else "asked"
                 text = textwrap.indent(row["text"], "      ").lstrip()
                 lines.append(f"    {who}: {text}")
+        lines += [f"  Waiting to deliver: {note}" for note in item["pending_notes"]]
         lines.append(f"  {_next_step(item)}")
         return "\n".join(lines)
 

@@ -17,6 +17,7 @@ from agent_forge.orchestration.super_agent import (
     TicketKind,
     TicketState,
 )
+from agent_forge.orchestration.super_agent_work import check_timed_out, is_unverified
 from agent_forge.orchestration.worktree import WorktreeManager
 
 if TYPE_CHECKING:
@@ -324,7 +325,9 @@ def _ready_text(ticket: Ticket) -> str:
     """What a finished thread holds: an answer, or a committed change and its check."""
     if ticket.kind in ANSWER_KINDS:
         return "Answered: read its answer. Nothing was changed."
-    if str(ticket.metadata.get("verification_reason") or "") == "unverified":
+    if check_timed_out(ticket):
+        return "Done, unchecked: its check did not finish in time."
+    if is_unverified(ticket):
         return "Done, unchecked: no check command is set."
     return "Done, checks passed."
 

@@ -682,6 +682,25 @@ def _register_thread_inbox_routes(
         return {"thread": thread, **await asyncio.to_thread(threads.snapshot, root)}
 
 
+def _register_thread_message_routes(
+    app: FastAPI,
+    auth: ACPTransportAuth,
+    workspace: WorkspaceHolder,
+    threads: ThreadService,
+) -> None:
+    @app.post("/workspace/super/threads/{thread_id}/message/withdraw")
+    async def super_thread_withdraw_message(
+        request: Request, thread_id: str, body: ThreadMessageBody
+    ) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        root = thread_root(workspace.require().root)
+        try:
+            item = await threads.withdraw_message(root, thread_id, body.text)
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return {"thread": item, **await asyncio.to_thread(threads.snapshot, root)}
+
+
 def _register_thread_action_routes(
     app: FastAPI,
     auth: ACPTransportAuth,

@@ -433,3 +433,26 @@ def test_routes_apply_a_batch_and_undo_it(repo: Path, monkeypatch: pytest.Monkey
         assert undone.status_code == 200, undone.text
         assert (repo / "a.txt").read_text(encoding="utf-8") == before
         assert client.post(f"{base}/undo-batch", headers=headers).status_code == 409
+
+
+@pytest.mark.parametrize("policy", ["merge", "apply"])
+async def test_work_whose_check_ran_out_of_time_never_lands_by_itself(
+    repo: Path, policy: str
+) -> None:
+    workers = _Workers({"a.txt": _text(l1="one")}, reason="check_timed_out")
+    service = ThreadService(dispatch_fn=workers, combined_check=_Check())
+    service.update_settings(repo, verify_command="make test", on_ready=policy)
+
+    (tid,) = await _start(service, repo, "One")
+    await _until(
+        lambda: any(
+            step["text"].startswith("Waits for you")
+            for step in service.detail(repo, tid)["activity"]
+        )
+    )
+    (item,) = service.list_threads(repo)
+    assert item["status"] == "ready"
+    assert item["unchecked"]
+    assert not item["checked"]
+    assert item["check_timed_out"]
+    assert (repo / "a.txt").read_text() == _text()

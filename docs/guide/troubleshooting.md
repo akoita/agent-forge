@@ -40,6 +40,7 @@ Find the message or the problem, then the fix. Studio's error cards also have bu
 | It goes in circles | Press `Esc`. Ask it to explain the problem first, or choose a stronger model. |
 | It says it is done, but it is not | Read **Commands run** in the receipt. Ask it to run your check and fix what fails. |
 | A thread seems stuck | [See whether it still moves](super-agent.md#is-it-slow-or-stuck). |
+| A thread's check did not finish in time | Your work is kept. [What you can do](super-agent.md#set-a-check). For a very slow project, allow more time: put `check_timeout_seconds = 3600` under `[sandbox]` in `~/.agent-forge/config.toml`, then run the thread again. |
 | It cannot install a package | Allow package downloads when it asks. |
 | I lost my own edits after a Rewind | [Take back the Rewind](review-and-undo.md#go-back). |
 

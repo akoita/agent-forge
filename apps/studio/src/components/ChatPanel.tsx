@@ -69,6 +69,7 @@ export interface ChatPanelProps {
   modelLabel: string;
   onSelectThread: (id: string | null) => void;
   onMessageThread: (id: string, text: string) => Promise<void> | void;
+  onWithdrawMessage?: (id: string, text: string) => void;
   onApproveThread?: (id: string) => void;
   /** Allow or decline a running thread's request to reach named hosts. */
   onAnswerHostRequest?: (id: string, allow: boolean, requestId: string) => void;
@@ -140,6 +141,7 @@ export function ChatPanel({
   modelLabel,
   onSelectThread,
   onMessageThread,
+  onWithdrawMessage,
   onApproveThread,
   onAnswerHostRequest,
   threadPaneWidth,
@@ -447,6 +449,7 @@ export function ChatPanel({
       integration={integrations[selectedThreadId]}
       composer={threadComposer}
       onMessage={(text) => onMessageThread(selectedThreadId, text)}
+      onWithdrawMessage={onWithdrawMessage ? (text) => onWithdrawMessage(selectedThreadId, text) : undefined}
       onApprove={onApproveThread ? () => onApproveThread(selectedThreadId) : undefined}
       onAnswerHostRequest={
         onAnswerHostRequest

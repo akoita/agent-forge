@@ -48,6 +48,8 @@ from agent_forge.orchestration.super_agent_store import (
 from agent_forge.orchestration.super_agent_work import (
     REPORTED_PROBLEMS_KEY,
     THREAD_NETWORK_MODES,
+    check_timed_out,
+    is_unverified,
 )
 from agent_forge.super_agent.checkout_snapshot import keep_snapshot, snapshot_checkout
 from agent_forge.super_agent.ownership import (
@@ -441,8 +443,9 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             "status": status,
             "state": ticket.state.value,
             "kind": ticket.kind.value,
-            "checked": status == "ready" and reason not in ("", "unverified"),
-            "unchecked": status == "ready" and reason == "unverified",
+            "checked": status == "ready" and reason != "" and not is_unverified(ticket),
+            "unchecked": status == "ready" and is_unverified(ticket),
+            "check_timed_out": status == "ready" and check_timed_out(ticket),
             # The worker found nothing to change, so nothing was merged.
             "no_change": ticket.state == TicketState.INTEGRATED and landed == "no_changes",
             "detail": _short(detail, 240) if detail else "",
@@ -1126,6 +1129,9 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             policy = "apply_one" if policy == "merge" else "ask"
         if policy == "apply" and not passed_its_check(ticket):
             rt.add("state", "Waits for you: only work that passed its check applies by itself")
+            policy = "ask"
+        elif policy not in ("ask", "pull_request") and check_timed_out(ticket):
+            rt.add("state", "Waits for you: its check did not finish in time")
             policy = "ask"
         if policy == "ask":
             return

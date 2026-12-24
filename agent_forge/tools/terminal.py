@@ -19,7 +19,7 @@ _MAX_PAGE_BYTES = 64 * 1024
 
 
 def _session_duration_cap(sandbox: Sandbox) -> int:
-    """Longest a session may run: the command timeout (at most 10 minutes) by default.
+    """Longest a session may run: the sandbox's command timeout by default.
 
     A sandbox that outlives one turn (an interactive session) raises the cap so a
     dev server keeps running while the user works with it.
@@ -30,7 +30,7 @@ def _session_duration_cap(sandbox: Sandbox) -> int:
     session_cap = getattr(sandbox, "session_duration_cap_seconds", None)
     if isinstance(session_cap, int) and session_cap > timeout_cap:
         return session_cap
-    return min(timeout_cap, _MAX_SESSION_DURATION)
+    return timeout_cap
 
 
 def _clamp_int(raw: object, default: int, minimum: int, maximum: int) -> int:

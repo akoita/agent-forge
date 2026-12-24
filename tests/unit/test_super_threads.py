@@ -252,6 +252,60 @@ def test_message_to_running_thread_is_queued_then_applied(repo: Path) -> None:
     asyncio.run(scenario())
 
 
+async def _running(service: ThreadService, repo: Path) -> None:
+    for _ in range(200):
+        if service.list_threads(repo)[0]["status"] == "running":
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("the thread never ran")
+
+
+def test_a_repeated_message_does_not_restart_finished_work(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers()
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="T", instructions="Do it.")
+        await _settle(service, repo, item["id"])
+        workers.gate.clear()
+        await service.message_thread(repo, item["id"], "Run the check again")
+        await _running(service, repo)
+
+        repeat = await service.message_thread(repo, item["id"], " Run the check again\n")
+        assert repeat["outcome"] == "repeat"
+        assert service.detail(repo, item["id"])["pending_notes"] == []
+        workers.gate.set()
+        assert (await _settle(service, repo, item["id"]))["status"] == "ready"
+        assert len(workers.calls) == 2
+
+        # Once the work is finished, the same words are a new request.
+        again = await service.message_thread(repo, item["id"], "Run the check again")
+        assert again["outcome"] == "rerun"
+        await _settle(service, repo, item["id"])
+        assert len(workers.calls) == 3
+
+    asyncio.run(scenario())
+
+
+def test_a_waiting_message_can_be_removed(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers(hold=True)
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="T", instructions="Do it.")
+        await _running(service, repo)
+        for text in ("One", "Two", "Three"):
+            await service.message_thread(repo, item["id"], text)
+        await service.withdraw_message(repo, item["id"], "Two")
+        assert service.detail(repo, item["id"])["pending_notes"] == ["One", "Three"]
+        with pytest.raises(ThreadError, match="may already have it"):
+            await service.withdraw_message(repo, item["id"], "Two")
+        await service.withdraw_message(repo, item["id"])
+        workers.gate.set()
+        assert (await _settle(service, repo, item["id"]))["status"] == "ready"
+        assert len(workers.calls) == 1
+
+    asyncio.run(scenario())
+
+
 def test_message_to_failed_thread_continues_in_a_new_thread(repo: Path) -> None:
     async def scenario() -> None:
         service = ThreadService(dispatch_fn=_FakeWorkers(outcome="failed"))

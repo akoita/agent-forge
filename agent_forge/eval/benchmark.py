@@ -922,7 +922,8 @@ async def run_benchmark(
     sandbox_cfg = SandboxConfig(
         backend=backend,
         image=config.sandbox.image,
-        cpu_limit=config.sandbox.cpu_limit,
+        # One CPU unless it is set, so results compare across computers.
+        cpu_limit=1.0 if config.sandbox.cpu_limit == "auto" else config.sandbox.cpu_limit,
         memory_limit=config.sandbox.memory_limit,
         timeout_seconds=config.sandbox.timeout_seconds,
         network_enabled=False,

@@ -402,8 +402,10 @@ export interface SuperThread {
   kind: string;
   /** Ready, and the check command passed. */
   checked: boolean;
-  /** Ready, but no check command ran. */
+  /** Ready, but no check command ran to its end. */
   unchecked: boolean;
+  /** Unchecked because its check was stopped at the time limit. */
+  check_timed_out?: boolean;
   /** The worker found nothing to change, so the thread ended without a merge. */
   no_change?: boolean;
   /** Check result, failure reason, or why it waits. */
@@ -939,6 +941,8 @@ export interface WorkspaceTransport {
   listThreads?(): Promise<ThreadsResponse>;
   getThread?(threadId: string): Promise<SuperThreadDetail>;
   messageThread?(threadId: string, text: string): Promise<ThreadsResponse>;
+  /** Remove a message that still waits for the thread, before it is delivered. */
+  withdrawMessage?(threadId: string, text: string): Promise<ThreadsResponse>;
   approveThread?(threadId: string): Promise<ThreadsResponse>;
   /** Allow or decline a running thread's request to reach named hosts. */
   answerHostRequest?(threadId: string, allow: boolean, requestId: string): Promise<ThreadsResponse>;

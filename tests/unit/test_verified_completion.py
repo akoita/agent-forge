@@ -150,7 +150,7 @@ def test_cli_reports_verified_outcome(
         assert payload["verification"]["patch_sha256"] == digest
         assert "+agent change" in patch_file.read_text()
         assert "+new file" in patch_file.read_text()
-        verifier_sandbox.exec.assert_awaited_once_with("check fixture", timeout_seconds=300)
+        verifier_sandbox.exec.assert_awaited_once_with("check fixture", timeout_seconds=1800)
     else:
         verifier_sandbox.start.assert_not_awaited()
 

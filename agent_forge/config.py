@@ -14,7 +14,7 @@ import os
 import tomllib
 from pathlib import Path
 from types import UnionType
-from typing import Any, Literal, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -127,9 +127,13 @@ class SandboxSettings(BaseModel):
     dockerfile: str = ""
     setup_command: str = ""
     setup_timeout_seconds: int = Field(default=300, gt=0)
-    cpu_limit: float = 1.0
+    cpu_limit: Literal["auto"] | Annotated[float, Field(gt=0)] = "auto"
+    """CPUs a command may use; ``auto`` is half of this computer's, at least one."""
     memory_limit: str = "2g"
     timeout_seconds: int = 300
+    check_timeout_seconds: int = Field(default=1800, gt=0)
+    """Longest a check of finished work may run, and any one command of a Super-Agent
+    thread. ``timeout_seconds`` applies instead when it is longer."""
     network_enabled: bool = False
     writable_cache_mounts: bool = True
     mount_host_toolchains: bool = True
