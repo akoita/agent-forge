@@ -16,6 +16,9 @@ if TYPE_CHECKING:
 class GitCommitTool(Tool):
     """Commit already-staged changes with a validated commit message."""
 
+    #: Stop lets git finish: a killed git leaves its lock behind.
+    stop_grace_seconds = 10.0
+
     @property
     def name(self) -> str:
         return "git_commit"

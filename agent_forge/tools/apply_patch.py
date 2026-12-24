@@ -397,6 +397,9 @@ async def _rollback_changes(sandbox: Sandbox, committed: list[_StagedChange]) ->
 class ApplyPatchTool(Tool):
     """Apply an atomic multi-file patch transaction with preconditions and rollback."""
 
+    #: Stop lets the write finish: half a file is worse than a short wait.
+    stop_grace_seconds = 10.0
+
     @property
     def name(self) -> str:
         return "apply_patch"

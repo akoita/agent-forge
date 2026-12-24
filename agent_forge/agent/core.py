@@ -912,16 +912,20 @@ async def _run_loop_iterations(
 
         # 3. CHECK COMPLETION
         if response.finish_reason == "stop" and not response.tool_calls:
-            outcome = await _complete_turn(
-                run,
-                response,
-                verify,
-                lifecycle_bus,
-                journal,
-                sandbox=sandbox,
-                completion_contract=completion_contract,
-                remediation_attempts=remediation_attempts,
-                stop_state=stop_state,
+            # The check may run for many minutes, so Stop ends it too.
+            outcome = await await_unless_stopped(
+                _complete_turn(
+                    run,
+                    response,
+                    verify,
+                    lifecycle_bus,
+                    journal,
+                    sandbox=sandbox,
+                    completion_contract=completion_contract,
+                    remediation_attempts=remediation_attempts,
+                    stop_state=stop_state,
+                ),
+                cancellation_token,
             )
             if outcome == "done":
                 return

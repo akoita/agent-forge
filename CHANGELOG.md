@@ -4,6 +4,14 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **`Ctrl+C` in the terminal chat stops the turn and keeps the chat open ([guide](docs/guide/terminal.md#chat)):** it used to close the chat. Press it again to leave.
+
+### Fixed
+- **Stop ends a running command at once ([guide](docs/guide/first-task.md)):** it used to wait until the command ended, up to 30 minutes. The command and everything it started are killed, and the step keeps what it printed. The same goes for a Super-Agent thread and for the final check.
+- **A Docker sandbox command that reaches its time limit is really ended.** It kept running in the container.
+- **You can send a message after stopping a turn between two steps.** Some providers refused the conversation because a step had no result.
+
 ## [0.24.3] - 2026-12-24
 
 A project's first full check now has the time and CPU it needs, and a check that still runs out of time keeps the thread's work.

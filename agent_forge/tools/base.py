@@ -96,6 +96,11 @@ def validate_path(path: str, root: str | None = None) -> str:
 class Tool(ABC):
     """Base class for all agent tools."""
 
+    #: How long a call may still finish after Stop, before it is cut off. Zero ends
+    #: it at once, which suits a command. A tool that is worse half done, such as
+    #: one that writes a file, asks for time.
+    stop_grace_seconds: float = 0.0
+
     @property
     @abstractmethod
     def name(self) -> str:

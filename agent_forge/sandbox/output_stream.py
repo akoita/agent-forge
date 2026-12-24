@@ -48,6 +48,37 @@ def streaming(sink: OutputSink) -> Iterator[None]:
 _KEPT_CHARS = 50_000
 
 
+class KeptOutput:
+    """The last output of a running command, for when it is stopped before it returns."""
+
+    def __init__(self) -> None:
+        self._printed: list[str] = []
+        self._size = 0
+
+    @contextlib.contextmanager
+    def collecting(self) -> Iterator[None]:
+        """Keep the output of commands run in this context; the current sink gets it too."""
+        outer = current_sink()
+
+        def _add(text: str) -> None:
+            self._add(text)
+            if outer is not None:
+                outer(text)
+
+        with streaming(_add):
+            yield
+
+    def _add(self, text: str) -> None:
+        self._printed.append(text)
+        self._size += len(text)
+        while len(self._printed) > 1 and self._size - len(self._printed[0]) >= _KEPT_CHARS:
+            self._size -= len(self._printed.pop(0))
+
+    def text(self) -> str:
+        """What was printed, at most the last 50,000 characters."""
+        return "".join(self._printed)[-_KEPT_CHARS:]
+
+
 async def exec_keeping_output(
     sandbox: Sandbox, command: str, *, timeout_seconds: int
 ) -> ExecResult:
@@ -56,23 +87,11 @@ async def exec_keeping_output(
     Backends return nothing but the timeout for a command they had to stop.
     Its last output says where it stood, so this puts it in ``stdout``.
     """
-    outer = current_sink()
-    printed: list[str] = []
-    size = 0
-
-    def _keep(text: str) -> None:
-        nonlocal size
-        printed.append(text)
-        size += len(text)
-        while len(printed) > 1 and size - len(printed[0]) >= _KEPT_CHARS:
-            size -= len(printed.pop(0))
-        if outer is not None:
-            outer(text)
-
-    with streaming(_keep):
+    kept = KeptOutput()
+    with kept.collecting():
         result = await sandbox.exec(command, timeout_seconds=timeout_seconds)
-    if result.exit_code == TIMEOUT_EXIT_CODE and not result.stdout and printed:
-        return replace(result, stdout="".join(printed)[-_KEPT_CHARS:])
+    if result.exit_code == TIMEOUT_EXIT_CODE and not result.stdout and kept.text():
+        return replace(result, stdout=kept.text())
     return result
 
 
