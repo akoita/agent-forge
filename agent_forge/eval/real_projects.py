@@ -275,7 +275,6 @@ def eval_config(ro_binds: Sequence[str] = ()) -> ForgeConfig:
     cfg.agent.default_model = "scripted"
     cfg.providers[_PROVIDER].base_url = "http://127.0.0.1:9/v1"
     cfg.sandbox.backend = "native"
-    cfg.sandbox.runtime = ""  # a container runtime would refuse the native sandbox
     cfg.sandbox.extra_ro_binds = list(ro_binds)
     # A retry would repeat the same script; the first failure is the result.
     cfg.super_agent.max_verification_retries = 0
@@ -305,7 +304,8 @@ def _patched(
 
     def _sandbox_config(*args: Any, **kwargs: Any) -> SandboxConfig:
         cfg = build_sandbox_config(*args, **kwargs)
-        return replace(cfg, env_vars={**cfg.env_vars, **sandbox_env})
+        # A container runtime set on this machine would refuse the native sandbox.
+        return replace(cfg, runtime="", env_vars={**cfg.env_vars, **sandbox_env})
 
     runtime = "agent_forge.orchestration.super_agent_runtime"
     ledger = {"AGENT_FORGE_SUPER_AGENT_LEDGER_DIR": str(home / "ledger")}
