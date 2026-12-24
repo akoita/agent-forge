@@ -166,6 +166,10 @@ def _runtime_fields(rt: Any, status: str) -> dict[str, Any]:
     if rt is None:
         return {
             "current_step": "",
+            "step_progress": "",
+            "step_output": "",
+            "allowed_hosts": [],
+            "declined_hosts": [],
             "steps": 0,
             "started_at": None,
             "finished_at": None,
@@ -173,8 +177,13 @@ def _runtime_fields(rt: Any, status: str) -> dict[str, Any]:
             "tokens": 0,
             "cost_usd": 0.0,
         }
+    working = status in ("running", "checking") or rt.merging
     return {
-        "current_step": rt.current_step if status == "running" or rt.merging else "",
+        "current_step": rt.current_step if working else "",
+        "step_progress": rt.step_progress() if working else "",
+        "step_output": rt.step_output if working else "",
+        "allowed_hosts": list(rt.allowed_hosts) if working else [],
+        "declined_hosts": list(rt.declined_hosts) if working else [],
         "steps": rt.steps,
         "started_at": rt.started_at,
         "finished_at": rt.finished_at,
@@ -984,7 +993,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             await asyncio.to_thread(self._fail_if_stuck, root, ticket_id, rt.error)
         finally:
             rt.finished_at = time.time()
-            rt.current_step = ""
+            rt.begin_step("")
             self._changed.set()
         await self._after_run(root, ticket_id)
         await self._start_waiting(root)
@@ -1107,11 +1116,13 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         if policy == "ask":
             return
         rt.merging = True
-        rt.current_step = {
-            "merge": "Merging into your branch",
-            "apply": "Applying to your files",
-            "apply_one": "Applying to your files",
-        }.get(policy, "Opening a pull request")
+        rt.begin_step(
+            {
+                "merge": "Merging into your branch",
+                "apply": "Applying to your files",
+                "apply_one": "Applying to your files",
+            }.get(policy, "Opening a pull request")
+        )
         self._changed.set()
         try:
             if policy == "merge":
@@ -1127,7 +1138,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             rt.add("error", _short(exc, 200))
         finally:
             rt.merging = False
-            rt.current_step = ""
+            rt.begin_step("")
 
     async def _apply_finished(self, root: Path, ticket_id: str) -> None:
         """Apply one thread that just finished, for the folder's "apply as they finish"."""
@@ -1141,25 +1152,28 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         rt = self._rt(ticket_id)
         kind = event.type.value
         data = event.data or {}
+        if rt.note_progress(kind, data):
+            return  # clients poll it; it is no change that someone waits for
         if kind == "tool.called":
             text = describe_tool_call(
                 str(data.get("tool_name", "tool")), data.get("arguments") or {}
             )
-            rt.current_step = text
+            rt.begin_step(text)
             rt.steps += 1
             rt.add("step", text)
         elif kind == "tool.completed" and data.get("has_error"):
             reason = data.get("error") or f"exit code {data.get('exit_code', '?')}"
             rt.add("error", f"{data.get('tool_name', 'tool')} failed: {_short(reason)}")
         elif kind == "iteration.started":
-            rt.current_step = "Thinking"
+            rt.begin_step("Thinking")
         elif kind == "worktree.created":
             rt.add("state", f"Working on branch {data.get('branch', '')}".strip())
         elif kind == "super.ticket.dispatched":
+            rt.new_attempt()
             attempt = data.get("attempt")
             rt.add("state", f"Attempt {attempt}" if attempt else "Running")
         elif kind == "super.ticket.updated" and data.get("state") == TicketState.VERIFYING.value:
-            rt.current_step = "Running checks"
+            rt.begin_step("Running checks")
             rt.add("state", "Running checks")
         elif kind == "super.ticket.failed":
             rt.add(

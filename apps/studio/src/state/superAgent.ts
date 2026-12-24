@@ -576,7 +576,7 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
   // The open thread follows its list row: refetch its detail whenever the row changes.
   const row = threads?.threads.find((t) => t.id === selectedThreadId);
   const rowStamp = row
-    ? `${row.updated_at}|${row.steps}|${row.status}|${row.current_step}|${row.merge_blocked ?? ""}|${row.pr_url ?? ""}`
+    ? `${row.updated_at}|${row.steps}|${row.status}|${row.current_step}|${row.step_progress ?? ""}|${row.step_output ?? ""}|${row.merge_blocked ?? ""}|${row.pr_url ?? ""}`
     : "";
   useEffect(() => {
     if (selectedThreadId) void loadDetail(selectedThreadId);

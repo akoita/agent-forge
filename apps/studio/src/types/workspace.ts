@@ -412,6 +412,10 @@ export interface SuperThread {
   problems?: { kind: string; detail: string }[];
   /** What the worker is doing now, while it runs. */
   current_step: string;
+  /** How long that step has run and whether it still moves, in words. */
+  step_progress?: string;
+  /** The last lines the running command printed. */
+  step_output?: string;
   steps: number;
   attempts: number;
   branch: string;

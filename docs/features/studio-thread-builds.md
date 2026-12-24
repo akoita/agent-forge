@@ -38,7 +38,7 @@ When a thread's command needs a public host its sandbox blocks, the thread asks 
 
 > **Wants to reach upload.wikimedia.org.** Fetch the test image.
 
-- **Allow for this run** adds only the named hosts to this thread's sandbox. The thread retries its command. The hosts stay allowed until this run ends; the next run, other threads and the thread's check start without them.
+- **Allow for this run** adds only the named hosts to this thread's sandbox. The thread retries its command. The hosts stay allowed until this run ends, and the check of that run's work reaches them too. The next run, other threads and the check of several threads applied together start without them.
 - **Decline** keeps them blocked. The thread goes on and reports what it could not check.
 - If you do not answer within 10 minutes, the request counts as declined.
 
@@ -46,7 +46,7 @@ A thread asks for exact hostnames only, at most five at a time, never a wildcard
 
 ## Check each thread with a build
 
-Set **Check each thread with** in the same settings, for example `mvn -q test`. The check runs in a fresh copy of the repository with the same thread network. A thread is ready only when it passes.
+Set **Check each thread with** in the same settings, for example `mvn -q test`. The check runs in a fresh copy of the repository with the same thread network, plus the hosts you allowed for the run it checks. A thread is ready only when it passes.
 
 ## Other build tools
 

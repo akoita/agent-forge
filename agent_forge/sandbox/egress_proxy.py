@@ -10,7 +10,8 @@ import hmac
 import ipaddress
 import re
 import socket
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
 from urllib.parse import urlsplit
 
 _DNS_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
@@ -19,6 +20,17 @@ _STRIPPED_PROXY_HEADERS = frozenset(
     {"proxy-connection", "proxy-authorization", "connection", "keep-alive", "te", "upgrade"}
 )
 _MAX_HEAD_TIMEOUT_S = 10.0
+_ADDRESS_TIMEOUT_S = 10.0
+"""How long one address of a host may take to accept a connection."""
+_DIAL_TIMEOUT_S = 30.0
+"""How long reaching a host may take in all, name lookup included."""
+_KEEPALIVE = (
+    ("TCP_KEEPIDLE", 30),
+    ("TCP_KEEPALIVE", 30),
+    ("TCP_KEEPINTVL", 10),
+    ("TCP_KEEPCNT", 3),
+)
+"""Probe a silent upstream, so a connection whose other end is gone fails in about a minute."""
 
 
 class _MalformedRequestError(Exception):
@@ -121,9 +133,32 @@ async def _safe_open_connection(
         if _is_blocked_ip(raw_ip):
             msg = f"Refusing non-public upstream IP '{raw_ip}' for '{host}'"
             raise PermissionError(msg)
-        resolved_ips.append(raw_ip)
+        if raw_ip not in resolved_ips:
+            resolved_ips.append(raw_ip)
 
-    return await asyncio.open_connection(resolved_ips[0], port)
+    # The first address can be unreachable from here, such as IPv6 without a route.
+    failure: OSError | None = None
+    for ip in resolved_ips:
+        try:
+            return await asyncio.wait_for(
+                asyncio.open_connection(ip, port), timeout=_ADDRESS_TIMEOUT_S
+            )
+        except OSError as exc:  # TimeoutError included
+            failure = exc
+    assert failure is not None  # noqa: S101 - at least one address was tried
+    raise failure
+
+
+def _enable_keepalive(writer: asyncio.StreamWriter) -> None:
+    sock = writer.get_extra_info("socket")
+    if sock is None:
+        return
+    with contextlib.suppress(OSError):
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        for name, value in _KEEPALIVE:
+            option = getattr(socket, name, None)
+            if option is not None:
+                sock.setsockopt(socket.IPPROTO_TCP, option, value)
 
 
 def build_proxy_env_vars(proxy_url: str) -> dict[str, str]:
@@ -189,9 +224,14 @@ async def _write_http_error(writer: asyncio.StreamWriter, status: int, reason: s
     await writer.drain()
 
 
-async def _pipe_stream(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+async def _pipe_stream(
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    on_data: Callable[[int], None],
+) -> None:
     try:
         while chunk := await reader.read(65536):
+            on_data(len(chunk))
             writer.write(chunk)
             await writer.drain()
     except (OSError, ConnectionError, asyncio.CancelledError):
@@ -240,6 +280,9 @@ class EgressProxyServer:
         self._client_tasks: set[asyncio.Task[None]] = set()
         self._allowed_requests: list[str] = []
         self._blocked_requests: list[str] = []
+        self._received_bytes = 0
+        self._open_connections = 0
+        self._last_data_at: float | None = None
 
     def update_policy(
         self,
@@ -310,6 +353,36 @@ class EgressProxyServer:
     def blocked_requests(self) -> list[str]:
         """Hostnames rejected with HTTP 403 by the proxy during its lifetime."""
         return list(self._blocked_requests)
+
+    def activity(self) -> dict[str, float]:
+        """Bytes received from hosts, open connections and time since data last moved."""
+        found: dict[str, float] = {
+            "received_bytes": self._received_bytes,
+            "open_connections": self._open_connections,
+        }
+        if self._last_data_at is not None:
+            found["idle_seconds"] = time.monotonic() - self._last_data_at
+        return found
+
+    def _on_received(self, count: int) -> None:
+        self._received_bytes += count
+        self._last_data_at = time.monotonic()
+
+    def _on_sent(self, _count: int) -> None:
+        self._last_data_at = time.monotonic()
+
+    @contextlib.asynccontextmanager
+    async def _upstream(self, writer: asyncio.StreamWriter) -> AsyncIterator[None]:
+        """Count an upstream connection while it is open, and close it at the end."""
+        _enable_keepalive(writer)
+        self._open_connections += 1
+        try:
+            yield
+        finally:
+            self._open_connections -= 1
+            writer.close()
+            with contextlib.suppress(OSError, RuntimeError):
+                await writer.wait_closed()
 
     async def start(self) -> str:
         """Start listening for proxy connections and return :attr:`proxy_url`."""
@@ -471,10 +544,13 @@ class EgressProxyServer:
             await _write_http_error(writer, 403, "Forbidden")
             return None
         try:
-            conn = await self._connector(host, port)
+            conn = await asyncio.wait_for(self._connector(host, port), timeout=_DIAL_TIMEOUT_S)
         except PermissionError:
             self._blocked_requests.append(host)
             await _write_http_error(writer, 403, "Forbidden")
+            return None
+        except TimeoutError:
+            await _write_http_error(writer, 504, "Gateway Timeout")
             return None
         except OSError:
             await _write_http_error(writer, 502, "Bad Gateway")
@@ -506,18 +582,14 @@ class EgressProxyServer:
             return
 
         up_reader, up_writer = upstream
-        try:
+        async with self._upstream(up_writer):
             writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
             await writer.drain()
             await asyncio.gather(
-                _pipe_stream(reader, up_writer),
-                _pipe_stream(up_reader, writer),
+                _pipe_stream(reader, up_writer, self._on_sent),
+                _pipe_stream(up_reader, writer, self._on_received),
                 return_exceptions=True,
             )
-        finally:
-            up_writer.close()
-            with contextlib.suppress(OSError, RuntimeError):
-                await up_writer.wait_closed()
 
     async def _handle_http_forward(
         self,
@@ -553,32 +625,27 @@ class EgressProxyServer:
             return
 
         up_reader, up_writer = upstream
-        try:
-            body = b""
-            if int(raw_len) > 0:
-                body = await reader.readexactly(int(raw_len))
+        async with self._upstream(up_writer):
+            with contextlib.suppress(asyncio.IncompleteReadError, OSError):
+                body = b""
+                if int(raw_len) > 0:
+                    body = await reader.readexactly(int(raw_len))
 
-            # Send the Host the allowlist checked, never the client's own: for an
-            # absolute-form target a proxy must replace it (RFC 9112 section
-            # 3.2.2), or a shared CDN could route the request to another site.
-            header_lines = [
-                f"{method} {origin_path} {version}",
-                f"Host: {host}:{port}" if port not in (80, 443) else f"Host: {host}",
-            ]
-            for name, value in raw_headers:
-                lower = name.lower()
-                if lower in _STRIPPED_PROXY_HEADERS or lower == "host":
-                    continue
-                header_lines.append(f"{name}: {value}")
-            header_lines.append("Connection: close")
-            head_bytes = ("\r\n".join(header_lines) + "\r\n\r\n").encode("latin-1")
+                # Send the Host the allowlist checked, never the client's own: for an
+                # absolute-form target a proxy must replace it (RFC 9112 section
+                # 3.2.2), or a shared CDN could route the request to another site.
+                header_lines = [
+                    f"{method} {origin_path} {version}",
+                    f"Host: {host}:{port}" if port not in (80, 443) else f"Host: {host}",
+                ]
+                for name, value in raw_headers:
+                    lower = name.lower()
+                    if lower in _STRIPPED_PROXY_HEADERS or lower == "host":
+                        continue
+                    header_lines.append(f"{name}: {value}")
+                header_lines.append("Connection: close")
+                head_bytes = ("\r\n".join(header_lines) + "\r\n\r\n").encode("latin-1")
 
-            up_writer.write(head_bytes + body)
-            await up_writer.drain()
-            await _pipe_stream(up_reader, writer)
-        except (asyncio.IncompleteReadError, OSError):
-            pass
-        finally:
-            up_writer.close()
-            with contextlib.suppress(OSError, RuntimeError):
-                await up_writer.wait_closed()
+                up_writer.write(head_bytes + body)
+                await up_writer.drain()
+                await _pipe_stream(up_reader, writer, self._on_received)

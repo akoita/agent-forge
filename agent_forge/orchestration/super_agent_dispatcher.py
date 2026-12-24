@@ -25,6 +25,7 @@ from agent_forge.orchestration.super_agent_work import (
     CHECK_COMMAND_KEY,
     CHECK_OUTPUT_KEY,
     FOLLOW_UPS_KEY,
+    GRANTED_HOSTS_KEY,
     INPUT_CHECK_KEY,
     NO_CHANGE_SUMMARY,
     NO_VERIFIER_SUMMARY,
@@ -97,6 +98,12 @@ def _retry_skip_note(worker_result: WorkerExecutionResult) -> str:
             " which a retry would hit again."
         )
     return ""
+
+
+def _granted_hosts(result: WorkerExecutionResult) -> tuple[str, ...]:
+    """Hosts the user allowed for the run that gave *result*; its check reaches them too."""
+    hosts = result.metadata.get(GRANTED_HOSTS_KEY)
+    return tuple(str(host) for host in hosts) if isinstance(hosts, list | tuple) else ()
 
 
 class SuperAgentDispatcher:
@@ -573,7 +580,9 @@ class SuperAgentDispatcher:
                     reason="empty_patch",
                 )
             else:
-                verification = await self._verify_candidate(verifying, finalized, run_id)
+                verification = await self._verify_candidate(
+                    verifying, finalized, run_id, granted_hosts=_granted_hosts(worker_result)
+                )
 
             last_verification = verification
             if verification.reason == "no_verifier":
@@ -700,7 +709,12 @@ class SuperAgentDispatcher:
         return self._verifier_fn, self._verify_command
 
     async def _verify_candidate(
-        self, verifying: Ticket, finalized: Any, run_id: str
+        self,
+        verifying: Ticket,
+        finalized: Any,
+        run_id: str,
+        *,
+        granted_hosts: tuple[str, ...] = (),
     ) -> TicketVerificationResult:
         """Verify a non-empty candidate patch on a clean checkout, failing closed on errors."""
         verifier_fn, command = self._ticket_check(verifying)
@@ -718,6 +732,7 @@ class SuperAgentDispatcher:
                 verify_command=command,
                 sandbox_config=self._sandbox_config,
                 thread_network=self._thread_network,
+                granted_hosts=granted_hosts,
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
             )
@@ -776,6 +791,7 @@ class SuperAgentDispatcher:
                 verify_command=command,
                 sandbox_config=self._sandbox_config,
                 thread_network=self._thread_network,
+                granted_hosts=_granted_hosts(worker_result),
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
                 allow_empty=True,
@@ -922,6 +938,7 @@ class SuperAgentDispatcher:
                 verify_command=self._verify_command,
                 sandbox_config=self._sandbox_config,
                 thread_network=self._thread_network,
+                granted_hosts=_granted_hosts(worker_res),
                 sandbox_factory=self._sandbox_factory,
                 active_sandboxes=self._active_verification_sandboxes,
             )

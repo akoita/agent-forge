@@ -221,6 +221,10 @@ class ChatThreads:
         lines = [f"{item['id']}  {_headline(item)}"]
         if item["current_step"]:
             lines.append(f"  Now: {item['current_step']}")
+        if item["step_progress"]:
+            lines.append(f"  {item['step_progress']}")
+        if item["step_output"]:
+            lines.append(textwrap.indent(item["step_output"], "    "))
         if item["verification_summary"]:
             lines.append(f"  Check: {item['verification_summary']}")
         if item["has_diff"]:

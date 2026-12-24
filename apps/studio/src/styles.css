@@ -4586,6 +4586,31 @@ button.verification-pill {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+.thread-card-progress {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.thread-progress {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.thread-output {
+  margin: 6px 0 0;
+  max-height: 160px;
+  overflow: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .thread-report {
   font-size: 13px;
   line-height: 1.55;
