@@ -5,6 +5,42 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Security
+- **A tool's saved sign-in stays out of the sandbox:** agents run the tools in your home folder's tool folders as before, but the files there that can hold a token, a key or a password are now hidden from them. Settings a tool keeps in the same files, such as Cargo's, are hidden too.
+- **The network proxy of a sandbox reads less into memory and refuses unclear requests:** it passes a large upload on in pieces, keeps a bounded list of hosts, and refuses a request that states its length twice.
+- **A plan step counts as checked only when its check surely ran:** a command that hides the check in a comment or behind `||` no longer counts.
+
+### Added
+- **See when an edited test hides a failure ([guide](docs/features/check-integrity.md#see-whether-the-original-tests-still-pass)):** set `compare_original_tests = true` under `[verify]` in your user config. When a verified run edits or deletes existing tests, the check then runs again with the original versions, and the summary, the receipt and the report name the tests that pass only as edited.
+
+### Changed
+- **`Ctrl+C` in the terminal chat stops the turn and keeps the chat open ([guide](docs/guide/terminal.md#chat)):** it used to close the chat. Press it again to leave.
+
+### Fixed
+- **Stop ends a running command at once ([guide](docs/guide/first-task.md)):** it used to wait until the command ended, up to 30 minutes. The command and everything it started are killed, and the step keeps what it printed. The same goes for a Super-Agent thread and for the final check.
+- **A Docker sandbox command that reaches its time limit is really ended.** It kept running in the container.
+- **You can send a message after stopping a turn between two steps.** Some providers refused the conversation because a step had no result.
+- **A plan's check that passed now shows as passed:** a command that succeeded but wrote to stderr, as Python's `unittest` does, was marked failed and its step "done without proof".
+- **Super-Agent threads follow all of your provider's settings:** they used its address but ignored the rest, such as `api_mode` and OpenRouter's `data_collection` and `zdr` privacy choices.
+- **Agents take private paths out of a pasted traceback** before they post it. They used to send it again unchanged, and left you to notice the marked paths.
+- **"Allow commands like this" is offered only when it can work.** For joined commands such as `cd app && rm notes.txt` it saved a pattern that never matched.
+- **Agents can commit when your Git name and email are only in your global settings.** `chat`, `run` and Studio's Agent pass those two values to the commit, and nothing else from your Git settings. The hosted service does not. A Python SDK app can turn it on with `create_default_registry(commit_as_host_user=True)`.
+- **Terminal lines about threads read right:** they wait for the end of a reply instead of splitting it, and `/threads <id> allow` confirms the site you allowed.
+- **Receipts say what they leave out:** the list of files covers the agent's file edits, not files that a command changed or deleted.
+- **MCP results that arrive as both text and data** no longer reach the model twice, which cost extra tokens.
+
+## [0.24.4] - 2026-12-24
+
+This security release tightens what an agent's work can do to your computer. Update every installed version.
+
+**On the desktop app 0.23.0 or later?** Click the update button in the top bar. From 0.24.0 or later, your open projects come back by themselves; from 0.23.0 or 0.23.1, you may have to open them again. From 0.22.0 or older, download and run the installer by hand.
+
+**Using the command line or the SDK?** Install the new wheel from this release.
+
+### Security
+- **Work that your editor or Agent Forge could run waits for you ([guide](docs/guide/super-agent.md#when-a-thread-needs-you)):** a thread that changes `.vscode`, `.idea`, or this project's hooks or plugins no longer merges or applies by itself, and the Super-Agent cannot land it. Read the change, then choose **Merge** or **Apply** yourself. An agent's edit of project hooks or plugins now asks you first, as editor settings already did.
+- **Agent Forge stays inside your project when it writes your files:** applying a thread's work, rewinding, reviewing changes and saving from the editor no longer follow a link that leads out of the project. An `AGENTS.md` that is a link to a file outside the project is not read ([guide](docs/guide/ask-and-steer.md)); copy the file into the project instead.
+- **You see the whole of what you approve:** invisible and control characters in an agent's command, file name or reason are now shown as codes in Studio and the terminal, as they already were for connected services. `agent-forge run` also prints the command it asks about.
+- **A thread's network request shows every site it asks for, in full ([guide](docs/guide/super-agent.md)):** what you allow is exactly what the card lists. A request with a site that cannot be allowed is refused before you are asked.
 - **Git runs on your computer only with the project's own settings:** Agent Forge checks which repository a thread's folder belongs to before it runs git there, and sandboxed commands can no longer change git's records of other worktrees.
 
 ### Added

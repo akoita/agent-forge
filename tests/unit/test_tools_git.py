@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import json
+import shlex
+import subprocess
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 import respx
 
+from agent_forge.host_git import isolated_git_env
 from agent_forge.sandbox.base import ExecResult
 from agent_forge.tools import CreatePRTool, GitCommitTool, GitCreateBranchTool, GitDiffTool
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _PULLS_URL = "https://api.github.com/repos/akoita/agent-forge/pulls"
 
@@ -119,6 +126,68 @@ class TestGitCommitTool:
         assert "[main 1234567]" in result.output
         assert sandbox.exec.call_count == 2
         assert sandbox.exec.call_args_list[1].args[0] == "git -C /workspace commit -m 'feat: test'"
+
+    @pytest.mark.asyncio
+    async def test_uses_only_the_host_name_and_email(self, host_repo: Path) -> None:
+        sandbox = _SandboxWithoutGlobalConfig(host_repo)
+        result = await GitCommitTool(as_host_user=True).execute({"message": "feat: x"}, sandbox)
+
+        assert result.exit_code == 0, result.error
+        assert sandbox.run("log -1 --format=%an/%ae/%cn/%ce").stdout.strip() == (
+            "Dana O'Neil/dana@example.com/Dana O'Neil/dana@example.com"
+        )
+        assert "helper-program" not in " ".join(sandbox.commands)
+
+    @pytest.mark.asyncio
+    async def test_by_default_the_host_identity_stays_out(self, host_repo: Path) -> None:
+        sandbox = _SandboxWithoutGlobalConfig(host_repo)
+        result = await GitCommitTool().execute({"message": "feat: x"}, sandbox)
+
+        assert result.exit_code != 0
+        assert "user.name and user.email" in (result.error or "")
+        assert "dana" not in " ".join(sandbox.commands).lower()
+
+
+class _SandboxWithoutGlobalConfig:
+    """Runs git for real, but like a sandbox it cannot see the user's global config."""
+
+    def __init__(self, repo: Path) -> None:
+        self.host_workspace_path = str(repo)
+        self.commands: list[str] = []
+
+    async def exec(self, command: str, **_kwargs: object) -> ExecResult:
+        self.commands.append(command)
+        return self.run(command.removeprefix("git -C /workspace "))
+
+    def run(self, arguments: str) -> ExecResult:
+        env = isolated_git_env({"EMAIL": "", "HOME": "/nonexistent"})
+        done = subprocess.run(  # noqa: S603
+            ["git", *shlex.split(arguments)],  # noqa: S607
+            cwd=self.host_workspace_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return ExecResult(done.returncode, done.stdout, done.stderr)
+
+
+@pytest.fixture
+def host_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A repository with a staged file, on a computer with only a global Git config."""
+    config = tmp_path / "gitconfig"
+    config.write_text(
+        '[user]\n\tname = "Dana O\'Neil"\n\temail = dana@example.com\n'
+        "[credential]\n\thelper = helper-program\n",
+        encoding="utf-8",
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    for arguments in (["init", "-q"], ["config", "user.useConfigOnly", "true"], ["add", "."]):
+        subprocess.run(["git", *arguments], cwd=repo, check=True)  # noqa: S603, S607
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    return repo
 
 
 class TestGitCreateBranchTool:

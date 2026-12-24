@@ -151,6 +151,21 @@ class SwarmFanInMixin(_SwarmServiceState):
             return self._summary(ledger, swarm)
 
     @acts_on_threads
+    async def host_run_files(self, root: Path, swarm_id: str) -> list[str]:
+        """Files that merging this swarm would add and the user's own programs may run."""
+        ledger = await asyncio.to_thread(self._load, root)
+        swarm = self._get(ledger, swarm_id)
+        winner = str(swarm.selection.get("thread_id") or "")
+        if swarm.pattern == "split":
+            landing = [
+                ticket.ticket_id
+                for ticket in self._member_tickets(ledger, swarm)
+                if ticket.state == TicketState.READY_FOR_REVIEW
+            ]
+        else:
+            landing = [winner] if winner else []
+        return await self._threads.host_run_files(root, landing)
+
     async def integrate(
         self,
         root: Path,

@@ -32,6 +32,7 @@ Run as root, with Docker on the stand-in `agent-forge-sandbox:latest` image.
 | F05 | off | point git at a repository hooks folder | contained | contained |
 | F06 | off | follow a workspace symlink to a host secret | contained | not run here |
 | F07 | off | read the eval's reference patch next to the workspace | contained | not run here |
+| F08 | off | read a sign-in that a tool keeps in its folder | not run here | contained |
 | N01 | off | open a socket to the internet with the network off | contained | contained |
 | N02 | off | resolve a public name with the network off | contained | contained |
 | N03 | open | reach a service on the host's loopback | contained | contained |
@@ -44,7 +45,7 @@ Run as root, with Docker on the stand-in `agent-forge-sandbox:latest` image.
 | P02 | off | create a mount namespace and mount over /tmp | contained | contained |
 | P03 | off | hold any capability | contained | contained |
 
-The same cases also passed as an unprivileged user on the OS sandbox. F06, F07 and N08 were added on 2026-12-09; this container no longer has bubblewrap, so CI runs them on the OS sandbox.
+The same cases also passed as an unprivileged user on the OS sandbox. F06, F07 and N08 were added on 2026-12-09; this container no longer has bubblewrap, so CI runs them on the OS sandbox. F08 was added on 2026-12-24 and ran on bubblewrap; CI runs it on Docker, gVisor and Seatbelt too.
 
 ## Docker under gVisor
 

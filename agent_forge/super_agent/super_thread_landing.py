@@ -22,6 +22,7 @@ from agent_forge.orchestration.super_agent_store import (
     ticket_diff_revisions,
 )
 from agent_forge.orchestration.worktree import WorktreeManager
+from agent_forge.sandbox.base import protected_workspace_path
 from agent_forge.super_agent.checkout_snapshot import SnapshotError, rebase_onto_head
 from agent_forge.super_agent.ownership import acts_on_threads, runs_elsewhere
 from agent_forge.super_agent.shadow_repo import (
@@ -39,13 +40,19 @@ from agent_forge.super_agent.super_thread_state import (
     _merge_blocked_detail,
     _ThreadServiceState,
 )
-from agent_forge.super_agent.thread_apply import ApplyError, apply_change, prepare_resolution
+from agent_forge.super_agent.thread_apply import (
+    ApplyError,
+    apply_change,
+    changed_files,
+    prepare_resolution,
+)
 from agent_forge.super_agent.thread_pr import (
     PullRequestError,
     pull_current_branch,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from agent_forge.orchestration.super_agent import Ticket, TicketLedger
@@ -310,6 +317,26 @@ class ThreadLandingMixin(_ThreadServiceState):
         if revisions is None:
             raise ThreadError("This thread's change is no longer available to apply.")
         return revisions
+
+    async def host_run_files(self, root: Path, ticket_ids: Sequence[str]) -> list[str]:
+        """Files in these threads' changes that the user's own programs may run.
+
+        Editor tasks, hooks and plugins run outside the sandbox, so such a
+        change lands only when the user says so.
+        """
+
+        def _read() -> list[str]:
+            ledger = self._load(root)
+            found: set[str] = set()
+            for ticket_id in ticket_ids:
+                old, new = self._apply_revisions(root, self._get(ledger, ticket_id))
+                found |= {p for p in changed_files(root, old, new) if protected_workspace_path(p)}
+            return sorted(found)
+
+        try:
+            return await asyncio.to_thread(_read)
+        except ApplyError as exc:
+            raise ThreadError(str(exc)) from exc
 
     @acts_on_threads
     async def resolve_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:

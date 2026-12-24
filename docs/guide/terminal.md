@@ -22,7 +22,7 @@ agent-forge chat --access boundary
 
 `--access boundary` makes it ask before it deletes files or pushes with Git, as in Studio. **Without it, a new terminal chat does these without asking**, still inside the sandbox. The [levels](stay-in-control.md#pick-an-access-level) are `review`, `boundary`, `auto` and `full`.
 
-Type your request and press **Enter**. The agent edits the files in this folder. When it asks, answer `y` or `n`.
+Type your request and press **Enter**. The agent edits the files in this folder. When it asks, answer `y` or `n`. `Ctrl+C` stops the turn and the command it is running; the chat stays open. Press it twice to leave.
 
 | Type | To |
 | --- | --- |
@@ -55,7 +55,7 @@ agent-forge run --repo . \
 
 In the summary, **Verification** says `verified` when the check passed. The last line gives the `git apply` command that puts the change in your files.
 
-An agent can also pass by weakening a test. To rule that out, add `--protect-path tests` with the name of your tests folder. If the agent changes a file there, **Verification** says `check_tampered` and lists it. When the task really needs new tests, add `--allow-check-changes` and review the listed files yourself ([more](../features/check-integrity.md)).
+An agent can also pass by weakening a test. To rule that out, add `--protect-path tests` with the name of your tests folder. If the agent changes a file there, **Verification** says `check_tampered` and lists it. When the task really needs new tests, add `--allow-check-changes` and review the listed files yourself. Agent Forge can also tell you which edited tests fail in their original version ([more](../features/check-integrity.md)).
 
 Use the check that fits your project, such as `npm test`. To use `run` in a script or CI, see [headless automation](../features/headless-automation.md).
 

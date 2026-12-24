@@ -23,6 +23,14 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from agent_forge.contained_files import (
+    UnsafePathError,
+    file_mode,
+    remove_empty_parents,
+    remove_file,
+    write_file,
+    write_link,
+)
 from agent_forge.host_git import git_argv
 from agent_forge.workspace_history.hunks import file_hunks, is_binary, merge, whole_file_hunk
 
@@ -391,10 +399,7 @@ class CheckpointStore:
         deleted: list[str] = []
         for status, path in changes:
             if status == "A":
-                full = self.workspace / path
-                with contextlib.suppress(FileNotFoundError):
-                    full.unlink()
-                self._remove_empty_parents(full.parent)
+                _delete_path(self.workspace, path)
                 deleted.append(path)
             else:
                 restored.append(path)
@@ -523,8 +528,7 @@ class CheckpointStore:
                     self._restore_path(base, path, old)
                 else:
                     merged, _ = merge(path, old, new, ids - chosen)
-                    target = self.workspace / path
-                    target.write_bytes(merged or b"")
+                    _write_path(self.workspace, path, merged or b"", new_mode)
             if accept and index_lines:
                 self._advance_review_base(session_id, base, index_lines)
             return {"applied": sorted(applied), "stale": sorted(wanted - applied)}
@@ -575,11 +579,8 @@ class CheckpointStore:
 
     def _restore_path(self, base: str, path: str, old: bytes | None) -> None:
         """Put *path* back as it is in *base*, or delete it when absent there."""
-        target = self.workspace / path
         if old is None:
-            with contextlib.suppress(FileNotFoundError):
-                target.unlink()
-            self._remove_empty_parents(target.parent)
+            _delete_path(self.workspace, path)
             return
         self._git(
             "checkout",
@@ -676,14 +677,6 @@ class CheckpointStore:
 
     def _tree_of(self, checkpoint_id: str) -> str:
         return self._git("rev-parse", f"{checkpoint_id}^{{tree}}").decode().strip()
-
-    def _remove_empty_parents(self, folder: Path) -> None:
-        while folder != self.workspace and self.workspace in folder.parents:
-            try:
-                folder.rmdir()
-            except OSError:
-                return
-            folder = folder.parent
 
     def _read_commit(self, commit: str) -> Checkpoint | None:
         try:
@@ -790,32 +783,28 @@ def _ranges(owners: list[tuple[int, str] | None]) -> list[dict[str, Any]]:
 
 
 def _write_path(folder: Path, path: str, content: bytes | None, mode: str) -> None:
-    """Make *path* under *folder* hold *content* (``None`` deletes it)."""
-    target = folder / path
-    if folder.resolve() not in target.resolve().parents and not target.is_symlink():
-        raise CheckpointError(f"Path escapes the folder: {path}")
-    if content is None:
-        with contextlib.suppress(FileNotFoundError):
-            target.unlink()
-        parent = target.parent
-        while parent != folder and folder in parent.parents:
-            try:
-                parent.rmdir()
-            except OSError:
-                break
-            parent = parent.parent
-        return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.is_symlink() or mode == _SYMLINK_MODE:
-        with contextlib.suppress(FileNotFoundError):
-            target.unlink()
-    if mode == _SYMLINK_MODE:
-        os.symlink(os.fsdecode(content), target)
-        return
-    existed = target.is_file()
-    target.write_bytes(content)
-    current = target.stat().st_mode & 0o777 if existed else 0o644
-    target.chmod(current | 0o111 if mode == "100755" else current & ~0o111)
+    """Make *path* under *folder* hold *content* (``None`` deletes it), following no link."""
+    try:
+        if content is None:
+            _delete_path(folder, path)
+        elif mode == _SYMLINK_MODE:
+            write_link(folder, path, os.fsdecode(content))
+        else:
+            current = file_mode(folder, path)
+            current = 0o644 if current is None else current & 0o777
+            wanted = current | 0o111 if mode == "100755" else current & ~0o111
+            write_file(folder, path, content, mode=wanted)
+    except UnsafePathError as exc:
+        raise CheckpointError(f"Path escapes the folder: {path}") from exc
+
+
+def _delete_path(folder: Path, path: str) -> None:
+    """Remove *path* and the folders it leaves empty, following no link."""
+    try:
+        remove_file(folder, path)
+    except UnsafePathError as exc:
+        raise CheckpointError(f"Path escapes the folder: {path}") from exc
+    remove_empty_parents(folder, path)
 
 
 def checkpoint_summary(checkpoint: Checkpoint) -> dict[str, Any]:

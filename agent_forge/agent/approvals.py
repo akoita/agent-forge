@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from agent_forge.sandbox.base import protected_workspace_path
 from agent_forge.workspace_root import relative_to_root
 
 if TYPE_CHECKING:
@@ -102,9 +103,14 @@ LANDING_CATEGORY = "thread_landing"
 #: existing ones read-only; this catches writes that would create them.
 _PROTECTED_DIRS: tuple[str, ...] = (".git", ".vscode", ".idea")
 
-#: Shell commands that name an editor folder. ``.git/hooks`` and ``.git/config``
-#: always exist in a repository, so their read-only mounts already stop writes.
-_PROTECTED_SHELL_RE = re.compile(r"(?:^|[\s'\"=/])(?:\.vscode|\.idea)(?:/|\s|$|['\"])")
+#: Shell commands that name an editor folder, or a project's hooks or plugins.
+#: ``.git/hooks`` and ``.git/config`` always exist in a repository, so their
+#: read-only mounts already stop writes.
+_PROTECTED_SHELL_RE = re.compile(
+    r"(?:^|[\s'\"=/])(?:\.vscode|\.idea|\.agent-forge/(?:hooks\.json|plugins)|\.agents/plugins)"
+    r"(?:/|\s|$|['\"])",
+    re.IGNORECASE,
+)
 
 
 def journal_allowed_change(
@@ -128,8 +134,8 @@ def protected_workspace_dir(path: str) -> str:
     if rel.startswith("/"):
         rel = relative_to_root(rel) or rel
     rel = posixpath.normpath(rel.lstrip("/") or ".")
-    top = rel.split("/", 1)[0]
-    return top if top in _PROTECTED_DIRS else ""
+    top = rel.split("/", 1)[0].lower()
+    return top if top in _PROTECTED_DIRS else protected_workspace_path(rel)
 
 
 def _classify_protected_write(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
@@ -146,10 +152,10 @@ def _classify_protected_write(tool_name: str, arguments: dict[str, Any]) -> Appr
         arguments=arguments,
         category=PROTECTED_WRITE_CATEGORY,
         reason=(
-            f"Writes into {', '.join(hits)}: git or your editor can run files there "
-            "on your machine."
+            f"Writes into {', '.join(hits)}: git, your editor or Agent Forge can run "
+            "files there on your machine."
         ),
-        rule=f"{tool_name} into .git, .vscode or .idea",
+        rule=f"{tool_name} into .git, editor settings, hooks or plugins",
     )
 
 
@@ -181,9 +187,10 @@ def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> Approv
             arguments=arguments,
             category=PROTECTED_WRITE_CATEGORY,
             reason=(
-                "Command touches .vscode or .idea, where editor tasks can run code on your machine."
+                "Command touches editor settings, hooks or plugins, which can run code on "
+                "your machine."
             ),
-            rule=f"{tool_name} command names .vscode or .idea",
+            rule=f"{tool_name} command names editor settings, hooks or plugins",
         )
     for category, pattern, reason in _SHELL_PATTERNS:
         if pattern.search(command):
@@ -344,6 +351,13 @@ def _read_only_request(
     )
 
 
+def _invalid_request(tool: Any, arguments: dict[str, Any]) -> str:
+    """Why *tool* could not do what *arguments* ask even if a person agreed, or ``""``."""
+    check = getattr(tool, "approval_problem", None)
+    problem = check(arguments) if callable(check) else ""
+    return problem if isinstance(problem, str) else ""
+
+
 def _resolve_effective_mode(global_mode: str, tool: Any) -> str:
     if tool is None:
         return global_mode
@@ -356,6 +370,16 @@ def _resolve_effective_mode(global_mode: str, tool: Any) -> str:
     if _APPROVAL_STRICTNESS[normalized] > _APPROVAL_STRICTNESS[global_mode]:
         return normalized
     return global_mode
+
+
+_READ_ONLY_REFUSAL = ApprovalDecision(
+    approved=False,
+    decided_by="policy:read_only",
+    reason=(
+        "This session is in a read-only mode: no edits and no shell commands. Use the read, "
+        "list and search tools, or ask the user to leave the mode."
+    ),
+)
 
 
 class ApprovalGate:
@@ -408,6 +432,7 @@ class ApprovalGate:
         request = classify_destructive_tool_call(tool_name, arguments, tool=tool)
         return (
             request is not None
+            and not _invalid_request(tool, arguments)
             and _resolve_effective_mode(self._mode, tool) == "prompt"
             and getattr(tool, "approved_for_run", False) is not True
             and request.category not in self._allowed_categories
@@ -427,23 +452,20 @@ class ApprovalGate:
         tool: Any = None,
     ) -> tuple[ApprovalRequest | None, ApprovalDecision | None]:
         """Evaluate whether *tool_name* with *arguments* may execute."""
-        if self._read_only:
-            refused = _read_only_request(tool_name, arguments, tool)
-            if refused is not None:
-                return refused, ApprovalDecision(
-                    approved=False,
-                    decided_by="policy:read_only",
-                    reason=(
-                        "This session is in a read-only mode: no edits and no shell "
-                        "commands. Use the read, list and search tools, or ask the user "
-                        "to leave the mode."
-                    ),
-                )
+        refused = _read_only_request(tool_name, arguments, tool) if self._read_only else None
+        if refused is not None:
+            return refused, _READ_ONLY_REFUSAL
         request = classify_destructive_tool_call(tool_name, arguments, tool=tool)
         if request is None and self._review_every_step:
             request = _review_step_request(tool_name, arguments, tool)
         if request is None:
             return None, None
+
+        problem = _invalid_request(tool, arguments)
+        if problem:
+            return request, ApprovalDecision(
+                approved=False, decided_by="policy:invalid_request", reason=problem
+            )
 
         effective_mode = _resolve_effective_mode(self._mode, tool)
         if effective_mode == "auto":
@@ -490,8 +512,11 @@ def suggest_command_pattern(command: str) -> str:
 
     Keeps the program, its subcommands and flags, and replaces the arguments
     from the first path or value on with ``*``: ``rm -f build/a.o`` becomes
-    ``rm -f *`` and ``git branch -D old`` stays as it is.
+    ``rm -f *`` and ``git branch -D old`` stays as it is. Empty when no pattern
+    can cover *command*, because it joins or redirects commands.
     """
+    if _SHELL_CONTROL_RE.search(command.strip()):
+        return ""
     try:
         tokens = shlex.split(command)
     except ValueError:

@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 class CreatePRTool(Tool):
     """Create a GitHub pull request via the REST API."""
 
+    #: Stop waits a moment for the answer: did the call take effect?
+    stop_grace_seconds = 10.0
+
     @property
     def name(self) -> str:
         return "create_pr"

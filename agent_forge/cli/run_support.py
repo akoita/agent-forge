@@ -16,9 +16,11 @@ import click
 from rich.panel import Panel
 from rich.table import Table
 
+from agent_forge.agent.access import shell_command
 from agent_forge.config import USER_CONFIG_DIR, ForgeConfig, load_config
 from agent_forge.llm.credentials import resolve_api_key
 from agent_forge.llm.factory import create_provider, provider_names
+from agent_forge.visible_text import one_line, quoted_lines
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -189,7 +191,7 @@ async def _run_agent(
     event_bus = EventBus()
     if event_writer is not None:
         await event_writer.attach(event_bus)
-    tools = create_default_registry()
+    tools = create_default_registry(commit_as_host_user=True)
     attach_skill_tool(cfg, tools, repo)
     attach_web_tools(cfg, tools, enabled=agent_config.web_tools)
     connections = await attach_connections(
@@ -341,6 +343,8 @@ async def _execute_with_workspace(
             outputs=outputs,
             protected_paths=agent_run.config.protected_paths,
             allow_check_changes=agent_run.config.allow_check_changes,
+            compare_original_tests=agent_run.config.compare_original_tests,
+            test_paths=agent_run.config.test_paths,
         )
         if verify_command is not None
         else nullcontext()
@@ -569,7 +573,9 @@ def _build_approval_gate(mode: object, *, spinner: Any | None = None) -> Any:
         return ApprovalGate(mode=normalized)
 
     async def _confirm(request: ApprovalRequest) -> bool:
-        prompt = f"Approve destructive {request.tool_name} ({request.category}): {request.reason}?"
+        prompt = one_line(
+            f"Approve destructive {request.tool_name} ({request.category}): {request.reason}?"
+        )
         if spinner is not None:
             spinner.stop()
         try:
@@ -579,6 +585,8 @@ def _build_approval_gate(mode: object, *, spinner: Any | None = None) -> Any:
                 shown = render_change(request.reason, request.arguments, request.private_details)
                 click.echo(shown, err=True)
                 prompt = "Do it?"
+            elif command := shell_command(request):
+                click.echo("\n".join(quoted_lines(command)), err=True)
             return bool(click.confirm(prompt, default=False, err=True))
         finally:
             if spinner is not None:
@@ -720,6 +728,8 @@ def _add_verification_rows(table: Any, run: Any) -> None:
     if integrity is not None:
         label = "Check files changed (allowed)" if integrity.allowed else "Check files changed"
         table.add_row(label, ", ".join(integrity.touched) or "none")
+    if verification.original_tests is not None:
+        table.add_row("Original tests", verification.original_tests.summary())
     if verification.patch:
         table.add_row("Patch", "saved (path below)")
     if verification.artifacts:

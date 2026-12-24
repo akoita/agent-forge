@@ -17,6 +17,7 @@ last saw, so a user edit made after it is sent with the next turn.
 from __future__ import annotations
 
 import copy
+import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -40,6 +41,8 @@ MAX_COMMENT = 2000
 MAX_COMMENTS_PER_STEP = 20
 
 _COMMAND_TOOLS = frozenset({"run_shell", "shell_start"})
+#: Shell text that can turn a check standing next to it into words that never run.
+_NOT_PLAIN_RE = re.compile(r"[#\"'`\\]|\|\||<<|\b(?:exit|exec|if|while|for|case|function)\b|\(\)")
 
 PLAN_MODE_INSTRUCTIONS = (
     "[Plan mode] Do not change files: edits and shell commands are refused. "
@@ -249,16 +252,21 @@ def _same_command(ran: str, check: str) -> bool:
 
     It may stand alone, end a chain (``cd x && check``), or start an ``&&``
     chain (``check && echo ok``), where the chain only succeeds if the check did.
+    What stands around it must be plain commands: a comment, a quote or ``||``
+    could keep the check from running.
     """
     ran_n = " ".join(ran.split())
     check_n = " ".join(check.split())
     if not check_n:
         return False
-    return (
-        ran_n == check_n
-        or ran_n.endswith(("&& " + check_n, "; " + check_n))
-        or ran_n.startswith(check_n + " && ")
-    )
+    if ran_n == check_n:
+        return "\n" not in ran.strip() or ran.strip() == check.strip()
+    around = ""
+    if ran_n.endswith(("&& " + check_n, "; " + check_n)):
+        around = ran_n[: -len(check_n)]
+    elif ran_n.startswith(check_n + " && "):
+        around = ran_n[len(check_n) :]
+    return bool(around) and not _NOT_PLAIN_RE.search(around)
 
 
 def record_checks(
@@ -279,8 +287,10 @@ def record_checks(
         command = (data.get("arguments") or {}).get("command")
         if name in _COMMAND_TOOLS and isinstance(command, str):
             result = data.get("result") or {}
-            failed = bool(result.get("error"))
-            runs.append((command, 1 if failed else int(result.get("exit_code") or 0)))
+            # "error" is not a failure: it also holds what a passing command wrote to
+            # stderr, where many test runners print their results.
+            code = result.get("exit_code")
+            runs.append((command, int(code) if code is not None else int("error" in result)))
     rows: list[dict[str, Any]] = []
     for step in plan["steps"]:
         check = str(step.get("check") or "")
