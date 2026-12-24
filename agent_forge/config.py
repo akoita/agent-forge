@@ -326,6 +326,9 @@ class SuperAgentSettings(BaseModel):
     approval_mode: Literal["auto", "prompt", "deny"] = "prompt"
     #: Issues with this label enter the ticket ledger through `agent-forge super intake` (#840).
     intake_label: str = "agent-forge"
+    #: Who you are in the per-person queue (#842): a login or name that issue
+    #: assignees and lane owners use. Empty shows every open decision.
+    person: str = ""
     #: Route tickets through risk lanes with the built-in rules (#841). A folder's
     #: `.agent-forge/lanes.toml` turns lanes on by itself.
     risk_lanes: bool = False

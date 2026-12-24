@@ -64,6 +64,7 @@ class Issue:
     labels: tuple[str, ...]
     state: Literal["open", "closed"]
     url: str
+    assignees: tuple[str, ...] = ()
 
     @property
     def key(self) -> str:
@@ -217,6 +218,9 @@ def _parse_github_issue(repo: str, item: dict[str, Any]) -> Issue:
         labels=labels,
         state="closed" if item.get("state") == "closed" else "open",
         url=str(item.get("html_url") or ""),
+        assignees=tuple(
+            str(a.get("login", "")) for a in item.get("assignees") or [] if isinstance(a, dict)
+        ),
     )
 
 
@@ -339,6 +343,8 @@ async def sync_issues(
                 ISSUE_METADATA_KEY: issue.link(),
                 # Risk lanes route on these (#841).
                 "labels": list(issue.labels),
+                # The per-person queue asks them (#842).
+                "owners": list(issue.assignees),
             },
             whole=True,
         )

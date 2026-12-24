@@ -61,7 +61,18 @@ reason = "documentation"
 [[rules]]
 lane = "always-human"
 labels = ["security"]
+owners = ["security-team"]      # their queue shows these tickets
 ```
+
+## One queue per person
+
+Every open inbox item is an approval, a review or a question, with owners (#842). Code: [`person_queue.py`](../../agent_forge/orchestration/person_queue.py).
+
+- **Owners** come from `metadata.owners` on the input (the issue intake writes the issue's assignees) and on tickets (a lane rule's `owners`, added at admission and again at landing).
+- **Who you are:** `super_agent.person`. Matching ignores case and a leading `@`. An item with no owner is for anyone.
+- **Terminal:** `agent-forge super inbox` lists your queue, `--person NAME` someone else's, `--everyone` all; JSON adds `group` and `owners`. Answer with `agent-forge super approve`.
+- **Studio:** the threads response's `inbox` entries carry `group`, `owners` and `mine` (`null` when no person is set). **Needs you** shows **Yours** and **Everyone**.
+- Both read `person_queue()`, a view of unresolved items, so an item appears once and leaves when answered.
 
 ## Where it runs
 
@@ -96,7 +107,7 @@ Open the Super-Agent from the activity bar. Threads, landing their work, models,
 ## How to test it
 
 ```bash
-pytest tests/unit/test_super_agent.py tests/unit/test_issue_intake.py tests/unit/test_lanes.py tests/unit/test_super_planner.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_input_check.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
+pytest tests/unit/test_super_agent.py tests/unit/test_issue_intake.py tests/unit/test_lanes.py tests/unit/test_person_queue.py tests/unit/test_super_planner.py tests/unit/test_super_agent_dispatcher.py tests/unit/test_super_input_check.py tests/unit/test_super_agent_surfaces.py tests/unit/test_studio_super_dispatch.py tests/unit/test_super_threads.py tests/unit/test_system_spec.py tests/eval/test_super_agent_eval.py -v
 (cd apps/studio && npx vitest run src/__tests__/SuperAgentPanel.test.tsx)
 ```
 

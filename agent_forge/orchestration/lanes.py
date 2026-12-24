@@ -84,6 +84,8 @@ class LaneRule:
     paths: tuple[str, ...] = ()
     labels: tuple[str, ...] = ()
     reason: str = ""
+    owners: tuple[str, ...] = ()
+    """People who answer for tickets this rule routes, in their queue (#842)."""
 
     def matches(self, paths: Iterable[str], labels: Iterable[str]) -> list[str]:
         """Return why this rule matches, one entry per path or label, or ``[]``."""
@@ -199,6 +201,7 @@ class LaneChoice:
 
     lane: Lane
     reasons: tuple[str, ...] = ()
+    owners: tuple[str, ...] = ()
 
     def to_metadata(self) -> dict[str, Any]:
         """Return the ticket metadata entry for this choice."""
@@ -232,9 +235,10 @@ class LanePolicy:
             lane = self.lanes[rule.lane]
             reasons = tuple(f"{rule.reason}: {hit}" if rule.reason else hit for hit in hits)
             if best is None or lane.rank > best.lane.rank:
-                best = LaneChoice(lane, reasons)
+                best = LaneChoice(lane, reasons, rule.owners)
             elif lane.name == best.lane.name:
-                best = LaneChoice(lane, (*best.reasons, *reasons))
+                owners = (*best.owners, *(o for o in rule.owners if o not in best.owners))
+                best = LaneChoice(lane, (*best.reasons, *reasons), owners)
         return best or LaneChoice(self.lanes[self.default_lane])
 
     def choose_for_ticket(self, ticket: Ticket, labels: Sequence[str] = ()) -> LaneChoice:
@@ -245,6 +249,9 @@ class LanePolicy:
         """Put *ticket* in its lane: lane metadata, and the lane's budget as a floor."""
         choice = self.choose_for_ticket(ticket, ticket_labels(ticket, input_metadata))
         ticket.metadata[LANE_KEY] = choice.to_metadata()
+        if choice.owners:
+            known = [str(o) for o in ticket.metadata.get("owners") or []]
+            ticket.metadata["owners"] = [*known, *(o for o in choice.owners if o not in known)]
         lane = choice.lane
         ticket.budget = ticket.budget.model_copy(
             update={
@@ -355,7 +362,8 @@ def _parse_rule(raw: Any) -> LaneRule:
     labels = tuple(str(label) for label in raw.get("labels") or [])
     if not paths and not labels:
         raise LanePolicyError(f"The rule for lane '{raw['lane']}' needs paths or labels.")
-    return LaneRule(raw["lane"], paths, labels, str(raw.get("reason", "")))
+    owners = tuple(str(o) for o in raw.get("owners") or [])
+    return LaneRule(raw["lane"], paths, labels, str(raw.get("reason", "")), owners)
 
 
 def ticket_labels(ticket: Ticket, input_metadata: dict[str, Any]) -> list[str]:
@@ -405,8 +413,14 @@ async def needs_person_to_land(
     if recorded is not None and recorded.rank > choice.lane.rank:
         reasons = (ticket.metadata.get(LANE_KEY) or {}).get("reasons") or []
         choice = LaneChoice(recorded, tuple(reasons))
+    update: dict[str, Any] = {}
     if (ticket.metadata.get(LANE_KEY) or {}) != choice.to_metadata():
-        ledger.update_ticket_metadata(ticket.ticket_id, {LANE_KEY: choice.to_metadata()})
+        update[LANE_KEY] = choice.to_metadata()
+    known = [str(o) for o in ticket.metadata.get("owners") or []]
+    if any(o not in known for o in choice.owners):
+        update["owners"] = [*known, *(o for o in choice.owners if o not in known)]
+    if update:
+        ledger.update_ticket_metadata(ticket.ticket_id, update)
     return choice.lane.landing == "person"
 
 
