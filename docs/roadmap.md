@@ -79,7 +79,7 @@ Milestones 11–17 and 19–29 have landed, and Milestone 18 has delivered the s
 1. **Software Factory v2** ([RFC-015](rfcs/015-verified-software-factory.md), Milestones 37 to 46). Protected checks (37) are delivered and their strength part waits, because its stop rule was met. Frozen specs (38) are in progress. Intake and lanes (39), the commerce stop tests (40), signed evidence (41) and the Rust sandbox (46) started in parallel. Milestones 42 to 45 come later. Each milestone has a stop rule.
 2. The Admin Console ([#254](https://github.com/akoita/agent-forge/issues/254)) was paused until Milestone 19 closed ([ADR-032](adr/032-evidence-gated-orchestration-and-core-package-boundary.md)). It can now be scheduled.
 3. **Software Factory decision records** ([ADR-054](adr/054-software-factory-decision-records-as-portable-skills.md), Epic [#704](https://github.com/akoita/agent-forge/issues/704)) add one record type at a time, each after a trial by hand. The work needs no model budget.
-4. **Other agents in Studio** ([#241](https://github.com/akoita/agent-forge/issues/241)) start through the bridge, so the browser and the desktop app both get them. It needs a security design first, because each agent brings its own permissions.
+4. **Other agents in Studio** ([#241](https://github.com/akoita/agent-forge/issues/241)) start through the bridge, so the browser and the desktop app both get them. The proposed security design is [RFC-017](rfcs/017-outside-agents-in-the-sandbox.md): the whole agent runs inside the sandbox. Building it waits until there is a specific agent to use, as the maintainer decided on 2026-12-24.
 
 ### Software Factory stages
 
