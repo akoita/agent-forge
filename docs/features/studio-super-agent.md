@@ -41,19 +41,13 @@ flowchart LR
 4. In a thread, use its own message box, marked **To this thread only**, to steer it. It is the same box as the Agent's, with `@` context and the model chip. A message to a running thread waits until its current attempt ends, and then the thread runs again with it. Until then, **Remove** beside it takes it back. Sending the running attempt's newest message again does nothing, so a double send cannot restart finished work. A message to a finished thread, even one already applied or merged, runs that same thread again from your current files with your note, so follow-ups on one subject stay in one thread. A failed or cancelled thread continues in a new thread.
 5. Use **Review diff** to see what a thread changed, before or after it merged. The diff survives the merge: Studio keeps the change under `refs/agent-forge/tickets/<id>/` before it deletes the thread's branch.
 
-   Studio deletes a thread's local branch once nothing on it is left to land: after **Merge**, after the whole change is applied, and once its pull request merges on GitHub. A message that re-runs a finished thread deletes the earlier run's branch only when the re-run commits its own; a re-run that fails keeps it. Only branches under `super_agent.worktree_branch_prefix` (default `agent-forge/super`) are touched, and remote branches never.
+   Studio deletes a thread's local branch once nothing on it is left to land: after **Merge**, after the whole change is applied, and once its pull request merges on GitHub. A message that re-runs a finished thread deletes the earlier run's branch only when the re-run commits its own. When you stop the re-run, the thread goes back to the earlier work, with **Open PR**, **Apply** and **Merge** as before. When the re-run fails, **Use earlier result** does the same. Only branches under `super_agent.worktree_branch_prefix` (default `agent-forge/super`) are touched, and remote branches never.
 6. Use **Stop** on a running thread, or **Let it run** on one that waits for your approval.
 7. To copy, hover a message and use its copy icon, or run **Copy chat as Markdown** from **Actions** for the whole conversation. In a thread, the worker's report has a copy icon and **Full worker conversation** has **Copy**.
 
 ## Where a thread starts
 
-While finished threads wait for you (the default) or are applied as they finish, a thread starts from your files as they are now, uncommitted edits included. Earlier threads' work that you applied is in its copy, so it never works from stale code.
-
-- Studio records your files as a commit on top of `HEAD` with a temporary index. Your files, index and stash are not touched.
-- **Review diff** and **Apply all** show and apply only the thread's own change.
-- **Merge** and **Open PR** first move the thread's change onto your last commit, so they never carry your uncommitted edits. If the change needs those edits, Studio says so: apply it instead, or commit your edits and try again.
-- With the **merge** or **pull_request** policy, threads land on their own, so they start from your last commit as before.
-- Research and review threads read your folder directly.
+A thread starts from your files as they are now, uncommitted edits included. When your branch is behind its remote, it asks you first: **Update and start** or **Start anyway**. See [Where a Super-Agent thread starts](studio-thread-start.md).
 
 ## What each thread kind can do
 

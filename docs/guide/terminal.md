@@ -31,7 +31,7 @@ Type your request and press **Enter**. The agent edits the files in this folder.
 | `/undo` | Take back the last turn's file changes |
 | `/rewind` | List the turns, then `/rewind 3` to go back to before turn 3 |
 | `/plan <request>` | Get a plan first, then `/plan go` to carry it out |
-| `/super <request>` | Hand it to the [Super-Agent](super-agent.md), then `/threads` to follow |
+| `/super <request>` | Hand it to the [Super-Agent](super-agent.md), then `/threads` to follow. If your branch is behind, `/threads update` brings in the newer work and starts the waiting threads |
 | `/model` | See or change the model |
 | `/help` | See every command |
 | `/exit` | Leave. The chat is saved |

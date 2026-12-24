@@ -15,8 +15,10 @@ HELP_TEXT = """Available slash commands:
                           anything, carry it out, or comment on a step
   /super <request>        Hand this message to the Super-Agent, which works through threads
                           in separate copies of the folder
-  /threads [<id> [diff | apply | merge | pr | say <text> | unsay | run | stop | allow | decline]]
+  /threads [<id> [diff | apply | merge | pr | say <text> | unsay | run | stop | earlier
+                  | allow | decline]]
                           List its threads, show one, or act on it
+  /threads update         Update your branch from its remote; threads that wait for it start
   /access [<level>]       Show or pick what the agent may do without asking
   /subagents              List committed subagent worker branches ready for integration
   /apply <branch> [--strategy merge|rebase]

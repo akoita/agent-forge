@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from agent_forge.agent.run_limits import strip_note
 from agent_forge.config import load_config
 from agent_forge.error_catalog import describe_error, strip_cli_advice
+from agent_forge.git_freshness import BranchFreshness
 from agent_forge.model_preference import remembered_model
 from agent_forge.orchestration.super_agent import (
     START_SNAPSHOT_KEY,
@@ -80,6 +81,7 @@ from agent_forge.super_agent.super_thread_batch import (
     check_combined,
     passed_its_check,
 )
+from agent_forge.super_agent.super_thread_earlier import RESULT_ATTEMPT_KEY, has_earlier_result
 from agent_forge.super_agent.super_thread_network import (
     ThreadNetworkMixin,
     host_request_view,
@@ -115,6 +117,7 @@ from agent_forge.super_agent.super_thread_state import (
     looks_like_thread_id,
 )
 from agent_forge.super_agent.super_thread_steering import ThreadSteeringMixin
+from agent_forge.super_agent.super_thread_update import behind_view
 from agent_forge.super_agent.thread_pr import (
     folder_info,
     open_pull_request,
@@ -253,6 +256,11 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         self._recovery_checked: set[str] = set()
         #: Failed threads that were retried as a new thread; they no longer wait for you.
         self._retried: set[str] = set()
+        # One question to a folder's remote at a time, shared by threads started together.
+        self._remote_lock = asyncio.Lock()
+        self._remote_checks: dict[str, tuple[float, BranchFreshness]] = {}
+        #: The (local, remote) commits the user chose to start from although behind.
+        self._accepted_old: dict[str, tuple[str, str]] = {}
 
     # -- configuration -------------------------------------------------
 
@@ -479,6 +487,10 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             "live": live,
             # The worker's open request to reach named hosts, for the user to answer.
             "host_request": host_request,
+            # It waits because the user's branch is behind its remote.
+            "behind": behind_view(ticket),
+            # An earlier run's finished work, which the user can still go back to.
+            "earlier_result": has_earlier_result(ticket),
             # The change stays viewable after a merge, from refs kept for it.
             "has_diff": bool(ticket.branch)
             or (ticket.state == TicketState.INTEGRATED and landed == "merged"),
@@ -755,7 +767,8 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         if self._session_store is None or ticket.attempts < 1:
             return []
         try:
-            session = self._session_store.load(worker_session_id(ticket.ticket_id, ticket.attempts))
+            attempt = int(ticket.metadata.get(RESULT_ATTEMPT_KEY) or ticket.attempts)
+            session = self._session_store.load(worker_session_id(ticket.ticket_id, attempt))
         except Exception:  # noqa: BLE001 — no stored transcript yet
             return []
         return list(session.messages)
@@ -873,7 +886,12 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
                 )
             ]
 
-        metadata = await self._starting_point(root, ticket_kind, metadata)
+        # A thread resuming earlier work keeps its start, whatever the remote has now.
+        resuming = bool((metadata or {}).get("resume_from"))
+        remote = BranchFreshness() if resuming else await self._ask_remote(root)
+        waits = self._must_wait(root, remote, ticket_kind, metadata)
+        if not waits:
+            metadata = await self._starting_point(root, ticket_kind, metadata)
         async with self._lock:
             ledger = await asyncio.to_thread(self._load, root)
             router = build_super_router(root, ledger, config=self._config(), planner_fn=_planner)
@@ -888,26 +906,47 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         rt.add("state", "Thread created")
         if snapshot:
             rt.add("state", "Starts from your files as they are now, uncommitted edits included")
-        if ticket.ticket_id in route.admitted_ids:
-            self._launch(root, ticket.ticket_id, route.project_input.input_id, provider, model)
-        elif ticket.metadata.get("admission_category") == "budget_limit":
-            # Running threads hold the token budget; this one starts when one ends.
-            rt.provider, rt.model = provider, model
-            ledger = await asyncio.to_thread(self._load, root)
-            self._close_ticket_inbox(ledger, ticket.ticket_id, "waits for a running thread")
-            ledger.transition_ticket(
-                ticket.ticket_id,
-                TicketState.BLOCKED_ON_HUMAN,
-                metadata_update={_BUDGET_WAIT_KEY: True},
-            )
-            rt.add("state", _BUDGET_WAIT_DETAIL)
-            # Threads that wait for a person hold no budget: it may fit already.
-            await self._start_waiting(root)
-        else:
-            rt.add("state", "Waiting for your approval before it runs")
+        if remote.sentence() and not waits:
+            rt.add("state", remote.sentence())
+        rt.provider, rt.model = provider, model
+        admitted = ticket.ticket_id in route.admitted_ids
+        await self._begin(root, ticket, admitted=admitted, waits_for=remote if waits else None)
         self._changed.set()
         fresh = self._load(root).get_ticket(ticket.ticket_id)
-        return self._summary(fresh)
+        return {**self._summary(fresh), "start_note": "" if waits else remote.sentence()}
+
+    async def _begin(
+        self, root: Path, ticket: Ticket, *, admitted: bool, waits_for: BranchFreshness | None
+    ) -> None:
+        """Launch a new thread, or make it wait: for an answer, for budget, or for approval."""
+        rt = self._rt(ticket.ticket_id)
+        for_budget = ticket.metadata.get("admission_category") == "budget_limit"
+        if not admitted and not for_budget:
+            rt.add("state", "Waiting for your approval before it runs")
+            if waits_for is not None:
+                # One question is enough: the approval already asks before it starts.
+                rt.add("state", waits_for.sentence())
+                await self._start_from_now(root, ticket)
+            return
+        if admitted and waits_for is None:
+            input_id = ticket.parent_input_id
+            self._launch(root, ticket.ticket_id, input_id, rt.provider, rt.model)
+            return
+        ledger = await asyncio.to_thread(self._load, root)
+        if waits_for is not None:
+            self._close_ticket_inbox(ledger, ticket.ticket_id, "waits for the user's branch")
+            self._hold(ledger, ledger.get_ticket(ticket.ticket_id), waits_for)
+            return
+        # Running threads hold the token budget; this one starts when one ends.
+        self._close_ticket_inbox(ledger, ticket.ticket_id, "waits for a running thread")
+        ledger.transition_ticket(
+            ticket.ticket_id,
+            TicketState.BLOCKED_ON_HUMAN,
+            metadata_update={_BUDGET_WAIT_KEY: True},
+        )
+        rt.add("state", _BUDGET_WAIT_DETAIL)
+        # Threads that wait for a person hold no budget: it may fit already.
+        await self._start_waiting(root)
 
     async def _starting_point(
         self, root: Path, kind: TicketKind, metadata: dict[str, Any] | None
@@ -1061,7 +1100,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
                 )
         for ticket in started:
             rt = self._rt(ticket.ticket_id)
-            rt.add("state", "Token budget is free, so this one starts now")
+            rt.add("state", "Starts now")
             try:
                 self._launch(root, ticket.ticket_id, ticket.parent_input_id, rt.provider, rt.model)
             finally:

@@ -155,8 +155,9 @@ VALID_TICKET_TRANSITIONS: dict[TicketState, frozenset[TicketState]] = {
     # A landed thread can run again in place when the user follows up on it (#633),
     # and waits again when the user undoes applying it.
     TicketState.INTEGRATED: frozenset({TicketState.BLOCKED_ON_HUMAN, TicketState.READY_FOR_REVIEW}),
-    TicketState.FAILED: frozenset(),
-    TicketState.CANCELLED: frozenset(),
+    # A run that ended without a result can give the thread its earlier one back.
+    TicketState.FAILED: frozenset({TicketState.READY_FOR_REVIEW}),
+    TicketState.CANCELLED: frozenset({TicketState.READY_FOR_REVIEW}),
 }
 
 _TERMINAL_TICKET_STATES = frozenset(

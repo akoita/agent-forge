@@ -255,6 +255,12 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     (threadId: string) => void runAction(threadId, client.cancelThread, "Thread stopped"),
     [client, runAction],
   );
+  /** Go back to the finished work a failed rerun would have replaced. */
+  const takeEarlierResult = useCallback(
+    (threadId: string) =>
+      void runAction(threadId, client.useEarlierResult, "The earlier finished work is ready again"),
+    [client, runAction],
+  );
   const integrate = useCallback(
     async (threadId: string) => {
       if (!client.integrateThread) return;
@@ -662,6 +668,7 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     openPullRequest,
     apply,
     resolve,
+    takeEarlierResult,
     pull,
     makeGitRepository,
     message,

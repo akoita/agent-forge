@@ -913,6 +913,12 @@ def _register_workspace_git_routes(
         auth.authenticate_http(request)
         return await workspace.require().git_status()
 
+    @app.post("/workspace/git/check")
+    async def workspace_git_check(request: Request) -> dict[str, Any]:
+        """Ask the remote for newer commits; the answer has the shape of the status."""
+        auth.authenticate_http(request, require_csrf=True)
+        return await workspace.require().check_remote()
+
     @app.get("/workspace/git/diff")
     async def workspace_git_diff(
         request: Request,

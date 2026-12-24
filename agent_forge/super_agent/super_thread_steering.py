@@ -22,8 +22,8 @@ from agent_forge.orchestration.super_agent_store import (
     close_settled_inbox_items,
 )
 from agent_forge.orchestration.super_agent_work import CHECK_FAILED_KEY
-from agent_forge.super_agent.checkout_snapshot import keep_snapshot
 from agent_forge.super_agent.ownership import acts_on_threads
+from agent_forge.super_agent.super_thread_earlier import ThreadEarlierMixin, earlier_result
 from agent_forge.super_agent.super_thread_state import (
     _BUDGET_WAIT_KEY,
     _QUEUED_STATES,
@@ -33,8 +33,8 @@ from agent_forge.super_agent.super_thread_state import (
     REPLACED_BRANCH_KEY,
     ThreadError,
     _short,
-    _ThreadServiceState,
 )
+from agent_forge.super_agent.super_thread_update import ThreadUpdateMixin, behind_view
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -61,7 +61,7 @@ def _is_newest_instruction(ticket: Ticket, note: str) -> bool:
     return bool(given) and (note == given[-1] or note in given[-1].splitlines())
 
 
-class ThreadSteeringMixin(_ThreadServiceState):
+class ThreadSteeringMixin(ThreadUpdateMixin, ThreadEarlierMixin):
     """Steer running Super-Agent threads: message, retry, approve and cancel."""
 
     # -- steering --------------------------------------------------------
@@ -104,30 +104,16 @@ class ThreadSteeringMixin(_ThreadServiceState):
         if ticket.state in (TicketState.FAILED, TicketState.CANCELLED):
             return await self._continue_ended(root, ticket, note)
 
+        saved = self._save_for_later(ledger, ticket, note, by_user=by_user)
+        if saved is not None:
+            return saved
+
         update: dict[str, Any] = {FOLLOW_UPS_KEY: notes}
         rerun = (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT, TicketState.INTEGRATED)
         if ticket.state in rerun:
-            # A re-run starts again from the user's files as they are now, which hold
-            # this thread's own work once it was applied or merged (#633). An earlier
-            # resolution's start no longer holds.
-            update.update(await self._rerun_start(root, ticket))
-            if ticket.branch:
-                # Superseded once the re-run commits its own branch (see _after_run).
-                update[REPLACED_BRANCH_KEY] = ticket.branch
-            ledger.transition_ticket(
-                ticket.ticket_id,
-                TicketState.BLOCKED_ON_HUMAN,
-                blocked_reason="Re-running with a follow-up instruction.",
-                metadata_update=update,
-            )
-            ticket = ledger.transition_ticket(
-                ticket.ticket_id, TicketState.ADMITTED, blocked_reason="", verification_summary=""
-            )
-        elif _waits_for_approval(ticket) and not by_user:
-            rt.pending_notes.append(note)
-            rt.add("state", f"Note saved until you approve: {_short(note)}")
-            self._changed.set()
-            return {**self._summary(ticket), "outcome": "held"}
+            ticket = await self._rerun_finished(root, ledger, ticket, note, update)
+            if behind_view(ticket) is not None:
+                return {**self._summary(ticket), "outcome": "held"}
         elif ticket.state == TicketState.BLOCKED_ON_HUMAN:
             notes = [*notes[:-1], *rt.pending_notes, note]
             rt.pending_notes.clear()
@@ -144,6 +130,55 @@ class ThreadSteeringMixin(_ThreadServiceState):
             self._launch(root, ticket.ticket_id, ticket.parent_input_id, None, None)
         self._changed.set()
         return {**self._summary(ledger.get_ticket(ticket.ticket_id)), "outcome": "rerun"}
+
+    def _save_for_later(
+        self, ledger: TicketLedger, ticket: Ticket, note: str, *, by_user: bool
+    ) -> dict[str, Any] | None:
+        """Keep *note* on a thread that still waits for the user's answer, if it does."""
+        if behind_view(ticket) is not None:
+            return self._keep_for_held(ledger, ticket, note)
+        if by_user or not _waits_for_approval(ticket):
+            return None
+        rt = self._rt(ticket.ticket_id)
+        rt.pending_notes.append(note)
+        rt.add("state", f"Note saved until you approve: {_short(note)}")
+        self._changed.set()
+        return {**self._summary(ticket), "outcome": "held"}
+
+    async def _rerun_finished(
+        self, root: Path, ledger: TicketLedger, ticket: Ticket, note: str, update: dict[str, Any]
+    ) -> Ticket:
+        """Queue a finished *ticket* to run again, or hold it while the user's branch is behind.
+
+        A re-run starts again from the user's files as they are now, which hold
+        this thread's own work once it was applied or merged (#633). An earlier
+        resolution's start no longer holds.
+        """
+        remote = await self._ask_remote(root)
+        waits = self._must_wait(root, remote, ticket.kind, ticket.metadata)
+        # The finished work stays there to land until this run commits its own.
+        update.update(earlier_result(ticket))
+        update.update(await self._rerun_start(root, ticket, waits=waits))
+        if ticket.branch:
+            # Superseded once the re-run commits its own branch (see _after_run).
+            update[REPLACED_BRANCH_KEY] = ticket.branch
+        if waits:
+            self._rt(ticket.ticket_id).add("state", f"Follow-up: {_short(note)}")
+            ledger.update_ticket_metadata(ticket.ticket_id, update)
+            held = self._hold(ledger, ledger.get_ticket(ticket.ticket_id), remote)
+            self._changed.set()
+            return held
+        if remote.sentence():
+            self._rt(ticket.ticket_id).add("state", remote.sentence())
+        ledger.transition_ticket(
+            ticket.ticket_id,
+            TicketState.BLOCKED_ON_HUMAN,
+            blocked_reason="Re-running with a follow-up instruction.",
+            metadata_update=update,
+        )
+        return ledger.transition_ticket(
+            ticket.ticket_id, TicketState.ADMITTED, blocked_reason="", verification_summary=""
+        )
 
     def _queue_message(self, ticket: Ticket, note: str) -> dict[str, Any]:
         """Keep *note* until the running attempt ends, unless that attempt has it already."""
@@ -266,8 +301,11 @@ class ThreadSteeringMixin(_ThreadServiceState):
         self._rt(ticket.ticket_id).add("state", f"Continued in thread {follow['id']}")
         return {**follow, "outcome": "new_thread", "continues": ticket.ticket_id}
 
-    async def _rerun_start(self, root: Path, ticket: Ticket) -> dict[str, Any]:
-        """Metadata that makes a re-run start from the user's files as they are now."""
+    async def _rerun_start(self, root: Path, ticket: Ticket, *, waits: bool) -> dict[str, Any]:
+        """Metadata that makes a re-run start from the user's files as they are now.
+
+        With *waits*, the start is read later, when the user lets the thread run.
+        """
         update: dict[str, Any] = {
             "resume_from": "",
             "apply_base": "",
@@ -275,12 +313,9 @@ class ThreadSteeringMixin(_ThreadServiceState):
             "integration_status": "",
             "pr_url": "",
         }
-        start = await self._starting_point(root, ticket.kind, {}) or {}
-        snapshot = str(start.get(START_SNAPSHOT_KEY) or "")
-        if snapshot:
-            update[START_SNAPSHOT_KEY] = snapshot
-            await asyncio.to_thread(keep_snapshot, root, ticket.ticket_id, snapshot)
-        return update
+        if waits:
+            return update
+        return {**update, **await self._start_now(root, ticket)}
 
     @staticmethod
     def _annotate(ledger: TicketLedger, ticket: Ticket, update: dict[str, Any]) -> Ticket:
@@ -302,9 +337,16 @@ class ThreadSteeringMixin(_ThreadServiceState):
 
     @acts_on_threads
     async def approve_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
-        """Let a thread that waits for approval run."""
+        """Let a thread that waits for approval run.
+
+        When it waits because the user's branch is behind, this starts it, and
+        the others that wait for the same reason, on the files as they are.
+        """
         ledger = await asyncio.to_thread(self._load, root)
         ticket = self._get(ledger, ticket_id)
+        if behind_view(ticket) is not None:
+            await self._start_on_old_code(root)
+            return self._summary(self._load(root).get_ticket(ticket.ticket_id))
         rt = self._rt(ticket.ticket_id)
         idle_queued = ticket.state in _QUEUED_STATES and (rt.task is None or rt.task.done())
         if ticket.state != TicketState.BLOCKED_ON_HUMAN and not idle_queued:
@@ -329,6 +371,9 @@ class ThreadSteeringMixin(_ThreadServiceState):
     @acts_on_threads
     async def cancel_thread(self, root: Path, ticket_id: str) -> dict[str, Any]:
         """Stop a thread. A running worker is cancelled; its worktree is removed.
+
+        When the stopped run was a follow-up of finished work that has not
+        landed, that work is ready to land again.
 
         Raises:
             ThreadError: The thread already finished for good.
@@ -359,6 +404,8 @@ class ThreadSteeringMixin(_ThreadServiceState):
             raise ThreadError(f"This thread already ended ({_STATUS_BY_STATE[ticket.state]}).")
         await asyncio.to_thread(close_settled_inbox_items, ledger)
         rt.add("state", "Cancelled")
+        async with self._integrate_lock:
+            await self._restore_earlier(root, ledger, ledger.get_ticket(ticket.ticket_id))
         self._changed.set()
         # A stopped thread frees its budget, so a queued one can start (run 3).
         await self._start_waiting(root)

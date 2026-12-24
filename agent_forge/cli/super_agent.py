@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import click
+from rich.markup import escape
 from rich.table import Table
 
 from agent_forge.config import ForgeConfig, load_config
@@ -172,6 +173,7 @@ def super_run(
     output_format: str,
 ) -> None:
     """Split a project prompt into tickets and work on them in parallel worktrees."""
+    from agent_forge.git_freshness import check_branch
     from agent_forge.orchestration.event_stream import JournalEventSink
     from agent_forge.orchestration.events import EventBus
     from agent_forge.orchestration.folder_lock import holding_folder
@@ -204,6 +206,11 @@ def super_run(
         event_bus=bus,
         verify_command=verify_command,
     )
+
+    if cfg.super_agent.check_remote and not plan_only:
+        notice = check_branch(Path(repo)).sentence()
+        if notice:
+            err_console.print(f"[yellow]{escape(notice)}[/yellow]")
 
     async def _run() -> dict[str, Any]:
         sink = JournalEventSink()

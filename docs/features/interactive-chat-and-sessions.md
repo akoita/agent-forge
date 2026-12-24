@@ -66,6 +66,8 @@ The [Super-Agent](studio-super-agent.md) splits a request into threads. Each run
 | `/threads <id> say <text>` | Sends a follow-up, and the thread runs again. |
 | `/threads <id> unsay` | Removes messages that still wait for its current run to end. Add the text to remove only one. |
 | `/threads <id> run` or `stop` | Lets a waiting thread run, or stops one and discards its work. |
+| `/threads <id> earlier` | After a failed rerun, goes back to the work an earlier run finished. |
+| `/threads update` | Updates your branch from its remote, and starts the threads that wait for it. |
 | `/threads <id> allow` or `decline` | Answers its request to reach a host, for that run only. |
 
 - **Landing asks:** once the Agent has taken a turn, the Super-Agent needs your yes each time it lands work, at every access level. Your own `/threads` commands do not ask again.

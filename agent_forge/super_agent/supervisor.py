@@ -122,7 +122,8 @@ when the user asks.
 later threads follow it.
 - A thread with status needs_you waits for the user's own approval in the \
 Threads list. You cannot approve it; tell the user to open it and press Let it \
-run. The exception is a thread whose check failed: when the user asks to run it \
+run. A thread that waits because their branch is behind has Update and start, and \
+Start anyway, instead. The exception is a thread whose check failed: when the user asks to run it \
 again, send it what to do with message_thread, and it runs.
 - When integrate_thread says the merge is blocked by the user's own uncommitted \
 changes, explain that plainly and offer to commit them for the user (or unstage \
@@ -287,6 +288,12 @@ def _thread_line(item: dict[str, Any]) -> str:
     return " | ".join(parts)
 
 
+_BEHIND_ADVICE = (
+    "The user's branch is behind its remote, so the thread waits for their answer. Say so in "
+    "one sentence. They can press Update and start, or Start anyway, on the thread. If they "
+    "ask you to update, call pull_branch: the thread then starts by itself."
+)
+
 Action = Callable[[dict[str, Any]], Awaitable[str]]
 
 #: Thread kinds whose kept changes a check command can check.
@@ -433,6 +440,10 @@ class _Actions:
             model=self.model,
             metadata=metadata,
         )
+        if item.get("behind"):
+            return f"NOT started: {_thread_line(item)}{note}\n{_BEHIND_ADVICE}"
+        if item.get("start_note"):
+            note += f"\nTell the user: {item['start_note']}"
         return f"Started thread: {_thread_line(item)}{note}"
 
     async def list(self, _args: dict[str, Any]) -> str:
@@ -505,10 +516,14 @@ class _Actions:
                 "the user to open it and press Let it run."
             ),
         }.get(item.get("outcome", ""), "Sent.")
+        if item.get("behind"):
+            outcome = f"Saved, but the thread did NOT start. {_BEHIND_ADVICE}"
         return f"{outcome}\n{_thread_line(item)}"
 
     async def cancel(self, args: dict[str, Any]) -> str:
         item = await self.service.cancel_thread(self.workspace, _str_arg(args, "thread_id"))
+        if item["status"] == "ready":
+            return f"Stopped. Its earlier finished work can land again: {_thread_line(item)}"
         return f"Cancelled: {_thread_line(item)}"
 
     async def integrate(self, args: dict[str, Any]) -> str:
@@ -1292,7 +1307,8 @@ def create_supervisor_registry(
         _ThreadTool(
             "pull_branch",
             "Fast-forward the user's current branch from origin, for example after a "
-            "thread's pull request merged on GitHub. Never overwrites uncommitted changes. "
+            "thread's pull request merged on GitHub, or when threads wait because the branch "
+            "is behind; those then start. Never overwrites uncommitted changes. "
             "Use it only when the user asks to pull or update their branch.",
             {"type": "object", "properties": {}},
             acts.pull,
