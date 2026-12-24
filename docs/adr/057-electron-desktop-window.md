@@ -58,7 +58,9 @@ The test machine had no GPU, so a real desktop will narrow the scrolling gap. Wi
 
 - The page gets no Node.js, and a preload script only for updates ([ADR-062](062-desktop-app-updates-on-one-click.md)) and to ask the app to quit: `contextIsolation`, `sandbox`, `nodeIntegration: false`.
 - The window stays on the bridge's origin. Other links open in the user's browser, `http` and `https` only, at most one per second.
-- Only Studio's origin may write to the clipboard or show notifications. Every other permission is refused.
+- Only Studio's origin may write to the clipboard or show notifications.
+- The page never reads the clipboard by itself, because Studio shows untrusted output. When it asks to, as the code editor's own **Paste** does, a **Paste** button opens at the pointer, and choosing it allows that one read. The keyboard and the right-click menu use the system's own paste and ask for nothing.
+- Every other permission is refused.
 - The token travels over the child process's pipe, never on a command line or in a log. The sign-in lives in memory and ends with the app.
 - `--ready-json` accepts loopback hosts only.
 

@@ -264,7 +264,7 @@ class ChatSessionRuntime:
             from agent_forge.tools import create_default_registry
             from agent_forge.tools.sandbox_permission import RequestSandboxPermissionTool
 
-            tools = create_default_registry()
+            tools = create_default_registry(commit_as_host_user=True)
             tools.register(RequestSandboxPermissionTool())
         else:
             tools = self._tools_factory()
@@ -1367,7 +1367,7 @@ async def run_chat_repl(
     history = PromptHistory(resolved_history, use_readline=(input_fn is None))
     history.load()
 
-    runtime.notify = coordinator.emit_status
+    runtime.notify = coordinator.emit_notice
     gate_swapped, original_gate = _resolve_turn_approval_gate(runtime, coordinator, confirm_fn)
     writer(
         f"Session {runtime.session.id} ({runtime.session.provider}/{runtime.session.model}) "

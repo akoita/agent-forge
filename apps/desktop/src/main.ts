@@ -13,6 +13,7 @@ import {
   type MenuItemConstructorOptions,
   type MessageBoxOptions,
   type Session,
+  type WebContents,
 } from "electron";
 import { runningAgents, StudioBridge, type StudioAddress } from "./bridge.js";
 import {
@@ -23,8 +24,9 @@ import {
   withChecksForUpdates,
   type LaunchCommand,
 } from "./command.js";
+import { editMenuFor } from "./editmenu.js";
 import { installDeb, startWindowsInstaller } from "./installer.js";
-import { isWebLink, linkLimiter, mayUsePermission, originOf } from "./policy.js";
+import { isWebLink, linkLimiter, mayAskToPaste, mayUsePermission, originOf } from "./policy.js";
 import { shippedRuntime } from "./runtime.js";
 import { quitWarning } from "./quit.js";
 import { altTap, overlayColors } from "./titlebar.js";
@@ -57,12 +59,25 @@ async function launchCommand(): Promise<LaunchCommand> {
   return custom ?? (await runtime?.prepare()) ?? defaultCommand(process.platform, process.env);
 }
 
+/** The code editor's own Paste reads the clipboard: a Paste button at the pointer allows it once, as in Firefox and Safari. */
+function confirmPaste(contents: WebContents, answer: (granted: boolean) => void): void {
+  const window = BrowserWindow.fromWebContents(contents);
+  if (!window?.isFocused()) return answer(false);
+  let granted = false;
+  const menu = Menu.buildFromTemplate([{ label: "Paste", click: () => (granted = true) }]);
+  // The click can come just after the menu closes.
+  menu.popup({ window, callback: () => setTimeout(() => answer(granted), 50) });
+}
+
 /** In memory only: the sign-in cookie ends with the app and never reaches the disk. */
 function studioSession(): Session {
   const ses = session.fromPartition("studio");
-  ses.setPermissionRequestHandler((_contents, permission, callback, details) =>
-    callback(address !== null && mayUsePermission(permission, details.requestingUrl, address.origin)),
-  );
+  ses.setPermissionRequestHandler((contents, permission, callback, details) => {
+    if (address && mayAskToPaste(permission, details.isMainFrame, details.requestingUrl, address.origin)) {
+      return confirmPaste(contents, callback);
+    }
+    callback(address !== null && mayUsePermission(permission, details.requestingUrl, address.origin));
+  });
   ses.setPermissionCheckHandler(
     (_contents, permission, origin) => address !== null && mayUsePermission(permission, origin, address.origin),
   );
@@ -90,6 +105,10 @@ function openWindow(): BrowserWindow {
   });
   webContents.on("will-navigate", (event) => {
     if (originOf(event.url) !== address?.origin) event.preventDefault();
+  });
+  webContents.on("context-menu", (_event, params) => {
+    const items = editMenuFor(params);
+    if (items.length > 0) Menu.buildFromTemplate(items).popup({ window });
   });
   if (mergedBar) {
     webContents.on("did-change-theme-color", (_event, color) => {

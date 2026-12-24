@@ -30,15 +30,17 @@ flowchart LR
 | Code Mode (`--code-mode`) | tested deterministically | 2026-11-25 | Same oracle replay. The token difference compares two hand-written scripts, not model behavior. |
 | Bounded subagents (`spawn_subagent`) | measured live; opt-in, experimental | 2026-12-11 | [Orchestration comparison](eval/orchestration-2026-12.md): same outcome as a single session (21/21) at about the same cost; Haiku 5.5 never delegated. `pytest tests/integration/test_subagents_and_code_mode_integration.py` |
 | Sandbox containment: OS sandbox (bubblewrap), Docker, gVisor, E2B microVM | tested deterministically | 2026-12-09 | [Containment report](eval/containment-2026-12.md): no isolation escape on any backend. `python -m agent_forge.eval.containment --backend docker --backend bwrap` |
-| Interactive chat and sessions | tested deterministically | every CI run | `make test-unit` |
-| ACP server and Studio | tested deterministically | every CI run | `make test-unit`; `cd apps/studio && npm test && npm run test:e2e` |
+| Interactive chat and sessions | measured live, single check | 2026-12-24 | [New features live check](eval/new-features-live-2026-12.md): `/plan`, `/access`, `/rewind`, `/super` and `/receipt` on gpt-6-luna. `make test-unit` |
+| ACP server and Studio | tested deterministically | every CI run | [New features live check](eval/new-features-live-2026-12.md) covers one conversation without a project. `make test-unit`; `cd apps/studio && npm test && npm run test:e2e` |
 | Hosted service (`/v1/runs`) | tested deterministically | every CI run | `make test-unit` |
+| Hosted conversations with approvals (`/v1/conversations`) | measured live, single check | 2026-12-24 | [New features live check](eval/new-features-live-2026-12.md) on gpt-6-luna |
+| Connections to services | measured live, single check | 2026-12-24 | [New features live check](eval/new-features-live-2026-12.md) on gpt-6-luna, against a stand-in GitHub server |
 | Agent Skills | measured live, single check | 2026-12-09 | [Live check](eval/agent-skills-2026-12.md): an unmodified agent-toolkit skill used by a Claude Haiku 5.5 run |
 | Lifecycle hooks | measured live, single check | 2026-12-09 | [Live check](eval/lifecycle-hooks-2026-12.md) |
 | Python SDK (`from agent_forge import Agent`) | measured live, single check | 2026-12-09 | [Live check](eval/python-sdk-2026-12.md); the API snapshot test runs in CI |
 | OpenTelemetry GenAI spans | measured live, single check | 2026-12-09 | [Live check](eval/opentelemetry-2026-12.md) with a stock collector |
 | MCP client (`2026-07-28` and older servers) | measured live, single check | 2026-12-09 | [Live check](eval/mcp-2026-07-28-2026-12.md) |
-| MCP server mode (`agent-forge mcp serve`) | tested deterministically | every CI run | `make test-unit`. No live-model check yet. |
+| MCP server mode (`agent-forge mcp serve`) | measured live, single check | 2026-12-24 | [New features live check](eval/new-features-live-2026-12.md) on gpt-6-luna |
 | Long runs: context resets, judge, done condition | measured live; off by default | 2026-12-10 | [Long-runs report](eval/long-runs-2026-12.md): 4/4 runs passed; resets cost tokens on short tasks |
 | Super-Agent orchestration | measured live; experimental | 2026-12-11 | [Orchestration comparison](eval/orchestration-2026-12.md): 21/21 verified like a single session, 9/9 on multi-part tasks, at 1.4 times the cost. Scripted: `pytest tests/eval/test_super_agent_eval.py` |
 | Super-Agent LLM planner | measured live | 2026-12-10 | [Planner eval](eval/super-planner-2026-12.md): 23/24 plans met every constraint on Claude Haiku 5.5 |
@@ -50,7 +52,7 @@ flowchart LR
 | Harbor benchmark adapter | measured live, two vendors | 2026-12-22 | Ran both public subsets below; spend ledger and Git history isolation in the [adapter README](../plugins/harbor_adapter/README.md). The oracle smoke task still scores 1.0 with no model call. |
 | Live Terminal-Bench baseline | measured live, two vendors, subset | 2026-12-22 | [Report](eval/public-benchmarks-2026-12.md), 15 of 89 tasks, not a leaderboard run: Claude Haiku 5.5 8/15 (53%, 95% CI 27% to 80%), gpt-6-luna 6/15 (40%, 13% to 67%). Four tasks need hosts that were blocked. |
 | Live SWE-bench Pro or DeepSWE subset | measured live, two vendors, subset | 2026-12-22 | [Report](eval/public-benchmarks-2026-12.md), later Git history hidden: Claude Haiku 5.5 27/43 (63%, 95% CI 49% to 77%, 7 wrongly graded tasks excluded), gpt-6-luna 24/50 (48%, 34% to 62%). |
-| Second vendor's models | measured live on the public benchmarks only | 2026-12-22 | gpt-6-luna ran both public subsets above. The in-repo corpus and the other benchmark rows ran on Claude Haiku 5.5 only. Gemini 4 Hydrogen is not measured: its free-tier key ran out of quota after 5 calls. |
+| Second vendor's models | measured live on the public benchmarks and single feature checks | 2026-12-24 | gpt-6-luna ran both public subsets above and the [new features live check](eval/new-features-live-2026-12.md). The in-repo corpus and the other benchmark rows ran on Claude Haiku 5.5 only. Gemini 4 Hydrogen is not measured: its free-tier key ran out of quota after 5 calls. |
 | Scheduled live qualification | tested deterministically; off until enabled | 2026-12-16 | [`live-qualification.yml`](eval/live-qualification.md) runs weekly once `LIVE_QUALIFICATION_ENABLED` is set; its script passed a local Haiku 5.5 run. [#281](https://github.com/akoita/agent-forge/issues/281) |
 
 ## Python versions

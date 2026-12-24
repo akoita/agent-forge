@@ -7,6 +7,7 @@ something that is not a JSON-RPC reply, over both stdio and HTTP.
 
 from __future__ import annotations
 
+import json
 import sys
 import textwrap
 from typing import TYPE_CHECKING, Any
@@ -106,6 +107,13 @@ def test_tool_result_combines_content_structured_data_and_the_error_flag() -> No
     assert is_error is True
     assert truncated is False
     assert mcp._format_tool_result_payload({}, 10) == ("", False, False)
+
+
+def test_structured_data_repeated_as_text_reaches_the_model_once() -> None:
+    data = {"run_id": "r1", "done": True}
+    text = json.dumps(data)
+    payload = {"content": [{"type": "text", "text": text}], "structuredContent": data}
+    assert mcp._format_tool_result_payload(payload, 1000)[0] == text
 
 
 def test_jsonrpc_errors_and_mismatched_ids_are_rejected() -> None:

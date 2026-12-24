@@ -22,6 +22,8 @@ import pytest
 
 pytest.importorskip("mcp.server.mcpserver")
 
+from waiting import polling
+
 from agent_forge import Agent
 from agent_forge.config import ForgeConfig, MCPServerSettings, MCPSettings
 from agent_forge.eval.deterministic import SubprocessEvalSandbox
@@ -125,7 +127,7 @@ async def test_client_starts_polls_and_fetches_a_verified_patch(
         )
         assert code == 0, out
         run_id = _first_json(out)["run_id"]
-        for _ in range(100):
+        for _ in polling():
             code, out = await call("get_run_status", run_id=run_id)
             if _first_json(out)["done"]:
                 break

@@ -28,6 +28,10 @@ _COMMAND_TOOLS = frozenset({"run_shell", "shell_start"})
 _MAX_COMMAND_CHARS = 200
 
 
+#: What the list of files leaves out. Each interface shows it next to the list.
+COMMAND_FILES_NOTE = "Files changed by a command are not listed."
+
+
 def _relative(path: str, root: str | None) -> str:
     """Show a path relative to the sandbox mount or the workspace *root*."""
     if path.startswith("/"):
@@ -259,8 +263,9 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
         for item in receipt["files"]:
             lines.append(f"| {_code(item['path'])} | +{item['added']} | -{item['removed']} |")
     else:
-        lines.append("No file changes.")
+        lines.append("No file was edited with the file tools.")
     if receipt["commands"]:
+        lines += ["", COMMAND_FILES_NOTE]
         lines += ["", "## Commands run", ""]
         for item in receipt["commands"]:
             status = "passed" if item["exit_code"] == 0 else f"exit {item['exit_code']}"
