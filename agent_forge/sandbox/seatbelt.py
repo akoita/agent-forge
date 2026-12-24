@@ -42,6 +42,7 @@ from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.observability import get_logger
 from agent_forge.sandbox.backend_mixins import LiveEgressMixin, SessionDelegateMixin
 from agent_forge.sandbox.base import (
+    GIT_METADATA_PATHS,
     PROTECTED_WORKSPACE_PATHS,
     WORKSPACE_CLEAN_ENV,
     ExecResult,
@@ -333,8 +334,8 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         repo = Path(self._repo_path)
         protected = [str(repo / rel) for rel in PROTECTED_WORKSPACE_PATHS if (repo / rel).exists()]
         if (repo / ".git").is_dir():
-            # Protect hooks and config even before they exist, so none can be planted.
-            for rel in (".git/hooks", ".git/config"):
+            # Protect git's own files even before they exist, so none can be planted.
+            for rel in (".git/hooks", ".git/config", *GIT_METADATA_PATHS):
                 if str(repo / rel) not in protected:
                     protected.append(str(repo / rel))
         marker = pinned_git_marker(self._repo_path)

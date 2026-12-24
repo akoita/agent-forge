@@ -11,8 +11,9 @@ alone. Every host git call against a workspace goes through this module:
   read-only commands, and never descends into submodules.
 * :func:`check_git_dir` refuses a git dir the workspace could have redirected:
   a ``commondir`` file in a main repository, a ``.git`` file that points back
-  inside the work tree, or a ``.git`` that changed after a sandbox started on
-  the folder (see :func:`remember_git_dir`).
+  inside the work tree, a linked worktree whose shared dir is not the
+  repository that holds it, or a ``.git`` that changed after a sandbox started
+  on the folder (see :func:`remember_git_dir`).
 
 The user's own global and system git config stays in effect: it is outside
 every sandbox.
@@ -140,6 +141,31 @@ def _check_remembered(cwd: Path) -> None:
             raise UnsafeGitDirError(msg)
 
 
+def _check_shared_dir(top: Path, raw_gitdir: str) -> None:
+    """Refuse a linked worktree whose shared dir is not the repository holding it.
+
+    Git reads config and hooks from the shared dir that ``commondir`` names. It
+    always writes that file as ``../..``: a worktree's private dir is
+    ``<shared dir>/worktrees/<name>``. Another sandbox may write the main
+    repository's git dir, so a file or link there that leads elsewhere is refused.
+    """
+    # As written in .git, which sandboxes keep read-only; links are resolved below.
+    private = Path(os.path.normpath(top / raw_gitdir))
+    if not os.path.lexists(private / "commondir"):
+        return
+    shared = Path(os.path.realpath(private.parent.parent))
+    named = _read_pointer(private / "commondir")
+    if (
+        private.parent.name == "worktrees"
+        and Path(os.path.realpath(private)) == shared / "worktrees" / private.name
+        and named is not None
+        and _resolve_from(shared / "worktrees" / private.name, named) == shared
+    ):
+        return
+    msg = f"The git dir of {top} takes its shared dir from outside its own repository."
+    raise UnsafeGitDirError(msg)
+
+
 def check_git_dir(cwd: str | os.PathLike[str]) -> None:
     """Refuse to run git in *cwd* when its git dir could point at sandbox-written config.
 
@@ -167,10 +193,7 @@ def check_git_dir(cwd: str | os.PathLike[str]) -> None:
         if _inside(gitdir, top):
             msg = f"{marker} points git at {gitdir}, inside the work tree."
             raise UnsafeGitDirError(msg)
-        common_raw = _read_pointer(gitdir / "commondir")
-        if common_raw is not None and _inside(_resolve_from(gitdir, common_raw), top):
-            msg = f"The git dir of {top} points its shared dir inside the work tree."
-            raise UnsafeGitDirError(msg)
+        _check_shared_dir(top, raw)
         return
 
 

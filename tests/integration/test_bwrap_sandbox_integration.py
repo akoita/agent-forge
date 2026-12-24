@@ -298,6 +298,37 @@ class TestBwrapGitDirCannotBeSwapped:
         assert not marker.exists()
         forget_git_dirs()
 
+    @pytest.mark.asyncio
+    async def test_metadata_of_other_worktrees_is_read_only(self, tmp_path: Path) -> None:
+        import subprocess
+
+        if shutil.which("git") is None:
+            pytest.skip("git is not installed")
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        git = ["git", "-c", "user.email=a@b", "-c", "user.name=a"]
+
+        def host_git(*args: str) -> None:
+            subprocess.run([*git, *args], cwd=repo, check=True, capture_output=True)  # noqa: S603
+
+        host_git("init", "-q")
+        host_git("commit", "-q", "--allow-empty", "-m", "first")
+        sb = await _start(repo)
+        try:
+            # Added while the sandbox runs, as a thread is.
+            host_git("worktree", "add", "-q", str(tmp_path / "linked"), "-b", "side")
+            write = await sb.exec("echo x > .git/worktrees/linked/commondir", timeout_seconds=30)
+            commit = await sb.exec(
+                "git -c user.email=a@b -c user.name=a commit -q --allow-empty -m second",
+                timeout_seconds=30,
+            )
+        finally:
+            await sb.stop()
+        assert write.exit_code != 0
+        assert commit.exit_code == 0, commit.stderr
+        commondir = repo / ".git" / "worktrees" / "linked" / "commondir"
+        assert commondir.read_text().strip() == "../.."
+
 
 @pytest.mark.skipif(not _bwrap_userns_works(), reason="bwrap user namespaces unavailable")
 @pytest.mark.asyncio
