@@ -4,6 +4,10 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **A merged Super-Agent ticket is no longer reported as only ready:** when one ticket passed its check while another was merging, the run's result could say it still waited for review, although it was merged.
+- **A thread or swarm member that ends while Studio reads it no longer shows as failed** for a moment in its own view.
+
 ## [0.24.3] - 2026-12-24
 
 A project's first full check now has the time and CPU it needs, and a check that still runs out of time keeps the thread's work.

@@ -1298,8 +1298,9 @@ def test_thread_over_the_token_budget_waits_then_starts_on_its_own(repo: Path) -
     asyncio.run(scenario())
 
 
-def test_a_run_that_ends_while_the_list_is_read_is_not_shown_as_stopped(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("read", ["list_threads", "detail"])
+def test_a_run_that_ends_while_it_is_read_is_not_shown_as_stopped(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, read: str
 ) -> None:
     """The saved state and the live state are read a moment apart (#768)."""
 
@@ -1319,7 +1320,10 @@ def test_a_run_that_ends_while_the_list_is_read_is_not_shown_as_stopped(
 
         endings: list[Any] = []
         monkeypatch.setattr(service, "_load", _run_ends_after_the_read)
-        assert service.list_threads(repo)[0]["status"] in ("queued", "running")
+        seen = (
+            service.detail(repo, item["id"]) if read == "detail" else service.list_threads(repo)[0]
+        )
+        assert seen["status"] in ("queued", "running")
         rt.task = endings[0]
         workers.gate.set()
         assert (await _settle(service, repo, item["id"]))["status"] == "ready"
