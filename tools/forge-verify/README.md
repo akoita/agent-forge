@@ -36,6 +36,8 @@ forge-verify --certificate-oidc-issuer https://token.actions.githubusercontent.c
 | `--trusted-root FILE` | Keyless: Sigstore `trusted_root.json`, to work offline |
 | `--format json\|text` | Output, JSON by default |
 
+Keyless verification fetches Sigstore's trusted root through TUF. Pass `--trusted-root` to work without network access.
+
 Exit codes: 0 verified, 1 not verified, 2 input or usage error. The checks and reason codes are in the [predicate specification](../../docs/attestations/run-report-v1.md#verifying).
 
 ## Test
