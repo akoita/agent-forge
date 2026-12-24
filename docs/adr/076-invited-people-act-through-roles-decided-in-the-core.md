@@ -51,5 +51,5 @@ flowchart LR
 - An invited person can read every file of the open projects, and a collaborator can edit them directly. Share only folders you would show them.
 - `/super` commands typed in a chat stay with the owner.
 - A collaborator's turn runs within their ceiling ([ADR-077](077-shared-approvals-go-to-everyone-who-may-answer.md)). Only the owner changes the session's level.
-- Background threads, port forwarding, re-running a command, keys, connections and settings stay with the owner.
+- A collaborator answers and assigns items of the team queue within their ceiling (#876). Starting background threads, port forwarding, re-running a command, keys, connections and settings stay with the owner.
 - The hosted service is unchanged. It keeps its own client policy.

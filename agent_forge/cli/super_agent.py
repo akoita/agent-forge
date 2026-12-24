@@ -424,6 +424,31 @@ def super_status(
     _render_super_tickets_table(payload["tickets"], "Super-Agent Status")
 
 
+@super_group.command("assign")
+@click.argument("item_id")
+@click.argument("owners", nargs=-1)
+@click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
+@click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
+def super_assign(item_id: str, owners: tuple[str, ...], repo: str, ledger_dir: Path | None) -> None:
+    """Set who owns an open item: ``agent-forge super assign ITEM_ID ben dee``.
+
+    With no name the item is for anyone again. See the ids with
+    ``agent-forge super inbox --team``.
+    """
+    from agent_forge.orchestration.person_queue import current_person
+    from agent_forge.orchestration.super_agent_store import load_super_ledger
+    from agent_forge.orchestration.team_queue import TeamQueueError, assign
+
+    cfg = load_config()
+    ledger, _resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
+    try:
+        now = assign(ledger, item_id, list(owners), by=None, by_name=current_person(cfg))
+    except TeamQueueError as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        sys.exit(1)
+    console.print(f"{item_id} is now for {', '.join(now) if now else 'anyone'}.")
+
+
 @super_group.command("inbox")
 @click.option("--repo", default=".", type=click.Path(exists=True, file_okay=False))
 @click.option("--ledger-dir", type=click.Path(file_okay=False, path_type=Path), default=None)
@@ -432,6 +457,7 @@ def super_status(
     "--person", default=None, help="Show this person's queue (default: super_agent.person)."
 )
 @click.option("--everyone", is_flag=True, help="Show every open item, whoever it waits on.")
+@click.option("--team", is_flag=True, help="The team's queue: every open item with its owners.")
 @click.option(
     "--output-format",
     default="text",
@@ -443,6 +469,7 @@ def super_inbox(
     include_resolved: bool,
     person: str | None,
     everyone: bool,
+    team: bool,
     output_format: str,
 ) -> None:
     """List what the Super-Agent waits on: your approvals, reviews and questions.
@@ -459,7 +486,7 @@ def super_inbox(
 
     cfg = load_config()
     ledger, _resolved_dir = load_super_ledger(repo, ledger_dir=ledger_dir, config=cfg)
-    who = "" if everyone else (person if person is not None else current_person(cfg))
+    who = "" if everyone or team else (person if person is not None else current_person(cfg))
     if include_resolved:
         rows = [(item, "", item_owners(ledger, item)) for item in ledger.list_inbox()]
     else:
@@ -487,7 +514,7 @@ def super_inbox(
         table.add_row(
             item["item_id"],
             item["group"] or item["kind"],
-            ", ".join(item["owners"]) or "anyone",
+            escape(", ".join(item["owners"]) or "anyone"),
             "yes" if item["resolved"] else "no",
             ", ".join(item["ticket_ids"]),
             item["summary"],

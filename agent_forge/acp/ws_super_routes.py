@@ -31,6 +31,8 @@ from agent_forge.orchestration.super_agent_store import (
     serialize_super_state,
     validate_ticket_id,
 )
+from agent_forge.orchestration.team_queue import TeamQueueError, require_may_answer
+from agent_forge.people import Person
 from agent_forge.super_agent.ownership import RUNS_ELSEWHERE_DETAIL, runs_elsewhere
 from agent_forge.super_agent.shadow_repo import FolderCopyError, make_git_repository, thread_root
 from agent_forge.super_agent.super_threads import ThreadError, ThreadService
@@ -158,6 +160,28 @@ class SuperDispatchBody(BaseModel):
     provider: str | None = Field(default=None, max_length=64)
     model: str | None = Field(default=None, max_length=128)
     verify_command: str | None = Field(default=None, max_length=1000)
+
+
+class ThreadInboxAssignBody(BaseModel):
+    """Request body for setting who owns a Needs you item."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    owners: list[str] = Field(max_length=10)
+
+
+def asking_person(request: Request) -> Person | None:
+    """The invited person a request acts for; ``None`` for the owner."""
+    person = getattr(request.state, "asking_person", None)
+    return person if isinstance(person, Person) else None
+
+
+def _require_may_answer(ledger: Any, item_id: str, request: Request) -> None:
+    """Refuse an answer the asking person's role or ceiling does not allow (#876)."""
+    try:
+        require_may_answer(ledger, item_id, asking_person(request))
+    except TeamQueueError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
 class ThreadInboxBody(BaseModel):
@@ -301,9 +325,13 @@ def _register_super_write_routes(
         auth.authenticate_http(request, require_csrf=True)
         root = _require_idle()
         ledger, ledger_dir = await asyncio.to_thread(load_super_ledger, root)
+        _require_may_answer(ledger, body.item_id, request)
+        person = asking_person(request)
+        # An invited person's note is theirs: it always says who wrote it.
+        note = f"answered by {person.name}: {body.note}".strip(": ") if person else body.note
         try:
             changed = AttentionBudget().resolve_item(
-                ledger, body.item_id, body.decision, resolution_note=body.note
+                ledger, body.item_id, body.decision, resolution_note=note
             )
         except KeyError as exc:
             raise HTTPException(
@@ -671,7 +699,19 @@ def _register_thread_inbox_routes(
         auth.authenticate_http(request, require_csrf=True)
         root = _root()
         try:
-            await threads.resolve_inbox(root, item_id, body.decision)
+            await threads.resolve_inbox(root, item_id, body.decision, person=asking_person(request))
+        except ThreadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return await asyncio.to_thread(threads.snapshot, root)
+
+    @app.post("/workspace/super/threads/inbox/{item_id}/assign")
+    async def super_thread_inbox_assign(
+        request: Request, item_id: str, body: ThreadInboxAssignBody
+    ) -> dict[str, Any]:
+        auth.authenticate_http(request, require_csrf=True)
+        root = _root()
+        try:
+            await threads.assign_inbox(root, item_id, body.owners, person=asking_person(request))
         except ThreadError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
         return await asyncio.to_thread(threads.snapshot, root)

@@ -8,6 +8,7 @@ person behind a browser session.
 from __future__ import annotations
 
 import ipaddress
+import re
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
@@ -17,6 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from agent_forge.config import MultiplayerSettings
+from agent_forge.orchestration.team_queue import asking
 from agent_forge.people import PeopleError, PeopleStore, Person, Revoked, authorize
 
 #: How long a long connection trusts what it last read about its person.
@@ -61,6 +63,11 @@ _VIEW_PREFIXES = (
 #: seat and the approval cards, so they stay with the owner.
 _DRIVE_PREFIXES = ("/workspace/file", "/workspace/memory/")
 
+#: Answering and assigning a queue item: the handler also checks the person's ceiling (#876).
+_QUEUE_ROUTE = re.compile(
+    r"^/workspace/super/(threads/inbox/[^/]+/(resolve|assign)|inbox/resolve)$"
+)
+
 
 def http_action(method: str, path: str) -> str | None:
     """Return the action a request needs, or ``None`` for a route with its own rules.
@@ -72,7 +79,7 @@ def http_action(method: str, path: str) -> str | None:
         return None
     if method in {"GET", "HEAD", "OPTIONS"}:
         return "view" if path.startswith(_VIEW_PREFIXES) else "admin"
-    if path.startswith(_DRIVE_PREFIXES):
+    if path.startswith(_DRIVE_PREFIXES) or _QUEUE_ROUTE.match(path):
         return "drive"
     return "admin"
 
@@ -266,7 +273,13 @@ def attach_people_middleware(app: FastAPI, gate: PeopleGate) -> None:
             return JSONResponse(
                 {"detail": f"Your role ({role}) does not allow this."}, status_code=403
             )
-        return await call_next(request)
+        # Handlers that decide per item read who asks from here; the queue's view reads `asking`.
+        request.state.asking_person = person
+        token = asking.set(person)
+        try:
+            return await call_next(request)
+        finally:
+            asking.reset(token)
 
 
 def register_invite_route(

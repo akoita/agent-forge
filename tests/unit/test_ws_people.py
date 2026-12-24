@@ -188,6 +188,75 @@ def test_a_guest_acts_as_themselves_on_the_agent_connection(tmp_path: Path) -> N
         }
 
 
+def _queue(studio: _Studio) -> list[str]:
+    """Three open decisions in the bridge's project; returns their ids, oldest first."""
+    import asyncio
+    import subprocess
+
+    from agent_forge.orchestration.person_queue import person_queue
+    from agent_forge.orchestration.super_agent_store import load_super_ledger
+    from tests.unit.test_person_queue import _ledger_with_three_owners
+
+    subprocess.run(["git", "init", "-q", str(studio.repo)], check=True)  # noqa: S603, S607
+    ledger, _ = load_super_ledger(studio.repo.resolve())
+    asyncio.run(_ledger_with_three_owners(ledger, studio.repo.resolve()))
+    return [entry.item.item_id for entry in person_queue(ledger)]
+
+
+def _person_with(studio: _Studio, name: str, ceiling: str) -> tuple[TestClient, dict[str, str]]:
+    client = TestClient(studio.app)
+    invite = studio.people.invite(name, "collaborator", ceiling=ceiling)
+    signed_in = client.post("/auth/invite", json={"token": invite.token})
+    return client, {"X-CSRF-Token": signed_in.json()["csrfToken"]}
+
+
+def test_the_team_queue_knows_who_asks_and_who_may_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    studio = _Studio(tmp_path)
+    first, second, third = _queue(studio)
+    ben, ben_csrf = _person_with(studio, "Ben", "boundary")
+    eve, eve_csrf = _person_with(studio, "Eve", "review")
+    cy, cy_csrf = studio.guest("viewer", "Cy")
+    base = "/workspace/super/threads/inbox"
+
+    # Ben assigns the first item to himself; the queue then says it is his.
+    assigned = ben.post(f"{base}/{first}/assign", json={"owners": ["Ben"]}, headers=ben_csrf)
+    assert assigned.status_code == 200, assigned.text
+    rows = {row["item_id"]: row for row in ben.get("/workspace/super/threads").json()["inbox"]}
+    assert (rows[first]["owners"], rows[first]["mine"], rows[first]["assigned_by"]) == (
+        ["Ben"],
+        True,
+        "Ben",
+    )
+    assert rows[second]["mine"] is False
+    assert all(row["can_answer"] for row in rows.values())
+    # Eve's ceiling is "review": she sees the queue and may not answer an approval.
+    for_eve = eve.get("/workspace/super/threads").json()["inbox"]
+    assert [row["can_answer"] for row in for_eve] == [False, False, False]
+    assert all(row["can_assign"] for row in for_eve)
+    for_cy = cy.get("/workspace/super/threads").json()["inbox"]
+    assert not any(row["can_answer"] or row["can_assign"] for row in for_cy)
+
+    answer = {"decision": "reject"}
+    assert eve.post(f"{base}/{first}/resolve", json=answer, headers=eve_csrf).status_code == 403
+    assert cy.post(f"{base}/{first}/resolve", json=answer, headers=cy_csrf).status_code == 403
+    assert (
+        cy.post(f"{base}/{first}/assign", json={"owners": ["Cy"]}, headers=cy_csrf).status_code
+        == 403
+    )
+    old = {"item_id": second, "decision": "reject", "note": ""}
+    assert eve.post("/workspace/super/inbox/resolve", json=old, headers=eve_csrf).status_code == 403
+    assert len(ben.get("/workspace/super/threads").json()["inbox"]) == 3
+
+    done = ben.post(f"{base}/{first}/resolve", json=answer, headers=ben_csrf)
+    assert done.status_code == 200, done.text
+    assert [row["item_id"] for row in done.json()["inbox"]] == [second, third]
+    # Starting a fix thread stays with the owner.
+    assert ben.post(f"{base}/{second}/fix", headers=ben_csrf).status_code == 403
+
+
 def test_every_route_is_closed_to_guests_unless_the_table_opens_it() -> None:
     assert http_action("POST", "/some/new/route") == "admin"
     assert http_action("GET", "/some/new/route") == "admin"
@@ -208,6 +277,9 @@ def test_the_route_table_matches_the_routes_the_bridge_has(tmp_path: Path) -> No
                 opened[action].add(f"{method} {route.path}")
     # What a guest may change through plain routes, in full. Review any addition.
     assert opened["drive"] == {
+        "POST /workspace/super/inbox/resolve",
+        "POST /workspace/super/threads/inbox/{item_id}/assign",
+        "POST /workspace/super/threads/inbox/{item_id}/resolve",
         "POST /workspace/file",
         "POST /workspace/memory/add",
         "POST /workspace/memory/clear",
