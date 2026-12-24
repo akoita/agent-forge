@@ -866,6 +866,8 @@ export type ReauthResult = "ok" | "unreachable" | "rejected";
 
 export interface WorkspaceTransport {
   connectWithToken(bearerToken: string): Promise<void>;
+  /** Sign in as the person an invite link is for. The link works once. */
+  redeemInvite?(inviteToken: string): Promise<void>;
   /** Reconnect with an existing session cookie; resolves false when there is none. */
   resumeSession?(): Promise<boolean>;
   /**

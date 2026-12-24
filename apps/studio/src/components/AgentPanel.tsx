@@ -19,6 +19,7 @@ import type {
   SessionRole,
   UsageReport,
 } from "../types/acp";
+import { WATCHING_NOTE } from "../types/acp";
 import type { SandboxImageClient, TreeEntry } from "../types/workspace";
 import { ApprovalDialog } from "./ApprovalDialog";
 import { NetworkStatusLine } from "./NetworkStatusLine";
@@ -147,6 +148,8 @@ export interface AgentPanelProps {
   promptRunning: boolean;
   /** Other windows or people in this chat; null when there are none. */
   presence?: SessionPresence | null;
+  /** This window is a viewer's: it cannot send messages. */
+  watching?: boolean;
   onTakeOver?: () => void;
   agentError: string;
   /** True when the agent advertised ACP `promptCapabilities.image`. */
@@ -279,6 +282,7 @@ export function AgentPanel({
   onNetworkOff,
   promptRunning,
   presence = null,
+  watching = false,
   onTakeOver,
   agentError,
   imageInputSupported = false,
@@ -457,11 +461,12 @@ export function AgentPanel({
         <span className={`agent-conn-pill state-${connectionState}`}>{connectionState}</span>
       )}
       {presence ? (
-        <span className="agent-presence" role="status">
+        <span className="agent-presence" role="status" title={presence.who?.join(", ") || undefined}>
           {presence.others === 1 ? "1 other here" : `${presence.others} others here`}
           {" · "}
           {presence.driving ? "you drive" : presence.taken ? "someone else drives" : "nobody drives"}
-          {presence.driving || !onTakeOver ? null : (
+          {presence.role === "viewer" ? " · you watch" : null}
+          {presence.driving || !onTakeOver || presence.role === "viewer" ? null : (
             <button type="button" className="btn-secondary" onClick={onTakeOver}>
               Take over
             </button>
@@ -739,7 +744,7 @@ export function AgentPanel({
         onChangeConfig={onChangeConfig}
         onSend={onSendPrompt}
         onCancel={onCancelTurn}
-        placeholder={composerPlaceholder}
+        placeholder={watching || presence?.role === "viewer" ? WATCHING_NOTE : composerPlaceholder}
         agentHint={agentHint}
         onOpenThreadSettings={onOpenThreadSettings}
         turnRole={turnRole}

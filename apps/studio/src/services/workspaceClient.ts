@@ -68,6 +68,8 @@ interface SessionResponse {
   expiresIn: number;
   workspaceRoot?: string | null;
   suggestedWorkspace?: string;
+  /** Set when the sign-in is an invited person's; absent or null for the owner. */
+  person?: { name: string; role: string } | null;
 }
 
 async function parseErrorDetail(resp: Response): Promise<string> {
@@ -232,6 +234,20 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     }
     this.applySession((await resp.json()) as SessionResponse);
     this.auth.bearerToken = trimmed;
+  }
+
+  /** {@inheritDoc WorkspaceTransport.redeemInvite} */
+  async redeemInvite(inviteToken: string): Promise<void> {
+    const resp = await fetch(this.url("/auth/invite"), {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: inviteToken.trim() }),
+    });
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    this.applySession((await resp.json()) as SessionResponse);
   }
 
   /** {@inheritDoc WorkspaceTransport.reauthenticate} */

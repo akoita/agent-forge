@@ -131,6 +131,7 @@ class SessionHub:
         from_turn_start: bool = False,
         name: str = "",
         peer: Any = None,
+        can_drive: bool = True,
     ) -> Position:
         """Make *connection* follow *session_id*, after sending it what it missed.
 
@@ -143,6 +144,8 @@ class SessionHub:
             name: What to call the connection on screen.
             peer: The interface's own object for the connection, given back by
                 :meth:`peer`.
+            can_drive: False for a connection that only watches: it never gets
+                the seat by opening the session first.
 
         Returns:
             The stream's position once the connection follows it.
@@ -160,7 +163,7 @@ class SessionHub:
                         await sink(message)
             shared.sinks[connection] = sink
             shared.people[connection] = (name, peer)
-            if shared.driver is None and len(shared.sinks) == 1:
+            if can_drive and shared.driver is None and len(shared.sinks) == 1:
                 # The first to open a session drives it.
                 shared.driver = connection
             return Position(shared.epoch, shared.seq)

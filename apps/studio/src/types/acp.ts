@@ -16,6 +16,8 @@ export interface InitializeResult {
   agentCapabilities: Record<string, unknown>;
   agentInfo?: ImplementationInfo | null;
   authMethods?: Array<{ id: string; name: string; description?: string | null }>;
+  /** `person` is set when this connection acts for someone the owner invited. */
+  _meta?: { agentForge?: { person?: { name: string; role: string } } } | null;
 }
 
 export interface SessionInfo {
@@ -143,7 +145,8 @@ export const TURN_NOTIFICATION = "_agentforge/session/turn";
 /** Who follows a session and who drives it, as the bridge tells every connection. */
 export interface PresenceNotice {
   sessionId: string;
-  participants: { id: string; name: string; driving: boolean }[];
+  /** `role` is owner, collaborator or viewer, as the bridge knows each sign-in. */
+  participants: { id: string; name: string; driving: boolean; role?: string }[];
   /** Connection whose messages the session takes; null when that one left. */
   driver: string | null;
 }
@@ -158,7 +161,13 @@ export interface SessionPresence {
   driving: boolean;
   /** Somebody else drives; false when the seat is free. */
   taken: boolean;
+  /** The others, as "name (role)", for people the owner invited. */
+  who?: string[];
+  /** This window's own role, when the bridge said it. */
+  role?: string;
 }
+/** What a viewer reads where a message would be typed. */
+export const WATCHING_NOTE = "You are watching. A viewer cannot send messages.";
 export type ACPTurnListener = (notice: TurnNotice) => void;
 
 /** Where a conversation carries on after it moved into a project. */
