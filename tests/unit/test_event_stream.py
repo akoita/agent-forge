@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 from click.testing import CliRunner
+from waiting import polling
 
 from agent_forge.agent.core import react_loop
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
@@ -411,7 +412,7 @@ class TestHostedServiceEventStream:
             assert create_resp.status_code == 202
             run_id = create_resp.json()["run_id"]
 
-            for _ in range(40):
+            for _ in polling():
                 status_resp = await client.get(f"/v1/runs/{run_id}")
                 if status_resp.json()["status"] == "completed":
                     break
@@ -521,7 +522,7 @@ allow_local_path = true
             assert create_resp.status_code == 202
             run_id = create_resp.json()["run_id"]
 
-            for _ in range(40):
+            for _ in polling():
                 status_resp = await client.get(f"/v1/runs/{run_id}", headers=headers)
                 if status_resp.json()["status"] in {"completed", "failed"}:
                     break

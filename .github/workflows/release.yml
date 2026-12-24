@@ -176,3 +176,12 @@ jobs:
           files: dist/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # After publishing, so it changes nothing in the release: it shows on this run
+  # whether a newcomer gets from the release to a first verified fix, and when.
+  first-verified-fix:
+    name: First verified fix
+    needs: [release]
+    uses: ./.github/workflows/first-verified-fix.yml # zizmor: ignore[self-repository]
+    with:
+      tag: ${{ github.ref_name }}

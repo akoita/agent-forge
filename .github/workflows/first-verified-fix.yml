@@ -1,0 +1,85 @@
+name: First verified fix
+
+# Follows the user guide from a published release to a first fix whose tests
+# pass, with a scripted model, and reports the minutes of each step. The Release
+# workflow calls this one after it publishes.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Published release to install, such as v0.24.0"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release to install. Empty means the latest."
+        required: false
+        type: string
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/desktop/e2e/first-fix.spec.ts"
+      - "scripts/quickstart_stub_model.py"
+      - "docs/guide/install.md"
+      - ".github/workflows/first-verified-fix.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  first-fix:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest }
+          - { name: macOS, os: macos-latest }
+          - { name: Windows with WSL, os: windows-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      # Only the test's own tools: the app under test comes from the release.
+      - name: Install the test tools
+        working-directory: apps/desktop
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Follow the guide to a first verified fix
+        working-directory: apps/desktop
+        run: |
+          # Without a tag the test skips, which would look like a pass.
+          RELEASE_TAG="${TAG:-$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)}"
+          export RELEASE_TAG="${RELEASE_TAG:?}"
+          if [ "${RUNNER_OS}" = Linux ]; then
+            xvfb-run -a npx playwright test first-fix
+          else
+            npx playwright test first-fix
+          fi
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Keep the picture of Studio at the end
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: first-fix-${{ runner.os }}
+          path: apps/desktop/test-results/**/studio.png
+          if-no-files-found: ignore
+          retention-days: 14
