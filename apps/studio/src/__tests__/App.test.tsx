@@ -261,6 +261,19 @@ function createFakeTransport(): WorkspaceTransport & { files: Map<string, string
   };
 }
 
+
+/**
+ * Switches back to real timers after running the fake ones still pending.
+ *
+ * jsdom 31.3 schedules animation frames with the global `setTimeout`. A frame
+ * timer left pending in fake time never fires once real timers return, and
+ * every later `requestAnimationFrame` in the file then waits forever.
+ */
+function useRealTimersAfterPendingFrames(): void {
+  vi.runOnlyPendingTimers();
+  vi.useRealTimers();
+}
+
 describe("StudioApp web code editor shell", () => {
   it("connects, edits files, reviews/applies/undoes diffs, opens terminal and memory, and tracks verification", async () => {
     const user = userEvent.setup();
@@ -666,7 +679,7 @@ describe("StudioApp web code editor shell", () => {
 
     view.unmount();
     expect(stop).toHaveBeenCalled();
-    vi.useRealTimers();
+    useRealTimersAfterPendingFrames();
   });
 
   it("previews a server the agent started inside Studio", async () => {
@@ -747,7 +760,7 @@ describe("StudioApp web code editor shell", () => {
     });
     await waitFor(() => expect(screen.queryByTitle("Preview of port 8000")).not.toBeInTheDocument());
     expect(screen.getByText("The server on port 8000 stopped")).toBeInTheDocument();
-    vi.useRealTimers();
+    useRealTimersAfterPendingFrames();
   });
 
   it("shows Markdown rendered, with Edit, Split and Preview views", async () => {
