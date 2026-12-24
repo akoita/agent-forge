@@ -14,6 +14,10 @@ All notable changes to Agent Forge are documented in this file.
 - **Stop ends a running command at once ([guide](docs/guide/first-task.md)):** it used to wait until the command ended, up to 30 minutes. The command and everything it started are killed, and the step keeps what it printed. The same goes for a Super-Agent thread and for the final check.
 - **A Docker sandbox command that reaches its time limit is really ended.** It kept running in the container.
 - **You can send a message after stopping a turn between two steps.** Some providers refused the conversation because a step had no result.
+- **Tools installed with a version manager run in threads ([#903](https://github.com/akoita/agent-forge/issues/903)):** a version manager's command was found, but not the versions you installed with it, so it refused to run.
+- **A host you allow for an offline thread now reaches every tool.** Tools that read their proxy from a settings file still failed after you allowed the download.
+- **A thread shows "Running checks" while its check runs**, instead of its last step.
+- **The settings file a sandbox gets for its network** can only be written inside that sandbox's own folder.
 
 ## [0.24.3] - 2026-12-24
 
