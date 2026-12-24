@@ -191,6 +191,8 @@ export function Workbench() {
               timeline: agent.timeline,
               pendingPermission: agent.pendingPermission,
               pendingPermissionCount: agent.pendingPermissionCount,
+              presence: agent.presence,
+              onTakeOver: () => void agent.takeOver(),
               usage: agent.usage,
               network: agent.network,
               onNetworkOff: () => void agent.turnNetworkOff(),

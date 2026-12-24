@@ -125,6 +125,8 @@ export interface SessionLoadResult {
 export interface SessionStream {
   epoch: string;
   seq: number;
+  /** This connection's name in presence notices. */
+  connectionId?: string;
   /** Another connection's turn is running now. */
   turnRunning?: boolean;
 }
@@ -137,6 +139,26 @@ export interface TurnNotice {
   _meta?: Record<string, unknown>;
 }
 export const TURN_NOTIFICATION = "_agentforge/session/turn";
+
+/** Who follows a session and who drives it, as the bridge tells every connection. */
+export interface PresenceNotice {
+  sessionId: string;
+  participants: { id: string; name: string; driving: boolean }[];
+  /** Connection whose messages the session takes; null when that one left. */
+  driver: string | null;
+}
+export const PRESENCE_NOTIFICATION = "_agentforge/session/presence";
+export type ACPPresenceListener = (notice: PresenceNotice) => void;
+
+/** What the open chat shows about the other windows and people in it. */
+export interface SessionPresence {
+  /** Connections in the session besides this one. */
+  others: number;
+  /** This window's messages are taken. */
+  driving: boolean;
+  /** Somebody else drives; false when the seat is free. */
+  taken: boolean;
+}
 export type ACPTurnListener = (notice: TurnNotice) => void;
 
 /** Where a conversation carries on after it moved into a project. */
@@ -698,6 +720,10 @@ export interface ACPTransport {
   onUsage?(listener: ACPUsageListener): () => void;
   /** Hear when another connection starts or ends a turn of a followed session. */
   onTurn?(listener: ACPTurnListener): () => void;
+  /** Hear who follows a session and who drives it. */
+  onPresence?(listener: ACPPresenceListener): () => void;
+  /** Make this connection the session's driver. */
+  takeOver?(sessionId: string): Promise<{ driver: string }>;
   onPermissionRequest(listener: ACPPermissionListener): () => void;
   onConnectionChange(listener: ACPConnectionListener): () => void;
   setReadFileHandler(handler: ACPReadFileHandler | null): void;

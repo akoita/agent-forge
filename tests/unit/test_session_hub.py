@@ -108,3 +108,32 @@ async def test_forget_keeps_a_session_somebody_follows() -> None:
     assert hub.detach("s", "a") == 0
     hub.forget("s")
     assert "s" not in hub.states
+
+
+async def test_the_first_to_join_drives_and_the_seat_empties_when_it_leaves() -> None:
+    hub = SessionHub()
+    _, sink = _collector()
+    await hub.attach("s", "a", sink, name="Ana")
+    await hub.attach("s", "b", sink, name="Ben", peer="ben's connection")
+
+    assert [(p.name, p.driving) for p in hub.participants("s")] == [("Ana", True), ("Ben", False)]
+    assert hub.peer("s", "b") == "ben's connection"
+    assert not hub.drive_if_free("s", "b")
+
+    hub.detach("s", "a")
+    assert hub.driver("s") is None
+    assert hub.drive_if_free("s", "b")
+    assert hub.driver("s") == "b"
+
+
+async def test_take_over_needs_a_follower() -> None:
+    hub = SessionHub()
+    _, sink = _collector()
+    await hub.attach("s", "a", sink)
+    await hub.attach("s", "b", sink)
+
+    assert hub.take_over("s", "b")
+    assert hub.driver("s") == "b"
+    assert not hub.take_over("s", "stranger")
+    assert not hub.take_over("unknown", "a")
+    assert hub.driver("s") == "b"

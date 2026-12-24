@@ -51,4 +51,7 @@ Open the same chat in a second window, or on a second screen, and both show the 
 
 - Only one turn runs at a time. While the agent works, both windows show it working, and either one can stop it.
 - The agent keeps working when you close the window you wrote from, as long as another window has the chat open. It stops when the last one closes.
-- A question from the agent, such as an approval, appears only in the window that sent the message.
+- One window drives: the first that opened the chat. Its messages are the ones the agent takes. The top of the chat says **1 other here · you drive** or **someone else drives**.
+- To write from another window, select **Take over** there. A turn that is running goes on.
+- A question from the agent, such as an approval, appears in the window that drives. After a take-over it moves to the new one.
+- When the window that drives closes, nobody drives. The next window that sends a message, or selects **Take over**, does.

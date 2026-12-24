@@ -50,7 +50,12 @@ from agent_forge.acp.server_conversations import (
 from agent_forge.acp.server_naming import SessionNamingMixin
 from agent_forge.acp.server_session_tools import SessionToolsMixin
 from agent_forge.acp.server_sessions import SessionLifecycleMixin
-from agent_forge.acp.server_shared import BUSY_ERROR, SharedSessionsMixin
+from agent_forge.acp.server_shared import (
+    BUSY_ERROR,
+    NOT_DRIVER_ERROR,
+    TAKE_OVER_METHOD,
+    SharedSessionsMixin,
+)
 from agent_forge.acp.server_state import (
     ALLOW_PATTERN_OPTION,
     STOPPED_BY_USER,
@@ -760,7 +765,7 @@ class ACPServer(
                 "_meta": {"agentForge": {"policy": policy}},
             }
             try:
-                resp = await self._request_client(
+                resp = await self._ask_driver(
                     "session/request_permission",
                     params,
                     session=session,
@@ -1156,6 +1161,16 @@ class ACPServer(
                 make_error(req_id, JSONRPC_INVALID_PARAMS, f"Unknown sessionId: {session_id!r}")
             )
             return
+        if not await self._may_prompt(session_id):
+            await self._send_json(
+                make_error(
+                    req_id,
+                    JSONRPC_INVALID_REQUEST,
+                    "Someone else is driving this session. Take over to send a message.",
+                    data={"agentForge": {"error": {"code": NOT_DRIVER_ERROR}}},
+                )
+            )
+            return
         if session.active_run_task is not None and not session.active_run_task.done():
             await self._send_json(
                 make_error(
@@ -1253,6 +1268,7 @@ class ACPServer(
             RENAME_METHOD: self._handle_session_rename,
             FORK_METHOD: self._handle_session_fork,
             MERGE_METHOD: self._handle_session_merge,
+            TAKE_OVER_METHOD: self._handle_take_over,
             RECEIPTS_METHOD: self._handle_session_receipts,
             ARCHIVE_METHOD: self._handle_session_archive,
             DELETE_METHOD: self._handle_session_delete,

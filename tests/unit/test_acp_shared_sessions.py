@@ -8,7 +8,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.acp import ACPServer
-from agent_forge.acp.server_shared import TURN_NOTIFICATION, running_turns
+from agent_forge.acp.server_shared import (
+    PRESENCE_NOTIFICATION,
+    TURN_NOTIFICATION,
+    running_turns,
+)
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.session import SessionStore
 from agent_forge.llm.base import Message, Role
@@ -28,8 +32,9 @@ class _Client:
         self.received: list[dict[str, Any]] = []
         self._arrived = asyncio.Event()
         self._next_id = 0
+        self._answered: set[int] = set()
         self.server = ACPServer(
-            approval_mode="auto",
+            approval_mode=bridge.approval_mode,
             run_executor=bridge.run,
             session_store=bridge.store,
         )
@@ -67,6 +72,25 @@ class _Client:
 
         return await asyncio.wait_for(_wait(), timeout=5)
 
+    async def request(self, method: str) -> dict[str, Any]:
+        """Wait for the newest question the bridge put to this connection."""
+
+        async def _wait() -> dict[str, Any]:
+            while True:
+                asked = [m for m in self.received if m.get("method") == method and "id" in m]
+                if asked and asked[-1]["id"] not in self._answered:
+                    return asked[-1]
+                self._arrived.clear()
+                await self._arrived.wait()
+
+        return await asyncio.wait_for(_wait(), timeout=5)
+
+    def answer(self, question: dict[str, Any], option: str) -> None:
+        self._answered.add(question["id"])
+        outcome = {"outcome": "selected", "optionId": option}
+        frame = {"jsonrpc": "2.0", "id": question["id"], "result": {"outcome": outcome}}
+        self._lines.put_nowait((json.dumps(frame) + "\n").encode())
+
     async def call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         return await self.reply(self.send(method, params))
 
@@ -74,13 +98,21 @@ class _Client:
         self._lines.put_nowait(b"")
         await asyncio.wait_for(self.task, timeout=5)
 
+    def presence(self) -> dict[str, Any]:
+        """The last word this connection got on who is here and who drives."""
+        notices = [m for m in self.received if m.get("method") == PRESENCE_NOTIFICATION]
+        return notices[-1]["params"]
+
+    def me(self) -> str:
+        return self.server._connection_id
+
     def events(self) -> list[tuple[int, str]]:
         """The numbered session events this connection got: (seq, what)."""
         out: list[tuple[int, str]] = []
         for message in self.received:
             params = message.get("params") or {}
             seq = (params.get("_meta") or {}).get("agentForge", {}).get("seq")
-            if seq is None:
+            if seq is None or message["method"] == PRESENCE_NOTIFICATION:
                 continue
             if message["method"] == TURN_NOTIFICATION:
                 out.append((seq, f"turn:{params['state']}"))
@@ -99,6 +131,10 @@ class _Bridge:
         self.store = SessionStore(tmp_path / "sessions")
         self.go_on = asyncio.Event()
         self.started = asyncio.Event()
+        self.approval_mode = "auto"
+        #: A command the scripted model asks to run, and whether it was allowed.
+        self.command = ""
+        self.allowed: list[bool] = []
 
     async def run(
         self,
@@ -122,6 +158,9 @@ class _Bridge:
 
         await say("first ")
         self.started.set()
+        if self.command:
+            _, decision = await gate.evaluate("run_shell", {"command": self.command})
+            self.allowed.append(bool(decision and decision.approved))
         while not self.go_on.is_set() and not token.is_cancelled:
             await asyncio.sleep(0.01)
         await say("second")
@@ -170,7 +209,9 @@ async def test_concurrent_prompts_run_one_turn_and_both_clients_converge(
     driver, other = (ana, ben) if "result" in replies[ana] else (ben, ana)
     text = "from Ana" if driver is ana else "from Ben"
     assert replies[driver]["result"]["stopReason"] == "end_turn"
-    assert replies[other]["error"]["data"]["agentForge"]["error"]["code"] == "busy"
+    # Refused as busy, or as not the driver when it came before the turn started.
+    refusal = replies[other]["error"]["data"]["agentForge"]["error"]["code"]
+    assert refusal in {"busy", "not_driver"}
     await ana.close()
     await ben.close()
 
@@ -280,9 +321,9 @@ async def test_a_connection_that_comes_back_gets_only_what_it_missed(tmp_path: P
 
     assert _stream(loaded)["resumed"] is True
     assert [what for _, what in back.events()] == ["agent_message_chunk:second", "turn:ended"]
-    # Nothing twice and nothing lost across the drop.
+    # Nothing twice across the drop, and in order.
     seqs = [seq for seq, _ in ben.events() + back.events()]
-    assert seqs == list(range(1, len(seqs) + 1))
+    assert seqs == sorted(set(seqs))
 
 
 async def test_a_stale_resume_falls_back_to_a_full_replay(tmp_path: Path) -> None:
@@ -307,3 +348,86 @@ async def test_a_stale_resume_falls_back_to_a_full_replay(tmp_path: Path) -> Non
         if m.get("method") == "session/update" and "content" in m["params"]["update"]
     ]
     assert replayed[:2] == ["hello", "first second"]
+
+
+def _code(reply: dict[str, Any]) -> str:
+    return reply["error"]["data"]["agentForge"]["error"]["code"]
+
+
+async def test_everyone_sees_who_is_here_and_who_drives(tmp_path: Path) -> None:
+    bridge = _Bridge(tmp_path)
+    ana, ben, _ = await _session_of_two(bridge, tmp_path)
+
+    for client in (ana, ben):
+        seen = client.presence()
+        assert seen["driver"] == ana.me()
+        assert [(p["id"], p["driving"]) for p in seen["participants"]] == [
+            (ana.me(), True),
+            (ben.me(), False),
+        ]
+    await ben.close()
+    assert [p["id"] for p in ana.presence()["participants"]] == [ana.me()]
+    await ana.close()
+
+
+async def test_only_the_driver_prompts_until_someone_takes_over(tmp_path: Path) -> None:
+    bridge = _Bridge(tmp_path)
+    bridge.go_on.set()
+    ana, ben, session_id = await _session_of_two(bridge, tmp_path)
+
+    assert _code(await ben.call("session/prompt", _prompt(session_id, "mine"))) == "not_driver"
+    took = await ben.call("_agentforge/session/take_over", {"sessionId": session_id})
+    assert took["result"]["driver"] == ben.me()
+    assert ana.presence()["driver"] == ben.me()
+
+    assert _code(await ana.call("session/prompt", _prompt(session_id, "mine"))) == "not_driver"
+    done = await ben.call("session/prompt", _prompt(session_id, "from Ben"))
+    assert done["result"]["stopReason"] == "end_turn"
+    await ana.close()
+    await ben.close()
+    assert [turn.prompt for turn in bridge.store.load(session_id).turns] == ["from Ben"]
+
+
+async def test_nobody_drives_after_the_driver_leaves_until_a_prompt_takes_the_seat(
+    tmp_path: Path,
+) -> None:
+    bridge = _Bridge(tmp_path)
+    bridge.go_on.set()
+    ana, ben, session_id = await _session_of_two(bridge, tmp_path)
+    cy = _Client(bridge)
+    await cy.call("session/load", {"sessionId": session_id})
+
+    await ana.close()
+    assert ben.presence()["driver"] is None
+
+    done = await cy.call("session/prompt", _prompt(session_id, "from Cy"))
+    assert done["result"]["stopReason"] == "end_turn"
+    assert ben.presence()["driver"] == cy.me()
+    assert _code(await ben.call("session/prompt", _prompt(session_id, "mine"))) == "not_driver"
+    await ben.close()
+    await cy.close()
+
+
+async def test_a_take_over_moves_the_waiting_approval_to_the_new_driver(tmp_path: Path) -> None:
+    bridge = _Bridge(tmp_path)
+    bridge.approval_mode = "prompt"
+    bridge.command = "rm -f tmp.txt"
+    bridge.go_on.set()
+    ana, ben, session_id = await _session_of_two(bridge, tmp_path)
+
+    first = ana.send("session/prompt", _prompt(session_id, "clean up"))
+    asked = await ana.request("session/request_permission")
+    assert not any(m.get("method") == "session/request_permission" for m in ben.received)
+
+    await ben.call("_agentforge/session/take_over", {"sessionId": session_id})
+    again = await ben.request("session/request_permission")
+    assert again["params"]["toolCall"]["rawInput"] == asked["params"]["toolCall"]["rawInput"]
+    # The old driver's late answer counts for nothing; the new driver's decides.
+    ana.answer(asked, "reject_once")
+    ben.answer(again, "allow_once")
+
+    done = await ana.reply(first)
+    await ana.close()
+    await ben.close()
+    assert done["result"]["stopReason"] == "end_turn"
+    assert bridge.allowed == [True]
