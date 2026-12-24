@@ -15,6 +15,9 @@ if TYPE_CHECKING:
 class EditFileTool(Tool):
     """Apply a targeted edit to a file by replacing a specific text block."""
 
+    #: Stop lets the write finish: half a file is worse than a short wait.
+    stop_grace_seconds = 10.0
+
     @property
     def name(self) -> str:
         return "edit_file"

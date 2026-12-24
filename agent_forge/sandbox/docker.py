@@ -13,6 +13,7 @@ import os
 import secrets
 import shlex
 import shutil
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -43,6 +44,7 @@ from agent_forge.sandbox.egress_proxy import (
     EgressProxyServer,
     build_proxy_env_vars,
 )
+from agent_forge.sandbox.exec_kill import EXEC_ID_VAR, kill_script, new_exec_id
 from agent_forge.sandbox.image_build import BUNDLED_DOCKERFILES, image_freshness
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.orphans import OWNER_LABEL, owner_label, reap_orphaned_sandboxes_once
@@ -59,7 +61,7 @@ from agent_forge.sandbox.project_toolchains import ToolchainPlan, plan_from_spec
 from agent_forge.sandbox.sessions import SessionLimits, SessionSnapshot
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Coroutine, Sequence
 
     from docker.models.containers import Container
     from docker.models.networks import Network
@@ -71,6 +73,8 @@ _START_MAX_RETRIES = 2
 _START_RETRY_DELAY_S = 5.0
 _NETWORK_REMOVE_ATTEMPTS = 10
 _NETWORK_REMOVE_DELAY_S = 0.5
+# How long killing a stopped command may take before it is left to the container's end.
+_END_EXEC_SECONDS = 5.0
 
 
 def _network_gateway(network: Network) -> str:
@@ -779,33 +783,25 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
     ) -> tuple[ExecResult, bool]:
         sink = current_sink()
         user = f"{self._host_uid}:{self._host_gid}"
+        exec_id = new_exec_id()
+        environment = {**self._exec_env, EXEC_ID_VAR: exec_id}
+        argv = [shell, "-c", command]
         output: object
+        call: Coroutine[Any, Any, Any]
+        if sink is None:
+            call = asyncio.to_thread(
+                container.exec_run, argv, demux=True, user=user, environment=environment
+            )
+        else:
+            push = threadsafe_sink(sink, asyncio.get_running_loop())
+            call = asyncio.to_thread(_stream_exec, container, argv, user, push, environment)
+        running = asyncio.ensure_future(call)
         try:
-            if sink is None:
-                exit_code, output = await asyncio.wait_for(
-                    asyncio.to_thread(
-                        container.exec_run,
-                        [shell, "-c", command],
-                        demux=True,
-                        user=user,
-                        environment=self._exec_env or None,
-                    ),
-                    timeout=timeout_seconds,
-                )
-            else:
-                push = threadsafe_sink(sink, asyncio.get_running_loop())
-                exit_code, output = await asyncio.wait_for(
-                    asyncio.to_thread(
-                        _stream_exec,
-                        container,
-                        [shell, "-c", command],
-                        user,
-                        push,
-                        self._exec_env or None,
-                    ),
-                    timeout=timeout_seconds,
-                )
+            exit_code, output = await asyncio.wait_for(
+                asyncio.shield(running), timeout=timeout_seconds
+            )
         except TimeoutError:
+            await self._end_exec(container, shell, exec_id, running)
             return (
                 ExecResult(
                     exit_code=124,
@@ -814,6 +810,9 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
                 ),
                 False,
             )
+        except asyncio.CancelledError:
+            await self._end_exec(container, shell, exec_id, running)
+            raise
         except APIError as exc:
             err_msg = str(exc)
             return (
@@ -833,6 +832,33 @@ class DockerSandbox(SessionDelegateMixin, Sandbox):
             and self._is_missing_bash(stderr_text)
         )
         return ExecResult(normalized_exit_code, stdout_text, stderr_text), missing_bash
+
+    async def _end_exec(
+        self, container: Container, shell: str, exec_id: str, running: asyncio.Future[Any]
+    ) -> None:
+        """Kill the processes of the exec *exec_id* and wait for its reader to end.
+
+        Docker has no call that stops an exec, so a second exec kills it. The
+        first may still be starting when the stop comes: look again until the
+        reader is done.
+        """
+        user = f"{self._host_uid}:{self._host_gid}"
+        argv = [shell, "-c", kill_script(exec_id)]
+        deadline = time.monotonic() + _END_EXEC_SECONDS
+        while not running.done() and time.monotonic() < deadline:
+            killer = asyncio.ensure_future(
+                asyncio.to_thread(container.exec_run, argv, user=user, demux=True)
+            )
+            await asyncio.wait({killer}, timeout=_END_EXEC_SECONDS)
+            if killer.done() and (error := killer.exception()) is not None:
+                logger.warning("sandbox_exec_kill_failed", error=str(error))
+                break  # the container is gone, and its processes with it
+            await asyncio.wait({running}, timeout=0.2)
+        if running.done():
+            running.exception()  # its outcome no longer matters
+        else:
+            logger.warning("sandbox_exec_still_running", exec_id=exec_id)
+            running.add_done_callback(lambda done: done.cancelled() or done.exception())
 
     async def _exec_container_with_fallback(
         self,

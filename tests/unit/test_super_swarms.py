@@ -9,6 +9,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from waiting import polling
 
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.config import ForgeConfig, SuperAgentSettings
@@ -190,7 +191,7 @@ def _members(*titles: str) -> list[dict[str, Any]]:
 
 
 async def _until(swarms: SwarmService, repo: Path, sid: str, *states: str) -> dict[str, Any]:
-    for _ in range(500):
+    for _ in polling():
         item = swarms.detail(repo, sid)
         if item["state"] in states:
             return item
@@ -449,7 +450,7 @@ def test_cancel_stops_members_and_removes_their_branches(repo: Path) -> None:
             repo, title="T", goal="G", pattern="best_of_n", members=_members("A", "B")
         )["id"]
         await swarms.approve(repo, sid)
-        for _ in range(500):
+        for _ in polling():
             item = swarms.detail(repo, sid)
             if item["counts"].get("ready") == 1:
                 break
@@ -768,6 +769,40 @@ def test_cancel_swarm_tool_stops_a_running_swarm(repo: Path) -> None:
         assert swarms.detail(repo, sid)["state"] == "cancelled"
         again = await tools.get("cancel_swarm").execute({"swarm_id": sid}, box)
         assert again.error and "already ended" in again.error
+
+    asyncio.run(scenario())
+
+
+def test_member_that_ends_while_the_swarm_is_read_is_not_shown_as_failed(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The members' saved states and live states are read a moment apart."""
+
+    async def scenario() -> None:
+        workers = _Members(repo, hold={"A"})
+        threads, swarms = _services(workers)
+        sid = swarms.create(repo, title="T", goal="G", pattern="best_of_n", members=_members("A"))[
+            "id"
+        ]
+        started = await swarms.approve(repo, sid)
+        rt = threads._rt(started["members"][0]["thread_id"])
+        async with asyncio.timeout(30):
+            while swarms.detail(repo, sid)["members"][0]["status"] != "running":
+                await asyncio.sleep(0.01)
+        load, task = swarms._load, rt.task
+
+        def _member_ends_after_the_read(root: Path) -> TicketLedger:
+            ledger = load(root)
+            rt.task = None
+            return ledger
+
+        monkeypatch.setattr(swarms, "_load", _member_ends_after_the_read)
+        seen = swarms.detail(repo, sid)
+        monkeypatch.setattr(swarms, "_load", load)
+        rt.task = task
+        assert seen["members"][0]["status"] == "running"
+        workers.gate.set()
+        assert (await _until(swarms, repo, sid, "selecting"))["counts"]["ready"] == 1
 
     asyncio.run(scenario())
 

@@ -512,8 +512,11 @@ def suggest_command_pattern(command: str) -> str:
 
     Keeps the program, its subcommands and flags, and replaces the arguments
     from the first path or value on with ``*``: ``rm -f build/a.o`` becomes
-    ``rm -f *`` and ``git branch -D old`` stays as it is.
+    ``rm -f *`` and ``git branch -D old`` stays as it is. Empty when no pattern
+    can cover *command*, because it joins or redirects commands.
     """
+    if _SHELL_CONTROL_RE.search(command.strip()):
+        return ""
     try:
         tokens = shlex.split(command)
     except ValueError:

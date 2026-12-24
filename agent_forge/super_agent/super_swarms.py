@@ -218,12 +218,16 @@ class SwarmService(SwarmFanInMixin):
         elapsed = self._clock() - self._runtime[swarm.swarm_id].started
         return SwarmUsage(tokens=tokens, cost_usd=round(cost, 6), elapsed_seconds=round(elapsed, 1))
 
-    def _summary(self, ledger: TicketLedger, swarm: Swarm) -> dict[str, Any]:
+    def _summary(
+        self, ledger: TicketLedger, swarm: Swarm, *, was_live: frozenset[str] = frozenset()
+    ) -> dict[str, Any]:
         members = []
         tickets = {t.ticket_id: t for t in self._member_tickets(ledger, swarm)}
         for member in swarm.members:
             ticket = tickets.get(member.ticket_id)
-            thread = self._threads.summary(ticket) if ticket is not None else None
+            thread = (
+                self._threads.summary(ticket, was_live=was_live) if ticket is not None else None
+            )
             members.append(
                 {
                     "title": member.title,
@@ -274,14 +278,16 @@ class SwarmService(SwarmFanInMixin):
 
         A swarm that was running when the server stopped is marked failed.
         """
+        was_live = self._threads.live_ids()
         ledger = self._recover_stale(root, self._load(root))
         swarms = sorted(ledger.list_swarms(), key=lambda s: s.created_at, reverse=True)
-        return [self._summary(ledger, s) for s in swarms]
+        return [self._summary(ledger, s, was_live=was_live) for s in swarms]
 
     def detail(self, root: Path, swarm_id: str) -> dict[str, Any]:
         """Return one swarm with its members."""
+        was_live = self._threads.live_ids()
         ledger = self._recover_stale(root, self._load(root))
-        return self._summary(ledger, self._get(ledger, swarm_id))
+        return self._summary(ledger, self._get(ledger, swarm_id), was_live=was_live)
 
     def _recover_stale(self, root: Path, ledger: TicketLedger) -> TicketLedger:
         """Mark swarms nobody runs as failed, and return the ledger to read from."""

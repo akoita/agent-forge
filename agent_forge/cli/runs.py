@@ -720,7 +720,7 @@ def resume(
             cfg,
             agent_run.config.provider,
             api_key,
-            create_default_registry(),
+            create_default_registry(commit_as_host_user=True),
             event_bus,
             verify_command=effective_verify,
             base_revision=checkpoint.base_revision,

@@ -175,6 +175,15 @@ class TestPlanDocument:
         assert rows["s4"]["result"] == CHECK_NOT_RUN
         assert plan["steps"][0]["lastCheck"] == {"result": CHECK_MET, "turn": 4, "exitCode": 0}
 
+    def test_a_passing_check_may_write_to_stderr(self) -> None:
+        # unittest prints its results there, and a result keeps stderr under "error".
+        plan = _plan_with_two_steps()
+        passed = _entry(1, "run_shell", "pytest -q tests/test_greet.py", 0)
+        passed.data["result"]["error"] = "Ran 2 tests in 0.001s\n\nOK"
+        assert record_checks(plan, [passed], turn=1)[0]["result"] == CHECK_MET
+        passed.data["result"]["exit_code"] = 1
+        assert record_checks(plan, [passed], turn=2)[0]["result"] == CHECK_FAILED
+
 
 # --- Scripted-model run through the ACP bridge ------------------------------------------
 

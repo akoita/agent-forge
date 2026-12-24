@@ -60,6 +60,7 @@ def test_parse_memory_rejects_garbage() -> None:
 
 def test_limits_use_a_cgroup_scope_when_systemd_allows(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(limits, "_systemd_scope_works", lambda: True)
+    monkeypatch.setattr(limits, "_systemd_run_expands_environment", lambda: False)
     monkeypatch.setattr(limits.shutil, "which", lambda _name: "/usr/bin/systemd-run")
     prefix = limits.limit_prefix(cpu_limit=1.5, memory_limit="512m")
     assert prefix[:3] == ["/usr/bin/systemd-run", "--user", "--scope"]
@@ -67,6 +68,47 @@ def test_limits_use_a_cgroup_scope_when_systemd_allows(monkeypatch: pytest.Monke
     assert f"TasksMax={limits.PIDS_LIMIT}" in prefix
     assert "CPUQuota=150%" in prefix
     assert limits.limit_plan().memory
+
+
+def test_the_scope_never_rewrites_the_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    """systemd 258+ would turn ``$$`` into ``$`` and expand ``${NAME}`` (#947)."""
+    monkeypatch.setattr(limits, "_systemd_scope_works", lambda: True)
+    monkeypatch.setattr(limits, "_systemd_run_expands_environment", lambda: True)
+    monkeypatch.setattr(limits.shutil, "which", lambda _name: "/usr/bin/systemd-run")
+    prefix = limits.limit_prefix(cpu_limit=1.0, memory_limit="512m")
+    assert "--expand-environment=no" in prefix
+    assert prefix.index("--expand-environment=no") < prefix.index("--")
+
+
+@pytest.mark.parametrize(
+    ("help_text", "expected"),
+    [("  --expand-environment=BOOL  Control expansion\n", True), ("  --scope\n", False)],
+)
+def test_expansion_option_is_detected_from_help(
+    monkeypatch: pytest.MonkeyPatch, help_text: str, expected: bool
+) -> None:
+    import subprocess
+
+    limits._systemd_run_expands_environment.cache_clear()
+    monkeypatch.setattr(limits.shutil, "which", lambda _name: "/usr/bin/systemd-run")
+    monkeypatch.setattr(
+        limits.subprocess,
+        "run",
+        lambda *_a, **_k: subprocess.CompletedProcess([], 0, stdout=help_text, stderr=""),
+    )
+    try:
+        assert limits._systemd_run_expands_environment() is expected
+    finally:
+        limits._systemd_run_expands_environment.cache_clear()
+
+
+def test_expansion_probe_without_systemd_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    limits._systemd_run_expands_environment.cache_clear()
+    monkeypatch.setattr(limits.shutil, "which", lambda _name: None)
+    try:
+        assert limits._systemd_run_expands_environment() is False
+    finally:
+        limits._systemd_run_expands_environment.cache_clear()
 
 
 def test_limits_fall_back_to_rlimits(monkeypatch: pytest.MonkeyPatch) -> None:

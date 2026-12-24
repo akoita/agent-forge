@@ -63,6 +63,9 @@ async def _run_host_git(
 class GitPushTool(GitHubWriteTool):
     """Push a committed branch to a remote repository from the host."""
 
+    #: Stop lets git finish: a killed git leaves its lock behind.
+    stop_grace_seconds = 10.0
+
     @property
     def name(self) -> str:
         return "git_push"

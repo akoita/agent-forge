@@ -9273,6 +9273,50 @@ a.super-btn {
   white-space: nowrap;
 }
 
+.needs-you-owner {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.needs-you-origin + .needs-you-owner {
+  margin-left: var(--space-2);
+}
+
+.needs-you-owner.is-mine {
+  color: var(--accent-text);
+  font-weight: var(--weight-label);
+}
+
+.needs-you-scope {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1) 0 var(--space-2);
+}
+
+.needs-you-scope button {
+  font-size: 12px;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.needs-you-scope button[aria-pressed="true"] {
+  color: var(--text-main);
+  border-color: var(--accent);
+}
+
+.needs-you-empty {
+  margin: 0;
+  padding: var(--space-1) 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 .needs-you-summary {
   margin: 0;
   font-size: var(--font-size-sm);

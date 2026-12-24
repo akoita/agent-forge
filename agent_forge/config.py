@@ -324,6 +324,16 @@ class SuperAgentSettings(BaseModel):
     #: the project's ecosystems, read-only, through the egress proxy (#636).
     thread_network: Literal["off", "registries"] = "off"
     approval_mode: Literal["auto", "prompt", "deny"] = "prompt"
+    #: Issues with this label enter the ticket ledger through `agent-forge super intake` (#840).
+    intake_label: str = "agent-forge"
+    #: Who you are in the per-person queue (#842): a login or name that issue
+    #: assignees and lane owners use. Empty shows every open decision.
+    person: str = ""
+    #: Route tickets through risk lanes with the built-in rules (#841). A folder's
+    #: `.agent-forge/lanes.toml` turns lanes on by itself.
+    risk_lanes: bool = False
+    #: GitHub REST API root the issue intake reads from.
+    github_api_url: str = "https://api.github.com"
     swarms_enabled: bool = False
     swarm_default_members: int = Field(default=3, ge=1, le=16)
     swarm_max_members: int = Field(default=8, ge=1, le=16)

@@ -212,8 +212,13 @@ class ChatThreads:
         }
         if action not in actions:
             return USAGE
+        answers_host = action in ("allow", "decline")
+        shown = self.service.detail(root, thread_id)["host_request"] if answers_host else None
         item = await actions[action]()
         self._said[item["id"]] = _news(item)
+        if shown:
+            answered = "Allowed" if action == "allow" else "Declined"
+            return f"[thread {item['id']}] {answered} for this run: {', '.join(shown['hosts'])}"
         blocked = item.get("integration") or {}
         if action in ("apply", "merge") and blocked.get("detail"):
             return f"Nothing changed: {blocked['detail']}"

@@ -741,6 +741,12 @@ export interface InboxEntry {
   options: string[];
   created_at: string;
   tickets: InboxTicket[];
+  /** Approval, review or question (#842). */
+  group?: "approval" | "review" | "question";
+  /** Who answers for it; empty means anyone. */
+  owners?: string[];
+  /** Whether it is for you; null when Studio does not know who you are. */
+  mine?: boolean | null;
 }
 
 export interface ThreadsResponse {
