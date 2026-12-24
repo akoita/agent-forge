@@ -61,6 +61,7 @@ from agent_forge.sandbox.egress_proxy import (
     build_proxy_env_vars,
     validate_egress_domain,
 )
+from agent_forge.sandbox.host_cache_view import link_tool_folders
 from agent_forge.sandbox.limits import parse_memory
 from agent_forge.sandbox.memory_watchdog import (
     SAMPLE_INTERVAL_SECONDS,
@@ -150,6 +151,9 @@ class SeatbeltSandbox(SessionDelegateMixin, LiveEgressMixin, Sandbox):
         self._repo_path = repo
         self._temp_dir = str(Path(tempfile.mkdtemp(prefix="agent-forge-sb-")).resolve())
         try:
+            if cfg.mount_host_toolchains:
+                # Commands get this folder as $HOME, where launchers look up versions.
+                await asyncio.to_thread(link_tool_folders, Path(self._temp_dir))
             if cfg.setup_command.strip():
                 await self._run_setup(cfg)
             policy = self._startup_policy(cfg, repo)
