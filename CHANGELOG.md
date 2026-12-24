@@ -9,6 +9,11 @@ All notable changes to Agent Forge are documented in this file.
 - **Risky changes wait for you ([guide](docs/guide/terminal.md#decide-what-lands-without-you)):** with `super_agent.risk_lanes = true` or a `.agent-forge/lanes.toml`, each Super-Agent ticket goes to a lane: `unattended`, `fast`, `long` or `always-human`. Migrations, sign-in and secrets, billing, dependency files and CI workflows are `always-human`: they start only when you approve them and land only when you do, even when the change touched those files without planning to.
 - **See only what waits on you ([guide](docs/guide/super-agent.md#see-only-what-waits-on-you)):** set `super_agent.person` to your GitHub login, and **Needs you** in Studio and `agent-forge super inbox` list your approvals, reviews and questions first. Work from an issue waits on its assignees, and a risk-lane rule can name owners.
 - **Issues hear back ([guide](docs/guide/terminal.md#take-work-from-github-issues)):** `agent-forge super report` puts one comment on each issue the intake took: where its work stands, each check, the pull request and the risk lane. Later runs edit that comment instead of adding one.
+- **Open PR asks you to sign in to GitHub, then carries on ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** paste a token, or use the GitHub CLI's sign-in if you agree. It works on the thread in Studio and with `/threads <id> pr` in the terminal. One sign-in now serves both **Open PR** and **Connect GitHub**, and a missing permission is named.
+
+### Changed
+- **A thread's pull request describes the change, not the task ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** what changed, why, how it was checked and what was skipped. You read and edit it before it is posted, with private details already removed.
+- **An agent asks before it opens a pull request**, as it did for a push. With a GitHub sign-in from Connections or **Open PR**, both ask even at **Full access**. Tokens in `GITHUB_TOKEN` or from `agent-forge auth` still follow the approval mode ([configuration](docs/configuration.md)).
 
 ## [0.24.5] - 2026-12-24
 
@@ -20,11 +25,6 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Added
 - **See when an edited test hides a failure ([guide](docs/features/check-integrity.md#see-whether-the-original-tests-still-pass)):** set `compare_original_tests = true` under `[verify]` in your user config. When a verified run edits or deletes existing tests, the check then runs again with the original versions, and the summary, the receipt and the report name the tests that pass only as edited.
-- **Open PR asks you to sign in to GitHub, then carries on ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** paste a token, or use the GitHub CLI's sign-in if you agree. It works on the thread in Studio and with `/threads <id> pr` in the terminal. One sign-in now serves both **Open PR** and **Connect GitHub**, and a missing permission is named.
-
-### Changed
-- **A thread's pull request describes the change, not the task ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** what changed, why, how it was checked and what was skipped. You read and edit it before it is posted, with private details already removed.
-- **An agent asks before it opens a pull request**, as it did for a push. With a GitHub sign-in from Connections or **Open PR**, both ask even at **Full access**. Tokens in `GITHUB_TOKEN` or from `agent-forge auth` still follow the approval mode ([configuration](docs/configuration.md)).
 
 ### Changed
 - **`Ctrl+C` in the terminal chat stops the turn and keeps the chat open ([guide](docs/guide/terminal.md#chat)):** it used to close the chat. Press it again to leave.
