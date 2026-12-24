@@ -53,13 +53,31 @@ Threads start by themselves but your files change only on your click, or by that
   - **Apply with conflict markers** writes the change into your files, with `<<<<<<< your files` and `>>>>>>> thread` markers around the clashing lines. Fix them, then commit. A file that one side added or removed still blocks this; resolve it with the thread instead.
 - **Merge.** Studio never stashes or rewrites your uncommitted changes. When they would block a merge, because they overlap the thread's files or some are staged, **Merge with git** is disabled in the card's menu, with the reason. Apply still works. When the overlapping files match the thread's copy exactly, the thread started from those uncommitted edits: commit them and the merge brings in only the thread's own work.
 
+## What the pull request says
+
+**Open PR** shows the title and the description first. You can change both. In the terminal, `/threads <id> pr` shows them and asks. Nothing is pushed before your yes.
+
+| Part | Where it comes from |
+| --- | --- |
+| Title | The thread's name |
+| **Check** | What Agent Forge recorded when it ran the check itself. Work that was not checked says so |
+| **What changed** | The worker's last report: what changed, why, how it checked it, what it skipped |
+| **Problems the agent reported** | Only when there are some |
+
+The worker has read files that others may have written, so its report counts as untrusted text:
+
+- Private details, such as home folders and secrets, are removed.
+- It cannot notify people, close issues, load pictures or hide text on GitHub.
+
+What you wrote is kept if the sign-in or GitHub fails: choose **Open PR** again. With **When a thread is done** set to open a pull request, or when you ask the Super-Agent for one, the same text is posted without this step.
+
 ## Sign in to GitHub
 
 **Open PR** uses the first of these it finds: `GITHUB_TOKEN`, `GH_TOKEN`, then the sign-in saved on your computer. [Connect GitHub](connections.md#connect-github) saves the same one.
 
 ```mermaid
 flowchart TD
-  O[Open PR] --> S{Signed in?}
+  O["Open PR, once you agree to the text"] --> S{Signed in?}
   S -->|yes| P[Push the branch, open the pull request]
   S -->|no| A[Ask on the thread. Nothing is pushed]
   A -->|"token, or the GitHub CLI's sign-in"| C{GitHub accepts it, and it can push?}

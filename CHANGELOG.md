@@ -12,6 +12,7 @@ All notable changes to Agent Forge are documented in this file.
 - **An agent can no longer pass by weakening its own tests ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** add `--protect-path tests` to `agent-forge run`. A run that adds, edits or deletes a file there ends as `check_tampered`, even when the check passes, and the report lists the files. `--allow-check-changes` permits it when the task calls for new tests. You can also set this for every run under `[verify]`, or from the Python SDK and the MCP server.
 
 ### Changed
+- **A thread's pull request describes the change, not the task ([guide](docs/guide/super-agent.md#bring-the-work-into-your-files)):** what changed, why, how it was checked and what was skipped. You read and edit it before it is posted, with private details already removed.
 - **An agent asks before it opens a pull request**, as it did for a push. With a GitHub sign-in from Connections or **Open PR**, both ask even at **Full access**. Tokens in `GITHUB_TOKEN` or from `agent-forge auth` still follow the approval mode ([configuration](docs/configuration.md)).
 
 ### Fixed

@@ -534,6 +534,12 @@ export interface ThreadIntegration {
   sign_in?: GitHubSignInOffer;
 }
 
+/** What a thread's pull request says. */
+export interface PullRequestText {
+  title: string;
+  body: string;
+}
+
 /** The ways to sign in to GitHub for a pull request. */
 export interface GitHubSignInOffer {
   repo: string;
@@ -972,7 +978,9 @@ export interface WorkspaceTransport {
   retryThread?(threadId: string, options?: { model?: string; fresh?: boolean }): Promise<ThreadsResponse>;
   integrateThread?(threadId: string): Promise<ThreadsResponse>;
   /** Push the thread's branch and open a pull request into the current branch. */
-  openThreadPullRequest?(threadId: string): Promise<ThreadsResponse>;
+  openThreadPullRequest?(threadId: string, text?: PullRequestText): Promise<ThreadsResponse>;
+  /** What the pull request would say, to read and change first. */
+  getPullRequestText?(threadId: string): Promise<PullRequestText>;
   /** Sign in to GitHub the way the user chose, then open the pull request. */
   signInAndOpenPullRequest?(threadId: string, choice: GitHubSignInChoice): Promise<ThreadsResponse>;
   /** Apply a thread's change, or some of its files, to your files as uncommitted edits. */

@@ -15,7 +15,9 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from agent_forge.agent.approvals import ApprovalRequest
+    from agent_forge.agent.chat_super import PullRequestAsker
     from agent_forge.connections.github_sign_in import SignInOffer, SignInSource
+    from agent_forge.super_agent.thread_pr_text import PullRequestText
 
 
 def terminal_asker() -> Callable[[ApprovalRequest], Awaitable[AccessAnswer]] | None:
@@ -34,11 +36,19 @@ async def _ask_to_wait(count: int) -> bool:
     return await asyncio.to_thread(click.confirm, question, default=True, err=True)
 
 
-def terminal_sign_in_asker() -> (
-    Callable[[SignInOffer], Awaitable[tuple[SignInSource, str] | None]] | None
-):
-    """Asks how to sign in to GitHub, or ``None`` with no person to ask."""
-    return _ask_to_sign_in if sys.stdin.isatty() else None
+def terminal_pull_request_asker() -> PullRequestAsker | None:
+    """Asks about a pull request, or ``None`` with no person to ask."""
+    if not sys.stdin.isatty():
+        return None
+    from agent_forge.agent.chat_super import PullRequestAsker
+
+    return PullRequestAsker(confirm=_ask_to_open, sign_in=_ask_to_sign_in)
+
+
+async def _ask_to_open(text: PullRequestText) -> bool:
+    click.echo(f"\n{text.title}\n\n{text.body}\n", err=True)
+    question = "Open this pull request on GitHub?"
+    return await asyncio.to_thread(click.confirm, question, default=True, err=True)
 
 
 async def _ask_to_sign_in(offer: SignInOffer) -> tuple[SignInSource, str] | None:

@@ -15,6 +15,7 @@ import type {
   ConnectionsApi,
   ConnectionsResponse,
   GitHubSignInChoice,
+  PullRequestText,
   ExtensionsResponse,
   MemoryResponse,
   SuperAdmissionMode,
@@ -1048,8 +1049,19 @@ export class HttpWorkspaceClient implements WorkspaceTransport {
     return this.threadAction(threadId, "integrate");
   }
 
-  openThreadPullRequest(threadId: string): Promise<ThreadsResponse> {
-    return this.threadAction(threadId, "pull-request");
+  openThreadPullRequest(threadId: string, text?: PullRequestText): Promise<ThreadsResponse> {
+    return this.threadAction(threadId, "pull-request", text && { ...text });
+  }
+
+  async getPullRequestText(threadId: string): Promise<PullRequestText> {
+    const resp = await this.send(
+      this.url(`/workspace/super/threads/${encodeURIComponent(threadId)}/pull-request`),
+      { method: "GET", credentials: "include" },
+    );
+    if (!resp.ok) {
+      throw new Error(await parseErrorDetail(resp));
+    }
+    return (await resp.json()) as PullRequestText;
   }
 
   signInAndOpenPullRequest(threadId: string, choice: GitHubSignInChoice): Promise<ThreadsResponse> {

@@ -8,6 +8,7 @@ import type {
   OnReady,
   ThreadNetwork,
   GitHubSignInChoice,
+  PullRequestText,
   ThreadIntegration,
   ThreadsResponse,
   WorkspaceTransport,
@@ -40,6 +41,7 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [detail, setDetail] = useState<SuperThreadDetail | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pullRequest, setPullRequest] = useState<{ threadId: string; text: PullRequestText } | null>(null);
   const [settingsAsked, setSettingsAsked] = useState(false);
   const [diffs, setDiffs] = useState<PendingDiffItem[]>([]);
   const [swarms, setSwarms] = useState<SwarmsResponse | null>(null);
@@ -334,14 +336,33 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     [client, loadDetail, reportError, setError, setStatus],
   );
 
+  const closePullRequest = useCallback(() => setPullRequest(null), []);
+
+  /** Show what the thread's pull request would say, for the user to change or post. */
+  const preparePullRequest = useCallback(
+    async (threadId: string) => {
+      if (!client.getPullRequestText) return;
+      setBusy(true);
+      setError("");
+      try {
+        setPullRequest({ threadId, text: await client.getPullRequestText(threadId) });
+      } catch (err) {
+        reportError(err, "The pull request could not be prepared.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, reportError, setError],
+  );
+
   /** Push the thread's branch and open a pull request; the checkout is not touched. */
   const openPullRequest = useCallback(
-    async (threadId: string) => {
+    async (threadId: string, text?: PullRequestText) => {
       if (!client.openThreadPullRequest) return;
       setBusy(true);
       setError("");
       try {
-        const next = await client.openThreadPullRequest(threadId);
+        const next = await client.openThreadPullRequest(threadId, text);
         setThreads(next);
         setStatus(next.thread?.pr_url ? "Pull request opened" : "Pull request requested");
         await loadDetail(threadId);
@@ -351,6 +372,8 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
         await load();
         await loadDetail(threadId);
       } finally {
+        // What was written is kept on the thread: Open PR shows it again.
+        setPullRequest(null);
         setBusy(false);
       }
     },
@@ -680,6 +703,10 @@ export function useSuperAgent({ client, promptRunning, notices, reloadWorkspace,
     retry,
     cancel,
     integrate,
+    /** The pull request the user is reading before it is posted. */
+    pullRequest,
+    preparePullRequest,
+    closePullRequest,
     openPullRequest,
     signInAndOpenPullRequest,
     apply,

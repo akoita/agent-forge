@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from agent_forge.acp.server import ACPServer
 from agent_forge.acp.ws_transport import create_acp_ws_app
 from agent_forge.agent.approvals import CONNECTION_CHANGE_CATEGORY, ApprovalGate
-from agent_forge.agent.chat_super import ChatThreads
+from agent_forge.agent.chat_super import ChatThreads, PullRequestAsker
 from agent_forge.auth import CredentialStore, resolve_github_token
 from agent_forge.cli import main
 from agent_forge.config import ForgeConfig
@@ -248,7 +248,16 @@ async def test_a_token_set_for_automation_follows_the_approval_mode(
 
 
 @respx.mock
-def test_studio_signs_in_and_carries_on(repo: Path, gh: Path, pushed: list[str | None]) -> None:
+def test_studio_signs_in_and_carries_on(
+    repo: Path, gh: Path, pushed: list[str | None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    titles: list[str] = []
+
+    async def _create(_self: object, args: dict[str, Any], _sandbox: Any) -> ToolResult:
+        titles.append(args["title"])
+        return ToolResult(output=f"Created {_PR}", exit_code=0)
+
+    monkeypatch.setattr(thread_pr.CreatePRTool, "execute", _create)
     respx.route(host="testserver").pass_through()
     _github()
     app = create_acp_ws_app(
@@ -270,7 +279,15 @@ def test_studio_signs_in_and_carries_on(repo: Path, gh: Path, pushed: list[str |
             assert time.monotonic() < deadline
             time.sleep(0.05)
 
-        refused = client.post(f"{url}/pull-request", headers=headers)
+        said = client.get(f"{url}/pull-request").json()
+        assert said["title"] == "Bump"
+        assert "none ran on this change" in said["body"]
+        assert "Set VALUE to 2." not in said["body"]  # the task prompt
+        assert client.post(f"{url}/pull-request", json=said).status_code == 403  # no CSRF
+        blank = client.post(f"{url}/pull-request", json={**said, "title": " "}, headers=headers)
+        assert blank.status_code == 400
+        said["title"] = "Bump VALUE to 2"
+        refused = client.post(f"{url}/pull-request", json=said, headers=headers)
         assert refused.status_code == 409
         offer = client.get(url).json()["integration"]
         assert offer["status"] == "sign_in"
@@ -287,6 +304,7 @@ def test_studio_signs_in_and_carries_on(repo: Path, gh: Path, pushed: list[str |
         assert done.status_code == 200, done.text
         assert done.json()["thread"]["pr_url"] == _PR
         assert pushed == [_FROM_GH]
+        assert titles == ["Bump VALUE to 2"]  # what the user wrote outlives the sign-in
         assert _FROM_GH not in done.text + refused.text + client.get(url).text
 
 
@@ -307,12 +325,15 @@ async def test_the_terminal_asks_and_carries_on(
         offers.append(offer)
         return answer
 
+    async def _yes(_text: Any) -> bool:
+        return True
+
     chat = ChatThreads(
         str(repo),
         ForgeConfig(),
         say=lambda _line: None,
         dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}),
-        ask_sign_in=None if answer == "nobody" else _ask,
+        ask_pr=None if answer == "nobody" else PullRequestAsker(sign_in=_ask, confirm=_yes),
     )
     thread_id = await _start(chat.service, repo)
     async with asyncio.timeout(30):
@@ -329,6 +350,35 @@ async def test_the_terminal_asks_and_carries_on(
     else:
         assert said == f"Pull request: {_PR}"
     assert pushed == ([_PASTED] if isinstance(answer, tuple) else [])
+
+
+async def test_the_terminal_opens_nothing_when_the_user_says_no(
+    repo: Path, pushed: list[str | None]
+) -> None:
+    shown: list[Any] = []
+
+    async def _no(text: Any) -> bool:
+        shown.append(text)
+        return False
+
+    async def _never(_offer: Any) -> None:
+        raise AssertionError
+
+    chat = ChatThreads(
+        str(repo),
+        ForgeConfig(),
+        say=lambda _line: None,
+        dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}),
+        ask_pr=PullRequestAsker(confirm=_no, sign_in=_never),
+    )
+    thread_id = await _start(chat.service, repo)
+    async with asyncio.timeout(30):
+        while chat.service.list_threads(repo)[0]["status"] != "ready":
+            await asyncio.sleep(0.02)
+    assert "No pull request was opened" in await chat.command(f"{thread_id} pr")
+    await chat.aclose()
+    assert shown[0].title == "Bump"
+    assert pushed == []
 
 
 def test_removing_github_signs_out_of_both() -> None:

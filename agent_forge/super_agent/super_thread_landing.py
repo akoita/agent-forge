@@ -49,6 +49,7 @@ from agent_forge.super_agent.thread_pr import (
     github_repo,
     pull_current_branch,
 )
+from agent_forge.super_agent.thread_pr_text import PullRequestText, pull_request_text
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -131,35 +132,82 @@ class ThreadLandingMixin(_ThreadServiceState):
         self._changed.set()
         return self._summary(final)
 
+    def _pr_ticket(self, root: Path, ticket_id: str) -> tuple[TicketLedger, Ticket]:
+        """The thread a pull request can be opened for.
+
+        Raises:
+            ThreadError: The thread has no committed work to open one for.
+        """
+        if is_private_copy(root):
+            raise ThreadError(_NOT_GIT_DETAIL)
+        ledger = self._load(root)
+        ticket = self._get(ledger, ticket_id)
+        if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
+            raise ThreadError("Only a thread with committed work can open a pull request.")
+        if not ticket.branch:
+            raise ThreadError("This thread has no branch to open a pull request for.")
+        return ledger, ticket
+
+    def _pr_text(self, root: Path, ticket: Ticket) -> PullRequestText:
+        """The text the user last wrote for this commit, else one from the thread's results."""
+        written = self._rt(ticket.ticket_id).pr_text
+        if written is not None and written[0] == ticket.metadata.get("commit_sha"):
+            return written[1]
+        return pull_request_text(ticket, report=self._worker_report(ticket), project_folder=root)
+
+    def _worker_report(self, ticket: Ticket) -> str:
+        """The message the worker ended its last run with, or empty when it was cut short."""
+        messages = [m for m in self._worker_messages(ticket) if m.content or m.tool_calls]
+        if not messages or messages[-1].tool_calls:
+            return ""
+        last = messages[-1]
+        role = getattr(last.role, "value", str(last.role))
+        return str(last.content or "").strip() if role == "assistant" else ""
+
+    async def pull_request_text(self, root: Path, ticket_id: str) -> PullRequestText:
+        """What the thread's pull request would say, for the user to read first.
+
+        Raises:
+            ThreadError: The thread has no committed work to open one for.
+        """
+        _ledger, ticket = await asyncio.to_thread(self._pr_ticket, root, ticket_id)
+        return await asyncio.to_thread(self._pr_text, root, ticket)
+
     @acts_on_threads
-    async def open_thread_pr(self, root: Path, ticket_id: str) -> dict[str, Any]:
+    async def open_thread_pr(
+        self, root: Path, ticket_id: str, *, text: PullRequestText | None = None
+    ) -> dict[str, Any]:
         """Push a ready thread's branch and open a pull request into the current branch.
 
         The user's working tree is not touched. The thread stays ready with its
         pull request linked; merging happens on GitHub.
 
+        Args:
+            root: The user's repository.
+            ticket_id: The thread.
+            text: What the user wants it to say. Kept until it is open, so a sign-in
+                or a failure in between does not lose it. Defaults to
+                :meth:`pull_request_text`.
+
         Raises:
             ThreadError: The thread is not ready, or the pull request could not be opened.
         """
-        if is_private_copy(root):
-            raise ThreadError(_NOT_GIT_DETAIL)
         async with self._integrate_lock:
-            ledger = await asyncio.to_thread(self._load, root)
-            ticket = self._get(ledger, ticket_id)
-            if ticket.state not in (TicketState.READY_FOR_REVIEW, TicketState.CONFLICT):
-                raise ThreadError("Only a thread with committed work can open a pull request.")
-            if not ticket.branch:
-                raise ThreadError("This thread has no branch to open a pull request for.")
+            ledger, ticket = await asyncio.to_thread(self._pr_ticket, root, ticket_id)
             existing = str(ticket.metadata.get("pr_url") or "")
             if existing:
                 return self._summary(ticket)
             ticket = await self._off_snapshot(root, ledger, ticket)
             rt = self._rt(ticket.ticket_id)
-            body = (
-                f"{ticket.goal}\n\n---\nOpened by the Agent Forge Super-Agent ({ticket.ticket_id})."
-            )
+            if text is not None:
+                if not text.title.strip():
+                    raise ThreadError("The pull request needs a title.", status_code=400)
+                rt.pr_text = (ticket.metadata.get("commit_sha"), text)
+            said = await asyncio.to_thread(self._pr_text, root, ticket)
             try:
-                url = await self._open_pr(root, branch=ticket.branch, title=ticket.title, body=body)
+                url = await self._open_pr(
+                    root, branch=ticket.branch, title=said.title, body=said.body
+                )
             except GitHubSignInError as exc:
                 offer = await asyncio.to_thread(sign_in_offer, exc.repo)
                 rt.integration = {
@@ -178,6 +226,7 @@ class ThreadLandingMixin(_ThreadServiceState):
                 raise ThreadError(str(exc)) from exc
             ledger.update_ticket_metadata(ticket.ticket_id, {"pr_url": url})
             rt.integration = None
+            rt.pr_text = None
             rt.add("state", f"Opened a pull request: {url}")
             self._changed.set()
             return self._summary(ledger.get_ticket(ticket.ticket_id))
