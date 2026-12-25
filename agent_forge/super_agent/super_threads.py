@@ -1219,12 +1219,21 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         change, merge the branch, or open a pull request for it.
         """
         rt = self._rt(ticket_id)
+        # Still live until this is over: between the end of the run and the start of
+        # a merge, a reader would otherwise see a finished thread that nothing follows.
+        rt.settling = True
         rt.task = None  # this run is over; a follow-up may start the next one
+        try:
+            await self._settle_run(root, ticket_id, rt)
+        finally:
+            rt.settling = False
+            self._changed.set()
+
+    async def _settle_run(self, root: Path, ticket_id: str, rt: _ThreadRuntime) -> None:
         ledger = await asyncio.to_thread(self._load, root)
         try:
             ticket = ledger.get_ticket(ticket_id)
         except KeyError:
-            self._changed.set()
             return
         rt.add("state", _outcome_text(ticket))
         async with self._lock:
@@ -1244,7 +1253,6 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         ):
             rt.add("state", f"Committed on branch {ticket.branch}")
             await self._land_finished(root, ticket)
-        self._changed.set()
 
     def _landing_policy(self, root: Path, ticket: Ticket) -> str:
         """The folder's policy, or ``ask`` when this thread's work must wait for the user."""

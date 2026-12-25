@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.config import load_config
 from agent_forge.host_git import git_argv
+from agent_forge.host_programs import clean_path
 from agent_forge.llm.factory import create_provider, provider_kwargs_from_settings
 from agent_forge.llm.qualification import is_api_key_required
 from agent_forge.orchestration.super_agent import TicketState
@@ -83,9 +84,9 @@ class SystemExecutionError(RuntimeError):
 
 
 def _git(cwd: Path, *args: str) -> str:
-    env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(cwd), **_GIT_ENV}
+    env = {"PATH": clean_path(), "HOME": str(cwd), **_GIT_ENV}
     proc = subprocess.run(  # noqa: S603
-        git_argv("-c", f"core.hooksPath={os.devnull}", *args),
+        git_argv("-c", f"core.hooksPath={os.devnull}", *args, cwd=cwd, env=env),
         cwd=cwd,
         env=env,
         capture_output=True,

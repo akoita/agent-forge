@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-import shutil
 import subprocess
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
@@ -21,6 +20,7 @@ from agent_forge.auth import CredentialStore, github_cli_token, resolve_github_t
 from agent_forge.connections.model import ConnectionSetupError
 from agent_forge.connections.service import from_catalog
 from agent_forge.connections.store import ConnectionStore
+from agent_forge.host_programs import find_program
 
 SignInSource = Literal["token", "gh"]
 
@@ -69,7 +69,7 @@ def sign_in_offer(repo: str) -> SignInOffer:
 
 def github_cli_signed_in() -> bool:
     """Whether the GitHub CLI has a sign-in for github.com. Its token is not read."""
-    program = shutil.which("gh")
+    program = find_program("gh")
     if program is None:
         return False
     try:

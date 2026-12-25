@@ -761,6 +761,42 @@ def test_merge_policy_merges_on_its_own_and_keeps_its_diff(repo: Path) -> None:
     asyncio.run(scenario())
 
 
+def test_a_finished_thread_stays_live_until_its_merge_is_decided(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between the end of a run and its merge, no reader sees a thread nothing follows."""
+    seen: list[dict[str, Any]] = []
+    record = ThreadService._record_problems
+
+    def look_then_record(self: ThreadService, root: Path, ticket: Any) -> Any:
+        # The run is over and the merge has not started: what a reader gets now.
+        seen.extend(self.list_threads(root))
+        return record(self, root, ticket)
+
+    monkeypatch.setattr(ThreadService, "_record_problems", look_then_record)
+
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
+        service.set_on_ready(repo, "merge")
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        done = await _settle(service, repo, item["id"])
+        assert [(t["status"], t["live"]) for t in seen] == [("ready", True)]
+        assert (done["status"], done["live"]) == ("merged", False)
+
+    asyncio.run(scenario())
+
+
+def test_a_thread_that_waits_for_the_user_is_not_live_once_settled(repo: Path) -> None:
+    async def scenario() -> None:
+        service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        done = await _settle(service, repo, item["id"])
+        assert (done["status"], done["live"]) == ("ready", False)
+        assert service.live_count == 0
+
+    asyncio.run(scenario())
+
+
 def test_policy_is_saved_with_the_folder(repo: Path) -> None:
     ThreadService().set_on_ready(repo, "pull_request")
     assert ThreadService().settings(repo)["on_ready"] == "pull_request"

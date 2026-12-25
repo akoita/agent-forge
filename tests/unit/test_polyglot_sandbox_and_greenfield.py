@@ -157,7 +157,7 @@ class TestPublishedPortsAndBackends:
     async def test_bwrap_sandbox_port_validation_and_polyglot_caches(self, tmp_path: Path) -> None:
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         ):
             sandbox = BwrapSandbox()
             with pytest.raises(SandboxStartupError, match="network_enabled=True"):

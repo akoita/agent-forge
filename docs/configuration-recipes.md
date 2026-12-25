@@ -351,6 +351,7 @@ HTTPS is tunnelled, so the proxy checks the host and port but cannot see the met
 - **Only `registries` can be allowed for the whole session.** Each `allowlist` or `open` request needs its own answer.
 - **Studio shows a dedicated card** ("Allow package downloads?") with the agent's reason, and the JSON under Details. While the network is open, a status line above the composer shows the mode, the hosts, request and block counts, and a **Turn off** button. Clients can only close the network through `_agentforge/network`; opening it always takes an approved request.
 - **Packages go to `/cache`,** an executable tmpfs mounted whenever `writable_cache_mounts` is on, so installs work after a live switch.
+- **Temporary files go to `/cache/tmp`** (`TMPDIR`) in a Docker sandbox with that cache. Build tools compile there and run the result, and `/tmp` is 128 MB with files that cannot be run.
 
 **Access levels.** The Access chip in the Studio composer, next to the model, sets what the agent may do without asking. In `agent-forge chat`, [`/access`](features/interactive-chat-and-sessions.md#choose-what-runs-without-asking) picks the same levels. Every level stays inside the sandbox; none runs commands on your machine.
 

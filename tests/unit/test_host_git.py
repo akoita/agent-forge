@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -23,7 +24,6 @@ from agent_forge.host_git import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 
@@ -186,8 +186,8 @@ def test_first_remembered_identity_wins(repo: Path) -> None:
 
 def test_git_argv_puts_overrides_before_the_command() -> None:
     argv = git_argv("status")
-    assert argv[0] == "git"
-    assert argv[-1] == "status"
+    assert Path(argv[0]).name == "git"
+    assert argv[-2:] == ["status", "--ignore-submodules=all"]
     assert "core.fsmonitor=false" in argv
     assert "diff.ignoreSubmodules=all" in argv
 

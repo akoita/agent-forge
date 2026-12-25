@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.eval.benchmark import materialize_task_repo
 from agent_forge.eval.corpus import VERIFY_CMD, BenchmarkTask, resolve_tasks
+from agent_forge.host_programs import program_path
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -165,7 +166,7 @@ class RunResult:
 
 def _git(repo: Path, *args: str) -> str:
     return subprocess.run(  # noqa: S603 — fixed git arguments
-        ["git", *args],  # noqa: S607
+        [program_path("git"), *args],
         cwd=repo,
         check=True,
         capture_output=True,

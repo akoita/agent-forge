@@ -14,10 +14,10 @@ containment suite and the differential tests pass on both (#877).
 from __future__ import annotations
 
 import os
-import shutil
 from pathlib import Path
 from typing import Final
 
+from agent_forge.host_programs import find_program
 from agent_forge.llm.errors import SandboxStartupError
 from agent_forge.sandbox.bwrap import BwrapSandbox, Launch
 from agent_forge.sandbox.bwrap_netns import NamespaceHolder
@@ -32,7 +32,7 @@ def forge_sandbox_path() -> str | None:
     configured = os.environ.get(BINARY_ENV, "").strip()
     if configured:
         return configured if os.access(configured, os.X_OK) else None
-    return shutil.which("forge-sandbox")
+    return find_program("forge-sandbox")
 
 
 def _memfd(name: str, data: bytes) -> int:
