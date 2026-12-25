@@ -18,6 +18,7 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from agent_forge import contained_files
 from agent_forge.sandbox.cache_folders import new_cache_folder
 
 if TYPE_CHECKING:
@@ -138,18 +139,39 @@ def _prepare_git_metadata(root: Path) -> None:
     """Create the git metadata a read-only mount needs, so the agent cannot be first.
 
     Only inside an existing ``.git`` folder, where git ignores each empty entry.
+    The folder is opened once without following links, and everything is made in it.
+    Rights its owner lacks on it are given back for that moment.
     """
-    git_dir = root / ".git"
-    if git_dir.is_symlink() or not git_dir.is_dir():
+    try:
+        with (
+            contained_files.owner_rights(root, ".git/config"),
+            contained_files.open_parent(root, ".git/config") as (git_dir, config),
+        ):
+            for name in ("hooks", "worktrees", "modules"):
+                with contextlib.suppress(OSError):  # already there, as a rule
+                    os.mkdir(name, dir_fd=git_dir)
+            if _may_read_worktree_settings(git_dir, config):
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                with contextlib.suppress(OSError):
+                    os.close(os.open("config.worktree", flags, 0o666, dir_fd=git_dir))
+    except OSError:
+        # No .git folder: a linked worktree, a link, or a project without git.
+        # Or one of another user that is closed to this one, commands included.
         return
-    with contextlib.suppress(OSError):
-        for name in ("hooks", "worktrees", "modules"):
-            if not os.path.lexists(git_dir / name):
-                (git_dir / name).mkdir()
-        config = (git_dir / "config").read_text(encoding="utf-8", errors="replace")
-        # Git reads config.worktree only when this extension is on.
-        if "worktreeconfig" in config.lower() and not os.path.lexists(git_dir / "config.worktree"):
-            (git_dir / "config.worktree").touch(exist_ok=False)
+
+
+def _may_read_worktree_settings(git_dir: int, config: str) -> bool:
+    """Whether git may read ``config.worktree``: only when an extension is on.
+
+    Settings that cannot be read here, such as a link, may turn it on.
+    """
+    try:
+        text = contained_files.read_entry(git_dir, config, ".git/config")
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return b"worktreeconfig" in text.lower()
 
 
 def pinned_git_marker(repo_path: str) -> tuple[str, bool] | None:
@@ -188,6 +210,21 @@ def protected_workspace_paths(repo_path: str) -> list[tuple[str, str]]:
         if host.exists() and not host.is_symlink():
             found.append((str(host), rel))
     return found
+
+
+def pinned_parents(repo_path: str, protected: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Return ``(host path, relative path)`` of each folder that holds a *protected* path.
+
+    Backends mount it, writable, at its own path, as they do with ``.git``
+    (:func:`pinned_git_marker`).
+
+    Args:
+        repo_path: The workspace on the host.
+        protected: What :func:`protected_workspace_paths` returned.
+    """
+    names = dict.fromkeys(rel.partition("/")[0] for _, rel in protected if "/" in rel)
+    folders = ((Path(repo_path) / name, name) for name in names if name != ".git")
+    return [(str(host), name) for host, name in folders if not host.is_symlink()]
 
 
 def linked_worktree_git_dir(repo_path: str) -> str | None:

@@ -37,7 +37,7 @@ What this does not cover:
 - A push started from inside a script's own code is not seen as one.
 - Sites and MCP tools you already allowed keep working without a new question, and they can also send text out.
 - While the internet is already open, a program the agent runs can still use it.
-- A chat started by the Super-Agent from such a chat does not carry this over yet.
+- A thread that a swarm starts from its members' reports does not carry their mark yet.
 
 ## Answer a request
 
