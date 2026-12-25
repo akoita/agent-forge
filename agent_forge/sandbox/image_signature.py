@@ -12,10 +12,11 @@ locally from the Dockerfile it ships, which needs no trust in the registry.
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from dataclasses import dataclass
 from typing import Literal
+
+from agent_forge.host_programs import find_program
 
 SignaturePolicy = Literal["auto", "require", "off"]
 
@@ -68,7 +69,7 @@ def check_image_signature(image_ref: str, registry: str, policy: SignaturePolicy
     """
     if policy == "off":
         return SignatureCheck(True, "Signature check is off (sandbox.image_signature).")
-    cosign = shutil.which("cosign")
+    cosign = find_program("cosign")
     if cosign is None:
         if policy == "require":
             return SignatureCheck(False, "cosign is not installed, so the signature is unchecked.")

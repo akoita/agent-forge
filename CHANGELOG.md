@@ -4,6 +4,21 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+## [0.25.3] - 2026-12-25
+
+### Security
+- **Git on your computer stays out of nested repositories:** when Agent Forge runs git for you (status, diff, saving an agent's work, switching branches), git no longer looks inside a submodule or another repository nested in the project, and runs none of its settings. A commit that would record a new nested repository as a link is stopped with a message, and nothing is committed.
+- **Programs are never taken from the project:** Agent Forge finds `git` and its sandbox tools only in folders an agent cannot write. A project folder on `PATH`, such as the project's own active virtual environment, is skipped for these programs, and so is a relative entry. Commands the agent runs in the sandbox still see your full `PATH`. If a connected program exists only inside the project, the message says so: install it outside the project.
+
+### Changed
+- **An agent can no longer commit or fetch inside an existing submodule from a sandbox.** The submodule's own git data is read-only there. Do that work yourself, or open the submodule as its own project.
+- **Changes to a submodule link are not saved by an agent's commit.** Moving a submodule to another commit, or removing it, stays out of what the agent commits. Commit that change yourself.
+- **`post-merge` hooks do not run when Agent Forge updates a branch.** Your own `pre-commit` and `pre-push` hooks still run for a commit or push you ask for.
+- **Hooks and MCP servers no longer find programs inside the project.** A hook you configured, and an MCP server started by name, run with a `PATH` that leaves out the folders of the open projects. Install such a program outside the project, or give its full path. Studio's own terminal keeps your full `PATH`.
+- **If you open your home folder as a project, tools installed under it are no longer used outside the sandbox, including by hooks and MCP servers.** Open the project's own folder instead.
+- **Install Agent Forge outside the projects you open with it.** When it is installed inside the open project, for example in that project's own virtual environment, the agent can change Agent Forge itself. For now only a line in the log says so.
+- **The real-project eval covers the Docker sandbox and folders with several projects:** `--backend docker`, and two folders in the project list. See the [report](docs/eval/real-projects-2026-12.md#docker-sandbox-and-folders-with-several-projects).
+
 ### Added
 - **A turn stops after repeated refusals ([guide](docs/guide/stay-in-control.md)):** after 3 refused actions in a row, or 20 in one turn, the agent stops and says why, instead of trying other ways.
 - **Link a run with its spec, approvals and records ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge evidence approve` signs your approval of a signed run report, `evidence chain` puts the run, its approved spec, approvals and decision records in one signed folder, and `evidence verify-chain` checks every link offline. `forge-verify` and the `verify-evidence` GitHub Action check a chain folder too, without Python. Change any file afterwards and it names the link that broke.
@@ -19,15 +34,9 @@ All notable changes to Agent Forge are documented in this file.
 - **A queue for the team ([guide](docs/guide/super-agent.md#share-the-queue-with-a-team)):** people you invite see **Needs you** as themselves, with no `person` setting. **Assign** on a card, or `agent-forge super assign`, sets who an item waits on. Collaborators answer what their limit covers, and `agent-forge super inbox --team` lists every open item with its owners.
 
 ### Fixed
-
 - **A finished thread no longer looks idle just before it merges:** with "merge" or "apply" set for finished threads, a thread could show as ready with nothing running for an instant between the end of its run and its merge. `wait` and the Super-Agent could then report it as waiting for you. It now stays running until the merge is decided.
-
-### Fixed
 - **Compiled tests run in the Docker sandbox:** `TMPDIR` is `/cache/tmp` when the package cache is mounted. Build tools that compile into the temporary folder and run the result failed in `/tmp` with "permission denied" or "no space left on device".
 - **A thread that cannot start says why:** a reason that quotes a command with its flags was dropped, and the thread showed "Failed" with nothing else.
-
-### Changed
-- **The real-project eval covers the Docker sandbox and folders with several projects:** `--backend docker`, and two folders in the project list. See the [report](docs/eval/real-projects-2026-12.md#docker-sandbox-and-folders-with-several-projects).
 
 ## [0.25.2] - 2026-12-25
 

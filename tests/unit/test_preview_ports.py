@@ -231,7 +231,7 @@ def test_bwrap_forwards_ports_through_its_namespace_with_network_off(tmp_path: P
         sandbox = BwrapSandbox()
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         ):
             sandbox._bwrap_path = "/usr/bin/bwrap"
             await sandbox.start(str(tmp_path), SandboxConfig(backend="bwrap"))

@@ -7,7 +7,6 @@ import contextlib
 import os
 import platform
 import shlex
-import shutil
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -17,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import docker
 from docker.errors import NotFound
 
+from agent_forge.host_programs import find_program
 from agent_forge.sandbox.base import SandboxConfig
 from agent_forge.sandbox.factory import create_sandbox
 
@@ -64,7 +64,7 @@ async def qualify_sandbox_backend(
         "platform": platform.system(),
         "python": platform.python_version(),
         "backend": backend,
-        "bwrap": shutil.which("bwrap") or "missing",
+        "bwrap": find_program("bwrap") or "missing",
     }
     return QualificationReport(
         backend=backend,
