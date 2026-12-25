@@ -51,6 +51,14 @@ agent-forge merged
 
 [What counts](review-and-undo.md#see-what-you-kept) is the same as in Studio.
 
+To see what a month cost and how often threads asked you for something:
+
+```bash
+agent-forge factory-report
+```
+
+[What each number means](review-and-undo.md#see-what-a-month-cost).
+
 ## Let it finish a task alone
 
 `run` does one task on a copy, then runs your check. Your files do not change until you apply the result.

@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from pathlib import Path
 
+    from agent_forge.agent.frozen_spec import FrozenSpec
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
     from agent_forge.connections.github_sign_in import SignInOffer
@@ -436,6 +437,7 @@ class _ThreadServiceState:
             model: str | None = None,
             source: str = "supervisor",
             metadata: dict[str, Any] | None = None,
+            spec: FrozenSpec | None = None,
         ) -> dict[str, Any]: ...
 
         async def _starting_point(

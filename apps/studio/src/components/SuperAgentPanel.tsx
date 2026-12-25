@@ -1,5 +1,6 @@
 import { formatCost, formatTokens } from "./RunMeter";
 import { ThreadHostRequestCard } from "./ThreadHostRequest";
+import { ThreadSpecNote } from "./ThreadSpecNote";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -861,6 +862,7 @@ export function ThreadCard({
         />
       </div>
       <CommittedNote thread={thread} />
+      <ThreadSpecNote thread={thread} />
       <ProblemNote thread={thread} />
       <ThreadNetworkNote thread={thread} />
       {integration ? (
@@ -1312,6 +1314,7 @@ export function ThreadView({
           <ThreadHostRequestCard request={hostRequest} busy={busy} onAnswer={onAnswerHostRequest} />
         ) : null}
         <CommittedNote thread={base} />
+        <ThreadSpecNote thread={summary ?? base} />
         <ProblemNote thread={base} />
         <ThreadNetworkNote thread={summary ?? base} />
         {integration ? (

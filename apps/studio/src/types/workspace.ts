@@ -76,6 +76,29 @@ export interface MergedChangesResponse {
   note: string;
 }
 
+/** One month of factory metrics for the open project (`agent_forge/factory_metrics.py`). */
+export interface FactoryReportResponse {
+  /** The month, as YYYY-MM. */
+  month: string;
+  branch: string;
+  verified: number;
+  unverified: number;
+  failed: number;
+  merged: number;
+  cost_usd: number;
+  /** Null when no change finished verified. */
+  cost_per_verified_change_usd: number | null;
+  /** Tokens of models without a known price. */
+  unpriced_tokens: number;
+  interruptions: number;
+  answered: number;
+  /** How long answered requests waited for a person, in minutes. */
+  waiting_minutes: number;
+  still_waiting: number;
+  rollbacks: { id: string; title: string; commit: string; reverted_by: string; date: string }[];
+  notes: string[];
+}
+
 export interface GitStatusResponse {
   /** False when the open folder is not inside a git repository. Older bridges omit it. */
   is_repo?: boolean;
@@ -420,6 +443,23 @@ export type ThreadStatus =
   | "cancelled";
 
 /** One Super-Agent thread: an isolated worker run, as the threads list shows it. */
+/** An approved change spec a thread is held to, and how the thread did against it. */
+export interface ThreadSpec {
+  title: string;
+  /** The approved digest. */
+  digest: string;
+  /** False until the spec's checks ran. */
+  checked: boolean;
+  /** Ids of the checks that passed, and of those that failed. */
+  passed: string[];
+  failed: string[];
+  pending: string[];
+  /** Frozen check files the worker edited. The approved versions were used. */
+  edited: string[];
+  /** Checks no command decides: a person does them. */
+  by_hand: { id: string; requirement: string }[];
+}
+
 export interface SuperThread {
   id: string;
   title: string;
@@ -440,6 +480,8 @@ export interface SuperThread {
   problems?: { kind: string; detail: string }[];
   /** It stopped without a download it wanted, and the folder's thread network is off. */
   lacked_network?: boolean;
+  /** The approved spec the thread is held to, and how its checks did. */
+  spec?: ThreadSpec | null;
   /** What the worker is doing now, while it runs. */
   current_step: string;
   /** How long that step has run and whether it still moves, in words. */
@@ -1047,6 +1089,8 @@ export interface WorkspaceTransport {
   /** Ask the branch's remote for newer commits, then read the git status. */
   checkGitRemote?(): Promise<GitStatusResponse>;
   getMergedChanges?(): Promise<MergedChangesResponse>;
+  /** This month's cost, requests to people and rollbacks. */
+  getFactoryReport?(): Promise<FactoryReportResponse>;
   /** Fast-forward your branch from its remote. Threads that wait for it start. */
   pullBranch?(): Promise<ThreadsResponse>;
   /** Turn a plain folder into a git repository with a first commit. */

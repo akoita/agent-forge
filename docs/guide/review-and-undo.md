@@ -63,6 +63,17 @@ Click the branch name in the top bar. **Merged with Agent Forge** counts the cha
 
 The count is made on your computer and is sent nowhere.
 
+## See what a month cost
+
+Click the branch name in the top bar. Under the merged changes, the section named after the current month shows:
+
+- **Verified changes:** how many Super-Agent threads finished with a passing check.
+- **Model cost:** what the month's model calls cost, and the cost for each verified change.
+- **Asked you:** how often a thread needed your answer, and how long those requests waited.
+- **Rollbacks:** merged changes that were reverted on the main branch.
+
+In a terminal, run `agent-forge factory-report` in the project's folder. Add `--month 2026-11` for another month, or `--output-format markdown` for a page you can keep. The numbers come from your computer only.
+
 ## What cannot be undone
 
 - Files that Git ignores, and files over 10 MB, are not saved, so Rewind leaves them.
