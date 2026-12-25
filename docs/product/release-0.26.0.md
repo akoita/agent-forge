@@ -7,8 +7,8 @@ limits: Judges whether the published package installs and carries its headline f
 status: draft
 decided_on:
 review_by:
-released_on:
-frozen_sha256:
+released_on: 2026-12-25
+frozen_sha256: dafa9a2c63f6689e9c11e35c69b1fb39c0f1c19cfff6857a076e26d5ac326dff
 aligned_with: ISO/IEC/IEEE 12207 validation and transition processes
 ---
 
@@ -56,6 +56,7 @@ Not decided. The owner writes keep, adjust or roll back here, with the trigger t
 ## Evidence
 
 - `agent-forge release-review docs/product/release-0.26.0.md --gather --allow-host github.com --allow-host release-assets.githubusercontent.com --write` reads E1 and E2 and fills in Results.
-- Assumption: the next regular release is 0.26.0. If the number changes, change the title before freezing.
-- Assumption: C2 is one week after the release. Change the date before freezing if the release moves.
-- Assumption: the chat invitation (`agent-forge share`) is the headline of this release, from the Unreleased section of `CHANGELOG.md`.
+- Frozen on 2026-12-25, after the owner approved the goal, the signals and the triggers. `released_on` is the planned date: correct it if the tag is made on another day.
+- If the release ships under another number, write a new record for that number. Do not edit this one.
+- C2 is 2027-01-02, about one week after the planned release.
+- The chat invitation (`agent-forge share`) is in the Unreleased section of `CHANGELOG.md` on 2026-12-25. E2 holds for 0.26.0 even if a patch release ships that command first.
