@@ -492,6 +492,13 @@ jobs:
       - name: Test
         run: cargo test --release --locked
 
+      # Releases ship this static build in the Linux wheels (#882).
+      - name: Build the static binary that releases ship
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          ./target/x86_64-unknown-linux-musl/release/forge-sandbox version
+
   # -----------------------------------------------------------------------
   # Summary gate — set this as the single required status check in
   # GitHub Branch Protection → "build" must pass before merge.

@@ -9,12 +9,15 @@ from typing import Final
 import docker
 
 from agent_forge.llm.errors import SandboxStartupError
+from agent_forge.observability import get_logger
 from agent_forge.sandbox.base import Sandbox, SandboxConfig
 from agent_forge.sandbox.bwrap import BwrapSandbox
 from agent_forge.sandbox.docker import DockerSandbox
-from agent_forge.sandbox.preflight import check_native
+from agent_forge.sandbox.preflight import check_forge, check_native
 from agent_forge.sandbox.remote import RemoteSandbox
 from agent_forge.sandbox.seatbelt import SeatbeltSandbox
+
+logger = get_logger("sandbox")
 
 _VALID_BACKENDS: Final[set[str]] = {"auto", "bwrap", "docker", "native", "remote", "seatbelt"}
 _BACKENDS: Final[dict[str, type[Sandbox]]] = {
@@ -38,7 +41,35 @@ def create_sandbox(config: SandboxConfig | None = None) -> Sandbox:
     """
 
     cfg = config or SandboxConfig()
-    return _BACKENDS[resolve_backend(cfg.backend, runtime=cfg.runtime)]()
+    backend = resolve_backend(cfg.backend, runtime=cfg.runtime)
+    if backend == "bwrap" and cfg.launcher == "forge":
+        return _linux_sandbox_with_forge()
+    return _BACKENDS[backend]()
+
+
+def launcher_fallback() -> str:
+    """Why ``launcher = "forge"`` uses bubblewrap here, or an empty string when it does not."""
+    forge = check_forge()
+    return "" if forge.ok else f"{forge.detail}. {forge.hint}".strip()
+
+
+def _linux_sandbox_with_forge() -> Sandbox:
+    """The Linux OS sandbox on ``forge-sandbox``, or on bubblewrap when that cannot run.
+
+    Both launchers apply the same mounts, network mode, limits and seccomp
+    filter, so the fallback changes how a command starts, not what it may do.
+    The choice is made here, once: a sandbox never changes its launcher, and a
+    launch that the Rust launcher refuses is not tried again with bubblewrap.
+    """
+    reason = launcher_fallback()
+    if reason:
+        from agent_forge.sandbox.forge import BubblewrapFallback
+
+        logger.warning("sandbox_launcher_fallback", wanted="forge", used="bwrap", reason=reason)
+        return BubblewrapFallback(reason)
+    from agent_forge.sandbox.forge import ForgeSandbox
+
+    return ForgeSandbox()
 
 
 def resolve_backend(backend: str, *, runtime: str = "") -> str:

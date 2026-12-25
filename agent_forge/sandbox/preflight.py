@@ -7,6 +7,7 @@ change the host.
 
 from __future__ import annotations
 
+import json
 import platform
 import subprocess
 from dataclasses import dataclass
@@ -89,6 +90,78 @@ def check_bwrap() -> PreflightResult:
     else:
         hint = "Check that unprivileged user namespaces are enabled, or use Docker."
     return PreflightResult(False, detail.rstrip(": "), hint)
+
+
+def check_forge() -> PreflightResult:
+    """Check that the ``forge-sandbox`` launcher is installed and can run here (RFC-016).
+
+    ``forge-sandbox check`` creates the namespaces and mounts a launch needs and
+    reports what is missing. It replaces ``bwrap`` and ``nsenter`` only, so the
+    caller still needs the seccomp filter for this CPU.
+    """
+    from agent_forge.sandbox.forge import forge_sandbox_path
+
+    if platform.system() != "Linux":
+        return PreflightResult(False, "forge-sandbox runs on Linux only", "")
+    binary = forge_sandbox_path()
+    if binary is None:
+        return PreflightResult(False, "forge-sandbox is not installed", "")
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            [binary, "check"],
+            capture_output=True,
+            text=True,
+            timeout=_PROBE_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return PreflightResult(False, f"forge-sandbox could not start: {exc}", "")
+    if result.returncode != 0:
+        return PreflightResult(False, _forge_refusal(result.stdout), _forge_hint())
+    from agent_forge.sandbox.launch_spec import SPEC_VERSION
+
+    try:
+        spoken = json.loads(result.stdout).get("spec_version")
+    except (ValueError, AttributeError):
+        spoken = None
+    if spoken != SPEC_VERSION:
+        return PreflightResult(
+            False,
+            f"forge-sandbox reads launch spec {spoken}, and this version writes {SPEC_VERSION}",
+            "Install the forge-sandbox that came with this version of Agent Forge.",
+        )
+    from agent_forge.sandbox.seccomp import native_arch
+
+    if native_arch() is None:
+        return PreflightResult(
+            False, f"no seccomp filter exists for the {platform.machine()} CPU", ""
+        )
+    return PreflightResult(True, f"forge-sandbox works ({binary})")
+
+
+def _forge_refusal(report: str) -> str:
+    """Why ``forge-sandbox check`` failed, from its JSON report."""
+    try:
+        fields = json.loads(report)
+    except ValueError:
+        fields = None
+    if not isinstance(fields, dict):
+        return "forge-sandbox is installed but its check gave no report"
+    reasons = [
+        str(value) for key, value in sorted(fields.items()) if key.endswith("_error") and value
+    ]
+    return "forge-sandbox is installed but cannot create a sandbox: " + (
+        "; ".join(reasons) or "no reason given"
+    )
+
+
+def _forge_hint() -> str:
+    if _apparmor_blocks_userns():
+        return (
+            "AppArmor blocks unprivileged user namespaces on this machine (Ubuntu 23.10+): "
+            "allow forge-sandbox with an AppArmor profile, see docs/features/forge-sandbox.md."
+        )
+    return "It needs Linux 5.12 or later with unprivileged user namespaces."
 
 
 def check_native() -> PreflightResult:

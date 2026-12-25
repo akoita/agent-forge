@@ -33,11 +33,14 @@ def test_binary_from_the_environment(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert forge.forge_sandbox_path() is None
 
 
-def test_binary_from_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_binary_on_path_alone_is_not_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _binary(tmp_path)
     monkeypatch.delenv(forge.BINARY_ENV, raising=False)
     monkeypatch.setenv("PATH", str(tmp_path))
-    assert forge.forge_sandbox_path() == str(tmp_path / "forge-sandbox")
+    monkeypatch.setattr(forge, "BUNDLED_BINARY", tmp_path / "bundled" / "forge-sandbox")
+    assert forge.forge_sandbox_path() is None
 
 
 @pytest.mark.asyncio
@@ -95,7 +98,7 @@ def test_describe_names_the_launcher(tmp_path: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.setenv(forge.BINARY_ENV, _binary(tmp_path))
     info = forge.ForgeSandbox().describe()
     assert info["label"] == "OS sandbox (forge-sandbox)"
-    assert info["launcher"].endswith("forge-sandbox")
+    assert info["launcher"] == "forge-sandbox"  # the name, never a host path
 
 
 @pytest.mark.asyncio
@@ -159,14 +162,19 @@ def _mounts_of(launch: Launch) -> list[dict[str, object]]:
 def test_a_launch_names_the_workspace_folder_it_started_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The launcher gets the folder's identity, taken once, and only for the workspace."""
+    """The launcher gets each outside source's identity; the workspace's is taken once."""
     workspace = tmp_path / "project"
     workspace.mkdir()
     found = workspace.stat()
     sandbox = _sandbox_on(workspace, monkeypatch)
 
     mounts = _mounts_of(sandbox._prepare_launch("true"))
-    assert [m.get("source_id") for m in mounts] == [None, [found.st_dev, found.st_ino], None]
+    usr = os.stat("/usr")
+    assert [m.get("source_id") for m in mounts] == [
+        [usr.st_dev, usr.st_ino],
+        [found.st_dev, found.st_ino],
+        None,  # inside the workspace: the launcher opens it from the workspace's handle
+    ]
 
     # Another folder takes the name: later launches still name the first one.
     workspace.rename(tmp_path / "moved")
@@ -250,7 +258,7 @@ async def test_an_unreadable_record_or_a_missing_folder_ends_a_command_with_the_
     workspace.rmdir()
     result = await sandbox._run_command("true", timeout_seconds=5)
     assert result.exit_code == 125
-    assert "project folder cannot be read" in result.stderr
+    assert "project cannot be read (No such file or directory)" in result.stderr
 
     workspace.mkdir()
     live_workspaces.records_dir().parent.mkdir(parents=True, exist_ok=True)
@@ -342,3 +350,60 @@ async def test_a_file_error_while_the_first_launch_is_prepared_stops_the_sandbox
     with pytest.raises(SandboxStartupError, match="No space left"):
         await sandbox.start(str(workspace), SandboxConfig(backend="bwrap"))
     assert live_workspaces.live_paths(None) == []
+
+
+def test_a_source_that_cannot_be_read_refuses_the_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    missing = str(tmp_path / "not-there")
+    sandbox = _sandbox_on(workspace, monkeypatch, Mount("ro_bind", "/opt/tool", missing))
+    with pytest.raises(forge.LaunchRefusedError, match="not-there cannot be read"):
+        sandbox._prepare_launch("true")
+
+
+def test_identities_are_taken_before_the_record_of_sandboxes_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A folder exchanged while the record is read is not the one the launcher is told of."""
+    workspace = tmp_path / "project"
+    cache = tmp_path / "cache"
+    workspace.mkdir()
+    cache.mkdir()
+    before = cache.stat()
+    sandbox = _sandbox_on(workspace, monkeypatch, Mount("bind", "/cache", str(cache)))
+
+    def _exchange_then_report(_token: str | None) -> list[str]:
+        cache.rename(tmp_path / "old-cache")
+        cache.mkdir()
+        return []
+
+    monkeypatch.setattr(live_workspaces, "live_paths", _exchange_then_report)
+    mounts = _mounts_of(sandbox._prepare_launch("true"))
+    assert mounts[3]["source_id"] == [before.st_dev, before.st_ino]
+    assert [before.st_dev, before.st_ino] != [cache.stat().st_dev, cache.stat().st_ino]
+
+
+def test_a_workspace_inside_another_writable_bind_keeps_its_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "outer" / "project"
+    workspace.mkdir(parents=True)
+    found = workspace.stat()
+    monkeypatch.setenv(forge.BINARY_ENV, _binary(tmp_path))
+    sandbox = forge.ForgeSandbox()
+    sandbox._seccomp = b"\x06\x00\x00\x00\x00\x00\xff\x7f"
+    sandbox._repo_path = str(workspace)
+    spec = LaunchSpec(
+        argv=("/bin/sh",),
+        chdir="/workspace",
+        env={},
+        mounts=(
+            Mount("bind", "/outer", str(tmp_path / "outer")),
+            Mount("bind", "/workspace", str(workspace)),
+        ),
+    )
+    monkeypatch.setattr(sandbox, "_launch_spec", lambda _command, **_: spec)
+    mounts = _mounts_of(sandbox._prepare_launch("true"))
+    assert mounts[1]["source_id"] == [found.st_dev, found.st_ino]

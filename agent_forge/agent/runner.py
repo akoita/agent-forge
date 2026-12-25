@@ -333,6 +333,7 @@ def build_sandbox_config(
         backend=cfg.sandbox.backend,
         image=resolved_image,
         runtime=_configured_runtime(cfg.sandbox),
+        launcher="forge" if getattr(cfg.sandbox, "launcher", "bwrap") == "forge" else "bwrap",
         toolchain=resolved_toolchain,
         toolchain_pins=toolchain_pins,
         dockerfile=resolved_dockerfile,
