@@ -33,6 +33,20 @@ def sandbox_record(
     return clean_sandbox_record(sandbox.describe()) or earlier
 
 
+def after_comparison(
+    check: dict[str, str] | None, compared: dict[str, str] | None
+) -> dict[str, str] | None:
+    """The check's record once the original tests were compared.
+
+    The comparison is not the check, so it never renames the record. It only
+    adds that the folders were not confirmed.
+    """
+    if not check or check.get("mounts") or (compared or {}).get("mounts") != "unconfirmed":
+        return check
+    label = check.get("label") or check.get("backend", "sandbox")
+    return {**check, "label": f"{label}, folders not confirmed", "mounts": "unconfirmed"}
+
+
 def clean_sandbox_record(data: object) -> dict[str, str] | None:
     """Keep only the path-free facts of a sandbox description or saved record.
 

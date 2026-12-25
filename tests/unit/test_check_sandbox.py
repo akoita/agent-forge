@@ -130,6 +130,46 @@ async def test_a_later_start_does_not_replace_unconfirmed_folders(tmp_path: Path
     assert result.sandbox["label"].endswith("folders not confirmed")
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unconfirmed", [False, True])
+async def test_the_original_tests_comparison_does_not_rename_the_record(
+    tmp_path: Path, *, unconfirmed: bool
+) -> None:
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    (repo / "tests" / "test_app.py").write_text("before\n")
+    for args in (
+        ["init", "-q"],
+        ["add", "."],
+        ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "base"],
+    ):
+        subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=repo, check=True)  # noqa: S603, S607
+    started: list[FolderSandbox] = []
+
+    class _Changing(FolderSandbox):
+        def describe(self) -> dict[str, str]:
+            if self is started[0]:
+                return {"backend": "bwrap", "label": "first"}
+            later = {"backend": "docker", "label": "second"}
+            return {**later, "mounts": "unconfirmed"} if unconfirmed else later
+
+    def factory(config: SandboxConfig) -> _Changing:
+        started.append(_Changing(config))
+        return started[-1]
+
+    with VerificationWorkspace(
+        str(repo), "true", compare_original_tests=True, test_paths=["tests/**"]
+    ) as workspace:
+        (workspace.workspace / "tests" / "test_app.py").write_text("after\n")
+        result = await workspace.verify(SandboxConfig(), None, sandbox_factory=factory)
+
+    assert len(started) > 1
+    assert result.sandbox is not None
+    assert result.sandbox["backend"] == "bwrap"
+    assert result.sandbox["label"] == ("first, folders not confirmed" if unconfirmed else "first")
+    assert result.sandbox.get("mounts") == ("unconfirmed" if unconfirmed else None)
+
+
 def _receipt(data: dict[str, Any]) -> dict[str, Any]:
     entry = JournalEntry(
         run_id="run",
