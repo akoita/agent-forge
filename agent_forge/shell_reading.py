@@ -16,6 +16,7 @@ be told".
 from __future__ import annotations
 
 import codecs
+import itertools
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -24,16 +25,35 @@ from agent_forge.observability import get_logger
 
 logger = get_logger("shell_reading")
 
-#: Longer input is not parsed. The parser takes about a second for the worst input
-#: of this length, and its own time limit does not stop it reliably.
-MAX_CHARS = 16 * 1024
+#: Longer input is not parsed. Parsing blocks the caller, takes under half a second
+#: for the worst input of this length, and has no time limit that holds.
+MAX_CHARS = 8 * 1024
 #: How deep a command inside a command string is followed.
 _MAX_DEPTH = 3
 #: Most commands of one line that are looked at.
 _MAX_COMMANDS = 2000
 
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ash", "ksh", "mksh", "rbash", "fish", "tcsh"})
-_DELETERS = frozenset({"rm", "unlink", "shred", "truncate"})
+#: Shell options that take the next word.
+_SHELL_VALUE_OPTIONS = frozenset({"-o", "-O", "+o", "+O", "--rcfile", "--init-file"})
+#: Files that stand for the standard input.
+_STDIN_PATHS = frozenset({"-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"})
+#: Programs one of whose options holds a command they run.
+_OPTION_TEXT = {"su": "-c", "script": "-c", "mapfile": "-C", "readarray": "-C", "complete": "-C"}
+_DELETERS = frozenset({"rm", "rmdir", "unlink", "shred", "srm", "truncate"})
+#: Variables whose value a shell or git runs as a command.
+_COMMAND_VARIABLES = frozenset(
+    {
+        "PROMPT_COMMAND",
+        "GIT_EXTERNAL_DIFF",
+        "GIT_SSH_COMMAND",
+        "GIT_PAGER",
+        "GIT_EDITOR",
+        "GIT_SEQUENCE_EDITOR",
+    }
+)
+#: Options of ``ssh`` that take a value.
+_SSH_VALUE_OPTIONS = "-b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w"
 
 #: Programs that run the command given to them: the options that take a value,
 #: and the number of operands before the command.
@@ -57,12 +77,49 @@ _WRAPPERS: dict[str, tuple[frozenset[str], int]] = {
         ("builtin", "", 0),
         ("busybox", "", 0),
         ("chronic", "", 0),
+        ("coproc", "", 0),
+        ("parallel", "-j --jobs", 0),
+        ("unshare", "", 0),
+        ("setpriv", "", 0),
+        ("taskset", "", 1),
+        ("chrt", "", 1),
+        ("chroot", "", 1),
+        ("strace", "-e -o -p -s -u -E", 0),
+        ("ltrace", "-e -o -p -s -u", 0),
+        ("runuser", "-u -g -G -s", 0),
+        ("watch", "-n --interval", 0),
+        ("ssh", _SSH_VALUE_OPTIONS, 1),
+        ("pkexec", "-u --user", 0),
+        ("!", "", 0),
     )
 }
 #: Git options before the subcommand that take the next word.
-_GIT_VALUE_OPTIONS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
+_GIT_VALUE_OPTIONS = frozenset(
+    {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source"}
+)
 #: Subcommands where an argument only known at run time can decide what is lost.
-_GIT_DECIDING = frozenset({"push", "reset", "branch", "clean", "checkout", "restore", "switch"})
+_GIT_DECIDING = frozenset(
+    {
+        "push",
+        "send-pack",
+        "http-push",
+        "reset",
+        "branch",
+        "clean",
+        "checkout",
+        "restore",
+        "switch",
+        "stash",
+        "apply",
+        "submodule",
+        "update-ref",
+    }
+)
+
+
+_FILE_NAME_RE = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,4}$")
+#: An unquoted brace expansion, which makes several words of one.
+_BRACE_RE = re.compile(r"(?<![\\$])\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
 
 
 @dataclass(frozen=True)
@@ -140,7 +197,9 @@ def _read_into(parser: Any, command: str, found: _Found, depth: int) -> None:
     if len(command) > MAX_CHARS:
         found.unreadable("the command is too long to read")
         return
-    source = command.encode("utf-8", errors="replace")
+    # A shell joins a line that ends in a backslash before it splits it into words.
+    joined = re.sub(r"(?<!\\)((?:\\\\)*)\\\n", r"\1", command)
+    source = joined.encode("utf-8", errors="replace")
     tree = parser.parse(source)
     if tree.root_node.has_error:
         found.unreadable("its syntax could not be read")
@@ -149,6 +208,8 @@ def _read_into(parser: Any, command: str, found: _Found, depth: int) -> None:
     while stack:
         node, fed = stack.pop()
         stack.extend(_children(node, fed))
+        if node.type == "variable_assignment":
+            _run_assignment(parser, node, found, depth)
         if node.type != "command":
             continue
         found.seen += 1
@@ -159,6 +220,17 @@ def _read_into(parser: Any, command: str, found: _Found, depth: int) -> None:
         if words:
             herestring = any(child.type == "herestring_redirect" for child in node.children)
             _run(parser, words, found, depth, fed=fed or herestring)
+
+
+def _run_assignment(parser: Any, node: Any, found: _Found, depth: int) -> None:
+    name, value = node.child_by_field_name("name"), node.child_by_field_name("value")
+    if name is None or value is None:
+        return
+    variable = name.text.decode("utf-8", errors="replace")
+    if variable == "BASH_ENV" and value.type == "process_substitution":
+        found.unreadable("it runs what another command prints")
+    elif variable in _COMMAND_VARIABLES:
+        _run_text(parser, [_word(value)], found, depth)
 
 
 def _children(node: Any, fed: bool) -> list[tuple[Any, bool]]:
@@ -210,11 +282,10 @@ def _value(node: Any) -> tuple[str | None, str]:
     """The literal value of *node* (or ``None``) and the literal text it starts with."""
     kind = node.type
     text = node.text.decode("utf-8", errors="replace")
+    if kind == "translated_string":
+        return _value(node.named_children[0]) if node.named_children else (None, "")
     if kind in ("word", "number", "string_content"):
-        if node.child_count:
-            return None, ""
-        literal = re.sub(r"\\(.)", r"\1", text.replace("\\\n", ""))
-        return literal, literal
+        return (None, "") if node.child_count else _bare_value(text)
     if kind == "raw_string":
         return text[1:-1], text[1:-1]
     if kind == "ansi_c_string":
@@ -223,19 +294,34 @@ def _value(node: Any) -> tuple[str | None, str]:
     if kind == "string":
         parts = node.named_children
         if all(part.type == "string_content" for part in parts):
-            literal = text[1:-1]
-            return literal, literal
+            return text[1:-1], text[1:-1]
         first = parts[0] if parts and parts[0].type == "string_content" else None
         return None, first.text.decode("utf-8", errors="replace") if first else ""
     if kind == "concatenation":
-        literal = ""
-        for part in node.children:
-            value, prefix = _value(part)
-            if value is None:
-                return None, literal + prefix
-            literal += value
-        return literal, literal
+        return _joined_value(node, text)
     return None, ""
+
+
+def _bare_value(text: str) -> tuple[str | None, str]:
+    """:func:`_value` for a word without quotes."""
+    brace = _BRACE_RE.search(text)
+    if brace:
+        return None, re.sub(r"\\(.)", r"\1", text[: brace.start()])
+    literal = re.sub(r"\\(.)", r"\1", text.replace("\\\n", ""))
+    return literal, literal
+
+
+def _joined_value(node: Any, text: str) -> tuple[str | None, str]:
+    """:func:`_value` for a word made of several parts."""
+    if _BRACE_RE.search(text) and all(part.type == "word" for part in node.children):
+        return None, text[: text.index("{")]
+    literal = ""
+    for part in node.children:
+        value, prefix = _value(part)
+        if value is None:
+            return None, literal + prefix
+        literal += value
+    return literal, literal
 
 
 def _run(
@@ -243,6 +329,9 @@ def _run(
 ) -> None:
     """Note what one command does. *more* means it gets further unknown arguments."""
     program, args = words[0].name, words[1:]
+    # Git's built-in commands can also be run as ``git-<command>``.
+    if program and program.startswith("git-"):
+        args, program = [_Word(program[4:], program[4:], program[4:]), *args], "git"
     if program is None:
         found.unreadable("the program is only known when it runs")
         return
@@ -253,7 +342,7 @@ def _run(
     elif program in _DELETERS:
         found.kinds.add("file_deletion")
     elif program == "git":
-        _run_git(args, found, more=more)
+        _run_git(parser, args, found, depth, more=more)
     elif program == "find":
         _run_find(parser, args, found, depth)
     else:
@@ -262,16 +351,62 @@ def _run(
 
 def _run_other(parser: Any, program: str, args: list[_Word], found: _Found, depth: int) -> None:
     """Note what a program that runs a command held in its arguments does."""
-    if program in ("eval", "watch"):
-        _run_text(parser, args, found, depth)
+    if program in ("eval", "alias", "trap", "bind", "source", "."):
+        _run_builtin(parser, program, args, found, depth)
+    elif program in _OPTION_TEXT:
+        _run_option_text(parser, args, _OPTION_TEXT[program], found, depth)
+    elif program == "hash" and any(word.value == "-p" for word in args):
+        found.unreadable("a command name is given another program")
+    elif program in ("at", "batch"):
+        found.unreadable("it runs commands read from its input or a file")
+    elif _removes_files(program, args):
+        found.kinds.add("file_deletion")
+
+
+def _removes_files(program: str, args: list[_Word]) -> bool:
+    """Whether a program that is not only a remover removes files here."""
+    if program == "mv":
+        return bool(args) and args[-1].value == "/dev/null"
+    return program == "rsync" and any(
+        (word.value or "").startswith(("--delete", "--remove-source-files")) for word in args
+    )
+
+
+def _run_builtin(parser: Any, program: str, args: list[_Word], found: _Found, depth: int) -> None:
+    """Note what a shell builtin that runs a command does."""
+    if program == "eval":
+        _run_text(parser, args[1:] if args and args[0].value == "--" else args, found, depth)
+    elif program == "alias":
+        _run_alias(parser, args, found, depth)
     elif program == "trap":
         operands = [word for word in args if word.value not in ("-", "-p", "-l", "--")]
         if len(operands) > 1:
             _run_text(parser, operands[:1], found, depth)
-    elif program == "su":
-        _run_option_text(parser, args, "-c", found, depth)
-    elif program in ("source", ".") and args and args[0].substitution:
+    elif program == "bind":
+        _run_binding(parser, args, found, depth)
+    elif args:
+        _run_source(args[0], found)
+
+
+def _run_binding(parser: Any, args: list[_Word], found: _Found, depth: int) -> None:
+    """Note what ``bind -x '"keys": command'`` ties to a key."""
+    for index, word in enumerate(args[:-1]):
+        value = args[index + 1].value
+        if word.value == "-x" and value and ":" in value:
+            _read_into(parser, value.split(":", 1)[1], found, depth + 1)
+
+
+def _run_alias(parser: Any, args: list[_Word], found: _Found, depth: int) -> None:
+    for word in args:
+        if word.value and "=" in word.value:
+            _read_into(parser, word.value.split("=", 1)[1], found, depth + 1)
+
+
+def _run_source(script: _Word, found: _Found) -> None:
+    if script.substitution:
         found.unreadable("it runs what another command prints")
+    elif script.value in _STDIN_PATHS:
+        found.unreadable("it runs commands read from its input")
 
 
 def _run_wrapped(
@@ -295,7 +430,7 @@ def _run_wrapped(
             break
         if program == "command" and value in ("-v", "-V"):
             return
-        if program == "flock" and value == "-c":
+        if program in ("flock", "runuser") and value == "-c":
             _run_text(parser, args[index + 1 : index + 2], found, depth)
             return
         if args[index].prefix.startswith("-") and len(args[index].prefix) > 1:
@@ -308,7 +443,10 @@ def _run_wrapped(
             continue
         break
     rest = args[index + operands :]
-    if rest:
+    rest = _after_brace(rest) if program == "coproc" else rest
+    if program in ("watch", "ssh"):
+        _run_text(parser, rest, found, depth)
+    elif rest:
         # xargs adds arguments read from its input; it does not pass that input on.
         _run(
             parser,
@@ -320,19 +458,38 @@ def _run_wrapped(
         )
 
 
+def _after_brace(words: list[_Word]) -> list[_Word]:
+    """The command of ``coproc NAME { command; }``, or *words* as they are."""
+    brace = next((i for i, word in enumerate(words) if word.value == "{"), -1)
+    return words[brace + 1 :]
+
+
 def _run_shell(parser: Any, args: list[_Word], found: _Found, depth: int, *, fed: bool) -> None:
-    for index, word in enumerate(args):
+    command_string = reads_input = False
+    index = 0
+    while index < len(args):
+        word = args[index]
         value = word.value
-        if value and re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", value):
-            _run_text(parser, args[index + 1 : index + 2], found, depth)
-            return
         if word.substitution:
             found.unreadable("it runs what another command prints")
             return
-        if not word.prefix.startswith(("-", "+")):
-            return  # a script: what it holds is not read
-    if fed:
+        if value == "--":
+            index += 1
+            break
+        if value in _STDIN_PATHS or not word.prefix.startswith(("-", "+")):
+            break
+        if value and re.fullmatch(r"[-+][A-Za-z]+", value):
+            command_string = command_string or (value[0] == "-" and "c" in value)
+            reads_input = reads_input or (value[0] == "-" and "s" in value)
+        index += 2 if value in _SHELL_VALUE_OPTIONS or (value or "")[-1:] in ("o", "O") else 1
+    operand = args[index] if index < len(args) else None
+    if command_string:
+        _run_text(parser, args[index : index + 1], found, depth)
+    elif operand is not None and operand.substitution:
+        found.unreadable("it runs what another command prints")
+    elif fed and (reads_input or operand is None or operand.value in _STDIN_PATHS):
         found.unreadable("it runs commands read from its input")
+    # Otherwise it runs a script, and what that holds is not read.
 
 
 def _run_text(parser: Any, words: list[_Word], found: _Found, depth: int) -> None:
@@ -371,12 +528,69 @@ def _run_find(parser: Any, args: list[_Word], found: _Found, depth: int) -> None
         index += 1
 
 
-def _run_git(args: list[_Word], found: _Found, *, more: bool) -> None:
+def _run_setting(
+    parser: Any, setting: _Word, found: _Found, depth: int, settings: set[str]
+) -> None:
+    """Note a ``-c`` setting that changes what the command does."""
+    key, _, value = (setting.value or setting.prefix).partition("=")
+    key = key.lower()
+    if key in ("core.pager", "core.editor", "core.sshcommand", "sequence.editor", "diff.external"):
+        _run_text(parser, [_Word(value, value, value)], found, depth)
+    elif key.startswith("alias."):
+        found.unreadable("the git command is defined on the line")
+    elif key == "clean.requireforce" and value.lower() in ("false", "no", "off", "0"):
+        settings.add("clean")
+    elif key.startswith("remote.") and (
+        (key.endswith(".mirror") and value.lower() not in ("false", "no", "off", "0"))
+        or (key.endswith(".push") and value.startswith(("+", ":")))
+    ):
+        settings.add("push")
+
+
+def _run_git_commands(
+    parser: Any, subcommand: str, args: list[_Word], found: _Found, depth: int
+) -> None:
+    """Note what the commands a git subcommand is given do."""
+    values = [word.value or "" for word in args]
+    if subcommand == "submodule" and "foreach" in values:
+        rest = args[values.index("foreach") + 1 :]
+        while rest and rest[0].prefix.startswith("-"):
+            rest = rest[1:]
+        _run_text(parser, rest, found, depth)
+    elif subcommand == "bisect" and values[:1] == ["run"] and len(args) > 1:
+        _run(parser, args[1:], found, depth, fed=False)
+    elif subcommand == "config":
+        for key, value in itertools.pairwise(values):
+            if key.lower().startswith("alias.") and value.startswith("!"):
+                _read_into(parser, value[1:], found, depth + 1)
+    elif subcommand == "update-ref" and "--stdin" in values:
+        found.unreadable("git reads what to change from its input")
+    else:
+        _run_git_options(parser, subcommand, args, found, depth)
+
+
+def _run_git_options(
+    parser: Any, subcommand: str, args: list[_Word], found: _Found, depth: int
+) -> None:
+    """Note what the options that hold a command do."""
+    options = {"rebase": ("-x", "--exec"), "difftool": ("-x", "--extcmd")}.get(subcommand, ())
+    filtering = subcommand == "filter-branch"
+    for index, word in enumerate(args):
+        value = word.value or ""
+        name, equals, command = value.partition("=")
+        if value in options or (filtering and value.endswith("-filter")):
+            _run_text(parser, args[index + 1 : index + 2], found, depth)
+        elif equals and name in options:
+            _read_into(parser, command, found, depth + 1)
+
+
+def _run_git(parser: Any, args: list[_Word], found: _Found, depth: int, *, more: bool) -> None:
+    settings: set[str] = set()
     index = 0
     while index < len(args) and args[index].prefix.startswith("-"):
         value = args[index].value
-        if value == "-c" and index + 1 < len(args) and args[index + 1].prefix.startswith("alias."):
-            found.unreadable("the git command is defined on the line")
+        if value == "-c" and index + 1 < len(args):
+            _run_setting(parser, args[index + 1], found, depth, settings)
         index += 2 if value in _GIT_VALUE_OPTIONS else 1
     if index >= len(args):
         return
@@ -384,6 +598,7 @@ def _run_git(args: list[_Word], found: _Found, *, more: bool) -> None:
     if subcommand is None:
         found.unreadable("the git command is only known when it runs")
         return
+    _run_git_commands(parser, subcommand, rest, found, depth)
     end = next((i for i, word in enumerate(rest) if word.value == "--"), len(rest))
     options = rest[:end]
     if subcommand in _GIT_DECIDING and (
@@ -391,38 +606,131 @@ def _run_git(args: list[_Word], found: _Found, *, more: bool) -> None:
         or any(word.value is None and word.prefix[:1] in ("", "-", "+", ":") for word in options)
     ):
         found.unreadable("an argument that decides what git does is only known when it runs")
-    kind = _git_kind(subcommand, [word.value or word.prefix for word in rest])
+    kind = _git_kind(subcommand, [word.value or word.prefix for word in rest], settings)
     if kind:
         found.kinds.add(kind)
 
 
-def _git_kind(subcommand: str, args: list[str]) -> str:
-    """The category of ``git <subcommand> <args>``, or ``""``."""
-    options = args[: args.index("--")] if "--" in args else args
-    short = "".join(a[1:] for a in options if a.startswith("-") and not a.startswith("--"))
-    long = {a.split("=", 1)[0] for a in options if a.startswith("--")}
-    forced = "f" in short or "--force" in long
+def _git_kind(subcommand: str, args: list[str], settings: set[str]) -> str:
+    """The category of ``git <subcommand> <args>``, or ``""``.
+
+    *settings* names the commands a ``-c`` setting on the line makes destructive.
+    """
+    options = _GitArgs.of(args)
+    kind = ""
     match subcommand:
-        case "push":
-            rewrites = (
-                forced
-                or "d" in short
-                or long & {"--force-with-lease", "--delete", "--mirror", "--prune"}
-                or any(a.startswith(("+", ":")) and len(a) > 1 for a in args)
-            )
-            return "git_force_push" if rewrites else "git_push"
-        case "reset" if "--hard" in long:
-            return "git_reset_hard"
-        case "branch" if "D" in short or (forced and ("d" in short or "--delete" in long)):
-            return "git_branch_delete"
-        case "clean" if forced and "n" not in short and "--dry-run" not in long:
-            return "git_clean"
-        case "checkout" if forced or "--" in args or "." in args:
-            return "git_discard_changes"
-        case "switch" if forced or "--discard-changes" in long:
-            return "git_discard_changes"
-        case "restore" if not (("--staged" in long or "S" in short) and "--worktree" not in long):
-            return "git_discard_changes"
-        case "rm" if "--cached" not in long:
-            return "file_deletion"
-    return ""
+        case "push" | "send-pack" | "http-push":
+            kind = _push_kind(options, settings)
+        case "reset" if options.has("--hard"):
+            kind = "git_reset_hard"
+        case "branch" if "D" in options.short or (
+            options.forced and ("d" in options.short or options.has("--delete"))
+        ):
+            kind = "git_branch_delete"
+        case "update-ref" if "d" in options.short:
+            kind = "git_branch_delete"
+        case "clean" if (
+            options.forced or "i" in options.short or "clean" in settings
+        ) and "n" not in options.short:
+            kind = "" if options.has("--dry-run") else "git_clean"
+        case "stash" if _drops_stash(args):
+            # Stashed work is not in any checkpoint, so it counts as lost for good.
+            kind = "git_reset_hard"
+        case "worktree" if args[:1] == ["remove"] and options.forced:
+            kind = "file_deletion"
+        case "rm" if not options.has("--cached"):
+            kind = "file_deletion"
+        case _ if _replaces_files(subcommand, options):
+            kind = "git_discard_changes"
+    return kind
+
+
+@dataclass(frozen=True)
+class _GitArgs:
+    """The arguments of a git command.
+
+    Attributes:
+        args: All of them.
+        short: The letters of its short options.
+        typed: Its long options, without values.
+    """
+
+    args: list[str]
+    short: str
+    typed: list[str]
+
+    @classmethod
+    def of(cls, args: list[str]) -> _GitArgs:
+        options = args[: args.index("--")] if "--" in args else args
+        short = "".join(a[1:] for a in options if a.startswith("-") and not a.startswith("--"))
+        return cls(args, short, [a.split("=", 1)[0] for a in options if a.startswith("--")])
+
+    def has(self, *names: str) -> bool:
+        # Git accepts the start of a long option when it can mean only one.
+        return any(
+            t == name or (len(t) > 3 and name.startswith(t)) for t in self.typed for name in names
+        )
+
+    @property
+    def forced(self) -> bool:
+        return "f" in self.short or self.has("--force")
+
+
+def _drops_stash(args: list[str]) -> bool:
+    return next((a for a in args if not a.startswith("-")), "") in ("drop", "clear")
+
+
+def _push_kind(options: _GitArgs, settings: set[str]) -> str:
+    if "n" in options.short or options.has("--dry-run"):
+        return ""
+    return "git_force_push" if _rewrites(options, settings) else "git_push"
+
+
+def _rewrites(options: _GitArgs, settings: set[str]) -> bool:
+    """Whether a push replaces or removes what the remote holds."""
+    return (
+        options.forced
+        or "d" in options.short
+        or "push" in settings
+        or options.has("--force-with-lease", "--delete", "--mirror", "--prune")
+        or any(a.startswith(("+", ":")) and len(a) > 1 for a in options.args)
+    )
+
+
+def _replaces_files(subcommand: str, options: _GitArgs) -> bool:
+    """Whether the command replaces changes in the working files."""
+    short, has = options.short, options.has
+    match subcommand:
+        case "checkout":
+            return options.forced or _checks_out_files(options)
+        case "checkout-index":
+            return options.forced
+        case "read-tree":
+            return has("--reset") and "u" in short
+        case "switch":
+            return options.forced or has("--discard-changes")
+        case "restore":
+            staged = "S" in short or has("--staged")
+            return not staged or "W" in short or has("--worktree")
+        case "reset":
+            return has("--merge")
+        case "apply":
+            return "R" in short or has("--reverse")
+        case "submodule":
+            return options.forced and options.args[:1] in (["update"], ["deinit"])
+    return False
+
+
+def _checks_out_files(options: _GitArgs) -> bool:
+    """Whether ``git checkout`` names files, whose changes it then replaces."""
+    args, short, has = options.args, options.short, options.has
+    if "--" in args or "p" in short or has("--patch", "--ours", "--theirs", "--pathspec-from-file"):
+        return True
+    operands = [a for a in args if not a.startswith("-")]
+    if any(a == "." or a.startswith(("./", ":")) for a in operands):
+        return True
+    # A tree and then paths; with a new branch, the second word is where it starts.
+    if set("bB") & set(short) or has("--orphan", "--track"):
+        return False
+    # One name may be a branch or a file; a file extension says it is a file.
+    return len(operands) > 1 or any(_FILE_NAME_RE.search(a) for a in operands)

@@ -1,4 +1,7 @@
-"""Commands are judged by their parse tree as well as by their text."""
+"""Commands are judged by their parse tree as well as by their text.
+
+Keep the examples here to ordinary spellings; this file is not a catalogue of others.
+"""
 
 from __future__ import annotations
 
@@ -16,8 +19,11 @@ from agent_forge.agent.approvals import (
     ApprovalRequest,
     classify_destructive_tool_call,
 )
+from agent_forge.agent.permission_levels import WORKSPACE_REVERSIBLE_CATEGORIES
+from agent_forge.outside_text import judging_after
+from agent_forge.shared_approvals import Answerer, ApprovalRound
 from agent_forge.shell_reading import MAX_CHARS, read
-from agent_forge.tools.sandbox_permission import is_session_grantable
+from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY, is_session_grantable
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -142,6 +148,81 @@ async def test_with_nobody_there_an_unreadable_command_runs_as_before() -> None:
 
     assert strict is not None
     assert not strict.approved
+
+
+_MIXED = 'git reset --hard; "$TOOL" x'
+
+
+def _thread_gate(callback: Any, **options: Any) -> ApprovalGate:
+    """The gate of a Super-Agent thread: its host answers host access only."""
+    return ApprovalGate(
+        mode="prompt",
+        callback=callback,
+        callback_categories=frozenset({HOST_ACCESS_CATEGORY}),
+        allowed_categories=WORKSPACE_REVERSIBLE_CATEGORIES,
+        **options,
+    )
+
+
+async def _never(_request: ApprovalRequest) -> bool:
+    raise AssertionError
+
+
+@pytest.mark.parametrize("command", ['"$TOOL" x', 'rm -rf out; "$TOOL" x'])
+@pytest.mark.asyncio
+async def test_a_gate_that_cannot_ask_judges_what_can_be_read(command: str) -> None:
+    _, decision = await _thread_gate(_never).evaluate("run_shell", {"command": command})
+
+    assert decision is None or decision.approved
+
+
+@pytest.mark.asyncio
+async def test_after_outside_text_a_gate_that_cannot_ask_refuses() -> None:
+    with judging_after(True):
+        _, decision = await _thread_gate(_never).evaluate("run_shell", {"command": '"$TOOL" x'})
+
+    assert decision is not None
+    assert not decision.approved
+
+
+def test_after_outside_text_a_protected_folder_does_not_hide_the_rest() -> None:
+    with judging_after(True):
+        request = classify_destructive_tool_call("run_shell", {"command": 'ls .vscode/; "$TOOL" x'})
+
+    assert request is not None
+    assert UNREADABLE_COMMAND_CATEGORY in request.categories
+
+
+@pytest.mark.asyncio
+async def test_a_kind_that_needs_two_people_counts_wherever_it_stands() -> None:
+    asked: list[ApprovalRequest] = []
+
+    async def _ask(request: ApprovalRequest) -> AccessAnswer:
+        asked.append(request)
+        return AccessAnswer(approved=False)
+
+    gate = access_gate(
+        _ask,
+        level=lambda: "auto",
+        work_dir=".",
+        reversible=True,
+        categories=set(),
+        patterns=[],
+        always_ask=lambda category: category == "git_reset_hard",
+    )
+
+    await gate.evaluate("run_shell", {"command": _MIXED})
+
+    assert len(asked) == 1
+
+
+def test_a_person_must_cover_every_kind_of_a_request() -> None:
+    reviewer = Answerer("r", "R", "collaborator", "review")
+    round_ = ApprovalRound(
+        "digest", "file_deletion", [reviewer], also_categories=("git_force_push",)
+    )
+
+    assert not round_.asked
 
 
 def _no_parser() -> Any:

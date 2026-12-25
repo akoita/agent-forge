@@ -126,6 +126,8 @@ class ApprovalRound:
     candidates: Iterable[Answerer]
     needs_two: bool = False
     asked_by: str = ""
+    #: Kinds the same call also does; a person must cover each of them.
+    also_categories: tuple[str, ...] = ()
     outcome: Outcome = "pending"
     records: list[dict[str, Any]] = field(default_factory=list)
     _asked: dict[str, Answerer] = field(default_factory=dict)
@@ -134,7 +136,8 @@ class ApprovalRound:
     def __post_init__(self) -> None:
         """Keep the candidates this request goes to."""
         for person in self.candidates:
-            if not covers(person.ceiling, self.category):
+            kinds = (self.category, *self.also_categories)
+            if not all(covers(person.ceiling, kind) for kind in kinds):
                 continue
             if self.needs_two and person.id == self.asked_by:
                 continue
