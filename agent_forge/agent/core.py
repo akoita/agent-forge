@@ -950,9 +950,7 @@ async def _run_loop_iterations(
             cancellation_token=cancellation_token,
             allow_parallel_tools=provider_caps.parallel_tool_calls,
         )
-        if stopped:
-            return
-        if await _stop_on_refusals(run, journal, on_checkpoint, event_bus):
+        if stopped or await _stop_on_refusals(run, journal, on_checkpoint, event_bus):
             return
         _append_status_line(run, tracker, time.monotonic() - loop_started)
         consecutive_failures = _update_consecutive_failures(

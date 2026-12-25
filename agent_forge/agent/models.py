@@ -132,7 +132,8 @@ class AgentRun:
     contract_evaluation: ContractEvaluation | None = None
     context_stats: dict[str, Any] = field(default_factory=dict)
     task_images: list[ImageContent] = field(default_factory=list)
-    refusals: Refusals = field(default_factory=Refusals)
+    #: Actions refused in this run; not a constructor argument.
+    refusals: Refusals = field(default_factory=Refusals, init=False)
 
 
 def _zero_usage() -> TokenUsage:
