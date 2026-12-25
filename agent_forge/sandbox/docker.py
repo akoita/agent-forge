@@ -55,6 +55,7 @@ from agent_forge.sandbox.image_build import BUNDLED_DOCKERFILES, image_freshness
 from agent_forge.sandbox.network_policy import EgressPolicy, resolve_egress_policy
 from agent_forge.sandbox.orphans import OWNER_LABEL, owner_label, reap_orphaned_sandboxes_once
 from agent_forge.sandbox.output_stream import OutputSink, current_sink, threadsafe_sink
+from agent_forge.sandbox.passwd_view import write_container_passwd
 from agent_forge.sandbox.ports import (
     RELAY_SCRIPT,
     STOP_LISTENER_SCRIPT,
@@ -125,6 +126,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         self._sessions: DockerSessionManager | None = None
         self._repo_path: str | None = None
         self._setup_cache_dir: str | None = None
+        self._passwd_path: str | None = None
         self._repo_real: str | None = None
         self._requested_binds: list[Bind] = []
         self._mounts_confirmed = True
@@ -355,6 +357,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         published_ports = self._resolve_published_ports(cfg)
         await self._start_egress_proxy(cfg, repo_path)
         try:
+            self._passwd_path = await asyncio.to_thread(self._write_passwd, cfg)
             image = await self._prepare_image(cfg, repo_path)
             self._setup_cache_dir = (
                 await self._run_setup_phase(repo_path, image, cfg)
@@ -363,14 +366,14 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             )
         except BaseException:
             await self._stop_egress_proxy()
-            self._cleanup_setup_cache()
+            self._cleanup_host_files()
             raise
 
         try:
             neighbours = await asyncio.to_thread(self._neighbours, frozenset())
         except MountsRefusedError:
             await self._stop_egress_proxy()
-            self._cleanup_setup_cache()
+            self._cleanup_host_files()
             self._state = SandboxState.STOPPED
             raise
         run_kwargs = self._build_container_run_kwargs(
@@ -409,7 +412,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             except MountsRefusedError:
                 # Final: the same request would meet the same folder.
                 await self._stop_egress_proxy()
-                self._cleanup_setup_cache()
+                self._cleanup_host_files()
                 self._state = SandboxState.STOPPED
                 raise
             except (APIError, Exception) as exc:  # noqa: BLE001
@@ -427,7 +430,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
                     await asyncio.sleep(_START_RETRY_DELAY_S)
 
         await self._stop_egress_proxy()
-        self._cleanup_setup_cache()
+        self._cleanup_host_files()
         self._state = SandboxState.STOPPED
         if last_exc is not None and _is_missing_image_error(last_exc):
             msg = (
@@ -726,17 +729,37 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             except APIError as remove_exc:
                 logger.warning("container_force_remove_error", error=str(remove_exc))
 
-    def _cleanup_setup_cache(self) -> None:
+    def _cleanup_host_files(self) -> None:
         if self._setup_cache_dir is not None:
             shutil.rmtree(self._setup_cache_dir, ignore_errors=True)
             self._setup_cache_dir = None
+        if self._passwd_path is not None:
+            shutil.rmtree(os.path.dirname(self._passwd_path), ignore_errors=True)
+            self._passwd_path = None
+
+    def _write_passwd(self, cfg: SandboxConfig) -> str:
+        """Write the user database that the setup container and the sandbox both show."""
+        use_cache = bool(
+            cfg.setup_command.strip() or cfg.toolchain_pins or cfg.writable_cache_mounts
+        )
+        home = self._build_environment(cfg, use_cache=use_cache)["HOME"]
+        try:
+            workspaces = live_workspaces.live_paths(None)
+        except OSError as exc:
+            msg = f"The sandbox could not find out which other sandboxes are running: {exc}"
+            raise MountsRefusedError(msg) from exc
+        if self._repo_real is not None:
+            workspaces.append(self._repo_real)
+        return write_container_passwd(
+            self._host_uid, self._host_gid, home, [os.path.realpath(path) for path in workspaces]
+        )
 
     async def stop(self) -> None:
         """Stop and remove the sandbox container."""
         if self._container is None:
             self._forget_live()
             await self._stop_egress_proxy()
-            self._cleanup_setup_cache()
+            self._cleanup_host_files()
             self._state = SandboxState.STOPPED
             return
 
@@ -748,7 +771,7 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             self._repo_path = None
             self._forget_live()
             await self._stop_egress_proxy()
-            self._cleanup_setup_cache()
+            self._cleanup_host_files()
             self._shell = "bash"
             self._state = SandboxState.STOPPED
             logger.info("sandbox_stopped")
@@ -1102,6 +1125,9 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
             Bind(host, f"{cfg.workspace_path}/{rel}", read_only, walk=os.path.join(root, rel))
             for host, rel, read_only in inside
         )
+        if self._passwd_path is not None:
+            # Programs that ask the user database for their home find the sandbox HOME.
+            outside(self._passwd_path, container_mounts.USER_DATABASE, read_only=True)
         return binds
 
     def _daemon_is_local(self) -> bool:

@@ -57,7 +57,7 @@ In a folder that is not a repository, the thread works on Studio's private copy 
 | cookie | Docker | registries, off | landed, landed | |
 | cobra | Docker | registries, off | **failed** twice | Setup installs the oldest Go the project supports: [#982](https://github.com/akoita/agent-forge/issues/982). Not run to the end: this machine cannot reach the download hosts |
 | hexyl | Docker | registries, off | landed, landed | |
-| commons-csv | Docker | registries, off | **needs_you** twice | The build tool finds no writable home: [#980](https://github.com/akoita/agent-forge/issues/980) |
+| commons-csv | Docker | registries, off | **needs_you** twice | The build tool does not read the proxy from `HTTPS_PROXY`, so it downloads nothing. In the first run it stopped earlier, at a home it could not write to |
 
 Containers started normally after the folder check of 0.25.2: 20 on the stock image and 4 on a project's own image, none refused and none left behind.
 
@@ -67,12 +67,13 @@ Containers started normally after the folder check of 0.25.2: 20 on the stock im
 | --- | --- | --- |
 | Go tests in Docker | Tests are compiled into the temporary folder and run from there. `/tmp` is 128 MB and its files cannot be run | `TMPDIR` is `/cache/tmp` when the package cache is mounted. Files could already be run from `/cache` |
 | cobra in Docker | The thread failed with no reason: a reason that quotes a command with its flags was dropped as command-line advice | A reason with nothing else in it is kept |
+| commons-csv in Docker | The build tool takes its home from the user database, which named a read-only folder | The container's `/etc/passwd` names the sandbox `$HOME` |
 
 ### Open problems
 
 | Problem | Issue |
 | --- | --- |
-| Docker: a program that reads the home folder from the user database cannot write there | [#980](https://github.com/akoita/agent-forge/issues/980) |
+| Docker: a build tool that ignores `HTTPS_PROXY` reaches no host until the project configures it | Known limit |
 | Docker: a thread that starts offline has only `/tmp` for downloads and builds | [#981](https://github.com/akoita/agent-forge/issues/981) |
 | Docker: the oldest version a `go.mod` supports is installed as a pinned toolchain | [#982](https://github.com/akoita/agent-forge/issues/982) |
 | Docker: a devcontainer's lifecycle commands are not run, and nothing says so | [#983](https://github.com/akoita/agent-forge/issues/983) |

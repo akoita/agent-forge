@@ -63,6 +63,9 @@ PROBE_ENVIRONMENT: Final[dict[str, str]] = {
     "CDPATH": "",
 }
 
+USER_DATABASE: Final = "/etc/passwd"
+"""Where a container shows the user database written for it."""
+
 _TABLE_MARK: Final = "M "
 _STAT_MARK: Final = "S "
 _STAT_FIELDS: Final = 4  # index, mode (hex), device, inode
@@ -335,6 +338,12 @@ def refusal(
         return (
             "The sandbox could not read what is mounted in its new container, so the "
             "container was stopped. Start it again."
+        )
+    if verdict.wrong == (USER_DATABASE,):
+        return (
+            f"The container image does not let the sandbox replace {USER_DATABASE}, so the "
+            f"container was stopped. Use an image in which {USER_DATABASE} is a plain file, "
+            "not a link."
         )
     if verdict.wrong:
         return (

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import stat
 import subprocess
 import threading
@@ -369,6 +370,19 @@ def _client_with(container: MagicMock, *, system: str = "Ubuntu 24.04") -> Magic
     client.containers.list.return_value = []
     client.api.base_url = "http+docker://localhost"
     client.info.return_value = {"OperatingSystem": system, "NCPU": 8}
+    answer = container.exec_run.return_value
+
+    def _with_user_database(*_args: object, **_kwargs: object) -> MagicMock:
+        """Add the generated user database, mounted as requested, to the printed table."""
+        printed = answer.output[0].decode()
+        if not printed.startswith("M "):
+            return answer
+        mounts = client.containers.run.call_args.kwargs["mounts"]
+        (source,) = [m["Source"] for m in mounts if m["Target"] == "/etc/passwd"]
+        line = f"M 99 1 8:1 {os.path.realpath(source)} /etc/passwd ro - ext4 d ro\n"
+        return MagicMock(exit_code=0, output=((line + printed).encode(), b""))
+
+    container.exec_run.side_effect = _with_user_database
     return client
 
 
@@ -557,8 +571,8 @@ class TestDockerStart:
             release.wait(timeout=10)
             return MagicMock(output=(b"", b""))
 
-        container.exec_run.side_effect = slow_probe
         client = _client_with(container)
+        container.exec_run.side_effect = slow_probe
         with patch("agent_forge.sandbox.docker.docker") as mock_docker:
             mock_docker.from_env.return_value = client
             sandbox = DockerSandbox()

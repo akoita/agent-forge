@@ -25,6 +25,8 @@ All notable changes to Agent Forge are documented in this file.
 - **Compiled tests run in the Docker sandbox:** `TMPDIR` is `/cache/tmp` when the package cache is mounted. Build tools that compile into the temporary folder and run the result failed in `/tmp` with "permission denied" or "no space left on device".
 - **A thread that cannot start says why:** a reason that quotes a command with its flags was dropped, and the thread showed "Failed" with nothing else.
 
+- **Every program finds the same home in the Docker sandbox:** `/etc/passwd` in the container now names the sandbox user, with the sandbox's `$HOME` as home. Tools that ask the user database instead of `$HOME` got a folder they cannot write to. The other users of a custom image, such as `postgres`, are no longer listed there. See [what a sandbox shows](docs/configuration-recipes.md#user-names-in-a-docker-sandbox).
+
 ### Changed
 - **The real-project eval covers the Docker sandbox and folders with several projects:** `--backend docker`, and two folders in the project list. See the [report](docs/eval/real-projects-2026-12.md#docker-sandbox-and-folders-with-several-projects).
 

@@ -313,6 +313,16 @@ This check has not been tested on Docker Desktop yet. On a disk that ignores upp
 
 A Docker daemon on another machine that is reached through a forwarded local socket counts as local, and its starts fail. Reach it with `DOCKER_HOST=ssh://...` or `tcp://...` instead.
 
+### User names in a Docker sandbox
+
+A Docker sandbox replaces the image's `/etc/passwd` with a read-only file of its own, so every program finds the same home, whether it reads `$HOME` or the user database. The file holds two users: `root`, and `sandbox`, your user id with the sandbox's `$HOME`. When Agent Forge runs as root, it holds `root` only.
+
+| You see | What to do |
+| --- | --- |
+| A command cannot find a user of your own image or devcontainer, such as `postgres` | Use the user's number, or run the command as the sandbox user. The sandbox could not switch to that user before either. |
+| "The sandbox cannot use ... as HOME" | Set `HOME` to an absolute path without `:` or control characters. |
+| "The container image does not let the sandbox replace /etc/passwd" | Use an image in which `/etc/passwd` is a plain file, not a link. |
+
 ## Network Modes
 
 `network_mode` (or `--network-mode`) sets what the sandbox can reach. Every mode except `off` is enforced: on Docker the sandbox joins its own `--internal` network with no route to the internet, the LAN or cloud metadata, and its only exit is the host egress proxy.
