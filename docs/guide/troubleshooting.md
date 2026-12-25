@@ -18,6 +18,7 @@ Find the message or the problem, then the fix. Studio's error cards also have bu
 | The agent's sandbox could not start | [Prepare the sandbox](install.md#2-prepare-the-sandbox), then **Try again**. |
 | `setting up uid map: Permission denied` | Ubuntu blocks the sandbox. [Allow it once](../getting-started.md#bubblewrap-fails-on-ubuntu). |
 | Docker is not running | Start Docker, then **Try again**. |
+| A command or a check says `command not found`, and the project has a devcontainer | Its setup steps, such as `postCreateCommand`, do not run in the sandbox. [Install the tools in its image](../configuration-recipes.md#a-devcontainers-setup-steps-do-not-run). |
 | The folder is on a disk that ignores upper and lower case | The sandbox cannot protect a project there, such as one on a Windows drive under `/mnt/c`. Move the project to your Linux home folder, for example `~/projects`, and open it from there. With Docker on a Mac, the default disk is such a disk: use a case-sensitive volume. |
 | A command such as `node` or `java` is not found | Install that tool on your computer. On Windows, install it in Ubuntu. If it already works in your terminal, close Studio and open it again: Studio reads where your tools are when it starts. |
 | A program such as `git` was "found only inside the project" | Agent Forge does not start a program from a folder the agent can write. Install it outside the project, or start Agent Forge from a terminal where the project's own environment is not active. |

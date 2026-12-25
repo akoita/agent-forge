@@ -18,6 +18,9 @@ All notable changes to Agent Forge are documented in this file.
 - **Try the Rust sandbox launcher on Linux (experimental):** set `launcher = "forge"` under `[sandbox]`, or `AGENT_FORGE_SANDBOX_LAUNCHER=forge`, and `forge-sandbox` starts each command of the OS sandbox in place of bubblewrap. When the binary is missing or cannot run, bubblewrap is used and `agent-forge doctor` says why. Releases now include a Linux wheel for x86-64 and for ARM64 that holds the binary. Bubblewrap stays the default. `SandboxConfig` gains a last, optional `launcher` field. See [forge-sandbox](docs/features/forge-sandbox.md).
 
 ### Fixed
+- **A verified run keeps the files of a repository made during it:** when the agent created a git repository in a subfolder, `agent-forge run --verify` lost its files without a word, or stopped with git's own message. The files are now in the patch as plain files, up to 50 MB; above that the check fails and names the folders. A folder that holds several repositories also starts with all its files. `/check` in the terminal chat leaves out repositories of your own inside the project, and names them.
+- **The oldest version a project supports is no longer installed in Docker:** the version in `go.mod` was installed as if the project had pinned it. The project now runs on the image's toolchain. Versions pinned in `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version` and `rust-toolchain.toml` are installed as before.
+- **You are told which devcontainer setup steps did not run:** the Docker sandbox uses a devcontainer's image and environment, not its `features` or commands such as `onCreateCommand`. The agent, Studio's turn receipt and a failed check now name the skipped steps. See [how to add the tools](docs/configuration-recipes.md#a-devcontainers-setup-steps-do-not-run).
 - **Studio answers while it prepares a folder for threads:** just after Studio opened on a Mac, saving an API key could wait several seconds for that work. Studio now answers other requests meanwhile.
 - **A thread that just merged is not reported as waiting:** a thread that merged while its state was being read could show for a moment as ready, waiting for you.
 - **Git works in the repositories inside a folder:** in a folder that holds several repositories, a Super-Agent thread and its check now see each one as a repository with one commit, its files as the thread started. Builds that look for `.git` no longer fail there. The history is not copied, and Studio says so. On macOS the git data is still missing, and the worker is told. See [ADR-078](docs/adr/078-threads-see-repositories-inside-a-folder.md).
@@ -27,6 +30,7 @@ All notable changes to Agent Forge are documented in this file.
 - **Typed commands are checked:** text an agent types into a running terminal session is checked like any other command.
 
 ### Changed
+- **Fewer repeated questions about new files ([guide](docs/guide/stay-in-control.md#answer-a-request)):** after you leave new editor settings or hooks out 3 times in one turn, more of them stay out without a question, and the turn receipt lists them.
 - **More questions after outside text ([guide](docs/guide/stay-in-control.md#after-the-agent-reads-outside-text)):** once an agent has read a web page, a connected service, an MCP server or the output of a command run with the internet open, it asks you before it opens the internet or pushes, at every level. With nobody to answer, the request is refused.
 
 ### Security

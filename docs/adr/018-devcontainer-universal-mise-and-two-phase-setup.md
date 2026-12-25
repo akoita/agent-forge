@@ -11,7 +11,7 @@ Per-language images cannot cover every language version matrix or project-specif
 ## Decision
 
 1. **Repo-defined devcontainers and Dockerfiles (`agent_forge/sandbox/devcontainer.py`):**
-   - `discover_devcontainer` parses JSONC `.devcontainer/devcontainer.json` or `.devcontainer.json`, resolving `image` or `build` (`dockerfile`, `context`, `args`, `target`), `containerEnv` (sanitized via `sanitize_sandbox_env`), and `postCreateCommand`.
+   - `discover_devcontainer` parses JSONC `.devcontainer/devcontainer.json` or `.devcontainer.json`, resolving `image` or `build` (`dockerfile`, `context`, `args`, `target`) and `containerEnv` (sanitized via `sanitize_sandbox_env`). `features` and the lifecycle commands are not applied: they are project code that usually needs the network. Their names, never their text, go to the agent, the receipt and a failed check (#983).
    - `resolve_dockerfile_spec` and `ensure_dockerfile_image` validate that repo Dockerfiles and build contexts do not escape the repo root, tag images deterministically (`agent-forge-repo:<sha256[:12]>`), and build on cache miss via the Docker SDK.
    - Precedence in `build_sandbox_config`: explicit `sandbox.dockerfile` > custom `sandbox.image` or explicit `sandbox.toolchain != "auto"` > `.devcontainer` > automatic ecosystem detection.
 2. **Universal `mise` runtime (`agent_forge/sandbox/Dockerfile.universal`):**

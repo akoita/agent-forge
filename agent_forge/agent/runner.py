@@ -33,7 +33,7 @@ from agent_forge.sandbox.devcontainer import (
 from agent_forge.sandbox.factory import workspace_dir_for
 from agent_forge.sandbox.limits import resolve_cpu_limit
 from agent_forge.sandbox.network_policy import describe_egress
-from agent_forge.sandbox.project_toolchains import describe_toolchains, detect_tool_pins
+from agent_forge.sandbox.project_toolchains import describe_tools, detect_tool_pins
 from agent_forge.sandbox.toolchain import (
     DEFAULT_SANDBOX_IMAGE,
     TOOLCHAIN_IMAGES,
@@ -237,7 +237,7 @@ def _resolve_sandbox_source(
     toolchain: str,
     dockerfile: str,
     repo_path: str | Path | None,
-) -> tuple[str, str, str, str, dict[str, str], str | None, dict[str, str]]:
+) -> tuple[str, str, str, str, dict[str, str], str | None, dict[str, str], tuple[str, ...]]:
     """Resolve runtime image/toolchain/dockerfile with explicit-over-devcontainer precedence."""
     if dockerfile and repo_path is not None:
         spec = resolve_dockerfile_spec(repo_path, dockerfile)
@@ -249,6 +249,7 @@ def _resolve_sandbox_source(
             dict(spec.build_args),
             spec.build_target,
             {},
+            (),
         )
 
     if (raw_image and raw_image != DEFAULT_SANDBOX_IMAGE) or toolchain != "auto":
@@ -257,7 +258,7 @@ def _resolve_sandbox_source(
             toolchain=toolchain,
             repo_path=repo_path,
         )
-        return resolved_image, resolved_toolchain, dockerfile, "", {}, None, {}
+        return resolved_image, resolved_toolchain, dockerfile, "", {}, None, {}, ()
 
     if repo_path is not None:
         dc_spec = discover_devcontainer(repo_path)
@@ -273,16 +274,17 @@ def _resolve_sandbox_source(
                     dict(dc_spec.build_args),
                     dc_spec.build_target,
                     env_vars,
+                    dc_spec.skipped,
                 )
             if dc_spec.image:
-                return dc_spec.image, "devcontainer", "", "", {}, None, env_vars
+                return dc_spec.image, "devcontainer", "", "", {}, None, env_vars, dc_spec.skipped
 
     resolved_image, resolved_toolchain = resolve_sandbox_image(
         raw_image,
         toolchain=toolchain,
         repo_path=repo_path,
     )
-    return resolved_image, resolved_toolchain, dockerfile, "", {}, None, {}
+    return resolved_image, resolved_toolchain, dockerfile, "", {}, None, {}, ()
 
 
 def build_sandbox_config(
@@ -324,6 +326,7 @@ def build_sandbox_config(
         build_args,
         build_target,
         env_vars,
+        devcontainer_skipped,
     ) = _resolve_sandbox_source(
         raw_image=cfg.sandbox.image,
         toolchain=toolchain,
@@ -351,6 +354,7 @@ def build_sandbox_config(
         launcher="forge" if getattr(cfg.sandbox, "launcher", "bwrap") == "forge" else "bwrap",
         toolchain=resolved_toolchain,
         toolchain_pins=toolchain_pins,
+        devcontainer_skipped=list(devcontainer_skipped),
         dockerfile=resolved_dockerfile,
         build_context=build_context,
         build_args=build_args,
@@ -515,12 +519,7 @@ def render_task_system_prompt(
 
     tool_definitions = tools.list_definitions()
     network_egress = describe_egress(sandbox_config, repo_path)
-    toolchains = describe_toolchains(
-        sandbox_config.backend,
-        sandbox_config.image,
-        sandbox_config.toolchain,
-        sandbox_config.toolchain_pins,
-    )
+    toolchains = describe_tools(sandbox_config)
     if report_schema is not None:
         return build_hosted_system_prompt(
             task,

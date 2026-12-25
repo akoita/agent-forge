@@ -352,6 +352,7 @@ def describe_outcome(result: VerificationResult) -> str:
     lines = [head]
     if result.spec is not None:
         lines += [f"{label}: {text}" for label, text in result.spec.summary()]
+    lines += result.notes
     if result.stderr.strip():
         lines += ["", result.stderr.rstrip()]
     return "\n".join(lines)
