@@ -5,6 +5,7 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Incidents get a failing test before the fix ([guide](docs/guide/terminal.md#report-an-incident)):** an issue labelled `agent-forge` and `incident` becomes two Super-Agent tickets. The first may only add a test, which must fail on the code as it is. The second fixes the code and may not edit or delete a test. Change the label with `super_agent.incident_label`; `""` turns it off. See [incident to verified fix](docs/features/incident-to-fix.md).
 
 - **Lane rules in the policy file ([guide](docs/guide/terminal.md#decide-what-lands-without-you)):** `[lanes]` in a project's `.agent-forge/policy.toml` sets the risk lanes and their rules, so one file holds protected paths, the change budget and what waits for a person. `.agent-forge/lanes.toml` still works; setting lanes in both is an error.
 - **Super-Agent threads respect protected files ([guide](docs/guide/super-agent.md#protect-your-tests)):** a thread that changes a file listed in `protected_paths` under `[verify]` cannot land until you allow it. With `compare_original_tests = true`, a finished thread also says which edited tests fail in their original version.

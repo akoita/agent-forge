@@ -118,6 +118,15 @@ Each issue becomes one ticket the first time, linked to the issue. Run it again 
 
 Expected result: a line per new issue, such as `Issue #12: 1 ticket(s), 1 admitted, 0 waiting on you.` See the tickets with `agent-forge super status`, and what waits on you with `agent-forge super inbox`.
 
+### Report an incident
+
+Something broke? Give its issue a second label, `incident`. The intake then makes two pieces of work instead of one:
+
+1. **A test that fails because of the incident.** It may only add test files, and your check must fail with it and pass without it.
+2. **The fix.** Your check must pass, and the fix may not edit or delete a test.
+
+So you get a fix that is proven against a test you saw fail first. This needs `verify_command` under `[super_agent]`: without it the issue is left alone and the intake says so. [How it decides](../features/incident-to-fix.md).
+
 To tell each issue how its work went, run:
 
 ```bash

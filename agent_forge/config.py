@@ -328,6 +328,9 @@ class SuperAgentSettings(BaseModel):
     approval_mode: Literal["auto", "prompt", "deny"] = "prompt"
     #: Issues with this label enter the ticket ledger through `agent-forge super intake` (#840).
     intake_label: str = "agent-forge"
+    #: An intake issue that also has this label is an incident: its first ticket adds
+    #: a test that fails, its second fixes the code (#863). Empty turns this off.
+    incident_label: str = "incident"
     #: Who you are in the per-person queue (#842): a login or name that issue
     #: assignees and lane owners use. Empty shows every open decision.
     person: str = ""

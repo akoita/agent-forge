@@ -233,6 +233,8 @@ class IntakeResult:
     cancelled_ticket_ids: list[str] = field(default_factory=list)
     already_known: list[int] = field(default_factory=list)
     skipped_closed: list[int] = field(default_factory=list)
+    incidents_without_check: list[int] = field(default_factory=list)
+    """Incident issues left for later: no verify command could show a failing test (#863)."""
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-ready summary."""
@@ -241,6 +243,7 @@ class IntakeResult:
             "cancelled_ticket_ids": self.cancelled_ticket_ids,
             "already_known": self.already_known,
             "skipped_closed": self.skipped_closed,
+            "incidents_without_check": self.incidents_without_check,
         }
 
 
@@ -303,6 +306,8 @@ async def sync_issues(
     source: IssueSource,
     *,
     label: str,
+    incident_label: str = "",
+    verify_command: str = "",
 ) -> IntakeResult:
     """Bring the issues labelled *label* into the router's ledger, once each.
 
@@ -310,10 +315,15 @@ async def sync_issues(
         router: Plans and admits each new issue into its ledger.
         source: Where the issues come from.
         label: Only issues with this label are read; others are never routed.
+        incident_label: An issue that also has this label becomes a failing-test
+            ticket and a fix ticket (#863). Empty treats every issue alike.
+        verify_command: The folder's check, which an incident's test step needs.
 
     Returns:
         What was created, cancelled and left alone.
     """
+    from agent_forge.orchestration.incident_intake import is_incident, route_incident
+
     cleaned = label.strip()
     if not cleaned:
         raise ValueError("The intake label must not be empty.")
@@ -335,19 +345,33 @@ async def sync_issues(
         if known:
             result.already_known.append(issue.number)
             continue
-        route = await router.route_input(
-            issue_request_text(issue),
-            source="issue",
-            idempotency_key=issue.key,
-            metadata={
-                ISSUE_METADATA_KEY: issue.link(),
-                # Risk lanes route on these (#841).
-                "labels": list(issue.labels),
-                # The per-person queue asks them (#842).
-                "owners": list(issue.assignees),
-            },
-            whole=True,
-        )
+        metadata = {
+            ISSUE_METADATA_KEY: issue.link(),
+            # Risk lanes route on these (#841).
+            "labels": list(issue.labels),
+            # The per-person queue asks them (#842).
+            "owners": list(issue.assignees),
+        }
+        incident = is_incident(issue, incident_label)
+        if incident and not verify_command.strip():
+            result.incidents_without_check.append(issue.number)
+            continue
+        if incident:
+            route = await route_incident(
+                router,
+                issue,
+                issue_request_text(issue),
+                verify_command=verify_command,
+                metadata=metadata,
+            )
+        else:
+            route = await router.route_input(
+                issue_request_text(issue),
+                source="issue",
+                idempotency_key=issue.key,
+                metadata=metadata,
+                whole=True,
+            )
         for ticket in route.tickets:
             ledger.update_ticket_metadata(ticket.ticket_id, {ISSUE_METADATA_KEY: issue.link()})
         result.created.append(
@@ -357,6 +381,7 @@ async def sync_issues(
                 "ticket_ids": [t.ticket_id for t in route.tickets],
                 "admitted_ids": list(route.admitted_ids),
                 "blocked_ids": list(route.blocked_ids),
+                "incident": incident,
             }
         )
     return result
