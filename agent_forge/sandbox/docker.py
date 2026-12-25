@@ -1231,22 +1231,10 @@ class DockerSandbox(SessionDelegateMixin, LiveRecordMixin, Sandbox):
         live = [*neighbours, *await asyncio.to_thread(self._neighbours, own)]
         root = binds[0].walk
         outside = [bind.walk for bind in binds[1:] if not bind.walk.startswith(root + os.sep)]
-        above = live_workspaces.above(live, [root, *outside])
-        # A linked worktree also shows the main project's ``.git``, at its own path. A
-        # sandbox on exactly that project mounts its ``.git`` onto itself, so it cannot
-        # rename it. Folders further up still count. Not covered: a sandbox that began
-        # before the project had a ``.git`` does not hold it.
         git_bind = next((bind for bind in binds[1:] if bind.target == bind.source), None)
-        if git_bind is not None:
-            parts = git_bind.walk.split(os.sep)
-            last = max((i for i, part in enumerate(parts) if part == ".git"), default=0)
-            owner = os.sep.join(parts[:last]) if last else None
-            others = [path for path in outside if path != git_bind.walk]
-            above = [
-                path
-                for path in above
-                if path != owner or live_workspaces.above([path], [root, *others])
-            ]
+        above = live_workspaces.able_to_rename(
+            live, root, outside, git_dir=git_bind.walk if git_bind is not None else None
+        )
         problem = container_mounts.refusal(
             verdict,
             local_daemon=await asyncio.to_thread(self._daemon_is_local),
