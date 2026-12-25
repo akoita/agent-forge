@@ -391,6 +391,10 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 ticket.ticket_id,
                 TicketState.FAILED,
                 blocked_reason=worker_res.error or "Read-only worker failed.",
+                # A command here can be refused too: the user decides what happens next.
+                metadata_update={
+                    "stopped_on_refusals": bool(worker_res.metadata.get("stopped_on_refusals"))
+                },
             )
             await self._emit_ticket_state(
                 EventType.SUPER_TICKET_FAILED, failed, {"error": worker_res.error}
