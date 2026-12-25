@@ -82,7 +82,7 @@ A file is named by its path, with or without its extension, by that path written
 ## Where the code is
 
 - The ticket and its instructions: [`incident_intake.py`](../../agent_forge/orchestration/incident_intake.py), called from the issue intake. The report reaches the worker as quoted text.
-- The rules: `new_tests_fail_first`, `named_additions` and `edited_existing_tests` in [`super_agent_guards.py`](../../agent_forge/orchestration/super_agent_guards.py), applied by `verify_patch_independently`. A ticket asks for them with `metadata.check_mode = "test_first"`.
+- The rules: `new_tests_fail_first`, `named_additions` and `edited_existing_tests` in [`super_agent_guards.py`](../../agent_forge/orchestration/super_agent_guards.py), applied by `verify_patch_independently`. A ticket asks for them with `metadata.check_mode = "new_tests_fail_first"`.
 
 ## How to test it
 

@@ -44,9 +44,11 @@ from agent_forge.orchestration.super_agent_guards import (
     changed_files,
     check_mode,
     edited_existing_tests,
+    named_like_command,
     new_tests,
     new_tests_fail_first,
     original_tests,
+    removed_code,
     restore_originals,
     tamper_summary,
 )
@@ -60,8 +62,10 @@ from agent_forge.tools.report_problem import has_environment_problem, problems_f
 from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY, RequestHostAccessTool
 
 if TYPE_CHECKING:
+    from agent_forge.agent.command_names import NamedLikeCommand
     from agent_forge.agent.frozen_spec import SpecOutcome
     from agent_forge.agent.original_tests import OriginalTests
+    from agent_forge.agent.removed_code import RemovedCode
     from agent_forge.config import VerifySettings
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.events import EventBus
@@ -281,6 +285,8 @@ class TicketVerificationResult:
     """How the change did against the approved spec, when the input has one."""
     original_tests: OriginalTests | None = None
     """What the originals of the tests this change edited say; ``None`` when not compared."""
+    named_like_command: NamedLikeCommand | None = None
+    """What a passing change adds under a name its check commands use; ``None`` when nothing."""
 
 
 @dataclass(frozen=True)
@@ -799,13 +805,14 @@ def _protected_change(
 ) -> tuple[dict[str, str], TicketVerificationResult | None]:
     """Return what the candidate changes, and a failed result when the user protects it.
 
-    Without *rules* nothing is listed, unless *always*: a check mode needs the list.
+    Without *rules*, a list that cannot be made is left empty, unless *always*: a check
+    mode needs the list, so its failure ends the check.
     """
-    if rules is None and not always:
-        return {}, None
     try:
         changed = changed_files(checkout, candidate.base_revision, candidate.patch)
     except (GuardError, OSError, subprocess.TimeoutExpired) as exc:
+        if rules is None and not always:
+            return {}, None
         return {}, TicketVerificationResult(
             passed=False,
             summary="Could not list the files the change touches.",
@@ -909,10 +916,16 @@ async def _check_command(
             passed=False, summary=NO_VERIFIER_SUMMARY, reason="no_verifier"
         )
     deadline = time.monotonic() + candidate.limit
+    # Read before the check runs: the check could alter the files.
+    removed = await asyncio.to_thread(
+        removed_code, changed, rules, checkout, candidate.base_revision
+    )
     own = await candidate.run(checkout, candidate.command, candidate.limit)
     if not own.passed or rules is None:
         return own
-    return await _with_original_tests(own, candidate, changed, rules, checkout.parent, deadline)
+    return await _with_original_tests(
+        own, candidate, changed, rules, removed, checkout.parent, deadline
+    )
 
 
 async def _with_original_tests(
@@ -920,6 +933,7 @@ async def _with_original_tests(
     candidate: _Candidate,
     changed: dict[str, str],
     rules: VerifySettings,
+    removed: RemovedCode | None,
     folder: Path,
     deadline: float,
 ) -> TicketVerificationResult:
@@ -941,7 +955,9 @@ async def _with_original_tests(
             done = await candidate.run(fresh, candidate.command, limit)
             return ExecResult(done.exit_code or 0, done.stdout, done.stderr)
 
-    compared = await original_tests(changed, rules, _run_with_originals, deadline=deadline)
+    compared = await original_tests(
+        changed, rules, _run_with_originals, deadline=deadline, removed=removed
+    )
     if compared is None:
         return passed
     summary = f"{passed.summary}. Original tests: {compared.summary()}"
@@ -1008,19 +1024,49 @@ async def verify_patch_independently(
         if decided is not None:
             return decided
 
+        # Read before any check runs: a check could alter the files.
+        alike = await asyncio.to_thread(_named_like_command, candidate, verifier_dir, changed)
+
         judged: TicketVerificationResult | None = None
         if spec is not None:
             write_frozen_files(spec.spec, verifier_dir)
             judged = await _check_spec(spec, verifier_dir, repo_root, base_revision, _run)
             if not judged.passed or (spec.required and not (verifier_fn or cleaned_cmd)):
-                return judged
+                return _with_named_like_command(judged, alike)
         if verifier_fn is not None:
             own = await verifier_fn(ticket, verifier_dir, patch, base_revision)
         else:
             own = await _check_command(candidate, verifier_dir, changed, rules)
         if judged is not None:
             own = replace(own, summary=f"{judged.summary}. {own.summary}", spec=judged.spec)
-        return replace(own, summary=f"{shown}. {own.summary}") if shown else own
+        return _with_named_like_command(_after(shown, own), alike)
+
+
+def _after(shown: str, result: TicketVerificationResult) -> TicketVerificationResult:
+    """Put what a check mode *shown* at the start of *result*'s summary."""
+    return replace(result, summary=f"{shown}. {result.summary}") if shown else result
+
+
+def _named_like_command(
+    candidate: _Candidate, checkout: Path, changed: dict[str, str]
+) -> NamedLikeCommand | None:
+    """List what the candidate adds under a name its spec's or its own command uses."""
+    if not candidate.patch.strip():
+        return None
+    spec = candidate.spec
+    commands = [check.command for check in spec.spec.commands] if spec is not None else []
+    return named_like_command(
+        changed, [*commands, candidate.command], checkout, candidate.base_revision
+    )
+
+
+def _with_named_like_command(
+    result: TicketVerificationResult, alike: NamedLikeCommand | None
+) -> TicketVerificationResult:
+    """Add to a passing *result* what the change adds under a name of its check."""
+    if not result.passed or not alike:
+        return result
+    return replace(result, summary=f"{result.summary}. {alike.summary()}", named_like_command=alike)
 
 
 def _duration(seconds: int) -> str:

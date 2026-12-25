@@ -29,6 +29,8 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.agent.command_names import NAMED_LIKE_COMMAND_KEY, NamedLikeCommand
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
@@ -474,6 +476,11 @@ async def hold_for_person(dispatcher: Any, ticket: Ticket, held: list[Ticket]) -
 
     *dispatcher* supplies ``lanes``, ``ledger``, ``repo_root`` and ``_target_branch``.
     """
+    # Whatever the lane, a person looks at new files named like the check command.
+    alike = NamedLikeCommand.from_record(ticket.metadata.get(NAMED_LIKE_COMMAND_KEY) or None)
+    if alike is not None and alike.waits_for_person and dispatcher.hold_listed_changes:
+        held.append(ticket)
+        return True
     if dispatcher.lanes is None:
         return False
     needs = await needs_person_to_land(
@@ -503,13 +510,18 @@ def ask_person_to_land(
         return
     lines = []
     for ticket in new:
-        lane = (ledger.get_ticket(ticket.ticket_id).metadata.get(LANE_KEY) or {}).get("name", "")
+        metadata = ledger.get_ticket(ticket.ticket_id).metadata
+        alike = NamedLikeCommand.from_record(metadata.get(NAMED_LIKE_COMMAND_KEY) or None)
+        if alike is not None and alike.waits_for_person:
+            lines.append(f"- {ticket.ticket_id} ({ticket.title}): {alike.summary()}")
+            continue
+        lane = (metadata.get(LANE_KEY) or {}).get("name", "")
         lines.append(f"- {ticket.ticket_id} ({ticket.title}): lane {lane}")
     attention.enqueue_escalation(
         ledger,
         kind="review_bundle",
         ticket_ids=[t.ticket_id for t in new],
-        summary=f"{len(new)} checked change(s) wait for you to land them (risk lane).",
+        summary=f"{len(new)} checked change(s) wait for you to land them.",
         detail="\n".join(lines),
     )
 

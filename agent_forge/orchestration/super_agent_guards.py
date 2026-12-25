@@ -16,12 +16,14 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Protocol
 
 from agent_forge.agent.check_integrity import CheckIntegrity, match_paths
+from agent_forge.agent.command_names import NamedLikeCommand, named_like_command_in
 from agent_forge.agent.original_tests import (
     DEFAULT_TEST_PATHS,
     OriginalTests,
     compare_original_tests,
     edited_tests,
 )
+from agent_forge.agent.removed_code import RemovedCode, removed_code_in
 from agent_forge.host_git import isolated_git_env, safe_git_argv
 
 if TYPE_CHECKING:
@@ -109,18 +111,56 @@ async def original_tests(
     run_with_originals: RunWithOriginals,
     *,
     deadline: float,
+    removed: RemovedCode | None = None,
 ) -> OriginalTests | None:
     """Check a passing change with the originals of the tests it edits.
 
     Returns ``None`` when the user did not ask for the comparison or the change
-    edits no existing test.
+    edits no existing test. With *removed*, from :func:`removed_code`, an
+    original that uses code the change moved or removed is reported apart.
     """
-    if not rules.compare_original_tests:
-        return None
-    edited = edited_tests(changed, [*rules.test_paths, *rules.protected_paths])
+    edited = _edited_tests(changed, rules)
     if not edited:
         return None
-    return await compare_original_tests(edited, run_with_originals, deadline=deadline)
+    return await compare_original_tests(
+        edited, run_with_originals, deadline=deadline, removed=removed
+    )
+
+
+def _edited_tests(changed: dict[str, str], rules: VerifySettings) -> list[str]:
+    """The existing tests the change edits, when the user asked to compare them."""
+    if not rules.compare_original_tests:
+        return []
+    return edited_tests(changed, [*rules.test_paths, *rules.protected_paths])
+
+
+def named_like_command(
+    changed: dict[str, str], commands: list[str], checkout: Path, base_revision: str
+) -> NamedLikeCommand | None:
+    """Return what the change adds under a name its check *commands* use, if anything.
+
+    Call it before a check runs in *checkout*. An empty *changed* means the
+    files of the change could not be listed, which is said too.
+    """
+    if not any(commands):
+        return None
+    if not changed:
+        return NamedLikeCommand(unknown=True)
+    return named_like_command_in(
+        checkout, commands, changed, lambda *args: _git(checkout, *args), base_revision
+    )
+
+
+def removed_code(
+    changed: dict[str, str], rules: VerifySettings | None, checkout: Path, base_revision: str
+) -> RemovedCode | None:
+    """Read what the change in *checkout* removed; call it before a check runs there."""
+    edited = _edited_tests(changed, rules) if rules is not None else []
+    if not edited:
+        return None
+    return removed_code_in(
+        checkout, changed, edited, lambda path: _git(checkout, "show", f"{base_revision}:{path}")
+    )
 
 
 # --- An incident's two steps: a test that fails first, then a fix that keeps the tests (#863) ---

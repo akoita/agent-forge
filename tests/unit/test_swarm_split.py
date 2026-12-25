@@ -446,6 +446,38 @@ def test_supervisor_runs_a_split_swarm_and_merges_it_once(repo: Path) -> None:
     asyncio.run(scenario())
 
 
+def test_the_super_agent_cannot_land_a_split_swarm_with_a_held_part(repo: Path) -> None:
+    from dataclasses import asdict
+
+    from agent_forge.agent.command_names import NAMED_LIKE_COMMAND_KEY, NamedLikeCommand
+    from agent_forge.super_agent.supervisor import NullSandbox, create_supervisor_registry
+
+    async def scenario() -> None:
+        workers = _Parts(repo, lambda title, _n, _c: {f"{title.lower()}.txt": f"{title}\n"})
+        threads, swarms = _services(workers)
+        tools = create_supervisor_registry(threads, repo, swarms=swarms)
+        sid = (
+            await _run(
+                swarms, repo, [_part("Endpoint", ["endpoint.txt"]), _part("Readme", ["readme.txt"])]
+            )
+        )["id"]
+        ledger, _ = load_super_ledger(repo)
+        part = swarms.detail(repo, sid)["members"][1]["thread_id"]
+        record = asdict(NamedLikeCommand(["readme.txt"]))
+        ledger.update_ticket_metadata(part, {NAMED_LIKE_COMMAND_KEY: record})
+
+        refused = await tools.get("integrate_swarm").execute({"swarm_id": sid}, NullSandbox())
+
+        assert refused.error is not None and "You cannot land this" in refused.error
+        assert "`readme.txt`" in refused.error
+        assert not (repo / "readme.txt").exists()
+        # The user can still land it.
+        await swarms.integrate(repo, sid)
+        assert (repo / "readme.txt").exists()
+
+    asyncio.run(scenario())
+
+
 # -- each part checks only itself (#448) ------------------------------------------
 
 _FOLDER_CHECK = f"{sys.executable} -m unittest discover -s tests"

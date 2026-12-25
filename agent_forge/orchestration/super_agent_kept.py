@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent_forge.agent.command_names import NAMED_LIKE_COMMAND_KEY
 from agent_forge.orchestration.events import EventType
 from agent_forge.orchestration.super_agent import TicketState
 from agent_forge.orchestration.super_agent_work import (
@@ -27,6 +28,7 @@ from agent_forge.orchestration.super_agent_work import (
     _git_sync,
     check_output_tail,
 )
+from agent_forge.orchestration.worktree import IntegrationResult
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -149,6 +151,7 @@ class KeptWorkMixin:
 
     if TYPE_CHECKING:
         ledger: TicketLedger
+        hold_listed_changes: bool
         repo_root: Path
         worktree_manager: WorktreeManager
         _ticket_run_ids: dict[str, str]
@@ -264,6 +267,39 @@ class KeptWorkMixin:
         )
         return TicketDispatchOutcome(ticket=blocked, verification=verification)
 
+    async def _hold_redone(
+        self, ticket: Ticket, run_id: str, finalized: Any, verification: TicketVerificationResult
+    ) -> IntegrationResult | None:
+        """Keep a change redone after a conflict for a person, when it lists new files.
+
+        Returns ``None`` when it may merge: nothing is listed, the run holds no
+        change, or the ticket's record already names the same files, which a
+        person then chose to land.
+        """
+        alike = verification.named_like_command
+        if not self.hold_listed_changes or alike is None:
+            return None
+        if not alike.adds_to(ticket.metadata.get(NAMED_LIKE_COMMAND_KEY)):
+            return None
+        await self.worktree_manager.remove(run_id, delete_branch=False)
+        self.ledger.update_ticket_metadata(
+            ticket.ticket_id,
+            {NAMED_LIKE_COMMAND_KEY: asdict(alike), "redone_branch": finalized.branch},
+        )
+        return IntegrationResult(
+            run_id=run_id,
+            branch=finalized.branch,
+            target_branch="",
+            strategy="merge",
+            status="conflict",
+            detail=(
+                f"The change was redone after the conflict and passed its check, but it was "
+                f"not merged. It is kept on the branch {finalized.branch}. {alike.summary()}. "
+                "Merge that branch yourself to take it, or approve this item to have the "
+                "work done again."
+            ),
+        )
+
     async def _hand_over(
         self,
         verifying: Ticket,
@@ -274,6 +310,7 @@ class KeptWorkMixin:
     ) -> TicketDispatchOutcome:
         """Move a changed ticket to review, marked unchecked when no check finished."""
         compared = verification.original_tests
+        alike = verification.named_like_command
         reason = UNVERIFIED_REASON if verification.reason == "no_verifier" else verification.reason
         if run_id:
             self._ticket_run_ids[verifying.ticket_id] = run_id
@@ -287,6 +324,7 @@ class KeptWorkMixin:
             "verification_exit_code": verification.exit_code if verification.passed else None,
             "worktree_run_id": run_id,
             ORIGINAL_TESTS_KEY: asdict(compared) if compared is not None else {},
+            NAMED_LIKE_COMMAND_KEY: asdict(alike) if alike else {},
         }
         if worker_result is not None:
             update["worker_session_id"] = worker_result.session_id
