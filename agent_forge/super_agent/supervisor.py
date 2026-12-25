@@ -182,6 +182,8 @@ class _ThreadTool(Tool):
         self._always_ask = always_ask
         # Asked on every call: the answer changes when a turn reads outside text.
         self._confirm_landing = confirm_landing or (lambda: False)
+        #: Whether a thread stopped for refusals since the user's message, so this call waits.
+        self.stopped_since_asked: Callable[[], bool] = lambda: False
         #: Whether a call's text holds the words of a thread that read outside text.
         self.holds_outside_text: Callable[[str], bool] = lambda _output: False
 
@@ -208,23 +210,31 @@ class _ThreadTool(Tool):
     @property
     def requires_approval(self) -> bool:
         """Whether the user approves each call."""
-        return self._requires_approval or self._confirm_landing()
+        return self._requires_approval or self._asks_each_time()
 
     @property
     def approval_mode(self) -> str:
         """``prompt`` for tools the user must approve even when approvals are automatic."""
-        return "prompt" if self._always_ask or self._confirm_landing() else "inherit"
+        return "prompt" if self._always_ask or self._asks_each_time() else "inherit"
 
     @property
     def approval_category(self) -> str:
         """Approval category shown to the user."""
-        return LANDING_CATEGORY if self._confirm_landing() else self._category
+        return LANDING_CATEGORY if self._asks_each_time() else self._category
+
+    def _asks_each_time(self) -> bool:
+        return self._confirm_landing() or self.stopped_since_asked()
 
     def approval_summary(self, arguments: dict[str, Any]) -> str:
         """Readable approval prompt."""
-        if self._summary is not None:
-            return self._summary(arguments)
-        return super().approval_summary(arguments)
+        summary = (
+            self._summary(arguments)
+            if self._summary is not None
+            else super().approval_summary(arguments)
+        )
+        if self.stopped_since_asked():
+            return f"A thread stopped after refused actions. {summary}"
+        return summary
 
     async def execute(self, arguments: dict[str, Any], sandbox: Sandbox) -> ToolResult:  # noqa: ARG002
         """Run the action and turn thread errors into tool errors."""
@@ -1302,7 +1312,30 @@ def create_supervisor_registry(
     )
     _register_checkout_tools(registry, acts, confirm_landing)
     _mark_thread_reports(registry, service, acts.workspace)
+    _wait_after_refusals(registry, service, acts.workspace)
     return registry
+
+
+_STARTS_WORK = ("start_thread", "message_thread", "start_swarm")
+
+
+def _wait_after_refusals(registry: ToolRegistry, service: ThreadService, workspace: Path) -> None:
+    """Make new work wait for the user once a thread stopped after refused actions.
+
+    A new run starts its own count, so the Super-Agent does not start one by itself. The
+    registry is built for one turn: only stops during that turn count.
+    """
+
+    def _stopped() -> set[str]:
+        tickets = service.ledger(workspace).list_tickets()
+        return {t.ticket_id for t in tickets if t.metadata.get("stopped_on_refusals")}
+
+    earlier = _stopped()
+    names = {definition.name for definition in registry.list_definitions()}
+    for name in names.intersection(_STARTS_WORK):
+        tool = registry.get(name)
+        if isinstance(tool, _ThreadTool):
+            tool.stopped_since_asked = lambda: bool(_stopped() - earlier)
 
 
 def _mark_thread_reports(registry: ToolRegistry, service: ThreadService, workspace: Path) -> None:

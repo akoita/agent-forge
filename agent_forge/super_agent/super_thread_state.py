@@ -270,6 +270,11 @@ class _ThreadRuntime:
         """The last lines the current command printed."""
         return str((self.progress or {}).get("output_tail") or "")
 
+    def drop_unsent_notes(self) -> str:
+        """Forget the queued messages of a stopped thread, and say what they were."""
+        text, self.pending_notes = "\n".join(self.pending_notes), []
+        return f"Not sent: the thread stopped after refused actions. Send it again:\n{text}"
+
     def new_attempt(self) -> None:
         """Forget what the last attempt was allowed: its sandbox is gone."""
         self.allowed_hosts, self.declined_hosts = [], []

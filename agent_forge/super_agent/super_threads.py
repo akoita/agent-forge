@@ -1266,8 +1266,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         for problem in ticket.metadata.get(REPORTED_PROBLEMS_KEY) or []:
             rt.add("error", f"The worker reported a problem: {problem['detail']}")
         if rt.pending_notes and ticket.metadata.get("stopped_on_refusals"):
-            rt.pending_notes = []
-            rt.add("state", "Not sent: the thread stopped after refused actions. Send it again.")
+            rt.add("state", rt.drop_unsent_notes())
         elif rt.pending_notes and ticket.state not in (TicketState.CANCELLED,):
             notes, rt.pending_notes = rt.pending_notes, []
             with contextlib.suppress(ThreadError):
