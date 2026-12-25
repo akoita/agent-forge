@@ -167,6 +167,7 @@ async def _execute_parallel_read_only_batch(
         results = await asyncio.gather(*coros)
     for (_, tool_call, _), result in zip(pending, results, strict=True):
         note_tool_result(run, tools.get(tool_call.name), sandbox, result)
+        run.refusals.inherit(result)
     if guard is not None:
         # The calls overlapped, so one comparison covers them all.
         results[-1] = await guard.after(

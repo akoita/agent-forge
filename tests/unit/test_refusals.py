@@ -18,6 +18,7 @@ from agent_forge.agent.journal import RunJournal
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.persistence import save_run
 from agent_forge.agent.refusals import CHILD_STOP_KEY, LAST_CHANCE_NOTE, Refusals, refusal_stop
+from agent_forge.agent.tool_execution import _execute_parallel_read_only_batch
 from agent_forge.error_catalog import describe_error
 from agent_forge.llm.base import LLMResponse, Message, Role, TokenUsage, ToolCall
 from agent_forge.tools.base import ToolResult
@@ -257,3 +258,26 @@ def test_a_subagent_stopped_for_refusals_stops_its_parent(child_stop: str, stops
 
     assert bool(refusals.stop_reason()) is stops
     assert (child_stop in refusals.stop_reason()) is True
+
+
+@pytest.mark.asyncio
+async def test_a_subagent_run_beside_another_call_still_stops_its_parent(tmp_path: Path) -> None:
+    stopped = "Stopped after 3 refused actions in a row."
+    tool = AsyncMock()
+    tool.execute.return_value = ToolResult(output="", metadata={CHILD_STOP_KEY: stopped})
+    run = AgentRun(task="Look around", repo_path=str(tmp_path), config=AgentConfig())
+    calls = [ToolCall(id=f"c{i}", name="run_shell", arguments={}) for i in range(2)]
+
+    await _execute_parallel_read_only_batch(
+        run,
+        _build_shell_registry(tool),
+        AsyncMock(),
+        [(i, call, call.id) for i, call in enumerate(calls)],
+        set(),
+        {},
+        journal=RunJournal(run.id, base_dir=tmp_path),
+        event_bus=None,
+        on_checkpoint=None,
+    )
+
+    assert stopped in run.refusals.stop_reason()
