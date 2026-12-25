@@ -650,7 +650,11 @@ class VerificationWorkspace:
                 # Git operations are bounded. Complete each one before removing the workspaces.
                 statuses = self._apply_change(result)
                 if not result.patch and not self._in_place:
-                    return replace(result, reason="empty_patch")
+                    # An agent that only edited frozen checks changed nothing: say which.
+                    spec = self._spec and new_outcome(
+                        self._spec, edited=edited_files(self._spec, self.workspace)
+                    )
+                    return replace(result, reason="empty_patch", spec=spec or None)
             self._write_extra_verifier_files(self._verifier)
             removed = self._removed_code(statuses)
             # Read before the check runs: the check could alter the files.

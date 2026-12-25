@@ -108,7 +108,7 @@ A spec is a page that says what a change must do and which checks prove it. You 
 agent-forge run --repo . --task "Fix the cart total" --spec cart-total.md
 ```
 
-**Spec** in the summary says how many checks passed. **Check by hand** lists what only you can judge. In a chat, `/check cart-total.md` checks the work so far.
+**Spec** in the summary says how many checks passed. If the agent only edited your check files, the run ends with no change, and the summary names those files. **Check by hand** lists what only you can judge. In a chat, `/check cart-total.md` checks the work so far.
 
 For a bigger change, `agent-forge super run --spec cart-total.md "Fix the cart total and show it on the receipt"` splits the work into tickets. Each one must pass its part of your checks, and all of them run once more on the merged result. [How to write and approve one](../features/change-specs.md).
 
