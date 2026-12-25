@@ -96,6 +96,9 @@ class WarmSandbox:
             if current is not None and (self._key != key or not await _is_alive(current)):
                 await self._stop_locked(reason="settings changed or sandbox died")
             if self._sandbox is None:
+                from agent_forge.host_programs import sandbox_can_write
+
+                sandbox_can_write(repo_path)  # before the factory's own checks
                 sandbox = (factory or _create_default_sandbox)(config)
                 try:
                     await sandbox.start(repo_path=repo_path, config=config)

@@ -296,8 +296,10 @@ class ChatSessionRuntime:
 
         sandbox_cfg = build_sandbox_config(self.cfg, repo_path=self.session.repo_path)
         if self._sandbox_factory is None:
+            from agent_forge.host_programs import sandbox_can_write
             from agent_forge.sandbox.factory import create_sandbox
 
+            sandbox_can_write(self.session.repo_path)
             sandbox = create_sandbox(sandbox_cfg)
         else:
             sandbox = self._sandbox_factory(sandbox_cfg)
