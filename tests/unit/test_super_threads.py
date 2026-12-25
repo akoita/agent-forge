@@ -22,6 +22,7 @@ from agent_forge.orchestration.events import Event, EventType
 from agent_forge.orchestration.super_agent import TicketState
 from agent_forge.orchestration.super_agent_dispatcher import FOLLOW_UPS_KEY
 from agent_forge.orchestration.super_agent_store import load_super_ledger, load_ticket_diff_files
+from agent_forge.super_agent import super_threads
 from agent_forge.super_agent.super_threads import ThreadError, ThreadService, describe_tool_call
 from agent_forge.super_agent.supervisor import (
     SUPERVISOR_ROLE,
@@ -812,6 +813,44 @@ def test_a_finished_thread_stays_live_until_its_merge_is_decided(
         assert (done["status"], done["live"]) == ("merged", False)
 
     asyncio.run(scenario())
+
+
+def test_a_thread_read_just_before_its_merge_is_not_reported_as_waiting(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read that starts before the merge and ends after it knows its state is old."""
+    service = ThreadService(dispatch_fn=_FakeWorkers(change={"app.py": "VALUE = 2\n"}))
+    record, elsewhere = ThreadService._record_problems, super_threads.runs_elsewhere
+    ledger_read = threading.Event()
+    reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="slow-reader")
+    reads: list[Any] = []
+
+    def read_then_record(self: ThreadService, root: Path, ticket: Any) -> Any:
+        reads.append(reader.submit(self.list_threads, root))
+        assert ledger_read.wait(timeout=10)
+        return record(self, root, ticket)
+
+    def slow_in_the_reader(root: Path) -> bool:
+        if threading.current_thread().name.startswith("slow-reader"):
+            ledger_read.set()
+            for _ in polling():
+                if not service.live_ids():
+                    break
+                time.sleep(0.01)
+        return elsewhere(root)
+
+    monkeypatch.setattr(ThreadService, "_record_problems", read_then_record)
+    monkeypatch.setattr(super_threads, "runs_elsewhere", slow_in_the_reader)
+
+    async def scenario() -> None:
+        service.set_on_ready(repo, "merge")
+        item = await service.start_thread(repo, title="Bump value", instructions="Set 2.")
+        done = await _settle(service, repo, item["id"])
+        assert (done["status"], done["live"]) == ("merged", False)
+
+    with reader:
+        asyncio.run(scenario())
+    assert [(t["status"], t["live"]) for t in reads[0].result()] == [("ready", True)]
 
 
 def test_a_thread_that_waits_for_the_user_is_not_live_once_settled(repo: Path) -> None:

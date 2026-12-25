@@ -13,6 +13,7 @@ All notable changes to Agent Forge are documented in this file.
 
 ### Fixed
 - **Studio answers while it prepares a folder for threads:** just after Studio opened on a Mac, saving an API key could wait several seconds for that work. Studio now answers other requests meanwhile.
+- **A thread that just merged is not reported as waiting:** a thread that merged while its state was being read could show for a moment as ready, waiting for you.
 - **Typed commands are checked:** text an agent types into a running terminal session is checked like any other command.
 
 ## [0.25.3] - 2026-12-25
