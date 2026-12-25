@@ -281,3 +281,17 @@ async def test_a_subagent_run_beside_another_call_still_stops_its_parent(tmp_pat
     )
 
     assert stopped in run.refusals.stop_reason()
+
+
+def test_a_subagents_stop_is_described_as_a_stop_for_refusals() -> None:
+    refusals = Refusals()
+    refusals.inherit(
+        ToolResult(
+            output="", metadata={CHILD_STOP_KEY: "Stopped after 3 refused actions in a row."}
+        )
+    )
+
+    info = describe_error(refusals.stop_reason())
+
+    assert info.title == "Stopped after refused actions"
+    assert info.actions == []

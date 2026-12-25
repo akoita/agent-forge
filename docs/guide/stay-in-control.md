@@ -73,6 +73,7 @@ After 3 refused steps in a row, or 20 in one turn, the turn stops and says why. 
 - A thread that stopped this way is continued by you, not by the Super-Agent.
 - Inside Code Mode, each refused call of a script counts.
 - A subagent that stops this way stops the turn too.
+- Refusals in a subagent that did not stop are not added to the turn's count.
 
 **Allow package downloads?** means the agent needs the internet to install something your project uses. It opens only the usual package registries. While the internet is on, a line above the prompt box says so and has **Turn off**.
 

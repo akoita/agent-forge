@@ -473,6 +473,7 @@ class SubagentRunner:
         )
         lease: WorktreeLease | None = None
         finalized_ok = False
+        child_run: AgentRun | None = None
         child_tools = build_worker_registry(self.parent_tools, allow_nested_subagents=False)
         try:
             lease = await manager.create(subagent_id)
@@ -526,6 +527,8 @@ class SubagentRunner:
                 state="failed",
                 summary="",
                 error=str(exc),
+                # The child may have stopped before saving its work failed.
+                refusal_stop=refusal_stop(child_run),
             )
         finally:
             if lease is not None and not finalized_ok:
