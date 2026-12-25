@@ -1,15 +1,13 @@
 """Stop a run that keeps asking for actions that are refused.
 
-A model that is refused can ask again in other words. Each refusal costs the
+A model that is refused can ask again, in the same or other words. Each refusal costs the
 person a question, or the run a step, so the run ends after a few of them.
 Nothing here ever approves an action.
 """
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
-from typing import Any
 
 MAX_REFUSALS_IN_A_ROW = 3
 MAX_REFUSALS_IN_A_RUN = 20
@@ -18,12 +16,10 @@ MAX_REFUSALS_IN_A_RUN = 20
 #: mode and a request that could not work are not counted, or planning would stop.
 COUNTED_DECIDERS = frozenset({"human", "policy:deny", "policy:no_approver"})
 
-#: The same arguments can mean another action each time, so each one is asked.
-_DEPENDS_ON_EARLIER_CALLS = frozenset({"shell_write"})
-
-
-def _key(tool_name: str, arguments: dict[str, Any]) -> str:
-    return f"{tool_name} {json.dumps(arguments, sort_keys=True, default=str)}"
+#: What the model is told when one more refused action would end the run.
+LAST_CHANCE_NOTE = (
+    "If one more action is refused, the run ends. Go on without it, or report that you could not."
+)
 
 
 @dataclass
@@ -33,19 +29,10 @@ class Refusals:
     in_a_row: int = 0
     total: int = 0
     _step: int = -1
-    _refused: dict[str, str] = field(default_factory=dict)
     _categories: list[str] = field(default_factory=list)
 
-    def earlier(self, tool_name: str, arguments: dict[str, Any]) -> str:
-        """The category under which this exact call was already refused, or ``""``."""
-        return self._refused.get(_key(tool_name, arguments), "")
-
-    def refused(
-        self, tool_name: str, arguments: dict[str, Any], category: str, *, step: int
-    ) -> None:
+    def refused(self, category: str, *, step: int) -> None:
         """Count a refusal. One model step counts once, however many calls it holds."""
-        if tool_name not in _DEPENDS_ON_EARLIER_CALLS:
-            self._refused[_key(tool_name, arguments)] = category
         if step == self._step:
             self.in_a_row = max(self.in_a_row, 1)
             return
@@ -55,8 +42,12 @@ class Refusals:
         self._categories.append(category)
 
     def approved(self) -> None:
-        """An approval ends the run of refusals."""
+        """A person's yes starts the count in a row over."""
         self.in_a_row = 0
+
+    def last_chance(self) -> bool:
+        """Whether the next refused step ends the run."""
+        return self.in_a_row == MAX_REFUSALS_IN_A_ROW - 1 or self.total == MAX_REFUSALS_IN_A_RUN - 1
 
     def stop_reason(self) -> str:
         """Why the run should end now, or ``""``."""
@@ -67,4 +58,10 @@ class Refusals:
         else:
             return ""
         kinds = ", ".join(dict.fromkeys(self._categories[-MAX_REFUSALS_IN_A_ROW:]))
-        return f"Stopped after {count} (last: {kinds})"
+        return f"Stopped after {count} (last: {kinds}). Send a message to go on."
+
+
+def refusal_stop(run: object) -> str:
+    """Why *run* ended for its refused actions, or ``""`` when it did not."""
+    refusals = getattr(run, "refusals", None)
+    return refusals.stop_reason() if isinstance(refusals, Refusals) else ""

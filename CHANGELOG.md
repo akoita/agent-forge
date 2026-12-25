@@ -4,6 +4,9 @@ All notable changes to Agent Forge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **A turn stops after repeated refusals ([guide](docs/guide/stay-in-control.md)):** after 3 refused actions in a row, or 20 in one turn, the agent stops and says why, instead of trying other ways. Calls made inside Code Mode are not counted yet.
+
 ## [0.25.3] - 2026-12-25
 
 ### Security
@@ -20,7 +23,6 @@ All notable changes to Agent Forge are documented in this file.
 - **The real-project eval covers the Docker sandbox and folders with several projects:** `--backend docker`, and two folders in the project list. See the [report](docs/eval/real-projects-2026-12.md#docker-sandbox-and-folders-with-several-projects).
 
 ### Added
-- **A turn stops after repeated refusals ([guide](docs/guide/stay-in-control.md)):** after 3 refused actions in a row, or 20 in one turn, the agent stops and says why, instead of trying other ways.
 - **Link a run with its spec, approvals and records ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge evidence approve` signs your approval of a signed run report, `evidence chain` puts the run, its approved spec, approvals and decision records in one signed folder, and `evidence verify-chain` checks every link offline. `forge-verify` and the `verify-evidence` GitHub Action check a chain folder too, without Python. Change any file afterwards and it names the link that broke.
 - **A monthly factory report ([guide](docs/guide/review-and-undo.md#see-what-a-month-cost)):** `agent-forge factory-report` shows, for one project and one month, the model cost per verified change, how often threads asked you for something, how long those requests waited, and which merged changes were reverted. `--output-format markdown` writes a page to keep. Studio shows the current month when you click the branch name. See [factory report](docs/features/factory-report.md).
 - **Hold a Studio thread to a spec you approved ([guide](docs/guide/super-agent.md#hold-a-thread-to-a-spec-you-approved)):** name an approved spec's file when you hand work to the Super-Agent, in Studio or in the terminal chat. The thread is judged by the spec's checks as you approved them, and its card shows the spec, the result, the frozen files the worker edited and the checks left to you.

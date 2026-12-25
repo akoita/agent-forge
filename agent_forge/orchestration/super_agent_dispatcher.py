@@ -530,6 +530,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 # Unfinished work holds what an earlier attempt kept.
                 **(NO_KEPT_WORK if partial is not None else {}),
                 "stopped_on_limit": bool(worker_result.metadata.get("stopped_on_limit")),
+                "stopped_on_refusals": bool(worker_result.metadata.get("stopped_on_refusals")),
                 "partial_commit": partial.commit_sha if partial is not None else "",
                 "worker_session_id": worker_result.session_id,
             },

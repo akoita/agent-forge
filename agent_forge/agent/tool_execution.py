@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from agent_forge.agent.approvals import ApprovalGate
+from agent_forge.agent.approvals import ApprovalDecision, ApprovalGate
 from agent_forge.agent.budget import StopRequested, await_unless_stopped
 from agent_forge.agent.diagnostics import maybe_attach_post_edit_diagnostics
 from agent_forge.agent.hooks import (
@@ -24,7 +24,7 @@ from agent_forge.agent.journal import (
 )
 from agent_forge.agent.models import AgentRun, ToolInvocation
 from agent_forge.agent.private_details import screen_outgoing
-from agent_forge.agent.refusals import COUNTED_DECIDERS
+from agent_forge.agent.refusals import COUNTED_DECIDERS, LAST_CHANCE_NOTE
 from agent_forge.agent.stopped_call import stopped_result, was_stopped
 from agent_forge.agent.tool_progress import ToolProgress, report_progress
 from agent_forge.llm.base import Message, Role, ToolCall
@@ -531,22 +531,6 @@ async def _check_approval(
         else:
             return arguments
 
-    earlier = run.refusals.earlier(tool_call.name, arguments)
-    if earlier:
-        await _record_denial(
-            run,
-            tool_call,
-            earlier,
-            "This exact call was already refused. It was not asked again.",
-            decided_by="policy:already_refused",
-            idempotency_key=idempotency_key,
-            side_effecting=side_effecting,
-            journal=journal,
-            event_bus=event_bus,
-        )
-        run.refusals.refused(tool_call.name, arguments, earlier, step=run.iterations)
-        return None
-
     request, decision = await active_gate.evaluate(
         tool_call.name,
         arguments,
@@ -579,18 +563,16 @@ async def _check_approval(
             "iteration": run.iterations,
         },
     )
+    note = _count_decision(run, request.category, decision)
     if decision.approved:
-        run.refusals.approved()
         journal_allowed_change(journal, request, decision, run.iterations)
         return arguments
 
-    if decision.decided_by in COUNTED_DECIDERS:
-        run.refusals.refused(tool_call.name, arguments, request.category, step=run.iterations)
     await _record_denial(
         run,
         tool_call,
         request.category,
-        request.reason + (f" — {decision.reason}" if decision.reason else ""),
+        request.reason + (f" — {decision.reason}" if decision.reason else "") + note,
         decided_by=decision.decided_by,
         idempotency_key=idempotency_key,
         side_effecting=side_effecting,
@@ -598,6 +580,22 @@ async def _check_approval(
         event_bus=event_bus,
     )
     return None
+
+
+def _count_decision(run: AgentRun, category: str, decision: ApprovalDecision) -> str:
+    """Count the decision toward the refusal limit.
+
+    Returns:
+        What to add to a denial that leaves one refusal before the run ends.
+    """
+    if decision.approved:
+        if decision.decided_by == "human" and not decision.by_rule:
+            run.refusals.approved()
+        return ""
+    if decision.decided_by not in COUNTED_DECIDERS:
+        return ""
+    run.refusals.refused(category, step=run.iterations)
+    return f" {LAST_CHANCE_NOTE}" if run.refusals.last_chance() else ""
 
 
 async def _record_denial(

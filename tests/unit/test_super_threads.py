@@ -1490,3 +1490,22 @@ async def test_a_cancelled_wait_ends_even_when_a_thread_changes_at_that_moment(r
         waiting.cancel()
         workers.gate.set()
         await service.aclose()
+
+
+def test_only_the_user_continues_a_thread_stopped_for_refused_actions(repo: Path) -> None:
+    async def scenario() -> None:
+        workers = _FakeWorkers(outcome="failed")
+        workers.fail_with = {"metadata_update": {"stopped_on_refusals": True}}
+        service = ThreadService(dispatch_fn=workers)
+        item = await service.start_thread(repo, title="Add ORM", instructions="Add an ORM.")
+        await _settle(service, repo, item["id"])
+
+        with pytest.raises(ThreadError, match="Only the user"):
+            await service.message_thread(repo, item["id"], "Go on.", by_user=False)
+
+        workers.outcome = "ready"
+        again = await service.message_thread(repo, item["id"], "Go on.")
+        assert again["outcome"] == "new_thread"
+        await _settle(service, repo, again["id"])
+
+    asyncio.run(scenario())
