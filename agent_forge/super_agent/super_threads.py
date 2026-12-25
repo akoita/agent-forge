@@ -1391,7 +1391,10 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
                 return chosen
             self._changed.clear()
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._changed.wait(), timeout=min(remaining, 5.0))
+                # Not wait_for: Python 3.11's swallows a cancellation that arrives just
+                # as the event is set, so a cancelled wait would go on.
+                async with asyncio.timeout(min(remaining, 5.0)):
+                    await self._changed.wait()
             threads = await asyncio.to_thread(self.list_threads, root)
 
     async def aclose(self) -> None:
