@@ -181,3 +181,32 @@ async def test_a_push_after_a_command_with_network_is_refused(
     # The first push ran before anything was read; the second came after.
     assert shell_tool.execute.call_count == 1
     assert run.tool_invocations[1].result.metadata["approval_denied"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("level", ["boundary", "auto", "full"])
+async def test_no_level_or_earlier_answer_opens_the_network_after_outside_text(
+    level: str,
+) -> None:
+    asked: list[ApprovalRequest] = []
+
+    async def _ask(request: ApprovalRequest) -> AccessAnswer:
+        asked.append(request)
+        return AccessAnswer(approved=False)
+
+    gate = access_gate(
+        _ask,
+        level=lambda: level,
+        work_dir=".",
+        reversible=True,
+        categories={"sandbox_network_registries"},
+        patterns=[],
+    )
+    tool = SimpleNamespace(requires_approval=True, approval_category="sandbox_network_registries")
+
+    with judging_after(True):
+        _, decision = await gate.evaluate("request_permission", {}, tool=tool)
+
+    assert len(asked) == 1
+    assert decision is not None
+    assert not decision.approved
