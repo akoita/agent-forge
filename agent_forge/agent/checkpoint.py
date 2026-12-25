@@ -35,6 +35,8 @@ class RunCheckpoint:
     iteration: int
     verify_command: str | None = None
     partial_patch: str = ""
+    not_captured: str = ""
+    """Why *partial_patch* lacks the newest changes; empty when it has them all."""
     completed_tool_call_ids: list[str] = field(default_factory=list)
     completed_idempotency_keys: list[str] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
@@ -45,6 +47,7 @@ def save_checkpoint(
     *,
     base_revision: str,
     partial_patch: str = "",
+    not_captured: str = "",
     verify_command: str | None = None,
     completed_idempotency_keys: list[str] | None = None,
     base_dir: Path | str | None = None,
@@ -69,6 +72,7 @@ def save_checkpoint(
         iteration=run.iterations,
         verify_command=verify_command,
         partial_patch=partial_patch,
+        not_captured=not_captured,
         completed_tool_call_ids=completed_ids,
         completed_idempotency_keys=list(dict.fromkeys(idem_keys)),
     )
@@ -80,6 +84,24 @@ def save_checkpoint(
         partial_patch.encode(errors="surrogateescape"),
     )
     return run_dir
+
+
+def tell_lost_changes(run: AgentRun, reason: str) -> None:
+    """Tell the agent of a resumed *run* that its newest edits are not in the workspace.
+
+    The note goes into the last result or request it has read: a message of its own
+    could stand between a tool call and its result.
+    """
+    note = (
+        "[Agent Forge] This run was paused and resumed. The newest file changes could not be "
+        f"saved before the pause: {reason} Edits reported above may be missing. Look at the "
+        "files before you rely on them."
+    )
+    for message in reversed(run.messages):
+        if message.role in (Role.TOOL, Role.USER):
+            if note not in message.content:
+                message.content = f"{message.content}\n\n{note}"
+            return
 
 
 def load_checkpoint(
@@ -116,6 +138,7 @@ def load_checkpoint(
             iteration=int(meta["iteration"]),
             verify_command=meta.get("verify_command"),
             partial_patch=partial_patch,
+            not_captured=str(meta.get("not_captured", "")),
             completed_tool_call_ids=merged_call_ids,
             completed_idempotency_keys=merged_keys,
             created_at=str(meta.get("created_at", "")),

@@ -9,6 +9,8 @@ interface ErrorCardProps {
   error: AgentErrorInfo;
   configOptions: SessionConfigOption[];
   onRetry?: () => void;
+  /** Goes on from where a turn stopped at a limit; absent while another turn runs. */
+  onContinue?: () => void;
   onNewSession: () => void;
   onChangeConfig: (configId: string, value: string) => void;
   /** Opens the API keys dialog for the session's provider; absent when Studio cannot store keys. */
@@ -27,6 +29,7 @@ export function ErrorCard({
   error,
   configOptions,
   onRetry,
+  onContinue,
   onNewSession,
   onChangeConfig,
   onAddKey,
@@ -44,6 +47,8 @@ export function ErrorCard({
       setPicker((open) => (open === PICKERS[id] ? null : PICKERS[id]));
     } else if (id === "retry") {
       onRetry?.();
+    } else if (id === "continue") {
+      onContinue?.();
     } else if (id === "new_session") {
       onNewSession();
     } else if (id === "add_key") {
@@ -56,6 +61,7 @@ export function ErrorCard({
   const available = error.actions.filter(
     (a) =>
       (a.id === "retry" && onRetry) ||
+      (a.id === "continue" && onContinue) ||
       a.id === "new_session" ||
       (a.id === "add_key" && onAddKey) ||
       (a.id === "build_image" && canBuild && !building) ||

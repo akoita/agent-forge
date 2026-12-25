@@ -698,7 +698,7 @@ def resume(
     report_file: Path | None,
 ) -> None:
     """Resume an interrupted or paused run from its local checkpoint."""
-    from agent_forge.agent.checkpoint import load_checkpoint
+    from agent_forge.agent.checkpoint import load_checkpoint, tell_lost_changes
     from agent_forge.agent.models import RunState
     from agent_forge.orchestration.events import EventBus
     from agent_forge.tools import create_default_registry
@@ -723,6 +723,8 @@ def resume(
         max_duration=max_duration,
     )
 
+    if checkpoint.not_captured:
+        tell_lost_changes(agent_run, checkpoint.not_captured)
     if base_url is not None:
         agent_run.config.base_url = base_url.strip() or None
     cfg = _config_for_resume(agent_run.config)

@@ -36,6 +36,7 @@ Find the message or the problem, then the fix. Studio's error cards also have bu
 | The model's quota is used up | Free keys have a daily limit. Wait, choose another model, or pay for a plan. |
 | The provider is rate limiting requests | Wait a minute, then **Try again**. |
 | The provider could not be reached | Check your internet connection or company network. |
+| Stopped at agent-forge's step limit for one run (or token, cost or time limit) | This is a [limit in your own settings](stay-in-control.md#limit-the-cost), not your account. The work so far is kept. Choose **Continue with more budget**, or write `continue` in the terminal chat. For longer turns, raise `max_iterations` (steps) or `max_tokens_per_run` under `[agent]` in `~/.agent-forge/config.toml`. |
 | The conversation no longer fits the model's context | Choose **Start a new conversation**, and say briefly where you were. |
 
 ## GitHub

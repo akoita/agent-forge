@@ -17,6 +17,7 @@ from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.prompts import build_hosted_system_prompt, build_system_prompt
 from agent_forge.config import ContextSettings
 from agent_forge.extensions.discovery import discover_extension_prompt_fragments
+from agent_forge.host_programs import sandbox_can_write
 from agent_forge.llm.base import Role
 from agent_forge.llm.capabilities import query_provider_capabilities
 from agent_forge.protected_files import sandbox_stopped
@@ -1070,6 +1071,8 @@ async def run_agent_task(
         llm = _build_llm_instance(cfg, provider_name, api_key, provider_factory)
         await _ensure_image_support(llm, agent_config, task_images)
 
+        # On record before any factory or sandbox runs a host program for this project.
+        sandbox_can_write(repo_path)
         if warm_sandbox is not None:
             from agent_forge.sandbox.warm import WARM_TERMINAL_SESSION_MAX_SECONDS
 

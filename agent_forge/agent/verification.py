@@ -43,11 +43,11 @@ from agent_forge.agent.frozen_spec import (
     write_frozen_files,
 )
 from agent_forge.agent.inner_repositories import (
-    InnerRepositoriesTooLargeError,
     inner_repositories,
     left_out_note,
     stage_inner_files,
 )
+from agent_forge.agent.live_folder import LiveFolder
 from agent_forge.agent.original_tests import (
     CHECK_ERRORS,
     OriginalTests,
@@ -230,6 +230,13 @@ def _git(
     return result.stdout
 
 
+def describe_failure(exc: Exception) -> str:
+    """Say for a person why the work could not be read, without git's whole command line."""
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return f"Git did not finish in {exc.timeout:.0f} seconds."
+    return str(exc)
+
+
 def _has_committed_head(directory: Path) -> bool:
     try:
         _git(directory, "rev-parse", "--verify", "HEAD")
@@ -305,6 +312,9 @@ class VerificationWorkspace:
         self._initial_patch = initial_patch
         self._extra_verifier_files = dict(extra_verifier_files or {})
         self._left_out: list[str] = []
+        self._last_checkpoint = initial_patch
+        self.not_captured = ""
+        """Why the last :meth:`capture_patch` returned an earlier patch; empty when it did not."""
         self._temporary: tempfile.TemporaryDirectory[str] | None = None
         self.workspace: Path
         self.base_revision: str
@@ -332,9 +342,16 @@ class VerificationWorkspace:
     def _bootstrap_greenfield_repo(self, root: Path) -> tuple[Path, str]:
         bootstrap = root / "bootstrap"
         bootstrap.mkdir()
-        _copy_greenfield_seed_files(self._repository, bootstrap)
         _git(bootstrap, "init", "-q")
-        _git(bootstrap, "add", "--all")
+        if self._in_place:
+            LiveFolder(_git, bootstrap, self._repository, root / "empty-index").copy_new_files(
+                bootstrap
+            )
+            # Ignored files were not copied, and an ignored ignore file is missing here.
+            _git(bootstrap, "add", "--all", "--force")
+        else:
+            _copy_greenfield_seed_files(self._repository, bootstrap)
+            _git(bootstrap, "add", "--all")
         _git(
             bootstrap,
             "-c",
@@ -432,32 +449,19 @@ class VerificationWorkspace:
         if self._temporary is not None:
             self._temporary.cleanup()
 
-    def _capture_patch(self) -> bytes:
-        return self._capture_change(partial=True)[0]
-
-    def _capture_change(self, *, partial: bool = False) -> tuple[bytes, dict[str, str]]:
-        """Return the candidate's patch and the git status letter of each path in it.
-
-        The files of a repository made inside the candidate are part of the patch.
-        In the person's own folder such a repository may be there on purpose, so it
-        is left out and the result names it.
-
-        With *partial*, repositories that are too large are left out as well: the
-        agent may still delete them. Otherwise they are an error.
-        """
-        git_dir = str(self._verifier / ".git")
-        # Untracked caches that running tests leave behind are never part of
-        # the change. info/exclude only affects untracked files, so a repo
-        # that tracks such paths keeps its edits to them.
-        exclude = self._verifier / ".git" / "info" / "exclude"
-        exclude.parent.mkdir(parents=True, exist_ok=True)
-        exclude.write_text("\n".join(_UNTRACKED_CACHE_PATTERNS) + "\n", encoding="utf-8")
+    def _stage_change(self, *, live: bool) -> None:
+        """Record the candidate's files in the verifier's index."""
+        empty_index = self._verifier.parent / "empty-index"
+        if live:
+            folder = LiveFolder(_git, self._verifier, self.workspace, empty_index)
+            inner = folder.stage(with_inner=not self._in_place)
+            self._left_out = inner if self._in_place else []
+            return
         inner = inner_repositories(_git, self._verifier, self.workspace)
-        self._left_out = inner if self._in_place else []
         _git(
             self._verifier,
             "--git-dir",
-            git_dir,
+            str(self._verifier / ".git"),
             "--work-tree",
             str(self.workspace),
             "add",
@@ -466,17 +470,31 @@ class VerificationWorkspace:
             ".",
             *(f":(exclude,literal,top){folder}" for folder in inner),
         )
+        if inner:
+            stage_inner_files(_git, self._verifier, self.workspace, inner, empty_index)
+
+    def _capture_change(self, *, live: bool = False) -> tuple[bytes, dict[str, str]]:
+        """Return the candidate's patch and the git status letter of each path in it.
+
+        The files of a repository made inside the candidate are part of the patch.
+        In the person's own folder such a repository may be there on purpose, so it
+        is left out and the result names it.
+
+        Pass *live* while commands may still change the candidate. Git then reads a
+        copy that they cannot reach, and repositories that are too large are left
+        out: the agent may still delete them. Otherwise they are an error.
+        """
+        # Untracked caches that running tests leave behind are never part of
+        # the change. info/exclude only affects untracked files, so a repo
+        # that tracks such paths keeps its edits to them.
+        exclude = self._verifier / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        exclude.write_text("\n".join(_UNTRACKED_CACHE_PATTERNS) + "\n", encoding="utf-8")
         # The approved files are the person's own, so they are never part of the change.
         frozen = [f":(exclude,literal,top){path}" for path in self._frozen_paths]
+        self._unlock_index()
         try:
-            if inner and not self._in_place:
-                empty_index = self._verifier.parent / "empty-index"
-                try:
-                    stage_inner_files(_git, self._verifier, self.workspace, inner, empty_index)
-                except InnerRepositoriesTooLargeError as exc:
-                    if not partial:
-                        raise
-                    logger.warning("checkpoint_without_inner_repositories", detail=str(exc))
+            self._stage_change(live=live)
             patch = _git(
                 self._verifier,
                 "diff",
@@ -505,11 +523,31 @@ class VerificationWorkspace:
             fields = listed.decode(errors="surrogateescape").split("\0")
             return patch, dict(zip(fields[1::2], fields[0::2], strict=False))
         finally:
+            self._unlock_index()
             _git(self._verifier, "read-tree", self.base_revision)
 
+    def _unlock_index(self) -> None:
+        """Remove the lock of a git command that was killed after its time limit.
+
+        Nothing else uses the verifier checkout, so no running git holds it.
+        """
+        (self._verifier / ".git" / "index.lock").unlink(missing_ok=True)
+
     def capture_patch(self) -> str:
-        """Capture the diff against the pinned base revision, while the work may go on."""
-        return self._capture_patch().decode(errors="surrogateescape")
+        """Capture the diff against the pinned base revision, while the work may go on.
+
+        When it cannot be captured, the last one is returned: a run must not end
+        because its progress could not be saved. :attr:`not_captured` then says why.
+        """
+        self.not_captured = ""
+        try:
+            patch = self._capture_change(live=True)[0]
+        except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+            self.not_captured = describe_failure(exc)
+            logger.warning("checkpoint_not_updated", detail=self.not_captured)
+        else:
+            self._last_checkpoint = patch.decode(errors="surrogateescape")
+        return self._last_checkpoint
 
     def _write_extra_verifier_files(self, checkout: Path) -> None:
         for rel_path, content in self._extra_verifier_files.items():
@@ -571,7 +609,8 @@ class VerificationWorkspace:
 
         Returns the git status letter of each path in the patch.
         """
-        patch, statuses = self._capture_change()
+        # Nothing stops the commands of a session that works in the person's own folder.
+        patch, statuses = self._capture_change(live=self._in_place)
         result.patch = patch.decode(errors="surrogateescape")
         if self._left_out:
             result.notes.append(left_out_note(self._left_out))

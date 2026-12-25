@@ -84,4 +84,4 @@ The cost of each turn is in its receipt, and a running turn shows it under the p
 max_cost_usd = 0.50
 ```
 
-Restart Studio. A turn that reaches the limit stops. Costs are estimates; the company's bill is what counts. Set a limit on your account there too.
+Restart Studio. A turn that reaches the limit stops and says which limit it was. The work so far is kept: choose **Continue with more budget** in Studio, or write `continue` in the terminal chat. Costs are estimates; the company's bill is what counts. Set a limit on your account there too.
