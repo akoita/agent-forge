@@ -1,6 +1,6 @@
 # Incident to verified fix
 
-Turn an incident report into a test that fails because of it, then a fix that is checked against that test (`available`, part of the opt-in, experimental Super-Agent).
+Turn an incident report into one change that brings a test and a fix, where the test was shown to fail before the fix (`available`, part of the opt-in, experimental Super-Agent).
 
 ## How to use it
 
@@ -14,58 +14,70 @@ agent-forge super run --repo .
 ```
 
 ```text
-Issue #12 (incident): 2 ticket(s), 2 admitted, 0 waiting on you.
+Issue #12 (incident): 1 ticket(s), 1 admitted, 0 waiting on you.
 ```
 
-The two tickets are **Failing test: ...** and **Fix: ...**. The fix starts when the test has landed. `agent-forge super report` shows both on the issue.
+The ticket is **Fix with a failing test first: ...**. Its result starts with the names of the new tests, so read those first: the same worker wrote the test and the fix.
 
 Change the second label with `incident_label` under `[super_agent]`. Set it to `""` to take every issue as an ordinary one.
 
-## What each step must prove
+## What the change must prove
 
 ```mermaid
 flowchart TD
-  I[Issue with the incident label] --> T[Ticket 1: add a test]
-  T --> A{Only new test files?}
-  A -->|no| R1[Sent back]
-  A -->|yes| B{Check passes without them?}
-  B -->|no| R2[Fails: the check was already red]
-  B -->|yes| C{Check fails with them?}
-  C -->|no| R1
-  C -->|yes| L[Test lands]
-  L --> F[Ticket 2: fix the code]
-  F --> D{Edits or deletes an existing test?}
-  D -->|yes| R3[Sent back]
-  D -->|no| E{Check passes?}
-  E -->|no| R3
-  E -->|yes| V[Verified fix]
+  I[Issue with the incident label] --> T[One ticket: new test and fix]
+  T --> D{Edits or deletes an existing test?}
+  D -->|yes| R[Sent back]
+  D -->|no| N{Adds a test file?}
+  N -->|no| R
+  N -->|yes| P{New tests name a file the change adds?}
+  P -->|yes| H[Not checked: waits for you]
+  P -->|no| B{Check passes on the code as it is?}
+  B -->|no| X[Fails: the check was already red]
+  B -->|yes| C{Check runs and fails with only the new tests?}
+  C -->|no| R
+  C -->|yes| E{Check passes with the whole change?}
+  E -->|no| R
+  E -->|yes| V[Verified: test and fix land together]
 ```
 
-| Step | Passes when | Why |
+| Run of the check | Must | Why |
 | --- | --- | --- |
-| Failing test | The change only adds test files, the check passes without them, and it fails with them. | A test that passes today shows nothing. A red check before the test proves nothing either. |
-| Fix | The check passes, and the change edits or deletes no existing test. It may add tests. | The fix cannot pass by loosening the test that shows the incident. |
-| Both merged | The folder's check runs once more on the main branch. | The two steps were checked apart. |
+| On the code as it is | Pass | A check that is already red proves nothing. |
+| On that code, with only the new test files | Run to its end and fail | A test that passes today shows nothing. A run stopped at its time limit, or one that could not start, does not count as failing. |
+| On the whole change | Pass | The fix makes the new test pass. |
+
+The change may add tests and may not edit or delete an existing one. The test and the fix land in one merge, so the target branch never holds a failing test.
 
 The independent check enforces these rules on a clean checkout. The worker's instructions repeat them, but do not decide.
 
-## What counts as a test file
+## What counts as a new test file
 
-Paths named like tests: `test`, `tests`, `__tests__`, `test_*`, `*_test.*`, `*.test.*`, `*_spec.*` and similar. Add your own with `test_paths` under `[verify]`.
+A file the change adds whose **name** matches a test file pattern: `test_*`, `*_test.*`, `*.test.*`, `*_spec.*`, `*.spec.*`, `*Test.*`, `*Tests.*`. A file is not a test because it sits in a `tests` folder.
+
+Add your project's pattern with `test_paths` under `[verify]`, for example `test_paths = ["checks/check_*.py"]`. Only a pattern that ends in a file-name pattern counts here.
+
+## When new tests name a new file
+
+The middle run adds only the new tests. If one of them names another file the change adds, it would fail only because that file is missing. Such a change is not checked: it is kept as **ready, not checked** and waits for your review.
+
+A file is named by its path, with or without its extension, by that path written with dots, or by its bare name as a whole word.
 
 ## When it stops
 
 | It says | What to do |
 | --- | --- |
 | `Issue #12 is an incident and was left alone` | Set `super_agent.verify_command`, then run the intake again. |
-| `The check already fails without the new test` | Fix the project's check first. The incident stays in **Needs you**. |
-| `The check still passes with the new test` | The worker retries. After its retries, the ticket waits for you: the report may not be reproducible from the issue text. |
-| `This fix changes existing tests` | The worker retries. To accept such a fix yourself, set `allow_check_changes = true` under `[verify]` in your own `config.toml` and check again. |
+| `The check already fails on the code as it is` | Fix the project's check first. The incident stays in **Needs you**. |
+| `This change adds no test` | The worker retries. If your tests have other names, add the pattern to `test_paths` under `[verify]`. |
+| `The check still passes with them on the code as it is` | The worker retries. After its retries the ticket waits for you: the report may not be reproducible from the issue text. |
+| `This change edits or deletes existing tests` | The worker retries. To accept such a fix yourself, set `allow_check_changes = true` under `[verify]` in your own `config.toml` and check again. |
+| `Not checked: they name files that this change also adds` | Read the diff, then merge or discard it yourself. |
 
 ## Where the code is
 
-- Tickets and their instructions: [`incident_intake.py`](../../agent_forge/orchestration/incident_intake.py), called from the issue intake.
-- The two check rules: `must_fail_first` and `edited_existing_tests` in [`super_agent_guards.py`](../../agent_forge/orchestration/super_agent_guards.py), applied by `verify_patch_independently`. A ticket asks for one with `metadata.check_mode`.
+- The ticket and its instructions: [`incident_intake.py`](../../agent_forge/orchestration/incident_intake.py), called from the issue intake. The report reaches the worker as quoted text.
+- The rules: `new_tests_fail_first`, `named_additions` and `edited_existing_tests` in [`super_agent_guards.py`](../../agent_forge/orchestration/super_agent_guards.py), applied by `verify_patch_independently`. A ticket asks for them with `metadata.check_mode = "test_first"`.
 
 ## How to test it
 
@@ -73,11 +85,13 @@ Paths named like tests: `test`, `tests`, `__tests__`, `test_*`, `*_test.*`, `*.t
 python -m pytest tests/unit/test_incident_intake.py
 ```
 
-The last test runs a fixture incident end to end with real Git: a failing test lands, a first fix that loosens the test is sent back, and the second fix is verified.
+The last test runs a fixture incident end to end with real Git: a first attempt that edits an existing test is sent back, and the second lands the test and the fix in one merge.
 
 ## Limits
 
-- **A test that cannot load also fails first.** A typo in the new test passes step one. Step two then cannot pass, and the ticket comes to you.
-- **The fix may not edit any existing test**, not only the new one. A fix that must update another test needs your `allow_check_changes`.
+- **Any failure of the middle run counts**, also a new test that cannot load. Read the new tests named at the start of the result.
+- **The fix may not edit any existing test.** A fix that must update one needs your `allow_check_changes`.
+- **One worker writes the test and the fix.** The check proves the order, not that the test describes the incident well.
+- **Files that decide how the check runs are guarded only by `protected_paths`** under `[verify]`. Set it for your check's script and runner settings.
 - **Incidents come from labelled GitHub issues only.** Alerts from a monitoring service are not read.
 - **Not measured on real incidents yet.** The step is dropped if no incident reaches it during the dogfood month ([#860](https://github.com/akoita/agent-forge/issues/860)).

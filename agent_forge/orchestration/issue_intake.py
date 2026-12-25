@@ -315,9 +315,9 @@ async def sync_issues(
         router: Plans and admits each new issue into its ledger.
         source: Where the issues come from.
         label: Only issues with this label are read; others are never routed.
-        incident_label: An issue that also has this label becomes a failing-test
-            ticket and a fix ticket (#863). Empty treats every issue alike.
-        verify_command: The folder's check, which an incident's test step needs.
+        incident_label: An issue that also has this label becomes one ticket whose
+            new test must fail before its fix (#863). Empty treats every issue alike.
+        verify_command: The folder's check, which an incident's check needs.
 
     Returns:
         What was created, cancelled and left alone.

@@ -120,12 +120,12 @@ Expected result: a line per new issue, such as `Issue #12: 1 ticket(s), 1 admitt
 
 ### Report an incident
 
-Something broke? Give its issue a second label, `incident`. The intake then makes two pieces of work instead of one:
+Something broke? Give its issue a second label, `incident`. Its work must then bring two things in one change:
 
-1. **A test that fails because of the incident.** It may only add test files, and your check must fail with it and pass without it.
-2. **The fix.** Your check must pass, and the fix may not edit or delete a test.
+1. **A new test that fails because of the incident.** Your check must pass on your code as it is, and fail once only the new test is added.
+2. **The fix.** Your check must pass with the whole change, and no existing test may be edited or deleted.
 
-So you get a fix that is proven against a test you saw fail first. This needs `verify_command` under `[super_agent]`: without it the issue is left alone and the intake says so. [How it decides](../features/incident-to-fix.md).
+So you get a fix that is proven against a test that failed first, and your main branch never holds a failing test. The result starts with the new test's file name: read that test before you trust the fix. This needs `verify_command` under `[super_agent]`: without it the issue is left alone and the intake says so. [How it decides](../features/incident-to-fix.md).
 
 To tell each issue how its work went, run:
 

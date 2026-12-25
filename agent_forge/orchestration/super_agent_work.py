@@ -37,14 +37,14 @@ from agent_forge.orchestration.super_agent import (
     TicketKind,
 )
 from agent_forge.orchestration.super_agent_guards import (
-    KEEP_TESTS,
-    MUST_FAIL_FIRST,
+    TEST_FIRST,
     GuardError,
+    GuardVerdict,
     changed_files,
     check_mode,
     edited_existing_tests,
-    must_fail_first,
-    not_only_new_tests,
+    new_tests,
+    new_tests_fail_first,
     original_tests,
     restore_originals,
     tamper_summary,
@@ -819,24 +819,14 @@ def _protected_change(
     )
 
 
-def _refuse_empty(
-    patch: str, mode: str, rules: VerifySettings | None, *, allow_empty: bool
-) -> TicketVerificationResult | None:
+def _refuse_empty(patch: str, mode: str, *, allow_empty: bool) -> TicketVerificationResult | None:
     """Fail a change that is empty where one is needed. ``None`` lets the check go on."""
-    if patch.strip():
+    if patch.strip() or (allow_empty and not mode):
         return None
-    if mode == MUST_FAIL_FIRST:
-        # The code as it is passes its check, which is no test of the incident.
-        return TicketVerificationResult(
-            passed=False, summary=not_only_new_tests({}, rules), reason="empty_patch"
-        )
-    if allow_empty:
-        return None
-    return TicketVerificationResult(
-        passed=False,
-        summary="Worker produced no repository diff to verify.",
-        reason="empty_patch",
-    )
+    summary = "Worker produced no repository diff to verify."
+    if mode:
+        summary = "Nothing was changed, so no test shows the incident and nothing fixes it."
+    return TicketVerificationResult(passed=False, summary=summary, reason="empty_patch")
 
 
 async def _check_by_mode(
@@ -845,49 +835,63 @@ async def _check_by_mode(
     checkout: Path,
     changed: dict[str, str],
     rules: VerifySettings | None,
-) -> TicketVerificationResult | None:
-    """Apply a ticket's check mode (#863). ``None`` lets the usual check decide."""
-    if not candidate.patch.strip():
-        return None  # the whole check of a merged result: the modes judge one change
-    if mode == MUST_FAIL_FIRST:
-        return await _fail_first(candidate, checkout, changed, rules)
-    if mode == KEEP_TESTS and (why := edited_existing_tests(changed, rules)):
-        return TicketVerificationResult(passed=False, summary=why, reason=CHECK_TAMPERED_REASON)
-    return None
+) -> tuple[TicketVerificationResult | None, str]:
+    """Apply a ticket's check mode (#863).
 
-
-async def _fail_first(
-    candidate: _Candidate, checkout: Path, changed: dict[str, str], rules: VerifySettings | None
-) -> TicketVerificationResult:
-    """Judge a ticket whose change must be a test that fails on the code as it is (#863)."""
+    Returns a result that ends the check, or ``None`` and what the mode showed,
+    which the usual check's summary then starts with.
+    """
+    if mode != TEST_FIRST:
+        return None, ""
+    if why := edited_existing_tests(changed, rules):
+        return TicketVerificationResult(passed=False, summary=why, reason=CHECK_TAMPERED_REASON), ""
     if not candidate.command:
         return TicketVerificationResult(
             passed=False,
-            summary=f"{NO_VERIFIER_SUMMARY} So the new test was not shown to fail.",
+            summary=f"{NO_VERIFIER_SUMMARY} So no new test was shown to fail.",
             reason="no_verifier",
-        )
-
-    async def _base() -> TicketVerificationResult:
-        base = checkout.parent / "base"
-        failure = await _checkout_revision(candidate.repo_root, candidate.base_revision, base)
-        if failure is not None:
-            return failure
-        return await candidate.run(base, candidate.command, candidate.limit)
-
-    async def _change() -> TicketVerificationResult:
-        return await candidate.run(checkout, candidate.command, candidate.limit)
-
-    verdict = await must_fail_first(
-        changed, rules, _base, _change, timed_out_reason=CHECK_TIMED_OUT_REASON
-    )
+        ), ""
+    verdict = await _test_first(candidate, checkout, changed, rules)
+    if verdict.passed:
+        return None, verdict.summary
     return TicketVerificationResult(
-        passed=verdict.passed,
+        passed=False,
         summary=verdict.summary,
         command=candidate.command,
         exit_code=verdict.exit_code,
         stdout=verdict.stdout,
         stderr=verdict.stderr,
         reason=verdict.reason,
+    ), ""
+
+
+async def _test_first(
+    candidate: _Candidate, checkout: Path, changed: dict[str, str], rules: VerifySettings | None
+) -> GuardVerdict:
+    """Run the check on the base, then on the base with only the change's new tests."""
+    base = checkout.parent / "base"
+    texts: dict[str, str] = {}
+    for rel in new_tests(changed, rules):
+        source = checkout / rel
+        if source.is_symlink() or not source.is_file():
+            return GuardVerdict(False, f"The new test {rel} is not a regular file.", "check_failed")
+        texts[rel] = source.read_text(encoding="utf-8", errors="replace")
+
+    async def _base() -> TicketVerificationResult:
+        failure = await _checkout_revision(candidate.repo_root, candidate.base_revision, base)
+        if failure is not None:
+            return failure
+        return await candidate.run(base, candidate.command, candidate.limit)
+
+    async def _with_tests(tests: list[str]) -> TicketVerificationResult:
+        for rel in tests:
+            target = base / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(texts[rel], encoding="utf-8")
+        return await candidate.run(base, candidate.command, candidate.limit)
+
+    return await new_tests_fail_first(
+        changed, rules, texts, _base, _with_tests, timed_out_reason=CHECK_TIMED_OUT_REASON
     )
 
 
@@ -967,7 +971,7 @@ async def verify_patch_independently(
     be checked again with the tests it edits as they were before.
     """
     mode = check_mode(getattr(ticket, "metadata", None) or {})
-    empty = _refuse_empty(patch, mode, rules, allow_empty=allow_empty)
+    empty = _refuse_empty(patch, mode, allow_empty=allow_empty)
     if empty is not None:
         return empty
     cleaned_cmd = verify_command.strip()
@@ -995,7 +999,7 @@ async def verify_patch_independently(
         )
         if failure is not None:
             return failure
-        decided = await _check_by_mode(mode, candidate, verifier_dir, changed, rules)
+        decided, shown = await _check_by_mode(mode, candidate, verifier_dir, changed, rules)
         if decided is not None:
             return decided
 
@@ -1009,9 +1013,9 @@ async def verify_patch_independently(
             own = await verifier_fn(ticket, verifier_dir, patch, base_revision)
         else:
             own = await _check_command(candidate, verifier_dir, changed, rules)
-        if judged is None:
-            return own
-        return replace(own, summary=f"{judged.summary}. {own.summary}", spec=judged.spec)
+        if judged is not None:
+            own = replace(own, summary=f"{judged.summary}. {own.summary}", spec=judged.spec)
+        return replace(own, summary=f"{shown}. {own.summary}") if shown else own
 
 
 def _duration(seconds: int) -> str:

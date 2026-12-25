@@ -383,7 +383,7 @@ def super_intake(
         return
     for number in result.incidents_without_check:
         console.print(
-            f"[yellow]Issue #{number} is an incident and was left alone:[/yellow] its first step "
+            f"[yellow]Issue #{number} is an incident and was left alone:[/yellow] its check "
             "must show a failing test, and no verify command is set. Set "
             "super_agent.verify_command and run the intake again."
         )

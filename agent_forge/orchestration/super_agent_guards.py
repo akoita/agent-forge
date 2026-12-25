@@ -8,8 +8,11 @@ the tests it edits say.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Protocol
 
 from agent_forge.agent.check_integrity import CheckIntegrity, match_paths
@@ -123,13 +126,20 @@ async def original_tests(
 # --- An incident's two steps: a test that fails first, then a fix that keeps the tests (#863) ---
 
 CHECK_MODE_KEY = "check_mode"
-"""Ticket metadata: how the ticket's own check decides, when not by passing."""
+"""Ticket metadata: how the ticket's own check decides, when not only by passing."""
 
-MUST_FAIL_FIRST = "must_fail_first"
-"""The change only adds tests, and the check fails with them and passes without."""
+TEST_FIRST = "new_tests_fail_first"
+"""The change brings new tests that fail on the code as it is, and passes as a whole."""
 
-KEEP_TESTS = "keep_tests"
-"""The change may add tests, but may not edit or delete an existing one."""
+WAITS_FOR_PERSON = "no_verifier"
+"""The ``reason`` of a change that was not judged: it is kept for a person to review."""
+
+TEST_FILE_NAMES: tuple[str, ...] = tuple(name for name in DEFAULT_TEST_PATHS if "*" in name)
+"""File names that mark a test. A folder name is not one: a file is not a test
+because of where it is."""
+
+_CANNOT_START = (126, 127)
+"""Exit codes of a command that was not found or could not be run."""
 
 
 @dataclass(frozen=True)
@@ -161,12 +171,16 @@ class _Ran(Protocol):
 
 def check_mode(metadata: Mapping[str, object]) -> str:
     """Return the check mode a ticket's *metadata* asks for, or ``""``."""
-    mode = metadata.get(CHECK_MODE_KEY)
-    return mode if mode in (MUST_FAIL_FIRST, KEEP_TESTS) else ""
+    return TEST_FIRST if metadata.get(CHECK_MODE_KEY) == TEST_FIRST else ""
 
 
-def _test_patterns(rules: VerifySettings | None) -> list[str]:
-    return [*DEFAULT_TEST_PATHS, *(rules.test_paths if rules else [])]
+def carried_check(metadata: Mapping[str, object]) -> dict[str, object]:
+    """Return the keys a thread started again from this one must keep.
+
+    A retry or a follow-up is a new ticket. Without these keys it would be
+    checked as an ordinary one.
+    """
+    return {CHECK_MODE_KEY: TEST_FIRST} if check_mode(metadata) else {}
 
 
 def edited_existing_tests(changed: dict[str, str], rules: VerifySettings | None) -> str:
@@ -180,56 +194,96 @@ def edited_existing_tests(changed: dict[str, str], rules: VerifySettings | None)
     if not edited:
         return ""
     return (
-        f"This fix changes existing tests: {', '.join(sorted(edited))}. The fix of an incident "
-        "must make the failing test pass without editing or deleting a test. It may add tests."
+        f"This change edits or deletes existing tests: {', '.join(sorted(edited))}. "
+        "The fix of an incident may add tests, and must leave the existing ones as they are."
     )
 
 
-def not_only_new_tests(changed: dict[str, str], rules: VerifySettings | None) -> str:
-    """Say why the change is not "new test files only", or ``""`` when it is."""
-    if not changed:
-        return "No test was added. Add a test that fails because of the incident."
-    not_added = sorted(path for path, status in changed.items() if status != "A")
-    if not_added:
-        return (
-            f"This step may only add test files, and it changes {', '.join(not_added)}. "
-            "Leave the code as it is: the next step fixes it."
-        )
-    tests = set(match_paths(changed, _test_patterns(rules)))
-    other = sorted(set(changed) - tests)
-    if other:
-        return (
-            f"This step may only add test files, and these are not tests: {', '.join(other)}. "
-            "Put the test where this project keeps its tests."
-        )
-    return ""
+def _is_test_name(path: str, rules: VerifySettings | None) -> bool:
+    name = PurePosixPath(path).name
+    if any(fnmatchcase(name, pattern) for pattern in TEST_FILE_NAMES):
+        return True
+    for pattern in rules.test_paths if rules else []:
+        last = pattern.rstrip("/").rsplit("/", 1)[-1]
+        # Only a pattern that ends in a file-name pattern counts, not a folder.
+        if "*" in last and fnmatchcase(name, last) and match_paths([path], [pattern]):
+            return True
+    return False
 
 
-async def must_fail_first(
+def new_tests(changed: dict[str, str], rules: VerifySettings | None) -> list[str]:
+    """Return the test files the change adds: added files with a test file name."""
+    return sorted(
+        path for path, status in changed.items() if status == "A" and _is_test_name(path, rules)
+    )
+
+
+def named_additions(
+    texts: Mapping[str, str], changed: dict[str, str], tests: list[str]
+) -> list[str]:
+    """Return the other files the change adds that one of its new tests names.
+
+    A file is named by its path, with or without its extension, by the same
+    path written with dots, or by its bare name as a whole word.
+    """
+    named: list[str] = []
+    for path, status in sorted(changed.items()):
+        if status != "A" or path in tests:
+            continue
+        pure = PurePosixPath(path)
+        bare = str(pure.with_suffix(""))
+        word = re.compile(rf"(?<![\w]){re.escape(pure.stem)}(?![\w])")
+        spellings = (path, bare, bare.replace("/", "."))
+        if any(any(s in text for s in spellings) or word.search(text) for text in texts.values()):
+            named.append(path)
+    return named
+
+
+async def new_tests_fail_first(
     changed: dict[str, str],
     rules: VerifySettings | None,
+    texts: Mapping[str, str],
     run_base: Callable[[], Awaitable[_Ran]],
-    run_change: Callable[[], Awaitable[_Ran]],
+    run_with_tests: Callable[[list[str]], Awaitable[_Ran]],
     *,
     timed_out_reason: str,
 ) -> GuardVerdict:
-    """Decide whether a change is a test that shows a fault the code has now.
+    """Decide whether a change's new tests show a fault that the code has now.
 
-    It passes when the change only adds test files, the check passes without
-    them and fails with them. A check stopped at its time limit says nothing.
-    A test that cannot load also "fails": the fix step catches it, because no
-    fix makes it pass.
+    The verdict passes when the change adds at least one test file, the check
+    passes on the code as it is, and it runs to its end and fails once only
+    the new test files are added. The caller then runs the check on the whole
+    change. A run stopped at its time limit, or one that could not start, says
+    nothing. A change whose new tests name another file it adds is not judged:
+    it waits for a person.
 
     Args:
         changed: Each path the change touches, with its git status letter.
-        rules: The user's ``[verify]`` settings, for their extra test paths.
+        rules: The user's ``[verify]`` settings, for their extra test patterns.
+        texts: The text of each new test file, by path.
         run_base: Runs the check on the code without the change.
-        run_change: Runs the check on the code with the change.
+        run_with_tests: Runs it on that code with only the given new files added.
         timed_out_reason: The ``reason`` a run stopped at its limit carries.
     """
-    why = not_only_new_tests(changed, rules)
-    if why:
-        return GuardVerdict(False, why, "check_failed")
+    tests = new_tests(changed, rules)
+    if not tests:
+        return GuardVerdict(
+            False,
+            "This change adds no test. Add a test file that fails because of the incident, "
+            "named as this project names its tests (for example test_*, *_test.*, *.test.*), "
+            "or add the project's own pattern to test_paths under [verify] in the settings.",
+            "check_failed",
+        )
+    listed = ", ".join(tests)
+    named = named_additions(texts, changed, tests)
+    if named:
+        return GuardVerdict(
+            False,
+            f"New tests: {listed}. Not checked: they name files that this change also adds "
+            f"({', '.join(named)}), so they cannot be run on the code as it is. "
+            "Review the diff before you merge it.",
+            WAITS_FOR_PERSON,
+        )
     before = await run_base()
     if before.reason == timed_out_reason:
         return GuardVerdict(
@@ -238,32 +292,42 @@ async def must_fail_first(
     if not before.passed:
         return GuardVerdict(
             False,
-            "The check already fails without the new test, so it cannot show the incident. "
-            "Fix the check first.",
+            "The check already fails on the code as it is, so a new test cannot show the "
+            "incident. Fix the check first.",
             "verification_error",
             before.exit_code,
             before.stdout,
             before.stderr,
         )
-    after = await run_change()
-    if after.reason == timed_out_reason:
-        return GuardVerdict(False, "The check did not finish with the new test.", timed_out_reason)
-    added = ", ".join(sorted(changed))
-    if after.passed:
+    alone = await run_with_tests(tests)
+    if alone.reason == timed_out_reason:
         return GuardVerdict(
             False,
-            f"The check still passes with the new test ({added}), so the test does not show "
-            "the incident. Make it fail for the reason the incident describes.",
+            f"New tests: {listed}. The check did not finish with them on the code as it is, "
+            "so they were not shown to fail.",
+            timed_out_reason,
+        )
+    if alone.exit_code in _CANNOT_START:
+        return GuardVerdict(
+            False,
+            f"New tests: {listed}. The check could not start with them on the code as it is "
+            f"(exit {alone.exit_code}), so they were not shown to fail.",
+            "verification_error",
+            alone.exit_code,
+            alone.stdout,
+            alone.stderr,
+        )
+    if alone.passed:
+        return GuardVerdict(
+            False,
+            f"New tests: {listed}. The check still passes with them on the code as it is, so "
+            "they do not show the incident. Make a test fail for the reason the incident "
+            "describes.",
             "check_failed",
-            after.exit_code,
-            after.stdout,
-            after.stderr,
+            alone.exit_code,
+            alone.stdout,
+            alone.stderr,
         )
     return GuardVerdict(
-        True,
-        f"The new test fails on the code as it is, and the check passed without it: {added}",
-        "verified",
-        after.exit_code,
-        after.stdout,
-        after.stderr,
+        True, f"New tests, which fail on the code as it is: {listed}", "verified", alone.exit_code
     )
