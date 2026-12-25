@@ -111,6 +111,18 @@ describe("turn receipt", () => {
     expect(screen.getByRole("list", { name: "Commands run" })).toBeInTheDocument();
   });
 
+  it("names the sandbox that ran the check on its line", () => {
+    const verification = {
+      command: "pytest -q",
+      passed: true,
+      exit_code: 0,
+      reason: "",
+      sandbox: { backend: "bwrap", label: "OS sandbox (bubblewrap)" },
+    };
+    const receipt = parseReceipt({ ...meta, agentForge: { receipt: { ...meta.agentForge.receipt, verification } } })!;
+    expect(receiptMarkdown(receipt)).toContain("- `pytest -q`: passed, in OS sandbox (bubblewrap)");
+  });
+
   it("copies a pull request description", async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
@@ -119,7 +131,7 @@ describe("turn receipt", () => {
     const markdown = writeText.mock.calls[0][0];
     expect(markdown).toContain("| `calc.py` | +4 | −1 |");
     expect(markdown).toContain("- `pytest -q`: exit 1, 1.5s");
-    expect(markdown).toContain("- `pytest -q`: passed");
+    expect(markdown).toContain("- `pytest -q`: passed, sandbox not recorded");
     expect(markdown).toContain("4 tool calls, 4,650 tokens, $0.012, 12s.");
     expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
   });

@@ -11,6 +11,7 @@ Each turn that used a tool ends with a **Turn receipt**. Click it to open it.
 | Files changed | A file you did not expect. Click it to open it. Files that a command changed or deleted are not listed: see them under **Changes**. |
 | Commands run | Whether your tests ran, and whether they say `ok`. |
 | Problems reported | What the agent could not do, such as a missing tool. |
+| Verification | The result of the separate check, when one ran, and the sandbox that ran it. `sandbox not recorded` means an older record, or a check that never started. |
 
 **Copy as Markdown** copies it, for example into a pull request.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -92,7 +93,7 @@ async def run_super_agent_turn(
     # It has no sandbox to run code in, and no workspace tools to hook.
     agent_cfg.execution_mode = "tool_calling"
     agent_cfg.hooks = []
-    root = thread_root(Path(folder))
+    root = await asyncio.to_thread(thread_root, Path(folder))
     try:
         swarms_on = swarms is not None and swarms.enabled(root)
     except Exception:  # noqa: BLE001 — a bad config must not break the supervisor
