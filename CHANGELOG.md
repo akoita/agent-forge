@@ -21,6 +21,13 @@ All notable changes to Agent Forge are documented in this file.
 
 - **A finished thread no longer looks idle just before it merges:** with "merge" or "apply" set for finished threads, a thread could show as ready with nothing running for an instant between the end of its run and its merge. `wait` and the Super-Agent could then report it as waiting for you. It now stays running until the merge is decided.
 
+### Fixed
+- **Compiled tests run in the Docker sandbox:** `TMPDIR` is `/cache/tmp` when the package cache is mounted. Build tools that compile into the temporary folder and run the result failed in `/tmp` with "permission denied" or "no space left on device".
+- **A thread that cannot start says why:** a reason that quotes a command with its flags was dropped, and the thread showed "Failed" with nothing else.
+
+### Changed
+- **The real-project eval covers the Docker sandbox and folders with several projects:** `--backend docker`, and two folders in the project list. See the [report](docs/eval/real-projects-2026-12.md#docker-sandbox-and-folders-with-several-projects).
+
 ## [0.25.2] - 2026-12-25
 
 ### Security
