@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 MountKind = Literal["ro_bind", "bind", "dev_bind", "tmpfs", "ro_tmpfs", "proc", "dev"]
 
-SPEC_VERSION: Final = 1
+SPEC_VERSION: Final = 2
 """Contract version that ``forge-sandbox exec`` accepts."""
 
 _BWRAP_MOUNT_FLAGS: Final[dict[str, str]] = {

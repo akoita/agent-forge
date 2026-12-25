@@ -342,10 +342,16 @@ def build_sandbox_config(
                 # Pinned versions come from mise on the universal image (#478).
                 resolved_image, resolved_toolchain = TOOLCHAIN_IMAGES["universal"], "universal"
                 toolchain_pins = [pin.spec for pin in plan.pins]
+    if repo_path is not None:
+        from agent_forge.host_programs import sandbox_can_write
+
+        # On record before create_sandbox may run a host program for this project.
+        sandbox_can_write(repo_path)
     return SandboxConfig(
         backend=cfg.sandbox.backend,
         image=resolved_image,
         runtime=_configured_runtime(cfg.sandbox),
+        launcher="forge" if getattr(cfg.sandbox, "launcher", "bwrap") == "forge" else "bwrap",
         toolchain=resolved_toolchain,
         toolchain_pins=toolchain_pins,
         devcontainer_skipped=list(devcontainer_skipped),

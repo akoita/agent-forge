@@ -14,6 +14,7 @@ All notable changes to Agent Forge are documented in this file.
 - **`AgentConfig(guarded_paths=...)`, `ApprovalGate.settled` and `ApprovalGate.decide` in the Python API:** more paths where a new file needs an answer, the decision a rule makes on a request, and the full decision.
 - **Fewer false alarms when edited tests are compared with their originals ([guide](docs/features/check-integrity.md#see-whether-the-original-tests-still-pass)):** an original test that cannot run because the change moved or removed the code it uses is now reported as `cannot judge`, with that code named, and no longer as a failure. On this repository's own history, the files reported as failing fell from 61 to 13.
 - **New files named like the check command are listed ([guide](docs/features/check-integrity.md#new-files-named-like-the-check-command)):** a verified run and a finished Super-Agent thread now name each file or folder the change adds under a name the check command uses, so you can open it before you trust the result. The result stays `verified`, and a Super-Agent change with such a file waits for you to land it.
+- **Try the Rust sandbox launcher on Linux (experimental):** set `launcher = "forge"` under `[sandbox]`, or `AGENT_FORGE_SANDBOX_LAUNCHER=forge`, and `forge-sandbox` starts each command of the OS sandbox in place of bubblewrap. When the binary is missing or cannot run, bubblewrap is used and `agent-forge doctor` says why. Releases now include a Linux wheel for x86-64 and for ARM64 that holds the binary. Bubblewrap stays the default. `SandboxConfig` gains a last, optional `launcher` field. See [forge-sandbox](docs/features/forge-sandbox.md).
 
 ### Fixed
 - **A verified run keeps the files of a repository made during it:** when the agent created a git repository in a subfolder, `agent-forge run --verify` lost its files without a word, or stopped with git's own message. The files are now in the patch as plain files, up to 50 MB; above that the check fails and names the folders. A folder that holds several repositories also starts with all its files. `/check` in the terminal chat leaves out repositories of your own inside the project, and names them.
@@ -28,6 +29,7 @@ All notable changes to Agent Forge are documented in this file.
 - **Typed commands are checked:** text an agent types into a running terminal session is checked like any other command.
 
 ### Changed
+- **Fewer repeated questions about new files ([guide](docs/guide/stay-in-control.md#answer-a-request)):** after you leave new editor settings or hooks out 3 times in one turn, more of them stay out without a question, and the turn receipt lists them.
 - **More questions after outside text ([guide](docs/guide/stay-in-control.md#after-the-agent-reads-outside-text)):** once an agent has read a web page, a connected service, an MCP server or the output of a command run with the internet open, it asks you before it opens the internet or pushes, at every level. With nobody to answer, the request is refused.
 
 ### Security

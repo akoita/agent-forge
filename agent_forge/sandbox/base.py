@@ -483,6 +483,9 @@ class SandboxConfig:
 
     check_timeout_seconds: int = 0
     """Longest the check of finished work may run; 0 means ``timeout_seconds``."""
+
+    launcher: str = "bwrap"
+    """Linux OS sandbox only: ``bwrap``, or ``forge`` for the Rust launcher (RFC-016)."""
     devcontainer_skipped: list[str] = field(default_factory=list)
     """Setup settings of the project's devcontainer that were not applied (#983)."""
 
