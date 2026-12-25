@@ -9,7 +9,7 @@ Choose what the agent may do alone, and answer when it asks.
 - Your keys never enter the sandbox.
 - It asks before each change in a [connected service](connect-services.md), at every level.
 - A command it types into a running shell is checked like any other command.
-- A command is read the way a shell splits it. When what it runs is only known once it runs, the agent says so and asks, and "always allow" is not offered. The access level still applies: **Full access** lets it run, and so does a run where nobody can answer, unless it has read outside text.
+- A command is read the way a shell splits it. When what it runs is only known once it runs, the agent says so and asks, and "always allow" is not offered. The access level still applies: **Full access** lets it run, and so does a run where nobody can answer, unless it has read outside text. If you are asked often, tell the agent to write its commands out in full.
 
 ## Pick an access level
 
@@ -70,7 +70,9 @@ After 3 refused steps in a row, or 20 in one turn, the turn stops and says why. 
 - With nobody there to answer, the run stops at the third refused step.
 - **Leave them out** is not a refused step, and **Keep in the project** does not start the count over.
 - A thread that stopped this way is continued by you, not by the Super-Agent.
-- Calls made inside Code Mode are not counted yet.
+- Inside Code Mode, each refused call of a script counts.
+- A subagent that stops this way stops the turn too.
+- Refusals in a subagent that did not stop are not added to the turn's count.
 
 **Allow package downloads?** means the agent needs the internet to install something your project uses. It opens only the usual package registries. While the internet is on, a line above the prompt box says so and has **Turn off**.
 
