@@ -153,7 +153,7 @@ class SpecOutcome:
         """Label and text of each line a person should read."""
         passed = sum(1 for check in self.checks if check["exit_code"] == 0)
         failing = [str(check["id"]) for check in self.checks if check["exit_code"] != 0]
-        verdict = f"{passed} of {len(self.checks)} checks passed"
+        verdict = f"{passed} of {len(self.checks)} checks passed" if self.checks else "no check ran"
         if failing:
             verdict += f"; failed: {', '.join(failing)}"
         if self.pending:
