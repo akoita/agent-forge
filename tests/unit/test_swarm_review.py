@@ -10,7 +10,7 @@ import pytest
 from agent_forge.agent.subagent import build_read_only_registry
 from agent_forge.orchestration.super_agent import TicketKind, TicketState
 from agent_forge.orchestration.super_agent_store import load_super_ledger
-from agent_forge.outside_text import METADATA_KEY, judging_after
+from agent_forge.outside_text import METADATA_KEY
 from agent_forge.super_agent.super_swarms import SwarmError, SwarmService
 from agent_forge.super_agent.super_threads import ThreadService
 from agent_forge.super_agent.swarm_review import (
@@ -118,6 +118,8 @@ class _Readers:
 
     def __init__(self, fail: set[str] | None = None) -> None:
         self.fail = fail or set()
+        #: Title prefixes of the workers that read outside text while they run.
+        self.reads: set[str] = set()
         self.kinds: dict[str, str] = {}
         self.texts: dict[str, str] = {}
 
@@ -136,9 +138,10 @@ class _Readers:
             return {"ready_for_review": [], "integrated": [], "blocked": [], "failed": [tid]}
         ledger.transition_ticket(tid, TicketState.VERIFYING)
         answer = next((t for p, t in self.texts.items() if ticket.title.startswith(p)), "")
-        ledger.transition_ticket(
-            tid, TicketState.READY_FOR_REVIEW, metadata_update={"worker_answer": answer}
-        )
+        update: dict[str, Any] = {"worker_answer": answer}
+        if any(ticket.title.startswith(r) for r in self.reads):
+            update[METADATA_KEY] = True
+        ledger.transition_ticket(tid, TicketState.READY_FOR_REVIEW, metadata_update=update)
         return {"ready_for_review": [tid], "integrated": [], "blocked": [], "failed": []}
 
 
@@ -254,19 +257,24 @@ def test_report_becomes_one_fix_thread(repo: Path) -> None:
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("member_read", [True, False])
+@pytest.mark.parametrize("member_reads", [True, False])
 def test_threads_started_from_a_marked_members_report_are_marked(
-    repo: Path, member_read: bool
+    repo: Path, member_reads: bool
 ) -> None:
     async def scenario() -> None:
+        workers = _Readers()
+        workers.reads = {"correctness"} if member_reads else set()
         texts = {"correctness review": _CLAIMS, "Check": '{"verdict": "holds", "reason": "ok"}'}
-        threads, swarms = _services(_Readers(), texts)
-        with judging_after(member_read):
-            item = await _review(swarms, repo, ["correctness"])
+        threads, swarms = _services(workers, texts)
+        item = await _review(swarms, repo, ["correctness"])
         done = await swarms.start_fix_thread(repo, item["id"])
 
-        fix = threads.ledger(repo).get_ticket(done["selection"]["thread_id"])
-        assert bool(fix.metadata.get(METADATA_KEY)) is member_read
+        ledger = threads.ledger(repo)
+        started = [m["thread_id"] for m in item["members"] if m["title"].startswith("Check")]
+        started.append(done["selection"]["thread_id"])
+        assert len(started) == 3
+        marks = [bool(ledger.get_ticket(tid).metadata.get(METADATA_KEY)) for tid in started]
+        assert marks == [member_reads] * 3
 
     asyncio.run(scenario())
 
