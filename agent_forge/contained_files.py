@@ -214,21 +214,29 @@ def read_file(root: str | os.PathLike[str], rel: str, *, max_bytes: int | None =
         ValueError: It is larger than *max_bytes*.
     """
     with open_parent(root, rel) as (folder, name):
-        # Non-blocking, so a pipe put in the file's place cannot hang the host.
-        flags = os.O_RDONLY | _O_NOFOLLOW | _O_NONBLOCK | _O_CLOEXEC
-        try:
-            descriptor = os.open(name, flags, dir_fd=folder)
-        except OSError as exc:
-            if exc.errno in (errno.ELOOP, errno.ENXIO):
-                msg = f"{rel} is not a regular file."
-                raise UnsafePathError(msg) from exc
-            raise
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            os.close(descriptor)
+        return read_entry(folder, name, rel, max_bytes=max_bytes)
+
+
+def read_entry(folder: int, name: str, rel: str, *, max_bytes: int | None = None) -> bytes:
+    """The content of the regular file *name* in the open *folder*.
+
+    *rel* is its name for messages. Raises like :func:`read_file`.
+    """
+    # Non-blocking, so a pipe put in the file's place cannot hang the host.
+    flags = os.O_RDONLY | _O_NOFOLLOW | _O_NONBLOCK | _O_CLOEXEC
+    try:
+        descriptor = os.open(name, flags, dir_fd=folder)
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENXIO):
             msg = f"{rel} is not a regular file."
-            raise UnsafePathError(msg)
-        with os.fdopen(descriptor, "rb") as handle:
-            data = handle.read() if max_bytes is None else handle.read(max_bytes + 1)
+            raise UnsafePathError(msg) from exc
+        raise
+    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        os.close(descriptor)
+        msg = f"{rel} is not a regular file."
+        raise UnsafePathError(msg)
+    with os.fdopen(descriptor, "rb") as handle:
+        data = handle.read() if max_bytes is None else handle.read(max_bytes + 1)
     if max_bytes is not None and len(data) > max_bytes:
         msg = f"{rel} is larger than {max_bytes} bytes."
         raise ValueError(msg)

@@ -36,6 +36,7 @@ from agent_forge.sandbox.base import (
     parse_published_port,
     parse_published_ports,
     pinned_git_marker,
+    pinned_parents,
     protected_workspace_paths,
     refuse_disk_that_ignores_case,
     sanitize_sandbox_env,
@@ -814,6 +815,10 @@ class BwrapSandbox(SessionDelegateMixin, LiveEgressMixin, LiveRecordMixin, Sandb
             git_path, is_dir = pinned
             mounts.append(Mount("bind" if is_dir else "ro_bind", f"{workspace}/.git", git_path))
         protected = protected_workspace_paths(self._repo_path)
+        mounts.extend(
+            Mount("bind", f"{workspace}/{name}", host_path)
+            for host_path, name in pinned_parents(self._repo_path, protected)
+        )
         mounts.extend(
             Mount("ro_bind", f"{workspace}/{rel}", host_path) for host_path, rel in protected
         )
