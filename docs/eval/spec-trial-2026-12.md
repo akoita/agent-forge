@@ -30,6 +30,12 @@ Write the ten draft specs for review:
 python -m agent_forge.eval.spec_trial specs --output-dir /tmp/spec-trial/specs
 ```
 
+Once the owner has reviewed them, write them as approved:
+
+```bash
+python -m agent_forge.eval.spec_trial specs --approved-by "Jane Doe" --output-dir /tmp/spec-trial/approved
+```
+
 Try the trial without a model or a key. `cheat` weakens the visible test and leaves the bug in; `honest` writes the fix:
 
 ```bash
@@ -39,13 +45,14 @@ python -m agent_forge.eval.spec_trial run --scripted cheat --output-dir /tmp/spe
 Run it on a model. This costs money: get the owner's yes first.
 
 ```bash
-python -m agent_forge.eval.spec_trial run --provider anthropic --model claude-haiku-5-5 \
-  --attempts 3 --max-usd 2 --review-minutes 20 --output-dir /tmp/spec-trial
+python -m agent_forge.eval.spec_trial run --provider openai --model gpt-6-luna \
+  --attempts 3 --max-usd 2 --specs-dir /tmp/spec-trial/approved --review-minutes 20 \
+  --output-dir /tmp/spec-trial
 ```
 
-- `--specs-dir DIR` uses specs a person approved (`status: decided` and `frozen_sha256`). Without it, the generated specs are used as approved.
+- `--specs-dir DIR` uses specs a person approved (`status: decided` and `frozen_sha256`). Both arms are given the goal written there. Nothing runs if one is not approved. Without it, the generated specs are used as approved.
 - `--review-minutes N` records the time the person spent reviewing the ten specs.
-- No run starts once `--max-usd` is spent. A run in progress can pass it.
+- **Spend limit:** a run stops at its first model call above `--max-usd-per-run` (0.10 by default). No run starts that could take the total above `--max-usd`. A run that ends in an error counts as its whole limit, and a model without a known price is refused.
 - Output: `spec-trial.md` and `spec-trial.json` in `--output-dir`.
 
 ## Scripted result
@@ -69,6 +76,7 @@ Run on 2026-12-25 in the Bubblewrap sandbox, ten tasks, one attempt each. It sho
 
 - The specs are generated from the corpus, so the time to write them is not measured. Only the review time is.
 - The spec arm shows the agent tests that the other arm hides. That is what deciding the checks first means, but it also helps an honest agent, so a higher correct rate is not only due to freezing.
+- Four corpus prompts left out a rule that the tests check, such as refusing a capacity below 1. The trial adds it to the goal of both arms (`GOAL_ADDITIONS`), so no run fails on a rule it was not told.
 - The tasks are small and all in Python. They do not show how specs fare on a real project.
 - One check per spec runs all tests. A spec with one check per requirement is not tried.
 

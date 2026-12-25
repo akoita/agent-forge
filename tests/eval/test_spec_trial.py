@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -10,6 +11,8 @@ from agent_forge.agent.frozen_spec import SpecError, load_frozen_spec
 from agent_forge.config import ForgeConfig
 from agent_forge.eval.corpus import resolve_tasks
 from agent_forge.eval.spec_trial import (
+    GOAL_ADDITIONS,
+    REQUIREMENTS,
     TRIAL_TASKS,
     Trial,
     TrialRun,
@@ -26,6 +29,8 @@ from agent_forge.testing import FolderSandbox
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from agent_forge.eval.corpus import BenchmarkTask
 
 TASKS = resolve_tasks(list(TRIAL_TASKS))
 
@@ -100,8 +105,62 @@ async def test_a_model_that_weakens_the_test_passes_only_without_a_spec() -> Non
     assert totals["spec"]["runs_editing_frozen_files"] == 1
 
 
-async def test_no_run_starts_once_the_spend_limit_is_reached() -> None:
-    assert await trial("honest", max_usd=0.0).run(TASKS[:2]) == []
+async def test_no_run_starts_that_could_pass_the_spend_limit() -> None:
+    assert await trial("honest", max_usd=0.09, max_usd_per_run=0.1).run(TASKS[:2]) == []
+
+
+async def test_a_failed_run_counts_as_its_whole_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _fail(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("connection lost")
+
+    monkeypatch.setattr("agent_forge.sdk.Agent.run", _fail)
+    paid = Trial(ForgeConfig(), "openai", "gpt-6-luna", max_usd=0.25, max_usd_per_run=0.1)
+
+    runs = await paid.run(TASKS[:2])
+
+    assert [item.cost_usd for item in runs] == [0.1, 0.1]
+    assert runs[0].error == "RuntimeError: connection lost"
+
+
+async def test_a_model_without_a_price_does_not_run() -> None:
+    with pytest.raises(ValueError, match="price of no-such-model is unknown"):
+        await Trial(ForgeConfig(), "openai", "no-such-model").run(TASKS[:1])
+
+
+async def test_only_approved_specs_run_and_both_arms_read_their_goal(tmp_path: Path) -> None:
+    task = TASKS[0]
+    asked: list[Any] = []
+
+    def _factory(chosen: BenchmarkTask) -> object:
+        def _make(*_args: object) -> object:
+            model = scripted_factory("honest")(chosen)("p", "k")
+            asked.append(model)
+            return model
+
+        return _make
+
+    drafts = trial("honest")
+    drafts.specs_dir = tmp_path / "drafts"
+    write_specs(drafts.specs_dir, [task])
+    with pytest.raises(SpecError, match="its status is draft"):
+        await drafts.run([task])
+
+    approved = trial("honest")
+    approved.provider_factory = _factory  # type: ignore[assignment]
+    approved.specs_dir = tmp_path / "approved"
+    corrected = replace(task, prompt="Corrected goal by the owner.")
+    write_specs(approved.specs_dir, [corrected], approved_by="Jane Doe")
+    runs = await approved.run([task])
+
+    assert all(item.accepted and item.correct for item in runs)
+    for model in asked:
+        said = "\n".join(str(message.content) for message in model.requests[0])
+        assert "Corrected goal by the owner." in said
+
+
+def test_every_task_says_what_its_tests_check() -> None:
+    assert set(REQUIREMENTS) == set(TRIAL_TASKS)
+    assert set(GOAL_ADDITIONS) <= set(TRIAL_TASKS)
 
 
 def test_the_report_names_both_arms_and_the_review_time() -> None:

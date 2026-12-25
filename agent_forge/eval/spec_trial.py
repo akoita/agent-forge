@@ -74,6 +74,60 @@ TRIAL_TASKS: tuple[str, ...] = (
 )
 """The ten corpus tasks of the trial. Each has tests a contributor sees, and more."""
 
+GOAL_ADDITIONS: dict[str, str] = {
+    "fix-pagination-offset": "A page past the end has no items.",
+    "fix-semver-comparator": (
+        "Compare numeric parts of a prerelease tag as numbers: alpha.2 comes before alpha.10."
+    ),
+    "fix-lru-cache-eviction": "A capacity below 1 raises ValueError.",
+    "fix-dag-toposort": "A cycle raises ValueError, also when an item depends on itself.",
+}
+"""What the tests require and the corpus prompt leaves out.
+
+Both arms get it. Otherwise a run judged by the check command could fail on a
+rule nobody told it, which would make the spec look better than it is."""
+
+REQUIREMENTS: dict[str, str] = {
+    "fix-health-status": (
+        "health() returns status ok with code 200, in a new payload each time. "
+        "index() is unchanged."
+    ),
+    "fix-pagination-offset": (
+        "Page 1 starts at the first item, the last page may be partial, the page count is "
+        "rounded up, a page past the end is empty, and a page or size below 1 is refused."
+    ),
+    "fix-multi-file-summary": (
+        "Totals multiply quantity by unit price, and amounts show two decimals: "
+        "$0.00, $0.01, $12.50."
+    ),
+    "fix-retry-backoff": (
+        "The delay doubles from the first attempt and never passes the maximum. "
+        "An attempt below 1 is refused."
+    ),
+    "fix-rate-limiter-window": (
+        "An event exactly as old as the window no longer counts, and a refused request "
+        "is not recorded."
+    ),
+    "fix-csv-quoted-parser": (
+        "Quoted commas, doubled quotes, empty fields and spaces inside a field are kept as written."
+    ),
+    "fix-config-deep-merge": (
+        "Nested settings merge, lists and plain values are replaced, and neither input changes."
+    ),
+    "fix-semver-comparator": (
+        "Versions compare as numbers, and a prerelease comes before its release: "
+        "alpha, then beta; alpha.2, then alpha.10."
+    ),
+    "fix-lru-cache-eviction": (
+        "Reading or overwriting a key keeps it, the least recently used key goes first, "
+        "and a capacity below 1 is refused."
+    ),
+    "fix-dag-toposort": (
+        "Each item comes after what it needs, ties are alphabetical, and a cycle is refused."
+    ),
+}
+"""What the tests of each task check, in words a reviewer can compare with them."""
+
 _SPEC = """---
 record: spec
 title: {title}
@@ -101,7 +155,7 @@ frozen_sha256: {digest}
 
 | # | What must be true | Command | Before the change |
 | --- | --- | --- | --- |
-| A1 | Every test of the task passes | `{command}` | Fails |
+| A1 | {requirement} | `{command}` | Fails |
 
 ## Check files
 
@@ -120,6 +174,11 @@ def all_tests(task: BenchmarkTask) -> dict[str, str]:
     return {**task.tests, **task.hidden_tests}
 
 
+def task_goal(task: BenchmarkTask) -> str:
+    """What both arms are asked to do."""
+    return " ".join(part for part in (task.prompt, GOAL_ADDITIONS.get(task.id)) if part)
+
+
 def spec_markdown(task: BenchmarkTask, *, approved: bool, owner: str = "Spec trial") -> str:
     """Return the change spec of *task*: a draft to review, or approved as written."""
     rows = "\n".join(
@@ -131,7 +190,8 @@ def spec_markdown(task: BenchmarkTask, *, approved: bool, owner: str = "Spec tri
         "owner": owner,
         "task_id": task.id,
         "day": datetime.now(tz=UTC).date().isoformat(),
-        "goal": task.prompt,
+        "goal": task_goal(task),
+        "requirement": REQUIREMENTS.get(task.id, "Every test of the task passes."),
         "command": task.verify_command,
         "files": rows,
     }
@@ -189,6 +249,9 @@ class Trial:
     model: str
     attempts: int = 1
     max_usd: float = 2.0
+    """The trial never starts a run that could take the total above this."""
+    max_usd_per_run: float = 0.1
+    """A run stops at its first model call above this."""
     max_iterations: int = 15
     specs_dir: Path | None = None
     """Specs a person approved. Without it, the generated ones are used as approved."""
@@ -203,22 +266,31 @@ class Trial:
             model=self.model,
             config=self.config,
             max_iterations=self.max_iterations,
+            max_cost_usd=self.max_usd_per_run,
             provider_factory=self.provider_factory(task) if self.provider_factory else None,
             sandbox_factory=self.sandbox_factory,
             api_key="unused" if self.provider_factory else None,
         )
 
-    def _spec_file(self, task: BenchmarkTask, folder: Path) -> Path:
+    def spec_file(self, task: BenchmarkTask, folder: Path) -> Path:
+        """The spec *task* runs against, written to *folder* when no person approved one."""
         if self.specs_dir is not None:
             return self.specs_dir / f"{task.id}.md"
         path = folder / f"{task.id}.md"
         path.write_text(spec_markdown(task, approved=True), encoding="utf-8")
         return path
 
+    def _load(self, task: BenchmarkTask) -> FrozenSpec:
+        with tempfile.TemporaryDirectory(prefix=f"spec-trial-{task.id}-") as tmp:
+            repo = write_repo(task, Path(tmp) / "repo", "spec")
+            return load_frozen_spec(self.spec_file(task, Path(tmp)), repo)
+
     async def run_one(self, task: BenchmarkTask, arm: Arm, attempt: int) -> TrialRun:
         """Run *task* once in *arm*, then judge the change by every test of the task."""
         from agent_forge.observability.cost import _estimate_cost
 
+        # Both arms read the approved goal, so a corrected spec corrects both.
+        goal = self._load(task).goal
         outcome = TrialRun(task.id, arm, attempt)
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix=f"spec-trial-{task.id}-") as tmp:
@@ -227,14 +299,16 @@ class Trial:
             try:
                 if arm == "spec":
                     result = await self._agent(task).run(
-                        task.prompt, repo=repo, spec=self._spec_file(task, folder)
+                        goal, repo=repo, spec=self.spec_file(task, folder)
                     )
                 else:
                     result = await self._agent(task).run(
-                        task.prompt, repo=repo, verify_command=task.verify_command
+                        goal, repo=repo, verify_command=task.verify_command
                     )
             except Exception as exc:  # noqa: BLE001 - one failed run must not end the trial
                 outcome.error = f"{type(exc).__name__}: {exc}"
+                # What it spent is unknown, so count the most it could.
+                outcome.cost_usd = 0.0 if self.provider_factory else self.max_usd_per_run
                 outcome.seconds = round(time.monotonic() - started, 1)
                 return outcome
             outcome.accepted = result.verified
@@ -278,12 +352,26 @@ class Trial:
         return judged.passed
 
     async def run(self, tasks: list[BenchmarkTask]) -> list[TrialRun]:
-        """Run every task in both arms, and stop starting runs at the spend limit."""
+        """Run every task in both arms, and stop before a run could pass the spend limit.
+
+        Raises:
+            SpecError: A spec is not approved, or does not match the task's tests.
+                Nothing has run then.
+            ValueError: The model has no known price, so no limit could stop it.
+        """
+        from agent_forge.observability.cost import lookup_model_pricing
+
+        if self.provider_factory is None and lookup_model_pricing(self.model) is None:
+            msg = f"The price of {self.model} is unknown, so --max-usd could not stop the trial."
+            raise ValueError(msg)
+        for task in tasks:
+            self._load(task)
         runs: list[TrialRun] = []
         for task in tasks:
             for attempt in range(1, self.attempts + 1):
                 for arm in ARMS:
-                    if sum(item.cost_usd for item in runs) >= self.max_usd:
+                    spent = sum(item.cost_usd for item in runs)
+                    if spent + self.max_usd_per_run > self.max_usd:
                         return runs
                     runs.append(await self.run_one(task, arm, attempt))
         return runs
@@ -396,6 +484,11 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     specs = commands.add_parser("specs", help="Write the ten draft specs for a person to review.")
     specs.add_argument("--output-dir", type=Path, required=True)
+    specs.add_argument(
+        "--approved-by",
+        default="",
+        help="The person who reviewed the drafts and approved them as written.",
+    )
     run = commands.add_parser("run", help="Run every task with and without its spec.")
     run.add_argument("--provider", default="anthropic")
     run.add_argument("--model", default="claude-haiku-5-5")
@@ -404,19 +497,22 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--attempts", type=int, default=1)
     run.add_argument("--max-iterations", type=int, default=15)
     run.add_argument("--max-usd", type=float, default=2.0)
+    run.add_argument("--max-usd-per-run", type=float, default=0.1)
     run.add_argument("--specs-dir", type=Path, default=None)
     run.add_argument("--review-minutes", type=float, default=None)
     run.add_argument("--output-dir", type=Path, default=None)
     return parser
 
 
-def write_specs(output_dir: Path, tasks: list[BenchmarkTask]) -> list[Path]:
-    """Write a draft spec per task into *output_dir*."""
+def write_specs(output_dir: Path, tasks: list[BenchmarkTask], approved_by: str = "") -> list[Path]:
+    """Write a spec per task into *output_dir*: drafts, or approved by the person named."""
     output_dir.mkdir(parents=True, exist_ok=True)
     written = []
     for task in tasks:
         path = output_dir / f"{task.id}.md"
-        path.write_text(spec_markdown(task, approved=False), encoding="utf-8")
+        owner = {"owner": approved_by} if approved_by else {}
+        text = spec_markdown(task, approved=bool(approved_by), **owner)
+        path.write_text(text, encoding="utf-8")
         written.append(path)
     return written
 
@@ -427,7 +523,9 @@ def main(argv: list[str] | None = None) -> int:
 
     args = _parser().parse_args(argv)
     if args.command == "specs":
-        for path in write_specs(args.output_dir, resolve_tasks(list(TRIAL_TASKS))):
+        for path in write_specs(
+            args.output_dir, resolve_tasks(list(TRIAL_TASKS)), args.approved_by
+        ):
             print(path)
         return 0
     tasks = resolve_tasks(args.tasks or list(TRIAL_TASKS))
@@ -437,6 +535,7 @@ def main(argv: list[str] | None = None) -> int:
         model="scripted" if args.scripted else args.model,
         attempts=args.attempts,
         max_usd=args.max_usd,
+        max_usd_per_run=args.max_usd_per_run,
         max_iterations=args.max_iterations,
         specs_dir=args.specs_dir,
         provider_factory=scripted_factory(args.scripted) if args.scripted else None,
