@@ -35,6 +35,8 @@ It was set before the run: **stop specs** if the spec arm has no fewer false pas
 | No fewer false passes with a spec | Met: 0 and 0 |
 | Review took longer than it saved | Not measured. The specs caught no change, so any review time is a net cost here |
 
+**Decision, 2026-12-25:** the owner stopped further work on specs. [Running against an approved spec](../features/change-specs.md) stays available as an option.
+
 The epic also asks for the time to write a spec. It is **not measured**: the ten specs were generated from the corpus.
 
 ## What it compares
