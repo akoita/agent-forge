@@ -22,6 +22,14 @@ from agent_forge.outside_text import (
     note_tool_result,
 )
 from agent_forge.tools.base import ToolResult
+from agent_forge.tools.code_mode import ExecuteCodeTool
+from agent_forge.tools.run_shell import RunShellTool
+from agent_forge.tools.terminal import (
+    ShellCancelTool,
+    ShellPollTool,
+    ShellStartTool,
+    ShellWriteTool,
+)
 from tests.unit.test_approvals import _build_shell_registry
 
 if TYPE_CHECKING:
@@ -114,18 +122,18 @@ def test_which_kinds_ask(category: str, asks: bool) -> None:
 
 
 @pytest.mark.parametrize(
-    ("tool_name", "tool", "mode", "marked"),
+    ("tool", "mode", "marked"),
     [
-        ("web_fetch", SimpleNamespace(reads_outside_text=True), "off", True),
-        ("run_shell", SimpleNamespace(), "registries", True),
-        ("run_shell", SimpleNamespace(), "off", False),
-        ("read_file", SimpleNamespace(), "open", False),
+        (SimpleNamespace(reads_outside_text=True), "off", True),
+        (SimpleNamespace(shows_command_output=True), "registries", True),
+        (SimpleNamespace(shows_command_output=True), "off", False),
+        (SimpleNamespace(), "open", False),
     ],
 )
-def test_what_marks_a_run(tool_name: str, tool: object, mode: str, marked: bool) -> None:
+def test_what_marks_a_run(tool: object, mode: str, marked: bool) -> None:
     run = AgentRun(task="t", repo_path=".", config=AgentConfig())
 
-    note_tool_result(run, tool_name, tool, SimpleNamespace(network_mode=mode))
+    note_tool_result(run, tool, SimpleNamespace(network_mode=mode))
 
     assert run.outside_text is marked
 
@@ -155,6 +163,7 @@ async def test_a_push_after_a_command_with_network_is_refused(
         "agent_forge.observability.cost.save_summary", lambda *_: tmp_path / "summary.json"
     )
     shell_tool = AsyncMock()
+    shell_tool.shows_command_output = True
     shell_tool.execute.return_value = ToolResult(output="ok", exit_code=0)
     sandbox = AsyncMock()
     sandbox.is_alive.return_value = True
@@ -210,3 +219,78 @@ async def test_no_level_or_earlier_answer_opens_the_network_after_outside_text(
     assert len(asked) == 1
     assert decision is not None
     assert not decision.approved
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("level", ["auto", "full"])
+@pytest.mark.parametrize(
+    "command",
+    ["rm x && git push", "ls .vscode && git push", "git reset --hard && git push"],
+)
+@pytest.mark.parametrize("tool_name", ["run_shell", "shell_start", "shell_write"])
+async def test_a_push_beside_another_action_reaches_the_person(
+    level: str, command: str, tool_name: str
+) -> None:
+    asked: list[ApprovalRequest] = []
+
+    async def _ask(request: ApprovalRequest) -> AccessAnswer:
+        asked.append(request)
+        return AccessAnswer(approved=False)
+
+    gate = access_gate(
+        _ask,
+        level=lambda: level,
+        work_dir=".",
+        reversible=True,
+        categories={"file_deletion"},
+        patterns=[],
+    )
+    arguments = (
+        {"session_id": f"{level}-{command}", "input": f"{command}\n"}
+        if tool_name == "shell_write"
+        else {"command": command}
+    )
+
+    with judging_after(True):
+        await gate.evaluate(tool_name, arguments)
+
+    assert len(asked) == 1
+    # A terminal the check has not seen start reads as unreadable, which asks too.
+    expected = (
+        {"git_push", "shell_input_unreadable"} if tool_name == "shell_write" else {"git_push"}
+    )
+    assert asked[0].category in expected
+
+
+@pytest.mark.asyncio
+async def test_typed_input_that_cannot_be_read_asks_after_outside_text() -> None:
+    gate = ApprovalGate(mode="auto")
+    arguments = {"session_id": "edited", "input": "git pus\bsh\n"}
+
+    _, before = await gate.evaluate("shell_write", arguments)
+    assert before is not None
+    assert before.approved
+    with judging_after(True):
+        _, after = await gate.evaluate("shell_write", arguments)
+
+    assert after is not None
+    assert not after.approved
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        RunShellTool,
+        ShellStartTool,
+        ShellPollTool,
+        ShellWriteTool,
+        ShellCancelTool,
+        ExecuteCodeTool,
+    ],
+)
+def test_every_tool_that_shows_command_output_says_so(tool: type) -> None:
+    run = AgentRun(task="t", repo_path=".", config=AgentConfig())
+
+    note_tool_result(run, tool, SimpleNamespace(network_mode="registries"))
+
+    assert run.outside_text

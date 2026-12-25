@@ -23,11 +23,6 @@ if TYPE_CHECKING:
 #: Session metadata key. The landing rules read it too.
 METADATA_KEY = "read_outside_text"
 
-#: Tools that show the output of commands, which may have fetched it.
-_COMMAND_TOOLS = frozenset(
-    {"run_shell", "shell_start", "shell_write", "shell_poll", "shell_cancel"}
-)
-
 _read: ContextVar[bool] = ContextVar("agent_forge_outside_text", default=False)
 
 
@@ -41,16 +36,15 @@ def has_outside_text(dev: DevSession) -> bool:
     return bool(dev.metadata.get(METADATA_KEY))
 
 
-def note_tool_result(
-    run: AgentRun, tool_name: str, tool: object, sandbox: Any, result: Any = None
-) -> None:
+def note_tool_result(run: AgentRun, tool: object, sandbox: Any, result: Any = None) -> None:
     """Mark *run* when the call it just made brought in outside text."""
     from_outside = getattr(tool, "reads_outside_text", False) is True
     # A subagent reports what it read itself.
     metadata = getattr(result, "metadata", None)
     if isinstance(metadata, dict) and metadata.get(METADATA_KEY) is True:
         from_outside = True
-    if not from_outside and tool_name in _COMMAND_TOOLS:
+    # Such a tool shows what commands printed, which they may have fetched.
+    if not from_outside and getattr(tool, "shows_command_output", False) is True:
         mode = getattr(sandbox, "network_mode", "off")
         from_outside = isinstance(mode, str) and mode not in ("", "off")
     if from_outside:

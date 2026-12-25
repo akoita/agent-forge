@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.llm.base import Role
-from agent_forge.outside_text import METADATA_KEY
+from agent_forge.outside_text import METADATA_KEY, outside_text_was_read
 
 if TYPE_CHECKING:
     from agent_forge.agent.session import DevSession
@@ -127,4 +127,9 @@ def landing_needs_answer(dev: DevSession, default_role: str) -> bool:
     True once the chat holds text the Super-Agent did not write and the user did
     not either: an Agent turn's pages and output, or a connected service's answer.
     """
-    return bool(dev.metadata.get(METADATA_KEY)) or AGENT_ROLE in turn_roles(dev, default_role)
+    # The session is marked when a turn ends; the turn itself may have read a page.
+    return (
+        outside_text_was_read()
+        or bool(dev.metadata.get(METADATA_KEY))
+        or AGENT_ROLE in turn_roles(dev, default_role)
+    )

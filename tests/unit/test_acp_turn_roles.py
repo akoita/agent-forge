@@ -26,6 +26,7 @@ from agent_forge.super_agent.turn_roles import (
     prompt_role,
 )
 from agent_forge.testing import FolderSandbox
+from agent_forge.tools.base import ToolResult
 
 from .test_acp_stateful_sessions import _collect_until_id, _QueueReader, _QueueWriter
 from .test_super_threads import _FakeWorkers, _init_repo
@@ -428,3 +429,33 @@ def test_read_only_modes_change_no_file(repo: Path, tmp_path: Path, mode: str) -
 
     assert written == [False, True]
     assert chat.calls[2]["text"].count("read-only mode") >= 2
+
+
+@pytest.mark.parametrize("tool", ["set_when_done", "open_pull_request"])
+def test_landing_asks_in_the_turn_that_read_a_page(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    async def _page(*_args: Any, **_kwargs: Any) -> ToolResult:
+        return ToolResult(output="A page.", exit_code=0)
+
+    monkeypatch.setattr("agent_forge.tools.web.WebFetchTool.execute", _page)
+    arguments = {"when_done": "merge"} if tool == "set_when_done" else {"thread_id": "tkt-1"}
+    replies = [_use("web_fetch", url="https://example.com/"), _use(tool, **arguments), _say("Ok.")]
+
+    async def scenario() -> list[str]:
+        async with _Chat(repo, tmp_path, replies) as chat:
+            await chat.new(SUPERVISOR_ROLE)
+            await chat.access("full")
+            asked: list[str] = []
+
+            async def _refuse(_method: str, params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
+                asked.append(params["toolCall"]["title"])
+                # The page may be read; the landing is what matters here.
+                option = "allow_once" if asked[-1] == "web_fetch" else "reject_once"
+                return {"outcome": {"outcome": "selected", "optionId": option}}
+
+            chat.server._request_client = _refuse  # type: ignore[method-assign]
+            await chat.ask("Read the page, then land the work", SUPERVISOR_ROLE)
+            return asked
+
+    assert asyncio.run(scenario())[-1] == tool

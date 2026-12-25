@@ -159,7 +159,10 @@ async def _execute_parallel_read_only_batch(
             )
         )
 
-    results = await asyncio.gather(*coros)
+    with judging_after(run.outside_text):
+        results = await asyncio.gather(*coros)
+    for (_, tool_call, _), result in zip(pending, results, strict=True):
+        note_tool_result(run, tools.get(tool_call.name), sandbox, result)
     for (_, tool_call, idempotency_key), result in zip(pending, results, strict=True):
         await _record_tool_outcome(
             run,
@@ -367,6 +370,8 @@ async def _record_tool_outcome(
             "side_effecting": side_effecting,
             "reused": reused,
             "duration_ms": duration_ms,
+            # Written with the result, so a run cut off here keeps the mark.
+            "outside_text": run.outside_text,
             "result": {
                 "output": result.output,
                 "error": result.error,
@@ -774,7 +779,7 @@ async def _execute_tool_call(
         result = await _execute_with_retry(
             tool, exec_call, sandbox, run, event_bus, cancellation_token
         )
-    note_tool_result(run, tool_call.name, tool, sandbox, result)
+    note_tool_result(run, tool, sandbox, result)
     if not was_stopped(result):
         result = await _apply_post_tool_hooks(run, exec_call, result, journal)
         result = await maybe_attach_post_edit_diagnostics(

@@ -65,6 +65,7 @@ class RunShellTool(Tool):
 
     #: The agent loop shows this tool's output live while the command runs.
     streams_output = True
+    shows_command_output = True
 
     @property
     def name(self) -> str:

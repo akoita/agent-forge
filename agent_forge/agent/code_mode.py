@@ -362,6 +362,7 @@ class HostToolBridge:
         self.journal.append(
             "action_result",
             {
+                "outside_text": self.run.outside_text,
                 "tool_call_id": bridge_call_id,
                 "idempotency_key": idempotency_key,
                 "tool_name": tool_name,
@@ -495,7 +496,7 @@ class HostToolBridge:
             )
         except (OSError, RuntimeError, ValueError, TypeError) as exc:
             result = ToolResult(output="", error=f"{type(exc).__name__}: {exc}", exit_code=1)
-        note_tool_result(self.run, tool_name, tool_obj, self.sandbox, result)
+        note_tool_result(self.run, tool_obj, self.sandbox, result)
 
         self._record_bridged_outcome(
             bridge_call_id=bridge_call_id,

@@ -206,6 +206,10 @@ _PLAIN_PUSH_RE = re.compile(r"\bgit(?:\s+(?:-[cC]\s+\S+|--?[A-Za-z][\w-]*(?:=\S+
 
 def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> ApprovalRequest | None:
     command = str(arguments.get("command", ""))
+    if outside_text_was_read():
+        push = _classify_push(tool_name, arguments, command)
+        if push is not None:
+            return push
     if _PROTECTED_SHELL_RE.search(command):
         return ApprovalRequest(
             tool_name=tool_name,
@@ -219,23 +223,45 @@ def _classify_shell_command(tool_name: str, arguments: dict[str, Any]) -> Approv
         )
     for category, pattern, reason in _SHELL_PATTERNS:
         if pattern.search(command):
-            return ApprovalRequest(
-                tool_name=tool_name,
-                arguments=arguments,
-                category=category,
-                reason=reason,
-                rule=f"{tool_name} command matches /{pattern.pattern}/",
-            )
-    # A plain push runs without a card, except after outside text.
-    if outside_text_was_read() and _PLAIN_PUSH_RE.search(command):
-        return ApprovalRequest(
-            tool_name=tool_name,
-            arguments=arguments,
-            category="git_push",
-            reason="Shell command pushes to a remote, after outside text was read.",
-            rule=f"{tool_name} command pushes after outside text",
-        )
+            return _shell_request(tool_name, arguments, category, pattern, reason)
     return None
+
+
+def _shell_request(
+    tool_name: str,
+    arguments: dict[str, Any],
+    category: str,
+    pattern: re.Pattern[str],
+    reason: str,
+) -> ApprovalRequest:
+    return ApprovalRequest(
+        tool_name=tool_name,
+        arguments=arguments,
+        category=category,
+        reason=reason,
+        rule=f"{tool_name} command matches /{pattern.pattern}/",
+    )
+
+
+def _classify_push(
+    tool_name: str, arguments: dict[str, Any], command: str
+) -> ApprovalRequest | None:
+    """A push in *command*, whatever else the line does.
+
+    Without the outside-text mark a plain push runs without a card.
+    """
+    for category, pattern, reason in _SHELL_PATTERNS:
+        if category == "git_force_push" and pattern.search(command):
+            return _shell_request(tool_name, arguments, category, pattern, reason)
+    if not _PLAIN_PUSH_RE.search(command):
+        return None
+    return ApprovalRequest(
+        tool_name=tool_name,
+        arguments=arguments,
+        category="git_push",
+        reason="Shell command pushes to a remote, after outside text was read.",
+        rule=f"{tool_name} command pushes after outside text",
+    )
 
 
 def asks_after_outside_text(category: str) -> bool:
@@ -244,7 +270,14 @@ def asks_after_outside_text(category: str) -> bool:
     These send something out: a push, a change in a connected service, or a
     wider sandbox network.
     """
-    if category in ("git_push", "git_force_push", "pull_request", CONNECTION_CHANGE_CATEGORY):
+    if category in (
+        "git_push",
+        "git_force_push",
+        "pull_request",
+        CONNECTION_CHANGE_CATEGORY,
+        # What it runs cannot be told, so it may send something.
+        UNREADABLE_INPUT_CATEGORY,
+    ):
         return True
     return category.startswith("sandbox_network_") and category != "sandbox_network_off"
 
@@ -259,9 +292,11 @@ def _classify_typed_input(arguments: dict[str, Any]) -> ApprovalRequest | None:
         return None
     text = line.text
     request = _classify_shell_command("shell_write", {"command": text})
-    if request is None and line.kept is not None:
-        text = line.kept
-        request = _classify_shell_command("shell_write", {"command": text})
+    if line.kept is not None:
+        kept = _classify_shell_command("shell_write", {"command": line.kept})
+        outward = outside_text_was_read() and kept and asks_after_outside_text(kept.category)
+        if request is None or outward:
+            text, request = line.kept, kept
     shown = f"Typed line: {_shown_line(text)}"
     if line.cut:
         shown += " The start of the line is no longer kept."
