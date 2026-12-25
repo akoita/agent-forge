@@ -467,3 +467,52 @@ def test_cli_resume_command_json_and_completed_rejection(
     rejected = runner.invoke(cli_main, ["resume", paused_run.id])
     assert rejected.exit_code == 1
     assert "cannot resume" in " ".join(rejected.stderr.split())
+
+
+def test_a_pause_says_what_it_could_not_save_and_the_resumed_agent_hears_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for module in ("cli.run_support", "agent.persistence", "config"):
+        monkeypatch.setattr(f"agent_forge.{module}.USER_CONFIG_DIR", tmp_path)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    repo, base_rev = _make_git_repo(tmp_path)
+    run = AgentRun(
+        task="Edit a",
+        repo_path=str(repo),
+        config=AgentConfig(max_tokens_per_run=35, budget_action="pause"),
+        state=RunState.PAUSED,
+        iterations=1,
+        messages=[
+            Message(role=Role.SYSTEM, content="sys"),
+            Message(role=Role.USER, content="Edit a"),
+        ],
+    )
+    save_checkpoint(run, base_revision=base_rev, verify_command="c", base_dir=tmp_path / "runs")
+    seen: list[str] = []
+
+    async def _edit(messages: list[Message], **_kwargs: object) -> LLMResponse:
+        seen.append("\n".join(message.content for message in messages))
+        arguments = {"path": "a.txt", "content": "edited a\n"}
+        return LLMResponse(
+            content="",
+            tool_calls=[ToolCall(id=f"c{len(seen)}", name="write_file", arguments=arguments)],
+            usage=TokenUsage(10, 10, 20),
+            finish_reason="tool_calls",
+        )
+
+    llm = AsyncMock()
+    llm.complete.side_effect = _edit
+    sandbox = _WorkspaceSandbox()
+    monkeypatch.setattr("agent_forge.still_copy.MAX_FILES", 0)
+    with (
+        patch("agent_forge.sandbox.factory.create_sandbox", return_value=sandbox),
+        patch("agent_forge.cli.run_support.create_provider", return_value=llm),
+    ):
+        first = CliRunner().invoke(cli_main, ["resume", run.id])
+        CliRunner().invoke(cli_main, ["resume", run.id, "--max-tokens", "55"])
+
+    said = " ".join(first.output.split())
+    assert "Run paused." in said
+    assert "The newest changes are not in the saved progress. The changes are too large" in said
+    lost = "The newest file changes could not be saved before the pause"
+    assert [lost in text for text in seen] == [False, False, True]

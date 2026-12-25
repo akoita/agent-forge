@@ -52,7 +52,7 @@ class RunGit(Protocol):
     ) -> bytes: ...
 
 
-def _untracked(
+def untracked(
     run_git: RunGit, recorder: Path, work_tree: Path, env: dict[str, str] | None = None
 ) -> tuple[list[str], list[str]]:
     """The untracked files under *work_tree*, and its folders that are repositories."""
@@ -70,15 +70,15 @@ def _untracked(
 
 def inner_repositories(run_git: RunGit, recorder: Path, work_tree: Path) -> list[str]:
     """The untracked folders of *work_tree* that are repositories and are not ignored."""
-    return _untracked(run_git, recorder, work_tree)[1]
+    return untracked(run_git, recorder, work_tree)[1]
 
 
-def stage_inner_files(
+def inner_files(
     run_git: RunGit, recorder: Path, work_tree: Path, folders: list[str], empty_index: Path
-) -> None:
-    """Stage the files of the repositories *folders*, and of those inside them.
+) -> list[str]:
+    """The files of the repositories *folders*, and of those inside them.
 
-    Files that an ignore file of either repository leaves out stay out.
+    Files that an ignore file of either repository leaves out are not listed.
 
     Args:
         run_git: Runs git, see :class:`RunGit`.
@@ -88,8 +88,7 @@ def stage_inner_files(
         empty_index: A path where no file exists, so that every file is listed.
 
     Raises:
-        InnerRepositoriesTooLargeError: They hold too much. Nothing was staged.
-        ValueError: Git refused a file.
+        InnerRepositoriesTooLargeError: They hold too much.
     """
     waiting = list(folders)
     paths: list[str] = []
@@ -99,7 +98,7 @@ def stage_inner_files(
             raise InnerRepositoriesTooLargeError(folders)
         folder = waiting.pop()
         done += 1
-        files, deeper = _untracked(
+        files, deeper = untracked(
             run_git, recorder, work_tree / folder, {"GIT_INDEX_FILE": str(empty_index)}
         )
         waiting += [f"{folder}/{name}" for name in deeper]
@@ -107,7 +106,24 @@ def stage_inner_files(
     kept = _not_ignored(run_git, recorder, work_tree, paths)
     if len(kept) > MAX_INNER_FILES or _total_bytes(work_tree, kept) > MAX_INNER_BYTES:
         raise InnerRepositoriesTooLargeError(folders)
-    _stage(run_git, recorder, work_tree, kept)
+    return kept
+
+
+def stage_inner_files(
+    run_git: RunGit, recorder: Path, work_tree: Path, folders: list[str], empty_index: Path
+) -> None:
+    """Stage what :func:`inner_files` lists, with the same arguments.
+
+    Raises:
+        InnerRepositoriesTooLargeError: They hold too much. Nothing was staged.
+        ValueError: Git refused a file.
+    """
+    _stage(
+        run_git,
+        recorder,
+        work_tree,
+        inner_files(run_git, recorder, work_tree, folders, empty_index),
+    )
 
 
 def _total_bytes(work_tree: Path, paths: list[str]) -> int:
@@ -127,7 +143,7 @@ def _not_ignored(run_git: RunGit, recorder: Path, work_tree: Path, paths: list[s
     # Exit code 1 means that it ignores none.
     ignored = set(
         run_git(
-            recorder, *options, "check-ignore", "-z", "--stdin", patch=_joined(paths), ok=(0, 1)
+            recorder, *options, "check-ignore", "-z", "--stdin", patch=joined(paths), ok=(0, 1)
         ).split(b"\0")
     )
     return [path for path in paths if os.fsencode(path) not in ignored]
@@ -138,10 +154,10 @@ def _stage(run_git: RunGit, recorder: Path, work_tree: Path, paths: list[str]) -
     # A path behind a link is refused.
     # --remove: a file deleted since it was listed is no error.
     add = ("update-index", "--add", "--remove", "-z", "--stdin")
-    run_git(recorder, *options, *add, patch=_joined(paths))
+    run_git(recorder, *options, *add, patch=joined(paths))
 
 
-def _joined(paths: list[str]) -> bytes:
+def joined(paths: list[str]) -> bytes:
     return b"".join(os.fsencode(path) + b"\0" for path in paths)
 
 

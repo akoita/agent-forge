@@ -37,6 +37,7 @@ All notable changes to Agent Forge are documented in this file.
 
 - **Thread failure messages mask credentials:** the reason a Super-Agent thread failed, its check summary and its error steps are stored with keys, tokens and the sign-in part of addresses masked, as command output already was.
 - **Leftover cache folders are removed:** a sandbox with a setup step keeps its caches in a private temporary folder. When Agent Forge is killed, that folder stayed on disk; the next start now removes the folders of programs that no longer run, and never one of a running program.
+- **Checkpoints and `/check` read a private copy:** `run --verify` saves the work so far after each step, and `/check` in the terminal chat checks your folder as it is. Commands that still run can no longer change the files while they are read. A checkpoint that cannot be saved no longer ends the run: the last one is kept. `/check` says **Not checked** when the changes are over 50,000 files, 256 MB or 30 seconds.
 
 ## [0.25.3] - 2026-12-25
 
