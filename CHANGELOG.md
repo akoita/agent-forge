@@ -5,6 +5,7 @@ All notable changes to Agent Forge are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Link a run with its spec, approvals and records ([guide](docs/guide/terminal.md#let-it-finish-a-task-alone)):** `agent-forge evidence approve` signs your approval of a signed run report, `evidence chain` puts the run, its approved spec, approvals and decision records in one signed folder, and `evidence verify-chain` checks every link offline. Change any file afterwards and it names the link that broke.
 - **Lane rules in the policy file ([guide](docs/guide/terminal.md#decide-what-lands-without-you)):** `[lanes]` in a project's `.agent-forge/policy.toml` sets the risk lanes and their rules, so one file holds protected paths, the change budget and what waits for a person. `.agent-forge/lanes.toml` still works; setting lanes in both is an error.
 - **Super-Agent threads respect protected files ([guide](docs/guide/super-agent.md#protect-your-tests)):** a thread that changes a file listed in `protected_paths` under `[verify]` cannot land until you allow it. With `compare_original_tests = true`, a finished thread also says which edited tests fail in their original version.
 
