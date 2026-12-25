@@ -64,7 +64,7 @@ Agent Forge looks in the project's top folder only. If a subfolder has its own e
 protected_paths = ["packages/web/.vscode"]
 ```
 
-After 3 refused steps in a row, or 20 in one turn, the turn stops and says why. Send a new message to go on.
+After 3 refused steps in a row, or 20 in one turn, the turn stops and says why. Calls left over from that step do not run. Send a new message to go on.
 
 - Only your own yes starts the count over. An action that needs no question does not.
 - With nobody there to answer, the run stops at the third refused step.
