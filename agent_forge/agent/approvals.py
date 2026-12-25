@@ -89,6 +89,8 @@ PROTECTED_WRITE_CATEGORY = "protected_path_write"
 
 #: Typed input that edits its own line, so the command cannot be read.
 UNREADABLE_INPUT_CATEGORY = "shell_input_unreadable"
+#: How much of a typed line an approval request shows.
+_SHOWN_LINE_CHARS = 500
 
 #: Any call that could change something while the session is in a read-only mode.
 READ_ONLY_CATEGORY = "read_only_mode"
@@ -216,23 +218,35 @@ def _classify_typed_input(arguments: dict[str, Any]) -> ApprovalRequest | None:
     line = typed(str(arguments.get("session_id", "")), data)
     if line.waiting and not line.unreadable:
         return None
-    request = _classify_shell_command("shell_write", {"command": line.text})
-    reversible = ("file_deletion", "git_clean", "git_discard_changes")
-    if line.unreadable and (request is None or request.category in reversible):
+    text = line.text
+    request = _classify_shell_command("shell_write", {"command": text})
+    if request is None and line.kept is not None:
+        text = line.kept
+        request = _classify_shell_command("shell_write", {"command": text})
+    shown = f"Typed line: {_shown_line(text)}"
+    if line.cut:
+        shown += " The start of the line is no longer kept."
+    if line.unreadable:
+        found = "" if request is None else f"{request.reason} "
         return ApprovalRequest(
             tool_name="shell_write",
             arguments=arguments,
             category=UNREADABLE_INPUT_CATEGORY,
-            reason=(
-                "The input edits the line it is typed on, so the command cannot be read. "
-                f"Typed line: {line.text[-500:]!r}"
-            ),
-            rule="control characters typed into a shell",
+            reason=f"{found}What the shell will run cannot be read from the input. {shown}",
+            rule="input a shell changes before it runs it",
         )
     if request is None:
         return None
-    reason = f"{request.reason} Typed line: {line.text[-500:]!r}"
-    return replace(request, arguments=arguments, reason=reason)
+    return replace(request, arguments=arguments, reason=f"{request.reason} {shown}")
+
+
+def _shown_line(text: str) -> str:
+    """The start and the end of a long line, saying how much is left out."""
+    half = _SHOWN_LINE_CHARS // 2
+    if len(text) <= _SHOWN_LINE_CHARS:
+        return repr(text)
+    left_out = len(text) - 2 * half
+    return f"{text[:half]!r} [{left_out} characters left out] {text[-half:]!r}"
 
 
 def _classify_mcp_tool(

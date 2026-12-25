@@ -29,6 +29,12 @@ def _category(data: str, session_id: str = "s") -> str | None:
     return None if request is None else request.category
 
 
+def _reason(data: str) -> str:
+    request = classify_destructive_tool_call("shell_write", {"session_id": "s", "input": data})
+    assert request is not None
+    return request.reason
+
+
 @pytest.mark.parametrize(
     ("data", "category"),
     [
@@ -121,3 +127,73 @@ async def test_the_command_blocklist_covers_typed_input() -> None:
     assert result.exit_code == 1
     assert "blocked" in (result.error or "")
     assert sandbox.written == []
+
+
+def test_the_whole_pending_line_is_read_again() -> None:
+    typed_input.opened("s", "bash", pty=True)
+    typed_input.sent("s", "ls\t")
+    assert _category(" -l\n") == UNREADABLE_INPUT_CATEGORY
+
+
+def test_text_typed_before_ctrl_c_is_judged_with_the_next_line() -> None:
+    typed_input.opened("s", "bash", pty=True)
+    typed_input.sent("s", "git reset --ha")
+    assert _category("\x03") is None
+    typed_input.sent("s", "\x03")
+    assert _category("rd\n") == "git_reset_hard"
+    typed_input.sent("s", "rd\n")
+    assert _category("ls\n") is None
+
+
+@pytest.mark.parametrize("data", ["!!\n", "sudo !-2\n", '"!x"\n', "^a^b\n", "' !!\n"])
+def test_a_reference_to_an_earlier_command_asks(data: str) -> None:
+    typed_input.opened("s", "bash", pty=True)
+    assert _category(data) == UNREADABLE_INPUT_CATEGORY
+
+
+@pytest.mark.parametrize(
+    "data",
+    ["echo 'hi!x'\n", "[ a != b ]\n", "! true\n", 'echo "done!"\n', "echo $! ${!x}\n"],
+)
+def test_other_exclamation_marks_do_not_ask(data: str) -> None:
+    typed_input.opened("s", "bash", pty=True)
+    assert _category(data) is None
+
+
+@pytest.mark.parametrize(
+    "command", ["bash; echo x", "$SHELL", 'exec "${SHELL}" -i', "tcsh", "rbash", "A=1 $RUN"]
+)
+def test_programs_that_may_be_a_shell_count_as_one(command: str) -> None:
+    typed_input.opened("s", command, pty=True)
+    assert _category("\x1b[A\n") == UNREADABLE_INPUT_CATEGORY
+
+
+@pytest.mark.asyncio
+async def test_a_failed_write_is_still_recorded() -> None:
+    typed_input.opened("s", "bash", pty=True)
+    await ShellWriteTool().execute({"session_id": "s", "input": "git reset "}, _Sandbox())
+    assert _category("--hard\n") == UNREADABLE_INPUT_CATEGORY
+    assert "git reset --hard" in _reason("--hard\n")
+    typed_input.sent("s", "--hard\n")
+    assert _category("ls\n") is None
+
+
+def test_a_long_line_shows_its_start_and_end() -> None:
+    reason = _reason("rm -rf build " + "a" * 900 + " end\n")
+    assert "rm -rf build" in reason
+    assert "characters left out" in reason
+    assert " end" in reason
+
+
+def test_unreadable_input_keeps_its_own_category() -> None:
+    assert _category("git reset --hard\t\n") == UNREADABLE_INPUT_CATEGORY
+
+
+def test_ended_sessions_are_forgotten_first() -> None:
+    typed_input.sent("live", "git reset --ha")
+    typed_input.sent("done", "x")
+    typed_input.ended("done")
+    for number in range(typed_input._MAX_SESSIONS - 1):
+        typed_input.sent(f"more{number}", "x")
+    assert "live" in typed_input._sessions
+    assert "done" not in typed_input._sessions

@@ -19,6 +19,11 @@ _MIN_PAGE_BYTES = 256
 _MAX_PAGE_BYTES = 64 * 1024
 
 
+def _note_ended(snapshot: SessionSnapshot) -> None:
+    if not snapshot.running:
+        typed_input.ended(snapshot.session_id)
+
+
 def _session_duration_cap(sandbox: Sandbox) -> int:
     """Longest a session may run: the sandbox's command timeout by default.
 
@@ -340,7 +345,9 @@ class ShellWriteTool(Tool):
             return ToolResult(output="", error="Missing required argument: input", exit_code=1)
 
         line = typed_input.typed(session_id, data)
-        blocked = check_shell_blocklist(line.text) if line.shell else None
+        blocked = None
+        if line.shell:
+            blocked = check_shell_blocklist(line.text) or check_shell_blocklist(line.kept or "")
         if blocked is not None:
             return ToolResult(output="", error=blocked, exit_code=1)
 
@@ -352,6 +359,7 @@ class ShellWriteTool(Tool):
             _MAX_PAGE_BYTES,
         )
         started = time.monotonic()
+        delivered = False
         try:
             snapshot = await sandbox.write_session(
                 session_id,
@@ -359,6 +367,7 @@ class ShellWriteTool(Tool):
                 wait_seconds=wait_seconds,
                 max_bytes=max_bytes,
             )
+            delivered = True
         except (KeyError, NotImplementedError, RuntimeError, ValueError, OSError) as exc:
             return ToolResult(
                 output="",
@@ -366,7 +375,10 @@ class ShellWriteTool(Tool):
                 exit_code=1,
                 execution_time_ms=int((time.monotonic() - started) * 1000),
             )
-        typed_input.sent(session_id, data)
+        finally:
+            # Recorded even when the call fails or the turn is stopped.
+            typed_input.sent(session_id, data, delivered=delivered)
+        _note_ended(snapshot)
         return _format_snapshot(
             snapshot,
             elapsed_ms=int((time.monotonic() - started) * 1000),
@@ -416,6 +428,7 @@ class ShellCancelTool(Tool):
                 exit_code=1,
                 execution_time_ms=int((time.monotonic() - started) * 1000),
             )
+        _note_ended(snapshot)
         return _format_snapshot(
             snapshot,
             elapsed_ms=int((time.monotonic() - started) * 1000),
