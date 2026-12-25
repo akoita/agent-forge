@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from typing import TYPE_CHECKING, Any
 
 from agent_forge.host_git import safe_git_argv
+from agent_forge.host_programs import find_program
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -18,7 +18,7 @@ def _run_git(
     *,
     timeout: int = 15,
 ) -> subprocess.CompletedProcess[str] | None:
-    git_exe = shutil.which("git")
+    git_exe = find_program("git")
     if git_exe is None:
         return None
     return subprocess.run(  # noqa: S603

@@ -448,7 +448,7 @@ class TestTwoPhaseSetupDockerAndBwrap:
 
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
             patch.object(asyncio, "create_subprocess_exec", side_effect=_fake_exec),
         ):
             sandbox = BwrapSandbox()
@@ -503,7 +503,7 @@ class TestTwoPhaseSetupDockerAndBwrap:
 
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
             patch("agent_forge.sandbox.bwrap.create_setup_cache_dir", side_effect=_track_create),
             patch.object(asyncio, "create_subprocess_exec", side_effect=_fake_exec),
         ):

@@ -77,7 +77,7 @@ flowchart LR
 | `namespace_holder_pid` | int or null | Join this process's user and network namespaces first. | `nsenter --target --user --net --preserve-credentials` |
 | `unshare` | list | `user`, `pid`, `ipc`, `uts`, `cgroup`, optional `net`. | `--unshare-*` |
 | `disable_nested_userns` | bool | Commands cannot create user namespaces. | `--disable-userns` |
-| `mounts` | ordered list | `{kind, source?, dest}`; kinds `ro_bind`, `bind`, `dev_bind`, `tmpfs`, `proc`, `dev`. Later entries mount over earlier ones. | `--ro-bind`, `--bind`, `--tmpfs`, `--proc`, `--dev` |
+| `mounts` | ordered list | `{kind, source?, dest}`; kinds `ro_bind`, `bind`, `dev_bind`, `tmpfs`, `ro_tmpfs` (an empty read-only folder that hides its destination), `proc`, `dev`. Later entries mount over earlier ones. | `--ro-bind`, `--bind`, `--tmpfs`, `--tmpfs` with `--remount-ro`, `--proc`, `--dev` |
 | `remount_root_ro` | bool | Make the new root read-only after all mounts. | `--remount-ro /` |
 | `chdir` | path | Working directory inside the sandbox. | `--chdir` |
 | `env` | object | The whole environment; nothing is inherited. | `--clearenv`, `--setenv` |
@@ -97,8 +97,8 @@ The order is the security argument; each step depends on the one before. The han
 2. `setns` into the holder's user, then network, namespace.
 3. `unshare` the new user, mount, PID, IPC, UTS and cgroup namespaces. Map the caller's uid and gid to themselves; deny `setgroups`.
 4. Fork. The child is PID 1 of the new PID namespace.
-5. Open every bind source, once, while the host root is still in place. Read its type from that handle. A source inside a writable bind of the same spec is opened from that bind's handle and may not leave it.
-6. Mark `/` private and build the new root on a tmpfs. Apply the mounts in order, each from its handle: look the mount point up with the new root as the root directory, copy the source's mount (`open_tree`), restrict the copy while it is detached (`mount_setattr` with `AT_RECURSIVE`: never set-uid, read-only for read-only binds, flags the kernel locked kept), then attach it (`move_mount`). Remount the root read-only, `pivot_root` and detach the old root.
+5. Open every bind source, once, while the host root is still in place. Read its type from that handle. A source inside a writable bind of the same spec is opened from that bind's handle and may not leave it. No symbolic link is followed on the way to it. Assumption: any other source, such as the workspace folder itself, is at a path that no sandboxed command can change; it is opened by path.
+6. Mark `/` private and build the new root on a tmpfs. Apply the mounts in order, each from its handle: look the mount point up with the new root as the root directory, and below a writable bind without following any symbolic link, copy the source's mount (`open_tree`), restrict the copy while it is detached (`mount_setattr` with `AT_RECURSIVE`: never set-uid, read-only for read-only binds, flags the kernel locked kept), then attach it (`move_mount`). Remount the root read-only, `pivot_root` and detach the old root.
 7. Disable nested user namespaces.
 8. Fork the command (PID 2), then in it: `setsid`, `chdir`, drop every capability from the bounding, ambient, inheritable, permitted and effective sets, set `no_new_privs`, apply Landlock from the mount handles, load seccomp last, write the ready line, `execve`.
 

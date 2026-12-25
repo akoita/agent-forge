@@ -8,12 +8,12 @@ changed.
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from agent_forge.host_programs import find_program
 from agent_forge.llm.credentials import resolve_api_key
 from agent_forge.sandbox.preflight import (
     PreflightResult,
@@ -65,7 +65,7 @@ def _check_python() -> DoctorCheck:
 
 
 def _check_git() -> DoctorCheck:
-    git = shutil.which("git")
+    git = find_program("git")
     if git is None:
         return DoctorCheck("Git", "missing", "git is not installed", "Install Git.")
     return DoctorCheck("Git", "ok", git)
@@ -201,7 +201,7 @@ def find_node_tools() -> tuple[str | None, str | None, bool]:
     hangs or fails on a Linux checkout, so it counts as missing, and
     ``windows_only`` says why.
     """
-    node, npm = shutil.which("node"), shutil.which("npm")
+    node, npm = find_program("node"), find_program("npm")
     windows = [path for path in (node, npm) if path and path.startswith("/mnt/")]
     if windows:
         return None, None, True

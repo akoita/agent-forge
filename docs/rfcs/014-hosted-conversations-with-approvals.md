@@ -1,6 +1,6 @@
 # RFC 014 — Hosted Conversations with Approvals
 
-**Status:** Proposed · 2026-12-23
+**Status:** Accepted, step 1 built · 2026-12-23. The conversation service, its routes, the security rules and the Python client are merged ([#824](https://github.com/akoita/agent-forge/pull/824)). Step 2 is not built: clients poll, and a turn has no event stream and no check command.
 **Related:** [ADR-063](../adr/063-features-in-the-core-interfaces-stay-thin.md) (thin interfaces), [RFC-008](008-sandbox-permissions-for-coding-sessions.md) (access levels), [threat model](../security/threat-model.md)
 
 **Reader:** a contributor who builds or reviews the hosted REST API.

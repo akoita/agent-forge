@@ -175,7 +175,7 @@ class TestBwrapHostToolchainsAndSecurity:
 
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         ):
             sandbox = BwrapSandbox()
             await sandbox.start(
@@ -202,7 +202,7 @@ class TestBwrapHostToolchainsAndSecurity:
         # Disabling mount_host_toolchains skips user home toolchains
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         ):
             minimal = BwrapSandbox()
             await minimal.start(
@@ -248,7 +248,7 @@ class TestBwrapHostToolchainsAndSecurity:
     async def test_bwrap_start_rejects_sensitive_extra_ro_bind(self, tmp_path: Path) -> None:
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         ):
             sandbox = BwrapSandbox()
             with pytest.raises(SandboxStartupError, match="sensitive"):
@@ -298,7 +298,7 @@ class TestLinkedWorktreeGitDir:
         git_dir = str((repo / ".git").resolve())
         with (
             patch("agent_forge.sandbox.bwrap.platform.system", return_value="Linux"),
-            patch("agent_forge.sandbox.bwrap.shutil.which", return_value="/usr/bin/bwrap"),
+            patch("agent_forge.sandbox.bwrap.find_program", return_value="/usr/bin/bwrap"),
         ):
             sandbox = BwrapSandbox()
             await sandbox.start(

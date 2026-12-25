@@ -419,9 +419,11 @@ def test_auth_logout_signs_out_of_an_earlier_connection_token_too() -> None:
 
 
 def test_gh_that_is_missing_or_signed_out_is_not_offered(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("shutil.which", lambda _name: None)
+    monkeypatch.setattr("agent_forge.connections.github_sign_in.find_program", lambda _name: None)
     assert not sign_in_offer("acme/app").gh
-    monkeypatch.setattr("shutil.which", lambda _name: "/usr/bin/gh")
+    monkeypatch.setattr(
+        "agent_forge.connections.github_sign_in.find_program", lambda _name: "/usr/bin/gh"
+    )
 
     def _slow(*_a: Any, **_k: Any) -> None:
         raise subprocess.TimeoutExpired("gh", 10)

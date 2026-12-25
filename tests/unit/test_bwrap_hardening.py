@@ -61,7 +61,7 @@ def test_parse_memory_rejects_garbage() -> None:
 def test_limits_use_a_cgroup_scope_when_systemd_allows(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(limits, "_systemd_scope_works", lambda: True)
     monkeypatch.setattr(limits, "_systemd_run_expands_environment", lambda: False)
-    monkeypatch.setattr(limits.shutil, "which", lambda _name: "/usr/bin/systemd-run")
+    monkeypatch.setattr(limits, "find_program", lambda _name: "/usr/bin/systemd-run")
     prefix = limits.limit_prefix(cpu_limit=1.5, memory_limit="512m")
     assert prefix[:3] == ["/usr/bin/systemd-run", "--user", "--scope"]
     assert f"MemoryMax={512 * 1024**2}" in prefix
@@ -74,7 +74,7 @@ def test_the_scope_never_rewrites_the_command(monkeypatch: pytest.MonkeyPatch) -
     """systemd 258+ would turn ``$$`` into ``$`` and expand ``${NAME}`` (#947)."""
     monkeypatch.setattr(limits, "_systemd_scope_works", lambda: True)
     monkeypatch.setattr(limits, "_systemd_run_expands_environment", lambda: True)
-    monkeypatch.setattr(limits.shutil, "which", lambda _name: "/usr/bin/systemd-run")
+    monkeypatch.setattr(limits, "find_program", lambda _name: "/usr/bin/systemd-run")
     prefix = limits.limit_prefix(cpu_limit=1.0, memory_limit="512m")
     assert "--expand-environment=no" in prefix
     assert prefix.index("--expand-environment=no") < prefix.index("--")
@@ -90,7 +90,7 @@ def test_expansion_option_is_detected_from_help(
     import subprocess
 
     limits._systemd_run_expands_environment.cache_clear()
-    monkeypatch.setattr(limits.shutil, "which", lambda _name: "/usr/bin/systemd-run")
+    monkeypatch.setattr(limits, "find_program", lambda _name: "/usr/bin/systemd-run")
     monkeypatch.setattr(
         limits.subprocess,
         "run",
@@ -104,7 +104,7 @@ def test_expansion_option_is_detected_from_help(
 
 def test_expansion_probe_without_systemd_run(monkeypatch: pytest.MonkeyPatch) -> None:
     limits._systemd_run_expands_environment.cache_clear()
-    monkeypatch.setattr(limits.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(limits, "find_program", lambda _name: None)
     try:
         assert limits._systemd_run_expands_environment() is False
     finally:
@@ -113,7 +113,7 @@ def test_expansion_probe_without_systemd_run(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_limits_fall_back_to_rlimits(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(limits, "_systemd_scope_works", lambda: False)
-    monkeypatch.setattr(limits.shutil, "which", lambda _name: "/usr/bin/prlimit")
+    monkeypatch.setattr(limits, "find_program", lambda _name: "/usr/bin/prlimit")
     monkeypatch.setattr(limits.os, "geteuid", lambda: 1000)
     monkeypatch.setattr(limits, "_user_process_count", lambda: 40)
     prefix = limits.limit_prefix(cpu_limit=1.0, memory_limit="512m")

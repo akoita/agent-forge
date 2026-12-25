@@ -56,6 +56,7 @@ from agent_forge.orchestration.super_agent_work import (
     check_timed_out,
     is_unverified,
 )
+from agent_forge.orchestration.super_spec import ticket_view
 from agent_forge.orchestration.team_queue import TeamQueueError, assign, require_may_answer
 from agent_forge.super_agent.checkout_snapshot import keep_snapshot, snapshot_checkout
 from agent_forge.super_agent.ownership import (
@@ -142,6 +143,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from pathlib import Path
 
+    from agent_forge.agent.frozen_spec import FrozenSpec
     from agent_forge.agent.session import SessionStore
     from agent_forge.config import ForgeConfig
     from agent_forge.orchestration.events import Event
@@ -497,6 +499,8 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
             "pr_url": str(ticket.metadata.get("pr_url") or ""),
             # What the worker reported with report_problem on its last run (#733).
             "problems": problems,
+            # The approved spec it is held to, and how its checks did (#971).
+            "spec": ticket_view(ticket),
             # It went without a download, and the folder's thread network is still off.
             "lacked_network": not live
             and lacked_network(
@@ -910,11 +914,13 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         model: str | None = None,
         source: str = "supervisor",
         metadata: dict[str, Any] | None = None,
+        spec: FrozenSpec | None = None,
     ) -> dict[str, Any]:
         """Create a thread for *instructions* and start its worker.
 
         ``metadata`` is stored on the thread's ticket, for example the swarm it
-        belongs to.
+        belongs to. *spec* is an approved change spec: its checks decide the
+        thread's work, in the form they were approved (#971).
 
         Raises:
             ThreadError: The title or instructions are empty, or the kind is unknown.
@@ -968,7 +974,7 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         async with self._lock:
             ledger = await asyncio.to_thread(self._load, root)
             router = build_super_router(root, ledger, config=self._config(), planner_fn=_planner)
-            route = await router.route_input(clean_goal, source="studio")
+            route = await router.route_input(clean_goal, source="studio", spec=spec)
         if not route.tickets:
             raise ThreadError("The thread could not be created.", status_code=500)
         ticket = route.tickets[0]
@@ -1213,12 +1219,21 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         change, merge the branch, or open a pull request for it.
         """
         rt = self._rt(ticket_id)
+        # Still live until this is over: between the end of the run and the start of
+        # a merge, a reader would otherwise see a finished thread that nothing follows.
+        rt.settling = True
         rt.task = None  # this run is over; a follow-up may start the next one
+        try:
+            await self._settle_run(root, ticket_id, rt)
+        finally:
+            rt.settling = False
+            self._changed.set()
+
+    async def _settle_run(self, root: Path, ticket_id: str, rt: _ThreadRuntime) -> None:
         ledger = await asyncio.to_thread(self._load, root)
         try:
             ticket = ledger.get_ticket(ticket_id)
         except KeyError:
-            self._changed.set()
             return
         rt.add("state", _outcome_text(ticket))
         async with self._lock:
@@ -1238,7 +1253,6 @@ class ThreadService(ThreadSteeringMixin, ThreadBatchMixin, ThreadNetworkMixin):
         ):
             rt.add("state", f"Committed on branch {ticket.branch}")
             await self._land_finished(root, ticket)
-        self._changed.set()
 
     def _landing_policy(self, root: Path, ticket: Ticket) -> str:
         """The folder's policy, or ``ask`` when this thread's work must wait for the user."""

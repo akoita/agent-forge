@@ -74,10 +74,14 @@ class ErrorInfo:
 
 
 def strip_cli_advice(message: str) -> str:
-    """Drop sentences that tell the user to pass a command-line flag."""
+    """Drop sentences that tell the user to pass a command-line flag.
+
+    A message with nothing else, such as a failed command quoted with its
+    flags, is kept whole: an empty reason helps nobody.
+    """
     sentences = _SENTENCE_END.split(message.strip())
     kept = [s for s in sentences if not _CLI_FLAG.search(s)]
-    text = " ".join(kept).strip()
+    text = " ".join(kept).strip() or " ".join(message.split())
     if len(text) > _MAX_DETAIL_CHARS:
         text = text[: _MAX_DETAIL_CHARS - 1].rstrip() + "…"
     return text

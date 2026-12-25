@@ -27,6 +27,7 @@ _COMMANDS: dict[str, str] = {
     "events": "agent_forge.cli.runs:events",
     "evidence": "agent_forge.cli.evidence:evidence_group",
     "extensions": "agent_forge.cli.workspace:extensions",
+    "factory-report": "agent_forge.cli.factory_report:factory_report_command",
     "hooks": "agent_forge.cli.standards:hooks_group",
     "init-extension": "agent_forge.cli.workspace:init_extension",
     "list": "agent_forge.cli.runs:list_runs",
@@ -35,6 +36,7 @@ _COMMANDS: dict[str, str] = {
     "merged": "agent_forge.cli.merged:merged",
     "models": "agent_forge.cli.models:models",
     "plugins": "agent_forge.cli.standards:plugins_group",
+    "release-review": "agent_forge.cli.release_review:release_review_command",
     "replay": "agent_forge.cli.runs:replay",
     "resume": "agent_forge.cli.runs:resume",
     "run": "agent_forge.cli.runs:run",
@@ -248,7 +250,11 @@ _SERVER_COMMANDS = frozenset({"serve"})
 @click.pass_context
 def main(ctx: click.Context, verbose: int) -> None:
     """Agent Forge — build, run and host AI agents whose results are verified."""
+    from agent_forge.host_programs import record_current_folder
+
     _configure_cli_logging(ctx.invoked_subcommand, verbose)
+    # Before any command looks a host program up, and after logs go to stderr.
+    record_current_folder()
 
 
 def _configure_cli_logging(command: str | None, verbose: int) -> None:

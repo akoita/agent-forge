@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import shutil
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from agent_forge import host_programs
 from agent_forge.connections.model import (
     Connection,
     ConnectionSetupError,
@@ -202,11 +201,18 @@ def find_program(name: str) -> str:
     Raises:
         ConnectionSetupError: It is not installed.
     """
-    found = shutil.which(name.strip())
+    wanted = name.strip()
+    found = host_programs.find_program(wanted)
     if found is None:
-        msg = f"There is no program called '{name}' on this computer. Install it first."
+        inside = host_programs.INSIDE_PROJECT in host_programs.program_path(wanted)
+        msg = (
+            f"The program '{name}' was found only inside the project, where the agent can "
+            "write, so it is not used. Install it outside the project."
+            if inside
+            else f"There is no program called '{name}' on this computer. Install it first."
+        )
         raise ConnectionSetupError(msg)
-    return os.path.abspath(found)
+    return found
 
 
 def check_allowed_changes(
