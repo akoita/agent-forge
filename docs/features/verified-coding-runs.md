@@ -48,7 +48,7 @@ The JSON report (`agent-forge-run-result-v1`) carries the check's evidence under
 
 The patch leaves out untracked test and tool caches, such as `__pycache__/`, `*.pyc` and `.pytest_cache/`, even when the repository has no `.gitignore`.
 
-`agent-forge resume` reuses the provider, model and OpenAI-compatible `--base-url` saved with the run. Pass `--base-url` or `--sandbox-backend` to change them. A run paused by a budget pauses again unless you raise that budget, for example with `--max-duration`.
+`agent-forge resume` reuses the provider, model and OpenAI-compatible `--base-url` saved with the run. Pass `--base-url` or `--sandbox-backend` to change them. A run paused by a budget pauses again unless you raise that budget, for example with `--max-duration`. When the newest changes could not be saved, for example because they are over 50,000 files or 256 MB, the pause message says so and the resumed agent is told.
 
 ## Tasks whose result is files
 

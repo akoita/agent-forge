@@ -112,9 +112,9 @@ from agent_forge.agent.approvals import (
 )
 from agent_forge.agent.budget import CancellationToken
 from agent_forge.agent.cut_turn import begin_turn, end_turn
+from agent_forge.agent.early_stop import early_stop_reason
 from agent_forge.agent.models import AgentConfig, AgentRun, RunState
 from agent_forge.agent.private_details import to_client
-from agent_forge.agent.refusals import refusal_stop
 from agent_forge.agent.session import SessionStore
 from agent_forge.agent.session_plan import (
     SessionPlanBoard,
@@ -210,10 +210,10 @@ __all__ = [
 def _turn_error(
     run: AgentRun, entries: list[Any], journal: Any, stream_state: dict[str, Any]
 ) -> dict[str, Any] | None:
-    """The error card of a turn that failed or was stopped for refused actions."""
+    """The error card of a turn that failed, or that agent-forge ended early."""
     if run.state != RunState.FAILED:
-        refused = refusal_stop(run)
-        return describe_error(refused, run_id=run.id).to_meta() if refused else None
+        reason = early_stop_reason(run)
+        return describe_error(reason, run_id=run.id).to_meta() if reason else None
     failed_seq = next(
         (
             e.seq

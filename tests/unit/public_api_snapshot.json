@@ -282,7 +282,7 @@
   },
   "create_sandbox": {
     "kind": "function",
-    "signature": "(config: 'SandboxConfig | None' = None) -> 'Sandbox'"
+    "signature": "(config: 'SandboxConfig | None' = None, *, repo_path: 'str | None' = None) -> 'Sandbox'"
   },
   "function_tool": {
     "kind": "function",
