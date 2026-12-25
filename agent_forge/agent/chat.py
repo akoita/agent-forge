@@ -33,10 +33,10 @@ from agent_forge.agent.chat_rewind import rewind_command, undo_command
 from agent_forge.agent.chat_stop import STOPPED_TEXT, ctrl_c_stops_the_turn
 from agent_forge.agent.context import ContextAssembly, ContextEngine, estimate_messages_tokens
 from agent_forge.agent.cut_turn import cut_turn_text, turn_in_flight
+from agent_forge.agent.early_stop import early_stop_reason
 from agent_forge.agent.models import AgentConfig, AgentRun
 from agent_forge.agent.new_protected_files import protected_lines, run_protected_files
 from agent_forge.agent.prompt_history import PromptHistory
-from agent_forge.agent.refusals import refusal_stop
 from agent_forge.agent.runner import (
     _attach_mcp_tools,
     _create_provider_from_config,
@@ -1295,8 +1295,8 @@ def _emit_turn_end(coordinator: ReplOutput, run: AgentRun, *, stopped: bool) -> 
     elif reply:
         if not coordinator.streamed_any:
             coordinator.emit_output(reply)
-        if refused := refusal_stop(run):
-            coordinator.emit_output(_explain_failure(run.state.value, refused))
+        if reason := early_stop_reason(run):
+            coordinator.emit_output(_explain_failure(run.state.value, reason))
     elif run.error:
         coordinator.emit_output(_explain_failure(run.state.value, run.error))
     else:
