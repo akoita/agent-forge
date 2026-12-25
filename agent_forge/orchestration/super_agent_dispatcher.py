@@ -80,6 +80,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
     from pathlib import Path
 
+    from agent_forge.config import VerifySettings
     from agent_forge.orchestration.lanes import LanePolicy
     from agent_forge.sandbox.base import Sandbox, SandboxConfig
 __all__ = [
@@ -130,6 +131,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
         auto_integrate: bool = True,
         verify_command: str | Callable[[], str] = "",
         sandbox_config: SandboxConfig | None = None,
+        verify_rules: VerifySettings | None = None,
         sandbox_factory: Callable[[SandboxConfig], Sandbox] | None = None,
         worktree_root: str | Path | None = None,
         worktree_branch_prefix: str = "agent-forge/super",
@@ -164,6 +166,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
         # A callable is read at check time, so a command saved mid-run still applies.
         self._verify_source = verify_command
         self._sandbox_config = sandbox_config
+        self._verify_rules = verify_rules
         self._thread_network = thread_network
         self._sandbox_factory = sandbox_factory
         self._allow_worker_remediation = allow_worker_remediation
@@ -703,6 +706,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 base_revision=base_revision,
                 patch=patch,
                 ticket=verifying,
+                rules=self._verify_rules,
                 verifier_fn=verifier_fn,
                 verify_command=command,
                 sandbox_config=self._sandbox_config,
@@ -918,6 +922,7 @@ class SuperAgentDispatcher(KeptWorkMixin):
                 base_revision=finalized.base_revision,
                 patch=finalized.patch,
                 ticket=conflict_ticket,
+                rules=self._verify_rules,
                 verifier_fn=self._verifier_fn,
                 verify_command=self._verify_command,
                 sandbox_config=self._sandbox_config,

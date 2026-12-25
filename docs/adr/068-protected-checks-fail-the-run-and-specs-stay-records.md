@@ -54,5 +54,5 @@ RFC-015 starts each later stage after the one before it. In practice, Milestones
 - By default, a run that loosens a test can still be `verified`. Protect the tests when the task should not change them.
 - With the comparison on, a run that edits existing tests costs 2 to 12 runs of its check instead of one, inside the same time limit.
 - The original tests do not reveal a new file, or changed runner settings, that turns tests off. Protected paths do.
-- Super-Agent threads use another verifier, which neither guard covers yet.
+- Super-Agent threads follow the same rules ([#920](https://github.com/akoita/agent-forge/issues/920)). A thread that changes a protected file keeps its work and cannot land. Once the user allows the change, its check runs again without a model.
 - A change to the spec's digest algorithm in agent-toolkit needs a matching change here.

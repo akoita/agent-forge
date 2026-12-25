@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_forge.agent.approvals import ApprovalGate
 from agent_forge.agent.budget import stop_on_cancel
+from agent_forge.agent.check_integrity import CHECK_TAMPERED_REASON, describe_protected_paths
 from agent_forge.agent.core import react_loop
 from agent_forge.agent.cut_turn import begin_turn, end_turn
 from agent_forge.agent.frozen_spec import write_frozen_files
@@ -35,6 +36,13 @@ from agent_forge.orchestration.super_agent import (
     Ticket,
     TicketKind,
 )
+from agent_forge.orchestration.super_agent_guards import (
+    GuardError,
+    changed_files,
+    original_tests,
+    restore_originals,
+    tamper_summary,
+)
 from agent_forge.orchestration.super_spec import TicketSpec, judge
 from agent_forge.sandbox.base import ExecResult, SandboxConfig, sanitize_sandbox_env
 from agent_forge.sandbox.factory import create_sandbox, workspace_dir_for
@@ -46,6 +54,8 @@ from agent_forge.tools.sandbox_permission import HOST_ACCESS_CATEGORY, RequestHo
 
 if TYPE_CHECKING:
     from agent_forge.agent.frozen_spec import SpecOutcome
+    from agent_forge.agent.original_tests import OriginalTests
+    from agent_forge.config import VerifySettings
     from agent_forge.llm.base import LLMProvider
     from agent_forge.orchestration.events import EventBus
     from agent_forge.orchestration.worktree import IntegrationResult
@@ -245,6 +255,10 @@ PART_UNCHECKED_SUMMARY = (
 )
 
 
+ORIGINAL_TESTS_KEY = "original_tests"
+"""Ticket metadata: what the originals of the tests a passing change edited say (#920)."""
+
+
 @dataclass(frozen=True)
 class TicketVerificationResult:
     """Independent verification outcome on a clean detached candidate checkout."""
@@ -258,6 +272,8 @@ class TicketVerificationResult:
     reason: str = ""
     spec: SpecOutcome | None = None
     """How the change did against the approved spec, when the input has one."""
+    original_tests: OriginalTests | None = None
+    """What the originals of the tests this change edited say; ``None`` when not compared."""
 
 
 @dataclass(frozen=True)
@@ -469,6 +485,11 @@ class SubagentTicketWorker:
             child_tools.register(host_access, replace=True)
         child_sb_cfg = _isolated_sandbox_config(self._sandbox_config, self._thread_network)
         prompt = _format_ticket_prompt(ctx)
+        if not is_read_only and not is_investigation:
+            prompt += describe_protected_paths(
+                self._parent_config.protected_paths,
+                allowed=self._parent_config.allow_check_changes,
+            )
         scope_text = _worker_scope(
             is_read_only=is_read_only,
             is_investigation=is_investigation,
@@ -751,6 +772,92 @@ async def _check_spec(
     )
 
 
+@dataclass(frozen=True)
+class _Candidate:
+    """A change to check, and where its check runs."""
+
+    repo_root: Path
+    base_revision: str
+    patch: str
+    spec: TicketSpec | None
+    command: str
+    limit: int
+    """Seconds the check may take."""
+    run: Callable[[Path, str, int], Awaitable[TicketVerificationResult]]
+    """Runs a command on a checkout for at most some seconds."""
+
+
+def _protected_change(
+    candidate: _Candidate, checkout: Path, rules: VerifySettings | None
+) -> tuple[dict[str, str], TicketVerificationResult | None]:
+    """Return what the candidate changes, and a failed result when the user protects it."""
+    if rules is None:
+        return {}, None
+    try:
+        changed = changed_files(checkout, candidate.base_revision, candidate.patch)
+    except (GuardError, OSError, subprocess.TimeoutExpired) as exc:
+        return {}, TicketVerificationResult(
+            passed=False,
+            summary="Could not list the files the change touches.",
+            stderr=str(exc),
+            reason="verification_error",
+        )
+    why = tamper_summary(changed, rules)
+    if not why:
+        return changed, None
+    return changed, TicketVerificationResult(
+        passed=False, summary=why, reason=CHECK_TAMPERED_REASON
+    )
+
+
+async def _check_command(
+    candidate: _Candidate, checkout: Path, changed: dict[str, str], rules: VerifySettings | None
+) -> TicketVerificationResult:
+    """Run the candidate's check command, then the user's comparison when it passes."""
+    if not candidate.command:
+        return TicketVerificationResult(
+            passed=False, summary=NO_VERIFIER_SUMMARY, reason="no_verifier"
+        )
+    deadline = time.monotonic() + candidate.limit
+    own = await candidate.run(checkout, candidate.command, candidate.limit)
+    if not own.passed or rules is None:
+        return own
+    return await _with_original_tests(own, candidate, changed, rules, checkout.parent, deadline)
+
+
+async def _with_original_tests(
+    passed: TicketVerificationResult,
+    candidate: _Candidate,
+    changed: dict[str, str],
+    rules: VerifySettings,
+    folder: Path,
+    deadline: float,
+) -> TicketVerificationResult:
+    """Add to a passing result what the originals of the edited tests say."""
+
+    async def _run_with_originals(files: list[str], limit: int) -> ExecResult:
+        # A new checkout each time: build output of the edited tests must not be reused.
+        with tempfile.TemporaryDirectory(dir=folder) as again:
+            fresh = Path(again) / "checkout"
+            failure = await _checkout_revision(
+                candidate.repo_root, candidate.base_revision, fresh
+            ) or await _apply_candidate(fresh, candidate.patch)
+            if failure is not None:
+                raise GuardError(failure.summary)
+            await asyncio.to_thread(restore_originals, fresh, candidate.base_revision, files)
+            if candidate.spec is not None:
+                # An approved check file wins over the original, as in the first check.
+                write_frozen_files(candidate.spec.spec, fresh)
+            done = await candidate.run(fresh, candidate.command, limit)
+            return ExecResult(done.exit_code or 0, done.stdout, done.stderr)
+
+    compared = await original_tests(changed, rules, _run_with_originals, deadline=deadline)
+    if compared is None:
+        return passed
+    summary = f"{passed.summary}. Original tests: {compared.summary()}"
+    return replace(passed, summary=summary, original_tests=compared)
+
+
 async def verify_patch_independently(
     *,
     repo_root: Path,
@@ -766,6 +873,7 @@ async def verify_patch_independently(
     thread_network: str = "off",
     granted_hosts: Sequence[str] = (),
     spec: TicketSpec | None = None,
+    rules: VerifySettings | None = None,
 ) -> TicketVerificationResult:
     """Apply *patch* to a clean detached checkout at *base_revision* and verify independently.
 
@@ -773,6 +881,9 @@ async def verify_patch_independently(
     The dispatcher uses this to detect a ticket that earlier work already satisfied.
     With *spec*, its approved check files replace the patch's, its checks run
     first, and *verifier_fn* or *verify_command* then has to pass as well.
+    *rules* are the user's ``[verify]`` settings: a change to a protected file
+    fails before any check runs, and a change that passes *verify_command* can
+    be checked again with the tests it edits as they were before.
     """
     if not patch.strip() and not allow_empty:
         return TicketVerificationResult(
@@ -783,9 +894,15 @@ async def verify_patch_independently(
     cleaned_cmd = verify_command.strip()
     sandbox_cfg = _isolated_sandbox_config(sandbox_config, thread_network, granted_hosts)
 
-    async def _run(checkout: Path, command: str) -> TicketVerificationResult:
+    async def _run(
+        checkout: Path, command: str, limit: int = sandbox_cfg.timeout_seconds
+    ) -> TicketVerificationResult:
         factory = sandbox_factory or create_sandbox
-        return await _check_in_sandbox(checkout, command, sandbox_cfg, factory, active_sandboxes)
+        config = replace(sandbox_cfg, timeout_seconds=limit)
+        return await _check_in_sandbox(checkout, command, config, factory, active_sandboxes)
+
+    limit = sandbox_cfg.timeout_seconds
+    candidate = _Candidate(repo_root, base_revision, patch, spec, cleaned_cmd, limit, _run)
 
     with tempfile.TemporaryDirectory(prefix="af-super-verify-") as tmp_dir:
         verifier_dir = Path(tmp_dir) / "checkout"
@@ -793,6 +910,11 @@ async def verify_patch_independently(
         if failure is not None:
             return failure
         failure = await _apply_candidate(verifier_dir, patch)
+        if failure is not None:
+            return failure
+        changed, failure = await asyncio.to_thread(
+            _protected_change, candidate, verifier_dir, rules
+        )
         if failure is not None:
             return failure
 
@@ -804,12 +926,8 @@ async def verify_patch_independently(
                 return judged
         if verifier_fn is not None:
             own = await verifier_fn(ticket, verifier_dir, patch, base_revision)
-        elif cleaned_cmd:
-            own = await _run(verifier_dir, cleaned_cmd)
         else:
-            own = TicketVerificationResult(
-                passed=False, summary=NO_VERIFIER_SUMMARY, reason="no_verifier"
-            )
+            own = await _check_command(candidate, verifier_dir, changed, rules)
         if judged is None:
             return own
         return replace(own, summary=f"{judged.summary}. {own.summary}", spec=judged.spec)
