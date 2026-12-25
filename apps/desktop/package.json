@@ -16,7 +16,7 @@
   "devDependencies": {
     "@playwright/test": "^1.65.2",
     "@types/node": "^22.0.0",
-    "electron": "45.8.0",
+    "electron": "45.8.1",
     "electron-builder": "26.18.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
