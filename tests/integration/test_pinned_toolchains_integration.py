@@ -31,11 +31,10 @@ _IMAGE = os.environ.get("AGENT_FORGE_TEST_UNIVERSAL_IMAGE", "")
 
 
 @pytest.mark.asyncio
-async def test_go_mod_version_is_installed_and_session_stays_offline(tmp_path: Path) -> None:
-    (tmp_path / "go.mod").write_text("module example.com/x\n\ngo 1.26\n", encoding="utf-8")
+async def test_pinned_versions_are_installed_and_session_stays_offline(tmp_path: Path) -> None:
     (tmp_path / ".nvmrc").write_text("22\n", encoding="utf-8")
     # A registry tool published on GitHub releases (aqua backend).
-    (tmp_path / ".tool-versions").write_text("shellcheck 0.10.0\n", encoding="utf-8")
+    (tmp_path / ".tool-versions").write_text("golang 1.26.0\nshellcheck 0.10.0\n", encoding="utf-8")
     pins = [pin.spec for pin in detect_tool_pins(tmp_path).pins]
     sandbox = DockerSandbox()
     await sandbox.start(

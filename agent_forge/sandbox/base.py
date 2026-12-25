@@ -486,6 +486,8 @@ class SandboxConfig:
 
     launcher: str = "bwrap"
     """Linux OS sandbox only: ``bwrap``, or ``forge`` for the Rust launcher (RFC-016)."""
+    devcontainer_skipped: list[str] = field(default_factory=list)
+    """Setup settings of the project's devcontainer that were not applied (#983)."""
 
     @property
     def check_timeout_cap_seconds(self) -> int:

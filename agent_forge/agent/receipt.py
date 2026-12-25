@@ -154,6 +154,8 @@ def _verification(data: Mapping[str, Any]) -> dict[str, Any]:
     alike = NamedLikeCommand.from_record(data.get("named_like_command"))
     if alike:
         check["named_like_command"] = alike.summary()
+    if data.get("notes"):
+        check["notes"] = [str(note) for note in data["notes"]]
     sandbox = clean_sandbox_record(data.get("sandbox"))
     if sandbox:
         check["sandbox"] = sandbox
@@ -311,6 +313,7 @@ def receipt_markdown(receipt: Mapping[str, Any]) -> str:
         lines += [f"- {line}" for line in check.get("spec") or []]
         if check.get("named_like_command"):
             lines.append(f"- {check['named_like_command']}.")
+        lines += [f"- {note}" for note in check.get("notes") or []]
     else:
         lines.append("No independent check ran.")
     if receipt["problems"]:

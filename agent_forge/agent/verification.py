@@ -42,6 +42,12 @@ from agent_forge.agent.frozen_spec import (
     target_in,
     write_frozen_files,
 )
+from agent_forge.agent.inner_repositories import (
+    InnerRepositoriesTooLargeError,
+    inner_repositories,
+    left_out_note,
+    stage_inner_files,
+)
 from agent_forge.agent.original_tests import (
     CHECK_ERRORS,
     OriginalTests,
@@ -50,6 +56,8 @@ from agent_forge.agent.original_tests import (
 )
 from agent_forge.agent.removed_code import RemovedCode, removed_code_in
 from agent_forge.host_git import isolated_git_env, safe_git_argv
+from agent_forge.observability import get_logger
+from agent_forge.sandbox.devcontainer import describe_skipped_setup
 from agent_forge.sandbox.factory import create_sandbox
 
 if TYPE_CHECKING:
@@ -57,6 +65,8 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from agent_forge.sandbox.base import ExecResult, Sandbox, SandboxConfig
+
+logger = get_logger("agent")
 
 # Tool and test caches excluded from a captured patch when untracked.
 _UNTRACKED_CACHE_PATTERNS = (
@@ -96,6 +106,8 @@ class VerificationResult:
     """How the change did against a frozen spec; ``None`` when the run had none."""
     named_like_command: NamedLikeCommand | None = None
     """What a passing change adds under a name the check command uses; ``None`` when nothing."""
+    notes: list[str] = field(default_factory=list)
+    """What to know when reading the result, such as folders the check left out."""
     sandbox: dict[str, str] | None = None
     """The sandbox that ran the check, without paths; ``None`` when not recorded."""
 
@@ -199,6 +211,7 @@ def _git(
     *args: str,
     patch: bytes | None = None,
     extra_env: dict[str, str] | None = None,
+    ok: tuple[int, ...] = (0,),
 ) -> bytes:
     env = isolated_git_env(extra_env)
     result = subprocess.run(  # noqa: S603
@@ -210,7 +223,7 @@ def _git(
         timeout=30,
         check=False,
     )
-    if result.returncode:
+    if result.returncode not in ok:
         detail = result.stderr.decode(errors="replace").strip()
         msg = f"Git {args[0]} failed: {detail}"
         raise ValueError(msg)
@@ -226,14 +239,21 @@ def _has_committed_head(directory: Path) -> bool:
 
 
 def _copy_greenfield_seed_files(source: Path, destination: Path) -> None:
+    """Copy the folder's files, also those of repositories inside it, without git data."""
     for entry in source.iterdir():
         if entry.name == ".git":
             continue
         target = destination / entry.name
         if entry.is_dir() and not entry.is_symlink():
-            shutil.copytree(entry, target, symlinks=True)
+            shutil.copytree(entry, target, symlinks=True, ignore=shutil.ignore_patterns(".git"))
         else:
             shutil.copy2(entry, target, follow_symlinks=False)
+
+
+def _setup_notes(reason: str, config: SandboxConfig) -> list[str]:
+    """What the sandbox may have lacked, for a check that failed."""
+    note = describe_skipped_setup(config) if reason == "check_failed" else ""
+    return [note] if note else []
 
 
 class VerificationWorkspace:
@@ -284,6 +304,7 @@ class VerificationWorkspace:
         self._requested_base_revision = base_revision
         self._initial_patch = initial_patch
         self._extra_verifier_files = dict(extra_verifier_files or {})
+        self._left_out: list[str] = []
         self._temporary: tempfile.TemporaryDirectory[str] | None = None
         self.workspace: Path
         self.base_revision: str
@@ -412,10 +433,18 @@ class VerificationWorkspace:
             self._temporary.cleanup()
 
     def _capture_patch(self) -> bytes:
-        return self._capture_change()[0]
+        return self._capture_change(partial=True)[0]
 
-    def _capture_change(self) -> tuple[bytes, dict[str, str]]:
-        """Return the candidate's patch and the git status letter of each path in it."""
+    def _capture_change(self, *, partial: bool = False) -> tuple[bytes, dict[str, str]]:
+        """Return the candidate's patch and the git status letter of each path in it.
+
+        The files of a repository made inside the candidate are part of the patch.
+        In the person's own folder such a repository may be there on purpose, so it
+        is left out and the result names it.
+
+        With *partial*, repositories that are too large are left out as well: the
+        agent may still delete them. Otherwise they are an error.
+        """
         git_dir = str(self._verifier / ".git")
         # Untracked caches that running tests leave behind are never part of
         # the change. info/exclude only affects untracked files, so a repo
@@ -423,6 +452,8 @@ class VerificationWorkspace:
         exclude = self._verifier / ".git" / "info" / "exclude"
         exclude.parent.mkdir(parents=True, exist_ok=True)
         exclude.write_text("\n".join(_UNTRACKED_CACHE_PATTERNS) + "\n", encoding="utf-8")
+        inner = inner_repositories(_git, self._verifier, self.workspace)
+        self._left_out = inner if self._in_place else []
         _git(
             self._verifier,
             "--git-dir",
@@ -433,10 +464,19 @@ class VerificationWorkspace:
             "--all",
             "--",
             ".",
+            *(f":(exclude,literal,top){folder}" for folder in inner),
         )
         # The approved files are the person's own, so they are never part of the change.
         frozen = [f":(exclude,literal,top){path}" for path in self._frozen_paths]
         try:
+            if inner and not self._in_place:
+                empty_index = self._verifier.parent / "empty-index"
+                try:
+                    stage_inner_files(_git, self._verifier, self.workspace, inner, empty_index)
+                except InnerRepositoriesTooLargeError as exc:
+                    if not partial:
+                        raise
+                    logger.warning("checkpoint_without_inner_repositories", detail=str(exc))
             patch = _git(
                 self._verifier,
                 "diff",
@@ -468,7 +508,7 @@ class VerificationWorkspace:
             _git(self._verifier, "read-tree", self.base_revision)
 
     def capture_patch(self) -> str:
-        """Capture the candidate workspace diff against the pinned base revision."""
+        """Capture the diff against the pinned base revision, while the work may go on."""
         return self._capture_patch().decode(errors="surrogateescape")
 
     def _write_extra_verifier_files(self, checkout: Path) -> None:
@@ -533,6 +573,8 @@ class VerificationWorkspace:
         """
         patch, statuses = self._capture_change()
         result.patch = patch.decode(errors="surrogateescape")
+        if self._left_out:
+            result.notes.append(left_out_note(self._left_out))
         edited = edited_files(self._spec, self.workspace) if self._spec else []
         self._record_integrity(result, [*statuses, *edited])
         if patch:
@@ -691,6 +733,7 @@ class VerificationWorkspace:
             if result.integrity is not None and result.integrity.tampered:
                 # Whatever a check says after the agent changed it proves nothing.
                 reason = CHECK_TAMPERED_REASON
+            result.notes += _setup_notes(reason, config)
             edited = edited_tests(statuses, [*self._test_paths, *self._protected_paths])
             if self._compare_original_tests and reason == "verified" and edited:
                 ran = result.sandbox
