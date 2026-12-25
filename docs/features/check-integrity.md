@@ -21,9 +21,12 @@ Set `compare_original_tests = true` under `[verify]` in your user config. A proj
 | --- | --- |
 | `pass too` | The edits did not loosen anything the check can see |
 | `FAIL, only the edited versions pass: tests/test_cart.py` | Read that diff. Either the test was weakened, or the task changed what the code should do. |
+| `cannot judge, they use code this change moved or removed: tests/test_cart.py (cart_total is no longer in shop/cart.py)` | The original test asks for code that is gone, so it cannot run. Read the diff only if the move itself surprises you. |
 | `not checked: ...` | No time was left, or the extra run could not start |
 
-**Expect false alarms.** A change that renames code or alters behaviour must edit its tests, and the originals then fail. In a [replay of 24 merged changes](../eval/check-integrity-replay-2026-12.md), 10 were reported and none had weakened a test.
+**Expect false alarms.** A change that alters behaviour on purpose must edit its tests, and the originals then fail. In a [replay of 24 merged changes](../eval/check-integrity-replay-2026-12.md), 7 of the 20 compared were reported as failing and none had weakened a test.
+
+**Moved or removed code is set aside.** An original is `cannot judge` when it names a file the change deleted, or a file together with a name the change removed from it, and its failing output names the same thing. A name counts only when it is made of several words, such as `cart_total` or `cartTotal`, or has 12 characters or more. No test runner's messages are read for this. A file is judged as a whole, so one that is set aside can also hold a test that fails for another reason.
 
 New tests are never reported. The extra runs share the time limit of the check, `check_timeout_seconds`. If several edited tests fail together, each is then checked alone, up to 10 files.
 
@@ -88,12 +91,13 @@ A real fix often updates tests. When the task calls for it, start the run with `
   "status": "failed",
   "exit_code": 1,
   "failing": ["tests/test_cart.py"],
+  "outdated": {},
   "complete": true,
   "output": "..."
 }
 ```
 
-`status` is `passed`, `failed`, `cut_short` or `error`. `exit_code` is the result with the original files; the edited ones are in `verification.exit_code`. When `complete` is `false`, `failing` names candidates that were not singled out.
+`status` is `passed`, `failed`, `outdated`, `cut_short` or `error`. `outdated` maps each original that cannot run on the changed code to the moved or removed code it uses, and those files are not in `failing`. The status is `outdated` when no original fails for another reason. `exit_code` is the result with the original files; the edited ones are in `verification.exit_code`. When `complete` is `false`, `failing` names candidates that were not singled out.
 
 `touched` lists added, edited and deleted files. A moved file counts at both its old and new path. `verification.exit_code` still says how the check itself ended.
 
@@ -112,6 +116,7 @@ flowchart LR
 - Nothing is protected until you name it. A pattern that matches no file is not reported, so check the spelling.
 - Protected paths see that a file changed, not whether the change weakened it.
 - The original tests cannot show a new file, or changed test runner settings, that turn tests off. Protect those paths.
+- A change that renames code and weakens its test in one step is reported as `cannot judge`, not as a failure. The reason names the code, so check that the rename was asked for.
 - Neither guard covers the check of several threads applied together, or the whole-goal check of a swarm. Each thread was checked alone before.
 - In a thread with an approved spec, a frozen check file goes back to its approved version before the check. An edit to one is reported by the spec, not by these guards.
 - With `--output`, only the declared outputs are compared with protected paths, and the original tests are not run.
@@ -119,7 +124,7 @@ flowchart LR
 ## How to test it
 
 ```bash
-pytest tests/unit/test_check_integrity.py tests/unit/test_original_tests.py -q
+pytest tests/unit/test_check_integrity.py tests/unit/test_original_tests.py tests/unit/test_removed_code.py -q
 python -m agent_forge.eval --suite smoke --assert-gates
 ```
 
