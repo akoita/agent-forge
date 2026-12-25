@@ -115,3 +115,30 @@ def above(live: list[str], targets: list[str]) -> list[str]:
         for path in live
         if any(target != path and _contains(path, target) for target in targets)
     ]
+
+
+def able_to_rename(
+    live: list[str], root: str, outside: list[str], *, git_dir: str | None = None
+) -> list[str]:
+    """Return the folders in *live* whose sandbox can rename a source of a new sandbox.
+
+    Args:
+        live: The folder of every other running sandbox.
+        root: The new sandbox's workspace.
+        outside: Its other sources that do not lie in *root*.
+        git_dir: The main project's ``.git`` when *root* is a linked worktree;
+            also listed in *outside*.
+
+    A linked worktree also shows the main project's ``.git``, at its own path. A
+    sandbox on exactly that project mounts its ``.git`` onto itself, so it cannot
+    rename it. Folders further up still count. Not covered: a sandbox that began
+    before the project had a ``.git`` does not hold it.
+    """
+    found = above(live, [root, *outside])
+    if git_dir is None:
+        return found
+    parts = git_dir.split(os.sep)
+    last = max((i for i, part in enumerate(parts) if part == ".git"), default=0)
+    owner = os.sep.join(parts[:last]) if last else None
+    others = [path for path in outside if path != git_dir]
+    return [path for path in found if path != owner or above([path], [root, *others])]
